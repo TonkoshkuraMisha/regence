@@ -12,6 +12,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {childrenOf, GAME_THEMES, LIBRARY_PAGE, libraryApi, STRUCTURES, totalGames} from '../../services/library';
 import type {LibraryCollection, LibraryPage as Page, LibrarySearch} from '../../services/library';
+import {buttonClasses} from '../ui/Button';
 
 // What is shown on the right: games of a collection or search results.
 type View = { kind: 'collection'; id: number; name: string } | { kind: 'search'; search: LibrarySearch };
@@ -123,22 +124,22 @@ export function LibraryPage() {
                   }}>
                 <label className="flex flex-col gap-1">{t('watch.player')}
                     <input value={draft.player ?? ''} onChange={(e) => set('player', e.target.value)} maxLength={60}
-                           className="bg-black/40 rounded px-2 py-1 w-44" data-testid="library-player"/>
+                           className="field px-2 py-1 w-44" data-testid="library-player"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.yearFrom')}
                     <input type="number" value={draft.year_from ?? ''} onChange={(e) => set('year_from', e.target.value)}
-                           className="bg-black/40 rounded px-2 py-1 w-24" data-testid="library-year-from"/>
+                           className="field px-2 py-1 w-24" data-testid="library-year-from"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.yearTo')}
                     <input type="number" value={draft.year_to ?? ''} onChange={(e) => set('year_to', e.target.value)}
-                           className="bg-black/40 rounded px-2 py-1 w-24"/>
+                           className="field px-2 py-1 w-24"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.eco')}
                     <input value={draft.eco ?? ''} onChange={(e) => set('eco', e.target.value.trim())} maxLength={3} placeholder="C60"
-                           className="bg-black/40 rounded px-2 py-1 w-20" data-testid="library-eco"/>
+                           className="field px-2 py-1 w-20" data-testid="library-eco"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.result')}
-                    <select value={draft.result ?? ''} onChange={(e) => set('result', e.target.value)} className="bg-black/40 rounded px-2 py-1">
+                    <select value={draft.result ?? ''} onChange={(e) => set('result', e.target.value)} className="field px-2 py-1">
                         <option value="">{t('watch.anyResult')}</option>
                         <option value="1-0">1-0</option>
                         <option value="0-1">0-1</option>
@@ -147,14 +148,14 @@ export function LibraryPage() {
                 </label>
                 <label className="flex flex-col gap-1">{t('library.structure')}
                     <select value={draft.structure ?? ''} onChange={(e) => set('structure', e.target.value)} data-testid="library-structure"
-                            className="bg-black/40 rounded px-2 py-1 max-w-[12rem]">
+                            className="field px-2 py-1 max-w-[12rem]">
                         <option value="">{t('watch.anyResult')}</option>
                         {STRUCTURES.map((code) => <option key={code} value={code}>{t(`structures.${code}`)}</option>)}
                     </select>
                 </label>
                 <label className="flex flex-col gap-1">{t('library.theme')}
                     <select value={draft.theme ?? ''} onChange={(e) => set('theme', e.target.value)} data-testid="library-theme"
-                            className="bg-black/40 rounded px-2 py-1 max-w-[12rem]">
+                            className="field px-2 py-1 max-w-[12rem]">
                         <option value="">{t('watch.anyResult')}</option>
                         {GAME_THEMES.map((code) => <option key={code} value={code}>{t(`themes.${code}.name`)}</option>)}
                     </select>
@@ -169,14 +170,14 @@ export function LibraryPage() {
                            onChange={(e) => setDraft((d) => ({...d, beautiful: e.target.checked || undefined}))}/>
                     {t('library.beautiful')}
                 </label>
-                <button type="submit" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold" data-testid="library-search-submit">
+                <button type="submit" className={buttonClasses('primary', 'md')} data-testid="library-search-submit">
                     {t('watch.search')}
                 </button>
             </form>
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
 
             <div className="flex flex-col lg:flex-row gap-4 items-start">
-                <aside className="w-full lg:w-80 shrink-0 bg-acacia rounded-lg border-2 border-acacia-dark p-2" data-testid="library-tree">
+                <aside className="w-full lg:w-80 shrink-0 bg-acacia rounded-lg border border-acacia-light/70 p-2" data-testid="library-tree">
                     <h2 className="font-bold text-amber-200 px-1 pb-1">{t('library.collections')}</h2>
                     {collections.length === 0
                         ? <p className="text-sm text-boxwood/70 px-1">{t('library.empty')}</p>
@@ -215,9 +216,9 @@ export function LibraryPage() {
                             {page.total > LIBRARY_PAGE && (
                                 <div className="flex gap-2 text-sm">
                                     <button type="button" disabled={offset === 0} onClick={() => setOffset((o) => Math.max(0, o - LIBRARY_PAGE))}
-                                            className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 disabled:opacity-40">{t('library.prev')}</button>
+                                            className={buttonClasses('secondary', 'sm')}>{t('library.prev')}</button>
                                     <button type="button" disabled={offset + LIBRARY_PAGE >= page.total} onClick={() => setOffset((o) => o + LIBRARY_PAGE)}
-                                            data-testid="library-next" className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 disabled:opacity-40">{t('library.next')}</button>
+                                            data-testid="library-next" className={buttonClasses('secondary', 'sm')}>{t('library.next')}</button>
                                 </div>
                             )}
                         </>

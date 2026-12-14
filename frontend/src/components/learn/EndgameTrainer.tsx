@@ -20,6 +20,7 @@ import exercisesData from '../../content/endgames.json';
 import {MUST_KNOW} from '../../content/mustKnow';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /**
  * Exercise goal: mate means deliver mate; promote means advance a pawn to promotion; convert means convert an advantage (the opponent is left with only a
@@ -93,7 +94,7 @@ export function EndgamesPage() {
                     <div className="grid sm:grid-cols-2 gap-2">
                         {EXERCISES.filter((e) => e.goal === goal).map((e) => (
                             <Link key={e.id} to={`/learn/endgames/${e.id}`} data-testid={`endgame-${e.id}`}
-                                  className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border-2 border-acacia-dark hover:border-amber-500">
+                                  className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
                                 <span>{t(`endgames.items.${e.id}` as MessageKey)}</span>
                                 {done.has(progressId(e.id)) && <Check size={16} className="text-emerald-400"/>}
                             </Link>
@@ -224,7 +225,7 @@ export function EndgameTrainerPage() {
                     )}
                     {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
                     <button type="button" onClick={reset} data-testid="endgame-reset"
-                            className="self-start px-3 py-1.5 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1">
+                            className={buttonClasses('secondary', 'md', 'self-start')}>
                         <RotateCcw size={14}/> {t('endgames.again')}
                     </button>
                 </div>

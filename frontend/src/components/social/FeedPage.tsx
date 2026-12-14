@@ -27,6 +27,8 @@ import {FEED_COMMENT_MAX, FEED_POST_MAX} from '../../config/textLimits';
 import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {LoadFailed, loadFailure, useRetry} from '../ui/LoadFailed';
+import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 
 /** New post field with an attachment; on a filter refusal it shows FlaggedNotice and lets one send it for review. */
@@ -63,7 +65,7 @@ export function Composer({initial, onPosted}: { initial: AttachmentDraft | null;
         <form onSubmit={(e) => submit(e)} className="flex flex-col gap-2 bg-black/20 rounded-md p-2 border border-amber-900/40" data-testid="feed-composer">
             {flagged && <FlaggedNotice onRephrase={() => setFlagged(false)} onSendAnyway={() => submit(undefined, true)}/>}
             <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} maxLength={FEED_POST_MAX} placeholder={t('feed.placeholder')}
-                      data-testid="feed-input" className="w-full bg-black/40 rounded px-2 py-1 text-sm resize-y"/>
+                      data-testid="feed-input" className="field w-full px-2 py-1 text-sm resize-y"/>
             {attachOpen && <AttachmentPicker draft={draft} onChange={setDraft} testId="feed" onRemove={() => {
                 setDraft(null);
                 setAttachOpen(false);
@@ -76,7 +78,7 @@ export function Composer({initial, onPosted}: { initial: AttachmentDraft | null;
                     <Paperclip size={15}/> {t('dm.attach')}
                 </button>
                 <button type="submit" disabled={sending} data-testid="feed-publish"
-                        className="px-3 py-1 rounded bg-amber-700 text-white font-bold text-sm flex items-center gap-1 disabled:opacity-50">
+                        className={buttonClasses('primary', 'md', 'flex gap-1')}>
                     <Send size={14}/> {t('feed.publish')}
                 </button>
             </div>
@@ -201,7 +203,7 @@ export function FeedPage() {
     const load = useCallback((beforeId?: number) => feedApi.following(beforeId), []);
     const list = usePostList(load);
 
-    if (!getToken()) return <p className="p-6 text-center text-boxwood/80" data-testid="feed-login">{t('feed.loginRequired')}</p>;
+    if (!getToken()) return <div className="w-full max-w-md mx-auto p-4"><GuestNotice text="feed.loginRequired" testId="feed-login"/></div>;
 
     return (
         <div className="max-w-2xl mx-auto w-full px-4 py-4 flex flex-col gap-3" data-testid="feed-page">
@@ -287,8 +289,8 @@ export function PostPage() {
                         <form onSubmit={(e) => send(e)} className="flex items-end gap-2" data-testid="comment-form">
                             <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} maxLength={FEED_COMMENT_MAX}
                                       placeholder={t('feed.commentPlaceholder')} data-testid="comment-input"
-                                      className="flex-1 min-w-0 bg-black/40 rounded px-2 py-1 text-sm resize-none"/>
-                            <button type="submit" className="px-3 py-1.5 rounded bg-amber-700 text-white text-sm" data-testid="comment-send">
+                                      className="field flex-1 min-w-0 px-2 py-1 text-sm resize-none"/>
+                            <button type="submit" className={buttonClasses('primary', 'md')} data-testid="comment-send">
                                 {t('feed.comment')}
                             </button>
                         </form>

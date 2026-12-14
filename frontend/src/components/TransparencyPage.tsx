@@ -20,6 +20,8 @@ import {downloadMyGamesPgn, runUrl, transparencyApi} from '../services/transpare
 import type {CalibrationMeta, CalibrationRun, PublicApiInfo, TuningLog} from '../services/transparency';
 import {showFailure} from '../services/failures';
 import {API_BASE_URL} from '../config/api';
+import {buttonClasses} from './ui/Button';
+import {GuestNotice} from './GuestNotice';
 
 /** Strength table row: a catalog bot and a name catalog key (for archetypes the key with the archetype: prefix). */
 interface Row extends BotStrength {
@@ -28,7 +30,7 @@ interface Row extends BotStrength {
 }
 
 // Shared section and heading classes.
-const sectionClass = 'bg-acacia p-4 rounded-lg border-2 border-acacia-dark flex flex-col gap-3';
+const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70 flex flex-col gap-3';
 const headingClass = 'text-lg font-bold text-amber-200 flex items-center gap-2';
 // Calibration methodology steps; texts are transparency.method.<step>.
 const METHOD_STEPS = ['anchors', 'pairs', 'fit', 'scale'] as const;
@@ -136,7 +138,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                     </p>
                 )}
                 <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
+                    <table className="data-table w-full text-sm">
                         <thead>
                             <tr className="text-left text-boxwood/75 border-b border-amber-900/50">
                                 <th className="py-1 pr-3 font-normal">{t('transparency.col.bot')}</th>
@@ -188,7 +190,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                 )}
                 {tuning && tuning.entries.length > 0 && (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-sm" data-testid="tuning-table">
+                        <table className="data-table w-full text-sm" data-testid="tuning-table">
                             <thead>
                                 <tr className="text-left text-boxwood/75 border-b border-amber-900/50">
                                     <th className="py-1 pr-3 font-normal">{t('transparency.tuningCol.date')}</th>
@@ -264,11 +266,11 @@ export function TransparencyPage({username = null}: { username?: string | null }
                 <p className="text-sm">{t('transparency.exportNote')}</p>
                 {logged ? (
                     <button type="button" onClick={() => void exportGames()} disabled={busy} data-testid="transparency-export"
-                            className="self-start px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-50 cursor-pointer flex items-center gap-1.5">
+                            className={buttonClasses('primary', 'md', 'self-start flex')}>
                         <Download size={15}/> {t('settings.exportGames')}
                     </button>
                 ) : (
-                    <p className="text-sm text-amber-300">{t('transparency.exportLogin')}</p>
+                    <GuestNotice text="transparency.exportLogin" compact/>
                 )}
                 {exportNote && <p className="text-sm text-amber-200" role="status" data-testid="transparency-export-note">{renderUiMessage(exportNote, t)}</p>}
                 {logged && <p className="text-xs text-boxwood/75">{t('transparency.allData')} <Link to="/settings" className="underline hover:text-amber-300">{t('settings.myData')}</Link></p>}

@@ -21,6 +21,8 @@ import type {Activity} from '../content/programs';
 import {lessonById, localized} from '../content/lessons';
 import {classicIdTitle} from '../content/classics';
 import {quietFailure, showFailure} from '../services/failures';
+import {buttonClasses} from './ui/Button';
+import {GuestNotice} from './GuestNotice';
 
 /** Lesson record code that stores programme progress (the lesson progress table, services/lessonProgress.ts). */
 export const progressId = (programId: string) => `program-${programId}`;
@@ -93,11 +95,11 @@ export function ProgramsPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('programs.title')}</h1>
             </header>
             <p className="text-boxwood/85">{t('programs.intro')}</p>
-            {!getToken() && <p className="text-amber-300 text-sm">{t('programs.loginToSave')}</p>}
+            {!getToken() && <GuestNotice text="programs.loginToSave" compact/>}
             <div className="grid sm:grid-cols-2 gap-3">
                 {PROGRAMS.map((program) => (
                     <Link key={program.id} to={`/programs/${program.id}`} data-testid={`program-${program.id}`}
-                          className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark hover:border-amber-500 flex flex-col gap-1">
+                          className="bg-acacia p-4 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col gap-1">
                         <span className="font-bold text-amber-200">{t(`programs.items.${program.id}.name`)}</span>
                         <span className="text-xs text-amber-300">{t('programs.range', {from: program.range[0], to: program.range[1]})}</span>
                         <span className="text-sm text-boxwood/85">{t(`programs.items.${program.id}.intro`)}</span>
@@ -170,7 +172,7 @@ export function ProgramPage() {
                                     })}
                                     {isCurrent && logged && (
                                         <button type="button" onClick={() => void mark(program.id, count + 1)} data-testid="session-done"
-                                                className="ml-auto px-2 py-1 rounded bg-amber-700 text-white text-xs font-bold">
+                                                className={buttonClasses('primary', 'sm', 'ml-auto')}>
                                             {t('programs.markDone')}
                                         </button>
                                     )}

@@ -26,7 +26,7 @@ export function WeekSummaryCard() {
     const sign = games.rating_delta > 0 ? '+' : '';
     return (
         <section className="mt-6 bg-black/30 rounded p-4 flex flex-col gap-2" data-testid="week-summary">
-            <h2 className="text-sm uppercase tracking-widest text-amber-500/80 font-bold">{t('weekly.title')}</h2>
+            <h2 className="text-sm text-amber-500/80 font-bold">{t('weekly.title')}</h2>
             <ul className="text-sm flex flex-col gap-1">
                 <li data-testid="week-games">{t('weekly.games', {total: games.total, wins: games.wins, draws: games.draws, losses: games.losses})}
                     {games.total > 0 && <span className="ml-2 font-mono">{sign}{games.rating_delta}</span>}</li>

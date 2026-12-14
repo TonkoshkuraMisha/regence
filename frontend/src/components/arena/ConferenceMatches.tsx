@@ -33,7 +33,7 @@ export function matchScore(value: number): string {
 export function MatchBoards({match}: { match: MatchDetail }) {
     const {t} = useI18n();
     return (
-        <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto flex flex-col gap-2" data-testid="match-boards">
+        <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto flex flex-col gap-2" data-testid="match-boards">
             <div className="flex flex-wrap items-center justify-center gap-3 text-lg font-bold text-amber-200" data-testid="match-score">
                 <span>{conferenceName(match.home, t)}</span>
                 <span className="font-mono text-2xl">{matchScore(match.home_score)} : {matchScore(match.guest_score)}</span>
@@ -46,7 +46,7 @@ export function MatchBoards({match}: { match: MatchDetail }) {
             {match.boards.length === 0 ? (
                 <p className="text-sm text-boxwood/70">{t('arenas.match.noBoards')}</p>
             ) : (
-                <table className="w-full text-sm">
+                <table className="data-table w-full text-sm">
                     <thead>
                         <tr className="text-boxwood/70 text-left">
                             <th>{t('arenas.match.board')}</th>

@@ -25,6 +25,7 @@ import {CoachCards} from './CoachCards';
 import {EvalChart} from '../gameViewer/AnalysisSummary';
 import {chartPoints} from '../gameViewer/viewerModel';
 import type {FullGameAnalysisReport, MoveEvaluationItem} from '../gameViewer/viewerModel';
+import {buttonClasses} from '../ui/Button';
 
 type Report = FullGameAnalysisReport;
 type ReportMove = MoveEvaluationItem;
@@ -139,7 +140,7 @@ export function GameSummaryPanel({gameId, playerColor, recommendation, onPlayRec
                         {t('summary.recommend', {name: recommendation.name, rating: recommendation.rating})}
                     </span>
                     <button type="button" onClick={onPlayRecommended} data-testid="summary-play"
-                            className="px-2 py-1 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold cursor-pointer">
+                            className={buttonClasses('primary', 'sm')}>
                         {t('summary.play')}
                     </button>
                 </div>

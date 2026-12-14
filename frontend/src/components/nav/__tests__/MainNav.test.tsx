@@ -137,7 +137,7 @@ describe('MainNav', () => {
     it('an item leads to its page, with the puzzle mode in the route state, and the menu closes', () => {
         renderNav();
         fireEvent.click(screen.getByTestId('nav-group-puzzles'));
-        fireEvent.click(within(screen.getByTestId('nav-panel-puzzles')).getByRole('menuitem', {name: 'Of the day'}));
+        fireEvent.click(within(screen.getByTestId('nav-panel-puzzles')).getByRole('menuitem', {name: 'Puzzle of the day'}));
         expect(screen.getByTestId('where')).toHaveTextContent('/puzzles#daily');
         expect(screen.queryByTestId('nav-panel-puzzles')).not.toBeInTheDocument();
 

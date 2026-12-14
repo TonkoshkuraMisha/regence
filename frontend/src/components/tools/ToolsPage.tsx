@@ -21,6 +21,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {OpeningExplorer} from '../OpeningExplorer';
 import {AddToRepertoire} from '../repertoire/AddToRepertoire';
 import {PositionEditor} from './PositionEditor';
+import {buttonClasses} from '../ui/Button';
 
 // Page tabs: board with a line, position editor, import.
 type Tab = 'board' | 'editor' | 'import';
@@ -130,10 +131,10 @@ export function ToolsPage() {
                 <div className="flex flex-col gap-2 max-w-2xl">
                     <p className="text-sm text-boxwood/80">{t('tools.importHint')}</p>
                     <textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={8} data-testid="tools-import-text"
-                              className="bg-black/40 rounded p-2 font-mono text-xs"/>
+                              className="field p-2 font-mono text-xs"/>
                     {importError && <p role="alert" className="text-sm text-rose-300">{t('tools.importFailed')}</p>}
                     <button type="button" onClick={doImport} data-testid="tools-import"
-                            className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('tools.import')}</button>
+                            className={buttonClasses('primary', 'lg', 'self-start')}>{t('tools.import')}</button>
                 </div>
             )}
 
@@ -144,23 +145,23 @@ export function ToolsPage() {
                                      arrows={mate?.found ? [{from: mate.line[0].slice(0, 2), to: mate.line[0].slice(2, 4), color: 'green'}] : []}/>
                         <div className="flex flex-wrap gap-2 text-sm">
                             <button type="button" onClick={() => setMoves((list) => list.slice(0, -1))} disabled={moves.length === 0}
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 <Undo2 size={14}/> {t('tools.back')}
                             </button>
                             <button type="button" onClick={() => setLine(STANDARD_FEN, [])} disabled={standard && moves.length === 0}
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 <RotateCcw size={14}/> {t('tools.reset')}
                             </button>
                             <button type="button" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 {t('common.flipBoard')}
                             </button>
                             <button type="button" onClick={exportPgn} data-testid="tools-export"
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 <Download size={14}/> {t('tools.exportPgn')}
                             </button>
                             <button type="button" onClick={() => navigate('/', {state: {analyzeFen: position.fen}})} data-testid="tools-analyze"
-                                    className="px-2 py-1 rounded bg-amber-700 text-white font-bold">
+                                    className={buttonClasses('primary', 'sm')}>
                                 {t('tools.analyzeOnBoard')}
                             </button>
                         </div>
@@ -169,12 +170,12 @@ export function ToolsPage() {
                             <span className="font-bold text-amber-200">{t('tools.findMate')}</span>
                             <label className="flex items-center gap-1">
                                 {t('tools.mateDepth')}
-                                <select value={mateDepth} onChange={(e) => setMateDepth(Number(e.target.value))} className="bg-black/40 rounded px-1">
+                                <select value={mateDepth} onChange={(e) => setMateDepth(Number(e.target.value))} className="field px-1">
                                     {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
                                 </select>
                             </label>
                             <button type="button" onClick={() => void searchMate()} disabled={searching} data-testid="tools-mate-search"
-                                    className="px-2 py-1 rounded bg-amber-700 text-white font-bold flex items-center gap-1 disabled:opacity-50">
+                                    className={buttonClasses('primary', 'sm', 'flex gap-1')}>
                                 <Search size={14}/> {t('tools.search')}
                             </button>
                             {mate && (

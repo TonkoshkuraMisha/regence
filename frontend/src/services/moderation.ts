@@ -130,10 +130,10 @@ export const moderationApi = {
     transparency: (days: TransparencyPeriod) => call<ModerationTransparencyReport>(`/transparency?days=${days}`),
     me: () => call<ModerationMe>('/me'),
     /**
-     * Report on a player or on a message (message_text — a copy of it) in a game chat (game_id) or a study room
-     * (study_code, task 46.2).
+     * Report on a player or on a message (message_text — a copy of it) in a game chat (game_id), a study room
+     * (study_code, task 46.2) or a tournament chat (arena_id, 13.12.2026).
      */
-    report: (body: { target: string; kind: 'player' | 'message'; reason: ReportReason; comment?: string; message_text?: string; game_id?: number | null; study_code?: string }) =>
+    report: (body: { target: string; kind: 'player' | 'message'; reason: ReportReason; comment?: string; message_text?: string; game_id?: number | null; study_code?: string; arena_id?: number }) =>
         call<{ id: number }>('/reports', {method: 'POST', body: JSON.stringify(body)}),
     /** Translation fix from "translation helper" mode: catalog key, current text and the proposed one. */
     suggestTranslation: (body: { language: string; key: string; current: string; suggestion: string; context: string }) =>

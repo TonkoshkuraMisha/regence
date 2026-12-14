@@ -41,8 +41,10 @@ import {FailureToasts} from './components/ui/FailureToasts';
 import {ConfirmHost} from './components/ui/ConfirmHost';
 import {lazyWindow} from './components/ui/lazyWindow';
 import {dropPushSubscription} from './services/push';
+import {BackBar, BackProvider} from './components/nav/BackBar';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
 import {everyWhileVisible} from './hooks/useTick';
+import {NotFoundPage} from './components/NotFoundPage';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
@@ -454,6 +456,7 @@ export default function App() {
     // with labels needs up to 1335 px, a signed-in player with all labels up to 1465 px).
 
     return (
+        <BackProvider>
         <div
             className={`w-full flex flex-col text-paper font-sans select-none ${
                 isSingleScreenRoute ? 'min-h-dvh xl:h-dvh xl:overflow-hidden' : 'min-h-dvh'
@@ -495,7 +498,7 @@ export default function App() {
                             </button>
                             {isProfileOpen && (
                                 <div role="menu" aria-label={t('nav.settings')}
-                                     className="absolute right-0 top-12 w-64 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl py-1 z-50 text-sm font-medium">
+                                     className="absolute right-0 top-12 w-64 bg-acacia border-2 border-amber-900/80 rounded-lg shadow-2xl py-1 z-50 text-sm font-medium">
                                     {menuButton(<SettingsIcon size={16} className="text-amber-500"/>, t('nav.settings'), () => go('/settings'))}
                                     {menuButton(<Scale size={16} className="text-amber-500"/>, t('nav.about'), () => go('/about'))}
                                     {menuButton(<Bug size={16} className="text-amber-500"/>, t('nav.reportProblem'), openReport, 'report-problem-menu')}
@@ -525,7 +528,7 @@ export default function App() {
 
                             {isProfileOpen && (
                                 <div
-                                    className="absolute right-0 top-12 w-64 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl py-2 z-50 text-boxwood-light">
+                                    className="absolute right-0 top-12 w-64 bg-acacia border-2 border-amber-900/80 rounded-lg shadow-2xl py-2 z-50 text-boxwood-light">
                                     <div className="px-4 py-2.5 border-b border-amber-900/40 flex items-center gap-3">
                                         <PlayerAvatar username={username} avatar={userProfile.avatar}
                                                       className="w-10 h-10 rounded border border-amber-900/50 shadow"/>
@@ -614,6 +617,10 @@ export default function App() {
                     )}
                 </div>
             </header>
+
+            {/* The way back from every page that is not a menu entry (owner rule 13.12.2026, nav/backTrail.ts); the board
+                screens keep their height for the board. */}
+            {!isSingleScreenRoute && <BackBar/>}
 
             <main
                 className={`flex-1 flex justify-center w-full ${
@@ -725,6 +732,8 @@ export default function App() {
                             />
                         }
                     />
+                    {/* Any other address: say so and lead home instead of a blank page (visual pass, step 7). */}
+                    <Route path="*" element={<NotFoundPage/>}/>
                 </Routes>
                 </Suspense>
                 )}
@@ -772,5 +781,6 @@ export default function App() {
                                    onClose={() => setGoogleSignup(null)}/>
             )}
         </div>
+        </BackProvider>
     );
 }

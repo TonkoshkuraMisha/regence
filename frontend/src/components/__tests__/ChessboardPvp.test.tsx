@@ -810,3 +810,33 @@ describe('a direct challenge from the profile (17.1)', () => {
         expect(screen.queryByTestId('own-challenge')).toBeNull();
     });
 });
+
+describe('back to the tournament after an arena game (owner request 13.12.2026)', () => {
+    it('a finished arena game shows a big link to the arena page, asking it to show the player\'s place', async () => {
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        await emitAct('match_found', {...MATCH, arena_id: 12, berserk_allowed: true});
+        expect(screen.queryByTestId('back-to-arena')).toBeNull();               // not while the game runs
+
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+
+        const link = screen.getByTestId('back-to-arena');
+        expect(link).toHaveAttribute('href', '/arenas/12');
+        expect(link).toHaveTextContent('Back to the tournament');
+    });
+
+    it('a game outside an arena has no such link', async () => {
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        await emitAct('match_found', MATCH);
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+        expect(screen.queryByTestId('back-to-arena')).toBeNull();
+    });
+
+    it('the next, non-arena game forgets the arena', async () => {
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        await emitAct('match_found', {...MATCH, arena_id: 12});
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+        await emitAct('match_found', {...MATCH, game_id: 6});
+        await emitAct('game_over', {game_id: 6, result: '0-1', reason: 'resignation'});
+        expect(screen.queryByTestId('back-to-arena')).toBeNull();
+    });
+});

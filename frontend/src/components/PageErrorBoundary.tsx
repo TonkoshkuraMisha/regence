@@ -7,6 +7,7 @@ import type {ErrorInfo, ReactNode} from 'react';
 import {Link} from 'react-router-dom';
 import {useI18n} from '../i18n';
 import {handleRenderError} from '../services/renderErrors';
+import {buttonClasses} from './ui/Button';
 
 /** Fallback view of a page: a message, a reload and a link to the home page. */
 function Fallback() {
@@ -16,7 +17,7 @@ function Fallback() {
             <h1 className="text-xl font-bold text-amber-200">{t('common.pageError')}</h1>
             <p className="text-boxwood/85">{t('common.pageErrorHint')}</p>
             <div className="flex flex-wrap gap-3">
-                <button type="button" onClick={() => window.location.reload()} className="px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                <button type="button" onClick={() => window.location.reload()} className={buttonClasses('primary', 'lg')}>
                     {t('common.pageReload')}
                 </button>
                 <Link to="/" className="px-4 py-2 rounded bg-black/40 text-amber-200">{t('common.pageHome')}</Link>

@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.15.0"
+    VERSION: str = "0.16.0"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -301,6 +301,8 @@ class Settings(BaseSettings):
     COMMUNITY_URL: str = ""
     # "Report a problem": reports per window from an address (or per player); invite code checks - from an address.
     RATE_LIMIT_FEEDBACK: int = 5
+    # The tournament chat (src/services/arena_chat.py): lines a player may write per RATE_LIMIT_WINDOW_S.
+    RATE_LIMIT_ARENA_CHAT: int = 12
     RATE_LIMIT_FEEDBACK_WINDOW_S: int = 3600
     RATE_LIMIT_INVITE_CHECK: int = 20
     # E-mails with links (e-mail confirmation, password reset): no more than N requests per address and per IP per window.

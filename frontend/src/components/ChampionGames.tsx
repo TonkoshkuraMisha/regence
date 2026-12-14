@@ -20,6 +20,7 @@ import {guessApi} from '../services/guess';
 import {renderUiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {quietFailure} from '../services/failures';
+import {buttonClasses} from './ui/Button';
 
 /**
  * Whether the champion plays this side: the surname matches one of the words of the name, case-insensitive
@@ -117,7 +118,7 @@ export default function ChampionGames() {
 
                 <div className="flex flex-col z-10">
                     <div
-                        className="text-amber-600 text-sm font-bold uppercase tracking-widest mb-1 flex items-center gap-2">
+                        className="text-amber-600 text-sm font-bold mb-1 flex items-center gap-2">
                         <Crown size={16}/> {t('championGames.archive')}
                     </div>
                     <h1 className="text-4xl font-bold text-amber-200 mb-2">{champion.name}</h1>
@@ -147,7 +148,7 @@ export default function ChampionGames() {
                     >
                         <ArrowLeft size={16} className="text-amber-500"/>
                     </button>
-                    <h2 className="text-sm uppercase tracking-widest text-amber-500/80 font-bold">
+                    <h2 className="text-sm text-amber-500/80 font-bold">
                         {t('championGames.chronology')}
                     </h2>
                 </div>
@@ -163,7 +164,7 @@ export default function ChampionGames() {
 
                     <table className="w-full text-left text-sm font-sans whitespace-nowrap">
                         <thead
-                            className="bg-[#1A120B] text-boxwood/60 uppercase text-xs tracking-wider sticky top-0 z-10 border-b border-amber-900/50 shadow">
+                            className="bg-room-dark text-boxwood/60 text-xs sticky top-0 z-10 border-b border-amber-900/50 shadow">
                         <tr>
                             <th className="px-4 py-4 font-medium">{t('board.moveNumber')}</th>
                             <th className="px-4 py-4 font-medium">{t('common.white')}</th>
@@ -245,7 +246,7 @@ export default function ChampionGames() {
                                                 <Link to={`/guess/${guessStarts[String(game.game_id)]}?whole=1`}
                                                       onClick={(e) => e.stopPropagation()}
                                                       data-testid={`champion-guess-${game.game_id}`}
-                                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 mr-2 bg-black/30 hover:bg-amber-900/60 text-amber-400 rounded transition border border-amber-900/40 text-xs font-bold"
+                                                      className={buttonClasses('secondary', 'sm', 'mr-2')}
                                                       title={t('guess.openFromGame')} aria-label={t('guess.openFromGame')}>
                                                     <Crown size={14}/>
                                                 </Link>
@@ -272,7 +273,7 @@ export default function ChampionGames() {
                 {/* Pagination panel */}
                 {totalGames > 0 && (
                     <div
-                        className="bg-[#1A120B] p-4 border-t border-amber-900/50 flex flex-col sm:flex-row justify-between items-center gap-4">
+                        className="bg-room-dark p-4 border-t border-amber-900/50 flex flex-col sm:flex-row justify-between items-center gap-4">
                         <div className="flex items-center gap-3 text-boxwood/60 text-sm">
                             <span className="hidden sm:inline">{t('championGames.perPage')}</span>
                             <select
@@ -282,7 +283,7 @@ export default function ChampionGames() {
                                     setLimit(Number(e.target.value));
                                     setPage(1);
                                 }}
-                                className="bg-black/40 border border-amber-900/50 rounded px-2 py-1 text-amber-200 outline-none cursor-pointer focus:border-amber-600"
+                                className="field px-2 py-1 cursor-pointer"
                             >
                                 <option value="25">25</option>
                                 <option value="50">50</option>

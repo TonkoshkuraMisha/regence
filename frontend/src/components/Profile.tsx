@@ -38,6 +38,7 @@ import {TournamentHistory} from './tournaments/TournamentHistory';
 import {Achievements} from './social/Achievements';
 import {SkillMap} from './SkillMap';
 import {quietFailure} from '../services/failures';
+import {buttonClasses} from './ui/Button';
 
 // Mapping of a profile field to a time control category, in display order.
 const RATING_CATEGORIES: Array<{ key: 'bullet_rating' | 'blitz_rating' | 'rapid_rating' | 'classical_rating'; category: RatingCategory }> = [
@@ -92,7 +93,7 @@ export function RatingTooltip({active, payload}: {
     if (!point) return null;
     const deltaColor = point.delta > 0 ? 'text-emerald-400' : point.delta < 0 ? 'text-red-400' : 'text-boxwood/60';
     return (
-        <div className="bg-[#1A120B] border border-[#7A4B31] rounded-lg px-3 py-2 text-sm font-sans shadow-heavy">
+        <div className="bg-room-dark border border-acacia-light rounded-lg px-3 py-2 text-sm font-sans shadow-heavy">
             <div className="text-boxwood/70 text-xs">{point.fullDate}</div>
             <div className="font-bold text-amber-400 font-mono">
                 {point.rating} <span className={deltaColor}>({formatRatingDelta(point.delta)})</span>
@@ -290,9 +291,9 @@ export default function Profile() {
                     <SkillMap username={profile.username}/>
                     <TournamentHistory username={profile.username}/>
                     {profile.arena_trophies && profile.arena_trophies.gold + profile.arena_trophies.silver + profile.arena_trophies.bronze > 0 && (
-                        <div className="bg-[#1A120B] border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
+                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
                              data-testid="profile-arena-trophies">
-                            <div className="text-boxwood/70 text-xs uppercase tracking-widest flex-1">{t('profile.arenaTrophies')}</div>
+                            <div className="text-boxwood/70 text-xs flex-1">{t('profile.arenaTrophies')}</div>
                             {(['gold', 'silver', 'bronze'] as const).map((medal) => (
                                 <span key={medal} className={`flex items-center gap-1 font-mono font-bold ${MEDAL_COLORS[medal]}`}
                                       title={t(`profile.medals.${medal}`)} data-testid={`profile-trophy-${medal}`}>
@@ -303,9 +304,9 @@ export default function Profile() {
                     )}
                     <ProfilePosts username={profile.username}/>
                     {profile.ladder && profile.ladder.games > 0 && (
-                        <div className="bg-[#1A120B] border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
+                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
                              data-testid="profile-ladder">
-                            <div className="text-boxwood/70 text-xs uppercase tracking-widest">{t('profile.ladder')}</div>
+                            <div className="text-boxwood/70 text-xs  ">{t('profile.ladder')}</div>
                             <div className="flex-1 h-1.5 rounded bg-black/50 overflow-hidden">
                                 <div className="h-full bg-amber-500"
                                      style={{width: `${Math.round((Math.min(profile.ladder.step, profile.ladder.total) / profile.ladder.total) * 100)}%`}}/>
@@ -321,9 +322,9 @@ export default function Profile() {
                         {RATING_CATEGORIES.map(({key, category}) => (
                             <div
                                 key={key}
-                                className="bg-[#1A120B] border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex flex-col items-center justify-center"
+                                className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex flex-col items-center justify-center"
                             >
-                                <div className="text-boxwood/60 text-[12px] uppercase tracking-widest mb-0.5 flex items-center gap-1">
+                                <div className="text-boxwood/60 text-[12px] mb-0.5 flex items-center gap-1">
                                     <Trophy size={11}/> {t(`ratingCategory.${category}`)}
                                 </div>
                                 <div className="text-2xl font-mono font-bold text-amber-400">{profile[key]}</div>
@@ -335,25 +336,25 @@ export default function Profile() {
                         (production 06.12.2026). Labels wrap instead of overflowing. */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         <div
-                            className="min-w-0 bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
+                            className="min-w-0 bg-room-dark border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
-                                className="text-boxwood/60 text-xs uppercase tracking-widest mb-1 flex items-center gap-1.5">
+                                className="text-boxwood/60 text-xs mb-1 flex items-center gap-1.5">
                                 <Swords size={14} className="shrink-0"/> {t('profile.gamesPlayed')}
                             </div>
                             <div className="text-4xl font-mono font-bold text-blue-400">{totalGames}</div>
                         </div>
                         <div
-                            className="min-w-0 bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
+                            className="min-w-0 bg-room-dark border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
-                                className="text-boxwood/60 text-xs uppercase tracking-widest mb-1 flex items-center gap-1.5">
+                                className="text-boxwood/60 text-xs mb-1 flex items-center gap-1.5">
                                 <Target size={14} className="shrink-0"/> {t('profile.winRate')}
                             </div>
                             <div className="text-4xl font-mono font-bold text-emerald-400">{winRate}%</div>
                         </div>
                         <div
-                            className="col-span-2 sm:col-span-1 min-w-0 bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
+                            className="col-span-2 sm:col-span-1 min-w-0 bg-room-dark border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
-                                className="text-boxwood/60 text-xs uppercase tracking-widest mb-1 flex items-center gap-1.5">
+                                className="text-boxwood/60 text-xs mb-1 flex items-center gap-1.5">
                                 <Crosshair size={14} className="shrink-0"/> {t('profile.winDrawLoss')}
                             </div>
                             <div className="text-2xl font-mono font-bold flex gap-2">
@@ -370,7 +371,7 @@ export default function Profile() {
 
             <div className="bg-acacia-dark border border-amber-900/40 p-5 rounded shadow-heavy">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-                    <h2 className="text-sm uppercase tracking-widest text-amber-500/80 font-bold">
+                    <h2 className="text-sm text-amber-500/80 font-bold">
                         {t('profile.ratingTrend', {category: t(`ratingCategoryInline.${chartCategory}`)})}
                     </h2>
                     <div className="flex gap-1 p-0.5 bg-black/40 rounded border border-amber-900/40 font-sans">
@@ -418,12 +419,12 @@ export default function Profile() {
 
             <div className="bg-acacia-dark border border-amber-900/40 rounded shadow-heavy overflow-hidden">
                 <div className="p-5 border-b border-amber-900/40 bg-black/20">
-                    <h2 className="text-sm uppercase tracking-widest text-amber-500/80 font-bold">{t('profile.gameHistory')}</h2>
+                    <h2 className="text-sm text-amber-500/80 font-bold">{t('profile.gameHistory')}</h2>
                 </div>
 
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm font-sans whitespace-nowrap">
-                        <thead className="bg-black/40 text-boxwood/60 uppercase text-xs tracking-wider">
+                        <thead className="bg-black/40 text-boxwood/60 text-xs ">
                         <tr>
                             <th className="px-4 py-4 font-medium">{t('common.white')}</th>
                             <th className="px-4 py-4 font-medium">{t('common.black')}</th>
@@ -543,7 +544,7 @@ export default function Profile() {
                             type="button"
                             disabled={gamesPage === 0}
                             onClick={() => setGamesPage((page) => Math.max(0, page - 1))}
-                            className="px-3 py-1.5 rounded border border-amber-900/60 bg-black/35 text-amber-200 hover:border-amber-600/60 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className={buttonClasses('secondary', 'md')}
                         >
                             {t('profile.newer')}
                         </button>
@@ -554,7 +555,7 @@ export default function Profile() {
                             type="button"
                             disabled={gamesPage + 1 >= totalPages}
                             onClick={() => setGamesPage((page) => page + 1)}
-                            className="px-3 py-1.5 rounded border border-amber-900/60 bg-black/35 text-amber-200 hover:border-amber-600/60 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className={buttonClasses('secondary', 'md')}
                         >
                             {t('profile.older')}
                         </button>

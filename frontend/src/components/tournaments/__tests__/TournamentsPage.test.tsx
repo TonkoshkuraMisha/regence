@@ -128,6 +128,33 @@ describe('tournament list (layout on shared components, owner plan 18.11)', () =
     });
 });
 
+describe('a signed-out visitor', () => {
+    it('does not ask for "my tournaments" or the career, so no refusal shows as an error', async () => {
+        setToken(null);
+        const fetchMock = stub({
+            '/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}),
+            '/bots/personalities': () => [],
+        });
+        render(<MemoryRouter><TournamentsPage/></MemoryRouter>);
+        await act(async () => {});
+        const asked = fetchMock.mock.calls.map(([input]) => new URL(input.toString(), 'http://x').pathname);
+        expect(asked.some((path) => path.endsWith('/tournaments') || path.endsWith('/tournaments/career'))).toBe(false);
+        expect(screen.getByTestId('arenas-link')).toBeInTheDocument();
+    });
+
+    it('sees one note with sign-in instead of "my tournaments", the career and the creation form (visual pass, step 9)', async () => {
+        setToken(null);
+        stub({'/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}), '/bots/personalities': () => []});
+        render(<MemoryRouter><TournamentsPage/></MemoryRouter>);
+        await act(async () => {});
+        expect(screen.getByTestId('guest-notice')).toHaveTextContent('Sign in to play a tournament');
+        expect(screen.queryByTestId('my-tournaments')).toBeNull();
+        expect(screen.queryByTestId('create-tournament')).toBeNull();
+        expect(screen.queryByTestId('career')).toBeNull();
+        expect(screen.getByTestId('time-machine-link')).toBeInTheDocument();
+    });
+});
+
 describe('creating a tournament', () => {
     it('choosing opponents by tournament size and sending', async () => {
         const fetchMock = stub({

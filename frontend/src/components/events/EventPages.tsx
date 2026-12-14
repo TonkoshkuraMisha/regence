@@ -8,7 +8,7 @@
 
 import {useCallback, useEffect, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {CalendarPlus, Swords, Users} from 'lucide-react';
+import {CalendarPlus, LogIn, Swords, Users} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
@@ -20,6 +20,9 @@ import {confirmAction} from '../../services/confirm';
 import {showFailure} from '../../services/failures';
 import {playerLabel} from '../PlayerNameLink';
 import {everyWhileVisible} from '../../hooks/useTick';
+import {Button, ButtonLink, buttonClasses} from '../ui/Button';
+import {EmptyState} from '../ui/Indicators';
+import {requestSignIn} from '../../services/signInRequest';
 
 const SCOPES: readonly EventScope[] = ['open', 'for_me', 'mine'];
 // How often an open tournament page refreshes (ms): entries, the round and the status change while it is open.
@@ -57,28 +60,38 @@ export function EventsPage() {
                 <h1 className="text-2xl font-bold text-amber-200 flex items-center gap-2"><Swords className="text-amber-400"/> {t('events.title')}</h1>
                 {signedIn && (
                     <Link to="/events/new" data-testid="events-new"
-                          className="flex items-center gap-1.5 px-3 py-2 rounded bg-amber-700 text-white font-bold">
+                          className={buttonClasses('primary', 'lg', 'flex')}>
                         <CalendarPlus size={16}/> {t('events.new')}
                     </Link>
                 )}
             </header>
             <p className="text-boxwood/85">{t('events.intro')}</p>
-            <nav className="flex flex-wrap gap-2" role="tablist">
-                {SCOPES.filter((s) => signedIn || s === 'open').map((s) => (
+            {/* A visitor has only the open tab: a lone tab is no choice, so the row is not drawn. */}
+            {signedIn && <nav className="flex flex-wrap gap-2" role="tablist">
+                {SCOPES.map((s) => (
                     <button key={s} type="button" role="tab" aria-selected={scope === s} onClick={() => setScope(s)}
                             data-testid={`events-tab-${s}`}
                             className={`px-3 py-1.5 rounded border ${scope === s ? 'border-amber-400 text-amber-200' : 'border-acacia-dark text-boxwood/80'}`}>
                         {t(`events.scopes.${s}`)}
                     </button>
                 ))}
-            </nav>
+            </nav>}
             {events === null ? <p className="text-sm text-boxwood/60" data-testid="events-loading">{t('events.loading')}</p>
-                : events.length === 0 ? <p className="text-sm text-boxwood/70" data-testid="events-empty">{t('events.empty')}</p> : (
+                : events.length === 0 ? (
+                    // An empty list is an invitation: whoever is signed in can announce a tournament (visual pass, step 8).
+                    <div data-testid="events-empty">
+                        <EmptyState icon={<CalendarPlus size={28}/>} title={t('events.empty')}
+                                    description={t(signedIn ? 'events.emptyHint' : 'events.emptyGuest')}
+                                    action={signedIn
+                                        ? <ButtonLink to="/events/new" variant="primary" data-testid="events-empty-new">{t('events.new')}</ButtonLink>
+                                        : <Button icon={<LogIn size={15}/>} onClick={requestSignIn} data-testid="events-empty-sign-in">{t('nav.login')}</Button>}/>
+                    </div>
+                ) : (
                 <ul className="flex flex-col gap-2">
                     {events.map((e) => (
                         <li key={e.id}>
                             <Link to={`/events/${e.id}`} data-testid={`event-${e.id}`}
-                                  className="flex flex-col gap-0.5 px-3 py-2 rounded border-2 bg-acacia border-acacia-dark hover:border-amber-400">
+                                  className="flex flex-col gap-0.5 px-3 py-2 rounded-md border bg-acacia border-acacia-light/70 hover:border-amber-500 transition-colors focus-visible:outline-2 focus-visible:outline-amber-300">
                                 <span className="font-bold">{e.title}{e.cancelled && <span className="ml-2 text-xs text-rose-300">{t('events.cancelled')}</span>}</span>
                                 <span className="text-sm text-boxwood/80">{facts(e, i18n)}</span>
                             </Link>
@@ -109,7 +122,7 @@ function OrganiserPlayers({players, busy, onRemove}: {
                             <>
                                 <select value={reason} aria-label={t('events.reasonLabel')} data-testid={`event-reason-${p.entry}`}
                                         onChange={(e) => setReasons({...reasons, [p.entry]: e.target.value as RemoveReason})}
-                                        className="px-1 py-0.5 rounded bg-acacia-dark border border-acacia-dark">
+                                        className="field px-1 py-0.5 border-acacia-dark">
                                     {REMOVE_REASONS.map((r) => <option key={r} value={r}>{t(`events.reasons.${r}`)}</option>)}
                                 </select>
                                 <button type="button" disabled={busy} onClick={() => onRemove(p, reason)} data-testid={`event-remove-${p.entry}`}
@@ -227,7 +240,6 @@ export function EventPage() {
 
     return (
         <div className="w-full max-w-3xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="event-page">
-            <Link to="/events" className="text-sm text-amber-400 hover:underline">{t('events.title')}</Link>
             <h1 className="text-2xl font-bold text-amber-200" data-testid="event-title">{event.title}</h1>
             <p className="text-sm text-boxwood/80">{facts(event, i18n)}</p>
             <p className="text-sm text-boxwood/80 flex items-center gap-1.5">
@@ -250,11 +262,11 @@ export function EventPage() {
                     {me.may_enter && me.needs_code && (
                         <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t('events.codePlaceholder')}
                                aria-label={t('events.codePlaceholder')} data-testid="event-code"
-                               className="px-2 py-1.5 rounded bg-acacia-dark border border-acacia-dark font-mono uppercase"/>
+                               className="field px-2 py-1.5 border-acacia-dark font-mono"/>
                     )}
                     {me.may_enter && (
                         <button type="button" onClick={() => act(() => eventsApi.join(id, code || undefined))} data-testid="event-join"
-                                className="px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                                className={buttonClasses('primary', 'lg')}>
                             {me.withdrawn ? t('events.comeBack') : t('events.join')}
                         </button>
                     )}

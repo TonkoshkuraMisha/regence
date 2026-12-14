@@ -21,9 +21,10 @@ import {
 import type {FieldEntry, HistoricEvent} from '../../services/timeMachine';
 import {LegendsSeason, LegendsWeek} from './LegendsWeek';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 // Shared look of a page section card.
-const sectionClass = 'bg-acacia p-4 rounded-lg border-2 border-acacia-dark';
+const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70';
 /**
  * Timeline periods - by eras of tournament life: the first tournaments, the classics of the end of the century, the years before the world war and
  * the interwar time. A period starts at the given year and lasts until the next one; the last - to the end of the timeline.
@@ -132,12 +133,12 @@ function EventCard({event, control, busy, onStart}: {
             <div className="flex flex-wrap items-center gap-3">
                 {event.active_id !== null ? (
                     <Link to={`/tournaments/${event.active_id}`} data-testid={`continue-${event.key}`}
-                          className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600">
+                          className={buttonClasses('primary', 'lg')}>
                         {t('timeMachine.continue')}
                     </Link>
                 ) : (
                     <button type="button" disabled={busy} onClick={() => onStart(event)} data-testid={`start-${event.key}`}
-                            className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 disabled:opacity-50 cursor-pointer">
+                            className={buttonClasses('primary', 'lg')}>
                         {t('timeMachine.enter', {control})}
                     </button>
                 )}
@@ -209,7 +210,7 @@ export function TimeMachinePage() {
             <div className={`${sectionClass} flex flex-wrap items-center gap-3`}>
                 <label htmlFor="tm-control" className="text-sm">{t('timeMachine.control')}</label>
                 <select id="tm-control" value={chosen.id} data-testid="tm-control"
-                        onChange={(e) => setControl(e.target.value)} className="bg-black/40 rounded px-2 py-1 text-sm">
+                        onChange={(e) => setControl(e.target.value)} className="field px-2 py-1 text-sm">
                     {controls.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                 </select>
                 <span className="text-xs text-boxwood/65">{t('timeMachine.controlHint')}</span>

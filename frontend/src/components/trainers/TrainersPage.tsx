@@ -26,6 +26,8 @@ import {PLACEMENT_PUZZLES, TOUR_SIZES} from '../../trainers/boardPuzzles';
 import {COORD_TRAINERS, levelToOptions, optionsToLevel} from '../../trainers/coordinates';
 import type {CoordTrainer} from '../../trainers/coordinates';
 import {quietFailure, showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 /** Number of levels in the picker (1-10); placement, knight-tour and coordinates trainers have their own list. */
 const LEVELS = 10;
@@ -50,7 +52,7 @@ export function TrainersPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('trainers.title')}</h1>
             </header>
             <p className="text-boxwood/85">{t('trainers.intro')}</p>
-            {!getToken() && <p className="text-sm text-amber-300">{t('trainers.loginToSave')}</p>}
+            {!getToken() && <GuestNotice text="trainers.loginToSave" compact/>}
             <Link to="/workout" data-testid="trainer-workout"
                   className="bg-amber-900/40 p-4 rounded-lg border-2 border-amber-600 hover:border-amber-400 flex flex-col gap-1">
                 <span className="font-bold text-amber-200">{t('workout.title')}</span>
@@ -84,7 +86,7 @@ export function TrainersPage() {
             <div className="grid sm:grid-cols-2 gap-3">
                 {TRAINER_IDS.map((id) => (
                     <Link key={id} to={`/train/${id}`} data-testid={`trainer-${id}`}
-                          className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark hover:border-amber-500 flex flex-col gap-1">
+                          className="bg-acacia p-4 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col gap-1">
                         <span className="font-bold text-amber-200">{t(`trainers.${id}.title`)}</span>
                         <span className="text-sm text-boxwood/80">{t(`trainers.${id}.rules`)}</span>
                         {records[id] && (
@@ -172,7 +174,7 @@ export function TrainerPage() {
                     <label className="flex items-center gap-2 text-sm">
                         {t('trainers.level')}
                         <select value={level} onChange={(e) => setLevel(Number(e.target.value))} data-testid="trainer-level"
-                                className="bg-black/40 rounded px-2 py-1">
+                                className="field px-2 py-1">
                             {id === 'board_placement' ? PLACEMENT_PUZZLES.map((p, i) => (
                                 <option key={p.id} value={i + 1}>{t(`trainers.boardPuzzles.puzzles.${p.id}` as never)}</option>
                             )) : id === 'knight_tour' ? TOUR_SIZES.map((size, i) => (
@@ -182,7 +184,7 @@ export function TrainerPage() {
                     </label>
                     )}
                     <button type="button" onClick={start} data-testid="trainer-start"
-                            className="px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                            className={buttonClasses('primary', 'lg')}>
                         {t(outcome ? 'trainers.again' : 'trainers.start')}
                     </button>
                 </div>

@@ -125,12 +125,12 @@ export function CorrespondencePage() {
                         <span className="text-boxwood/80">{t('correspondence.opponent')}</span>
                         <input value={opponent} onChange={(e) => setOpponent(e.target.value)} maxLength={50}
                                placeholder={t('correspondence.opponentHint')} data-testid="corr-opponent"
-                               className="px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light"/>
+                               className="field"/>
                     </label>
                     <label className="flex flex-col gap-1">
                         <span className="text-boxwood/80">{t('correspondence.days')}</span>
                         <select value={days} onChange={(e) => setDays(Number(e.target.value))} data-testid="corr-days"
-                                className="px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light">
+                                className="field">
                             {(data?.days_options ?? [days]).map((d) => (
                                 <option key={d} value={d}>{t('correspondence.daysOption', {days: d})}</option>
                             ))}
@@ -139,7 +139,7 @@ export function CorrespondencePage() {
                     <label className="flex flex-col gap-1">
                         <span className="text-boxwood/80">{t('correspondence.color')}</span>
                         <select value={color} onChange={(e) => setColor(e.target.value as ChallengeColor)} data-testid="corr-color"
-                                className="px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light">
+                                className="field">
                             {COLORS.map((c) => <option key={c} value={c}>{t(`correspondence.colors.${c}`)}</option>)}
                         </select>
                     </label>

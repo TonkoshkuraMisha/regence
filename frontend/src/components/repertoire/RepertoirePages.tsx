@@ -20,6 +20,8 @@ import {OpeningExplorer} from '../OpeningExplorer';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
+import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 // Style of the editor panel's secondary button (extracted so as not to repeat a long class string).
 const BUTTON = 'px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40';
@@ -86,7 +88,7 @@ export function RepertoireListPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('repertoire.title')}</h1>
             </header>
             <p className="text-boxwood/85">{t('repertoire.intro')}</p>
-            {!logged && <p className="text-amber-300" data-testid="repertoire-login">{t('repertoire.loginRequired')}</p>}
+            {!logged && <GuestNotice text="repertoire.loginRequired" testId="repertoire-login"/>}
             {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
 
             {logged && (
@@ -96,7 +98,7 @@ export function RepertoireListPage() {
                     <div className="grid sm:grid-cols-2 gap-2">
                         {list.map((r) => (
                             <Link key={r.id} to={`/repertoire/${r.id}`} data-testid={`repertoire-${r.id}`}
-                                  className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark hover:border-amber-500 flex flex-col">
+                                  className="bg-acacia p-3 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col">
                                 <span className="font-bold text-amber-200 break-words">
                                     {r.name || (r.starter ? t(`repertoire.starters.${r.starter}.name`) : t('repertoire.untitled'))}
                                 </span>
@@ -107,14 +109,14 @@ export function RepertoireListPage() {
                     <div className="flex flex-wrap items-center gap-2 bg-black/30 rounded-lg p-3 text-sm">
                         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={t('repertoire.namePlaceholder')}
                                aria-label={t('repertoire.namePlaceholder')} data-testid="repertoire-name"
-                               className="bg-black/40 rounded px-2 py-1 min-w-0 flex-1"/>
+                               className="field px-2 py-1 min-w-0 flex-1"/>
                         <select value={color} onChange={(e) => setColor(e.target.value as RepertoireColor)} aria-label={t('repertoire.side')}
-                                data-testid="repertoire-color" className="bg-black/40 rounded px-1 py-1">
+                                data-testid="repertoire-color" className="field px-1 py-1">
                             <option value="white">{t('repertoire.colors.white')}</option>
                             <option value="black">{t('repertoire.colors.black')}</option>
                         </select>
                         <button type="button" disabled={busy} onClick={() => void create({name, color})} data-testid="repertoire-create"
-                                className="px-3 py-1 rounded bg-amber-700 text-white font-bold disabled:opacity-50">
+                                className={buttonClasses('primary', 'md')}>
                             {t('repertoire.create')}
                         </button>
                     </div>
@@ -126,7 +128,7 @@ export function RepertoireListPage() {
                 <p className="text-sm text-boxwood/80">{t('repertoire.startersHint')}</p>
                 <div className="grid sm:grid-cols-2 gap-3">
                     {starters.map((s) => (
-                        <div key={s.id} className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark flex flex-col gap-1.5" data-testid={`starter-${s.id}`}>
+                        <div key={s.id} className="bg-acacia p-4 rounded-lg border border-acacia-light/70 flex flex-col gap-1.5" data-testid={`starter-${s.id}`}>
                             <span className="font-bold text-amber-200">{t(`repertoire.starters.${s.id}.name`)}</span>
                             <span className="text-xs text-amber-300">
                                 {t(`repertoire.colors.${s.color}`)} · {t(`repertoire.levels.${s.level}`)}{s.style ? ` · ${t(`repertoire.styles.${s.style}`)}` : ''} · {tp('repertoire.linesCount', s.lines.length)}
@@ -134,7 +136,7 @@ export function RepertoireListPage() {
                             <span className="text-sm text-boxwood/85">{t(`repertoire.starters.${s.id}.intro`)}</span>
                             {logged && (
                                 <button type="button" disabled={busy} onClick={() => void create({starter: s.id})} data-testid={`starter-use-${s.id}`}
-                                        className="self-start mt-1 px-3 py-1 rounded bg-amber-700 text-white text-sm font-bold disabled:opacity-50">
+                                        className={buttonClasses('primary', 'md', 'self-start mt-1')}>
                                     {t('repertoire.useStarter')}
                                 </button>
                             )}
@@ -257,13 +259,13 @@ export function RepertoireEditorPage() {
                 <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} data-testid="repertoire-rename"
                        placeholder={rep.starter ? t(`repertoire.starters.${rep.starter}.name`) : t('repertoire.untitled')}
                        aria-label={t('repertoire.namePlaceholder')}
-                       className="bg-black/40 rounded px-2 py-1 text-xl font-bold text-amber-200 min-w-0 flex-1"/>
+                       className="field px-2 py-1 text-xl font-bold min-w-0 flex-1"/>
                 <button type="button" onClick={() => void rename()} disabled={busy || !name.trim() || name.trim() === rep.name} className={BUTTON}>
                     {t('repertoire.save')}
                 </button>
                 <span className="text-sm text-boxwood/80">{t(`repertoire.colors.${rep.color}`)} · {tp('repertoire.movesCount', rep.moves.length)}</span>
                 <Link to={`/repertoire/${rep.id}/drill`} data-testid="repertoire-drill-link"
-                      className="px-3 py-1 rounded bg-amber-700 text-white font-bold text-sm">{t('repertoire.drill.open')}</Link>
+                      className={buttonClasses('primary', 'md')}>{t('repertoire.drill.open')}</Link>
                 <button type="button" onClick={() => void removeAll()} disabled={busy} data-testid="repertoire-delete" className={`${BUTTON} text-rose-300`}>
                     <Trash2 size={14}/> {t('repertoire.delete')}
                 </button>
@@ -296,7 +298,7 @@ export function RepertoireEditorPage() {
                     </p>
                     {fresh.length > 0 && (
                         <button type="button" onClick={() => void addNew()} disabled={busy} data-testid="repertoire-add-new"
-                                className="self-start px-3 py-1.5 rounded bg-amber-700 text-white font-bold text-sm disabled:opacity-50">
+                                className={buttonClasses('primary', 'md', 'self-start')}>
                             {tp('repertoire.addNew', fresh.length)}
                         </button>
                     )}
@@ -322,7 +324,7 @@ export function RepertoireEditorPage() {
                             <h3 className="font-bold text-amber-200">{t('repertoire.thisMove', {move: current.san})}</h3>
                             <textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={300} rows={2}
                                       aria-label={t('repertoire.comment')} placeholder={t('repertoire.comment')} data-testid="repertoire-comment"
-                                      className="bg-black/40 rounded p-2 text-xs"/>
+                                      className="field p-2 text-xs"/>
                             <div className="flex flex-wrap gap-2">
                                 <button type="button" onClick={() => void saveComment()} disabled={busy || comment === current.comment}
                                         data-testid="repertoire-comment-save" className={BUTTON}>{t('repertoire.save')}</button>
@@ -344,9 +346,9 @@ export function RepertoireEditorPage() {
                         <h3 className="font-bold text-amber-200">{t('repertoire.importPgn')}</h3>
                         <p className="text-xs text-boxwood/70">{t('repertoire.importHint')}</p>
                         <textarea value={pgn} onChange={(e) => setPgn(e.target.value)} rows={4} data-testid="repertoire-pgn"
-                                  aria-label={t('repertoire.importPgn')} className="bg-black/40 rounded p-2 font-mono text-xs"/>
+                                  aria-label={t('repertoire.importPgn')} className="field p-2 font-mono text-xs"/>
                         <button type="button" onClick={() => void importPgn()} disabled={busy || !pgn.trim()} data-testid="repertoire-import"
-                                className="self-start px-3 py-1 rounded bg-amber-700 text-white font-bold disabled:opacity-50">
+                                className={buttonClasses('primary', 'md', 'self-start')}>
                             {t('repertoire.import')}
                         </button>
                     </section>

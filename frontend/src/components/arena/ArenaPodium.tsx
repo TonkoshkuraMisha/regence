@@ -42,7 +42,7 @@ export function ArenaPodium({standings, summary}: { standings: ArenaStanding[]; 
     const onStand = standings.filter((s) => s.games > 0);
     const dash = (value: number | null) => (value === null ? '—' : `${value}%`);
     return (
-        <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem] min-w-0"
+        <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem] min-w-0"
                  data-testid="arena-podium">
             <div className="flex justify-center items-start gap-2 sm:gap-6 min-w-0">
                 {STAND_ORDER.map((place) => {

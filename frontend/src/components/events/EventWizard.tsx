@@ -23,10 +23,15 @@ import type {ControlCategory, Step, WizardState} from '../../services/eventWizar
 import {useKidMode} from '../../services/kidMode';
 import {teamsApi} from '../../services/teams';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 const AUDIENCES: readonly EventAudience[] = ['open', 'club', 'team', 'invited', 'code'];
 
-const field = 'px-2 py-1.5 rounded bg-acacia-dark border border-acacia-dark text-boxwood-light';
+// Text, number and date fields; scheme-dark draws the browser's own parts (number spinners, the date picker icon) dark,
+// as the site's selects are (index.css).
+const field = 'field';
+// Radio buttons in the site's amber, as the other native choices of the site (owner, 13.12: no browser-blue controls).
+const choice = 'accent-amber-600 scheme-dark cursor-pointer disabled:cursor-not-allowed';
 
 export function EventWizard() {
     const {t, tp, date} = useI18n();
@@ -111,16 +116,19 @@ export function EventWizard() {
                 <div className="flex flex-col gap-3">
                     <fieldset className="flex flex-col gap-1">
                         <legend>{t('events.wizard.who')}</legend>
-                        {AUDIENCES.map((audience) => (
-                            <label key={audience} className="flex items-center gap-2">
-                                <input type="radio" name="audience" checked={state.audience === audience}
-                                       disabled={(audience === 'club' && clubs.length === 0) || (audience === 'team' && !team)}
-                                       onChange={() => set({audience, audienceRef: audience === 'club' ? clubs[0]?.id ?? null
-                                           : audience === 'team' ? team?.id ?? null : null})}
-                                       data-testid={`audience-${audience}`}/>
-                                {t(`events.audiences.${audience}`)}
-                            </label>
-                        ))}
+                        {AUDIENCES.map((audience) => {
+                            // A club needs a club the player coaches, a team needs the player's team: otherwise shown dimmed.
+                            const unavailable = (audience === 'club' && clubs.length === 0) || (audience === 'team' && !team);
+                            return (
+                                <label key={audience} className={`flex items-center gap-2 ${unavailable ? 'opacity-50' : ''}`}>
+                                    <input type="radio" name="audience" checked={state.audience === audience} disabled={unavailable}
+                                           onChange={() => set({audience, audienceRef: audience === 'club' ? clubs[0]?.id ?? null
+                                               : audience === 'team' ? team?.id ?? null : null})}
+                                           data-testid={`audience-${audience}`} className={choice}/>
+                                    {t(`events.audiences.${audience}`)}
+                                </label>
+                            );
+                        })}
                     </fieldset>
                     {state.audience === 'club' && clubs.length > 1 && (
                         <select value={state.audienceRef ?? ''} onChange={(e) => set({audienceRef: Number(e.target.value)})} className={field}
@@ -162,7 +170,7 @@ export function EventWizard() {
                         {(['swiss', 'arena'] as const).map((format) => (
                             <label key={format} className="flex items-start gap-2">
                                 <input type="radio" name="format" checked={state.format === format} onChange={() => set({format})}
-                                       data-testid={`format-${format}`}/>
+                                       data-testid={`format-${format}`} className={`${choice} mt-1`}/>
                                 <span><b>{t(`events.formats.${format}`)}</b> — {t(`events.formats.${format}About`)}</span>
                             </label>
                         ))}
@@ -226,7 +234,7 @@ export function EventWizard() {
                     {startValid(state) && <p className="text-sm text-boxwood/80">{date(state.startsAtLocal, 'numericDateTime')}</p>}
                     {!startValid(state) && <p className="text-sm text-rose-300" data-testid="wizard-bad-start">{t('events.wizard.badStart')}</p>}
                     <button type="button" onClick={publish} disabled={!canPublish} data-testid="wizard-publish"
-                            className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold disabled:opacity-50">{t('events.wizard.publish')}</button>
+                            className={buttonClasses('primary', 'lg', 'self-start')}>{t('events.wizard.publish')}</button>
                 </div>
             )}
 

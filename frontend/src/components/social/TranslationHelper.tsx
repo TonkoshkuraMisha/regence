@@ -18,6 +18,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {moderationApi} from '../../services/moderation';
 import {isTranslationHelperOn, subscribeTranslationHelper} from '../../services/profileSettings';
 import {MODERATION_TEXT_MAX} from '../../config/textLimits';
+import {buttonClasses} from '../ui/Button';
 
 // Selected text: what is shown on screen and the catalogue keys where such text was found (there may be several or none).
 interface Picked {
@@ -80,7 +81,7 @@ export function TranslationHelper() {
                             {picked.keys.length === 0 ? <p className="text-rose-300" data-testid="translation-not-found">{t('translationHelper.notFound')}</p> : (
                                 <label className="flex flex-col gap-0.5">
                                     <span className="text-xs text-boxwood/70">{t('translationHelper.key')}</span>
-                                    <select value={key} onChange={(e) => setKey(e.target.value)} className="bg-black/40 rounded px-1 py-0.5 font-mono text-xs"
+                                    <select value={key} onChange={(e) => setKey(e.target.value)} className="field px-1 py-0.5 font-mono text-xs"
                                             data-testid="translation-key">
                                         {picked.keys.map((k) => <option key={k} value={k}>{k}</option>)}
                                     </select>
@@ -90,10 +91,10 @@ export function TranslationHelper() {
                             {picked.keys.length > 0 && (
                                 <>
                                     <textarea value={suggestion} onChange={(e) => setSuggestion(e.target.value)} maxLength={MODERATION_TEXT_MAX} rows={3}
-                                              aria-label={t('translationHelper.yourVersion')} className="bg-black/40 rounded px-2 py-1"
+                                              aria-label={t('translationHelper.yourVersion')} className="field px-2 py-1"
                                               data-testid="translation-suggestion"/>
                                     <button type="submit" disabled={!suggestion.trim() || suggestion.trim() === picked.shown}
-                                            className="self-start px-3 py-1 rounded bg-amber-700 text-white font-bold disabled:opacity-50">
+                                            className={buttonClasses('primary', 'md', 'self-start')}>
                                         {t('translationHelper.send')}
                                     </button>
                                 </>

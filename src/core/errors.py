@@ -181,6 +181,12 @@ ERROR_MESSAGES: dict[str, str] = {
     "arena_no_abort": "An arena game cannot be aborted: a missing first move counts as a loss",
     "arena_fair_play": "Arenas are closed while your account is flagged by the fair-play system",
     "arena_not_joined": "Join the arena first",
+    "arena_match_no_leave": "A conference match board cannot be left",
+    "arena_chat_empty": "Write something first",
+    "arena_chat_participants_only": "Only the participants of the tournament write in its chat",
+    "arena_chat_kid_mode": "The tournament chat is off in kid mode",
+    "arena_chat_flagged": "This message looks offensive - please rephrase it",
+    "arena_chat_unavailable": "The chat is unavailable right now, please try again",
     # Custom tournaments (sprint 47, src/services/event_rules.py and events.py).
     "events_off": "Custom tournaments are not available yet",
     "event_not_found": "Tournament not found",

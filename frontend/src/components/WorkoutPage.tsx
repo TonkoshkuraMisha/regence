@@ -12,6 +12,8 @@ import {errorMessage} from '../services/apiErrors';
 import {fetchWorkoutPlan} from '../services/workout';
 import {WeekSummaryCard} from './WeekSummaryCard';
 import type {WorkoutPlan, WorkoutStep} from '../services/workout';
+import {buttonClasses} from './ui/Button';
+import {GuestNotice} from './GuestNotice';
 
 // Step done: for puzzles the goal is reached, for the others a flag from the server.
 const stepDone = (step: WorkoutStep) => (step.kind === 'puzzles' ? step.done >= step.target : step.done);
@@ -45,7 +47,7 @@ export function WorkoutPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('workout.title')}</h1>
             </header>
             <p className="text-boxwood/85">{t('workout.intro')}</p>
-            {!logged && <p className="text-amber-300" data-testid="workout-login">{t('workout.loginRequired')}</p>}
+            {!logged && <GuestNotice text="workout.loginRequired" testId="workout-login"/>}
             {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
             {plan && (
                 <>
@@ -58,7 +60,7 @@ export function WorkoutPage() {
                     <ol className="flex flex-col gap-2">
                         {plan.steps.map((step) => (
                             <li key={step.kind} data-testid={`workout-${step.kind}`}
-                                className="bg-acacia rounded-lg border-2 border-acacia-dark p-3 flex gap-3 items-start">
+                                className="bg-acacia rounded-lg border border-acacia-light/70 p-3 flex gap-3 items-start">
                                 {stepDone(step)
                                     ? <CheckCircle2 className="text-emerald-400 shrink-0" size={20}/>
                                     : <Circle className="text-amber-700 shrink-0" size={20}/>}
@@ -70,7 +72,7 @@ export function WorkoutPage() {
                                                 {step.themes.map((theme) => (
                                                     <button key={theme} type="button" data-testid={`workout-theme-${theme}`}
                                                             onClick={() => navigate('/puzzles', {state: {train: {theme, blind: false}}})}
-                                                            className="px-2 py-1 rounded bg-amber-700 text-white text-xs font-bold">
+                                                            className={buttonClasses('primary', 'sm')}>
                                                         {themeName(theme)}
                                                     </button>
                                                 ))}
@@ -80,7 +82,7 @@ export function WorkoutPage() {
                                     {step.kind === 'trainer' && (
                                         <>
                                             <span className="font-bold text-amber-200">{t('workout.trainer')}</span>
-                                            <Link to={`/train/${step.trainer}`} className="self-start px-2 py-1 rounded bg-amber-700 text-white text-xs font-bold">
+                                            <Link to={`/train/${step.trainer}`} className={buttonClasses('primary', 'sm', 'self-start')}>
                                                 {trainerName(step.trainer)}
                                             </Link>
                                         </>
@@ -89,7 +91,7 @@ export function WorkoutPage() {
                                         <>
                                             <span className="font-bold text-amber-200">{t('workout.repertoire')}</span>
                                             {step.repertoire_id
-                                                ? <Link to={`/repertoire/${step.repertoire_id}/drill`} className="self-start px-2 py-1 rounded bg-amber-700 text-white text-xs font-bold">
+                                                ? <Link to={`/repertoire/${step.repertoire_id}/drill`} className={buttonClasses('primary', 'sm', 'self-start')}>
                                                     {t('workout.repertoireDue', {n: step.due})}
                                                 </Link>
                                                 : <span className="text-boxwood/70">{t('workout.repertoireNothing')}</span>}
@@ -100,7 +102,7 @@ export function WorkoutPage() {
                                             <span className="font-bold text-amber-200">{t('workout.mistake')}</span>
                                             {step.due > 0
                                                 ? <button type="button" onClick={() => navigate('/puzzles', {state: {mode: 'personal'}})}
-                                                          className="self-start px-2 py-1 rounded bg-amber-700 text-white text-xs font-bold">
+                                                          className={buttonClasses('primary', 'sm', 'self-start')}>
                                                     {t('workout.mistakeDue', {n: step.due})}
                                                 </button>
                                                 : <span className="text-boxwood/70">{t('workout.mistakeNothing')}</span>}

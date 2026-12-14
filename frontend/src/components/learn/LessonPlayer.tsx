@@ -10,6 +10,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {localized} from '../../content/lessons';
 import type {ChoiceStep, DemoAction, FindMoveStep, Lesson, QuestionStep, Step} from '../../content/lessons/format';
+import {buttonClasses} from '../ui/Button';
 
 /** Pause (ms) after a move in a "demonstration": the move can be seen before the next action goes. */
 export const DEMO_MOVE_MS = 600;
@@ -261,7 +262,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
 
     if (phase === 'examIntro' || phase === 'done') {
         return (
-            <div className="max-w-xl mx-auto bg-acacia p-5 rounded-lg border-2 border-acacia-dark text-boxwood-light flex flex-col gap-3"
+            <div className="max-w-xl mx-auto bg-acacia p-5 rounded-lg border border-acacia-light/70 text-boxwood-light flex flex-col gap-3"
                  data-testid={phase === 'done' ? 'lesson-done' : 'lesson-exam-intro'}>
                 <h1 className="text-xl font-bold text-amber-200">{title}</h1>
                 {phase === 'examIntro' ? (
@@ -269,7 +270,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                         <h2 className="font-bold">{t('learn.examTitle')}</h2>
                         <p>{tp('learn.examIntro', lesson.exam.length)}</p>
                         <button type="button" onClick={startExam}
-                                className="self-start px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 cursor-pointer">
+                                className={buttonClasses('primary', 'lg', 'self-start')}>
                             {t('learn.startExam')}
                         </button>
                     </>
@@ -281,7 +282,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                         <div className="flex flex-wrap gap-2">
                             {finishActions}
                             <button type="button" onClick={restart}
-                                    className="px-4 py-2 rounded-md bg-black/40 border border-amber-700/50 hover:bg-black/60 cursor-pointer">
+                                    className={buttonClasses('secondary', 'lg')}>
                                 {t('learn.review')}
                             </button>
                         </div>
@@ -315,7 +316,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                     onMove={onMove}
                 />
             </div>
-            <div className="flex-1 w-full bg-acacia p-4 rounded-lg border-2 border-acacia-dark text-boxwood-light flex flex-col gap-3">
+            <div className="flex-1 w-full bg-acacia p-4 rounded-lg border border-acacia-light/70 text-boxwood-light flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-2">
                     <h1 className="text-lg font-bold text-amber-200">{phase === 'exam' ? `${title} · ${t('learn.examTitle')}` : title}</h1>
                     <span className="text-xs font-mono text-boxwood/70" data-testid="lesson-counter">{counter}</span>
@@ -340,13 +341,13 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                 <div className="flex flex-wrap gap-2 mt-auto pt-2">
                     {phase === 'steps' && index > 0 && (
                         <button type="button" onClick={() => setIndex(index - 1)}
-                                className="px-3 py-1.5 rounded-md bg-black/40 border border-amber-800/50 hover:bg-black/60 cursor-pointer">
+                                className={buttonClasses('secondary', 'md')}>
                             {t('learn.back')}
                         </button>
                     )}
                     {step.type === 'demo' && (
                         <button type="button" onClick={() => setDemoRun((n) => n + 1)} disabled={!demoDone}
-                                className="px-3 py-1.5 rounded-md bg-black/40 border border-amber-800/50 hover:bg-black/60 disabled:opacity-40 cursor-pointer">
+                                className={buttonClasses('secondary', 'md')}>
                             {t('learn.replay')}
                         </button>
                     )}
@@ -360,7 +361,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                         <span className="text-xs text-sky-200 self-center">{localized((step as FindMoveStep).hint, language)}</span>
                     )}
                     <button type="button" onClick={next} disabled={!canGoNext}
-                            className="ml-auto px-4 py-1.5 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 disabled:opacity-40 cursor-pointer">
+                            className={buttonClasses('primary', 'lg', 'ml-auto')}>
                         {isLastStep ? t('learn.finish') : t('learn.next')}
                     </button>
                 </div>

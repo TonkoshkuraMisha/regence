@@ -18,6 +18,8 @@ import {IMPORT_COUNTS, IMPORT_PAGE, importApi, importedGamePath, opponentOf, out
 import type {ImportedGameView, ImportedList, ImportResult, ImportSource} from '../../services/gameImport';
 import {DailyImport} from './DailyImport';
 import {confirmAction} from '../../services/confirm';
+import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 // Source tab: a site by username, or pasting PGN.
 type Tab = ImportSource | 'pgn';
@@ -136,7 +138,7 @@ export function ImportPage() {
         return (
             <div className="w-full max-w-3xl mx-auto p-3 text-boxwood-light" data-testid="import-page">
                 <h1 className="text-2xl font-bold text-amber-200 mb-2">{t('gameImport.title')}</h1>
-                <p data-testid="import-login">{t('gameImport.loginFirst')}</p>
+                <GuestNotice text="gameImport.loginFirst" testId="import-login"/>
             </div>
         );
     }
@@ -151,7 +153,7 @@ export function ImportPage() {
                 <p className="text-sm text-boxwood/85">{t('gameImport.intro')}</p>
             </header>
 
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark flex flex-col gap-3">
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-col gap-3">
                 <div className="flex flex-wrap gap-1.5" role="tablist">
                     {TABS.map((key) => (
                         <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => chooseTab(key)}
@@ -167,12 +169,12 @@ export function ImportPage() {
                             <textarea value={pgn} onChange={(e) => setPgn(e.target.value)} rows={7}
                                       placeholder={t('gameImport.pgnPlaceholder')} data-testid="import-pgn"
                                       aria-label={t('gameImport.pgnPlaceholder')}
-                                      className="w-full bg-black/40 border border-amber-900/60 rounded p-2 font-mono text-xs"/>
+                                      className="field w-full p-2 font-mono text-xs"/>
                             <label className="flex flex-col gap-1 text-sm">
                                 {t('gameImport.playerName')}
                                 <input value={player} onChange={(e) => setPlayer(e.target.value)} maxLength={60}
                                        placeholder={t('gameImport.playerNameHint')} data-testid="import-player"
-                                       className="bg-black/40 border border-amber-900/60 rounded px-2 py-1.5"/>
+                                       className="field"/>
                             </label>
                         </>
                     ) : (
@@ -180,7 +182,7 @@ export function ImportPage() {
                             {t('gameImport.nick', {site: t(`gameImport.source.${tab}`)})}
                             <input value={nick} onChange={(e) => setNick(e.target.value)} maxLength={30}
                                    autoComplete="off" spellCheck={false} data-testid="import-nick"
-                                   className="bg-black/40 border border-amber-900/60 rounded px-2 py-1.5"/>
+                                   className="field"/>
                         </label>
                     )}
                     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -192,7 +194,7 @@ export function ImportPage() {
                             </button>
                         ))}
                         <button type="submit" disabled={busy || !canSubmit} data-testid="import-submit"
-                                className="ml-auto px-4 py-1.5 rounded bg-amber-700 hover:bg-amber-600 text-white font-bold disabled:opacity-40 cursor-pointer">
+                                className={buttonClasses('primary', 'lg', 'ml-auto')}>
                             {t(busy ? 'gameImport.importing' : 'gameImport.submit')}
                         </button>
                     </div>
@@ -229,11 +231,11 @@ export function ImportPage() {
                 {list && list.total > IMPORT_PAGE && (
                     <div className="flex gap-2 text-sm">
                         <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - IMPORT_PAGE))}
-                                className="px-3 py-1 rounded bg-black/30 border border-amber-900/50 disabled:opacity-40 cursor-pointer">
+                                className={buttonClasses('secondary', 'md')}>
                             {t('gameImport.prev')}
                         </button>
                         <button type="button" disabled={offset + IMPORT_PAGE >= list.total} onClick={() => setOffset(offset + IMPORT_PAGE)}
-                                className="px-3 py-1 rounded bg-black/30 border border-amber-900/50 disabled:opacity-40 cursor-pointer">
+                                className={buttonClasses('secondary', 'md')}>
                             {t('gameImport.next')}
                         </button>
                     </div>

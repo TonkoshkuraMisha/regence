@@ -13,6 +13,7 @@ import {renderUiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {clearToken} from '../services/authToken';
 import {MIN_PASSWORD_LENGTH} from '../config/passwordRules';
+import {buttonClasses} from './ui/Button';
 
 /** The guardian code's length limits (src/services/kid_mode.py, GUARDIAN_CODE_MIN_LENGTH / _MAX_LENGTH). */
 const GUARDIAN_CODE_MIN = 4;
@@ -20,7 +21,7 @@ const GUARDIAN_CODE_MAX = 32;
 
 // Shared styling classes of the window and the input field on both pages.
 const boxClass = 'w-full max-w-md bg-acacia-dark border border-amber-900/40 p-6 rounded shadow-heavy text-boxwood-light flex flex-col gap-3';
-const inputClass = 'w-full px-3 py-2 rounded bg-black/40 border border-amber-900/60 text-boxwood-light text-sm outline-none focus:border-amber-500';
+const inputClass = 'field w-full py-2';
 
 /**
  * The link's token, read once and then taken out of the address (task 43.15): it no longer stays in the browser history,
@@ -118,7 +119,7 @@ export function ResetPasswordPage() {
                     <input id="reset-repeat" type="password" autoComplete="new-password" value={repeat}
                            onChange={(e) => setRepeat(e.target.value)} className={inputClass}/>
                     <button type="submit" disabled={saving || !password}
-                            className="mt-1 px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-40 cursor-pointer">
+                            className={buttonClasses('primary', 'md', 'mt-1')}>
                         {t('emailLinks.save')}
                     </button>
                 </form>
@@ -175,7 +176,7 @@ export function GuardianCodePage() {
                     <input id="guardian-repeat" type="password" autoComplete="off" value={repeat} maxLength={GUARDIAN_CODE_MAX}
                            onChange={(e) => setRepeat(e.target.value)} className={inputClass}/>
                     <button type="submit" disabled={saving || code.length < GUARDIAN_CODE_MIN}
-                            className="mt-1 px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-40 cursor-pointer">
+                            className={buttonClasses('primary', 'md', 'mt-1')}>
                         {t('emailLinks.guardianSave')}
                     </button>
                 </form>

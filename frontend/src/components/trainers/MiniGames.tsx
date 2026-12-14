@@ -18,6 +18,7 @@ import {saveLessonProgress} from '../../services/lessonProgress';
 import {miniRoomsApi} from '../../services/miniGameRooms';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Game codes - the same as the server knows (src/services/mini_games.py); order is the order of the cards. */
 export const MINI_GAMES = ['pawn_war', 'king_pawns', 'queen_vs_pawns', 'rook_vs_pawns', 'capture_flag'] as const;
@@ -53,7 +54,7 @@ export function MiniGamesPage() {
             <div className="grid sm:grid-cols-2 gap-3">
                 {MINI_GAMES.map((id) => (
                     <Link key={id} to={`/train/games/${id}`} data-testid={`mini-${id}`}
-                          className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark hover:border-amber-500 flex flex-col gap-1">
+                          className="bg-acacia p-4 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col gap-1">
                         <span className="font-bold text-amber-200">{t(`miniGames.games.${id}.title`)}</span>
                         <span className="text-sm text-boxwood/80">{t(`miniGames.games.${id}.rules`)}</span>
                     </Link>
@@ -149,7 +150,7 @@ export function MiniGamePage() {
                         title={getToken() ? undefined : t('miniGames.room.loginToCreate')}
                         onClick={() => miniRoomsApi.create(id).then((r) => navigate(`/train/games/room/${r.code}`))
                             .catch((err) => setError(errorMessage(err, 'common.networkError')))}
-                        className="px-3 py-1.5 rounded border text-sm bg-black/35 border-amber-900/50 flex items-center gap-1 disabled:opacity-50">
+                        className={buttonClasses('secondary', 'md')}>
                     <Link2 size={14}/> {t('miniGames.room.online')}
                 </button>
             </div>

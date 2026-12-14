@@ -152,6 +152,8 @@ export interface ArenaDetail extends ArenaInfo {
     me: {
         username?: string;
         joined: boolean; waiting: boolean; current_game_id: number | null; division_arena_id?: number | null;
+        /** Left a player tournament after its start: the entry stays for the results, the arena pairs them no more. */
+        withdrawn?: boolean;
         reminder?: boolean; podium_place?: number | null;
     } | null;
 }
@@ -186,6 +188,22 @@ export interface ArenaLeague {
 }
 
 /** Request to /api/v1/arenas through the shared http.ts wrapper (token, JSON, errors). */
+/** A line of the tournament chat (src/services/arena_chat.py): id is the server's stream id, used as the poll cursor. */
+export interface ArenaChatLine {
+    id: string;
+    from: string | null;          // null - a hidden child's name (kid_mode.mask_hidden_players)
+    text: string;
+    at: number;                   // seconds since the epoch
+    mine: boolean;
+}
+
+/** The tournament chat as this player may see it: kid_mode - a child gets no chat at all. */
+export interface ArenaChat {
+    lines: ArenaChatLine[];
+    can_write: boolean;
+    kid_mode: boolean;
+}
+
 const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/arenas${path}`, init);
 
 /** Arena endpoints. list, current, get and league are open without login; the rest require a token. */
@@ -205,6 +223,14 @@ export const arenasApi = {
     leaveWaiting: (id: number, keepalive = false) =>
         call<{ waiting: boolean }>(`/${id}/leave-waiting`, {method: 'POST', ...(keepalive ? {keepalive: true} : {})}),
     /** «Remind»: a notification arrives shortly before the arena starts; forgetReminder — cancel. */
+    /** The tournament chat: lines newer than `since` (a line id), or all kept ones. */
+    chat: (id: number, since?: string) =>
+        call<ArenaChat>(`/${id}/chat${since ? `?since=${encodeURIComponent(since)}` : ''}`),
+    /** Write a line in the tournament chat (participants only); the answer is the line as stored. */
+    say: (id: number, text: string) =>
+        call<ArenaChatLine>(`/${id}/chat`, {method: 'POST', body: JSON.stringify({text})}),
+    /** Leave the arena (owner report 13.12.2026): before the start the entry is gone, after it the results stay. */
+    leave: (id: number) => call<{ left: boolean }>(`/${id}/leave`, {method: 'POST'}),
     remind: (id: number) => call<{ reminder: boolean }>(`/${id}/remind`, {method: 'POST'}),
     forgetReminder: (id: number) => call<{ reminder: boolean }>(`/${id}/remind`, {method: 'DELETE'}),
 };

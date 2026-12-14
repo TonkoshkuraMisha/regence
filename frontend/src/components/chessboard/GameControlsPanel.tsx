@@ -187,7 +187,7 @@ export function GameControlsPanel({
                             <a
                                 href={`${API_BASE_URL}/api/v1/profile/games/${gameId}/pgn`}
                                 download
-                                className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#1A120B] hover:bg-black text-amber-400 text-xs font-bold rounded-md transition shadow border border-amber-800/60"
+                                className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-room-dark hover:bg-black text-amber-400 text-xs font-bold rounded-md transition shadow border border-amber-800/60"
                             >
                                 <Download size={14}/> {t('common.downloadPgn')}
                             </a>
@@ -274,7 +274,7 @@ export function GameControlsPanel({
                             <a
                                 href={`${API_BASE_URL}/api/v1/profile/games/${savedBotGameId}/pgn`}
                                 download
-                                className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#1A120B] hover:bg-black text-amber-400 text-xs font-bold rounded-md transition shadow border border-amber-800/60"
+                                className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-room-dark hover:bg-black text-amber-400 text-xs font-bold rounded-md transition shadow border border-amber-800/60"
                             >
                                 <Download size={14}/> {t('common.downloadPgn')}
                             </a>

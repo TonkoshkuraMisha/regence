@@ -20,6 +20,8 @@ import {getToken} from '../../services/authToken';
 import {conferencesApi, countryName, localeCountry} from '../../services/conferences';
 import type {ConferencesData} from '../../services/conferences';
 import {MatchList} from './ConferenceMatches';
+import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 /** Conferences page: the season Cup, matches and the country choice form (for a signed-in player; a guest gets an invitation to sign in). */
 export function ConferencesPage() {
@@ -79,9 +81,9 @@ export function ConferencesPage() {
                 </p>
             )}
 
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto" hidden={data.table.length === 0}>
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto" hidden={data.table.length === 0}>
                 <h2 className="font-bold text-amber-200 mb-2">{t('conferences.cup', {season: data.season})}</h2>
-                <table className="w-full text-sm" data-testid="conference-cup">
+                <table className="data-table w-full text-sm" data-testid="conference-cup">
                     <thead>
                         <tr className="text-boxwood/70 text-left">
                             <th>#</th><th>{t('conferences.conference')}</th>
@@ -105,9 +107,9 @@ export function ConferencesPage() {
 
             <MatchList matches={data.matches ?? []}/>
 
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark flex flex-col gap-2" data-testid="my-country">
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-col gap-2" data-testid="my-country">
                 <h2 className="font-bold text-amber-200">{t('conferences.myCountry')}</h2>
-                {!loggedIn || !me ? <p className="text-sm">{t('conferences.loginToChoose')}</p> : (
+                {!loggedIn || !me ? <GuestNotice text="conferences.loginToChoose" compact/> : (
                     <>
                         <p className="text-sm" data-testid="my-conference">
                             {me.conference
@@ -124,13 +126,13 @@ export function ConferencesPage() {
                         <div className="flex flex-wrap items-center gap-2">
                             <select value={choice} onChange={(e) => setChoice(e.target.value)} data-testid="country-select"
                                     aria-label={t('conferences.choose')}
-                                    className="bg-black/40 rounded px-2 py-1.5 text-sm min-w-0 w-full sm:w-72">
+                                    className="field px-2 py-1.5 text-sm min-w-0 w-full sm:w-72">
                                 <option value="">{t('conferences.choose')}</option>
                                 {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
                             </select>
                             <button type="button" disabled={!choice || choice === me.country} onClick={() => save(choice)}
                                     data-testid="country-save"
-                                    className="px-4 py-1.5 rounded bg-amber-700 text-white text-sm font-bold disabled:opacity-40">
+                                    className={buttonClasses('primary', 'md')}>
                                 {t('conferences.save')}
                             </button>
                             {me.country && (

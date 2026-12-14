@@ -54,6 +54,7 @@ import {saveProfileSettings, setTranslationHelper} from '../services/profileSett
 import {clearToken, setToken} from '../services/authToken';
 import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
+import {buttonClasses} from './ui/Button';
 
 
 /** token and username are empty for a guest: then only local appearance is available. */
@@ -71,7 +72,7 @@ interface SettingsProps {
 const sectionClass = 'bg-acacia-dark border border-amber-900/40 p-5 rounded shadow-heavy';
 const headingClass = 'text-lg font-bold text-amber-200 mb-3 flex items-center gap-2';
 const inputClass =
-    'w-full px-3 py-2 rounded bg-black/40 border border-amber-900/60 text-boxwood-light text-sm outline-none focus:border-amber-500';
+    'field w-full px-3 py-2';
 const optionClass = (active: boolean) =>
     `p-2 rounded-md border text-left text-sm transition cursor-pointer flex items-center gap-2.5 ${
         active
@@ -362,7 +363,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
             <section className={sectionClass}>
                 <h2 className={headingClass}><Palette size={18} className="text-amber-400"/> {t('settings.boardAndPieces')}</h2>
 
-                <div className="text-xs uppercase tracking-wider text-boxwood/65 font-bold mb-1.5">{t('settings.board')}</div>
+                <div className="text-xs text-boxwood/65 font-bold mb-1.5">{t('settings.board')}</div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4">
                     {Object.values(BOARD_THEMES).map((theme) => {
                         const lock = lockOf('board', theme.id);
@@ -390,7 +391,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     })}
                 </div>
 
-                <div className="text-xs uppercase tracking-wider text-boxwood/65 font-bold mb-1.5">{t('settings.pieces')}</div>
+                <div className="text-xs text-boxwood/65 font-bold mb-1.5">{t('settings.pieces')}</div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {Object.values(PIECE_SETS).map((set) => {
                         const lock = lockOf('pieces', set.id);
@@ -419,9 +420,9 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                 </div>
 
                 <label className="flex flex-wrap items-center gap-2 text-sm mt-4">
-                    <span className="text-xs uppercase tracking-wider text-boxwood/65 font-bold">{t('settings.analysisTheme')}</span>
+                    <span className="text-xs text-boxwood/65 font-bold">{t('settings.analysisTheme')}</span>
                     <select value={analysisPreset} onChange={(e) => chooseAnalysisPreset(e.target.value)} data-testid="analysis-theme"
-                            className="bg-black/40 border border-amber-900/60 rounded px-2 py-1 text-boxwood-light">
+                            className="field px-2 py-1">
                         <option value="same">{t('settings.analysisSame')}</option>
                         {analysisPreset === 'custom' && <option value="custom">{t('settings.analysisCustom')}</option>}
                         {THEME_PRESETS.map((preset) => (
@@ -432,7 +433,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     </select>
                 </label>
 
-                <div className="text-xs uppercase tracking-wider text-boxwood/65 font-bold mb-1.5 mt-4">{t('settings.pageBackground')}</div>
+                <div className="text-xs text-boxwood/65 font-bold mb-1.5 mt-4">{t('settings.pageBackground')}</div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2" data-testid="page-patterns">
                     {PAGE_PATTERNS.map((pattern) => (
                         <button
@@ -472,7 +473,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         ['captured', ['value', 'kind', 'order']],
                     ] as const).map(([key, values]) => (
                         <div key={key} className="flex flex-col gap-1">
-                            <span className="text-xs uppercase tracking-wider text-boxwood/65 font-bold">{t(`settings.boardPrefs.${key}.label`)}</span>
+                            <span className="text-xs text-boxwood/65 font-bold">{t(`settings.boardPrefs.${key}.label`)}</span>
                             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t(`settings.boardPrefs.${key}.label`)}>
                                 {values.map((value) => (
                                     <button key={value} type="button" role="radio" aria-checked={boardPrefs[key] === value}
@@ -554,7 +555,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         type="button"
                         disabled={isMuted}
                         onClick={() => soundEngine.play('capture')}
-                        className="px-3 py-2 rounded-md border border-amber-900/60 bg-black/35 text-sm text-amber-200 hover:border-amber-600/60 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        className={buttonClasses('secondary', 'md')}
                     >
                         {t('settings.soundTest')}
                     </button>
@@ -668,12 +669,12 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                    data-testid="settings-email-password"/>
                             <div className="flex flex-wrap gap-2">
                                 <button type="submit" disabled={!emailInput.trim() || !emailPassword} data-testid="settings-email-send"
-                                        className="px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer disabled:opacity-40">
+                                        className={buttonClasses('primary', 'md')}>
                                     {t('settings.emailSend')}
                                 </button>
                                 {email && (
                                     <button type="button" onClick={removeEmail} disabled={!emailPassword} data-testid="settings-email-remove"
-                                            className="px-4 py-2 rounded-md bg-black/40 border border-amber-900/50 text-sm font-bold cursor-pointer disabled:opacity-40">
+                                            className={buttonClasses('secondary', 'lg')}>
                                         {t('settings.emailRemove')}
                                     </button>
                                 )}
@@ -695,7 +696,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         <h2 className={headingClass}><Download size={18} className="text-amber-400"/> {t('settings.myData')}</h2>
                         <p className="text-sm text-boxwood/80 mb-3 max-w-xl">{t('settings.myDataNote')}</p>
                         <button type="button" onClick={() => void downloadMyData()} data-testid="settings-export"
-                                className="px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer flex items-center gap-1.5">
+                                className={buttonClasses('primary', 'md', 'flex')}>
                             <Download size={15}/> {t('settings.exportData')}
                         </button>
                         <button type="button" data-testid="settings-export-games"
@@ -707,7 +708,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                         })
                                         .catch((err) => setDataError(errorMessage(err, 'settings.exportFailed')));
                                 }}
-                                className="mt-2 px-4 py-2 rounded-md bg-black/40 border border-amber-800 hover:border-amber-500 text-sm font-bold transition cursor-pointer flex items-center gap-1.5">
+                                className={buttonClasses('secondary', 'lg', 'mt-2')}>
                             <Download size={15}/> {t('settings.exportGames')}
                         </button>
                         <form onSubmit={(e) => void deleteAccount(e)} className="mt-5 flex flex-col gap-2 max-w-sm">

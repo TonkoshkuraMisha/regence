@@ -37,7 +37,7 @@ export function VacationPanel({vacation, busy, onBook}: Props) {
                             <div className="flex flex-wrap items-end gap-3">
                                 <select value={days} onChange={(e) => setDays(Number(e.target.value))}
                                         aria-label={t('correspondence.vacation.days')} data-testid="corr-vacation-days"
-                                        className="px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light">
+                                        className="field">
                                     {choices.map((d) => (
                                         <option key={d} value={d}>{t('correspondence.vacation.daysOption', {days: d})}</option>
                                     ))}

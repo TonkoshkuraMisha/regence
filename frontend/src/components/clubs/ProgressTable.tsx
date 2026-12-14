@@ -23,7 +23,7 @@ export function ProgressTable({progress, assignments}: Props) {
     if (progress.students.length === 0) return <EmptyState title={t('clubs.noStudents')}/>;
     return (
         <div className="overflow-x-auto">
-            <table className="w-full text-sm" data-testid="club-progress">
+            <table className="data-table w-full text-sm" data-testid="club-progress">
                 <thead>
                     <tr className="text-left text-boxwood/75">
                         <th className="py-1 pr-3">{t('clubs.student')}</th>

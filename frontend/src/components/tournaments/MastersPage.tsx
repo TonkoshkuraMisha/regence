@@ -16,9 +16,10 @@ import {getToken} from '../../services/authToken';
 import {getMasterConfig, getMasters, matchesQuery, sortMasters} from '../../services/masters';
 import type {Master, MasterColor, MasterGameStart, MasterOrder} from '../../services/masters';
 import {eventTitle, guestAbout, guestName} from '../../services/timeMachine';
+import {buttonClasses} from '../ui/Button';
 
 // Shared look of a page section card.
-const sectionClass = 'bg-acacia p-4 rounded-lg border-2 border-acacia-dark';
+const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70';
 // List sort orders (MasterOrder values) and colour choice for the game; labels - masters.orders.* and masters.colors.*.
 const ORDERS: MasterOrder[] = ['strength', 'years', 'name'];
 const COLORS: MasterColor[] = ['white', 'black', 'random'];
@@ -50,7 +51,7 @@ function MasterCard({master, busy, onPlay}: { master: Master; busy: boolean; onP
                 {COLORS.map((color) => (
                     <button key={color} type="button" disabled={busy} onClick={() => onPlay(master, color)}
                             data-testid={`play-${master.id}-${color}`}
-                            className="px-3 py-1.5 rounded-md bg-amber-700 text-white text-sm font-bold hover:bg-amber-600 disabled:opacity-50 cursor-pointer">
+                            className={buttonClasses('primary', 'md')}>
                         {t(`masters.colors.${color}`)}
                     </button>
                 ))}
@@ -126,12 +127,12 @@ export function MastersPage() {
                 <label className="flex items-center gap-2 text-sm min-w-0">
                     <span>{t('masters.search')}</span>
                     <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="masters-search"
-                           className="bg-black/40 rounded px-2 py-1 text-sm w-44 max-w-full"/>
+                           className="field px-2 py-1 text-sm w-44 max-w-full"/>
                 </label>
                 <label className="flex items-center gap-2 text-sm">
                     <span>{t('masters.order')}</span>
                     <select value={order} onChange={(e) => setOrder(e.target.value as MasterOrder)} data-testid="masters-order"
-                            className="bg-black/40 rounded px-2 py-1 text-sm">
+                            className="field px-2 py-1 text-sm">
                         {ORDERS.map((value) => <option key={value} value={value}>{t(`masters.orders.${value}`)}</option>)}
                     </select>
                 </label>

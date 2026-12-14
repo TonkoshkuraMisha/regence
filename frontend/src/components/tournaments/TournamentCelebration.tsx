@@ -196,7 +196,7 @@ function ResultsTable({rows, summary, title, detailLabel}: {
     }, [rows]);
     return (
         <section className="w-full rounded-xl bg-black/40 border border-amber-200/20 flex flex-col min-h-0" data-testid="celebration-table">
-            <h3 className="px-4 py-2 text-sm font-bold uppercase tracking-wide text-amber-200/90 border-b border-amber-200/15">
+            <h3 className="px-4 py-2 text-sm font-bold tracking-wide text-amber-200/90 border-b border-amber-200/15">
                 {t('celebration.standings')}
             </h3>
             {summary && (
@@ -243,7 +243,7 @@ function StatsStrip({stats}: { stats: ResultStats }) {
         <dl className="flex flex-wrap justify-center gap-2" data-testid="celebration-stats">
             {cells.map((c) => (
                 <div key={c.key} className="min-w-20 rounded-lg bg-black/35 border border-amber-200/20 px-3 py-1.5">
-                    <dt className="text-[12px] uppercase tracking-wide text-amber-200/70">{c.label}</dt>
+                    <dt className="text-[12px] tracking-wide text-amber-200/70">{c.label}</dt>
                     <dd className="text-lg font-bold text-amber-50" data-testid={`celebration-stat-${c.key}`}>{c.value}</dd>
                 </div>
             ))}
@@ -316,7 +316,7 @@ export function TournamentCelebration({place, title, size, onClose, rows, stats,
                  data-testid="celebration-scroll">
                 <div className={`relative z-[101] min-h-full flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-12 px-4 py-10 text-center ${withTable ? 'max-w-5xl mx-auto' : ''}`}>
                     <div className="flex flex-col items-center gap-3">
-                        <h2 className="regence-anim text-4xl sm:text-6xl font-black uppercase"
+                        <h2 className="regence-anim text-4xl sm:text-6xl font-black "
                             style={{
                                 color: medal.light, textShadow: `0 0 24px ${medal.glow}, 0 4px 0 ${medal.dark}`,
                                 fontFamily: "Georgia, 'Times New Roman', serif", animation: calm ? undefined : 'regence-title 0.9s ease-out both',

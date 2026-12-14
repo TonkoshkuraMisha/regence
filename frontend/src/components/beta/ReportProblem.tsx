@@ -75,7 +75,7 @@ export function ReportProblem({onClose}: { onClose: () => void }) {
                     <textarea id="report-problem-text" value={message} onChange={(e) => setMessage(e.target.value)}
                               maxLength={MESSAGE_MAX} rows={6} autoFocus data-testid="report-problem-text"
                               placeholder={t('beta.report.placeholder')}
-                              className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600 select-text"/>
+                              className="field w-full py-2 select-text"/>
                     <p className="text-xs text-boxwood/65" data-testid="report-problem-context">
                         {t('beta.report.attached', {page: context.page, version: version ?? '—', screen: context.screen})}
                     </p>

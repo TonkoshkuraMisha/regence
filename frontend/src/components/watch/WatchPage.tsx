@@ -28,6 +28,7 @@ export const BOT_GAMES_POLL_MS = 3000;
 const BOT_GAME_DIAGRAM_PX = 144;
 import {quietFailure} from '../../services/failures';
 import {everyWhileVisible} from '../../hooks/useTick';
+import {buttonClasses} from '../ui/Button';
 
 /** Page tabs: games in progress, masters' archive, collections. */
 type Tab = 'live' | 'archive' | 'collections';
@@ -131,7 +132,7 @@ function PeopleGames({noBots}: { noBots: boolean }) {
                     <span className="flex items-center gap-3">
                         <span className="text-xs text-boxwood/70">{Math.round(g.base_time_ms / 60000)}+{Math.round(g.increment_ms / 1000)} · <Eye size={12} className="inline"/> {g.spectators_count}</span>
                         <button type="button" onClick={() => navigate('/', {state: {spectate: g.game_id}})}
-                                className="px-2 py-1 rounded bg-amber-700 text-white font-bold">{t('watch.spectate')}</button>
+                                className={buttonClasses('primary', 'sm')}>{t('watch.spectate')}</button>
                     </span>
                 </li>
             ))}
@@ -165,29 +166,29 @@ function Archive() {
                   }}>
                 <label className="flex flex-col gap-1">{t('watch.player')}
                     <input value={draft.player ?? ''} onChange={(e) => set('player', e.target.value)} maxLength={60}
-                           className="bg-black/40 rounded px-2 py-1 w-44" data-testid="filter-player"/>
+                           className="field px-2 py-1 w-44" data-testid="filter-player"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.yearFrom')}
                     <input type="number" value={draft.year_from ?? ''} onChange={(e) => set('year_from', e.target.value)}
-                           className="bg-black/40 rounded px-2 py-1 w-24" data-testid="filter-year-from"/>
+                           className="field px-2 py-1 w-24" data-testid="filter-year-from"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.yearTo')}
                     <input type="number" value={draft.year_to ?? ''} onChange={(e) => set('year_to', e.target.value)}
-                           className="bg-black/40 rounded px-2 py-1 w-24"/>
+                           className="field px-2 py-1 w-24"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.eco')}
                     <input value={draft.eco ?? ''} onChange={(e) => set('eco', e.target.value.trim())} maxLength={3} placeholder="C60"
-                           className="bg-black/40 rounded px-2 py-1 w-20" data-testid="filter-eco"/>
+                           className="field px-2 py-1 w-20" data-testid="filter-eco"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.result')}
-                    <select value={draft.result ?? ''} onChange={(e) => set('result', e.target.value)} className="bg-black/40 rounded px-2 py-1">
+                    <select value={draft.result ?? ''} onChange={(e) => set('result', e.target.value)} className="field px-2 py-1">
                         <option value="">{t('watch.anyResult')}</option>
                         <option value="1-0">1-0</option>
                         <option value="0-1">0-1</option>
                         <option value="1/2-1/2">½-½</option>
                     </select>
                 </label>
-                <button type="submit" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold">{t('watch.search')}</button>
+                <button type="submit" className={buttonClasses('primary', 'md')}>{t('watch.search')}</button>
             </form>
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {page && (
@@ -267,7 +268,7 @@ export function WatchPage() {
                     </button>
                 ))}
             </div>
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark">
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70">
                 {tab === 'live' && <Live/>}
                 {tab === 'archive' && <Archive/>}
                 {tab === 'collections' && <Collections/>}

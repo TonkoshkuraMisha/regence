@@ -15,6 +15,7 @@ import {useI18n} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {moderationApi} from '../../services/moderation';
 import type {ReportReason} from '../../services/moderation';
+import {buttonClasses} from '../ui/Button';
 
 // Report reasons for a text (without "cheating", it belongs to a game) and the items of the rules page (keys civil.rules.*).
 const REASONS: ReportReason[] = ['abuse', 'spam', 'other'];
@@ -35,7 +36,7 @@ export function FlaggedNotice({onRephrase, onSendAnyway}: { onRephrase: () => vo
             <span className="text-boxwood/85">{t('civil.flaggedHint')}</span>
             <span className="flex flex-wrap gap-2">
                 <button type="button" onClick={onRephrase} data-testid="flagged-rephrase"
-                        className="px-2.5 py-1 rounded bg-amber-700 text-white font-bold">{t('civil.rephrase')}</button>
+                        className={buttonClasses('primary', 'sm')}>{t('civil.rephrase')}</button>
                 <button type="button" onClick={onSendAnyway} data-testid="flagged-send-anyway"
                         className="px-2.5 py-1 rounded border border-amber-800/70 text-boxwood/85 hover:border-amber-500">{t('civil.sendAnyway')}</button>
                 <RulesLink/>
@@ -68,10 +69,14 @@ export function TextReportButton({subject}: { subject: string }) {
     return <ReportFlag send={(reason) => moderationApi.reportText(subject, reason)}/>;
 }
 
-/** A report on a study room message: the server checks the words against the room's chat (task 46.2). */
-export function MessageReportButton({target, text, studyCode}: { target: string; text: string; studyCode: string }) {
+/**
+ * A report on a chat line - a study room's (studyCode, task 46.2) or a tournament's (arenaId, 13.12.2026): the server
+ * checks the words against that chat's copy.
+ */
+export function MessageReportButton({target, text, studyCode, arenaId}:
+                                    { target: string; text: string; studyCode?: string; arenaId?: number }) {
     return <ReportFlag send={(reason) => moderationApi.report(
-        {target, kind: 'message', reason, message_text: text, study_code: studyCode})}/>;
+        {target, kind: 'message', reason, message_text: text, study_code: studyCode, arena_id: arenaId})}/>;
 }
 
 /** The flag both reports share: the reasons open on a click, one more click sends. */

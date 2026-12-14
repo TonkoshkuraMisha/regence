@@ -31,6 +31,8 @@ import {SolutionReplay} from '../puzzles/SolutionReplay';
 import type {ReplayView} from '../puzzles/SolutionReplay';
 import {sanMoves} from '../puzzles/puzzleNotation';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 /** Lesson identifier with the final check result; a new attempt updates the record on the server. */
 export const EXAM_PROGRESS_ID = 'mates-exam';
@@ -65,8 +67,7 @@ function saveProgress(id: string, update: Parameters<typeof saveLessonProgress>[
 
 /** Hint for a guest: the mates course is available only to signed-in users (the endpoints are closed by authorization). */
 function NeedLogin() {
-    const {t} = useI18n();
-    return <p className="text-amber-300" data-testid="mates-login">{t('mateCourse.loginRequired')}</p>;
+    return <GuestNotice text="mateCourse.loginRequired" testId="mates-login"/>;
 }
 
 /** Pause before the next check puzzle after a correct solution: time to see the mate on the board. */
@@ -228,7 +229,7 @@ export function MateCoursePage() {
                                 <li key={c.code}>
                                     {c.available > 0 ? (
                                         <Link to={`/learn/mates/${c.code}`} data-testid={`mates-item-${c.code}`}
-                                              className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border-2 border-acacia-dark hover:border-amber-500">
+                                              className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
                                             <span>{i + 1}. {themeText(c.code, 'name', t)}</span>
                                             {done && <Check size={16} className="text-emerald-400"/>}
                                         </Link>
@@ -243,7 +244,7 @@ export function MateCoursePage() {
                         })}
                     </ol>
                     <Link to="/learn/mates/exam" data-testid="mates-exam-link"
-                          className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold flex items-center gap-2">
+                          className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
                         <Timer size={16}/> {t('mateCourse.examTitle', {minutes: overview.exam_minutes})}
                     </Link>
                     {exam?.exam_score != null && (
@@ -314,7 +315,7 @@ export function MateConstructionPage() {
                     )}
                     {total !== null && total > 0 && (
                         <button type="button" onClick={() => open(0)} data-testid="mates-start"
-                                className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold flex items-center gap-2">
+                                className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
                             {t('mateCourse.startTasks', {total})} <ArrowRight size={16}/>
                         </button>
                     )}
@@ -329,14 +330,14 @@ export function MateConstructionPage() {
                     {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
                     {results.length === index + 1 && !finished && (
                         <button type="button" onClick={() => open(index + 1)} data-testid="mates-next"
-                                className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold flex items-center gap-2">
+                                className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
                             {t('mateCourse.nextTask')} <ArrowRight size={16}/>
                         </button>
                     )}
                     {finished && (
                         <div className="bg-black/40 rounded p-3 flex flex-wrap items-center gap-3" data-testid="mates-finished">
                             <span>{t('mateCourse.constructionDone', {solved: solvedCount, total})}</span>
-                            <Link to="/learn/mates" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold">{t('mateCourse.backToCourse')}</Link>
+                            <Link to="/learn/mates" className={buttonClasses('primary', 'md')}>{t('mateCourse.backToCourse')}</Link>
                         </div>
                     )}
                 </>
@@ -438,7 +439,7 @@ export function MateExamPage() {
                     )}
                     {!over && <p className="text-boxwood/85">{t('mateCourse.examIntro')}</p>}
                     <button type="button" onClick={() => void start()} data-testid="mates-exam-start"
-                            className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold flex items-center gap-2">
+                            className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
                         <Timer size={16}/> {t(over ? 'mateCourse.examAgain' : 'mateCourse.examStart')}
                     </button>
                 </>
@@ -454,7 +455,7 @@ export function MateExamPage() {
                         <CoursePuzzle key={puzzle.id} puzzle={puzzle} onDone={done}>
                             {reviewing && (
                                 <button type="button" onClick={next} data-testid="mates-exam-next"
-                                        className="self-start px-4 py-2 rounded bg-amber-700 hover:bg-amber-600 text-white font-bold flex items-center gap-2 cursor-pointer">
+                                        className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
                                     {t(current + 1 < (plan?.length ?? 0) ? 'mateCourse.nextTask' : 'mateCourse.examFinish')}
                                     <ArrowRight size={16}/>
                                 </button>

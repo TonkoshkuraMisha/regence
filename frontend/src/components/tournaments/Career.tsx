@@ -12,10 +12,12 @@ import {Lock, Medal, Star} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
+import {getToken} from '../../services/authToken';
 import {getCareer, startCareerStage} from '../../services/tournaments';
 import type {CareerStage} from '../../services/tournaments';
 import {ladderOpponentName} from '../../config/players';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 // Medal badge colour classes by place (index is the place; no colour for places above third).
 const MEDALS = ['', 'text-yellow-400', 'text-slate-300', 'text-amber-600'];
@@ -28,7 +30,9 @@ export function Career() {
     const [error, setError] = useState<UiMessage | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
 
+    // The career is a signed-in player's: a visitor's page does not ask for it (no refusal toast).
     useEffect(() => {
+        if (!getToken()) return;
         getCareer().then((r) => setStages(r.stages)).catch(showFailure('common.networkError'));
     }, []);
 
@@ -53,7 +57,7 @@ export function Career() {
         : t(s.invitational ? 'career.invitational' : 'career.stage', {n: s.number});
 
     return (
-        <section className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark flex flex-col gap-3" data-testid="career">
+        <section className="bg-acacia p-4 rounded-lg border border-acacia-light/70 flex flex-col gap-3" data-testid="career">
             <div>
                 <h2 className="text-lg font-bold text-amber-200">{t('career.title')}</h2>
                 <p className="text-sm text-boxwood/80">{t('career.intro')}</p>
@@ -87,7 +91,7 @@ export function Career() {
                         {s.unlocked && (
                             <button type="button" onClick={() => void start(s.key)} disabled={busy !== null}
                                     data-testid={`career-start-${s.key}`}
-                                    className="self-start mt-1 px-3 py-1 rounded bg-amber-700 text-white text-sm font-bold hover:bg-amber-600 disabled:opacity-50">
+                                    className={buttonClasses('primary', 'md', 'self-start mt-1')}>
                                 {t(s.best_place !== null ? 'career.replay' : 'career.play')}
                             </button>
                         )}

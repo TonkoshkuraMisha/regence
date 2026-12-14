@@ -264,7 +264,3 @@ export function pairHalfMoves(history: Array<{ san: string }>, startFen?: string
     return pairs;
 }
 
-/** Index of the ply currently on the board: for the live position (viewIndex === -1) it is the last move of the history. */
-export function prevIndexHelper(viewIndex: number, historyLength: number): number {
-    return viewIndex === -1 ? historyLength - 1 : viewIndex;
-}

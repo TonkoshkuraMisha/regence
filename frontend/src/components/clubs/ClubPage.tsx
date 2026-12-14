@@ -8,7 +8,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
 import {Link, useNavigate, useParams} from 'react-router-dom';
-import {ArrowLeft, Copy, RefreshCw, School, UserMinus} from 'lucide-react';
+import {Copy, RefreshCw, School, UserMinus} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
@@ -26,7 +26,7 @@ import {ProgressTable} from './ProgressTable';
 import {ClubTableSection} from './ClubTableSection';
 import {confirmAction} from '../../services/confirm';
 
-const FIELD = 'px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light';
+const FIELD = 'field';
 
 function ClubSettings({club, onSaved, onDisband}: {
     club: ClubView; onSaved: (name: string, about: string, listed: boolean) => void; onDisband: () => void;
@@ -156,16 +156,9 @@ export function ClubPage() {
         }
     };
 
-    const back = (
-        <Link to="/clubs" className="inline-flex items-center gap-1 text-sm text-amber-300 hover:underline">
-            <ArrowLeft size={14}/>{t('clubs.back')}
-        </Link>
-    );
-
     if (!club) {
         return (
             <Page width="narrow" testId="club-page">
-                {back}
                 {error ? <p role="alert" className="text-rose-300 text-sm">{renderUiMessage(error, t)}</p>
                     : <p className="text-sm text-boxwood/75">{t('clubs.loading')}</p>}
             </Page>
@@ -175,7 +168,6 @@ export function ClubPage() {
     if (club.public === true) {
         return (
             <Page width="narrow" testId="club-page">
-                {back}
                 <PageHeader icon={<School size={22}/>} title={club.name} description={t('clubs.coachLine', {coach: club.coach ?? '?'})}/>
                 {getToken() && <p className="-mt-2 mb-3 text-right"><TextReportButton subject={`club:${id}`}/></p>}
                 {error && <p role="alert" className="text-rose-300 text-sm mb-3">{renderUiMessage(error, t)}</p>}
@@ -197,7 +189,6 @@ export function ClubPage() {
 
     return (
         <Page width="wide" testId="club-page">
-            {back}
             <PageHeader icon={<School size={22}/>} title={view.name}
                         description={view.about || t('clubs.coachLine', {coach: view.coach ?? '?'})}/>
             {!view.is_coach && <p className="-mt-2 mb-3 text-right"><TextReportButton subject={`club:${id}`}/></p>}
@@ -206,7 +197,7 @@ export function ClubPage() {
                 <Section title={t('clubs.invite')} aside={t('clubs.studentsOf', {count: view.students, max: view.max_students})}>
                     <p className="text-sm text-boxwood/80">{t('clubs.inviteHint')}</p>
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <code className="px-2 py-1 rounded bg-black/40 tracking-widest text-amber-200" data-testid="club-invite-code">
+                        <code className="px-2 py-1 rounded bg-black/40 text-amber-200" data-testid="club-invite-code">
                             {view.invite_code}
                         </code>
                         <Button size="sm" icon={<Copy size={13}/>} onClick={() => copy(inviteLink(view.invite_code!))}>

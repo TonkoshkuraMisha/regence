@@ -19,6 +19,8 @@ import {LessonPlayer} from './LessonPlayer';
 import {getToken} from '../../services/authToken';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 /** Lesson progress of a signed-in user by lesson_id and a "loaded" flag; a guest has no request, loaded is true at once. */
 function useProgress(): [Record<string, LessonProgress>, boolean] {
@@ -59,7 +61,7 @@ export function LearnPage() {
     return (
         <Page testId="learn-page">
             <PageHeader title={t('learn.title')} icon={<Glyph name="chalkboard" size={32}/>} description={t('learn.intro')}/>
-            {!getToken() && <p className="text-sm text-amber-300">{t('learn.loginToSave')}</p>}
+            {!getToken() && <GuestNotice text="learn.loginToSave" compact/>}
             <Card variant="hero" to="/learn/course" testId="learn-course-link" icon={<Glyph name="books" size={32}/>}
                   title={t('supercourse.title')} description={t('supercourse.card')}/>
             <Section title={t('learn.trainers')}>
@@ -173,11 +175,11 @@ export function LessonPage() {
                 })}
                 finishActions={following ? (
                     <Link to={`/learn/${following.id}`}
-                          className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600">
+                          className={buttonClasses('primary', 'lg')}>
                         {t('learn.nextLesson')}
                     </Link>
                 ) : (
-                    <Link to="/learn" className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600">
+                    <Link to="/learn" className={buttonClasses('primary', 'lg')}>
                         {t('learn.toCourses')}
                     </Link>
                 )}

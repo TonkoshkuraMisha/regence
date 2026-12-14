@@ -41,11 +41,13 @@ import {tournamentRows, tournamentStats, tournamentSummary} from '../../services
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from './TournamentCelebration';
 import {tournamentTitle} from './TournamentGameBar';
 import {Career} from './Career';
+import {GuestNotice} from '../GuestNotice';
 import {getToken} from '../../services/authToken';
 import {accountApi} from '../../services/account';
 import {quietFailure, showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {LoadFailed} from '../ui/LoadFailed';
+import {buttonClasses} from '../ui/Button';
 
 // Tournament page refresh period (ms) while the server plays bot games.
 const POLL_MS = 3000;
@@ -116,12 +118,12 @@ function CreateTournament() {
     );
 
     return (
-        <section className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark flex flex-col gap-3" data-testid="create-tournament">
+        <section className="bg-acacia p-4 rounded-lg border border-acacia-light/70 flex flex-col gap-3" data-testid="create-tournament">
             <h2 className="text-lg font-bold text-amber-200">{t('tournaments.newTournament')}</h2>
             <div className="flex flex-wrap gap-4">
                 <label className="flex flex-col text-sm gap-1">
                     {t('tournaments.format')}
-                    <select value={format} className="bg-black/40 rounded px-2 py-1"
+                    <select value={format} className="field px-2 py-1"
                             onChange={(e) => {
                                 const next = e.target.value as TournamentFormat;
                                 setFormat(next);
@@ -134,7 +136,7 @@ function CreateTournament() {
                 </label>
                 <label className="flex flex-col text-sm gap-1">
                     {t('tournaments.size')}
-                    <select value={size} className="bg-black/40 rounded px-2 py-1"
+                    <select value={size} className="field px-2 py-1"
                             onChange={(e) => {
                                 setSize(Number(e.target.value));
                                 setPicks([]);
@@ -144,7 +146,7 @@ function CreateTournament() {
                 </label>
                 <label className="flex flex-col text-sm gap-1">
                     {t('tournaments.timeControl')}
-                    <select value={timeControlId} className="bg-black/40 rounded px-2 py-1"
+                    <select value={timeControlId} className="field px-2 py-1"
                             onChange={(e) => setTimeControlId(e.target.value as typeof timeControlId)}>
                         {presets.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
                     </select>
@@ -180,7 +182,7 @@ function CreateTournament() {
             </div>}
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             <button type="button" onClick={submit} disabled={busy || (mode === 'chosen' && picks.length !== needed)}
-                    className="self-start px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 disabled:opacity-40 cursor-pointer">
+                    className={buttonClasses('primary', 'lg', 'self-start')}>
                 {t('tournaments.create')}
             </button>
         </section>
@@ -192,9 +194,12 @@ export function TournamentsPage() {
     const {t} = useI18n();
     const {customEvents} = useLoadedSiteConfig();
     const [items, setItems] = useState<TournamentSummary[]>([]);
+    const signedIn = Boolean(getToken());
+    // A signed-out visitor has no tournaments of their own: asking would only bring back a refusal shown as an error.
     useEffect(() => {
+        if (!signedIn) return;
         listTournaments().then(setItems).catch(showFailure('common.networkError'));
-    }, []);
+    }, [signedIn]);
     return (
         <Page testId="tournaments-page">
             <PageHeader title={t('tournaments.title')} icon={<Trophy size={24}/>} description={t('tournaments.intro')}/>
@@ -214,7 +219,10 @@ export function TournamentsPage() {
                           </>}/>
                 )}
             </CardGrid>
-            <Section title={t('tournaments.myTournaments')} testId="my-tournaments">
+            {/* A visitor has no tournaments, career or saved results of their own: one note with sign-in instead of an empty
+                "my tournaments", the career and a creation form the server would refuse (visual pass, step 9). */}
+            {!signedIn && <GuestNotice text="tournaments.guest"/>}
+            {signedIn && <Section title={t('tournaments.myTournaments')} testId="my-tournaments">
                 {items.length === 0 ? (
                     <EmptyState icon={<Trophy size={28}/>} title={t('tournaments.none')}/>
                 ) : (
@@ -234,10 +242,10 @@ export function TournamentsPage() {
                         ))}
                     </ul>
                 )}
-            </Section>
+            </Section>}
             <LegendsAnnouncement/>
-            <Career/>
-            <CreateTournament/>
+            {signedIn && <Career/>}
+            {signedIn && <CreateTournament/>}
         </Page>
     );
 }
@@ -388,12 +396,12 @@ export function TournamentView() {
 
             {notice && <p role="status" className="text-sm text-amber-200" data-testid="tournament-notice">{renderUiMessage(notice, t)}</p>}
             {tournament.status === 'active' && (
-                <div className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark flex flex-wrap items-center gap-3">
+                <div className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-wrap items-center gap-3">
                     {pending ? (
                         <>
                             <span>{t('tournaments.waitingForYou')}</span>
                             <button type="button" onClick={play}
-                                    className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 cursor-pointer">
+                                    className={buttonClasses('primary', 'lg')}>
                                 {t('tournaments.playMyGame')}
                             </button>
                         </>
@@ -410,7 +418,7 @@ export function TournamentView() {
                 const opponentSeat = lastMine.white_seat === tournament.my_seat ? lastMine.black_seat : lastMine.white_seat;
                 const page = opponentPage(tournament.players.find((p) => p.seat === opponentSeat)!);
                 return (
-                    <div className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark flex flex-wrap items-center gap-3 text-sm"
+                    <div className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-wrap items-center gap-3 text-sm"
                          data-testid="my-last-game">
                         <span>{t('tournaments.myLastGame', {
                             round: lastMine.round, opponent: name(opponentSeat), result: resultFor(lastMine, tournament.my_seat!),
@@ -433,9 +441,9 @@ export function TournamentView() {
             )}
 
             {tournament.format === 'round_robin' ? (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                     <h2 className="font-bold text-amber-200 mb-2">{t('tournaments.crosstable')}</h2>
-                    <table className="w-full text-sm" data-testid="crosstable">
+                    <table className="data-table w-full text-sm" data-testid="crosstable">
                         <thead>
                             <tr className="text-boxwood/70">
                                 <th className="text-left px-1">#</th>
@@ -470,9 +478,9 @@ export function TournamentView() {
                     </table>
                 </section>
             ) : tournament.format === 'swiss' ? (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                     <h2 className="font-bold text-amber-200 mb-2">{t('tournaments.crosstable')}</h2>
-                    <table className="w-full text-sm" data-testid="swiss-table">
+                    <table className="data-table w-full text-sm" data-testid="swiss-table">
                         <thead>
                             <tr className="text-boxwood/70">
                                 <th className="text-left px-1">#</th>
@@ -496,7 +504,7 @@ export function TournamentView() {
                     </table>
                 </section>
             ) : (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto" data-testid="bracket">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto" data-testid="bracket">
                     <h2 className="font-bold text-amber-200 mb-2">{t('tournaments.bracket')}</h2>
                     <div className="flex gap-4">
                         {rounds.map((round) => {
@@ -530,7 +538,7 @@ export function TournamentView() {
                 </section>
             )}
 
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark">
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70">
                 <h2 className="font-bold text-amber-200 mb-2">{t('tournaments.schedule')}</h2>
                 {rounds.map((round) => (
                     <details key={round} className="mb-2" data-testid={`round-${round}`}

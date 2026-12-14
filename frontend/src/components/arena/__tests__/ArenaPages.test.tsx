@@ -55,7 +55,7 @@ describe('arenas', () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arenas: [{...RUNNING, players: 12}]})} as Response)));
         routes('/arenas');
         expect(await screen.findByTestId('arena-3')).toHaveTextContent('Arena 3+2');
-        expect(screen.getByTestId('arena-3')).toHaveTextContent('players: 12');
+        expect(screen.getByTestId('arena-3-players')).toHaveTextContent('players: 12');
     });
 
     it('joining, a search with a retry and a move to the board when the game is created', async () => {
@@ -202,9 +202,16 @@ describe('conference schedule and reminders (33.4)', () => {
             {...RUNNING, id: 5, conference: 'lunar', players: 0}];
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arenas})} as Response)));
         routes('/arenas');
-        expect(await screen.findByTestId('arena-4')).toHaveTextContent('Evening arena 5+3 · Central conference');
-        expect(screen.getByTestId('arena-3')).toHaveTextContent('Arena 3+2 · Northern conference');
-        expect(screen.getByTestId('arena-5')).toHaveTextContent(/^Arena 3\+2(?! ·)/);
+        // Visual pass, step 6: the conference is the row's second line, under the name.
+        expect(await screen.findByTestId('arena-4-name')).toHaveTextContent(/^Evening arena 5\+3$/);
+        expect(screen.getByTestId('arena-4-place')).toHaveTextContent(/^Central conference$/);
+        expect(screen.getByTestId('arena-3-name')).toHaveTextContent(/^Arena 3\+2$/);
+        expect(screen.getByTestId('arena-3-place')).toHaveTextContent(/^Northern conference$/);
+        expect(screen.getByTestId('arena-5-name')).toHaveTextContent(/^Arena 3\+2$/);
+        expect(screen.queryByTestId('arena-5-place')).toBeNull();
+        // Grouped by status: running ones under "Now", the scheduled one under "Next".
+        expect(screen.getByTestId('arenas-group-now')).toContainElement(screen.getByTestId('arena-3'));
+        expect(screen.getByTestId('arenas-group-next')).toContainElement(screen.getByTestId('arena-4'));
         expect(screen.getByTestId('arenas-conference-note')).toHaveTextContent('five world conferences');
     });
 
@@ -378,5 +385,131 @@ describe('podium celebration', () => {
         expect(screen.getByTestId('celebration-row-me')).toHaveAttribute('aria-current', 'true');
         expect(screen.getByTestId('celebration-detail-me')).toHaveTextContent('perf. 1700');
         expect(screen.getByText('Place 4 of 4')).toBeInTheDocument();
+    });
+});
+
+describe('an arena of a player tournament (owner report 13.12.2026)', () => {
+    const EVENT_ARENA = {...RUNNING, status: 'scheduled', format: 'swiss', rounds: 5, current_round: 0, standings: [], event_id: 12};
+
+    it('a player who entered can leave it from the table page', async () => {
+        const calls: string[] = [];
+        let left = false;
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            calls.push(`${init?.method ?? 'GET'} ${String(url)}`);
+            if (String(url).endsWith('/events/12/leave')) {
+                left = true;
+                return {ok: true, status: 200, json: async () => ({})} as Response;
+            }
+            return {ok: true, status: 200, json: async () => ({
+                ...EVENT_ARENA, me: {joined: !left, waiting: false, current_game_id: null},
+            })} as Response;
+        }));
+        routes('/arenas/3');
+        fireEvent.click(await screen.findByTestId('arena-event-leave'));
+        await vi.waitFor(() => expect(calls.some((c) => c.startsWith('POST') && c.endsWith('/events/12/leave'))).toBe(true));
+        await vi.waitFor(() => expect(screen.queryByTestId('arena-event-leave')).toBeNull());
+    });
+
+    it('one who left after the start sees so, with the way to the tournament page, and no "Leave" button', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({
+            ...EVENT_ARENA, status: 'running', current_round: 2,
+            me: {joined: true, withdrawn: true, waiting: false, current_game_id: null},
+        })} as Response)));
+        routes('/arenas/3');
+        expect(await screen.findByTestId('arena-event-left')).toHaveTextContent('You have left this tournament');
+        expect(screen.queryByTestId('arena-event-leave')).toBeNull();
+        expect(screen.getByRole('link', {name: 'Tournament page'})).toHaveAttribute('href', '/events/12');
+    });
+});
+
+describe('leaving a site arena (owner report 13.12.2026)', () => {
+    it('a participant leaves; one who left sees so and may come back', async () => {
+        const calls: string[] = [];
+        let state: 'in' | 'left' = 'in';
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            const method = init?.method ?? 'GET';
+            calls.push(`${method} ${String(url)}`);
+            if (method === 'POST' && String(url).endsWith('/arenas/3/leave')) state = 'left';
+            if (method === 'POST' && String(url).endsWith('/arenas/3/join')) {
+                state = 'in';
+                return {ok: true, status: 200, json: async () => ({joined: true, arena_id: 3})} as Response;
+            }
+            return {ok: true, status: 200, json: async () => ({
+                ...RUNNING, standings: [],
+                me: {joined: true, withdrawn: state === 'left', waiting: false, current_game_id: null},
+            })} as Response;
+        }));
+        routes('/arenas/3');
+        fireEvent.click(await screen.findByTestId('arena-leave'));
+        expect(await screen.findByTestId('arena-left')).toHaveTextContent('You have left this arena');
+        expect(screen.queryByTestId('arena-leave')).toBeNull();
+        expect(screen.queryByTestId('arena-play')).toBeNull();
+
+        fireEvent.click(screen.getByTestId('arena-come-back'));
+        expect(await screen.findByTestId('arena-leave')).toBeInTheDocument();
+        expect(calls.some((c) => c.startsWith('POST') && c.endsWith('/arenas/3/join'))).toBe(true);
+    });
+});
+
+describe('the standings are the main content (owner request 13.12.2026)', () => {
+    const STANDINGS = [
+        {place: 1, username: 'leader', rating: 1900, score: 9, games: 5, sheet: []},
+        {place: 2, username: 'me1', rating: 1500, score: 6, games: 4, sheet: []},
+        {place: 3, username: 'third', rating: 1400, score: 2, games: 3, sheet: []},
+    ];
+
+    function serve() {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({
+            ...RUNNING, standings: STANDINGS,
+            me: {username: 'me1', joined: true, withdrawn: false, waiting: false, current_game_id: null},
+        })}) as Response));
+    }
+
+    it('marks the player\'s row, names the place and puts the table above the rules', async () => {
+        serve();
+        routes('/arenas/3');
+        const mine = await screen.findByTestId('arena-my-row');
+        expect(mine).toHaveTextContent('me1');
+        expect(mine).toHaveAttribute('aria-current', 'true');
+        expect(screen.getByTestId('arena-my-place')).toHaveTextContent('Your place: 2 of 3, 6 pts');
+        const table = screen.getByTestId('arena-standings');
+        const rules = screen.getByTestId('arena-rules');
+        expect(table.compareDocumentPosition(rules) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('back from a game, the page scrolls to the player\'s row once', async () => {
+        serve();
+        const scroll = vi.fn();
+        const original = HTMLElement.prototype.scrollIntoView;
+        HTMLElement.prototype.scrollIntoView = scroll;
+        try {
+            render(
+                <MemoryRouter initialEntries={[{pathname: '/arenas/3', state: {fromGame: true}}]}>
+                    <Routes><Route path="/arenas/:arenaId" element={<ArenaPage/>}/></Routes>
+                </MemoryRouter>,
+            );
+            await screen.findByTestId('arena-my-row');
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(6000);                     // a refresh re-renders the row
+            });
+            expect(scroll).toHaveBeenCalledTimes(1);
+            expect(scroll).toHaveBeenCalledWith({block: 'center'});
+        } finally {
+            HTMLElement.prototype.scrollIntoView = original;
+        }
+    });
+
+    it('opened from the list, the page does not jump', async () => {
+        serve();
+        const scroll = vi.fn();
+        const original = HTMLElement.prototype.scrollIntoView;
+        HTMLElement.prototype.scrollIntoView = scroll;
+        try {
+            routes('/arenas/3');
+            await screen.findByTestId('arena-my-row');
+            expect(scroll).not.toHaveBeenCalled();
+        } finally {
+            HTMLElement.prototype.scrollIntoView = original;
+        }
     });
 });

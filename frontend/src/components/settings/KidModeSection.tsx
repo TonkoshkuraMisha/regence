@@ -13,6 +13,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {setKidModeOn} from '../../services/kidMode';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
+import {buttonClasses} from '../ui/Button';
 
 /** Shortest guardian code the server accepts (kid_mode.GUARDIAN_CODE_MIN_LENGTH). */
 const GUARDIAN_CODE_MIN = 4;
@@ -70,7 +71,7 @@ function ForgotGuardianCode({emailBound}: { emailBound: boolean }) {
             </p>
             {emailBound && (
                 <button type="submit" disabled={busy || sentTo !== null} data-testid="settings-kid-forgot-send"
-                        className="self-start px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer disabled:opacity-40">
+                        className={buttonClasses('primary', 'md', 'self-start')}>
                     {t('settings.kidForgotSend')}
                 </button>
             )}
@@ -131,7 +132,7 @@ export function KidModeSection({sectionClass, headingClass, inputClass, enabled,
                            data-testid="settings-kid-code"/>
                 )}
                 <button type="submit" disabled={!ready || busy} data-testid="settings-kid-toggle"
-                        className="self-start px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer disabled:opacity-40">
+                        className={buttonClasses('primary', 'md', 'self-start')}>
                     {t(enabled ? 'settings.kidModeDisable' : 'settings.kidModeEnable')}
                 </button>
             </form>

@@ -16,6 +16,7 @@ import {teamsApi} from '../../services/teams';
 import type {LeagueTable, TeamView} from '../../services/teams';
 import {TEAM_NAME_MAX} from '../../config/textLimits';
 import {quietFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Teams page: own team (roster and points), creation form (if there is no team) and the month's league table with joining. */
 export function TeamsPage() {
@@ -73,17 +74,17 @@ export function TeamsPage() {
                 }}>
                     <label className="flex flex-col text-sm gap-1">{t('teams.newName')}
                         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={TEAM_NAME_MAX} data-testid="team-name"
-                               className="bg-black/40 rounded px-2 py-1 w-56"/>
+                               className="field px-2 py-1 w-56"/>
                     </label>
-                    <button type="submit" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold">{t('teams.create')}</button>
+                    <button type="submit" className={buttonClasses('primary', 'md')}>{t('teams.create')}</button>
                 </form>
             )}
 
             {league && (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70">
                     <h2 className="font-bold text-amber-200 mb-2">{t('teams.league', {season: league.season})}</h2>
                     {league.teams.length === 0 ? <p className="text-sm text-boxwood/70">{t('teams.noTeams')}</p> : (
-                        <table className="w-full text-sm" data-testid="league-table">
+                        <table className="data-table w-full text-sm" data-testid="league-table">
                             <thead>
                                 <tr className="text-left text-boxwood/70"><th>#</th><th>{t('teams.team')}</th><th className="text-right">{t('teams.members')}</th><th className="text-right">{t('teams.score')}</th><th/></tr>
                             </thead>

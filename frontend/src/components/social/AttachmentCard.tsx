@@ -16,6 +16,7 @@ import {BOARD_THEMES, getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey
 import {lessonById, localized} from '../../content/lessons';
 import {attachmentLink} from '../../services/messages';
 import type {Attachment, AttachmentKind} from '../../services/messages';
+import {buttonClasses} from '../ui/Button';
 
 // Card icon by attachment kind.
 const ICONS: Record<AttachmentKind, typeof Swords> = {
@@ -90,7 +91,7 @@ export function AttachmentCard({attachment}: { attachment: Attachment }) {
                 </div>
             )}
             {link && (
-                <Link to={link} className="self-start text-xs px-2 py-0.5 rounded bg-amber-800/80 text-white hover:bg-amber-700">
+                <Link to={link} className={buttonClasses('primary', 'sm', 'self-start')}>
                     {t('dm.card.open')}
                 </Link>
             )}

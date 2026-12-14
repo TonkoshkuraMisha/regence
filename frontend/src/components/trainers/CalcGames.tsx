@@ -20,6 +20,7 @@ import {
 import {useClassics} from './trainerGame';
 import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
+import {buttonClasses} from '../ui/Button';
 
 /** Questions in one QuizGame attempt; 10 points for a correct answer. */
 export const QUIZ_ROUNDS = 10;
@@ -169,7 +170,7 @@ export function QuizGame({kind, seed, onFinish}: Omit<TrainerGameProps, 'level'>
             </div>
             {picked && quiz.explain && <p className="text-sm text-boxwood/85" data-testid="quiz-explain">{t(quiz.explain.key, quiz.explain.params)}</p>}
             {picked && (
-                <button type="button" onClick={next} data-testid="quiz-next" className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg', 'self-start')}>
                     {t(index + 1 >= QUIZ_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
                 </button>
             )}
@@ -241,12 +242,12 @@ export function ChecksGame({seed, onFinish}: Omit<TrainerGameProps, 'level'>) {
             {review ? (
                 <>
                     <p data-testid="checks-review">{t('trainers.calc.checksReview', {found: review.found.length, missed: review.missed.length, wrong: review.wrong.length})}</p>
-                    <button type="button" onClick={next} data-testid="checks-next" className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                    <button type="button" onClick={next} data-testid="checks-next" className={buttonClasses('primary', 'lg', 'self-start')}>
                         {t(round + 1 >= CHECKS_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
                     </button>
                 </>
             ) : (
-                <button type="button" onClick={done} data-testid="checks-done" className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                <button type="button" onClick={done} data-testid="checks-done" className={buttonClasses('primary', 'lg', 'self-start')}>
                     {t('trainers.calc.done', {n: marked.length})}
                 </button>
             )}

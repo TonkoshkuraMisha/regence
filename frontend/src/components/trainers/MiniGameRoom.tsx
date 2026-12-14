@@ -20,6 +20,7 @@ import {Button} from '../ui';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
+import {GuestNotice} from '../GuestNotice';
 
 /** Room polling period (ms): this is how the page learns about the opponent's move, there is no separate channel for rooms. */
 export const POLL_MS = 1000;
@@ -110,7 +111,7 @@ export function MiniGameRoomPage() {
             {room.waiting && room.you && (
                 <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="mini-room-invite">
                     <span>{t('miniGames.room.invite')}</span>
-                    <input readOnly value={roomLink(room.code)} className="bg-black/40 rounded px-2 py-1 font-mono text-xs flex-1 min-w-0"
+                    <input readOnly value={roomLink(room.code)} className="field px-2 py-1 font-mono text-xs flex-1 min-w-0"
                            onFocus={(e) => e.target.select()}/>
                     <Button size="sm" icon={<Copy size={14}/>} onClick={copy}>{t(copied ? 'miniGames.room.copied' : 'miniGames.room.copy')}</Button>
                 </div>
@@ -118,7 +119,7 @@ export function MiniGameRoomPage() {
             {room.waiting && !room.you && (loggedIn ? (
                 <Button variant="primary" className="self-start" onClick={() => act(miniRoomsApi.join(room.code))}
                         data-testid="mini-room-join">{t('miniGames.room.join')}</Button>
-            ) : <p className="text-sm">{t('miniGames.room.loginToJoin')}</p>)}
+            ) : <GuestNotice text="miniGames.room.loginToJoin" compact/>)}
             </ReservedSlot>
 
             <ReservedSlot lines={2}>

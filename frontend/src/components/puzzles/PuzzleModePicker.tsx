@@ -26,7 +26,7 @@ export function PuzzleModePicker({mode, onChange, signedIn}: Props) {
             <div className="flex flex-wrap gap-x-4 gap-y-2">
                 {modeGroupsFor(signedIn).map((group) => (
                     <div key={group.id} className="flex flex-col gap-1 min-w-0">
-                        <span className="text-[12px] uppercase tracking-wider font-bold text-boxwood/70">
+                        <span className="text-[12px] font-bold text-boxwood/70">
                             {t(`puzzles.modeGroups.${group.id}`)}
                         </span>
                         <SegmentedControl<Mode>

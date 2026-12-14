@@ -33,6 +33,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {renderUiMessage, uiMessage} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {confirmAction} from '../../services/confirm';
+import {buttonClasses} from '../ui/Button';
 
 type SliderKey = 'aggression' | 'center_control' | 'mobility' | 'king_safety' | 'pawn_structure'
     | 'randomness' | 'blunder_guard_cp' | 'target_elo' | 'draw_attitude' | 'passed_pawns';
@@ -423,7 +424,7 @@ export function PersonalityWorkshop({
                         {t('common.playAsWhite')}
                     </button>
                     <button type="button" disabled={playDisabled} onClick={() => play('random')}
-                            className="py-1.5 font-bold rounded-md bg-amber-700 text-white hover:bg-amber-600 disabled:opacity-40 cursor-pointer">
+                            className={buttonClasses('primary', 'md')}>
                         {t('common.playRandom')}
                     </button>
                     <button type="button" disabled={playDisabled} onClick={() => play('black')}

@@ -45,6 +45,8 @@ class ReportIn(BaseModel):
     game_id: int | None = None
     # A message in a study room (task 46.2): the room code (study_room.create) instead of a game id.
     study_code: str | None = Field(None, pattern=r"^[A-Za-z0-9]{8}$")
+    # A line of a tournament chat (13.12.2026): the arena whose chat it is (src/services/arena_chat.py).
+    arena_id: int | None = Field(None, ge=1)
 
 
 class TranslationIn(BaseModel):
@@ -132,7 +134,7 @@ async def create_report(payload: ReportIn, db: AsyncSession = Depends(get_db),
         raise ApiError(404, "user_not_found", username=payload.target)
     try:
         item = await moderation.report(db, user, target, payload.kind, payload.reason, payload.comment,
-                                       payload.message_text, payload.game_id, payload.study_code)
+                                       payload.message_text, payload.game_id, payload.study_code, payload.arena_id)
     except DomainError as exc:
         raise _http(exc) from None
     return {"id": item.id}

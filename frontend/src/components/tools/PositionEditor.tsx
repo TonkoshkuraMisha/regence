@@ -11,6 +11,7 @@ import {useI18n} from '../../i18n';
 import {validateFen} from '../chessboard/boardUtils';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {STANDARD_FEN} from '../../services/pgnExport';
+import {buttonClasses} from '../ui/Button';
 
 // Palette: white pieces (uppercase) and black pieces (lowercase) in FEN notation; brush 'x' is the eraser.
 const PIECES = ['K', 'Q', 'R', 'B', 'N', 'P', 'k', 'q', 'r', 'b', 'n', 'p'] as const;
@@ -130,9 +131,9 @@ export function PositionEditor({initialFen, onUse}: Props) {
             </div>
             <div className="flex-1 flex flex-col gap-3 text-sm min-w-0">
                 <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => load(STANDARD_FEN)} className="px-2 py-1 rounded bg-black/30 border border-amber-900/50">{t('tools.editor.start')}</button>
-                    <button type="button" onClick={() => setPlacement({})} data-testid="editor-clear" className="px-2 py-1 rounded bg-black/30 border border-amber-900/50">{t('tools.editor.clear')}</button>
-                    <button type="button" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} className="px-2 py-1 rounded bg-black/30 border border-amber-900/50">{t('common.flipBoard')}</button>
+                    <button type="button" onClick={() => load(STANDARD_FEN)} className={buttonClasses('secondary', 'sm')}>{t('tools.editor.start')}</button>
+                    <button type="button" onClick={() => setPlacement({})} data-testid="editor-clear" className={buttonClasses('secondary', 'sm')}>{t('tools.editor.clear')}</button>
+                    <button type="button" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} className={buttonClasses('secondary', 'sm')}>{t('common.flipBoard')}</button>
                 </div>
                 <fieldset className="flex gap-3 items-center">
                     <legend className="sr-only">{t('tools.editor.turn')}</legend>
@@ -163,7 +164,7 @@ export function PositionEditor({initialFen, onUse}: Props) {
                     : <p className="text-emerald-300" data-testid="editor-ok">{t('tools.editor.valid')}</p>}
                 <button type="button" disabled={Boolean(problem) || validateFen(fen) !== null} onClick={() => onUse(fen)}
                         data-testid="editor-use"
-                        className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold disabled:opacity-40">
+                        className={buttonClasses('primary', 'lg', 'self-start')}>
                     {t('tools.editor.use')}
                 </button>
             </div>

@@ -611,6 +611,11 @@ For each section: what it does → files → where the data comes from → how i
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
   20). The statement carries the moderator's note; setting or removing the fair-play mark sends `fair_play_flag` with
   the note; a player files at most 20 reports a day (`too_many_reports`, task 36.5).
+- **Tournament chat** (`arena_chat.py`, routes `GET`/`POST /arenas/{id}/chat`, client `arena/ArenaChat.tsx`): one
+  conversation per arena (divisions share the root's), a Redis stream `arena_chat:{root}` of the last 100 lines for two
+  days after the last one; the stream entry id is the line id and the poll cursor, so a late line is never skipped.
+  Participants write (rate-limited, civility filter, chat ban); a child gets no chat; a block hides the other side's
+  lines; a report on a line is checked against the stream (`moderation.report`, context `arena:<id>`).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams.
 - **Sign-in with Google** (task 23.4; `google_oauth.py`, routes `src/api/oauth.py`, table `oauth_identities`; client
@@ -804,7 +809,9 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `components/nav/MainNav.tsx` over the data of `components/nav/navGroups.ts`: seven dropdown groups by the player's goal
   (Play, Puzzles, School, Trainers, Watch, Community, Tools); "Chess legends" is a School page (`/champions`,
   `components/learn/LegendsPage.tsx`). Below `md` one "Menu" button opens a panel with all groups. A new page is an item
-  in `NAV_GROUPS` with its colour glyph; pages for signed-in players and kid-mode exclusions are item flags; a group with one visible page is a
+  in `NAV_GROUPS` with its colour glyph; every page outside the menu gets a back link under the header
+  (`components/nav/BackBar.tsx` over the rules of `nav/backTrail.ts`: the nearest menu page above the address, a page may
+  name a closer one with `useBackOverride`), and `backTrail.test.tsx` fails on a route of `App.tsx` with no way back; pages for signed-in players and kid-mode exclusions are item flags; a group with one visible page is a
   plain link. The account menu holds the account and the site: profile, messages, moderation, settings, about, report a
   problem, log out; a guest has a settings menu with settings, about and report a problem.
 - `components/Chessboard.tsx` — the main board: a game with a human, with a bot and free analysis; the logic is moved
@@ -828,6 +835,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `WIDE_LAYOUT_QUERY` in `boardUtils.ts`), so there the board takes the full height. Every board (this page, the game
   viewer, `PuzzleBoard` on all other pages, the coordinate trainer) is also capped by the free window height measured on
   the real page (`chessboard/hooks/useBoardHeightFit.ts`): the board and the controls under it never need scrolling; the
+  side the player sets (slider, stretching by the corner, the saved side) is `chessboard/hooks/useBoardSize.ts`, and the
+  bot catalog with the bots' memory of the player is `chessboard/hooks/useBotDirectory.ts` (task 48.13); the
   layout e2e checks it (`board-cut`). Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to

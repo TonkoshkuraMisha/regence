@@ -299,6 +299,13 @@ async def divisions(db: AsyncSession, arena: Arena) -> list[Arena]:
         (Arena.id == root_id) | (Arena.parent_id == root_id)).order_by(Arena.division))).scalars().all())
 
 
+async def has_entry(db: AsyncSession, arena: Arena, user_id: int) -> bool:
+    """Whether the player has an entry in any division of this arena (one who left after the start still has it)."""
+    family_ids = [a.id for a in await divisions(db, arena)]
+    return await db.scalar(select(ArenaPlayer.id).where(
+        ArenaPlayer.arena_id.in_(family_ids), ArenaPlayer.user_id == user_id).limit(1)) is not None
+
+
 async def _family_counts(db: AsyncSession, family_ids: list[int]) -> dict[int, int]:
     """The number of participants of each division of an arena family."""
     return dict((await db.execute(select(ArenaPlayer.arena_id, func.count()).where(
@@ -423,6 +430,57 @@ async def _mark_waiting(arena_id: int, user_id: int, since: str) -> None:
         await pipe.execute()
 
 
+async def withdraw(db: AsyncSession, arena: Arena, user_id: int, now: datetime | None = None) -> int:
+    """
+    Leave an arena (task 47.4 for player tournaments; every arena since the owner report of 13.12.2026: no tournament is a
+    trap). Before the start, with no round played yet, the entry is removed with the player's start reminder (set from
+    any division's page) and the seat
+    is free; after it the entry stays for the results with withdrawn_at set: the lobby refuses the player (ready) and a
+    Swiss round leaves them out. Locks first the root arena row (join's lock), then the division the entry is in (the
+    row advance_swiss locks before its entries), then the entry - so none of them waits on another in a circle - and reads
+    the round under those locks: a round opened a moment ago seats the player, who then withdraws instead of being deleted
+    with a game in play. Does not commit: the caller commits and then calls leave_waiting with the returned arena id (no
+    row lock is held across Redis). Not a participant of any division - arena_not_joined.
+    """
+    now = now or _now()
+    root_id = arena.parent_id or arena.id
+    root = (await db.execute(select(Arena).where(Arena.id == root_id).with_for_update()
+                             .execution_options(populate_existing=True))).scalar_one()
+    family_ids = [a.id for a in await divisions(db, root)]
+    entry_arena_id = await db.scalar(select(ArenaPlayer.arena_id).where(
+        ArenaPlayer.arena_id.in_(family_ids), ArenaPlayer.user_id == user_id))
+    if entry_arena_id is None:
+        raise DomainError("arena_not_joined")
+    division = root if entry_arena_id == root.id else (await db.execute(
+        select(Arena).where(Arena.id == entry_arena_id).with_for_update()
+        .execution_options(populate_existing=True))).scalar_one()
+    player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == entry_arena_id,
+                                                         ArenaPlayer.user_id == user_id).with_for_update()
+                               .execution_options(populate_existing=True))).scalar_one_or_none()
+    if player is None:                     # removed by its organiser a moment ago, under the same locks
+        raise DomainError("arena_not_joined")
+    if now < as_utc(root.starts_at) and (division.current_round or 0) == 0:
+        await db.execute(delete(ArenaReminder).where(ArenaReminder.arena_id.in_(family_ids),
+                                                     ArenaReminder.user_id == user_id))
+        await db.delete(player)
+    else:
+        player.withdrawn_at = player.withdrawn_at or now
+    return entry_arena_id
+
+
+def come_back(player: ArenaPlayer) -> bool:
+    """
+    A player who left an arena after its start joins it again (join returned their kept entry): pairing resumes and the
+    no-shows that withdrew them count again from zero. True - the entry changed and the caller commits; called while
+    join's root lock is still held, so a leave cannot slip in between.
+    """
+    if player.withdrawn_at is None:
+        return False
+    player.withdrawn_at = None
+    player.missed_in_row = 0
+    return True
+
+
 async def leave_waiting(arena_id: int, user_id: int) -> None:
     await redis_module.redis_client.hdel(_wait_key(arena_id), str(user_id))
 
@@ -487,7 +545,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     me = await _player(db, arena.id, user.id)
     if me is None:
         raise DomainError("arena_not_joined")
-    if me.withdrawn_at is not None:      # left a custom tournament (task 47.4): no new game
+    if me.withdrawn_at is not None:      # left the arena after its start (withdraw): no new game
         await leave_waiting(arena.id, user.id)
         raise DomainError("event_withdrawn")
     try:
@@ -526,7 +584,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     players = {p.user_id: p for p in (await db.execute(
         select(ArenaPlayer).where(ArenaPlayer.arena_id == arena.id, ArenaPlayer.user_id.in_(others))
     )).scalars()}
-    # One who left a custom tournament (task 47.4) while still in the waiting line is not paired and leaves it.
+    # One who left the arena (withdraw) while still in the waiting line is not paired and leaves it.
     for uid in [uid for uid, p in players.items() if p.withdrawn_at is not None]:
         await leave_waiting(arena.id, uid)
         players.pop(uid)
@@ -799,8 +857,9 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     end. Ending the tournament or starting a custom pause is left to the caller's commit; an opened round is committed
     by _launch_round before its games go live. Fewer than two participants at the start (for a match — no boards) — the
     tournament ends without games.
-    Only pairable_ids players get a game or the bye; fewer than two of them also end it (task 39.55). In a custom
-    tournament (task 47.4) a player who left gets neither, nor, with check-in, one who never confirmed presence.
+    Only pairable_ids players get a game or the bye; fewer than two of them also end it (task 39.55). A player who left
+    (withdraw - any Swiss since 13.12.2026) gets neither, nor, in a custom tournament with check-in, one who never
+    confirmed presence.
 
     Atomicity: when a round ends simultaneously on many boards, all who finished games and
     open pages try to advance it. The decision is taken under a lock on the arena row (SELECT ... FOR UPDATE), and the whole

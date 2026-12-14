@@ -51,6 +51,7 @@ import type {Mode} from './puzzleModes';
 import {Card, CardGrid, Glyph, Section} from '../ui';
 import {quietFailure} from '../../services/failures';
 import {COUNTDOWN_TICK_MS, secondsUntil} from '../../services/countdown';
+import {buttonClasses} from '../ui/Button';
 
 // The save mode is "Save the game" (27.9): a mixed set of puzzles with the goal "draw" (perpetual check, stalemate, fortress, equality).
 /** Goal of the "Save the game" training: a set of puzzles with the "draw" goal without hiding the theme name. */
@@ -510,7 +511,7 @@ export default function PuzzlesPage() {
     const nextButton = (
         <button type="button" onClick={() => void load()} data-testid="puzzle-next"
                 disabled={phase === 'loading' || phase === 'opponent'}
-                className="self-start flex items-center gap-1 px-3 py-1.5 rounded bg-amber-700 hover:bg-amber-600 text-white font-bold disabled:opacity-40 cursor-pointer">
+                className={buttonClasses('primary', 'md', 'self-start flex gap-1')}>
             <ArrowRight size={15}/> {t(puzzle ? 'puzzles.next' : 'puzzles.start')}
         </button>
     );
@@ -570,7 +571,7 @@ export default function PuzzlesPage() {
                                 <span>{t('puzzles.candidates.mark', {n: candidates.length})}</span>
                                 <button type="button" disabled={candidates.length < 2} onClick={() => setCandidatesReady(true)}
                                         data-testid="candidates-ready"
-                                        className="px-3 py-1 rounded bg-amber-700 text-white font-bold disabled:opacity-50">{t('puzzles.candidates.solve')}</button>
+                                        className={buttonClasses('primary', 'md')}>{t('puzzles.candidates.solve')}</button>
                             </>
                         ) : phase === 'done' && bestFirst ? (
                             <span className={candidates.includes(bestFirst) ? 'text-emerald-300' : 'text-amber-300'} data-testid="candidates-verdict">
@@ -614,7 +615,7 @@ export default function PuzzlesPage() {
                             <span>{t('puzzles.theme')}</span>
                             <select value={theme ?? ''} data-testid="puzzle-theme"
                                     onChange={(e) => setTheme(e.target.value || null)}
-                                    className="bg-black/40 border border-amber-900/50 rounded px-2 py-1">
+                                    className="field px-2 py-1">
                                 <option value="">{t('puzzles.allThemes')}</option>
                                 {registry?.sections.map((section) => (
                                     <optgroup key={section} label={t(`puzzles.sections.${section as ThemeSection}`)}>
@@ -634,7 +635,7 @@ export default function PuzzlesPage() {
                                 {([3, 5] as const).map((minutes) => (
                                     <button key={minutes} type="button" data-testid={`puzzle-timed-${minutes}`}
                                             onClick={() => void startTimed(minutes)}
-                                            className="flex-1 py-1.5 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold cursor-pointer">
+                                            className={buttonClasses('primary', 'md', 'flex-1')}>
                                         {t('puzzles.timedStart', {minutes})}
                                         {profile && <span className="block text-[11px] font-normal">{t('puzzles.record', {score: profile.best[String(minutes) as '3' | '5']})}</span>}
                                     </button>
@@ -676,7 +677,7 @@ export default function PuzzlesPage() {
                                 setPhase('idle');
                                 setPuzzle(null);
                             }} data-testid="training-back"
-                                    className="text-xs px-2 py-0.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 cursor-pointer">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 {t('puzzles.training.back')}
                             </button>
                         </div>
@@ -762,7 +763,7 @@ export default function PuzzlesPage() {
                             <div className="flex flex-wrap gap-2">
                                 {phase === 'done' && (
                                     <button type="button" onClick={() => void load('personal')} data-testid="personal-next"
-                                            className="flex items-center gap-1 px-3 py-1.5 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold cursor-pointer">
+                                            className={buttonClasses('primary', 'md', 'flex gap-1')}>
                                         <ArrowRight size={15}/> {t('puzzles.next')}
                                     </button>
                                 )}
@@ -770,7 +771,7 @@ export default function PuzzlesPage() {
                                     <button type="button" onClick={() => navigate(personal.imported_game_id
                                         ? `/import/game/${personal.imported_game_id}` : `/game/${personal.game_id}`)}
                                             data-testid="personal-open-game"
-                                            className="px-3 py-1.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 cursor-pointer">
+                                            className={buttonClasses('secondary', 'md')}>
                                         {t('puzzles.personal.openGame')}
                                     </button>
                                 )}
@@ -785,11 +786,11 @@ export default function PuzzlesPage() {
                                 <>
                                     <button type="button" onClick={() => void askHint()} data-testid="puzzle-hint"
                                             disabled={(hint?.hints_used ?? 0) >= 2}
-                                            className="flex items-center gap-1 px-3 py-1.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 disabled:opacity-40 cursor-pointer">
+                                            className={buttonClasses('secondary', 'md')}>
                                         <Lightbulb size={15}/> {t('puzzles.hint')}
                                     </button>
                                     <button type="button" onClick={() => void giveUp()} data-testid="puzzle-give-up"
-                                            className="flex items-center gap-1 px-3 py-1.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 cursor-pointer">
+                                            className={buttonClasses('secondary', 'md')}>
                                         <Flag size={15}/> {t('puzzles.giveUp')}
                                     </button>
                                 </>

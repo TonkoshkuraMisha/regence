@@ -29,6 +29,8 @@ import {DIRECT_MESSAGE_MAX, DIRECT_MESSAGES_PAGE} from '../../config/textLimits'
 import {quietFailure, showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {everyWhileVisible} from '../../hooks/useTick';
+import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 // Polling period of the conversation list and the open conversation (ms) if no socket event arrived.
 export const POLL_MS = 15_000;
@@ -81,7 +83,7 @@ function DmSettingsPanel() {
         <div className="mt-4 border-t border-amber-900/40 pt-3 text-sm flex flex-col gap-2" data-testid="dm-settings">
             <label className="flex flex-col gap-1">
                 <span className="text-boxwood/80">{t('dm.settings')}</span>
-                <select value={settings.dm_policy} data-testid="dm-policy" className="bg-black/40 rounded px-2 py-1"
+                <select value={settings.dm_policy} data-testid="dm-policy" className="field px-2 py-1"
                         onChange={(e) => messagesApi.setPolicy(e.target.value as DmPolicy).then(setSettings).catch(showFailure())}>
                     {POLICIES.map((p) => <option key={p} value={p}>{t(`dm.policy.${p}`)}</option>)}
                 </select>
@@ -282,9 +284,9 @@ function ThreadView({username, initialAttach, onChanged}: {
                         </button>
                         <textarea value={body} onChange={(e) => setBody(e.target.value)} onKeyDown={onKey} rows={2} maxLength={DIRECT_MESSAGE_MAX}
                                   placeholder={t('dm.placeholder')} data-testid="dm-input"
-                                  className="flex-1 min-w-0 bg-black/40 rounded px-2 py-1 text-sm resize-none"/>
+                                  className="field flex-1 min-w-0 px-2 py-1 text-sm resize-none"/>
                         <button type="submit" disabled={sending} aria-label={t('dm.send')} title={t('dm.send')} data-testid="dm-send"
-                                className="p-2 rounded bg-amber-700 text-white disabled:opacity-50">
+                                className={buttonClasses('primary', 'md')}>
                             <Send size={18}/>
                         </button>
                     </div>
@@ -320,7 +322,7 @@ export function MessagesPage() {
     }, [refresh]);
 
     if (!getToken()) {
-        return <p className="p-6 text-center text-boxwood/80" data-testid="dm-login">{t('dm.loginRequired')}</p>;
+        return <div className="w-full max-w-md mx-auto p-4"><GuestNotice text="dm.loginRequired" testId="dm-login"/></div>;
     }
 
     return (
@@ -329,7 +331,7 @@ export function MessagesPage() {
                 <h1 className="text-xl font-bold flex items-center gap-2"><MessageSquare size={20}/> {t('dm.title')}</h1>
                 <RulesLink/>
             </div>
-            <div className="grid md:grid-cols-[260px_1fr] gap-4 bg-[#1A120B]/80 border border-amber-900/50 rounded-lg p-3 min-h-[60vh]">
+            <div className="grid md:grid-cols-[260px_1fr] gap-4 bg-room-dark/80 border border-amber-900/50 rounded-lg p-3 min-h-[60vh]">
                 <aside className={username ? 'hidden md:block' : 'block'}>
                     <ConversationList items={items} active={username}/>
                     <DmSettingsPanel/>

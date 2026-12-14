@@ -27,6 +27,7 @@ import {puzzlesApi} from '../../services/puzzles';
 import {activityLink} from '../../content/programs';
 import {activityLabel} from '../ProgramsPage';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /**
  * Great Course: level tabs, modules by branch. The done set is composed of four sources: lesson records, auto-credit
@@ -133,7 +134,7 @@ export function SupercoursePage() {
                                         )}
                                         {module.steps.length > 0 && logged && !done.has(module.code) && !moduleCheckable(module) && (
                                             <button type="button" onClick={() => void markDone(module.code)} data-testid={`course-done-${module.code}`}
-                                                    className="ml-auto px-2 py-0.5 rounded bg-amber-700 text-white text-xs font-bold">{t('supercourse.markDone')}</button>
+                                                    className={buttonClasses('primary', 'sm', 'ml-auto')}>{t('supercourse.markDone')}</button>
                                         )}
                                     </div>
                                     {skeleton && module.draft && module.draft.length > 0 && (

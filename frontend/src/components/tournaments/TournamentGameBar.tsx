@@ -27,6 +27,7 @@ import {tournamentRows, tournamentStats, tournamentSummary} from '../../services
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from './TournamentCelebration';
 import {quietFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
+import {buttonClasses} from '../ui/Button';
 
 // Server polling period (ms) while after the game we wait for the result to be recorded and the bots to finish the round.
 export const BAR_POLL_MS = 3000;
@@ -49,7 +50,7 @@ function StandingsOverlay({tournament, onClose}: { tournament: Tournament; onClo
         : tournament.players.map((p) => ({seat: p.seat, place: p.place ?? p.seat, points: p.eliminated_round ? '×' : ''}));
     return (
         <div ref={panel} role="dialog" aria-label={t('tournaments.crosstable')} data-testid="tournament-standings-overlay"
-             className="absolute inset-x-0 top-full mt-1 z-40 max-h-[60vh] overflow-y-auto rounded-md border border-amber-700/60 bg-[#1A120B] p-2 shadow-xl">
+             className="absolute inset-x-0 top-full mt-1 z-40 max-h-[60vh] overflow-y-auto rounded-md border border-amber-700/60 bg-room-dark p-2 shadow-xl">
             <div className="flex items-center justify-between mb-1">
                 <strong className="text-amber-200 text-sm">{t('tournaments.crosstable')}</strong>
                 <button type="button" onClick={onClose} aria-label={t('tournaments.closeTable')} title={t('tournaments.closeTable')}
@@ -171,7 +172,7 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
                 <div className="flex flex-wrap items-center gap-2" data-testid="tournament-bar-after">
                     {nextReady && (
                         <button type="button" onClick={() => void playNext()} data-testid="tournament-next-game"
-                                className="flex items-center gap-1 px-3 py-1.5 rounded bg-amber-700 text-white font-bold hover:bg-amber-600">
+                                className={buttonClasses('primary', 'md', 'flex gap-1')}>
                             <Play size={13}/> {t('tournaments.nextGame')}
                         </button>
                     )}

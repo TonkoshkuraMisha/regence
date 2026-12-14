@@ -86,6 +86,7 @@ import {ViewerAppearancePanel} from './gameViewer/ViewerAppearancePanel';
 import {useKidMode} from '../services/kidMode';
 import {quietFailure} from '../services/failures';
 import {isStale, useRequestEpoch} from '../services/staleGuard';
+import {buttonClasses} from './ui/Button';
 
 /**
  * library is a library game (task 27.1): PGN from /library, no engine review, no "Guess the move" and no own mistakes,
@@ -743,7 +744,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
             </div>
 
             <div
-                className="w-full xl:w-110 2xl:w-120 xl:h-full bg-acacia p-3.5 rounded-lg shadow-heavy border-2 border-acacia-dark flex flex-col gap-2.5 text-boxwood-light shrink-0 xl:overflow-hidden">
+                className="w-full xl:w-110 2xl:w-120 xl:h-full bg-acacia p-3.5 rounded-lg shadow-heavy border border-acacia-light/70 flex flex-col gap-2.5 text-boxwood-light shrink-0 xl:overflow-hidden">
 
                 <div className="flex items-center justify-between gap-2 border-b border-acacia-light pb-2.5 shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -757,7 +758,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                         </button>
                         <div className="min-w-0">
                             <div
-                                className="text-xs tracking-wider uppercase text-boxwood/75 font-bold flex items-center gap-1.5">
+                                className="text-xs text-boxwood/75 font-bold flex items-center gap-1.5">
                                 <Sword size={13} className="text-amber-400"/> {t('viewer.studio')}
                             </div>
                             <div className="text-xs text-amber-300 mt-0.5 font-mono truncate">
@@ -908,7 +909,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                     )}
                     {guessFirstId !== null && (
                         <Link to={`/guess/${guessFirstId}?whole=1`} data-testid="guess-from-game"
-                              className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-amber-800 text-white font-bold text-sm rounded-md hover:bg-amber-700 transition shadow border border-amber-500/60">
+                              className={buttonClasses('primary', 'md', 'flex gap-2 w-full border border-amber-500/60')}>
                             <Crown size={16}/> {t('guess.openFromGame')}
                         </Link>
                     )}

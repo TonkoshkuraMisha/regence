@@ -14,8 +14,8 @@
 import {BotMark} from '../PlayerMarks';
 import {PresenceDot} from '../PresenceDot';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Link, useNavigate, useParams} from 'react-router-dom';
-import {Bell, Flame, Swords, Trophy} from 'lucide-react';
+import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
+import {Bell, Flame, Swords, Trophy, Users} from 'lucide-react';
 import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
@@ -30,6 +30,12 @@ import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../tournam
 import {ArenaPodium, ScoreLine} from './ArenaPodium';
 import {quietFailure, showFailure} from '../../services/failures';
 import {everyWhileVisible} from '../../hooks/useTick';
+import {useBackOverride} from '../nav/BackBar';
+import {eventsApi} from '../../services/events';
+import type {ArenaReturnState} from './ArenaReturnButton';
+import {ArenaChat} from './ArenaChat';
+import {groupArenas} from './arenaList';
+import {buttonClasses} from '../ui/Button';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -75,6 +81,38 @@ function timing(a: ArenaInfo, now: number, t: ReturnType<typeof useI18n>['t']): 
     return t('arenas.finished');
 }
 
+/** One row of the arenas list: the time control large on the left, the name with its conference under it, the time
+ *  line and the player count on the right; a running arena has a brass edge. */
+function ArenaListRow({arena: a, now}: {arena: ArenaInfo; now: number}) {
+    const {t} = useI18n();
+    const key = conferenceKey(a.conference);
+    const division = (a.division ?? 1) > 1 ? t('arenas.division', {n: a.division ?? 1}) : '';
+    const place = [key ? t(`arenas.conferences.${key}`) : '', division].filter(Boolean).join(' · ');
+    const live = a.status === 'running' || a.status === 'closing';
+    return (
+        <li>
+            <Link to={`/arenas/${a.id}`} data-testid={`arena-${a.id}`}
+                  className={`grid grid-cols-[3.5rem_minmax(0,1fr)] sm:grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 pl-2 pr-3 py-2 rounded-md border border-l-4 transition-colors ${live
+                      ? 'bg-amber-950/40 border-amber-800/70 border-l-amber-500' : 'bg-acacia border-acacia-light/70 border-l-acacia-light/70'}
+                      hover:border-amber-500 focus-visible:outline-2 focus-visible:outline-amber-300`}>
+                <span className="row-span-2 sm:row-span-1 self-center text-center rounded bg-black/30 py-1 text-lg font-bold tabular-nums text-amber-200"
+                      aria-hidden>{controlLabel(a)}</span>
+                <span className="flex flex-col min-w-0">
+                    <span className="font-bold truncate" data-testid={`arena-${a.id}-name`}>{arenaName(a, t, false)}</span>
+                    {place && <span className="text-sm text-boxwood/75 truncate" data-testid={`arena-${a.id}-place`}>{place}</span>}
+                </span>
+                {/* Phone: one line under the name (timing, then players); wider: a right-hand column. */}
+                <span className="flex flex-wrap items-center gap-x-3 sm:flex-col sm:items-end text-sm">
+                    <span className={live ? 'text-amber-200' : 'text-boxwood/80'}>{timing(a, now, t)}</span>
+                    <span className="flex items-center gap-1 text-boxwood/70" data-testid={`arena-${a.id}-players`}>
+                        <Users size={14} aria-hidden/>{t('arenas.players', {n: a.players ?? 0})}
+                    </span>
+                </span>
+            </Link>
+        </li>
+    );
+}
+
 /** List of current and upcoming arenas and the monthly league under it. */
 export function ArenasPage() {
     const {t} = useI18n();
@@ -92,18 +130,14 @@ export function ArenasPage() {
             <p className="text-boxwood/85">{t('arenas.intro')}</p>
             <p className="text-sm text-boxwood/75" data-testid="arenas-conference-note">{t('arenas.conferenceNote')}</p>
             <Link to="/conferences" data-testid="conferences-link" className="self-start text-amber-300 hover:underline">{t('conferences.cta')}</Link>
-            <ul className="flex flex-col gap-2">
-                {arenas.map((a) => (
-                    <li key={a.id}>
-                        <Link to={`/arenas/${a.id}`} data-testid={`arena-${a.id}`}
-                              className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border-2 ${a.status === 'running'
-                                  ? 'bg-amber-900/30 border-amber-600' : 'bg-acacia border-acacia-dark'} hover:border-amber-400`}>
-                            <span className="font-bold">{arenaName(a, t)}</span>
-                            <span className="text-sm text-boxwood/80">{timing(a, now, t)} · {t('arenas.players', {n: a.players ?? 0})}</span>
-                        </Link>
-                    </li>
-                ))}
-            </ul>
+            {groupArenas(arenas).map((group) => (
+                <section key={group.key} className="flex flex-col gap-2" data-testid={`arenas-group-${group.key}`}>
+                    <h2 className="font-bold text-amber-200">{t(`arenas.groups.${group.key}`)}</h2>
+                    <ul className="flex flex-col gap-2">
+                        {group.arenas.map((a) => <ArenaListRow key={a.id} arena={a} now={now}/>)}
+                    </ul>
+                </section>
+            ))}
             <ArenaLeague/>
         </div>
     );
@@ -121,7 +155,13 @@ export function ArenaPage() {
     const [error, setError] = useState<UiMessage | null>(null);
     const searchingRef = useRef(false);
     const [celebrating, setCelebrating] = useState(false);
+    // Back from a game (ArenaReturnButton): the page scrolls once to the player's own row, which is always marked.
+    const fromGame = (useLocation().state as ArenaReturnState | null)?.fromGame === true;
+    const scrolledRef = useRef(false);
     const celebrationKey = `arena-${id}`;
+    // An arena of a player tournament goes back to the tournament's page, where it is entered and left (owner report 13.12.2026).
+    const eventId = arena?.event_id ?? null;
+    useBackOverride(eventId ? {to: `/events/${eventId}`, label: 'events.backToEvent'} : null);
 
     const load = useCallback(() => {
         arenasApi.get(id).then((data) => {
@@ -195,37 +235,50 @@ export function ArenaPage() {
     }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     // Ending the search leaves the line (the search effect's cleanup sends leave-waiting).
     const stop = () => setSearching(false);
+    // Leaving the arena (owner report 13.12.2026): a player tournament is left on its own page's terms (eventsApi).
+    const leave = () => {
+        setSearching(false);
+        (arena?.event_id ? eventsApi.leave(arena.event_id) : arenasApi.leave(id)).then(load)
+            .catch((err) => setError(errorMessage(err, 'common.networkError')));
+    };
     const remind = (on: boolean) => (on ? arenasApi.remind(id) : arenasApi.forgetReminder(id))
         .then(load).catch((err) => setError(errorMessage(err, 'common.networkError')));
 
     // A "timed" arena (an unspecified format is it too): "Play" and finishing games; a Swiss event and a match run in rounds.
     const byTime = (arena.format ?? 'arena') === 'arena';
+    // The standings are the page's main content (owner request 13.12.2026): they come right after the actions, the player's
+    // own row is marked and its place is named above the table; the rules follow the table.
+    const mine = myName ? arena.standings.find((s) => s.username === myName) : undefined;
 
     return (
         <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arena-page">
-            <Link to="/arenas" className="text-sm text-amber-400 hover:underline">{t('arenas.title')}</Link>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h1 className="text-2xl font-bold text-amber-200">{arenaName(arena, t)}</h1>
                 <span className="font-mono text-amber-300" data-testid="arena-timing">{timing(arena, now, t)}</span>
             </div>
-            <p className="text-sm text-boxwood/80">{t(arena.format === 'match' ? 'arenas.matchRules' : arena.format === 'swiss' ? 'arenas.swissRules' : 'arenas.rules')}</p>
-            {arena.berserk && <p className="text-sm text-boxwood/80" data-testid="arena-berserk-rule">{t('arenas.berserkRule')}</p>}
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {getToken() && arena.status !== 'finished' && (
                 <div className="flex flex-wrap items-center gap-3">
                     {!arena.me?.joined && arena.event_id && (
                         <Link to={`/events/${arena.event_id}`} data-testid="arena-event-link"
-                              className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('events.enterHere')}</Link>
+                              className={buttonClasses('primary', 'lg')}>{t('events.enterHere')}</Link>
                     )}
                     {!arena.me?.joined && !arena.event_id && (arena.format !== 'match' || arena.match?.entry_open) && (
                         <button type="button" onClick={() => void join()} data-testid="arena-join"
-                                className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('arenas.join')}</button>
+                                className={buttonClasses('primary', 'lg')}>{t('arenas.join')}</button>
                     )}
-                    {arena.me?.joined && arena.status === 'running' && byTime && !searching && (
+                    {arena.me?.withdrawn && !arena.event_id && (
+                        <>
+                            <span className="text-sm text-boxwood/80" data-testid="arena-left">{t('arenas.leftNote')}</span>
+                            {arena.status !== 'closing' && <button type="button" onClick={() => void join()} data-testid="arena-come-back"
+                                    className={buttonClasses('primary', 'lg')}>{t('arenas.comeBack')}</button>}
+                        </>
+                    )}
+                    {arena.me?.joined && !arena.me.withdrawn && arena.status === 'running' && byTime && !searching && (
                         <button type="button" onClick={() => {
                             setError(null);
                             setSearching(true);
-                        }} data-testid="arena-play" className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('arenas.play')}</button>
+                        }} data-testid="arena-play" className={buttonClasses('primary', 'lg')}>{t('arenas.play')}</button>
                     )}
                     {searching && (
                         <>
@@ -233,7 +286,19 @@ export function ArenaPage() {
                             <button type="button" onClick={stop} className="text-sm text-amber-400 hover:underline">{t('arenas.stop')}</button>
                         </>
                     )}
-                    {arena.me?.joined && arena.status === 'scheduled' && <span className="text-sm">{t('arenas.joinedWait')}</span>}
+                    {arena.me?.joined && !arena.me.withdrawn && arena.status === 'scheduled' && <span className="text-sm">{t('arenas.joinedWait')}</span>}
+                    {arena.me?.joined && !arena.me.withdrawn && arena.format !== 'match' && (
+                        <button type="button" data-testid={arena.event_id ? 'arena-event-leave' : 'arena-leave'} onClick={leave}
+                                className="text-sm text-boxwood/80 hover:text-amber-300 hover:underline">
+                            {t(arena.event_id ? 'events.leave' : 'arenas.leave')}
+                        </button>
+                    )}
+                    {arena.event_id && arena.me?.withdrawn && (
+                        <span className="text-sm text-boxwood/80" data-testid="arena-event-left">
+                            {t('events.leftNote')}{' '}
+                            <Link to={`/events/${arena.event_id}`} className="text-amber-400 hover:underline">{t('events.backToEvent')}</Link>
+                        </span>
+                    )}
                     {arena.status === 'scheduled' && !arena.me?.reminder && (
                         <button type="button" onClick={() => void remind(true)} data-testid="arena-remind"
                                 className="flex items-center gap-1.5 px-3 py-2 rounded border border-amber-600 text-sm text-amber-200 hover:border-amber-400">
@@ -257,10 +322,17 @@ export function ArenaPage() {
             {!arena.match && arena.status === 'finished' && arena.summary && arena.standings.some((s) => s.games > 0) && (
                 <ArenaPodium standings={arena.standings} summary={arena.summary}/>
             )}
-            {!arena.match && <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
-                <h2 className="font-bold text-amber-200 mb-2 flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</h2>
+            {!arena.match && <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
+                <h2 className="font-bold text-amber-200 mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</span>
+                    {mine && (
+                        <span className="text-sm font-semibold text-amber-100" data-testid="arena-my-place">
+                            {t('arenas.myPlace', {place: mine.place, total: arena.standings.length, score: mine.score})}
+                        </span>
+                    )}
+                </h2>
                 {arena.standings.length === 0 ? <p className="text-sm text-boxwood/70">{t('arenas.empty')}</p> : (
-                    <table className="w-full text-sm" data-testid="arena-standings">
+                    <table className="data-table w-full text-sm" data-testid="arena-standings">
                         <thead>
                             <tr className="text-boxwood/70 text-left">
                                 <th>#</th><th>{t('arenas.player')}</th><th className="text-right">{t('arenas.score')}</th>
@@ -271,10 +343,20 @@ export function ArenaPage() {
                         </thead>
                         <tbody>
                             {arena.standings.map((s) => (
-                                <tr key={`${s.place}-${s.username ?? ''}`}>
+                                <tr key={`${s.place}-${s.username ?? ''}`}
+                                    {...(s === mine ? {
+                                        ref: (row: HTMLTableRowElement | null) => {
+                                            if (row && fromGame && !scrolledRef.current) {
+                                                scrolledRef.current = true;
+                                                row.scrollIntoView?.({block: 'center'});
+                                            }
+                                        },
+                                        'data-testid': 'arena-my-row', 'aria-current': 'true' as const,
+                                        className: 'bg-amber-900/35 font-semibold [&>td]:text-amber-50 shadow-[inset_3px_0_0_var(--color-amber-400)]',
+                                    } : {})}>
                                     <td>{s.place}</td>
-                                    <td className="flex items-center gap-1">
-                                        {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-14"/>}
+                                    <td><div className="flex items-center gap-2">
+                                        {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-16 shrink-0"/>}
                                         {playerLabel(s.username, t)}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}</span>
                                         {conferenceKey(s.conference) && (
                                             <span className="text-xs text-amber-300/80" data-testid={`arena-conf-${s.username}`}
@@ -283,7 +365,7 @@ export function ArenaPage() {
                                             </span>
                                         )}
                                         {s.fire && <Flame size={14} className="text-orange-400" aria-label={t('arenas.fire')}/>}
-                                    </td>
+                                    </div></td>
                                     <td className="text-right font-bold">{s.score}</td>
                                     <td className="text-right font-mono text-boxwood/80">{s.games}</td>
                                     <td className="text-right font-mono text-boxwood/70" data-testid={`arena-perf-${s.username}`}>
@@ -296,13 +378,17 @@ export function ArenaPage() {
                     </table>
                 )}
             </section>}
+            {/* The participants' chat comes right after the standings (owner request 13.12.2026). */}
+            {getToken() && !arena.match && <ArenaChat arenaId={id} live={arena.status !== 'finished'}/>}
+            <p className="text-sm text-boxwood/80" data-testid="arena-rules">{t(arena.format === 'match' ? 'arenas.matchRules' : arena.format === 'swiss' ? 'arenas.swissRules' : 'arenas.rules')}</p>
+            {arena.berserk && <p className="text-sm text-boxwood/80" data-testid="arena-berserk-rule">{t('arenas.berserkRule')}</p>}
             {!arena.match && (arena.conferences ?? []).length > 0 && (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                     <h2 className="font-bold text-amber-200 mb-2 flex flex-wrap items-baseline justify-between gap-2">
                         <span>{t('arenas.conferenceStandings')}</span>
                         <Link to="/conferences" className="text-sm font-normal text-amber-400 hover:underline">{t('conferences.title')}</Link>
                     </h2>
-                    <table className="w-full text-sm" data-testid="arena-conferences">
+                    <table className="data-table w-full text-sm" data-testid="arena-conferences">
                         <thead>
                             <tr className="text-boxwood/70 text-left">
                                 <th>#</th><th>{t('conferences.conference')}</th>
@@ -343,9 +429,9 @@ export function ArenaBanner() {
     if (!arena) return null;
     return (
         <Link to={`/arenas/${arena.id}`} data-testid="arena-banner"
-              className="flex items-center justify-between gap-2 px-1 pb-2 text-xs text-boxwood/75 hover:text-amber-200 transition">
-            <span className="flex items-center gap-1 font-semibold text-amber-200/90 truncate"><Swords size={13} className="shrink-0"/> {arenaName(arena, t, false)}</span>
-            <span className="shrink-0">{timing(arena, now, t)}</span>
+              className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 pb-2 text-xs text-boxwood/75 hover:text-amber-200 transition">
+            <span className="flex items-center gap-1 min-w-32 font-semibold text-amber-200/90 truncate"><Swords size={13} className="shrink-0"/> {arenaName(arena, t, false)}</span>
+            <span className="ml-auto">{timing(arena, now, t)}</span>
         </Link>
     );
 }

@@ -24,6 +24,7 @@ import {clickStep, promotionOf} from './Chess960Page';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
 import {confirmAction} from '../../services/confirm';
+import {buttonClasses} from '../ui/Button';
 
 // Game snapshot for rendering: clocks (ms) are values as of the last server message; the state version is needed for make_move.
 interface LiveState {
@@ -398,7 +399,7 @@ export function Chess960LiveGame() {
                                     <Shuffle size={14}/> {t('chess960.live.rematch')}
                                 </button>
                             )}
-                            <Link to="/" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold" data-testid="c960-live-again">
+                            <Link to="/" className={buttonClasses('primary', 'md')} data-testid="c960-live-again">
                                 {t('chess960.live.again')}
                             </Link>
                         </div>

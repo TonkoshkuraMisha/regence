@@ -14,6 +14,7 @@ import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplo
 import {libraryApi} from '../../services/library';
 import type {LibraryMiniature} from '../../services/library';
 import {ReservedSlot} from '../ReservedSlot';
+import {buttonClasses} from '../ui/Button';
 
 /** Positions per attempt; goes to the server as count. */
 export const MINIATURE_ROUNDS = 10;
@@ -107,7 +108,7 @@ export function MiniatureGame({seed, onFinish}: Props) {
                     <span className={verdict.ok ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'} data-testid="miniature-verdict">
                         {t(verdict.ok ? 'trainers.miniatureRight' : 'trainers.miniatureWrong')}
                     </span>
-                    <button type="button" onClick={next} data-testid="quiz-next" className="px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                    <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg')}>
                         {t(index + 1 >= items.length ? 'trainers.memory.finish' : 'trainers.memory.next')}
                     </button>
                     <Link to={`/library/game/${item.id}`} className="text-sm text-amber-300 hover:underline" data-testid="miniature-game-link">

@@ -11,6 +11,7 @@ import {useCallback, useMemo, useState} from 'react';
 import {Chess} from 'chess.js';
 import {RotateCcw, Undo2} from 'lucide-react';
 import {useI18n} from '../../i18n';
+import {buttonClasses} from '../ui/Button';
 
 /** Review line: the puzzle position and the UCI moves played from it (the starting position does not change). */
 interface Line {
@@ -103,11 +104,11 @@ export function ExplorerControls({explorer}: { explorer: PositionExplorer }) {
         <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="explorer-controls">
             <span className="text-boxwood/70">{t('puzzles.explore.hint')}</span>
             <button type="button" onClick={explorer.back} disabled={explorer.plies === 0} data-testid="explorer-back"
-                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40">
+                    className={buttonClasses('secondary', 'sm')}>
                 <Undo2 size={12}/> {t('puzzles.explore.back')}
             </button>
             <button type="button" onClick={explorer.reset} disabled={explorer.plies === 0} data-testid="explorer-reset"
-                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40">
+                    className={buttonClasses('secondary', 'sm')}>
                 <RotateCcw size={12}/> {t('puzzles.explore.toStart')}
             </button>
         </div>

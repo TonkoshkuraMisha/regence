@@ -16,6 +16,7 @@ import {ReportButton} from './ModerationPage';
 import {PresenceDot} from '../PresenceDot';
 import {useKidMode} from '../../services/kidMode';
 import {quietFailure, showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Action panel over another player's profile: "online" status, follow, challenge, message and report. */
 export function ProfileSocial({username, kidMode: theirKidMode = false}: { username: string; kidMode?: boolean }) {
@@ -42,17 +43,17 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
             <PresenceDot username={username}/>
             {relation.friends && <span className="text-emerald-300" data-testid="profile-friends">{t('social.friends')}</span>}
             <button type="button" onClick={() => void toggle()} data-testid="profile-follow"
-                    className="px-2.5 py-1 rounded bg-black/40 border border-amber-800/60 flex items-center gap-1 hover:border-amber-500">
+                    className={buttonClasses('secondary', 'sm')}>
                 {relation.following ? <UserCheck size={14}/> : <UserPlus size={14}/>}
                 {t(relation.following ? 'social.unfollow' : 'social.follow')}
             </button>
             <button type="button" onClick={() => navigate('/', {state: {challenge: username}})} data-testid="profile-challenge"
-                    className="px-2.5 py-1 rounded bg-amber-700 text-white font-bold flex items-center gap-1">
+                    className={buttonClasses('primary', 'sm', 'flex gap-1')}>
                 <Swords size={14}/> {t('social.challenge')}
             </button>
             {!myKidMode && !theirKidMode && (
                 <button type="button" onClick={() => navigate(`/messages/${encodeURIComponent(username)}`)} data-testid="profile-message"
-                        className="px-2.5 py-1 rounded bg-black/40 border border-amber-800/60 flex items-center gap-1 hover:border-amber-500">
+                        className={buttonClasses('secondary', 'sm')}>
                     <MessageSquare size={14}/> {t('dm.write')}
                 </button>
             )}

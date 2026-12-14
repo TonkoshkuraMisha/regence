@@ -103,10 +103,10 @@ export function PlayerSearch() {
                 <Search size={19}/>
             </button>
             {open && (
-                <div className="absolute right-0 top-11 w-64 bg-[#1A120B] border border-amber-900/60 rounded-md shadow-xl p-2 z-50">
+                <div className="absolute right-0 top-11 w-64 bg-room-dark border border-amber-900/60 rounded-md shadow-xl p-2 z-50">
                     <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('social.searchPlaceholder')}
                            data-testid="player-search-input" maxLength={PLAYER_SEARCH_MAX}
-                           className="w-full bg-black/40 rounded px-2 py-1 text-sm"/>
+                           className="field w-full px-2 py-1 text-sm"/>
                     <ul className="mt-1 flex flex-col">
                         {players.map((p) => (
                             <li key={p.username}>
@@ -187,7 +187,7 @@ export function NotificationBell() {
                 )}
             </button>
             {open && (
-                <div className="absolute right-0 top-11 w-72 max-h-96 overflow-y-auto bg-[#1A120B] border border-amber-900/60 rounded-md shadow-xl p-2 z-50"
+                <div className="absolute right-0 top-11 w-72 max-h-96 overflow-y-auto bg-room-dark border border-amber-900/60 rounded-md shadow-xl p-2 z-50"
                      data-testid="notification-list">
                     {!kidMode && <Link to="/messages" onClick={() => setOpen(false)} data-testid="notification-messages"
                           className="flex items-center justify-between gap-2 px-2 py-1.5 mb-1 rounded hover:bg-black/40 text-sm border-b border-amber-900/40">

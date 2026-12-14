@@ -61,6 +61,18 @@ describe('all routes open', () => {
         view.unmount();
     });
 
+    it('an address the site does not have leads home instead of a blank page (visual pass, step 7)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: false, status: 404, json: async () => ({})}) as Response));
+        const view = await act(async () => render(<MemoryRouter initialEntries={['/no-such-page/at-all']}><App/></MemoryRouter>));
+        expect(await view.findByTestId('not-found-page')).toBeInTheDocument();
+        expect(view.getByTestId('not-found-home')).toHaveAttribute('href', '/');
+        view.unmount();
+        const known = await act(async () => render(<MemoryRouter initialEntries={['/learn/course']}><App/></MemoryRouter>));
+        expect(await known.findByTestId('supercourse-page')).toBeInTheDocument();
+        expect(known.queryByTestId('not-found-page')).toBeNull();
+        known.unmount();
+    });
+
     for (const [mode, logged] of [['error', false], ['error', true], ['offline', true]] as const) {
         it(`server: ${mode}, ${logged ? 'logged in' : 'guest'}`, async () => {
             const failures: string[] = [];

@@ -7,12 +7,14 @@ import {useState, useEffect} from 'react';
 import {PlayerMarks} from './PlayerMarks';
 import {PlayerAvatar} from './PlayerAvatar';
 import {Link, useNavigate} from 'react-router-dom';
-import {Trophy, Medal, Crown, ArrowLeft, Swords, User} from 'lucide-react';
+import {Trophy, Medal, Crown, ArrowLeft, Swords} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {errorMessage} from '../services/apiErrors';
 import {profileApi} from '../services/profile';
 import type {LeaderboardEntry, RatingCategory} from '../services/profile';
+import {buttonClasses} from './ui/Button';
+import {NAME_WRAP} from './PlayerNameLink';
 
 /** How many top players the table shows. */
 const LEADERBOARD_SIZE = 50;
@@ -89,7 +91,7 @@ export default function Leaderboard() {
                         <Trophy size={30}/>
                     </div>
                     <div>
-                        <div className="text-amber-500 text-xs font-bold uppercase tracking-widest mb-1">
+                        <div className="text-amber-500 text-xs font-bold mb-1">
                             {t('leaderboard.badge')}
                         </div>
                         <h1 className="text-2xl sm:text-3xl font-bold text-amber-200">
@@ -103,7 +105,7 @@ export default function Leaderboard() {
 
                 <button
                     onClick={() => navigate('/')}
-                    className="px-3.5 py-2 bg-black/35 hover:bg-black/55 text-amber-300 rounded-md border border-amber-800/50 text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer z-10 shrink-0"
+                    className={buttonClasses('secondary', 'md', 'gap-2 z-10 shrink-0')}
                 >
                     <ArrowLeft size={16}/> {t('leaderboard.toBoard')}
                 </button>
@@ -143,18 +145,17 @@ export default function Leaderboard() {
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm font-sans whitespace-nowrap">
                             <thead
-                                className="bg-[#1A120B] text-boxwood/60 uppercase text-xs tracking-wider border-b border-amber-900/50">
+                                className="bg-room-dark text-boxwood/60 text-xs border-b border-amber-900/50">
                             <tr>
-                                <th className="px-5 py-4 font-medium w-20">{t('leaderboard.place')}</th>
-                                <th className="px-5 py-4 font-medium">{t('leaderboard.player')}</th>
-                                <th className="px-5 py-4 font-medium text-right">{t('leaderboard.elo')}</th>
-                                <th className="px-5 py-4 font-medium text-right">{t('leaderboard.profile')}</th>
+                                <th className="px-3 sm:px-5 py-4 font-medium w-14 sm:w-20">{t('leaderboard.place')}</th>
+                                <th className="px-3 sm:px-5 py-4 font-medium">{t('leaderboard.player')}</th>
+                                <th className="px-3 sm:px-5 py-4 font-medium text-right">{t('leaderboard.elo')}</th>
                             </tr>
                             </thead>
                             <tbody className="divide-y divide-amber-900/20 text-boxwood-light">
                             {players.length === 0 ? (
                                 <tr>
-                                    <td colSpan={4}
+                                    <td colSpan={3}
                                         className="px-6 py-12 text-center text-boxwood/50 font-serif text-base">
                                         {t('leaderboard.empty')}
                                     </td>
@@ -166,35 +167,30 @@ export default function Leaderboard() {
                                         onClick={() => navigate(`/profile/${encodeURIComponent(player.username)}`)}
                                         className="hover:bg-black/30 transition cursor-pointer group"
                                     >
-                                        <td className="px-5 py-3.5">
+                                        <td className="px-3 sm:px-5 py-3.5">
                                             {renderRankBadge(player.rank)}
                                         </td>
-                                        <td className="px-5 py-3.5">
-                                            <div className="flex items-center gap-3">
+                                        <td className="px-3 sm:px-5 py-3.5">
+                                            <div className="flex items-center gap-2 sm:gap-3">
                                                 <PlayerAvatar username={player.username} avatar={player.avatar} alt={player.username}
                                                               sponsor={player.sponsor} presence
-                                                              className="w-9 h-9 rounded border border-amber-900/50 shadow"/>
-                                                <span
-                                                    className="font-bold text-base text-amber-200 group-hover:text-white transition">
+                                                              className="w-9 h-9 shrink-0 rounded border border-amber-900/50 shadow"/>
+                                                {/* The name is the link to the profile (keyboard and screen readers reach it);
+                                                    the whole row stays clickable for the mouse. It replaced a separate
+                                                    "Open" button in every row (visual pass, step 10). */}
+                                                <Link to={`/profile/${encodeURIComponent(player.username)}`}
+                                                      onClick={(e) => e.stopPropagation()}
+                                                      className={`block ${NAME_WRAP} whitespace-normal max-w-[9rem] sm:max-w-none font-bold text-base text-amber-200 group-hover:text-white hover:underline underline-offset-2 transition rounded focus-visible:outline-2 focus-visible:outline-amber-300`}>
                                                     {player.username}
-                                                </span>
+                                                </Link>
                                                 <PlayerMarks sponsor={player.sponsor} podium={player.podium}/>
                                             </div>
                                         </td>
-                                        <td className="px-5 py-3.5 text-right">
+                                        <td className="px-3 sm:px-5 py-3.5 text-right">
                                             <span
                                                 className="font-mono font-extrabold text-base text-amber-400 px-2.5 py-1 rounded bg-black/40 border border-amber-800/40">
                                                 {player.rating}
                                             </span>
-                                        </td>
-                                        <td className="px-5 py-3.5 text-right">
-                                            <Link
-                                                to={`/profile/${encodeURIComponent(player.username)}`}
-                                                onClick={(e) => e.stopPropagation()}
-                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-black/30 hover:bg-amber-900/60 text-amber-300 rounded border border-amber-900/40 text-xs font-bold transition"
-                                            >
-                                                <User size={14}/> {t('leaderboard.open')}
-                                            </Link>
                                         </td>
                                     </tr>
                                 ))

@@ -16,6 +16,7 @@
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
+import {ArenaReturnButton} from './arena/ArenaReturnButton';
 import type {OddsChoice} from './chessboard/odds';
 import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {setGameInProgress} from '../services/releaseCheck';
@@ -60,7 +61,7 @@ import type {MasterGameStart} from '../services/masters';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
-    getMaxViewportBoardSize, getDefaultBoardSize, fittedBoardSize, savedBoardSize, saveBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
+    getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance,
     customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
@@ -80,13 +81,13 @@ import {useXraySettings} from './xray/useXraySettings';
 import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
 import {outcomeFor, recommendOpponent} from '../services/gameSummary';
 import type {PoolOpponent} from '../services/gameSummary';
-import type {BotCatalog, BotRival} from '../services/botCatalog';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {scrollMoveIntoList} from './chessboard/scrollMove';
+import {stepView} from './chessboard/viewNavigation';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
@@ -104,13 +105,15 @@ import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
 import {botGameOverStatus, hasStatusKey, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
-import {fetchBotCatalog, fetchRivalry} from '../services/botCatalog';
 import {isArchetypeId} from '../config/archetypes';
 import type {ArchetypeId} from '../config/archetypes';
 import type {CustomOpponent} from '../config/archetypes';
 import {LobbyPanel} from './chessboard/LobbyPanel';
 import {AppearancePickerDropdown} from './chessboard/AppearancePickerDropdown';
 import {ConnectionBadge} from './chessboard/ConnectionBadge';
+import {fetchBotCatalog} from '../services/botCatalog';
+import {useBoardSize} from './chessboard/hooks/useBoardSize';
+import {useBotDirectory} from './chessboard/hooks/useBotDirectory';
 import {getToken} from '../services/authToken';
 import {accountApi} from '../services/account';
 import {profileApi} from '../services/profile';
@@ -226,27 +229,6 @@ export default function Chessboard() {
     const abortingRef = useRef(false);
     // Bot tab: historical masters, the opponent workshop or the club ladder.
     const [botsView, setBotsView] = useState<'historical' | 'workshop' | 'ladder'>('historical');
-    // Measured strength of historical bots (calibration by matches), if present.
-    const [measuredBotRatings, setMeasuredBotRatings] = useState<Record<string, number>>({});
-    // Strength from games against humans (task 32.1).
-    const [liveBotStrength, setLiveBotStrength] = useState<Record<string, { rating: number; games: number }>>({});
-    // Which bots remember the player (task 32.2); refreshed after every game.
-    const [botRivals, setBotRivals] = useState<Record<string, BotRival>>({});
-    // The whole catalog, for recommending the next opponent in the game result (task 11.5).
-    const [botCatalog, setBotCatalog] = useState<BotCatalog | null>(null);
-    // The bot catalog (GET /bots/catalog) is read once when the board opens; on failure the declared ratings remain.
-    useEffect(() => {
-        fetchBotCatalog()
-            .then((catalog) => {
-                setBotCatalog(catalog);
-                setMeasuredBotRatings(Object.fromEntries(
-                    catalog.historical.filter((h) => h.measured).map((h) => [h.id, h.rating]),
-                ));
-                setLiveBotStrength(Object.fromEntries(catalog.historical.flatMap((h) => (h.live && h.live.games > 0
-                    ? [[h.id, {rating: h.live.rating, games: h.live.games}]] : []))));
-            })
-            .catch(quietFailure('bot strengths'));
-    }, []);
 
     const [selectedTimeControl, setSelectedTimeControl] = useState<TimeControlOption>(DEFAULT_TIME_CONTROL);
     const [manualBaseMinutes, setManualBaseMinutes] = useState<number>(5);
@@ -259,6 +241,11 @@ export default function Chessboard() {
         measureBoardRef(el);
     }, [measureBoardRef]);
     const notationScrollRef = useRef<HTMLDivElement>(null);
+    // The board side, the size slider and stretching by the corner (chessboard/hooks/useBoardSize.ts).
+    const {
+        boardSize, isResizing, onBoardSizeChange: handleBoardSizeChange,
+        onResizePointerDown: handleResizePointerDown, onResizeDoubleClick: handleResizeDoubleClick,
+    } = useBoardSize();
 
     // An empty name means the player is unknown: on screen "White"/"Black" in the current language instead of it.
     const [whitePlayer, setWhitePlayer] = useState<GamePlayer>({username: '', rating: '1200'});
@@ -305,17 +292,6 @@ export default function Chessboard() {
         over?: string | null;
     } | null>(null);
 
-    // Board side in pixels: the one the player set smaller by hand (savedBoardSize), otherwise the largest that
-    // fits in the window; when the window changes the board both shrinks and grows back (fittedBoardSize, the effect below).
-    const [boardSize, setBoardSize] = useState<number>(() => fittedBoardSize(savedBoardSize()));
-    const [isResizing, setIsResizing] = useState(false);
-    const resizeStartRef = useRef<{ startX: number; startY: number; startSize: number } | null>(null);
-
-    useEffect(() => {
-        const handleWindowResize = () => setBoardSize(fittedBoardSize(savedBoardSize()));
-        window.addEventListener('resize', handleWindowResize);
-        return () => window.removeEventListener('resize', handleWindowResize);
-    }, []);
 
     // Session score: wins, losses and draws since the page was opened; not saved anywhere.
     const [sessionStats, setSessionStats] = useState({wins: 0, losses: 0, draws: 0});
@@ -447,13 +423,8 @@ export default function Chessboard() {
     // A guest (no token; the board is recreated on sign-in, App.tsx keys it by the player - boardKey) plays bots and the free board;
     // games against people, the ladder and watching need an account (task 23.7).
     const guest = !getToken();
-    // The bots' memory of the player (GET /bots/rivalry): when the board opens and after every saved bot game.
-    useEffect(() => {
-        const token = getToken();
-        if (!token) return;
-        fetchRivalry(token).then((list) => setBotRivals(Object.fromEntries(list.map((r) => [r.bot_id, r]))))
-            .catch(quietFailure('bot rivalry'));
-    }, [savedBotGameId]);
+    // The bot catalog, measured strengths and the bots' memory of the player (re-read after every saved bot game).
+    const {botCatalog, measuredBotRatings, liveBotStrength, botRivals} = useBotDirectory(savedBotGameId);
     // A counted game, ladder or tournament (task A.2): no coach, x-ray or take-back: the server would count such
     // help as a loss anyway or would not count the game.
     const isRatedBotGame = isLadderGame || isTournamentGame;
@@ -469,7 +440,7 @@ export default function Chessboard() {
     const activeBotProfile = activeBot ? botProfileFor(activeBot) : null;
 
     const {
-        chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
+        arenaId, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
@@ -498,70 +469,7 @@ export default function Chessboard() {
         savePieceSetKey(setId);
     };
 
-    const handleBoardSizeChange = (size: number) => {
-        setBoardSize(size);
-        saveBoardSize(size);
-    };
 
-    // Stretching the board by the corner: while dragging, movement is caught on window, the size changes to the average of the shift
-    // along the two axes and is saved at once; the cursor and the text selection ban are restored at the end.
-    useEffect(() => {
-        if (!isResizing) return;
-
-        const prevCursor = document.body.style.cursor;
-        const prevUserSelect = document.body.style.userSelect;
-        document.body.style.cursor = 'nwse-resize';
-        document.body.style.userSelect = 'none';
-
-        const handleResizeMove = (e: PointerEvent) => {
-            if (!resizeStartRef.current) return;
-            const {startX, startY, startSize} = resizeStartRef.current;
-            const deltaX = e.clientX - startX;
-            const deltaY = e.clientY - startY;
-            const delta = Math.round((deltaX + deltaY) / 2);
-
-            const dynamicMax = getMaxViewportBoardSize();
-            const nextSize = Math.min(Math.max(startSize + delta, MIN_BOARD_SIZE), dynamicMax);
-            setBoardSize(nextSize);
-            saveBoardSize(nextSize, dynamicMax);
-        };
-
-        const handleResizeEnd = () => {
-            setIsResizing(false);
-            resizeStartRef.current = null;
-        };
-
-        window.addEventListener('pointermove', handleResizeMove);
-        window.addEventListener('pointerup', handleResizeEnd);
-        window.addEventListener('pointercancel', handleResizeEnd);
-
-        return () => {
-            document.body.style.cursor = prevCursor;
-            document.body.style.userSelect = prevUserSelect;
-            window.removeEventListener('pointermove', handleResizeMove);
-            window.removeEventListener('pointerup', handleResizeEnd);
-            window.removeEventListener('pointercancel', handleResizeEnd);
-        };
-    }, [isResizing]);
-
-    const handleResizePointerDown = (e: React.PointerEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        resizeStartRef.current = {
-            startX: e.clientX,
-            startY: e.clientY,
-            startSize: boardSize
-        };
-        setIsResizing(true);
-    };
-
-    const handleResizeDoubleClick = (e: React.MouseEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const defaultSize = getDefaultBoardSize();
-        setBoardSize(defaultSize);
-        saveBoardSize(defaultSize);
-    };
 
     // The key handler hangs on window: it reads the history and the current move through a ref updated on every
     // render. From the effect closure (it is re-registered only after rendering) a key press right after
@@ -591,8 +499,7 @@ export default function Chessboard() {
         prev: () => {
             const {history, viewIndex} = navigationRef.current;
             if (history.length === 0) return;
-            const current = viewIndex === -1 ? history.length - 1 : prevIndexHelper(viewIndex, history.length);
-            const nextIdx = current <= 0 ? -2 : current - 1;
+            const nextIdx = stepView('prev', viewIndex, history.length);
             if (nextIdx === viewIndex) return;
             setViewIndex(nextIdx);
             playAudio(nextIdx >= 0 && history[nextIdx] ? resolveMoveSound(history[nextIdx].san) : 'move');
@@ -600,9 +507,7 @@ export default function Chessboard() {
         next: () => {
             const {history, viewIndex} = navigationRef.current;
             if (history.length === 0 || viewIndex === -1) return;
-            const nextIdx = viewIndex === -2
-                ? (history.length > 1 ? 0 : -1)
-                : (viewIndex + 1 >= history.length - 1 ? -1 : viewIndex + 1);
+            const nextIdx = stepView('next', viewIndex, history.length);
             setViewIndex(nextIdx);
             const targetMove = nextIdx === -1 ? history[history.length - 1] : history[nextIdx];
             if (targetMove) playAudio(resolveMoveSound(targetMove.san));
@@ -1705,8 +1610,7 @@ export default function Chessboard() {
 
     const handleNavigateBack = () => {
         if (history.length === 0) return;
-        const current = viewIndex === -1 ? history.length - 1 : prevIndexHelper(viewIndex, history.length);
-        const nextIdx = current <= 0 ? -2 : current - 1;
+        const nextIdx = stepView('prev', viewIndex, history.length);
         setViewIndex(nextIdx);
         if (nextIdx >= 0 && history[nextIdx]) {
             playAudio(resolveMoveSound(history[nextIdx].san));
@@ -1716,12 +1620,7 @@ export default function Chessboard() {
     };
 
     const handleNavigateForward = () => {
-        let nextIdx = -1;
-        if (viewIndex === -2 && history.length > 0) {
-            nextIdx = history.length === 1 ? -1 : 0;
-        } else if (viewIndex !== -1 && viewIndex < history.length - 2) {
-            nextIdx = viewIndex + 1;
-        }
+        const nextIdx = stepView('next', viewIndex, history.length);
         setViewIndex(nextIdx);
         const targetMove = nextIdx === -1 ? history[history.length - 1] : history[nextIdx];
         if (targetMove) {
@@ -2461,6 +2360,7 @@ export default function Chessboard() {
                         </div>
                     )}
 
+                    {gameOverResult && gameId && arenaId && !spectatingGameId && <ArenaReturnButton arenaId={arenaId}/>}
                     {gameOverResult && tournamentBar}
                     {!spectatingGameId && gameOverResult && controlsPanel}
 

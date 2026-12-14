@@ -17,6 +17,8 @@ import {errorMessage} from '../services/apiErrors';
 import {examCall} from '../services/exam';
 import {useReleaseHold} from '../services/releaseCheck';
 import {PuzzleBoard} from './puzzles/PuzzleBoard';
+import {buttonClasses} from './ui/Button';
+import {GuestNotice} from './GuestNotice';
 
 /** Levels by rank that the server assigns to a strength estimate (src/services/exam.py, LEVELS). */
 export type ExamLevel = 'novice' | 'fourth' | 'third' | 'second' | 'first' | 'candidate' | 'master';
@@ -287,7 +289,7 @@ export function ExamPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('exam.title')}</h1>
             </header>
             {!section && <p className="text-boxwood/85">{t('exam.intro')}</p>}
-            {!logged && <p className="text-amber-300" data-testid="exam-login">{t('exam.loginRequired')}</p>}
+            {!logged && <GuestNotice text="exam.loginRequired" testId="exam-login"/>}
             {/* With a question on screen the error is shown beside the board (below): a line above it would shift the board. */}
             {error && !current && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
 
@@ -302,14 +304,14 @@ export function ExamPage() {
                         {summary.tests.map((test) => {
                             const result = summary.results[test];
                             return (
-                                <li key={test} className="bg-acacia rounded-lg border-2 border-acacia-dark p-3 flex flex-col gap-1.5 text-sm" data-testid={`exam-test-${test}`}>
+                                <li key={test} className="bg-acacia rounded-lg border border-acacia-light/70 p-3 flex flex-col gap-1.5 text-sm" data-testid={`exam-test-${test}`}>
                                     <span className="font-bold text-amber-200">{sectionLabel(t, test)}</span>
                                     <span className="text-xs text-boxwood/80">
                                         {result ? t('exam.lastResult', {correct: result.correct, total: result.total, level: t(`exam.levels.${result.level}`)})
                                             : t('exam.notTaken')}
                                     </span>
                                     <button type="button" disabled={busy} onClick={() => void start(test)} data-testid={`exam-start-${test}`}
-                                            className="self-start px-3 py-1 rounded bg-amber-700 text-white font-bold text-xs disabled:opacity-50">
+                                            className={buttonClasses('primary', 'sm', 'self-start')}>
                                         {t(result ? 'exam.retake' : 'exam.start')}
                                     </button>
                                 </li>
@@ -323,14 +325,14 @@ export function ExamPage() {
                                 {summary.level_tests.map((test) => {
                                     const result = summary.results[test];
                                     return (
-                                        <li key={test} className="bg-acacia rounded-lg border-2 border-acacia-dark p-3 flex flex-col gap-1.5 text-sm" data-testid={`exam-test-${test}`}>
+                                        <li key={test} className="bg-acacia rounded-lg border border-acacia-light/70 p-3 flex flex-col gap-1.5 text-sm" data-testid={`exam-test-${test}`}>
                                             <span className="font-bold text-amber-200">{sectionLabel(t, test)}</span>
                                             <span className="text-xs text-boxwood/80">
                                                 {result ? t('exam.lastResult', {correct: result.correct, total: result.total, level: t(`exam.levels.${result.level}`)})
                                                     : t('exam.notTaken')}
                                             </span>
                                             <button type="button" disabled={busy} onClick={() => void start(test)} data-testid={`exam-start-${test}`}
-                                                    className="self-start px-3 py-1 rounded bg-amber-700 text-white font-bold text-xs disabled:opacity-50">
+                                                    className={buttonClasses('primary', 'sm', 'self-start')}>
                                                 {t(result ? 'exam.retake' : 'exam.start')}
                                             </button>
                                         </li>
@@ -371,7 +373,7 @@ export function ExamPage() {
                         </p>
                         {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
                         <button type="button" onClick={() => void finish(played)} disabled={busy || waiting} data-testid="exam-skip"
-                                className="self-start px-3 py-1 rounded bg-black/30 border border-amber-900/50 text-xs disabled:opacity-50">{t('exam.skip')}</button>
+                                className={buttonClasses('secondary', 'sm', 'self-start')}>{t('exam.skip')}</button>
                     </div>
                 </div>
             )}

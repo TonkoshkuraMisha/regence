@@ -24,6 +24,7 @@ import {SolutionReplay} from './SolutionReplay';
 import type {ReplayView} from './SolutionReplay';
 import {quietFailure} from '../../services/failures';
 import {COUNTDOWN_TICK_MS, secondsUntil} from '../../services/countdown';
+import {buttonClasses} from '../ui/Button';
 
 /** Exercise stage: idle -> loading -> solving -> waiting (waiting for the server or the opponent's reply) -> done. */
 type Phase = 'idle' | 'loading' | 'solving' | 'waiting' | 'done';
@@ -291,12 +292,12 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
                         <div className="flex flex-wrap gap-2">
                             <button type="button" onClick={() => void load()} data-testid="drill-next"
                                     disabled={!supported || phase === 'loading' || phase === 'waiting'}
-                                    className="flex items-center gap-1 px-3 py-1.5 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold disabled:opacity-40 cursor-pointer">
+                                    className={buttonClasses('primary', 'md', 'flex gap-1')}>
                                 <ArrowRight size={15}/> {t('puzzles.drills.train')}
                             </button>
                             <button type="button" onClick={() => void startRun()} data-testid="drill-timed"
                                     disabled={!supported} title={t('puzzles.drills.timedRules')}
-                                    className="flex items-center gap-1 px-3 py-1.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 disabled:opacity-40 cursor-pointer">
+                                    className={buttonClasses('secondary', 'md')}>
                                 <Timer size={15}/> {t('puzzles.drills.timed')}
                                 <span className="text-[11px]" data-testid="drill-record">{t('puzzles.drills.record', {best: records[combo] ?? 0})}</span>
                             </button>
