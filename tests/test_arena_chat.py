@@ -13,6 +13,7 @@ from sqlalchemy import select
 from src.core.config import settings
 from src.core.security import create_user_token
 from src.models.arena import Arena
+from src.models.club import Club, ClubMember
 from src.models.event import Event
 from src.models.moderation import Report
 from src.models.social import Block
@@ -235,3 +236,31 @@ async def test_a_closed_custom_tournament_chat_is_read_only_by_its_audience(clie
     assert read(by_code, token_user_2) == (200, None)             # a participant now
 
     assert read(_custom(client, token_user_2), token_user_1) == (200, None)   # open: anyone reads
+
+
+async def test_a_club_tournament_chat_is_read_by_the_club_and_its_former_participant(client, db_session, monkeypatch,
+                                                                                    test_user_1, test_user_2,
+                                                                                    token_user_1, token_user_2):
+    """
+    Audit 39.79, the review of #998: a club audience reads through the club registry (clubs.is_inside); a player who
+    entered while a student keeps reading after leaving the club - their entry, not the audience, lets them in.
+    """
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
+    club = Club(coach_id=test_user_1.id, name="Rooks", invite_code="ROOKS234")
+    db_session.add(club)
+    await db_session.flush()
+    member = ClubMember(club_id=club.id, user_id=test_user_2.id)
+    outsider = User(username="player3", hashed_password="x")
+    db_session.add_all([member, outsider])
+    await db_session.commit()
+    arena_id = _custom(client, token_user_1, audience="club", audience_ref=club.id, max_players=64)
+
+    def status_of(token: str) -> int:
+        return client.get(f"{API}/{arena_id}/chat", headers=auth(token)).status_code
+
+    assert (status_of(token_user_2), status_of(create_user_token(outsider))) == (200, 403)
+    event_id = (await db_session.scalar(select(Event).where(Event.arena_id == arena_id))).id
+    assert client.post(f"/api/v1/events/{event_id}/join", headers=auth(token_user_2)).status_code == 200
+    await db_session.delete(member)
+    await db_session.commit()
+    assert status_of(token_user_2) == 200
