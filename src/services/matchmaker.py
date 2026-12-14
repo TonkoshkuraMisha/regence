@@ -36,6 +36,7 @@ category (src/services/rating.classify_time_control). The state of a running gam
 src/services/game_state.py (``initialize_game``). Player actions come from src/api/websockets.py.
 """
 
+import asyncio
 import json
 import logging
 import random
@@ -79,6 +80,11 @@ LIVE_SLOT_KEY = "active_game_players"
 # does not
 # block the player for longer than 15 seconds.
 RESERVATION_TTL_MS = 15_000
+# How long a join waits for a start already holding the player's reservation (another channel's accept, an invitation, a
+# rematch) to finish, and how often it looks (audit 39.85): a start takes well under this; a reservation held longer is
+# treated as no start, as before.
+START_SETTLE_S = 2.0
+START_SETTLE_POLL_S = 0.05
 INVITE_TTL_S = 900  # an invitation by link is valid for 15 minutes
 # How many times address_invite rereads a link another client wrote between its read and its write (WATCH/MULTI).
 INVITE_ADDRESS_ATTEMPTS = 3
@@ -286,6 +292,17 @@ class Matchmaker:
             reserved.append(uid)
         return token
 
+    async def _settled_game(self, user_id: int) -> int | None:
+        """
+        The player's live game once a start holding their reservation has finished (it sets the game, then releases the
+        reservation), waiting at most START_SETTLE_S; None - no game, the start failed or none was running.
+        """
+        for _ in range(round(START_SETTLE_S / START_SETTLE_POLL_S)):
+            if await self.redis.get(_reserve_key(user_id)) is None:
+                break
+            await asyncio.sleep(START_SETTLE_POLL_S)
+        return await self._state_manager.get_active_game_id(user_id)
+
     async def is_engaged(self, user_id: int) -> bool:
         """Whether the player has a live game or is being started into one right now (their reservation is held)."""
         if await self._state_manager.get_active_game_id(int(user_id)) is not None:
@@ -362,7 +379,8 @@ class Matchmaker:
 
         # The client joins over the socket and over HTTP at once (audit 39.85): while the other channel is starting a
         # game for this player (their reservation is held), a challenge published here would be a ghost in the lobby.
-        if await self.redis.get(_reserve_key(uid)) is not None:
+        # The start is waited for: a game it made answers self_in_game, a start that failed leaves the join to go on.
+        if await self._settled_game(uid) is not None:
             raise MatchmakingError("self_in_game")
         await self.leave_queue(uid)
         await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
@@ -382,9 +400,10 @@ class Matchmaker:
             # When the challenge was published: its rating window widens with the wait (task 35.14).
             "published_at": str(self.clock()),
         })
-        # Write, then check: a start that finished between the check above and the publish has set the player's game by
-        # now - the challenge is taken down and the caller gets that game, as for a match found here.
-        started = await self._state_manager.get_active_game_id(uid)
+        # Write, then check: a start that began after the check above (or accepted this very challenge) holds the
+        # reservation or has set the player's game by now - it is waited for, and if it made a game the challenge is
+        # taken down and the caller gets that game, as for a match found here.
+        started = await self._settled_game(uid)
         if started is not None:
             await self.leave_queue(uid)
             return started
