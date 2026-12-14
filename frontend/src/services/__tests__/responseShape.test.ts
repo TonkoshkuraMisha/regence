@@ -6,6 +6,7 @@ import {isOwnAccount} from '../account';
 import {isArenaDetail, isArenaList} from '../arenas';
 import {isTournament, isTournamentList} from '../tournaments';
 import {isLeaderboard, isProfileGamesPage, isRatingHistory, isUserProfile} from '../profile';
+import {isSimulList, isSimulView} from '../simuls';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
 
 describe('responseShape', () => {
@@ -156,5 +157,28 @@ describe('arena answers', () => {
         expect(isArenaDetail({...card, standings: [{...row, score: 'six'}], me})).toBe(false);
         expect(isArenaDetail({...card, standings: [], me: {joined: 'yes', waiting: false}})).toBe(false);
         expect(isArenaDetail(card)).toBe(false);
+    });
+});
+
+describe('simul answers', () => {
+    // The shapes src/services/simuls.py builds: _card for the list, view for the page.
+    const card = {id: 4, host: 'master', host_color: 'white', max_boards: 5, players: 1, status: 'open', is_host: false,
+        joined: false};
+    const page = {...card, entrants: ['friend', null], score: 0.5, finished_boards: 1, my_game_id: null,
+        min_boards: 2, max_boards_allowed: 30, boards: [{game_id: 31, opponent: null, fen: '8/8/8/8/8/8/8/8 w - - 0 1',
+            turn: 'white', status: 'finished', result: '1-0'}]};
+
+    it('the server\'s list and page fit', () => {
+        expect(isSimulList({simuls: [card], min_boards: 2, max_boards: 30})).toBe(true);
+        expect(isSimulView(page)).toBe(true);
+        expect(isSimulView({...page, status: 'running', my_game_id: 31})).toBe(true);
+    });
+
+    it('a broken card, board or score does not', () => {
+        expect(isSimulList({simuls: [{...card, players: '1'}], min_boards: 2, max_boards: 30})).toBe(false);
+        expect(isSimulList({simuls: [card]})).toBe(false);
+        expect(isSimulView({...page, boards: [{...page.boards[0], game_id: null}]})).toBe(false);
+        expect(isSimulView({...page, score: null})).toBe(false);
+        expect(isSimulView({...page, entrants: undefined})).toBe(false);
     });
 });
