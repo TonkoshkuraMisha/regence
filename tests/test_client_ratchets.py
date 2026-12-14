@@ -13,8 +13,8 @@ DISABLE = re.compile(r"(?:eslint|oxlint)-disable(?:-next-line|-line)?\b[^\n]*")
 ANY = re.compile(r":\s*any\b|\bas any\b|<any>")
 
 # The counts on 11.12.2026 (with train #830), lowered to the counts of 14.12.2026 (task 48.16: chess.js types replaced
-# eight `any`); they may only go down.
-DISABLES_WITHOUT_REASON = 34
+# eight `any`, the board's nine switch-offs say why); they may only go down.
+DISABLES_WITHOUT_REASON = 25
 ANY_TYPES = 35
 
 

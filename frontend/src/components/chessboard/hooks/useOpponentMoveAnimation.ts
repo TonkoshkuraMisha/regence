@@ -44,6 +44,6 @@ export function useOpponentMoveAnimation(history: readonly HistoryMove[], mine: 
             clearTimeout(timer);
             setMoveAnim(null);
         };
-    }, [history.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [history.length]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new move starts a slide
     return moveAnim;
 }

@@ -1362,7 +1362,7 @@ export default function Chessboard() {
         setManualIncSeconds(tournamentStart.incrementMs / 1000);
         setPendingTournament(tournamentStart);
         navigate('.', {replace: true, state: null});
-    }, [tournamentStart]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [tournamentStart]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
     useEffect(() => {
         if (!pendingTournament) return;
         const applied = Math.round(effectiveWhiteBaseMinutes * 60000) === pendingTournament.baseTimeMs
@@ -1377,7 +1377,7 @@ export default function Chessboard() {
         setTournamentLinkId(pendingTournament.tournamentId);
         setTournamentGameRefId(pendingTournament.gameId);
         setPendingTournament(null);
-    }, [pendingTournament, effectiveWhiteBaseMinutes, effectiveIncSeconds]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [pendingTournament, effectiveWhiteBaseMinutes, effectiveIncSeconds]); // eslint-disable-line react-hooks/exhaustive-deps -- starts once the applied time control matches
 
     // A game against a master of the past from the catalog (task 28.5): the same character as in the "Time Machine", but outside a tournament.
     // On the board the name is in the player's language, the game goes to the archive under the name from the PGN.
@@ -1387,7 +1387,7 @@ export default function Chessboard() {
         navigate('.', {replace: true, state: null});
         setActiveOdds(null);
         startCustomBotGame({name: guestGame.name, savedName: guestGame.savedName, config: guestGame.config}, guestGame.color, null);
-    }, [guestGame]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [guestGame]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
     // The first game after registration (task 17.8): an archetype by the starting rating, the player plays White.
     const firstGame = routeIntent.firstGame;
@@ -1404,7 +1404,7 @@ export default function Chessboard() {
                 );
             })
             .catch(showFailure());
-    }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
     const analyzeFen = routeIntent.analyzeFen;
@@ -1412,7 +1412,7 @@ export default function Chessboard() {
         if (!analyzeFen || gameId || activeBot) return;
         if (handleLoadFen(analyzeFen) === null) coach.setEnabled(true);
         navigate('.', {replace: true, state: null});
-    }, [analyzeFen]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [analyzeFen]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
     // "Watch" from the "Viewing" page (16.3): spectator mode for a game from location.state. Watching goes through the
     // game socket, which only a signed-in player has: a guest is asked to sign in.
@@ -1422,7 +1422,7 @@ export default function Chessboard() {
         if (guest) requestSignIn();
         else handleSpectateGame(spectateId);
         navigate('.', {replace: true, state: null});
-    }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
     // A direct challenge from the profile (17.1): we create a private invitation and, once the server has created it, send it to the opponent.
     const challengeTarget = routeIntent.challenge;
@@ -1435,7 +1435,7 @@ export default function Chessboard() {
         pendingChallenge.current = challengeTarget;
         handleCreatePrivateInvite();
         navigate('.', {replace: true, state: null});
-    }, [challengeTarget]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [challengeTarget]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
     useEffect(() => {
         const target = pendingChallenge.current;
         if (!target || !createdInviteCode) return;
@@ -1448,7 +1448,7 @@ export default function Chessboard() {
                 if (withdrawnInvite.current !== code) setChallengeSent({target, code, ...terms, since: Date.now()});
             })
             .catch(showFailure());
-    }, [createdInviteCode]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [createdInviteCode]); // eslint-disable-line react-hooks/exhaustive-deps -- sends the challenge once, when its invitation exists
 
     // "Your challenge" in the lobby: the player's own row of the lobby list (what the others see), from the moment the
     // search began.
