@@ -189,3 +189,14 @@ async def test_engine_help_is_closed_in_casual_games_too(client, db_session, tes
     )
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "engine_locked_in_game"
+
+
+@pytest.mark.parametrize("terms", [
+    {"min_rating": -5}, {"max_rating": 10**9}, {"base_time_ms": -1}, {"increment_ms": 10**9},
+])
+async def test_http_join_has_the_same_bounds_as_the_socket(client, token_user_1, terms):
+    """Audit 39.85: the socket's join_queue bounds the ratings and the clock (ws_protocol.JoinQueue); the HTTP twin of
+    the same action took any integer into the lobby challenge stored in Redis. One set of bounds for both channels."""
+    response = client.post(f"{API}/matchmaking/join", json={"base_time_ms": 180000, "increment_ms": 0, **terms},
+                           headers={"Authorization": f"Bearer {token_user_1}"})
+    assert response.status_code == 422
