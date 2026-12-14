@@ -177,3 +177,24 @@ async def test_reload_race_does_not_leave_player_marked_disconnected(monkeypatch
     state = await state_manager.get_game_state(35)
     assert state["white_disconnected"] == "false"
     assert cm._has_open_sockets(10)
+
+
+async def test_a_second_leave_does_not_restart_the_abandon_count(monkeypatch):
+    """
+    Audit 39.84: a player can leave twice in one absence (the board taken down, then the socket closed - two
+    _left_boards). The second leave rewrote the disconnect moment, so the abandon wait and the claim window started
+    over, and the opponent got a second opponent_disconnected. The first moment stays; the opponent hears it once.
+    """
+    await state_manager.initialize_game(game_id=34, white_id=10, black_id=20, base_time_ms=600_000, increment_ms=0)
+    now = int(time.time() * 1000)
+    clock = type("Clock", (), {"now_ms": lambda self: now})()
+    monkeypatch.setattr(state_manager, "clock", clock)
+    manager = DummyManager()
+
+    await state_manager.handle_player_disconnect(10, manager)
+    now += 15_000                                          # the socket closes 15 s after the board was taken down
+    await state_manager.handle_player_disconnect(10, manager)
+
+    state = await state_manager.get_game_state(34)
+    assert int(state["white_disconnect_started_at"]) == now - 15_000
+    assert [message["event"] for _, message in manager.sent] == ["opponent_disconnected"]

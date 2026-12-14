@@ -1906,7 +1906,9 @@ class GameStateManager:
     async def handle_player_disconnect(self, user_id: int, manager: GameNotifier) -> None:
         """
         A player disconnected during the game: a mark and the disconnect moment are set in the state, the opponent is told
-        how long remains to wait before the disconnected player loses. The clocks keep running.
+        how long remains to wait before the disconnected player loses. The clocks keep running. Only the first leave of
+        an absence counts (audit 39.84): a second one (the board taken down, then the socket closed) neither restarts the
+        abandon wait and the claim window nor tells the opponent again.
         manager -- the connection manager (connection_manager) through which the message to the opponent goes.
         """
         game_id_str = await self.redis.get(f"user:{user_id}:current_game")
@@ -1925,7 +1927,7 @@ class GameStateManager:
         fresh = await self._update_if_in_progress(game_id, {
             f"{color}_disconnected": "true",
             f"{color}_disconnect_started_at": str(now_ms),
-        })
+        }, unless=lambda current: current.get(f"{color}_disconnected") == "true")
         if fresh is None:
             return
 
@@ -1975,12 +1977,14 @@ class GameStateManager:
         """Updates the fields of a running game; None if it is already finished (see _update_if_in_progress)."""
         return await self._update_if_in_progress(game_id, updates)
 
-    async def _update_if_in_progress(self, game_id: int, updates: JsonObject) -> GameState | None:
+    async def _update_if_in_progress(
+            self, game_id: int, updates: JsonObject, unless: StateGuard | None = None) -> GameState | None:
         """
         Atomically (WATCH/MULTI) updates the game fields only while it is in_progress.
         A plain hset after clear_game_state would recreate a "stub" of the hash without white_id and so on.
         It also recalculates the deadline in game_deadlines (disconnect marks, berserk and so on change).
-        Returns the state before the update or None if the game is no longer running.
+        unless(state) -> bool: when true on the state read inside the transaction, nothing is written (a mark already set).
+        Returns the state before the update, or None if the game is no longer running or `unless` held.
         """
         game_key = self._get_key(game_id)
         async with self.redis.pipeline(transaction=True) as pipe:
@@ -1988,7 +1992,7 @@ class GameStateManager:
                 try:
                     await pipe.watch(game_key)
                     raw = await pipe.hgetall(game_key)
-                    if not raw or raw.get("status") != "in_progress":
+                    if not raw or raw.get("status") != "in_progress" or (unless is not None and unless(_coerce_state(raw))):
                         await pipe.unwatch()
                         return None
                     str_updates = {k: str(v) for k, v in updates.items()}
