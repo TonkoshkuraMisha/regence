@@ -150,14 +150,25 @@ class KeyMoments(BaseModel):
     worst_ply: int | None = None
 
 
+class MissedChance(BaseModel):
+    """A reply that did not punish the opponent's big mistake (task B.5): its ply, the side and the loss in centipawns."""
+    ply: int
+    color: str
+    cp: int
+
+
 class GameSummary(BaseModel):
-    """The game summary (task 11.5), see src/services/game_summary.py."""
+    """
+    The game summary (task 11.5), see src/services/game_summary.py. missed - the missed punishments (task B.5); every
+    field summarize returns must be declared here, or the answer drops it on the way to the client.
+    """
     kind: str = Field(description="seesaw | decisive_blunder | domination | missed_win | balanced | gradual")
     turning_point_ply: int | None = None
     lead_changes: int
     equal_share: float
     white: KeyMoments
     black: KeyMoments
+    missed: list[MissedChance] = Field(default_factory=list)
 
 
 class FullGameAnalysisResponse(BaseModel):
