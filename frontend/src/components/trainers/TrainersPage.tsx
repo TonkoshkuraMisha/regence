@@ -3,7 +3,8 @@
 // the result (score, time, mistakes, record) and a chart of the latest attempts.
 // Data: services/trainers.ts (records, history and saving an attempt; server - src/api/trainers.py, table trainer_results). Games are scored on the client:
 // components live in neighbouring files, pure rules and task generators in frontend/src/trainers/. Without sign-in, results are not saved.
-// The top of the page links to /workout, /programs and /exam. Wired up in App.tsx.
+// The top of the page links to the daily workout, then the other sections (SECTIONS: programmes, exam, repertoire,
+// Chess960, mini-games) two to a row, then the drills under their own heading. Wired up in App.tsx.
 
 import {useEffect, useRef, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
@@ -32,6 +33,15 @@ import {GuestNotice} from '../GuestNotice';
 /** Number of levels in the picker (1-10); placement, knight-tour and coordinates trainers have their own list. */
 const LEVELS = 10;
 
+/** The training sections linked above the drills: route, test hook and the catalog section with its title and intro. */
+const SECTIONS = [
+    {to: '/programs', testId: 'trainer-programs', key: 'programs'},
+    {to: '/exam', testId: 'trainer-exam', key: 'exam'},
+    {to: '/repertoire', testId: 'trainer-repertoire', key: 'repertoire'},
+    {to: '/play/960', testId: 'trainer-chess960', key: 'chess960'},
+    {to: '/train/games', testId: 'trainer-mini-games', key: 'miniGames'},
+] as const;
+
 /** Personal records per trainer; a guest gets an empty object and no request is made. */
 function useRecords(): Partial<Record<TrainerId, TrainerRecord>> {
     const [records, setRecords] = useState<Partial<Record<TrainerId, TrainerRecord>>>({});
@@ -51,38 +61,25 @@ export function TrainersPage() {
                 <Dumbbell className="text-amber-400"/>
                 <h1 className="text-2xl font-bold text-amber-200">{t('trainers.title')}</h1>
             </header>
-            <p className="text-boxwood/85">{t('trainers.intro')}</p>
             {!getToken() && <GuestNotice text="trainers.loginToSave" compact/>}
             <Link to="/workout" data-testid="trainer-workout"
                   className="bg-amber-900/40 p-4 rounded-lg border-2 border-amber-600 hover:border-amber-400 flex flex-col gap-1">
                 <span className="font-bold text-amber-200">{t('workout.title')}</span>
                 <span className="text-sm text-boxwood/80">{t('workout.intro')}</span>
             </Link>
-            <Link to="/programs" data-testid="trainer-programs"
-                  className="bg-acacia-dark p-4 rounded-lg border-2 border-amber-800 hover:border-amber-500 flex flex-col gap-1">
-                <span className="font-bold text-amber-200">{t('programs.title')}</span>
-                <span className="text-sm text-boxwood/80">{t('programs.intro')}</span>
-            </Link>
-            <Link to="/exam" data-testid="trainer-exam"
-                  className="bg-acacia-dark p-4 rounded-lg border-2 border-amber-800 hover:border-amber-500 flex flex-col gap-1">
-                <span className="font-bold text-amber-200">{t('exam.title')}</span>
-                <span className="text-sm text-boxwood/80">{t('exam.intro')}</span>
-            </Link>
-            <Link to="/repertoire" data-testid="trainer-repertoire"
-                  className="bg-acacia-dark p-4 rounded-lg border-2 border-amber-800 hover:border-amber-500 flex flex-col gap-1">
-                <span className="font-bold text-amber-200">{t('repertoire.title')}</span>
-                <span className="text-sm text-boxwood/80">{t('repertoire.intro')}</span>
-            </Link>
-            <Link to="/play/960" data-testid="trainer-chess960"
-                  className="bg-acacia-dark p-4 rounded-lg border-2 border-amber-800 hover:border-amber-500 flex flex-col gap-1">
-                <span className="font-bold text-amber-200">{t('chess960.title')}</span>
-                <span className="text-sm text-boxwood/80">{t('chess960.intro')}</span>
-            </Link>
-            <Link to="/train/games" data-testid="trainer-mini-games"
-                  className="bg-acacia-dark p-4 rounded-lg border-2 border-amber-800 hover:border-amber-500 flex flex-col gap-1">
-                <span className="font-bold text-amber-200">{t('miniGames.title')}</span>
-                <span className="text-sm text-boxwood/80">{t('miniGames.intro')}</span>
-            </Link>
+            {/* The other sections two to a row; on a phone each is its title and the start of its description, so the
+                drills below are not pushed several screens down (visual step 19). */}
+            <div className="grid grid-cols-2 gap-3">
+                {SECTIONS.map((section) => (
+                    <Link key={section.to} to={section.to} data-testid={section.testId}
+                          className="bg-acacia-dark p-3 sm:p-4 rounded-lg border border-amber-800 hover:border-amber-500 flex flex-col gap-1">
+                        <span className="font-bold text-amber-200">{t(`${section.key}.title`)}</span>
+                        <span className="text-sm text-boxwood/80 line-clamp-3 sm:line-clamp-none">{t(`${section.key}.intro`)}</span>
+                    </Link>
+                ))}
+            </div>
+            <h2 className="text-lg font-bold text-amber-200 mt-2">{t('trainers.drillsHeading')}</h2>
+            <p className="text-boxwood/85 -mt-2">{t('trainers.intro')}</p>
             <div className="grid sm:grid-cols-2 gap-3">
                 {TRAINER_IDS.map((id) => (
                     <Link key={id} to={`/train/${id}`} data-testid={`trainer-${id}`}

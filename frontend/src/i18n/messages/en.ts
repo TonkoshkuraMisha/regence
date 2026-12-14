@@ -2597,6 +2597,7 @@ export const en = {
     },
     trainers: {
         title: 'Trainers',
+        drillsHeading: 'Board vision drills',
         intro: 'Short exercises in board vision: where the opponent\'s pieces strike, where to go and where to hit from. Levels 1 to 10, records in your profile.',
         loginToSave: 'Sign in to save your results and records.',
         notFound: 'There is no such trainer.',
