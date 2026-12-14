@@ -9,7 +9,11 @@ its own with the same limit - so the stranger's guesses no longer lock the owner
 without a valid cookie for this account still shares the one per-account counter, so guessing a password is limited
 exactly as before; a device id is only ever issued after the password (and the second step) was proven.
 
-What counts as no cookie: a missing, tampered or expired one, one of another account, any other JWT (an access token).
+What counts as no cookie: a missing, tampered or expired one, one of another account, any other JWT (an access token),
+and one issued before the account's token_version last changed (TD-32): a password change or "sign out everywhere"
+(auth_sessions.revoke_everywhere) also ends every device's own counter, so a former intruder who once signed in shares
+the account's counter again. A cookie from before the claim existed carries version 0, the version of every account
+whose sessions were never revoked.
 The cookie is HttpOnly, SameSite=Strict and sent only to the /auth routes (cookie_path; only the sign-in reads it),
 Secure like the refresh cookie (auth_sessions.cookie_secure). Time is an input (now) so the lifetime is tested past its
 end. No server state: nothing to clean up, and a renamed account simply stops matching its old cookies.
@@ -36,16 +40,16 @@ def cookie_path() -> str:
     return f"{settings.API_V1_STR}/auth"
 
 
-def issue(account_key: str, now: datetime | None = None) -> str:
-    """A device token for the account (its username key), valid KNOWN_DEVICE_DAYS from now."""
+def issue(account_key: str, now: datetime | None = None, *, token_version: int = 0) -> str:
+    """A device token for the account (its username key) at its token_version, valid KNOWN_DEVICE_DAYS from now."""
     moment = now or datetime.now(UTC)
-    claims = {"typ": _TYPE, "acct": account_key, "did": secrets.token_hex(16),
+    claims = {"typ": _TYPE, "acct": account_key, "ver": token_version, "did": secrets.token_hex(16),
               "exp": int((moment + timedelta(days=KNOWN_DEVICE_DAYS)).timestamp())}
     return jwt.encode(claims, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def device_of(token: str | None, account_key: str, now: datetime | None = None) -> str | None:
-    """The device id of a valid token of this account; None for anything else (module docstring)."""
+def device_of(token: str | None, account_key: str, now: datetime | None = None, *, token_version: int) -> str | None:
+    """The device id of a valid token of this account at its current token_version; None for anything else."""
     if not token:
         return None
     try:
@@ -56,6 +60,8 @@ def device_of(token: str | None, account_key: str, now: datetime | None = None) 
     expires, device = claims.get("exp"), claims.get("did")
     if claims.get("typ") != _TYPE or claims.get("acct") != account_key or not isinstance(device, str):
         return None
+    if claims.get("ver", 0) != token_version:
+        return None
     if type(expires) is not int or expires <= (now or datetime.now(UTC)).timestamp():
         return None
     return device
@@ -65,9 +71,9 @@ def read_cookie(cookies: dict[str, str]) -> str | None:
     return cookies.get(KNOWN_DEVICE_COOKIE)
 
 
-def set_cookie(response: Response, account_key: str) -> None:
-    """Marks the browser that just signed in to the account as known."""
+def set_cookie(response: Response, account_key: str, token_version: int) -> None:
+    """Marks the browser that just signed in to the account (at its current token_version) as known."""
     response.set_cookie(
-        KNOWN_DEVICE_COOKIE, issue(account_key), max_age=KNOWN_DEVICE_DAYS * 86_400, httponly=True,
-        secure=cookie_secure(), samesite="strict", path=cookie_path(),
+        KNOWN_DEVICE_COOKIE, issue(account_key, token_version=token_version), max_age=KNOWN_DEVICE_DAYS * 86_400,
+        httponly=True, secure=cookie_secure(), samesite="strict", path=cookie_path(),
     )
