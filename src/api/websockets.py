@@ -201,9 +201,12 @@ async def broadcast_to_game_participants_and_spectators(
         black_id: int,
         payload: JsonObject,
 ) -> None:
-    """Sends an event to both players and to all spectators watching the game."""
-    await manager.send_personal_message(payload, white_id)
-    await manager.send_personal_message(payload, black_id)
+    """
+    Sends an event to both players at once, then to all spectators watching the game. At once (audit 39.81): one after
+    the other, a stuck tab of the player who moved held the opponent's move_made while the opponent's clock ran.
+    """
+    await asyncio.gather(manager.send_personal_message(payload, white_id),
+                         manager.send_personal_message(payload, black_id))
     await manager.broadcast_to_spectators(game_id, payload)
 
 
