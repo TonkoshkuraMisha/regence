@@ -4,7 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import {isOwnAccount} from '../account';
 import {isTournament, isTournamentList} from '../tournaments';
-import {isUserProfile} from '../profile';
+import {isLeaderboard, isProfileGamesPage, isRatingHistory, isUserProfile} from '../profile';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
 
 describe('responseShape', () => {
@@ -105,5 +105,29 @@ describe('isUserProfile', () => {
         expect(isUserProfile(withoutRapid)).toBe(false);
         expect(isUserProfile({...profile, ladder: {rating: '1200'}})).toBe(false);
         expect(isUserProfile({...profile, arena_trophies: null})).toBe(false);
+    });
+});
+
+describe('profile lists', () => {
+    it('a games page: rows with id, status and result, the total when present', () => {
+        const row = {game_id: 5, white_username: null, white_rating: null, black_username: 'Bob', black_rating: 1500,
+            status: 'checkmate', is_rated: true, result: '1-0', pgn_date: null, site: null, eco: 'C20', finished_at: null};
+        expect(isProfileGamesPage({items: [row], total: 1})).toBe(true);
+        expect(isProfileGamesPage({items: [{...row, result: 1}], total: 1})).toBe(false);
+        expect(isProfileGamesPage({items: [row]})).toBe(true);
+        expect(isProfileGamesPage({items: [row], total: '1'})).toBe(false);
+        expect(isProfileGamesPage({total: 1})).toBe(false);
+    });
+
+    it('the rating chart points', () => {
+        expect(isRatingHistory({points: [{game_id: 1, finished_at: '2026-12-01', rating: 1510, delta: 10}]})).toBe(true);
+        expect(isRatingHistory({points: [{game_id: 1, rating: '1510', delta: 10}]})).toBe(false);
+        expect(isRatingHistory([])).toBe(false);
+    });
+
+    it('the leaderboard rows', () => {
+        expect(isLeaderboard([{rank: 1, username: 'Magnus', rating: 2100, avatar: null, sponsor: true, podium: 2}])).toBe(true);
+        expect(isLeaderboard([{rank: 1, username: 'Magnus'}])).toBe(false);
+        expect(isLeaderboard({rows: []})).toBe(false);
     });
 });
