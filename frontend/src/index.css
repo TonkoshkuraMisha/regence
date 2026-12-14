@@ -153,6 +153,42 @@ body {
     .data-table tbody tr:hover td {
         background-color: color-mix(in oklab, var(--color-acacia-light) 35%, transparent);
     }
+    /* A wide data table that turns each row into a short card below the sm breakpoint (visual pass, step 24), instead
+       of a column wrapped into three lines and the rest past the right edge. Opt in with class="data-table
+       data-table-stack": the header hides, a row becomes a grid of two equal columns, a cell with data-label shows that label
+       before its value, a cell with class="stack-wide" takes the whole line. The same markup stays a table on wider
+       screens. */
+    @media (width < 40rem) {
+        .data-table-stack, .data-table-stack tbody {
+            display: block;
+        }
+        .data-table-stack thead {
+            display: none;
+        }
+        .data-table-stack tr {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: 0.75rem;
+            row-gap: 0.125rem;
+            padding: 0.5rem 0.625rem;
+            border-bottom: 1px solid color-mix(in oklab, var(--color-acacia-light) 55%, transparent);
+        }
+        .data-table-stack tbody tr:last-child {
+            border-bottom: 0;
+        }
+        .data-table-stack td {
+            padding: 0;
+            border-bottom: 0;
+        }
+        .data-table-stack td.stack-wide {
+            grid-column: 1 / -1;
+        }
+        .data-table-stack td[data-label]::before {
+            content: attr(data-label) ": ";
+            font-family: var(--font-sans);
+            color: var(--color-boxwood-dark);
+        }
+    }
 }
 
 @layer base {
