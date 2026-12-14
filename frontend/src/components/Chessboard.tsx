@@ -79,8 +79,8 @@ import {XrayOverlay} from './xray/XrayOverlay';
 import {XrayPanel} from './xray/XrayPanel';
 import {useXraySettings} from './xray/useXraySettings';
 import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
-import {outcomeFor, recommendOpponent} from '../services/gameSummary';
-import type {PoolOpponent} from '../services/gameSummary';
+import {outcomeFor, recommendOpponent, resultOutcome} from '../services/gameSummary';
+import type {GameOutcome, PoolOpponent} from '../services/gameSummary';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
@@ -132,6 +132,9 @@ import {quietFailure, showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
 
 // The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
+/** The sound of a finished game's outcome for the player (services/gameSummary.ts, resultOutcome). */
+const OUTCOME_SOUNDS: Record<GameOutcome | 'none', SoundEventType> = {none: 'decline', draw: 'draw', win: 'victory', loss: 'defeat'};
+
 const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
 
 // Re-export for modules that historically import these names from Chessboard (GameViewer, tests).
@@ -358,17 +361,7 @@ export default function Chessboard() {
 
     // The result sound for a participant: a win or loss by one's own colour; a draw and a cancelled game have their own sounds.
     const playOutcomeSound = useCallback((result: string, playerColor: 'white' | 'black' = myColorRef.current) => {
-        if (!result || result === '*') {
-            soundEngine.play('decline');
-            return;
-        }
-        if (result === '1/2-1/2' || result.includes('draw')) {
-            soundEngine.play('draw');
-            return;
-        }
-        const whiteWon = result === '1-0' || result === 'white_won_on_time';
-        const isWin = (whiteWon && playerColor === 'white') || (!whiteWon && playerColor === 'black');
-        soundEngine.play(isWin ? 'victory' : 'defeat');
+        soundEngine.play(OUTCOME_SOUNDS[resultOutcome(result, playerColor)]);
     }, []);
 
     const handleToggleSound = () => {
@@ -380,19 +373,10 @@ export default function Chessboard() {
     };
 
     const updateSessionStats = useCallback((result: string) => {
-        if (!result || result === '*') return;
-        setSessionStats(prev => {
-            if (result === '1/2-1/2' || result.includes('draw')) {
-                return {...prev, draws: prev.draws + 1};
-            }
-            const whiteWon = result === '1-0' || result === 'white_won_on_time';
-            const userIsWhite = myColorRef.current === 'white';
-            if ((whiteWon && userIsWhite) || (!whiteWon && !userIsWhite)) {
-                return {...prev, wins: prev.wins + 1};
-            } else {
-                return {...prev, losses: prev.losses + 1};
-            }
-        });
+        const outcome = resultOutcome(result, myColorRef.current);
+        if (outcome === 'none') return;
+        const field = outcome === 'win' ? 'wins' : outcome === 'draw' ? 'draws' : 'losses';
+        setSessionStats(prev => ({...prev, [field]: prev[field] + 1}));
     }, []);
 
     // usePremoves owns setPremove, but is called later (it needs executeMove, and that needs values from useBotGame), so

@@ -178,6 +178,7 @@ async def test_listener_delivers_remote_messages_and_skips_own(mgr, monkeypatch)
     monkeypatch.setattr(cm.asyncio, "sleep", fake_sleep)
     with pytest.raises(asyncio.CancelledError):
         await mgr._listen_pubsub()
+    await mgr.settle_remote_deliveries()   # remote messages go through each player's delivery chain (audit 39.81)
     assert ws.sent == [json.dumps({"x": 1})]
     assert sleeps["n"] == 1
 
@@ -686,3 +687,132 @@ async def test_a_heartbeat_keeps_live_marks_and_takes_back_only_a_board_that_wen
     assert await mgr.redis.zscore("presence:board:6", live_conn) is not None
     assert await mgr.redis.zscore("presence:user:6", off_conn) is not None
     assert await mgr.redis.zscore("presence:board:6", off_conn) is None
+
+
+
+class _StuckSocket(FakeSocket):
+    """A tab that stopped reading: a send never completes."""
+
+    async def send_text(self, text):
+        await asyncio.Event().wait()
+
+
+async def test_a_players_stuck_tabs_cost_one_timeout_not_one_each(mgr, monkeypatch):
+    """Audit 39.81: the player's tabs were sent to one after another, each stuck tab adding WS_SEND_TIMEOUT_S."""
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 0.2)
+    healthy = FakeSocket()
+    mgr._user_sockets[1] = {_StuckSocket(), _StuckSocket(), _StuckSocket(), healthy}
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    assert await mgr._deliver_local(1, "m")
+    assert loop.time() - started < 0.5          # one timeout of 0.2 s, not three
+    assert healthy.sent == ["m"]
+
+
+async def test_one_players_stuck_tab_does_not_hold_another_players_remote_messages(mgr, monkeypatch):
+    """
+    Audit 39.81: the pub/sub listener awaited each delivery, so a stuck tab of one player held every message from other
+    workers on this process - another player's move_made among them. Each player now has an ordered chain of their own.
+    """
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 5)
+    other = FakeSocket()
+    mgr._user_sockets[1] = {_StuckSocket()}
+    mgr._user_sockets[2] = {other}
+    mgr._queue_remote(1, "for-the-stuck-one")
+    for n in range(3):
+        mgr._queue_remote(2, f"move-{n}")
+    await asyncio.sleep(0.05)
+    assert other.sent == ["move-0", "move-1", "move-2"]       # at once and in order
+    assert mgr._remote_backlog == {1: 1}
+    mgr._remote_tails[1].cancel()
+    await mgr.settle_remote_deliveries()
+
+
+async def test_a_player_too_far_behind_is_closed_to_resync(mgr, monkeypatch):
+    """Past REMOTE_BACKLOG_MAX undelivered messages the player's tabs are closed with 1013 (reconnect, snapshot)."""
+    monkeypatch.setattr(cm, "REMOTE_BACKLOG_MAX", 2)
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 5)
+    stuck = _StuckSocket()
+    mgr._user_sockets[1] = {stuck}
+    for n in range(3):
+        mgr._queue_remote(1, f"m{n}")
+    await asyncio.sleep(0.05)
+    assert stuck.closed_with == 1013
+    for task in list(mgr._remote_tails.values()):
+        task.cancel()
+    await mgr.settle_remote_deliveries()
+
+
+async def test_a_personal_message_is_published_before_the_local_tabs_are_served(mgr, monkeypatch):
+    """Audit 39.81: the copy for the user's tabs on other workers waited for a stuck local tab."""
+    order: list[str] = []
+
+    class Recording(FakeSocket):
+        async def send_text(self, text):
+            order.append("local")
+
+    async def publish(channel, data):
+        order.append("publish")
+
+    monkeypatch.setattr(mgr.redis, "publish", publish)
+    mgr._user_sockets[1] = {Recording()}
+    await mgr.send_personal_message({"event": "x"}, 1)
+    assert order == ["publish", "local"]
+
+
+async def test_a_board_dropped_by_two_overlapping_sends_is_still_left_once(mgr, monkeypatch):
+    """
+    Review of #1016: a board socket failing two overlapping sends of one player (now likelier: deliveries overlap) was
+    forgotten twice; the second call took its _lost_boards entry without putting it back, so the handler's disconnect
+    never judged the board as left - the opponent was never told. The entry now survives a repeated drop.
+    """
+    ws = FakeSocket()
+    mgr._user_sockets[1] = {ws}
+    mgr._board_sockets[1] = {ws}
+    mgr._connections[ws] = (1, "c1")
+    gate = asyncio.Event()
+
+    async def slow_remove(uid, conn_id):
+        await gate.wait()
+
+    monkeypatch.setattr(mgr, "_board_mark_remove", slow_remove)
+    first = asyncio.create_task(mgr._drop_dead_socket(1, ws))
+    await asyncio.sleep(0)                      # the first drop waits on Redis with the board recorded as lost
+    second = asyncio.create_task(mgr._drop_dead_socket(1, ws))
+    await asyncio.sleep(0)
+    gate.set()
+    await asyncio.gather(first, second)
+    assert mgr._lost_boards.get(ws) == (1, "c1")  # still there for the handler's disconnect
+
+
+async def test_a_player_behind_is_closed_once_not_on_every_later_message(mgr, monkeypatch):
+    """Review of #1016: every message past the cap spawned another close of the same tabs."""
+    monkeypatch.setattr(cm, "REMOTE_BACKLOG_MAX", 2)
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 5)
+    closes: list[int] = []
+
+    class CountingStuck(_StuckSocket):
+        async def close(self, code=1000):
+            closes.append(code)
+
+    mgr._user_sockets[1] = {CountingStuck()}
+    for n in range(6):
+        mgr._queue_remote(1, f"m{n}")
+    await asyncio.sleep(0.05)
+    assert closes == [1013]
+    for task in list(mgr._remote_tails.values()):
+        task.cancel()
+    await mgr.settle_remote_deliveries()
+
+
+async def test_a_broadcast_reaches_everyone_else_while_one_player_is_stuck(mgr, monkeypatch):
+    """Review of #1016: the message for everybody went player by player, each stuck one adding a timeout."""
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 5)
+    others = [FakeSocket() for _ in range(3)]
+    mgr._user_sockets[1] = {_StuckSocket()}
+    for uid, ws in enumerate(others, start=2):
+        mgr._user_sockets[uid] = {ws}
+    task = asyncio.create_task(mgr._deliver_to_everyone_local("drain"))
+    await asyncio.sleep(0.05)
+    assert [ws.sent for ws in others] == [["drain"]] * 3
+    task.cancel()

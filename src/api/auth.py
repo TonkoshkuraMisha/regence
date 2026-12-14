@@ -95,6 +95,22 @@ async def _find_login_user(db: AsyncSession, username: str) -> User | None:
     return user
 
 
+async def _known_device(db: AsyncSession, request: Request, username: str, key: str) -> str | None:
+    """
+    The device id of the browser's known-device cookie for this account, checked against the account's current
+    token_version (TD-32: a password change or "sign out everywhere" ends it); None without a valid cookie. The account
+    is read only when a cookie came, and the read ends before the rate limiter's Redis calls.
+    """
+    token = known_device.read_cookie(request.cookies)
+    if not token:
+        return None
+    user = await _find_login_user(db, username)
+    await end_reads(db)
+    if user is None:
+        return None
+    return known_device.device_of(token, key, token_version=user.token_version or 0)
+
+
 async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, db: AsyncSession,
                         otp: str | None = None, refuse_pending_deletion: bool = False) -> User:
     """
@@ -118,7 +134,7 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     account_key = f"account:{key}"
     # Only the sign-in splits its counter by device: the other checks of the account's secret (password change, account
     # settings, the second step's setup) need a signed-in session, so a stranger cannot spend their shared counter.
-    device = known_device.device_of(known_device.read_cookie(request.cookies), key)
+    device = await _known_device(db, request, form_data.username, key)
     if device is not None:
         account_key = f"{account_key}:device:{device}"
     # The attempt is counted before the slow checks and given back unless they fail (task 39.6): parallel guesses
@@ -166,7 +182,7 @@ async def _open_session(response: Response, user: User, request: Request) -> Jso
     token = await auth_sessions.issue(user.id, user.token_version or 0, request.headers.get("user-agent"))
     auth_sessions.set_refresh_cookie(response, token)
     # The password was just proven here (P2-22); the stored key is what the sign-in form's name is looked up by.
-    known_device.set_cookie(response, user.username_key or username_key(user.username))
+    known_device.set_cookie(response, user.username_key or username_key(user.username), user.token_version or 0)
     return {"access_token": create_user_token(user), "token_type": "bearer"}
 
 
@@ -337,4 +353,7 @@ async def change_password(
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.
     auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version,
                                                                         request.headers.get("user-agent")))
+    # The known devices ended with the version too (TD-32); this browser just proved the password, so it stays known.
+    known_device.set_cookie(response, current_user.username_key or username_key(current_user.username),
+                            current_user.token_version)
     return {"access_token": create_user_token(current_user), "token_type": "bearer"}

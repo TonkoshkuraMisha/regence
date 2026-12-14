@@ -45,11 +45,23 @@ export type GameOutcome = 'win' | 'loss' | 'draw';
 /** Strength step below which an opponent is considered "of the same level". */
 const SAME_LEVEL = 40;
 
-/** Outcome for the player from the result record ("1-0", "0-1"); anything else counts as a draw. */
+/**
+ * What a finished game's result means for the player of one colour (task 48.13, step 4: the one reading of a result for
+ * the opponent recommendation, the result sound and the session's count in Chessboard.tsx). The result is "1-0", "0-1",
+ * "1/2-1/2", a draw reason containing "draw", a flag code ("white_won_on_time", "black_won_on_time"), or "" / "*" for a
+ * game that ended without a result (cancelled) - 'none'.
+ */
+export function resultOutcome(result: string, playerColor: 'white' | 'black'): GameOutcome | 'none' {
+    if (!result || result === '*') return 'none';
+    if (result === '1/2-1/2' || result.includes('draw')) return 'draw';
+    const whiteWon = result === '1-0' || result === 'white_won_on_time';
+    return whiteWon === (playerColor === 'white') ? 'win' : 'loss';
+}
+
+/** The outcome for the opponent recommendation: a game without a result counts as a draw (another opponent of a level). */
 export function outcomeFor(result: string, playerColor: 'white' | 'black'): GameOutcome {
-    if (result === '1-0') return playerColor === 'white' ? 'win' : 'loss';
-    if (result === '0-1') return playerColor === 'black' ? 'win' : 'loss';
-    return 'draw';
+    const outcome = resultOutcome(result, playerColor);
+    return outcome === 'none' ? 'draw' : outcome;
 }
 
 /**

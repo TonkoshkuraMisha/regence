@@ -2597,6 +2597,7 @@ export const en = {
     },
     trainers: {
         title: 'Trainers',
+        drillsHeading: 'Board vision drills',
         intro: 'Short exercises in board vision: where the opponent\'s pieces strike, where to go and where to hit from. Levels 1 to 10, records in your profile.',
         loginToSave: 'Sign in to save your results and records.',
         notFound: 'There is no such trainer.',
@@ -3937,7 +3938,7 @@ export const en = {
         intro: 'Collections of master games, model games for pawn structures and opening lines, and selected beautiful games.',
         collections: 'Collections',
         empty: 'The library is empty for now.',
-        pick: 'Choose a collection on the left or search for games.',
+        pick: 'Choose a collection or search for games.',
         searchResults: 'Search results',
         noGames: 'No games here.',
         prev: 'Back',

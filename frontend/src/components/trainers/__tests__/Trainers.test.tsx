@@ -80,6 +80,16 @@ describe('trainers page', () => {
         expect(screen.getByTestId('trainer-double_strike')).toHaveAttribute('href', '/train/double_strike');
     });
 
+    it('the sections come first, then the drills under their own heading (visual step 19)', () => {
+        render(<MemoryRouter initialEntries={['/train']}><Routes><Route path="/train" element={<TrainersPage/>}/></Routes></MemoryRouter>);
+        const sections = ['programs', 'exam', 'repertoire', 'chess960', 'mini-games'].map((id) => screen.getByTestId(`trainer-${id}`));
+        expect(sections.map((link) => link.getAttribute('href'))).toEqual(['/programs', '/exam', '/repertoire', '/play/960', '/train/games']);
+        const heading = screen.getByRole('heading', {level: 2, name: 'Board vision drills'});
+        // Every section precedes the heading, every drill follows it.
+        for (const link of sections) expect(link.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(heading.compareDocumentPosition(screen.getByTestId('trainer-quiet_path')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
     it('a trainer page: a chart and a start; an unknown one — a message', async () => {
         setToken('jwt');
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({results: [{score: 100}, {score: 300}]})} as Response)));
