@@ -658,3 +658,31 @@ async def test_a_heartbeat_does_not_bring_back_the_mark_of_a_socket_that_closed_
     assert await mgr.redis.zscore("presence:user:5", conn) is None
     assert await mgr.redis.zscore("presence:board:5", conn) is None
     assert await mgr.is_user_online(5) is False and await mgr.is_at_board(5) is False
+
+
+@pytest.mark.asyncio
+async def test_a_heartbeat_keeps_live_marks_and_takes_back_only_a_board_that_went_off(mgr, monkeypatch):
+    """The review of #1000: the take-back touches only what changed - a live tab keeps both marks; a tab whose board
+    went off during the pass keeps its presence and loses only the board mark."""
+    live, turning_off = FakeSocket(), FakeSocket()
+    for ws in (live, turning_off):
+        await mgr.connect(ws, 6, announces_boards=True)
+        await mgr.set_board(ws, 6, True)
+    live_conn, off_conn = mgr._connections[live][1], mgr._connections[turning_off][1]
+    real_zadd = mgr.redis.zadd
+    done = False
+
+    async def zadd_after_a_board_off(key, mapping):
+        nonlocal done
+        if not done:
+            done = True
+            await mgr.set_board(turning_off, 6, False)
+        return await real_zadd(key, mapping)
+
+    monkeypatch.setattr(mgr.redis, "zadd", zadd_after_a_board_off)
+    await mgr._heartbeat_once()
+
+    assert await mgr.redis.zscore("presence:user:6", live_conn) is not None
+    assert await mgr.redis.zscore("presence:board:6", live_conn) is not None
+    assert await mgr.redis.zscore("presence:user:6", off_conn) is not None
+    assert await mgr.redis.zscore("presence:board:6", off_conn) is None

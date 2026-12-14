@@ -173,7 +173,9 @@ class ConnectionManager:
         grow with every open tab). The pass writes from a snapshot with awaits between players, so a socket may close
         (and disconnect remove its marks) before its write lands: after each write the marks of connections that are no
         longer local - or no longer a board - are taken back (audit 39.80), or the closed tab would look present for a
-        whole stale period and "left the board" would never reach the game.
+        whole stale period and "left the board" would never reach the game. A tab that turns its board off and on again
+        inside one pass may lose its board mark on other workers until the next pass (the take-back and the new write
+        can reach Redis in either order); this worker still sees the board locally.
         """
         now = _now_ms()
         marks: dict[int, dict[str, WebSocket]] = {}
