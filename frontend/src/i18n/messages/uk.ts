@@ -4311,6 +4311,7 @@ export const uk: Messages = {
         orders: {strength: 'За силою', years: 'За роками життя', name: 'За іменем'},
         onlyOpening: 'Лише з фірмовим дебютом',
         empty: 'Нікого не знайдено',
+        showMore: 'Показати ще (залишилось {n})',
         eraUnknown: 'роки життя невідомі',
         rating: 'сила {rating}',
         opening: 'Фірмовий дебют:',
