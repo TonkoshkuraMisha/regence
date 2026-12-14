@@ -1292,15 +1292,19 @@ async def matchmaking_endpoint(
         return
     # boards=1: the client announces its boards (task 45.13) - then only a board, not any new tab, is "back" to the game.
     announces_boards = getattr(websocket, "query_params", {}).get("boards") == "1"
-    await manager.connect(websocket, current_user.id, announces_boards=announces_boards)
-    logger.info("ws_connected")
-    # The player's address is needed by the fair-play rule: an engine request without a token from the same address
-    # during their game is rejected.
-    await remember_player_ip(current_user.id, ws_client.host if ws_client else None)
     obs.WS_CONNECTIONS.inc()
     strikes = _StrikeCounter()
-    pinger = asyncio.create_task(_rtt_pinger(current_user.id, websocket))
+    pinger: asyncio.Task[None] | None = None
     try:
+        # Inside the try (audit 39.84): connect registers the socket before it tells the game the player is back, and a
+        # failure there (Redis down) must still reach `finally: manager.disconnect` - else the dead socket stays in the
+        # local maps, the heartbeat keeps its presence and the connection caps count it.
+        await manager.connect(websocket, current_user.id, announces_boards=announces_boards)
+        logger.info("ws_connected")
+        # The player's address is needed by the fair-play rule: an engine request without a token from the same address
+        # during their game is rejected.
+        await remember_player_ip(current_user.id, ws_client.host if ws_client else None)
+        pinger = asyncio.create_task(_rtt_pinger(current_user.id, websocket))
         # The greeting, the snapshot of the player's game and the drain warning go to this new connection only: sent to
         # every tab of the player they would reset a game going on in another tab (review 03.12.2026, C-15).
         # protocol_version: the client sends it back in every message ("v", task 35.9).
@@ -1328,7 +1332,8 @@ async def matchmaking_endpoint(
     except Exception:
         logger.exception("WebSocket unexpected error for user %s", current_user.id)
     finally:
-        pinger.cancel()
+        if pinger is not None:
+            pinger.cancel()
         obs.WS_CONNECTIONS.dec()
         # We close only this connection: the user's other tabs stay online.
         await manager.disconnect(current_user.id, websocket)
