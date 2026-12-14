@@ -109,6 +109,14 @@ describe('Leaderboard', () => {
         expect(await screen.findByText('The leaderboard is empty so far.')).toBeInTheDocument();
     });
 
+    it('a broken answer is a clear message, not a crash (task 48.16)', async () => {
+        stubLeaderboardFetch(() => okJson([{rank: 1, username: 'Magnus', rating: null}]));
+        renderLeaderboard();
+
+        expect(await screen.findByText(/The server sent an unexpected answer/)).toBeInTheDocument();
+        expect(screen.queryByText('Magnus')).not.toBeInTheDocument();
+    });
+
     it('a server error is shown to the user', async () => {
         stubLeaderboardFetch(() => ({ok: false, status: 500, json: async () => ({})}) as Response);
         renderLeaderboard();
