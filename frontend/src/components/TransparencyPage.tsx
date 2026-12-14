@@ -196,7 +196,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                 )}
                 {tuning && tuning.entries.length > 0 && (
                     <div className="overflow-x-auto">
-                        <table className="data-table w-full text-sm" data-testid="tuning-table">
+                        <table className="data-table data-table-stack w-full text-sm" data-testid="tuning-table">
                             <thead>
                                 <tr className="text-left text-boxwood/75 border-b border-amber-900/50">
                                     <th className="py-1 pr-3 font-normal">{t('transparency.tuningCol.date')}</th>
@@ -215,12 +215,18 @@ export function TransparencyPage({username = null}: { username?: string | null }
                                             <td className="py-1 pr-3 whitespace-nowrap">
                                                 {entry.created_at ? date(entry.created_at, 'date') : '—'}
                                             </td>
-                                            <td className="py-1 pr-3">{hasMessage(nameKey) ? t(nameKey as MessageKey) : id}</td>
-                                            <td className="py-1 pr-3 font-mono">
+                                            <td className="py-1 pr-3 max-sm:text-right max-sm:font-semibold">
+                                                {hasMessage(nameKey) ? t(nameKey as MessageKey) : id}
+                                            </td>
+                                            <td className="py-1 pr-3 font-mono stack-wide" data-label={t('transparency.tuningCol.measured')}>
                                                 {t('transparency.tuningMeasured', {measured: entry.measured, target: entry.target, games: entry.games})}
                                             </td>
-                                            <td className="py-1 pr-3 font-mono">{entry.randomness[0]} → {entry.randomness[1]}</td>
-                                            <td className="py-1 font-mono">{entry.blunder_guard_cp[0]} → {entry.blunder_guard_cp[1]}</td>
+                                            <td className="py-1 pr-3 font-mono" data-label={t('transparency.tuningCol.randomness')}>
+                                                <span className="whitespace-nowrap">{entry.randomness[0]} → {entry.randomness[1]}</span>
+                                            </td>
+                                            <td className="py-1 font-mono max-sm:text-right" data-label={t('transparency.tuningCol.guard')}>
+                                                <span className="whitespace-nowrap">{entry.blunder_guard_cp[0]} → {entry.blunder_guard_cp[1]}</span>
+                                            </td>
                                         </tr>
                                     );
                                 })}

@@ -79,6 +79,15 @@ describe('transparency', () => {
         expect(screen.getByTestId('transparency-tuning')).toHaveTextContent('After 20 games');
     });
 
+    it('on a phone each journal row is a short card: its values carry their column names (visual pass, step 24)', async () => {
+        stub();
+        await renderPage();
+        expect(screen.getByTestId('tuning-table')).toHaveClass('data-table-stack');
+        const labels = Array.from(screen.getByTestId('tuning-archetype:blunderer').querySelectorAll('td[data-label]'))
+            .map((cell) => cell.getAttribute('data-label'));
+        expect(labels).toEqual(['In play vs declared', 'Randomness', 'Move window']);
+    });
+
     it('bot memory: rating by games with people and a strength correction (task 32.1)', async () => {
         stub();
         await renderPage();
