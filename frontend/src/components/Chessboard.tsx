@@ -56,8 +56,6 @@ import type {TournamentGameStart} from '../services/tournaments';
 import {abortMyGame} from '../services/tournaments';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
 import {pickFirstOpponent} from '../services/onboarding';
-import type {FirstGameStart} from '../services/onboarding';
-import type {MasterGameStart} from '../services/masters';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
@@ -69,6 +67,7 @@ import type {GamePlayer, PendingPromotion} from './chessboard/types';
 import {useClock} from './chessboard/hooks/useClock';
 import {usePremoves} from './chessboard/hooks/usePremoves';
 import {useBotGame} from './chessboard/hooks/useBotGame';
+import {useOwnProfile} from './chessboard/hooks/useOwnProfile';
 import {useCoachMode} from './chessboard/hooks/useCoachMode';
 import {CoachPanel} from './chessboard/CoachPanel';
 import {CoachArrowsOverlay} from './chessboard/CoachArrowsOverlay';
@@ -81,13 +80,18 @@ import {useXraySettings} from './xray/useXraySettings';
 import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
 import {outcomeFor, recommendOpponent, resultOutcome} from '../services/gameSummary';
 import type {GameOutcome, PoolOpponent} from '../services/gameSummary';
+import {useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
+import {useSideTabs} from './chessboard/hooks/useSideTabs';
+import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {scrollMoveIntoList} from './chessboard/scrollMove';
+import {boardRouteIntent, startsBotGame} from './chessboard/routeIntent';
 import {stepView} from './chessboard/viewNavigation';
+import {useClickOutside} from '../hooks/useClickOutside';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
@@ -115,7 +119,6 @@ import {fetchBotCatalog} from '../services/botCatalog';
 import {useBoardSize} from './chessboard/hooks/useBoardSize';
 import {useBotDirectory} from './chessboard/hooks/useBotDirectory';
 import {getToken} from '../services/authToken';
-import {accountApi} from '../services/account';
 import {profileApi} from '../services/profile';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
 import {LastMoveArrow} from './chessboard/LastMoveArrow';
@@ -144,8 +147,6 @@ export type {PromotionPiece, TimeControlOption, TimeControlGroup};
 export {BOARD_THEMES, HISTORICAL_BOTS};
 export type {BoardTheme, HistoricalBotId, HistoricalBotProfile};
 
-/** Right column tab of the game hall. */
-type SideTab = 'moves' | 'chat' | 'coach' | 'xray';
 
 /**
  * Main board with all the panels around it. Owns the game state (position, history, own colour, result) and
@@ -211,11 +212,9 @@ export default function Chessboard() {
     const [myColor, setMyColor] = useState<'white' | 'black'>('white');
     const myColorRef = useRef<'white' | 'black'>('white');
     const [isSearching, setIsSearching] = useState(false);
-    // Player: id, name and blitz rating from GET /profile/me (the effect below).
-    const [currentUserId, setCurrentUserId] = useState<number | null>(null);
-    const [currentUsername, setCurrentUsername] = useState<string>('');
-    const currentUsernameRef = useRef<string>('');
-    const [currentUserRating, setCurrentUserRating] = useState<number>(1200);
+    // Player: id, name and blitz rating from GET /profile/me (hooks/useOwnProfile.ts).
+    const {userId: currentUserId, username: currentUsername, usernameRef: currentUsernameRef,
+        rating: currentUserRating} = useOwnProfile();
     // Game state version on the server: it arrives with every snapshot and goes back with the move (make_move) so that the
     // server does not accept a move made from a stale position. Only a ref: a move reads it at the moment it is sent and
     // nothing on screen shows it, so a new version needs no render of its own (task 44.10).
@@ -281,10 +280,6 @@ export default function Chessboard() {
     const blindStartedRef = useRef(false);
     // The game for which the "blindfold" mark has already been sent to the archive, so as not to send it twice.
     const blindMarkedRef = useRef<number | null>(null);
-    // Opponent move animation: the piece already stands on the new square and "slides" onto it from the old one (go turns
-    // the transition on). animatedHistoryLength is the history length for which the animation has already been shown.
-    const [moveAnim, setMoveAnim] = useState<{ from: string; to: string; go: boolean } | null>(null);
-    const animatedHistoryLength = useRef(0);
     // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page); over is
     // the square under the pointer, outlined so the player sees where the piece will land.
     const [dragState, setDragState] = useState<{
@@ -525,41 +520,7 @@ export default function Chessboard() {
     }, [history.length, viewIndex]);
 
     // A click outside the appearance dropdown closes it.
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (appearanceDropdownRef.current && !appearanceDropdownRef.current.contains(event.target as Node)) {
-                setShowAppearanceDropdown(false);
-            }
-        };
-
-        if (showAppearanceDropdown) {
-            document.addEventListener('mousedown', handleClickOutside);
-        }
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [showAppearanceDropdown]);
-
-    // The player's own profile (GET /profile/me): id, to remove one's own challenge from the lobby, name for the card and chat, blitz
-    // rating for the card in a bot game and the coach level.
-    useEffect(() => {
-        const token = getToken();
-        if (!token) return;
-
-        accountApi.me()
-            .then(data => {
-                if (data) {
-                    setCurrentUserId(data.id);
-                    if (data.username) {
-                        setCurrentUsername(data.username);
-                        currentUsernameRef.current = data.username;
-                    }
-                    // Blitz is for display in the player card before a bot game starts;
-                    // for real PvP games the cards are updated with the authoritative rating
-                    // from the server (by the category of exactly this game) in applyMatchFoundSnapshot.
-                    if (data.blitz_rating) setCurrentUserRating(data.blitz_rating);
-                }
-            })
-            .catch(quietFailure('own profile for the player card'));
-    }, []);
+    useClickOutside(appearanceDropdownRef, () => setShowAppearanceDropdown(false), showAppearanceDropdown);
 
     // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
     // and legality (chess.js), for a promotion without a chosen piece opens the choice window, then at once shows
@@ -1117,7 +1078,6 @@ export default function Chessboard() {
         ...((!gameId && !spectatingGameId) ? ['coach' as const] : []),
         ...(xrayAvailable ? ['xray' as const] : []),
     ];
-    const [sideTab, setSideTab] = useState<SideTab>('moves');
     // "New game" window (owner's scheme 18.11). While a game is in progress or the player watches someone else's, a new one cannot be started; as
     // soon as a game has started (from the window or from the lobby), the window closes by itself.
     const [newGameOpen, setNewGameOpen] = useState(false);
@@ -1134,35 +1094,8 @@ export default function Chessboard() {
     useEffect(() => {
         if (gameRunning) setNewGameOpen(false);
     }, [gameRunning]);
-    const shownTab: SideTab = sideTabs.includes(sideTab) ? sideTab : 'moves';
-    // A tab that disappeared (a game started, the x-ray got locked) is forgotten, so it does not pop back by itself
-    // when the game ends.
-    useEffect(() => {
-        if (shownTab !== sideTab) setSideTab(shownTab);
-    }, [shownTab, sideTab]);
-    // A coach blunder warning cannot be missed: the "Coach" tab opens by itself, and when the player has answered
-    // ("keep the move" or "take back"), the column returns to the moves, unless the player opened it themselves.
-    // Only a warning opens it: the background check of every move ('checking') must not, or the column would blink
-    // to the coach and back on each move.
-    const coachPending = coach.pending?.status === 'warning';
-    const coachOpenedItself = useRef(false);
-    useEffect(() => {
-        if (coachPending) {
-            setSideTab((current) => {
-                if (current !== 'coach') coachOpenedItself.current = true;
-                return 'coach';
-            });
-        } else if (coachOpenedItself.current) {
-            coachOpenedItself.current = false;
-            setSideTab('moves');
-        }
-    }, [coachPending]);
-    // Unread chat messages are a number on the tab while it is closed.
-    const [chatSeen, setChatSeen] = useState(0);
-    useEffect(() => {
-        if (shownTab === 'chat') setChatSeen(chatMessages.length);
-    }, [shownTab, chatMessages.length]);
-    const chatUnread = Math.max(0, chatMessages.length - chatSeen);
+    // The shown tab, the coach tab opening itself on a blunder warning, unread chat (hooks/useSideTabs.ts).
+    const {shownTab, selectTab, chatUnread} = useSideTabs(sideTabs, coach.pending?.status === 'warning', chatMessages.length);
     const SIDE_TAB_ICONS = {moves: ListOrdered, chat: MessageSquare, coach: GraduationCap, xray: ScanEye};
     // For a spectator the chat panel has a "Leave spectating" button: it is always visible, on any tab, and a separate
     // "Chat" tab does not exist for a spectator.
@@ -1203,23 +1136,10 @@ export default function Chessboard() {
         profileApi.markBlindfold(gameId, blind.level, blind.peeks).catch(quietFailure('blindfold mark'));
     }, [gameId, gameOverResult, activeBot, isRatedGame, blind.level, blind.peeks]);
 
-    // Opponent move animation (task 18.4): only a new opponent move in a live game against a bot or a human.
-    useEffect(() => {
-        const previous = animatedHistoryLength.current;
-        animatedHistoryLength.current = history.length;
-        const last = history[history.length - 1];
-        const mine = myColor === 'white' ? 'w' : 'b';
-        if (!boardPrefs.animateOpponent || viewIndex !== -1 || history.length !== previous + 1 || !(gameId || activeBot)
-            || !last || last.color === mine) return;
-        setMoveAnim({from: last.from, to: last.to, go: false});
-        const frame = requestAnimationFrame(() => setMoveAnim((anim) => anim && {...anim, go: true}));
-        const timer = setTimeout(() => setMoveAnim(null), 240);
-        return () => {
-            cancelAnimationFrame(frame);
-            clearTimeout(timer);
-            setMoveAnim(null);
-        };
-    }, [history.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Opponent move animation (task 18.4, hooks/useOpponentMoveAnimation.ts): only a new opponent move in a live game
+    // against a bot or a human, shown at its live position.
+    const moveAnim = useOpponentMoveAnimation(history, myColor === 'white' ? 'w' : 'b',
+        boardPrefs.animateOpponent && viewIndex === -1 && Boolean(gameId || activeBot));
     const lastMove = activeMoveIndex >= 0 ? history[activeMoveIndex] : null;
 
     // Squares the selected piece can go to (hint dots): only on one's own turn and on the live position.
@@ -1306,7 +1226,9 @@ export default function Chessboard() {
     // Tournament game (task 15.3): the hall's time control is set to the tournament one, and the game starts when it is applied:
     // that way the time increments of the player and the bot match the tournament's, and the server will accept saving.
     const routeLocation = useLocation();
-    const tournamentStart = (routeLocation.state as { tournamentGame?: TournamentGameStart } | null)?.tournamentGame;
+    // What the page that sent the player here asks for (chessboard/routeIntent.ts).
+    const routeIntent = boardRouteIntent(routeLocation.state);
+    const tournamentStart = routeIntent.tournamentGame;
     // A tournament game waiting until its time control is applied (the first effect sets it, the second starts it).
     const [pendingTournament, setPendingTournament] = useState<TournamentGameStart | null>(null);
     // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner.
@@ -1402,8 +1324,7 @@ export default function Chessboard() {
     const resumedBotGameRef = useRef(false);
     useEffect(() => {
         if (resumedBotGameRef.current || !currentUsername || gameId || activeBot || spectatingGameId) return;
-        const routeState = routeLocation.state as Record<string, unknown> | null;
-        if (routeState && (routeState.tournamentGame || routeState.guestGame || routeState.firstGame)) return;
+        if (startsBotGame(boardRouteIntent(routeLocation.state))) return;
         resumedBotGameRef.current = true;
         const snapshot = loadBotGameSnapshot(currentUsername);
         if (!snapshot) return;
@@ -1465,7 +1386,7 @@ export default function Chessboard() {
 
     // A game against a master of the past from the catalog (task 28.5): the same character as in the "Time Machine", but outside a tournament.
     // On the board the name is in the player's language, the game goes to the archive under the name from the PGN.
-    const guestGame = (routeLocation.state as { guestGame?: MasterGameStart } | null)?.guestGame;
+    const guestGame = routeIntent.guestGame;
     useEffect(() => {
         if (!guestGame || gameId || (activeBot && !gameOverResult)) return;
         navigate('.', {replace: true, state: null});
@@ -1474,7 +1395,7 @@ export default function Chessboard() {
     }, [guestGame]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // The first game after registration (task 17.8): an archetype by the starting rating, the player plays White.
-    const firstGame = (routeLocation.state as { firstGame?: FirstGameStart } | null)?.firstGame;
+    const firstGame = routeIntent.firstGame;
     useEffect(() => {
         if (!firstGame || gameId || (activeBot && !gameOverResult)) return;
         navigate('.', {replace: true, state: null});
@@ -1491,8 +1412,7 @@ export default function Chessboard() {
     }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
-    const location = useLocation();
-    const analyzeFen = (location.state as { analyzeFen?: string } | null)?.analyzeFen;
+    const analyzeFen = routeIntent.analyzeFen;
     useEffect(() => {
         if (!analyzeFen || gameId || activeBot) return;
         if (handleLoadFen(analyzeFen) === null) coach.setEnabled(true);
@@ -1501,7 +1421,7 @@ export default function Chessboard() {
 
     // "Watch" from the "Viewing" page (16.3): spectator mode for a game from location.state. Watching goes through the
     // game socket, which only a signed-in player has: a guest is asked to sign in.
-    const spectateId = (location.state as { spectate?: number } | null)?.spectate;
+    const spectateId = routeIntent.spectate;
     useEffect(() => {
         if (!spectateId || gameId) return;
         if (guest) requestSignIn();
@@ -1510,7 +1430,7 @@ export default function Chessboard() {
     }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // A direct challenge from the profile (17.1): we create a private invitation and, once the server has created it, send it to the opponent.
-    const challengeTarget = (location.state as { challenge?: string } | null)?.challenge;
+    const challengeTarget = routeIntent.challenge;
     const pendingChallenge = useRef<string | null>(null);
     const [challengeSent, setChallengeSent] = useState<OwnChallenge | null>(null);
     // The invitation the player withdrew: a challenge still on its way to the server must not bring its card back.
@@ -2220,7 +2140,7 @@ export default function Chessboard() {
                     <div className="flex items-center gap-1.5 shrink-0">
                         {sideTabs.length > 1 && (
                             <div className="flex-1 min-w-0">
-                                <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={setSideTab}
+                                <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={selectTab}
                                                           stretch testIdPrefix="side-tab"
                                                           options={sideTabs.map((id) => {
                                                               const Icon = SIDE_TAB_ICONS[id];

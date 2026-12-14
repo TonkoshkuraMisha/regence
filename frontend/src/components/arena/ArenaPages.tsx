@@ -34,7 +34,8 @@ import {useBackOverride} from '../nav/BackBar';
 import {eventsApi} from '../../services/events';
 import type {ArenaReturnState} from './ArenaReturnButton';
 import {ArenaChat} from './ArenaChat';
-import {groupArenas} from './arenaList';
+import {groupArenas, shownArenas} from './arenaList';
+import type {ArenaGroupKey} from './arenaList';
 import {buttonClasses} from '../ui/Button';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
@@ -118,6 +119,13 @@ export function ArenasPage() {
     const {t} = useI18n();
     const now = useNow();
     const [arenas, setArenas] = useState<ArenaInfo[]>([]);
+    // Groups the player opened whole (arenaList.ts, GROUP_PREVIEW).
+    const [expanded, setExpanded] = useState<ReadonlySet<ArenaGroupKey>>(new Set());
+    const toggleGroup = (key: ArenaGroupKey) => setExpanded((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(key)) next.add(key);
+        return next;
+    });
     useEffect(() => {
         arenasApi.list().then((r) => setArenas(r.arenas)).catch(showFailure('common.networkError'));
     }, []);
@@ -130,14 +138,25 @@ export function ArenasPage() {
             <p className="text-boxwood/85">{t('arenas.intro')}</p>
             <p className="text-sm text-boxwood/75" data-testid="arenas-conference-note">{t('arenas.conferenceNote')}</p>
             <Link to="/conferences" data-testid="conferences-link" className="self-start text-amber-300 hover:underline">{t('conferences.cta')}</Link>
-            {groupArenas(arenas).map((group) => (
-                <section key={group.key} className="flex flex-col gap-2" data-testid={`arenas-group-${group.key}`}>
-                    <h2 className="font-bold text-amber-200">{t(`arenas.groups.${group.key}`)}</h2>
-                    <ul className="flex flex-col gap-2">
-                        {group.arenas.map((a) => <ArenaListRow key={a.id} arena={a} now={now}/>)}
-                    </ul>
-                </section>
-            ))}
+            {groupArenas(arenas).map((group) => {
+                const shown = shownArenas(group.key, group.arenas, expanded.has(group.key));
+                const hidden = group.arenas.length - shown.length;
+                return (
+                    <section key={group.key} className="flex flex-col gap-2" data-testid={`arenas-group-${group.key}`}>
+                        <h2 className="font-bold text-amber-200">{t(`arenas.groups.${group.key}`)}</h2>
+                        <ul className="flex flex-col gap-2">
+                            {shown.map((a) => <ArenaListRow key={a.id} arena={a} now={now}/>)}
+                        </ul>
+                        {(hidden > 0 || expanded.has(group.key)) && (
+                            <button type="button" data-testid={`arenas-group-${group.key}-toggle`}
+                                    className={buttonClasses('secondary', 'sm', 'self-start')} aria-expanded={hidden === 0}
+                                    onClick={() => toggleGroup(group.key)}>
+                                {hidden > 0 ? t('arenas.showAll', {n: group.arenas.length}) : t('arenas.showFewer')}
+                            </button>
+                        )}
+                    </section>
+                );
+            })}
             <ArenaLeague/>
         </div>
     );
