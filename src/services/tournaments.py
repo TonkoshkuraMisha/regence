@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from redis.exceptions import RedisError
-from sqlalchemy import select, update
+from sqlalchemy import exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -500,39 +500,78 @@ def _aware(moment: datetime | None) -> datetime | None:
     return moment.replace(tzinfo=UTC) if moment is not None and moment.tzinfo is None else moment
 
 
+QueueMoments = tuple[datetime | None, datetime | None]
+
+
+def queue_plan(moments: list[QueueMoments], now: datetime) -> list[int]:
+    """
+    Which of the owner's bot games go to the simulation queue now, by their (queued_at, started_at): indexes into
+    moments, in-flight games due again first. The owner holds at most SIM_IN_FLIGHT_PER_OWNER games there (task 45.17
+    B-8): a game queued and not yet finished keeps its place, and is due again if its task was lost (queued REQUEUE_AFTER
+    ago and still not started, task A.1) or its worker crashed (started CLAIM_TIMEOUT ago); the free places go to the
+    games never queued, in the order given (oldest tournament first).
+    """
+    in_flight = [i for i, (queued, started) in enumerate(moments) if queued is not None or started is not None]
+    due = []
+    for i in in_flight:
+        queued, started = (_aware(moment) for moment in moments[i])
+        if started is not None and started > now - CLAIM_TIMEOUT:
+            continue                                   # being played
+        if started is None and queued is not None and queued > now - REQUEUE_AFTER:
+            continue                                   # waiting in the queue
+        due.append(i)
+    free = max(SIM_IN_FLIGHT_PER_OWNER - len(in_flight), 0)
+    fresh = [i for i, (queued, started) in enumerate(moments) if queued is None and started is None][:free]
+    return due + fresh
+
+
+async def _owner_bot_game_moments(db: AsyncSession, owner_id: int) -> list[QueueMoments]:
+    """
+    (queued_at, started_at) of every game simulatable_games would give for the owner's tournaments, in one query of
+    columns - no rows are loaded into the session, so a later locked read is not served stale objects.
+    """
+    human_seat = exists().where(
+        TournamentPlayer.tournament_id == TournamentGame.tournament_id, TournamentPlayer.kind == "user",
+        or_(TournamentPlayer.seat == TournamentGame.white_seat, TournamentPlayer.seat == TournamentGame.black_seat),
+    )
+    rows = (await db.execute(
+        select(TournamentGame.queued_at, TournamentGame.started_at)
+        .join(Tournament, Tournament.id == TournamentGame.tournament_id)
+        .where(Tournament.owner_id == owner_id, Tournament.status == "active", Tournament.withdrawn_at.is_(None),
+               TournamentGame.round == Tournament.current_round, TournamentGame.result.is_(None), ~human_seat)
+    )).all()
+    return [(queued, started) for queued, started in rows]
+
+
+async def _lock_owner(db: AsyncSession, owner_id: int) -> None:
+    """The owner's users row, locked until the commit: queue decisions for one owner are taken one after another."""
+    await db.execute(select(User.id).where(User.id == owner_id).with_for_update())
+
+
 async def mark_for_queue(db: AsyncSession, tournament: Tournament) -> list[int]:
     """
-    Bot games of the tournament owner's tournaments that are due in the shared simulation queue; marks them with
-    queued_at, commits and returns their ids - the caller publishes them. The owner holds at most SIM_IN_FLIGHT_PER_OWNER
-    games there (task 45.17 B-8): a game queued and not yet finished keeps its place, and is published again if its task
-    was lost (queued REQUEUE_AFTER ago and still not started, task A.1) or its worker crashed (started CLAIM_TIMEOUT ago);
-    the free places go to the owner's games never queued, oldest tournament first. Called with the tournament whose page
-    was polled or whose game just ended, it may queue a game of another tournament of the same owner.
-    The owner's users row is locked while the share is counted, so a page poll and a worker's finished game count one
-    after another instead of both filling the same free place.
+    Bot games of the tournament owner's tournaments that are due in the shared simulation queue (queue_plan); marks them
+    with queued_at, commits and returns their ids - the caller publishes them. Called with the tournament whose page was
+    polled or whose game just ended, it may queue a game of another tournament of the same owner.
+    The page polls every 3 s and nearly always finds nothing due (audit 39.85): that is answered from one column query,
+    with no lock and no commit. Only when something is due is the owner's users row locked and the plan made again on
+    fresh rows, so a page poll and a worker's finished game count one after another instead of both filling the same
+    free place.
     """
     now = datetime.now(UTC)
     owner_id = tournament.owner_id
-    await db.execute(select(User.id).where(User.id == owner_id).with_for_update())
+    if not queue_plan(await _owner_bot_game_moments(db, owner_id), now):
+        return []
+    await _lock_owner(db, owner_id)
     owned = (await db.execute(
         select(Tournament).where(Tournament.owner_id == owner_id, Tournament.status == "active",
                                  Tournament.withdrawn_at.is_(None)).order_by(Tournament.id)
     )).scalars().all()
     games = [game for owned_one in owned for game in await simulatable_games(db, owned_one)]
-    in_flight = [g for g in games if g.queued_at is not None or g.started_at is not None]
     ids = []
-    for game in in_flight:
-        started, queued = _aware(game.started_at), _aware(game.queued_at)
-        if started is not None and started > now - CLAIM_TIMEOUT:
-            continue                                   # being played
-        if started is None and queued is not None and queued > now - REQUEUE_AFTER:
-            continue                                   # waiting in the queue
-        game.queued_at = now
-        ids.append(game.id)
-    free = max(SIM_IN_FLIGHT_PER_OWNER - len(in_flight), 0)
-    for game in [g for g in games if g.queued_at is None and g.started_at is None][:free]:
-        game.queued_at = now
-        ids.append(game.id)
+    for i in queue_plan([(game.queued_at, game.started_at) for game in games], now):
+        games[i].queued_at = now
+        ids.append(games[i].id)
     await db.commit()                                  # also ends the owner's row lock
     return ids
 
