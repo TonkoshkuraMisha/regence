@@ -1,5 +1,6 @@
 // Game library (task 27.1): /library has a collection tree on the left, games of the selected collection or search results
-// on the right; a game opens in the ordinary viewer (/library/game/:id, GameViewer in library mode).
+// on the right; a game opens in the ordinary viewer (/library/game/:id, GameViewer in library mode). The search form is
+// two columns on a phone (paired short fields, the rest full width) and one wrapping row from the sm width up.
 // Data is services/library.ts (/api/v1/library: collections, games, search). The address accepts ?structure= (a structure
 // from the Great Course or the opening explorer), ?theme= (a tactic mark from the opening explorer) and ?moves= (the start
 // of a game from a repertoire) and opens the search at once. The route is in App.tsx.
@@ -116,61 +117,62 @@ export function LibraryPage() {
             </header>
             <p className="text-boxwood/85">{t('library.intro')}</p>
 
-            <form className="flex flex-wrap gap-2 items-end text-sm bg-black/30 rounded-lg p-3" data-testid="library-search"
+            <form className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end text-sm bg-black/30 rounded-lg p-3"
+                  data-testid="library-search"
                   onSubmit={(e) => {
                       e.preventDefault();
                       setView({kind: 'search', search: {...draft}});
                       setOffset(0);
                   }}>
-                <label className="flex flex-col gap-1">{t('watch.player')}
+                <label className="col-span-2 flex flex-col gap-1">{t('watch.player')}
                     <input value={draft.player ?? ''} onChange={(e) => set('player', e.target.value)} maxLength={60}
-                           className="field px-2 py-1 w-44" data-testid="library-player"/>
+                           className="field px-2 py-1 w-full sm:w-44" data-testid="library-player"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.yearFrom')}
                     <input type="number" value={draft.year_from ?? ''} onChange={(e) => set('year_from', e.target.value)}
-                           className="field px-2 py-1 w-24" data-testid="library-year-from"/>
+                           className="field px-2 py-1 w-full sm:w-24" data-testid="library-year-from"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.yearTo')}
                     <input type="number" value={draft.year_to ?? ''} onChange={(e) => set('year_to', e.target.value)}
-                           className="field px-2 py-1 w-24"/>
+                           className="field px-2 py-1 w-full sm:w-24"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.eco')}
                     <input value={draft.eco ?? ''} onChange={(e) => set('eco', e.target.value.trim())} maxLength={3} placeholder="C60"
-                           className="field px-2 py-1 w-20" data-testid="library-eco"/>
+                           className="field px-2 py-1 w-full sm:w-20" data-testid="library-eco"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.result')}
-                    <select value={draft.result ?? ''} onChange={(e) => set('result', e.target.value)} className="field px-2 py-1">
+                    <select value={draft.result ?? ''} onChange={(e) => set('result', e.target.value)} className="field px-2 py-1 w-full sm:w-auto">
                         <option value="">{t('watch.anyResult')}</option>
                         <option value="1-0">1-0</option>
                         <option value="0-1">0-1</option>
                         <option value="1/2-1/2">½-½</option>
                     </select>
                 </label>
-                <label className="flex flex-col gap-1">{t('library.structure')}
+                <label className="col-span-2 flex flex-col gap-1">{t('library.structure')}
                     <select value={draft.structure ?? ''} onChange={(e) => set('structure', e.target.value)} data-testid="library-structure"
-                            className="field px-2 py-1 max-w-[12rem]">
+                            className="field px-2 py-1 w-full sm:w-auto sm:max-w-[12rem]">
                         <option value="">{t('watch.anyResult')}</option>
                         {STRUCTURES.map((code) => <option key={code} value={code}>{t(`structures.${code}`)}</option>)}
                     </select>
                 </label>
-                <label className="flex flex-col gap-1">{t('library.theme')}
+                <label className="col-span-2 flex flex-col gap-1">{t('library.theme')}
                     <select value={draft.theme ?? ''} onChange={(e) => set('theme', e.target.value)} data-testid="library-theme"
-                            className="field px-2 py-1 max-w-[12rem]">
+                            className="field px-2 py-1 w-full sm:w-auto sm:max-w-[12rem]">
                         <option value="">{t('watch.anyResult')}</option>
                         {GAME_THEMES.map((code) => <option key={code} value={code}>{t(`themes.${code}.name`)}</option>)}
                     </select>
                 </label>
-                <label className="flex items-center gap-1.5 self-center cursor-pointer">
+                <label className="col-span-2 flex items-center gap-1.5 self-center cursor-pointer">
                     <input type="checkbox" checked={Boolean(draft.miniature)} data-testid="library-miniature" className="accent-amber-600"
                            onChange={(e) => setDraft((d) => ({...d, miniature: e.target.checked || undefined}))}/>
                     {t('library.miniatures')}
                 </label>
-                <label className="flex items-center gap-1.5 self-center cursor-pointer">
+                <label className="col-span-2 flex items-center gap-1.5 self-center cursor-pointer">
                     <input type="checkbox" checked={Boolean(draft.beautiful)} data-testid="library-beautiful" className="accent-amber-600"
                            onChange={(e) => setDraft((d) => ({...d, beautiful: e.target.checked || undefined}))}/>
                     {t('library.beautiful')}
                 </label>
-                <button type="submit" className={buttonClasses('primary', 'md')} data-testid="library-search-submit">
+                <button type="submit" className={buttonClasses('primary', 'md', 'col-span-2 sm:col-auto')} data-testid="library-search-submit">
                     {t('watch.search')}
                 </button>
             </form>
