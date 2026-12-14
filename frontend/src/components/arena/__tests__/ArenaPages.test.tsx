@@ -215,6 +215,24 @@ describe('conference schedule and reminders (33.4)', () => {
         expect(screen.getByTestId('arenas-conference-note')).toHaveTextContent('five world conferences');
     });
 
+    it('a long "Next" shows its first arenas and a button for the rest; "Now" is shown whole (visual step 21)', async () => {
+        const running = Array.from({length: 8}, (_, i) => ({...RUNNING, id: 100 + i, players: 0}));
+        const later = Array.from({length: 9}, (_, i) => ({...EVENING, id: 200 + i, players: 0}));
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arenas: [...running, ...later]})} as Response)));
+        routes('/arenas');
+        await screen.findByTestId('arena-205');
+        expect(screen.getByTestId('arena-107')).toBeInTheDocument();             // "now" is never cut
+        expect(screen.queryByTestId('arena-206')).toBeNull();                    // the 7th upcoming waits behind the button
+        expect(screen.queryByTestId('arenas-group-now-toggle')).toBeNull();
+        const toggle = screen.getByTestId('arenas-group-next-toggle');
+        expect(toggle).toHaveTextContent('Show all (9)');
+        fireEvent.click(toggle);
+        expect(screen.getByTestId('arena-208')).toBeInTheDocument();
+        expect(toggle).toHaveTextContent('Show fewer');
+        fireEvent.click(toggle);
+        expect(screen.queryByTestId('arena-208')).toBeNull();
+    });
+
     it('the lobby announcement: a short name and a timer to the start', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arena: EVENING})} as Response)));
         render(<MemoryRouter><ArenaBanner/></MemoryRouter>);
