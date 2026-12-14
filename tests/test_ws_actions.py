@@ -531,6 +531,22 @@ async def test_an_outsider_repeating_a_known_command_gets_no_position(duo):
     assert len((await _run(white, [move])).events("move_ack")) == 1
 
 
+async def test_an_outsider_gets_no_ack_when_only_the_command_set_outlived_the_game_hash(duo):
+    """
+    Audit 39.82, the review of #999: with the game hash gone and the command set kept, the repeat check cannot see the
+    players; the acknowledgement is built only for a player of the game the state is restored for.
+    """
+    white, _, watcher = duo
+    move = {"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "known-2"}
+    await _run(white, [move])
+    await state_manager.redis.delete(state_manager._get_key(GID))
+
+    socket = await _run(watcher, [move])
+
+    assert not socket.events("move_ack")
+    assert socket.events("error")[-1].get("reason") == "not_your_turn"
+
+
 async def test_move_survives_a_database_sync_failure(duo, monkeypatch):
     white, _, _ = duo
 
