@@ -4,6 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import {isOwnAccount} from '../account';
 import {isTournament, isTournamentList} from '../tournaments';
+import {isUserProfile} from '../profile';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
 
 describe('responseShape', () => {
@@ -85,5 +86,24 @@ describe('tournament answers', () => {
         expect(isTournamentList([])).toBe(true);
         expect(isTournamentList({items: [summary]})).toBe(false);
         expect(isTournamentList([{...summary, my_place: 'first'}])).toBe(false);
+    });
+});
+
+describe('isUserProfile', () => {
+    const profile = {
+        id: 7, username: 'Alice', avatar: null, sponsor: false, podium: null, kid_mode: false, bullet_rating: 1401,
+        blitz_rating: 1502, rapid_rating: 1603, classical_rating: 1704, created_at: '2026-03-15T10:00:00Z',
+        ladder: {rating: 1200, games: 0, step: 1, total: 12}, arena_trophies: {gold: 1, silver: 0, bronze: 2},
+    };
+
+    it("the server's public profile fits", () => {
+        expect(isUserProfile(profile)).toBe(true);
+    });
+
+    it('a missing rating, a broken ladder or trophies do not', () => {
+        const {rapid_rating: _dropped, ...withoutRapid} = profile;
+        expect(isUserProfile(withoutRapid)).toBe(false);
+        expect(isUserProfile({...profile, ladder: {rating: '1200'}})).toBe(false);
+        expect(isUserProfile({...profile, arena_trophies: null})).toBe(false);
     });
 });
