@@ -407,3 +407,32 @@ async def test_the_leader_pass_prunes_ghost_challenges(db_session, monkeypatch):
     monkeypatch.setattr(gs.state_manager, "_last_reconcile_ms", 0)
     await gs.state_manager._maybe_reconcile(manager)       # no socket anywhere: the challenge is a ghost
     assert await matchmaker.get_queue_players() == []
+
+
+async def test_a_join_while_the_players_own_game_is_starting_publishes_no_ghost_challenge(db_session):
+    """
+    Audit 39.85: the client sends a join over the socket and over HTTP at once. If one of them is starting a game for the
+    player (their reservation is held), the other used to publish a lobby challenge for a player about to be in a game -
+    a ghost until someone tried to accept it (opponent_in_game). It now answers self_in_game and publishes nothing.
+    """
+    player, = await _users(db_session, 1500)
+    await matchmaker.redis.set(mm_module._reserve_key(player.id), "another-start")   # the other channel's start
+
+    with pytest.raises(MatchmakingError) as err:
+        await matchmaker.join_queue(player.id, player.username, 1500, 180000, 0, db=db_session)
+
+    assert err.value.code == "self_in_game"
+    assert await matchmaker.get_queue_players() == []
+
+
+async def test_a_start_finishing_during_the_publish_takes_the_challenge_down(db_session, monkeypatch):
+    """Audit 39.85, the other half: the start finished between the reservation check and the publish (write, then check)."""
+    player, = await _users(db_session, 1500)
+    answers = iter([None, 4242])                       # no game at the entry check, a game right after the publish
+
+    async def active_game(user_id):
+        return next(answers, 4242)
+
+    monkeypatch.setattr(matchmaker._state_manager, "get_active_game_id", active_game)
+    assert await matchmaker.join_queue(player.id, player.username, 1500, 180000, 0, db=db_session) == 4242
+    assert await matchmaker.get_queue_players() == []

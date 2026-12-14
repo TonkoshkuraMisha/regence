@@ -360,6 +360,10 @@ class Matchmaker:
             if matched_game_id is not None:
                 return matched_game_id
 
+        # The client joins over the socket and over HTTP at once (audit 39.85): while the other channel is starting a
+        # game for this player (their reservation is held), a challenge published here would be a ghost in the lobby.
+        if await self.redis.get(_reserve_key(uid)) is not None:
+            raise MatchmakingError("self_in_game")
         await self.leave_queue(uid)
         await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
         # The challenge first, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that
@@ -378,6 +382,12 @@ class Matchmaker:
             # When the challenge was published: its rating window widens with the wait (task 35.14).
             "published_at": str(self.clock()),
         })
+        # Write, then check: a start that finished between the check above and the publish has set the player's game by
+        # now - the challenge is taken down and the caller gets that game, as for a match found here.
+        started = await self._state_manager.get_active_game_id(uid)
+        if started is not None:
+            await self.leave_queue(uid)
+            return started
         logger.info(
             "User %s (%s) published %s challenge in lobby (%s+%s)",
             uid, username, "rated" if rated else "casual", base_ms, inc_ms,
