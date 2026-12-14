@@ -1286,7 +1286,8 @@ async def matchmaking_endpoint(
     ws_client = getattr(websocket, "client", None)
     # Too many open connections of this player or address on this process (task 35.8): refused before accepting.
     if not manager.has_room_for(current_user.id, ws_client.host if ws_client else None):
-        # 1013 (try again later), never 1008: the client treats 1008 as a revoked session and logs the player out.
+        # Closed before accept(): the ASGI server answers the handshake with HTTP 403, so the client sees 1006 and retries
+        # with its backoff - the 1013 never reaches it. Never 1008 here: the client treats 1008 as a revoked session.
         await websocket.close(code=WS_CLOSE_FLOOD)
         end_log_context(log_token)
         return
