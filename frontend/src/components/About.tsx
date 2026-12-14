@@ -154,7 +154,10 @@ export default function About() {
                 <p className="text-xs text-boxwood/65 mb-2">
                     {t('about.portraitsNote')}
                 </p>
-                <table className="data-table w-full text-sm">
+                {/* On a phone each portrait is a short card (visual pass, step 25; index.css .data-table-stack): the player
+                    and the licence on one line, the image's author under them - the licence column no longer runs past
+                    the right edge. */}
+                <table className="data-table data-table-stack w-full text-sm" data-testid="portrait-credits">
                     <thead>
                     <tr className="text-left text-boxwood/65 border-b border-amber-900/40">
                         <th className={cellClass}>{t('about.chessPlayer')}</th>
@@ -170,8 +173,10 @@ export default function About() {
                                     {playerName(id)}
                                 </a>
                             </td>
-                            <td className={`${cellClass} wrap-break-word`}>{credit.author}</td>
-                            <td className={`${cellClass} font-mono text-xs whitespace-nowrap`}>
+                            <td className={`${cellClass} wrap-break-word stack-wide max-sm:order-1 max-sm:pt-0 max-sm:text-xs max-sm:text-boxwood/85`} data-label={t('about.photographer')}>
+                                {credit.author}
+                            </td>
+                            <td className={`${cellClass} font-mono text-xs whitespace-nowrap max-sm:text-right`}>
                                 {credit.license_url ? (
                                     <a className={linkClass} href={credit.license_url} target="_blank"
                                        rel="noreferrer">{credit.license}</a>
