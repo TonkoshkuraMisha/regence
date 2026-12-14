@@ -56,6 +56,7 @@ export const uk: Messages = {
         startFromPosition: 'Почати з позиції на дошці',
         measuredShort: '{rating} (вим.)',
         networkError: 'Помилка мережі',
+        unexpectedAnswer: 'Сервер надіслав неочікувану відповідь. Спробуйте трохи пізніше.',
         noConnection: 'Немає зв’язку із сервером, спробуйте ще раз',
         soundOn: 'Увімкнути звук',
         soundOff: 'Вимкнути звук',
