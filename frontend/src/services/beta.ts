@@ -5,7 +5,9 @@
 // /config, /invites/check and sending a report (POST /feedback); the rest the server gives only to a moderator.
 
 import {useEffect, useSyncExternalStore} from 'react';
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {arrayOf, isBoolean, isNumber, isString, nullable, recordOf, shape} from './responseShape';
+import type {Guard} from './responseShape';
 
 /** Site settings (GET /beta/config), parsed by parseConfig: values come from the server settings. */
 export interface SiteConfig {
@@ -67,8 +69,35 @@ export interface FeedbackItem {
 /** Report queue (GET /beta/feedback): the reports and the number of reports in each status. */
 export interface FeedbackQueue {
     items: FeedbackItem[];
-    counts: Record<FeedbackStatus, number>;
+    counts: Partial<Record<FeedbackStatus, number>>;
 }
+
+/** The personal invite card (GET /beta/my-invite). */
+export interface MyInvite {
+    code: string;
+    uses: number;
+    max_uses: number | null;
+    state: InviteState;
+}
+
+/**
+ * The answers the client reads, checked on arrival (task 48.16): a broken list is the page's error line instead of a
+ * table of «undefined». States and statuses are words checked as strings (a new one from the server still shows).
+ * Answers the client does not read (a sent report, a created or revoked invite, a new status) are not checked.
+ */
+const isInvite: Guard<Invite> = shape<Invite>({
+    id: isNumber, code: isString, note: nullable(isString), max_uses: nullable(isNumber), uses: isNumber, active: isNumber,
+    expires_at: nullable(isString), revoked_at: nullable(isString), created_at: nullable(isString), state: isString,
+});
+const isInviteList = shape<{ invite_only: boolean; invites: Invite[] }>({invite_only: isBoolean, invites: arrayOf(isInvite)});
+const isMyInvite: Guard<MyInvite> = shape<MyInvite>({code: isString, uses: isNumber, max_uses: nullable(isNumber), state: isString});
+const isFeedbackItem: Guard<FeedbackItem> = shape<FeedbackItem>({
+    id: isNumber, message: isString, page: nullable(isString), app_version: nullable(isString), language: nullable(isString),
+    screen: nullable(isString), status: isString, author: nullable(isString), created_at: nullable(isString),
+    updated_at: nullable(isString),
+});
+const isFeedbackQueue: Guard<FeedbackQueue> = shape<FeedbackQueue>({items: arrayOf(isFeedbackItem), counts: recordOf(isNumber)});
+const isInviteCheck = shape<{ valid: boolean }>({valid: isBoolean});
 
 /** Request to /api/v1/beta through the shared http.ts wrapper (token, JSON, errors). */
 const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/beta${path}`, init);
@@ -87,20 +116,20 @@ export function inviteLink(code: string): string {
 export const betaApi = {
     /** Whether the code is valid (a hint in the registration form); the code itself is not consumed by the check. */
     checkInvite: (code: string) =>
-        call<{ valid: boolean }>(`/invites/check?code=${encodeURIComponent(code)}`).then((r) => r.valid === true),
+        apiChecked(`/beta/invites/check?code=${encodeURIComponent(code)}`, isInviteCheck).then((r) => r.valid),
     /** page — only the page path: URL parameters may hold one-time links (password reset, invite). */
     sendFeedback: (body: { message: string; page: string; language: string; screen: string }) =>
-        call<{ id: number }>('/feedback', {method: 'POST', body: JSON.stringify(body)}),
+        call<unknown>('/feedback', {method: 'POST', body: JSON.stringify(body)}),
     /** Personal code for inviting friends and how many people came through it (GET /beta/my-invite). */
-    myInvite: () => call<{ code: string; uses: number; max_uses: number | null; state: InviteState }>('/my-invite'),
-    invites: () => call<{ invite_only?: boolean; invites?: Invite[] }>('/invites'),
+    myInvite: () => apiChecked('/beta/my-invite', isMyInvite),
+    invites: () => apiChecked('/beta/invites', isInviteList),
     createInvite: (body: { note?: string; max_uses?: number; expires_in_days?: number }) =>
-        call<Invite>('/invites', {method: 'POST', body: JSON.stringify(body)}),
-    revokeInvite: (id: number) => call<Invite>(`/invites/${id}/revoke`, {method: 'POST'}),
+        call<unknown>('/invites', {method: 'POST', body: JSON.stringify(body)}),
+    revokeInvite: (id: number) => call<unknown>(`/invites/${id}/revoke`, {method: 'POST'}),
     feedback: (status?: FeedbackStatus) =>
-        call<Partial<FeedbackQueue>>(`/feedback${status ? `?status=${status}` : ''}`),
+        apiChecked(`/beta/feedback${status ? `?status=${status}` : ''}`, isFeedbackQueue),
     setFeedbackStatus: (id: number, status: FeedbackStatus) =>
-        call<{ id: number; status: FeedbackStatus }>(`/feedback/${id}/status`, {method: 'POST', body: JSON.stringify({status})}),
+        call<unknown>(`/feedback/${id}/status`, {method: 'POST', body: JSON.stringify({status})}),
 };
 
 // --- site settings: one request per tab ---------------------------------------------------------------------

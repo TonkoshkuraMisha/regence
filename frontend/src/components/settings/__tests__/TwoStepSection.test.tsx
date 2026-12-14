@@ -85,6 +85,37 @@ describe('TwoStepSection', () => {
         disconnect.mockRestore();
     });
 
+    it('an enable answer without a token — the error; no undefined token is stored (task 48.16)', async () => {
+        setToken('jwt');
+        const onTokenChange = vi.fn();
+        const connect = vi.spyOn(gameSocket, 'connect').mockImplementation(() => undefined);
+        const disconnect = vi.spyOn(gameSocket, 'disconnect').mockImplementation(() => undefined);
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const path = String(url).replace(/^.*\/api\/v1/, '');
+            if (path === '/auth/2fa/setup') return ok({secret: 'ABCDEF', otpauth_uri: 'otpauth://totp/Regence:me?secret=ABCDEF'});
+            if (path === '/auth/2fa/enable') return ok({recovery_codes: ['aaaaa-bbbbb']});
+            return ok({enabled: false, required: false, recovery_left: 0});
+        }));
+        await act(async () => {
+            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={onTokenChange}/>);
+        });
+        fireEvent.change(screen.getByTestId('two-step-begin-password'), {target: {value: 'my-password'}});
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('two-step-begin'));
+        });
+        fireEvent.change(screen.getByTestId('two-step-code'), {target: {value: '123456'}});
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('two-step-confirm'));
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('The server sent an unexpected answer');
+        expect(onTokenChange).not.toHaveBeenCalled();
+        expect(getToken()).toBe('jwt');
+        expect(screen.queryByTestId('two-step-recovery')).not.toBeInTheDocument();
+        expect(connect).toHaveBeenCalledWith('jwt');  // the socket comes back, as after any refusal
+        connect.mockRestore();
+        disconnect.mockRestore();
+    });
+
     it('turns it off with the password and a code', async () => {
         setToken('jwt');
         const onTokenChange = vi.fn();

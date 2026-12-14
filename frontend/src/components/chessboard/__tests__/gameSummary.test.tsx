@@ -9,6 +9,7 @@ import {isSummaryKind, outcomeFor, recommendOpponent, resultOutcome} from '../..
 import type {PoolOpponent} from '../../../services/gameSummary';
 import {GameSummaryPanel} from '../GameSummaryPanel';
 import {setToken} from '../../../services/authToken';
+import {analysisReport} from '../../../test/analysisReport';
 
 /** The panel links to the full review, so it renders inside a router. */
 const render = (ui: ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
@@ -74,7 +75,7 @@ describe('recommendOpponent', () => {
     });
 });
 
-const REPORT = {
+const REPORT = analysisReport({
     white: {accuracy: 61.5}, black: {accuracy: 88.2},
     moves: [
         {ply: 1, move_number: 1, color: 'white', san: 'f3', eval_cp: -20, coach: null},
@@ -87,7 +88,7 @@ const REPORT = {
         kind: 'decisive_blunder', turning_point_ply: 3, lead_changes: 0, equal_share: 0.5,
         white: {best_ply: null, worst_ply: 3}, black: {best_ply: 4, worst_ply: null},
     },
-};
+});
 
 beforeEach(() => setToken('jwt'));
 afterEach(() => {
@@ -152,5 +153,13 @@ describe('GameSummaryPanel', () => {
         render(<GameSummaryPanel gameId={42} playerColor="white" recommendation={null} ratingChange={null}/>);
         await waitFor(() => expect(screen.getByTestId('summary-accuracy')).toBeTruthy());
         expect(screen.queryByTestId('summary-rating')).toBeNull();
+    });
+
+    it('a report with a broken move - the unexpected-answer line, not a crashed panel (task 48.16)', async () => {
+        const broken = {...REPORT, moves: [{ply: 1, san: 'f3'}]};
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => broken}) as Response));
+        render(<GameSummaryPanel gameId={42} playerColor="white" recommendation={null} ratingChange={null}/>);
+        expect(await screen.findByRole('status')).toHaveTextContent('The server sent an unexpected answer');
+        expect(screen.queryByTestId('summary-accuracy')).toBeNull();
     });
 });
