@@ -13,7 +13,9 @@
  * (src/services/bots/personality.py); here is its mirror — PersonalityConfig.
  */
 
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {arrayOf, isString, shape} from './responseShape';
+import type {Guard} from './responseShape';
 import {UiError} from './apiErrors';
 import {tp, uiMessage} from '../i18n';
 import type {MessageKey} from '../i18n';
@@ -77,12 +79,20 @@ export interface OpeningEntry {
     moves: string[];
 }
 
-/** Opening search by name or ECO code, or entries by positions (to show the names of the selected ones). */
+/** The openings found (src/api/bots.py search_openings), checked on arrival (task 48.16). */
+export const isOpeningList: Guard<{ openings: OpeningEntry[] }> = shape<{ openings: OpeningEntry[] }>({
+    openings: arrayOf(shape<OpeningEntry>({eco: isString, name: isString, epd: isString, moves: arrayOf(isString)})),
+});
+
+/**
+ * Opening search by name or ECO code, or entries by positions (to show the names of the selected ones). A broken answer
+ * is UiError "unexpected answer": the picker shows it as its load failure (search) or leaves the names out.
+ */
 export async function fetchOpenings(params: { q?: string; epds?: string[] }): Promise<OpeningEntry[]> {
     const query = new URLSearchParams();
     if (params.q) query.set('q', params.q);
     for (const epd of params.epds ?? []) query.append('epd', epd);
-    return (await apiRequest<{ openings: OpeningEntry[] }>(`/bots/openings?${query.toString()}`)).openings;
+    return (await apiChecked(`/bots/openings?${query.toString()}`, isOpeningList)).openings;
 }
 
 /** What the player assembled in the form: name and character. The name goes into the PGN, so the server checks it as a player name. */
