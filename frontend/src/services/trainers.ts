@@ -3,8 +3,12 @@
 // without sign-in, but results are not saved.
 // Routes - src/api/trainers.py, table trainer_results. The trainers themselves are computed on the client
 // (frontend/src/trainers/), so the server only validates value bounds: records are personal and do not affect rating.
+// The answers are checked on arrival against the rows src/api/trainers.py builds (task 48.16): a broken one is left out
+// (records and the chart are quiet extras), not a crash of the trainer.
 
-import {apiRequest} from './http';
+import {apiChecked} from './http';
+import {arrayOf, isBoolean, isNumber, isString, recordOf, shape} from './responseShape';
+import type {Guard} from './responseShape';
 
 /** Trainer codes - the same as the server accepts: results and records are stored under the code. */
 export const TRAINER_IDS = ['quiet_path', 'knight_route', 'double_strike', 'tail',
@@ -30,16 +34,37 @@ export interface TrainerRecord {
     attempts: number;
 }
 
-/** Request to /api/v1/trainers via the shared http.ts wrapper (token, JSON, errors). */
-const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/trainers${path}`, init);
+/** One past attempt of a trainer, for the chart. */
+export interface TrainerResult {
+    level: number;
+    score: number;
+    time_ms: number;
+    mistakes: number;
+    created_at: string;
+}
+
+/** A saved attempt: whether the level's record was broken and the record after it. */
+const isSaved: Guard<{ record: boolean; best: number }> = shape<{ record: boolean; best: number }>({record: isBoolean, best: isNumber});
+
+/** The player's records by trainer code (a code a newer server adds is kept, the page looks up only its own). */
+export const isTrainerRecords: Guard<{ records: Partial<Record<TrainerId, TrainerRecord>> }> = shape({
+    records: recordOf(shape<TrainerRecord>({best: isNumber, max_level: isNumber, attempts: isNumber})),
+});
+
+/** A trainer's latest results, oldest first. */
+export const isTrainerHistory: Guard<{ results: TrainerResult[] }> = shape<{ results: TrainerResult[] }>({
+    results: arrayOf(shape<TrainerResult>({level: isNumber, score: isNumber, time_ms: isNumber, mistakes: isNumber, created_at: isString})),
+});
+
+/** Request to /api/v1/trainers via the shared http.ts wrapper (token, JSON, errors), checked by `guard`. */
+const call = <T>(path: string, guard: Guard<T>, init: RequestInit = {}) => apiChecked(`/trainers${path}`, guard, init);
 
 export const trainersApi = {
     /** Save an attempt; record - whether the level's personal record was broken, best - the record after it. */
-    save: (attempt: TrainerAttempt) => call<{ record: boolean; best: number }>('/results', {
+    save: (attempt: TrainerAttempt) => call('/results', isSaved, {
         method: 'POST', body: JSON.stringify(attempt),
     }),
-    records: () => call<{ records: Partial<Record<TrainerId, TrainerRecord>> }>('/records'),
+    records: () => call('/records', isTrainerRecords),
     /** Latest trainer results - for the chart, oldest first. */
-    history: (trainer: TrainerId) =>
-        call<{ results: { level: number; score: number; time_ms: number; mistakes: number; created_at: string }[] }>(`/history/${trainer}`),
+    history: (trainer: TrainerId) => call(`/history/${trainer}`, isTrainerHistory),
 };
