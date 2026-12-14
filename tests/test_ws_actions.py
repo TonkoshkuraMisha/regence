@@ -326,6 +326,39 @@ async def test_draw_offer_flow_and_refusals(duo, monkeypatch):
     assert not socket.events("game_over")
 
 
+async def _flag_white(state_version: int = 2) -> None:
+    """White to move with their flag down well past any lag allowance (the timeout loop has not ticked yet)."""
+    long_ago = state_manager.clock.now_ms() - 600_000
+    await state_manager.update_game_state(GID, {"state_version": str(state_version), "turn": "white",
+                                                "white_time_ms": "1000", "last_move_at": str(long_ago)})
+
+
+async def test_a_fallen_flag_is_not_turned_into_a_draw_by_accepting_an_offer(duo):
+    """
+    Audit 39.84: accept_draw did not look at the clock. White's flag is down (the timeout loop has not ticked yet) and
+    black's old offer stands: white's accept must not save a lost game. The game is left to the flag.
+    """
+    white, black, _ = duo
+    await _flag_white()
+    await state_manager.update_game_state(GID, {"draw_offer": str(black.id)})
+
+    socket = await _run(white, [{"action": "accept_draw", "game_id": GID}])
+
+    assert not socket.events("game_over")
+    assert (await state_manager.get_game_state(GID))["status"] == "in_progress"
+
+
+async def test_a_resignation_does_not_overtake_the_opponents_fallen_flag(duo):
+    """Audit 39.84: black resigning while white's flag is already down would hand white a game white lost on time."""
+    _, black, _ = duo
+    await _flag_white()
+
+    socket = await _run(black, [{"action": "resign", "game_id": GID}])
+
+    assert not socket.events("game_over")
+    assert (await state_manager.get_game_state(GID))["status"] == "in_progress"
+
+
 async def test_draw_offer_after_game_ended_is_ignored(duo, monkeypatch):
     white, _, _ = duo
 

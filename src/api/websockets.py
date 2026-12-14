@@ -69,6 +69,7 @@ from src.services.game_engine import game_variant, start_fen_of
 from src.services.game_state import (
     abandon_claim,
     berserk_fields,
+    flag_is_down,
     is_hourglass,
     is_rated_state,
     live_clock_ms,
@@ -710,16 +711,23 @@ async def _berserk(ctx: ActionContext, data: JsonObject) -> None:
     })
 
 
+def _flag_still_up(now_ms: int) -> Callable[[JsonObject], bool]:
+    """The claim guard of a resignation or an agreed draw: the side to move still has time (game_state.flag_is_down)."""
+    return lambda fresh: not flag_is_down(fresh, now_ms)
+
+
 @action("resign")
 async def _resign(ctx: ActionContext, data: JsonObject) -> None:
     """
     Resignation: a win for the opponent. Only one claimant can end the game (claim_game_end) - if mate, a flag or a draw
-    ended it at the same moment, the resignation changes nothing. The result and rating are written by finish_game.
+    ended it at the same moment, the resignation changes nothing; a flag already down that the timeout loop has not
+    ticked on yet wins too (audit 39.84) - the game is left to it. The result and rating are written by finish_game.
     """
     game = await _participant_game(ctx, data, in_progress=True)
     game_result = GameResult.BLACK_WINS if ctx.user.id == game.white_id else GameResult.WHITE_WINS
-    if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION):
-        return  # the game has already been ended by another handler (mate, flag, draw) - it broadcast the result
+    if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION,
+                                              guard=_flag_still_up(state_manager.clock.now_ms())):
+        return  # ended by another handler (mate, flag, draw) - it broadcast the result - or the flag is down
 
     rating_updates, followup = await state_manager.finish_game_deferred(
         ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
@@ -816,7 +824,7 @@ async def _accept_draw(ctx: ActionContext, data: JsonObject) -> None:
     """
     Accept a draw offered by the opponent. The presence of the offer is re-checked atomically when the game ends
     (the guard in claim_game_end): if by that moment there is no offer any more (a reply move and a refusal remove it),
-    the game continues.
+    the game continues; so it does when the flag of the side to move is already down (audit 39.84) - it ends on time.
     """
     game = await _participant_game(ctx, data, in_progress=True)
     draw_offer = str(game.state.get("draw_offer") or "")
@@ -824,9 +832,11 @@ async def _accept_draw(ctx: ActionContext, data: JsonObject) -> None:
         await ctx.error("no_draw_offer")
         return
 
+    flag_up = _flag_still_up(state_manager.clock.now_ms())
+
     def _draw_offer_still_valid(fresh: JsonObject, acceptor_id: int = ctx.user.id) -> bool:
         offer = str(fresh.get("draw_offer") or "")
-        return offer.isdigit() and int(offer) != acceptor_id
+        return offer.isdigit() and int(offer) != acceptor_id and flag_up(fresh)
 
     game_result = GameResult.DRAW
     if not await state_manager.claim_game_end(

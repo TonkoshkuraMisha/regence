@@ -461,6 +461,16 @@ def abandon_claim(state: GameState, claimant_color: str, claim: str, now_ms: int
     return (GameResult.WHITE_WINS if claimant_color == "white" else GameResult.BLACK_WINS), Termination.ABANDONED
 
 
+def flag_is_down(state: GameState, now_ms: int) -> bool:
+    """
+    Whether the side to move has run out of time, past the lag quota it may still be owed (33.3) - the flag rule of
+    evaluate_clock_expiry, shared with the resign and draw handlers (audit 39.84): a game whose flag is down ends on time,
+    not by a resignation or an agreement that reaches the server before the timeout loop's tick.
+    """
+    mover = side_to_move(state)
+    return live_clock_ms(state, mover, now_ms) + lag_allowance_ms(state, mover) <= 0
+
+
 def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | None, str] | None:
     """
     Pure check of a flag / abandoned game by state (already converted by _coerce_state).
@@ -475,7 +485,7 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
     white_id, black_id = int(state["white_id"]), int(state["black_id"])
 
     mover = side_to_move(state)
-    if live_clock_ms(state, mover, now_ms) + lag_allowance_ms(state, mover) <= 0:
+    if flag_is_down(state, now_ms):
         result, termination = flag_outcome(state.get("board_fen"), mover)
         if result == GameResult.DRAW:
             return result, None, termination
