@@ -171,3 +171,26 @@ def test_a_wrong_site_address_in_production_is_named(monkeypatch, environment, u
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", url)
     monkeypatch.setattr(settings, "ENVIRONMENT", environment)
     assert settings.public_base_url_problem == problem
+
+
+async def test_a_failed_reconnect_does_not_leave_a_dead_socket_registered(monkeypatch):
+    """
+    Audit 39.84: manager.connect ran before the endpoint's try, so an exception inside it (handle_player_reconnect reads
+    Redis unguarded) skipped `finally: manager.disconnect`. The socket stayed in the local maps: the heartbeat kept
+    writing its presence and has_room_for counted it against the player's and the address's caps.
+    """
+    from src.api import websockets as ws_module
+    from src.services import game_state
+
+    manager = _manager(monkeypatch)
+
+    async def redis_down(*args, **kwargs):
+        raise ConnectionError("redis is down")
+
+    monkeypatch.setattr(game_state.state_manager, "handle_player_reconnect", redis_down)
+    monkeypatch.setattr(ws_module, "manager", manager)
+    user = type("User", (), {"id": 7})()
+
+    await ws_module.matchmaking_endpoint(_Socket("10.0.0.7"), current_user=user, session_factory=None)
+
+    assert not manager._user_sockets.get(7) and not manager._connections and not manager._ip_sockets
