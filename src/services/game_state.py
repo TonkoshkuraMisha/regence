@@ -1861,10 +1861,11 @@ class GameStateManager:
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
         # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
         # would take the already-recorded branch and the follow-up (anti-cheat, analysis) would never run. A leftover
-        # state stays in the pending registry; the reconciliation clears it through that branch.
+        # state stays in the pending registry; the reconciliation clears it through that branch. The registry entry goes
+        # last (review of #1008): taken out before a failed clear, nothing would ever retry the leftover state.
         try:
-            await self._mark_finished_in_db(game_id)
             await self.clear_game_state(game_id)
+            await self._mark_finished_in_db(game_id)
         except Exception:
             logger.exception("Game %s is recorded, but its Redis cleanup failed; the reconciliation will clear it", game_id)
 

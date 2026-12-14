@@ -290,3 +290,5 @@ async def test_a_redis_failure_after_the_commit_keeps_the_follow_up(real_redis, 
     assert followed == [game.id]
     assert updates["white_delta"] > 0
     assert (await _db_game(session_factory, game.id)).status == GameStatus.COMPLETED
+    # The leftover stays in the registry, so the reconciliation retries the cleanup (review of #1008).
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is not None
