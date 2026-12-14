@@ -10,9 +10,9 @@ without a valid cookie for this account still shares the one per-account counter
 exactly as before; a device id is only ever issued after the password (and the second step) was proven.
 
 What counts as no cookie: a missing, tampered or expired one, one of another account, any other JWT (an access token).
-The cookie is HttpOnly, SameSite=Strict and sent only to the sign-in routes (cookie_path), Secure like the refresh
-cookie (auth_sessions.cookie_secure). Time is an input (now) so the lifetime is tested past its end. No server state:
-nothing to clean up, and a renamed account simply stops matching its old cookies.
+The cookie is HttpOnly, SameSite=Strict and sent only to the /auth routes (cookie_path; only the sign-in reads it),
+Secure like the refresh cookie (auth_sessions.cookie_secure). Time is an input (now) so the lifetime is tested past its
+end. No server state: nothing to clean up, and a renamed account simply stops matching its old cookies.
 """
 
 import secrets
@@ -32,7 +32,7 @@ _TYPE = "known_device"
 
 
 def cookie_path() -> str:
-    """The cookie is sent only to the sign-in routes."""
+    """The cookie is sent to every /auth route (sign-in, refresh, sign-out...); only the sign-in reads it."""
     return f"{settings.API_V1_STR}/auth"
 
 
