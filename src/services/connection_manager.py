@@ -170,19 +170,32 @@ class ConnectionManager:
     async def _heartbeat_once(self) -> None:
         """
         One pass: one write per player and key, however many tabs they hold (task 45.13, A-5 - the heartbeat used to
-        grow with every open tab).
+        grow with every open tab). The pass writes from a snapshot with awaits between players, so a socket may close
+        (and disconnect remove its marks) before its write lands: after each write the marks of connections that are no
+        longer local - or no longer a board - are taken back (audit 39.80), or the closed tab would look present for a
+        whole stale period and "left the board" would never reach the game. A tab that turns its board off and on again
+        inside one pass may lose its board mark on other workers until the next pass (the take-back and the new write
+        can reach Redis in either order); this worker still sees the board locally.
         """
         now = _now_ms()
-        marks: dict[int, dict[str, int]] = {}
-        boards: dict[int, dict[str, int]] = {}
+        marks: dict[int, dict[str, WebSocket]] = {}
+        boards: dict[int, dict[str, WebSocket]] = {}
         for ws, (uid, conn_id) in list(self._connections.items()):
-            marks.setdefault(uid, {})[conn_id] = now
+            marks.setdefault(uid, {})[conn_id] = ws
             if ws in self._board_sockets.get(uid, ()):
-                boards.setdefault(uid, {})[conn_id] = now
-        for key_of, grouped in ((_presence_key, marks), (_board_key, boards)):
+                boards.setdefault(uid, {})[conn_id] = ws
+        for key_of, grouped, on_board in ((_presence_key, marks, False), (_board_key, boards, True)):
             for uid, conns in grouped.items():
-                await self.redis.zadd(key_of(uid), conns)
+                await self.redis.zadd(key_of(uid), dict.fromkeys(conns, now))
                 await self.redis.expire(key_of(uid), PRESENCE_STALE_MS // 1000 * 2)
+                gone = [conn_id for conn_id, ws in conns.items() if not self._still_marked(ws, uid, conn_id, on_board)]
+                if gone:
+                    await self.redis.zrem(key_of(uid), *gone)
+
+    def _still_marked(self, ws: WebSocket, uid: int, conn_id: str, on_board: bool) -> bool:
+        """Whether this socket is still this connection on this worker (on_board - and still shows a board)."""
+        return (self._connections.get(ws) == (uid, conn_id)
+                and (not on_board or ws in self._board_sockets.get(uid, ())))
 
     async def _listen_pubsub(self) -> None:
         """Delivers to local sockets messages published by other workers."""
