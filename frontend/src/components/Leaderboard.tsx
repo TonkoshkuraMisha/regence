@@ -131,9 +131,9 @@ export default function Leaderboard() {
                             <thead
                                 className="bg-room-dark text-boxwood/60 text-xs border-b border-amber-900/50">
                             <tr>
-                                <th className="px-3 sm:px-5 py-4 font-medium w-14 sm:w-20">{t('leaderboard.place')}</th>
-                                <th className="px-3 sm:px-5 py-4 font-medium">{t('leaderboard.player')}</th>
-                                <th className="px-3 sm:px-5 py-4 font-medium text-right">{t('leaderboard.elo')}</th>
+                                <th className="px-2 sm:px-5 py-4 font-medium w-10 sm:w-20">{t('leaderboard.place')}</th>
+                                <th className="px-2 sm:px-5 py-4 font-medium">{t('leaderboard.player')}</th>
+                                <th className="px-2 sm:px-5 py-4 font-medium text-right whitespace-normal sm:whitespace-nowrap">{t('leaderboard.elo')}</th>
                             </tr>
                             </thead>
                             <tbody className="divide-y divide-amber-900/20 text-boxwood-light">
@@ -151,26 +151,29 @@ export default function Leaderboard() {
                                         onClick={() => navigate(`/profile/${encodeURIComponent(player.username)}`)}
                                         className="hover:bg-black/30 transition cursor-pointer group"
                                     >
-                                        <td className="px-3 sm:px-5 py-3.5">
+                                        <td className="px-2 sm:px-5 py-3.5">
                                             {renderRankBadge(player.rank)}
                                         </td>
-                                        <td className="px-3 sm:px-5 py-3.5">
+                                        <td className="px-2 sm:px-5 py-3.5">
                                             <div className="flex items-center gap-2 sm:gap-3">
                                                 <PlayerAvatar username={player.username} avatar={player.avatar} alt={player.username}
                                                               sponsor={player.sponsor} presence
                                                               className="w-9 h-9 shrink-0 rounded border border-amber-900/50 shadow"/>
                                                 {/* The name is the link to the profile (keyboard and screen readers reach it);
                                                     the whole row stays clickable for the mouse. It replaced a separate
-                                                    "Open" button in every row (visual pass, step 10). */}
+                                                    "Open" button in every row (visual pass, step 10). On a phone the
+                                                    narrower padding, place column and two-line rating header leave the
+                                                    name its width, so it breaks only when it really does not fit (visual
+                                                    pass, step 26). */}
                                                 <Link to={`/profile/${encodeURIComponent(player.username)}`}
                                                       onClick={(e) => e.stopPropagation()}
-                                                      className={`block ${NAME_WRAP} whitespace-normal max-w-[9rem] sm:max-w-none font-bold text-base text-amber-200 group-hover:text-white hover:underline underline-offset-2 transition rounded focus-visible:outline-2 focus-visible:outline-amber-300`}>
+                                                      className={`block ${NAME_WRAP} whitespace-normal font-bold text-base text-amber-200 group-hover:text-white hover:underline underline-offset-2 transition rounded focus-visible:outline-2 focus-visible:outline-amber-300`}>
                                                     {player.username}
                                                 </Link>
                                                 <PlayerMarks sponsor={player.sponsor} podium={player.podium}/>
                                             </div>
                                         </td>
-                                        <td className="px-3 sm:px-5 py-3.5 text-right">
+                                        <td className="px-2 sm:px-5 py-3.5 text-right">
                                             <span
                                                 className="font-mono font-extrabold text-base text-amber-400 px-2.5 py-1 rounded bg-black/40 border border-amber-800/40">
                                                 {player.rating}
