@@ -12,7 +12,7 @@ import {isLeagueTable, isMyTeam} from '../teams';
 import {isInbox} from '../social';
 import {isBotGameList, isLiveGameList} from '../watch';
 import {isQueuePlayerList} from '../lobby';
-import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
+import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, recordOf, shape} from '../responseShape';
 
 describe('responseShape', () => {
     it('scalars: a finite number, a string, a boolean', () => {
@@ -287,5 +287,16 @@ describe('lobby challenges', () => {
     it('a broken row or a non-list does not', () => {
         expect(isQueuePlayerList([{...row, base_time_ms: '180000'}])).toBe(false);
         expect(isQueuePlayerList({detail: 'x'})).toBe(false);
+    });
+});
+
+describe('recordOf', () => {
+    it('a map whose every value fits; an empty map; not an array, null or a map with a broken value', () => {
+        const isScores = recordOf(isNumber);
+        expect(isScores({quiet_path: 450, tail: 300})).toBe(true);
+        expect(isScores({})).toBe(true);
+        expect(isScores([450])).toBe(false);
+        expect(isScores(null)).toBe(false);
+        expect(isScores({quiet_path: '450'})).toBe(false);
     });
 });

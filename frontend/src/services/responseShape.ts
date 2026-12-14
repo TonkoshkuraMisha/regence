@@ -26,6 +26,11 @@ export function arrayOf<T>(guard: Guard<T>): Guard<T[]> {
     return (value): value is T[] => Array.isArray(value) && value.every(guard);
 }
 
+/** An object used as a map (a JSON dict keyed by codes or names) whose every value fits. */
+export function recordOf<T>(guard: Guard<T>): Guard<Record<string, T>> {
+    return (value): value is Record<string, T> => isRecord(value) && Object.values(value).every(guard);
+}
+
 /**
  * Field guards of an object, by field name. A field typed as a union of words (a status, a format) is checked as a string:
  * a word a newer server adds must not make an older client refuse the whole answer.
