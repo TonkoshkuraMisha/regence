@@ -286,38 +286,8 @@ export default function Profile() {
                 </div>
 
                 <div className="md:col-span-2 flex flex-col gap-4">
-                    <ActivityCalendar username={profile.username}/>
-                    <Achievements username={profile.username}/>
-                    <SkillMap username={profile.username}/>
-                    <TournamentHistory username={profile.username}/>
-                    {profile.arena_trophies && profile.arena_trophies.gold + profile.arena_trophies.silver + profile.arena_trophies.bronze > 0 && (
-                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
-                             data-testid="profile-arena-trophies">
-                            <div className="text-boxwood/70 text-xs flex-1">{t('profile.arenaTrophies')}</div>
-                            {(['gold', 'silver', 'bronze'] as const).map((medal) => (
-                                <span key={medal} className={`flex items-center gap-1 font-mono font-bold ${MEDAL_COLORS[medal]}`}
-                                      title={t(`profile.medals.${medal}`)} data-testid={`profile-trophy-${medal}`}>
-                                    <Trophy size={14} aria-label={t(`profile.medals.${medal}`)}/>{profile.arena_trophies![medal]}
-                                </span>
-                            ))}
-                        </div>
-                    )}
-                    <ProfilePosts username={profile.username}/>
-                    {profile.ladder && profile.ladder.games > 0 && (
-                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
-                             data-testid="profile-ladder">
-                            <div className="text-boxwood/70 text-xs  ">{t('profile.ladder')}</div>
-                            <div className="flex-1 h-1.5 rounded bg-black/50 overflow-hidden">
-                                <div className="h-full bg-amber-500"
-                                     style={{width: `${Math.round((Math.min(profile.ladder.step, profile.ladder.total) / profile.ladder.total) * 100)}%`}}/>
-                            </div>
-                            <div className="font-mono text-amber-300 text-sm"
-                                 title={t('profile.ladderStep', {step: Math.min(profile.ladder.step, profile.ladder.total), total: profile.ladder.total})}>
-                                {Math.min(profile.ladder.step, profile.ladder.total)}/{profile.ladder.total}
-                            </div>
-                            <div className="text-xl font-mono font-bold text-amber-400">{profile.ladder.rating}</div>
-                        </div>
-                    )}
+                    {/* The ratings and the results first: what a visitor opens a profile for (visual pass, step 17 - on a
+                        phone they sat below the calendar, every achievement, the skill map and the posts). */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         {RATING_CATEGORIES.map(({key, category}) => (
                             <div
@@ -366,6 +336,38 @@ export default function Profile() {
                             </div>
                         </div>
                     </div>
+                    <ActivityCalendar username={profile.username}/>
+                    <Achievements username={profile.username}/>
+                    <SkillMap username={profile.username}/>
+                    <TournamentHistory username={profile.username}/>
+                    {profile.arena_trophies && profile.arena_trophies.gold + profile.arena_trophies.silver + profile.arena_trophies.bronze > 0 && (
+                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
+                             data-testid="profile-arena-trophies">
+                            <div className="text-boxwood/70 text-xs flex-1">{t('profile.arenaTrophies')}</div>
+                            {(['gold', 'silver', 'bronze'] as const).map((medal) => (
+                                <span key={medal} className={`flex items-center gap-1 font-mono font-bold ${MEDAL_COLORS[medal]}`}
+                                      title={t(`profile.medals.${medal}`)} data-testid={`profile-trophy-${medal}`}>
+                                    <Trophy size={14} aria-label={t(`profile.medals.${medal}`)}/>{profile.arena_trophies![medal]}
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                    <ProfilePosts username={profile.username}/>
+                    {profile.ladder && profile.ladder.games > 0 && (
+                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
+                             data-testid="profile-ladder">
+                            <div className="text-boxwood/70 text-xs  ">{t('profile.ladder')}</div>
+                            <div className="flex-1 h-1.5 rounded bg-black/50 overflow-hidden">
+                                <div className="h-full bg-amber-500"
+                                     style={{width: `${Math.round((Math.min(profile.ladder.step, profile.ladder.total) / profile.ladder.total) * 100)}%`}}/>
+                            </div>
+                            <div className="font-mono text-amber-300 text-sm"
+                                 title={t('profile.ladderStep', {step: Math.min(profile.ladder.step, profile.ladder.total), total: profile.ladder.total})}>
+                                {Math.min(profile.ladder.step, profile.ladder.total)}/{profile.ladder.total}
+                            </div>
+                            <div className="text-xl font-mono font-bold text-amber-400">{profile.ladder.rating}</div>
+                        </div>
+                    )}
                 </div>
             </div>
 

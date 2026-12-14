@@ -1473,7 +1473,7 @@ export const uk: Messages = {
         medals: {gold: 'Перші місця', silver: 'Другі місця', bronze: 'Треті місця'},
         gamesPlayed: 'Зіграно партій',
         winRate: 'Відсоток перемог',
-        winDrawLoss: 'ПЕРЕМОГИ / НІЧИЇ / ПОРАЗКИ',
+        winDrawLoss: 'Перемоги / нічиї / поразки',
         invite: {
             title: 'Запросити друга',
             hint: 'Надішліть це посилання другові: форма реєстрації відкриється з уже підставленим запрошенням.',
@@ -3505,6 +3505,8 @@ export const uk: Messages = {
         heading: 'Досягнення',
         new: 'нове!',
         progress: '{n} з {total}',
+        showAllLocked: 'Показати всі недосягнуті ({count})',
+        showFewer: 'Показати менше',
         titles: {
             newcomer: 'Новачок клубу',
             beginner: 'Початківець',
