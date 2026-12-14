@@ -471,6 +471,23 @@ def flag_is_down(state: GameState, now_ms: int) -> bool:
     return live_clock_ms(state, mover, now_ms) + lag_allowance_ms(state, mover) <= 0
 
 
+# Terminations of a fallen flag (game_engine.flag_outcome): a loss on time, or a draw against no mating material.
+FLAG_TERMINATIONS = frozenset({Termination.TIMEOUT, Termination.TIMEOUT_VS_INSUFFICIENT_MATERIAL})
+
+
+def flag_final_clocks(state: GameState, flagged: str) -> dict[str, str]:
+    """
+    The clocks a finished game keeps when flagged ran out of time: theirs at zero, the opponent's as stored - plus, in an
+    hourglass game, the flagged side's remainder, which all passed to the opponent. One rule for a flag found on a move
+    attempt and for one the timeout loop finds (audit 39.84: the loop used to keep the flagged side's last remainder).
+    """
+    white_time, black_time = int(state["white_time_ms"]), int(state["black_time_ms"])
+    gain = (white_time if flagged == "white" else black_time) if is_hourglass(state) else 0
+    if flagged == "white":
+        return {"white_time_ms": "0", "black_time_ms": str(black_time + gain)}
+    return {"white_time_ms": str(white_time + gain), "black_time_ms": "0"}
+
+
 def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | None, str] | None:
     """
     Pure check of a flag / abandoned game by state (already converted by _coerce_state).
@@ -793,6 +810,7 @@ class GameStateManager:
             termination: str,
             status: str = "completed",
             guard: StateGuard | None = None,
+            final_fields: Callable[[GameState], dict[str, str]] | None = None,
     ) -> JsonObject | None:
         """
         Atomically moves a game from in_progress to a final status (WATCH/MULTI).
@@ -804,6 +822,8 @@ class GameStateManager:
 
         guard(state) -> bool -- an additional condition rechecked on the fresh state
         inside the transaction (for example, that the flag has indeed fallen and the draw offer is still in force).
+        final_fields(state) -> fields written with the final status, computed on that same fresh state (a flag's final
+        clocks, flag_final_clocks).
 
         Returns the game state at the moment of capture or None if the game was already finished by
         someone else or guard is not satisfied.
@@ -826,6 +846,7 @@ class GameStateManager:
                     ended_at = self.clock.now_ms()
                     pipe.multi()
                     pipe.hset(game_key, mapping={
+                        **(final_fields(state) if final_fields is not None else {}),
                         "status": status,
                         "result": result,
                         "termination": termination,
@@ -1182,17 +1203,13 @@ class GameStateManager:
                         flag_result, flag_termination = flag_outcome(
                             state.get("board_fen"), "white" if is_white_turn else "black",
                         )
-                        # With an "hourglass" clock all of the fallen side's time has already passed to the opponent.
-                        gain = (white_time if is_white_turn else black_time) if is_hourglass(state) else 0
-                        final_white = 0 if is_white_turn else white_time + gain
-                        final_black = black_time + gain if is_white_turn else 0
+                        final_clocks = flag_final_clocks(state, mover)
                         pipe.multi()
                         pipe.hset(game_key, mapping={
                             "status": "completed",
                             "result": flag_result,
                             "termination": flag_termination,
-                            "white_time_ms": str(final_white),
-                            "black_time_ms": str(final_black),
+                            **final_clocks,
                             "ended_at": str(now_ms),
                         })
                         pipe.zadd(PENDING_FINISH_KEY, {str(game_id): now_ms})
@@ -1205,8 +1222,8 @@ class GameStateManager:
                             "termination": flag_termination,
                             "white_id": white_id,
                             "black_id": black_id,
-                            "white_time_ms": final_white,
-                            "black_time_ms": final_black,
+                            "white_time_ms": int(final_clocks["white_time_ms"]),
+                            "black_time_ms": int(final_clocks["black_time_ms"]),
                             "elapsed_ms": elapsed_ms,
                         }
 
@@ -2151,7 +2168,11 @@ class GameStateManager:
         def _still_expired(fresh: GameState) -> bool:
             return evaluate_clock_expiry(fresh, now_ms) == decision
 
-        claimed = await self.claim_game_end(game_id, game_result, reason, guard=_still_expired)
+        def _flag_clocks(fresh: GameState) -> dict[str, str]:
+            return flag_final_clocks(fresh, side_to_move(fresh))
+
+        claimed = await self.claim_game_end(game_id, game_result, reason, guard=_still_expired,
+                                            final_fields=_flag_clocks if reason in FLAG_TERMINATIONS else None)
         if not claimed:
             return
 
