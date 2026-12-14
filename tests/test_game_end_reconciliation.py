@@ -261,3 +261,32 @@ async def test_a_reconciled_arena_no_show_scores_the_winner_and_counts_the_no_sh
     assert (record.result, record.white_points, record.black_points) == ("0-1", 0, arena.points(1.0, 0))
     assert rows[black.id].score == arena.points(1.0, 0) and rows[black.id].missed_in_row == 0
     assert rows[white.id].score == 0 and rows[white.id].missed_in_row == 1
+
+
+async def test_a_redis_failure_after_the_commit_keeps_the_follow_up(real_redis, session_factory, db_session, monkeypatch):
+    """
+    Audit 39.84: the Redis cleanup after the result's commit (_mark_finished_in_db, clear_game_state) was unguarded. A
+    Redis error there surfaced as "the record failed"; the retry took the already-recorded branch without _recorded, so
+    the follow-up - the anti-cheat and the analysis of the game - never ran. The cleanup failure is logged, the result
+    counts as recorded, and the leftover stays in the pending registry for the reconciliation to clear.
+    """
+    game, _, _ = await _make_game(db_session)
+    await state_manager.claim_game_end(game.id, "1-0", "resignation")
+    followed: list[int] = []
+
+    async def after_finish(game_id, rated):
+        followed.append(game_id)
+
+    async def redis_down(*args, **kwargs):
+        raise ConnectionError("redis is down")
+
+    monkeypatch.setattr(state_manager, "followups_inline", True)
+    monkeypatch.setattr(state_manager, "_after_finish", after_finish)
+    monkeypatch.setattr(state_manager, "clear_game_state", redis_down)
+    async with session_factory() as db:
+        updates, followup = await state_manager.finish_game_deferred(db, game.id, "1-0", termination="resignation")
+    await followup()
+
+    assert followed == [game.id]
+    assert updates["white_delta"] > 0
+    assert (await _db_game(session_factory, game.id)).status == GameStatus.COMPLETED

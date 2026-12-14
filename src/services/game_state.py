@@ -1697,7 +1697,8 @@ class GameStateManager:
                              final_pgn: str | None = None) -> JsonObject:
         """
         Records the game result in the DB: ratings by time-control category (if the game is rated), moves with telemetry,
-        PGN, ECO, product events, arena points, then the Redis cleanup. The anti-cheat assessment, the next Swiss round
+        PGN, ECO, product events, arena points, then the Redis cleanup (after the commit; its failure is logged, never
+        raised - the result is recorded). The anti-cheat assessment, the next Swiss round
         and queuing the analysis are not here: they run after the broadcast (finish_game_deferred, _after_finish).
         Returns the changes and the players' new ratings (for an already recorded game -- only the changes).
 
@@ -1857,10 +1858,15 @@ class GameStateManager:
         from src.services import arena as arena_service
         await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line))
         await db.commit()
-        await self._mark_finished_in_db(game_id)
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
-
-        await self.clear_game_state(game_id)
+        # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
+        # would take the already-recorded branch and the follow-up (anti-cheat, analysis) would never run. A leftover
+        # state stays in the pending registry; the reconciliation clears it through that branch.
+        try:
+            await self._mark_finished_in_db(game_id)
+            await self.clear_game_state(game_id)
+        except Exception:
+            logger.exception("Game %s is recorded, but its Redis cleanup failed; the reconciliation will clear it", game_id)
 
         # The anti-cheat, the next Swiss round and the analysis run after the broadcast (finish_game_deferred).
         return {
