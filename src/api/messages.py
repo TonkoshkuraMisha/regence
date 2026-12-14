@@ -18,7 +18,7 @@ from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import direct_messages as dm
-from src.services import kid_mode, player_marks
+from src.services import kid_mode, kid_watchers, player_marks
 
 router = APIRouter(dependencies=[Depends(rate_limit("messages", "RATE_LIMIT_PUZZLES")),
                                  Depends(refuse_kid_mode("dm_kid_mode"))])
@@ -123,6 +123,8 @@ async def block(username: str, db: AsyncSession = Depends(get_db), user: User = 
         await dm.block(db, user, other)
     except DomainError as exc:
         raise _http(exc) from exc
+    # A block closes watching too: one already watching the other's live game is removed (audit 39.84).
+    await kid_watchers.drop_blocked_spectators(user.id, other.id)
     return await get_settings(db, user)
 
 
