@@ -8,6 +8,7 @@ import {
     createPersonality,
     deleteGuestPersonality,
     importGuestPersonalities,
+    listPersonalities,
     offerGuestPersonalityTransfer,
     readGuestPersonalities,
     saveGuestPersonality,
@@ -110,6 +111,13 @@ describe('moving to the profile', () => {
         await expect(importGuestPersonalities('jwt')).rejects.toThrow(/No more than 20/);
         expect(readGuestPersonalities()).toHaveLength(1);
     });
+
+    it('a broken answer removes nothing from the browser (task 48.16)', async () => {
+        saveGuestPersonality(draft('Fresh'));
+        mockFetch(200, {created: [{name: 'Fresh'}], skipped: []});
+        await expect(importGuestPersonalities('jwt')).rejects.toMatchObject({ui: {key: 'common.unexpectedAnswer'}});
+        expect(readGuestPersonalities().map((p) => p.name)).toEqual(['Fresh']);
+    });
 });
 
 describe('server', () => {
@@ -120,5 +128,10 @@ describe('server', () => {
         const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
         expect(init.method).toBe('POST');
         expect(JSON.parse(init.body as string).config.aggression).toBe(60);
+    });
+
+    it('a list with a personality without its config is the unexpected-answer error (task 48.16)', async () => {
+        mockFetch(200, [{id: 1, name: 'Gambiteer', created_at: '', updated_at: ''}]);
+        await expect(listPersonalities('jwt')).rejects.toMatchObject({ui: {key: 'common.unexpectedAnswer'}});
     });
 });
