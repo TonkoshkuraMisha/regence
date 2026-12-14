@@ -511,6 +511,26 @@ async def test_move_input_validation_and_error_replies(duo):
     assert len(socket.events("move_made")) == 1 and len(socket.events("move_ack")) == 1
 
 
+async def test_an_outsider_repeating_a_known_command_gets_no_position(duo):
+    """
+    Audit 39.82 (kids): a command id reaches spectators in move_made, and a repeat used to be acknowledged before the
+    participant check - so a watcher swept away from a child's game by kid mode could keep reading its FEN and PGN from
+    move_ack. An outsider's repeat is refused like any outsider's move (not_your_turn, no position); the player's own
+    repeat is still acknowledged.
+    """
+    white, _, watcher = duo
+    move = {"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "known-1"}
+    await _run(white, [move])
+
+    socket = await _run(watcher, [move])
+
+    assert not socket.events("move_ack") and not socket.events("move_made")
+    refusal = socket.events("error")[-1]
+    assert refusal.get("reason") == "not_your_turn"
+    assert "fen" not in refusal and "pgn" not in refusal
+    assert len((await _run(white, [move])).events("move_ack")) == 1
+
+
 async def test_move_survives_a_database_sync_failure(duo, monkeypatch):
     white, _, _ = duo
 

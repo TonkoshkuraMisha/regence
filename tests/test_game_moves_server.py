@@ -40,6 +40,11 @@ async def _play_line(game_id: int, line: list[str]) -> dict:
     return result
 
 
+async def _end(game_id: int) -> None:
+    """Mark the game finished in Redis, as finish_game leaves it (the hash with its players stays)."""
+    await state_manager.update_game_state(game_id, {"status": "completed"})
+
+
 async def _set_position(game_id: int, fen: str) -> None:
     turn = "white" if fen.split()[1] == "w" else "black"
     await state_manager.update_game_state(game_id, {"board_fen": fen, "pgn": "", "turn": turn, "state_version": 4})
@@ -124,6 +129,15 @@ async def test_repeated_command_is_applied_once(game):
     again = await _move(game, WHITE, "e2e4", command_id="same")
     assert first["status"] == "success" and again["status"] == "ignored"
     assert int((await _state(game))["state_version"]) == 1
+
+
+async def test_a_repeated_command_from_an_outsider_is_refused_without_the_position(game):
+    """Audit 39.82: the repeat check comes after the participant check, so an outsider never gets an acknowledgement."""
+    await _move(game, WHITE, "e2e4", command_id="seen")
+    assert await _move(game, STRANGER, "e2e4", command_id="seen") == {"status": "error", "reason": "not_your_turn"}
+    await _end(game)
+    assert (await _move(game, WHITE, "e2e4", command_id="seen"))["status"] == "ignored"     # after the end too
+    assert (await _move(game, STRANGER, "e2e4", command_id="seen"))["reason"] == "not_your_turn"
 
 
 async def test_checkmate_ends_the_game_and_further_moves_are_refused(game):
