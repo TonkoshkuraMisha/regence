@@ -353,4 +353,7 @@ async def change_password(
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.
     auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version,
                                                                         request.headers.get("user-agent")))
+    # The known devices ended with the version too (TD-32); this browser just proved the password, so it stays known.
+    known_device.set_cookie(response, current_user.username_key or username_key(current_user.username),
+                            current_user.token_version)
     return {"access_token": create_user_token(current_user), "token_type": "bearer"}

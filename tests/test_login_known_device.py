@@ -161,3 +161,18 @@ async def test_a_cookie_from_before_the_version_claim_counts_as_version_zero():
     fresh = known_device.issue("owner", now, token_version=2)
     assert known_device.device_of(fresh, "owner", now, token_version=2) is not None
     assert known_device.device_of(fresh, "owner", now, token_version=3) is None
+
+
+async def test_the_browser_that_changed_the_password_stays_known(client, owner):
+    """Review of #1022: the password change ends the other devices, but the browser that proved the new one stays known."""
+    token = _login(client, PASSWORD).json()["access_token"]
+    changed = client.post("/api/v1/auth/change-password", headers={"Authorization": f"Bearer {token}"},
+                          json={"current_password": PASSWORD, "new_password": "another-secret-456"})
+    assert changed.status_code == 200, changed.text
+    assert known_device.KNOWN_DEVICE_COOKIE in changed.headers.get("set-cookie", "")
+    saved = client.cookies.get(known_device.KNOWN_DEVICE_COOKIE)
+    client.cookies.delete(known_device.KNOWN_DEVICE_COOKIE)
+    for _ in range(LIMIT):                                      # a stranger spends the shared counter
+        assert _login(client, "wrong").status_code == 401
+    client.cookies.set(known_device.KNOWN_DEVICE_COOKIE, saved, path=known_device.cookie_path())
+    assert _login(client, "another-secret-456").status_code == 200
