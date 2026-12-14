@@ -1662,6 +1662,7 @@ export const uk: Messages = {
         arena_match_no_leave: 'Дошку матчу конференцій покинути не можна',
         arena_chat_empty: 'Спершу напишіть щось',
         arena_chat_participants_only: 'У чаті турніру пишуть лише його учасники',
+        arena_chat_audience_only: 'Чат цього турніру відкритий лише для його аудиторії',
         arena_chat_kid_mode: 'У дитячому режимі чат турніру вимкнено',
         arena_chat_flagged: 'Це повідомлення схоже на образу, перепишіть його',
         arena_chat_unavailable: 'Чат зараз недоступний, спробуйте ще раз',

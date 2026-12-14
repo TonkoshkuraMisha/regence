@@ -1628,6 +1628,7 @@ export const en = {
         arena_match_no_leave: 'A conference match board cannot be left',
         arena_chat_empty: 'Write something first',
         arena_chat_participants_only: 'Only the participants of the tournament write in its chat',
+        arena_chat_audience_only: 'The chat of this tournament is open only to its audience',
         arena_chat_kid_mode: 'The tournament chat is off in kid mode',
         arena_chat_flagged: 'This message looks offensive - please rephrase it',
         arena_chat_unavailable: 'The chat is unavailable right now, please try again',

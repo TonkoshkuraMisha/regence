@@ -1,6 +1,7 @@
 """
 The tournament chat (owner request of 13.12.2026), through the client's real requests: participants of an arena write and
-everyone signed in reads, one chat across divisions; a page asks only for new lines (since); a child neither reads nor
+everyone signed in reads (a custom tournament with a closed audience - only its audience, participants and
+organiser), one chat across divisions; a page asks only for new lines (since); a child neither reads nor
 writes; a chat-banned player, a non-participant and an insult are refused; a block hides the other side's lines; a hidden
 child's name is masked; a report on a line is checked against the chat's copy; a write is rate-limited.
 """
@@ -10,7 +11,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 
 from src.core.config import settings
+from src.core.security import create_user_token
 from src.models.arena import Arena
+from src.models.event import Event
 from src.models.moderation import Report
 from src.models.social import Block
 from src.models.user import User
@@ -191,3 +194,44 @@ async def test_a_damaged_entry_does_not_break_the_chat(db_session):
     await arena_chat.post(88, 1, "player1", "after")
     assert [line["text"] for line in await arena_chat.lines(88)] == ["before", "after"]
 
+
+
+def _custom(client, token: str, **audience) -> int:
+    """Announce a custom tournament (src/api/events.py) and return the id of the arena its chat lives on."""
+    body = {"format": "swiss", "title": "Niche cup", "base_time_ms": 180_000, "increment_ms": 2_000,
+            "starts_at": (datetime.now(UTC) + timedelta(hours=2)).isoformat(), "max_players": 16, "rounds": 5, **audience}
+    made = client.post("/api/v1/events", json=body, headers=auth(token))
+    assert made.status_code == 201, made.text
+    return made.json()["arena"]["id"]
+
+
+async def test_a_closed_custom_tournament_chat_is_read_only_by_its_audience(client, db_session, monkeypatch, test_user_2,
+                                                                            token_user_1, token_user_2):
+    """
+    Audit 39.79 (cold audit 14.12.2026): the chat of a tournament with a closed audience was read by any signed-in
+    player. Now the audience, the participants and the organiser read it; anyone else is refused, and an open custom
+    tournament stays readable by all.
+    """
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
+    outsider = User(username="player3", hashed_password="x")
+    db_session.add(outsider)
+    await db_session.commit()
+    outsider_token = create_user_token(outsider)
+
+    def read(arena_id: int, token: str) -> tuple[int, str | None]:
+        answer = client.get(f"{API}/{arena_id}/chat", headers=auth(token))
+        return answer.status_code, answer.json()["detail"]["code"] if answer.status_code != 200 else None
+
+    invited = _custom(client, token_user_1, audience="invited", invites=["player2"])
+    assert read(invited, outsider_token) == (403, "arena_chat_audience_only")
+    assert read(invited, token_user_2) == (200, None)             # invited, not entered yet
+    assert read(invited, token_user_1) == (200, None)             # the organiser
+
+    by_code = _custom(client, outsider_token, audience="code")     # one tournament ahead per new organiser
+    assert read(by_code, token_user_2) == (403, "arena_chat_audience_only")
+    event_id = (await db_session.scalar(select(Event).where(Event.arena_id == by_code))).id
+    code = (await db_session.get(Event, event_id)).entry_code
+    assert client.post(f"/api/v1/events/{event_id}/join", json={"code": code}, headers=auth(token_user_2)).status_code == 200
+    assert read(by_code, token_user_2) == (200, None)             # a participant now
+
+    assert read(_custom(client, token_user_2), token_user_1) == (200, None)   # open: anyone reads
