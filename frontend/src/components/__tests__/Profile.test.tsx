@@ -272,6 +272,13 @@ describe('Profile', () => {
         expect(await screen.findByText('User Alice not found')).toBeInTheDocument();
     });
 
+    it('a broken profile answer is a message, not a crash (task 48.16)', async () => {
+        stubFetch({profile: {ok: true, body: {...PROFILE, blitz_rating: 'unknown'}}});
+        renderProfile();
+
+        expect(await screen.findByText(/The server sent an unexpected answer/)).toBeInTheDocument();
+    });
+
     it('a failure to load games does not break the profile', async () => {
         stubFetch({profile: {ok: true, body: PROFILE}, games: {ok: false}});
         renderProfile();
