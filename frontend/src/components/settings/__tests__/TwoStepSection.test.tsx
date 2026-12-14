@@ -111,6 +111,7 @@ describe('TwoStepSection', () => {
         expect(onTokenChange).not.toHaveBeenCalled();
         expect(getToken()).toBe('jwt');
         expect(screen.queryByTestId('two-step-recovery')).not.toBeInTheDocument();
+        expect(connect).toHaveBeenCalledWith('jwt');  // the socket comes back, as after any refusal
         connect.mockRestore();
         disconnect.mockRestore();
     });

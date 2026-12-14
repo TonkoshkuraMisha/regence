@@ -188,7 +188,6 @@ export interface TwoStepStatus {
     recovery_left: number;
 }
 
-/** Two-step sign-in (task 35.13, /api/v1/auth/2fa): a new secret, turning it on with a code, turning it off. */
 /** The two-step answers, checked on arrival (task 48.16): a token or a recovery list missing is not stored as undefined. */
 const isTwoStepStatus: Guard<TwoStepStatus> = shape<TwoStepStatus>({enabled: isBoolean, required: isBoolean, recovery_left: isNumber});
 const isTwoStepSetup = shape<{ secret: string; otpauth_uri: string }>({secret: isString, otpauth_uri: isString});
@@ -196,6 +195,7 @@ const isTwoStepEnabled = shape<{ recovery_codes: string[]; access_token: string 
     recovery_codes: arrayOf(isString), access_token: isString,
 });
 
+/** Two-step sign-in (task 35.13, /api/v1/auth/2fa): a new secret, turning it on with a code, turning it off. */
 export const twoStepApi = {
     status: () => apiChecked('/auth/2fa', isTwoStepStatus),
     /** The password is asked first (an account made with Google sets one before, task 39.8). */
