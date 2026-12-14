@@ -247,7 +247,7 @@ export function PuzzleBoard({
             window.removeEventListener('pointerup', up);
             window.removeEventListener('pointercancel', cancel);
         };
-    }, [drag?.from, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [drag?.from, attempt]); // eslint-disable-line react-hooks/exhaustive-deps -- listeners live for one drag
 
     // The position changed in the middle of a drag (the opponent's reply, a new puzzle): the drag is cancelled.
     useEffect(() => setDrag(null), [fen, interactive]);

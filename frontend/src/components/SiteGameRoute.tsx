@@ -32,7 +32,7 @@ export function SiteGameRoute() {
             quietFailure('game link')(err);
             setFailed(true);
         });
-    }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps -- resolves once per link
 
     if (failed) return <GameViewer gameId={ref}/>;
     if (!game) return null;

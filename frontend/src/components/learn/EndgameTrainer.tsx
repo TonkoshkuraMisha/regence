@@ -128,7 +128,7 @@ export function EndgameTrainerPage() {
 
     useEffect(() => {
         if (exercise) reset();
-    }, [exerciseId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [exerciseId]); // eslint-disable-line react-hooks/exhaustive-deps -- resets once per exercise
 
     if (!exercise) return <p className="p-4 text-rose-300">{t('learn.notFound')}</p>;
     const me: 'w' | 'b' = exercise.side === 'white' ? 'w' : 'b';

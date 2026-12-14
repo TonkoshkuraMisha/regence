@@ -95,7 +95,7 @@ export function MiniGamePage() {
             }).catch((err) => setError(errorMessage(err, 'common.networkError'))).finally(() => setBusy(false));
         }
     };
-    useEffect(() => restart('bot-white'), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => restart('bot-white'), [id]); // eslint-disable-line react-hooks/exhaustive-deps -- restarts once per mini-game
 
     if (!id) return <p className="p-4 text-rose-300">{t('miniGames.notFound')}</p>;
     const turn = fen.split(' ')[1] === 'w' ? 'white' : 'black';

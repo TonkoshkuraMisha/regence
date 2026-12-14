@@ -280,11 +280,11 @@ export default function PuzzlesPage() {
         const deadline = Date.now() + run.seconds_left * 1000;
         const interval = setInterval(() => setSecondsLeft(secondsUntil(deadline)), COUNTDOWN_TICK_MS);
         return () => clearInterval(interval);
-    }, [run?.run_id]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [run?.run_id]); // eslint-disable-line react-hooks/exhaustive-deps -- one countdown per run, from its deadline
 
     useEffect(() => {
         if (run && secondsLeft === 0 && phase !== 'loading') void finishTimed();
-    }, [secondsLeft]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [secondsLeft]); // eslint-disable-line react-hooks/exhaustive-deps -- finishes once, when the time reaches zero
 
     const onResult = (res: PuzzleResult, line: string[] | null, fenBefore: string) => {
         setResult(res);
@@ -461,7 +461,7 @@ export default function PuzzlesPage() {
     useEffect(() => {
         if (entry?.train) startTraining(entry.train);
         else if (entry?.mode && MODES.includes(entry.mode)) chooseMode(entry.mode);
-    }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps -- a route entry is taken once, when it arrives
 
     const analyzePosition = (fen: string) => navigate('/', {state: {analyzeFen: fen}});
     const analyze = () => {
