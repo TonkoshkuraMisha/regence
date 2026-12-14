@@ -1438,7 +1438,7 @@ export const en = {
         medals: {gold: 'First places', silver: 'Second places', bronze: 'Third places'},
         gamesPlayed: 'Games played',
         winRate: 'Win rate',
-        winDrawLoss: 'WIN / DRAW / LOSS',
+        winDrawLoss: 'Wins / draws / losses',
         invite: {
             title: 'Invite a friend',
             hint: 'Send this link to a friend: the registration form opens with your invitation already filled in.',
@@ -3469,6 +3469,8 @@ export const en = {
         heading: 'Achievements',
         new: 'new!',
         progress: '{n} of {total}',
+        showAllLocked: 'Show all locked ({count})',
+        showFewer: 'Show fewer',
         titles: {
             newcomer: 'Club newcomer',
             beginner: 'Beginner',
