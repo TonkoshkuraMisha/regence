@@ -134,10 +134,12 @@ export function Chess960LiveGame() {
     // A move (or a premove) the server refused, said on the page (task 45.19, E-15): only the server knows the 960 rules,
     // and a refused move used to vanish without a word - the board simply stayed as it was.
     const [refusal, setRefusal] = useState<UiMessage | null>(null);
-    const [now, setNow] = useState(Date.now());
+    // The local clock runs on the monotonic performance.now(), never the system clock (audit 39.85, as useClock since
+    // 39.73): a device clock that jumps (sync, a manual change) must not drain a clock or skew the reported think time.
+    const [now, setNow] = useState(performance.now());
     //     // Game chat is the same as on the main board (gameChat.ts, GameChatPanel); switching games clears the feed.
     const chat = useGameChat(game?.gameId ?? null);
-    const updatedAt = useRef(Date.now());
+    const updatedAt = useRef(performance.now());
     const gameRef = useRef(game);
     gameRef.current = game;
     const resultRef = useRef(result);
@@ -159,7 +161,7 @@ export function Chess960LiveGame() {
             setResult(null);
             setFrom(null);
             setPromotionAsk(null);
-            updatedAt.current = Date.now();
+            updatedAt.current = performance.now();
             const incoming = data.draw_offer_from !== undefined && data.draw_offer_from !== null
                 && Number(data.draw_offer_from) === Number(data.opponent_id);
             setDrawOffer(incoming ? 'incoming' : 'none');
@@ -172,7 +174,7 @@ export function Chess960LiveGame() {
                 whiteMs: Number(data.white_time_ms ?? prev.whiteMs), blackMs: Number(data.black_time_ms ?? prev.blackMs),
                 lastMove: data.move || null,
             }));
-            updatedAt.current = Date.now();
+            updatedAt.current = performance.now();
             setDrawOffer((prev) => (prev === 'incoming' ? prev : 'none'));
             setRefusal(null);
         };
@@ -221,7 +223,7 @@ export function Chess960LiveGame() {
 
     useEffect(() => {
         if (!game || result) return;
-        const timer = setInterval(() => setNow(Date.now()), 250);
+        const timer = setInterval(() => setNow(performance.now()), 250);
         return () => clearInterval(timer);
     }, [game, result]);
 
@@ -238,7 +240,7 @@ export function Chess960LiveGame() {
         if (!current) return;
         gameSocket.send('make_move', {
             game_id: current.gameId, move, command_id: commandId(), state_version: current.version, ply: fenPly(current.fen),
-            time_taken_ms: Date.now() - updatedAt.current, window_blurred: document.hidden, is_premove: isPremove,
+            time_taken_ms: performance.now() - updatedAt.current, window_blurred: document.hidden, is_premove: isPremove,
         });
     }, []);
 
