@@ -38,6 +38,13 @@ describe('links from e-mails', () => {
         window.history.pushState(null, '', '/');
     });
 
+    it('a confirmation answer without the address — an error, not «undefined» (task 48.16)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => response(200, {})));
+        render(<MemoryRouter initialEntries={['/verify-email?token=abcdefghijkl']}><VerifyEmailPage/></MemoryRouter>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('The server sent an unexpected answer');
+        expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+    });
+
     it('an outdated link — the server text', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => response(400, {detail: {code: 'email_link_invalid'}})));
         render(<MemoryRouter initialEntries={['/verify-email?token=abcdefghijkl']}><VerifyEmailPage/></MemoryRouter>);
