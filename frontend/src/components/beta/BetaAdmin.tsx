@@ -39,8 +39,8 @@ export function InvitesPanel() {
     const fail = (err: unknown) => setError(errorMessage(err, 'common.networkError'));
     const load = useCallback(() => {
         betaApi.invites().then((data) => {
-            setInvites(Array.isArray(data.invites) ? data.invites : []);
-            setInviteOnly(data.invite_only === true);
+            setInvites(data.invites);
+            setInviteOnly(data.invite_only);
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     }, []);
     useEffect(load, [load]);
@@ -135,8 +135,8 @@ export function FeedbackPanel() {
 
     const load = useCallback(() => {
         betaApi.feedback(filter ?? undefined).then((data) => {
-            setItems(Array.isArray(data.items) ? data.items : []);
-            setCounts(data.counts ?? {});
+            setItems(data.items);
+            setCounts(data.counts);
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     }, [filter]);
     useEffect(load, [load]);

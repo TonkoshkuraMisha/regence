@@ -154,7 +154,7 @@ describe('invitations for the moderator', () => {
         expect(inviteLink('K7QF2MXN9B')).toBe(`${window.location.origin}/?invite=K7QF2MXN9B`);
         const writeText = vi.fn(async () => undefined);
         Object.defineProperty(navigator, 'clipboard', {value: {writeText}, configurable: true});
-        stub(() => ({invites: [invite({})]}));
+        stub(() => ({invite_only: false, invites: [invite({})]}));
         render(<InvitesPanel/>);
         const copy = await screen.findByTestId('beta-invite-copy-1');
         await act(async () => fireEvent.click(copy));
@@ -168,6 +168,13 @@ describe('moderator message queue', () => {
     const item = (over: object) => ({
         id: 1, message: 'The puzzle froze\nafter the second move', page: '/puzzles/42', app_version: '1.2.2', language: 'uk',
         screen: '390x844', status: 'new', author: null, created_at: '2026-11-16T10:00:00+00:00', updated_at: null, ...over,
+    });
+
+    it('a broken queue answer - the error line, not an empty queue that hides the reports (task 48.16)', async () => {
+        stub(() => ({items: [item({message: null})], counts: {new: 1}}));
+        render(<FeedbackPanel/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('The server sent an unexpected answer');
+        expect(screen.queryByTestId('beta-feedback-1')).toBeNull();
     });
 
     it('a message with context, a status change, a filter by status', async () => {
