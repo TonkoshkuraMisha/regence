@@ -4,11 +4,12 @@
 // reset, data export, deletion, kid mode and re-acceptance of the terms — /api/v1/account/* (src/api/account.py), restoring an account waiting for
 // deletion — /auth/restore; two-step sign-in — /auth/2fa (twoStepApi, task 35.13); the email address and profile flags —
 // GET /profile/me. Used by AuthModal.tsx, Settings.tsx and EmailLinkPages.tsx. Request and errors — apiRequest (http.ts);
+// every answer the client reads goes through apiChecked with its shape below (task 48.16);
 // storing the token is the caller's job (authToken.setToken).
 
 import type {Language, UiMessage} from '../i18n';
 import {apiChecked, apiRequest} from './http';
-import {isBoolean, isNumber, isString, nullable, shape} from './responseShape';
+import {arrayOf, isBoolean, isNumber, isString, nullable, shape} from './responseShape';
 import type {Guard} from './responseShape';
 
 /** The player's own profile data needed by the settings page. */
@@ -48,6 +49,11 @@ export interface SignedInDevice {
     current: boolean;
 }
 
+/** A device of GET /auth/sessions, checked on arrival (task 48.16): its codes name a message key, its dates are numbers. */
+const isSignedInDevice: Guard<SignedInDevice> = shape<SignedInDevice>({
+    id: isString, browser: isString, system: isString, signed_in_at: isNumber, last_used_at: isNumber, current: isBoolean,
+});
+
 /** Who confirms an e-mail change: the account password, or the guardian code on a child's account (task 39.2). */
 export type EmailSecret = { password: string } | { guardian_code: string };
 
@@ -58,6 +64,11 @@ export interface KidModeState {
     /** The account's address after the change: setting the first guardian code unlinks it (task 39.21). */
     email: string | null;
 }
+
+/** The kid mode answer, checked on arrival (task 48.16): the settings page sets all three fields from it. */
+const isKidModeState: Guard<KidModeState> = shape<KidModeState>({
+    kid_mode: isBoolean, kid_guardian_code: isBoolean, email: nullable(isString),
+});
 
 /** Strength answers at registration (task 17.8): the server derives the starting rating from them; everything is optional. */
 export interface RegisterRequest {
@@ -81,6 +92,18 @@ interface TokenResponse {
     access_token: string;
 }
 
+/**
+ * The answers of the account requests, checked on arrival (task 48.16): only the fields the client reads are required, so
+ * a field added by the server passes and a missing token or address is the «unexpected answer» message, not a token
+ * stored as undefined or a page showing «undefined». Deletion and re-acceptance of the terms are not checked: the client
+ * reads nothing from their answers, and refusing a step the server has already done would leave the page in between.
+ */
+const isTokenResponse: Guard<TokenResponse> = shape<TokenResponse>({access_token: isString});
+const isRegistered = shape<{ blitz_rating: number }>({blitz_rating: isNumber});
+const isEmailAnswer = shape<{ email: string }>({email: isString});
+const isUsernameAnswer = shape<{ username: string }>({username: isString});
+const isDeviceList = shape<{ sessions: SignedInDevice[] }>({sessions: arrayOf(isSignedInDevice)});
+
 /** POST with a JSON body. */
 const post = (body: unknown, init: RequestInit = {}): RequestInit => ({method: 'POST', body: JSON.stringify(body), ...init});
 
@@ -93,7 +116,7 @@ const TOO_MANY_REQUESTS = 429;
  */
 async function signInAt(path: '/auth/login' | '/auth/restore', username: string, password: string, otp?: string): Promise<string> {
     const form = new URLSearchParams({username, password, ...(otp ? {otp} : {})});
-    const data = await apiRequest<TokenResponse>(path, {
+    const data = await apiChecked(path, isTokenResponse, {
         method: 'POST', body: form, credentials: 'include',
         headers: {'Content-Type': 'application/x-www-form-urlencoded'},
     },
@@ -110,10 +133,10 @@ export const accountApi = {
     /** Cancel a requested account deletion during the grace period and log in (task 23.1). */
     restore: (username: string, password: string, otp?: string) => signInAt('/auth/restore', username, password, otp),
     register: (request: RegisterRequest) =>
-        apiRequest<{ blitz_rating: number }>('/auth/register', post(request), 'auth.registrationFailed'),
+        apiChecked('/auth/register', isRegistered, post(request), 'auth.registrationFailed'),
     /** Changing the password revokes earlier sessions; returns a new token (and a new refresh cookie). */
     changePassword: async (currentPassword: string, newPassword: string): Promise<string> => {
-        const data = await apiRequest<TokenResponse>('/auth/change-password',
+        const data = await apiChecked('/auth/change-password', isTokenResponse,
             post({current_password: currentPassword, new_password: newPassword}, {credentials: 'include'}),
             'settings.passwordChangeFailed');
         return data.access_token;
@@ -126,7 +149,7 @@ export const accountApi = {
     removeEmail: (secret: EmailSecret) => apiRequest<unknown>('/account/email/remove', post(secret), 'settings.emailFailed'),
     /** Confirm the email via the link from the message; returns the confirmed address. */
     verifyEmail: (token: string) =>
-        apiRequest<{ email: string }>('/account/email/verify', post({token}), 'serverErrors.email_link_invalid'),
+        apiChecked('/account/email/verify', isEmailAnswer, post({token}), 'serverErrors.email_link_invalid'),
     requestPasswordReset: (email: string, language: Language) =>
         apiRequest<unknown>('/account/password-reset', post({email, language}), 'auth.resetFailed'),
     confirmPasswordReset: (token: string, newPassword: string) =>
@@ -134,27 +157,28 @@ export const accountApi = {
             'serverErrors.email_link_invalid'),
     /** A forgotten guardian code (task 41.11): a letter to the guardian's address; email only when none is bound. */
     forgotGuardianCode: () =>
-        apiRequest<{ email: string }>('/account/guardian-code/forgot', post({}), 'settings.kidForgotFailed'),
+        apiChecked('/account/guardian-code/forgot', isEmailAnswer, post({}), 'settings.kidForgotFailed'),
     /** The guardian's link from the letter: a new code (no login needed). */
     confirmGuardianCode: (token: string, newCode: string) =>
-        apiRequest<{ username: string }>('/account/guardian-code/confirm', post({token, new_code: newCode}),
+        apiChecked('/account/guardian-code/confirm', isUsernameAnswer, post({token, new_code: newCode}),
             'serverErrors.email_link_invalid'),
     /** All of one's data as a single JSON (the right to export). */
     exportData: () => apiRequest<unknown>('/account/export', {}, 'settings.exportFailed'),
-    /** Request deletion: the account closes at once and is erased after the grace period; returns that moment (ISO). */
+    /** Request deletion: the account closes at once and is erased after the grace period (the answer's delete_after, ISO,
+     *  is not read: the page logs out at once). */
     deleteAccount: (password: string) =>
-        apiRequest<{ delete_after: string }>('/account/delete', post({password}), 'settings.deleteFailed'),
+        apiRequest<unknown>('/account/delete', post({password}), 'settings.deleteFailed'),
     /** Accept the current edition of the terms, rules and privacy summary (re-acceptance, task 36.4). */
     acceptTerms: () =>
-        apiRequest<{ terms_version: string }>('/account/accept-terms', post({}), 'terms.updateFailed'),
+        apiRequest<unknown>('/account/accept-terms', post({}), 'terms.updateFailed'),
     /** The signed-in devices; the cookie goes along, so the server can mark this one. */
-    devices: () => apiRequest<{ sessions: SignedInDevice[] }>('/auth/sessions', {credentials: 'include'}),
+    devices: () => apiChecked('/auth/sessions', isDeviceList, {credentials: 'include'}),
     /** Sign one device out. */
     signOutDevice: (id: string) =>
         apiRequest<unknown>(`/auth/sessions/${encodeURIComponent(id)}`, {method: 'DELETE'}, 'settings.devices.signOutFailed'),
     /** Kid mode on (password, optional guardian code) or off (the guardian code if one is set, otherwise the password). */
     setKidMode: (enabled: boolean, secret: { password?: string; guardian_code?: string }) =>
-        apiRequest<KidModeState>('/account/kid-mode', post({enabled, ...secret}), 'settings.kidModeFailed'),
+        apiChecked('/account/kid-mode', isKidModeState, post({enabled, ...secret}), 'settings.kidModeFailed'),
 };
 
 /** Two-step sign-in state (GET /auth/2fa): on or off, whether the moderator role requires it, recovery codes left. */
@@ -165,14 +189,21 @@ export interface TwoStepStatus {
 }
 
 /** Two-step sign-in (task 35.13, /api/v1/auth/2fa): a new secret, turning it on with a code, turning it off. */
+/** The two-step answers, checked on arrival (task 48.16): a token or a recovery list missing is not stored as undefined. */
+const isTwoStepStatus: Guard<TwoStepStatus> = shape<TwoStepStatus>({enabled: isBoolean, required: isBoolean, recovery_left: isNumber});
+const isTwoStepSetup = shape<{ secret: string; otpauth_uri: string }>({secret: isString, otpauth_uri: isString});
+const isTwoStepEnabled = shape<{ recovery_codes: string[]; access_token: string }>({
+    recovery_codes: arrayOf(isString), access_token: isString,
+});
+
 export const twoStepApi = {
-    status: () => apiRequest<TwoStepStatus>('/auth/2fa'),
+    status: () => apiChecked('/auth/2fa', isTwoStepStatus),
     /** The password is asked first (an account made with Google sets one before, task 39.8). */
     setup: (password: string) =>
-        apiRequest<{ secret: string; otpauth_uri: string }>('/auth/2fa/setup', post({password}), 'settings.twoStep.failed'),
+        apiChecked('/auth/2fa/setup', isTwoStepSetup, post({password}), 'settings.twoStep.failed'),
     /** Turning it on revokes the earlier sessions: the answer carries a new access token (and sets a new refresh cookie). */
     enable: (code: string) =>
-        apiRequest<{ recovery_codes: string[]; access_token: string }>('/auth/2fa/enable',
+        apiChecked('/auth/2fa/enable', isTwoStepEnabled,
             post({code}, {credentials: 'include'}), 'settings.twoStep.failed'),
     disable: (password: string, code: string) =>
         apiRequest<unknown>('/auth/2fa/disable', post({password, code}), 'settings.twoStep.failed'),

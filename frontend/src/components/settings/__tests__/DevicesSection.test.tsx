@@ -43,4 +43,15 @@ describe('DevicesSection', () => {
         expect(calls.some((c) => /^DELETE .*\/auth\/sessions\/b2$/.test(c))).toBe(true);
         expect(screen.getAllByTestId('device-row')).toHaveLength(1);
     });
+
+    it('a list with a broken device — an error line, no rows (task 48.16)', async () => {
+        setToken('jwt');
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
+            json: async () => ({sessions: [{...DEVICES[0], last_used_at: 'yesterday'}]})}) as Response));
+        await act(async () => {
+            render(<DevicesSection sectionClass="" headingClass=""/>);
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('The server sent an unexpected answer');
+        expect(screen.queryByTestId('device-row')).not.toBeInTheDocument();
+    });
 });
