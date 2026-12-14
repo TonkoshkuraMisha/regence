@@ -503,8 +503,8 @@ class GameWebSocketService {
      * game newer than the one the move was sent from (it went in, or the game moved past it); game_over of that game.
      * A refusal without a command id (a server before 39.67) answers every waiting move of the game it names.
      */
-    private noteAnswer(data: Record<string, unknown> | null) {
-        if (this.unanswered.length === 0 || !data || typeof data !== 'object') return;
+    private noteAnswer(data: Record<string, unknown>) {
+        if (this.unanswered.length === 0) return;
         const event = data.event;
         const gameId = data.game_id == null ? null : Number(data.game_id);
         const version = data.state_version == null ? null : Number(data.state_version);
