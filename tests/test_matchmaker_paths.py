@@ -4,6 +4,9 @@ Matchmaker (src/services/matchmaker.py): rare branches: player reservations, sta
 invitations with non-standard values. Complements test_matchmaking_rules.py.
 """
 
+import asyncio
+from unittest.mock import AsyncMock
+
 import pytest
 
 from src.models.user import User
@@ -450,3 +453,88 @@ async def test_lobby_reads_challenges_in_one_round_trip(db_session, monkeypatch)
 
     assert {p["user_id"] for p in players} == {u.id for u in waiting} | {joiner.id}
     assert [key for key in reads if key != f"queue:prefs:{joiner.id}"] == []
+
+
+
+async def _finish_start(player_id, game_id, monkeypatch, *, delay=0.05):
+    """The other channel's start: holds the reservation, sets the game (or not, if it failed), then releases it."""
+    games: dict[int, int] = {}
+
+    async def active_game(user_id):
+        return games.get(user_id)
+
+    monkeypatch.setattr(matchmaker._state_manager, "get_active_game_id", active_game)
+    await matchmaker.redis.set(mm_module._reserve_key(player_id), "another-start")
+
+    async def finish():
+        await asyncio.sleep(delay)
+        if game_id is not None:
+            games[player_id] = game_id
+        await matchmaker.redis.delete(mm_module._reserve_key(player_id))
+    return asyncio.create_task(finish())
+
+
+async def test_a_join_while_the_players_own_game_is_starting_publishes_no_ghost_challenge(db_session, monkeypatch):
+    """
+    Audit 39.85: the client sends a join over the socket and over HTTP at once. If one of them is starting a game for the
+    player (their reservation is held), the other used to publish a lobby challenge for a player about to be in a game -
+    a ghost until someone tried to accept it (opponent_in_game). The start is waited for; it made a game - self_in_game.
+    """
+    monkeypatch.setattr(mm_module, "START_SETTLE_POLL_S", 0.01)
+    player, = await _users(db_session, 1500)
+    start = await _finish_start(player.id, 4242, monkeypatch)
+
+    with pytest.raises(MatchmakingError) as err:
+        await matchmaker.join_queue(player.id, player.username, 1500, 180000, 0, db=db_session)
+
+    await start
+    assert err.value.code == "self_in_game"
+    assert await matchmaker.get_queue_players() == []
+
+
+async def test_a_join_after_a_failed_start_still_publishes(db_session, monkeypatch):
+    """Review of #1017: a start that held the reservation and failed (no game) must not end the player's search."""
+    monkeypatch.setattr(mm_module, "START_SETTLE_POLL_S", 0.01)
+    player, = await _users(db_session, 1500)
+    start = await _finish_start(player.id, None, monkeypatch)
+
+    assert await matchmaker.join_queue(player.id, player.username, 1500, 180000, 0, db=db_session) is None
+    await start
+    assert [p["user_id"] for p in await matchmaker.get_queue_players()] == [player.id]
+
+
+async def test_a_start_finishing_during_the_publish_takes_the_challenge_down(db_session, monkeypatch):
+    """Audit 39.85, the other half: the start finished between the reservation check and the publish (write, then check)."""
+    player, = await _users(db_session, 1500)
+    answers = iter([None, None, 4242])                 # no game at the entry checks, a game right after the publish
+
+    async def active_game(user_id):
+        return next(answers, 4242)
+
+    monkeypatch.setattr(matchmaker._state_manager, "get_active_game_id", active_game)
+    assert await matchmaker.join_queue(player.id, player.username, 1500, 180000, 0, db=db_session) == 4242
+    assert await matchmaker.get_queue_players() == []
+
+
+
+async def test_a_start_begun_during_the_publish_is_waited_for(db_session, monkeypatch):
+    """
+    Review of #1017: a start that took the reservation after the entry check and had not set the game yet (its DB commit
+    was running) when the publish finished - the post-publish check waits for it and takes the challenge down.
+    """
+    monkeypatch.setattr(mm_module, "START_SETTLE_POLL_S", 0.01)
+    player, = await _users(db_session, 1500)
+    real_hset = matchmaker.redis.hset
+    started: list[asyncio.Task] = []
+
+    async def hset_then_start(*args, **kwargs):
+        result = await real_hset(*args, **kwargs)
+        if not started:
+            started.append(await _finish_start(player.id, 4343, monkeypatch))
+        return result
+
+    monkeypatch.setattr(matchmaker._state_manager, "get_active_game_id", AsyncMock(return_value=None))
+    monkeypatch.setattr(matchmaker.redis, "hset", hset_then_start)
+    assert await matchmaker.join_queue(player.id, player.username, 1500, 180000, 0, db=db_session) == 4343
+    await started[0]
+    assert await matchmaker.get_queue_players() == []
