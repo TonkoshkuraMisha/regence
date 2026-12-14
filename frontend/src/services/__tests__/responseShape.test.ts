@@ -9,6 +9,7 @@ import {isLeaderboard, isProfileGamesPage, isRatingHistory, isUserProfile} from 
 import {isSimulList, isSimulView} from '../simuls';
 import {isEventCard, isEventList} from '../events';
 import {isLeagueTable, isMyTeam} from '../teams';
+import {isInbox} from '../social';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
 
 describe('responseShape', () => {
@@ -228,5 +229,22 @@ describe('league answers', () => {
         expect(isLeagueTable({teams: [row]})).toBe(false);
         expect(isMyTeam({team: {...team, members: [{username: 'anna', points: '10', owner: true}]}})).toBe(false);
         expect(isMyTeam({})).toBe(false);
+    });
+});
+
+describe('isInbox', () => {
+    const item = {id: 2, kind: 'challenge', payload: {from: 'magnus', code: 'abc123'}, created_at: '2026-11-15T10:00:00Z',
+        read: false};
+
+    it('the server\'s inbox, an unknown kind and an empty one fit', () => {
+        expect(isInbox({unread: 1, items: [item, {...item, id: 1, kind: 'brand_new_kind', payload: {}, created_at: null}]}))
+            .toBe(true);
+        expect(isInbox({unread: 0, items: []})).toBe(true);
+    });
+
+    it('a missing list, a broken item or payload does not', () => {
+        expect(isInbox({unread: 2})).toBe(false);
+        expect(isInbox({unread: 1, items: [{...item, read: 'no'}]})).toBe(false);
+        expect(isInbox({unread: 1, items: [{...item, payload: null}]})).toBe(false);
     });
 });
