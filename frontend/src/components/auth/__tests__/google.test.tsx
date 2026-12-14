@@ -74,6 +74,23 @@ describe('GoogleSignupModal', () => {
         expect(onDone).toHaveBeenCalledWith('jwt-google', '/puzzles');
         expect(getToken()).toBe('jwt-google');
     });
+
+    it('a sign-up answer without a token - the unexpected-answer message, nothing is stored (task 48.16)', async () => {
+        stub((_url, method) => (method === 'POST'
+            ? {body: {next: '/puzzles'}}
+            : {body: {username: 'Ann', email: null}}));
+        const onDone = vi.fn();
+        render(<GoogleSignupModal token="tok-123" inviteOnly={false} onDone={onDone} onClose={() => undefined}/>);
+        expect(await screen.findByDisplayValue('Ann')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('auth-age-adult'));
+        fireEvent.click(screen.getByTestId('auth-terms'));
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('google-signup-submit'));
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('The server sent an unexpected answer');
+        expect(onDone).not.toHaveBeenCalled();
+        expect(getToken()).toBeNull();
+    });
 });
 
 describe('SignInMethodsSection', () => {
@@ -88,5 +105,14 @@ describe('SignInMethodsSection', () => {
             fireEvent.click(screen.getByTestId('settings-signin-unlink'));
         });
         expect(await screen.findByRole('alert')).toHaveTextContent('Add an e-mail first');
+    });
+
+    it('a broken identities answer hides the section, as any failure does (task 48.16)', async () => {
+        setToken('jwt');
+        const calls = stub(() => ({body: {identities: [{provider: 'google'}], google: 'yes'}}));
+        render(<SignInMethodsSection sectionClass="" headingClass=""/>);
+        await vi.waitFor(() => expect(calls).toHaveLength(1));
+        await act(async () => undefined);
+        expect(screen.queryByTestId('settings-signin-state')).not.toBeInTheDocument();
     });
 });
