@@ -69,6 +69,7 @@ import type {GamePlayer, PendingPromotion} from './chessboard/types';
 import {useClock} from './chessboard/hooks/useClock';
 import {usePremoves} from './chessboard/hooks/usePremoves';
 import {useBotGame} from './chessboard/hooks/useBotGame';
+import {useOwnProfile} from './chessboard/hooks/useOwnProfile';
 import {useCoachMode} from './chessboard/hooks/useCoachMode';
 import {CoachPanel} from './chessboard/CoachPanel';
 import {CoachArrowsOverlay} from './chessboard/CoachArrowsOverlay';
@@ -118,7 +119,6 @@ import {fetchBotCatalog} from '../services/botCatalog';
 import {useBoardSize} from './chessboard/hooks/useBoardSize';
 import {useBotDirectory} from './chessboard/hooks/useBotDirectory';
 import {getToken} from '../services/authToken';
-import {accountApi} from '../services/account';
 import {profileApi} from '../services/profile';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
 import {LastMoveArrow} from './chessboard/LastMoveArrow';
@@ -212,11 +212,9 @@ export default function Chessboard() {
     const [myColor, setMyColor] = useState<'white' | 'black'>('white');
     const myColorRef = useRef<'white' | 'black'>('white');
     const [isSearching, setIsSearching] = useState(false);
-    // Player: id, name and blitz rating from GET /profile/me (the effect below).
-    const [currentUserId, setCurrentUserId] = useState<number | null>(null);
-    const [currentUsername, setCurrentUsername] = useState<string>('');
-    const currentUsernameRef = useRef<string>('');
-    const [currentUserRating, setCurrentUserRating] = useState<number>(1200);
+    // Player: id, name and blitz rating from GET /profile/me (hooks/useOwnProfile.ts).
+    const {userId: currentUserId, username: currentUsername, usernameRef: currentUsernameRef,
+        rating: currentUserRating} = useOwnProfile();
     // Game state version on the server: it arrives with every snapshot and goes back with the move (make_move) so that the
     // server does not accept a move made from a stale position. Only a ref: a move reads it at the moment it is sent and
     // nothing on screen shows it, so a new version needs no render of its own (task 44.10).
@@ -527,29 +525,6 @@ export default function Chessboard() {
 
     // A click outside the appearance dropdown closes it.
     useClickOutside(appearanceDropdownRef, () => setShowAppearanceDropdown(false), showAppearanceDropdown);
-
-    // The player's own profile (GET /profile/me): id, to remove one's own challenge from the lobby, name for the card and chat, blitz
-    // rating for the card in a bot game and the coach level.
-    useEffect(() => {
-        const token = getToken();
-        if (!token) return;
-
-        accountApi.me()
-            .then(data => {
-                if (data) {
-                    setCurrentUserId(data.id);
-                    if (data.username) {
-                        setCurrentUsername(data.username);
-                        currentUsernameRef.current = data.username;
-                    }
-                    // Blitz is for display in the player card before a bot game starts;
-                    // for real PvP games the cards are updated with the authoritative rating
-                    // from the server (by the category of exactly this game) in applyMatchFoundSnapshot.
-                    if (data.blitz_rating) setCurrentUserRating(data.blitz_rating);
-                }
-            })
-            .catch(quietFailure('own profile for the player card'));
-    }, []);
 
     // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
     // and legality (chess.js), for a promotion without a chosen piece opens the choice window, then at once shows
