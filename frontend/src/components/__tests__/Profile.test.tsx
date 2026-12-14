@@ -360,6 +360,9 @@ describe('Profile: totals and rating history', () => {
         renderProfile();
 
         expect(await screen.findByText(/Page 1 of 3 · 65 in total/)).toBeInTheDocument();
+        // On a phone the count takes its own line above the buttons (visual pass, step 28).
+        expect(screen.getByTestId('games-pager')).toHaveClass('flex-wrap');
+        expect(screen.getByTestId('games-pager-count')).toHaveClass('max-sm:order-first', 'max-sm:basis-full');
         expect(screen.getByRole('button', {name: /Newer/})).toBeDisabled();
 
         fireEvent.click(screen.getByRole('button', {name: /Older/}));
