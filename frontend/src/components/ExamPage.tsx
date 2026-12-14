@@ -159,7 +159,7 @@ export function ExamPage() {
         if (!logged) return;
         call<ExamSummary>('').then(setSummary).catch((err) => setError(errorMessage(err, 'common.networkError')));
     };
-    useEffect(loadSummary, [logged]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(loadSummary, [logged]); // eslint-disable-line react-hooks/exhaustive-deps -- loads once per sign-in
 
     // Entry from a course or programme: /exam?test=level3 starts this test at once.
     const [search] = useSearchParams();
@@ -191,7 +191,7 @@ export function ExamPage() {
 
     useEffect(() => {
         if (logged && requested && !section) void start(requested);
-    }, [logged, requested]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [logged, requested]); // eslint-disable-line react-hooks/exhaustive-deps -- a requested section starts once
 
     /** Submit the test: moves for the completed positions, the rest empty (time ran out earlier). */
     const submit = async (done: string[][]) => {
@@ -230,7 +230,7 @@ export function ExamPage() {
         clearTimers();
         setTimedOut(true);
         void submit([...answers, played]);
-    }, [secondsLeft]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [secondsLeft]); // eslint-disable-line react-hooks/exhaustive-deps -- submits once, when the time reaches zero
 
     const current = section && !graded ? questions[answers.length] : null;
     const position = current ? board ?? {fen: current.fen, last: current.previous_move} : null;

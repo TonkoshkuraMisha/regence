@@ -146,11 +146,11 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
         const deadline = Date.now() + run.seconds_left * 1000;
         const interval = setInterval(() => setSecondsLeft(secondsUntil(deadline)), COUNTDOWN_TICK_MS);
         return () => clearInterval(interval);
-    }, [run?.combo, run === null]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [run?.combo, run === null]); // eslint-disable-line react-hooks/exhaustive-deps -- one countdown per run, from its deadline
 
     useEffect(() => {
         if (run && secondsLeft === 0 && phase !== 'loading') void finishRun();
-    }, [secondsLeft]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [secondsLeft]); // eslint-disable-line react-hooks/exhaustive-deps -- finishes once, when the time reaches zero
 
     const startRun = async () => {
         setError(null);

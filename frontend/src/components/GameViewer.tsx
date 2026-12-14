@@ -287,7 +287,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
             libraryApi.annotation(gameId).then((note) => epoch.current() === mine && setLibraryAnnotation(note))
                 .catch(quietFailure('library annotation'));
         }
-    }, [gameId, library, imported]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [gameId, library, imported]); // eslint-disable-line react-hooks/exhaustive-deps -- loads once per game
 
     const handleRunFullAnalysis = async () => {
         if (!gameId || isAnalyzing) return;

@@ -103,7 +103,7 @@ export function ForkGame({level, seed, onFinish}: TrainerGameProps) {
         if (left > 0 || finished.current) return;
         finished.current = true;
         onFinish(solved * 10, mistakes);
-    }, [left]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [left]); // eslint-disable-line react-hooks/exhaustive-deps -- reports the result once, when the time is up
 
     const onSquare = (square: string) => {
         if (left === 0) return;
@@ -147,7 +147,7 @@ export function TailGame({level, seed, onFinish}: TrainerGameProps) {
         if (!state.over || finished.current) return;
         finished.current = true;
         onFinish(state.eaten * 10, mistakes);
-    }, [state.over]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [state.over]); // eslint-disable-line react-hooks/exhaustive-deps -- reports the result once, when the game is over
 
     const onSquare = (square: string) => {
         if (state.over) return;
