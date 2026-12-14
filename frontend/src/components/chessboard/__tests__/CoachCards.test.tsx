@@ -10,8 +10,9 @@ import type {CourseModule} from '../../../content/supercourse';
 import {setToken} from '../../../services/authToken';
 import {GameSummaryPanel} from '../GameSummaryPanel';
 import {playMove} from '../../../test/boardMoves';
+import {analysisReport} from '../../../test/analysisReport';
 
-const REPORT = {white: {accuracy: 70}, black: {accuracy: 80}, moves: [], summary: null};
+const REPORT = analysisReport({white: {accuracy: 70}, black: {accuracy: 80}});
 const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
 const CARDS: AfterGameCards = {
     game_id: 42, analysed: true,
