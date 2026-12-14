@@ -81,6 +81,7 @@ import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
 import {outcomeFor, recommendOpponent, resultOutcome} from '../services/gameSummary';
 import type {GameOutcome, PoolOpponent} from '../services/gameSummary';
 import {useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
+import {useNewGameWindow} from './chessboard/hooks/useNewGameWindow';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {useSideTabs} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
@@ -1078,22 +1079,15 @@ export default function Chessboard() {
         ...((!gameId && !spectatingGameId) ? ['coach' as const] : []),
         ...(xrayAvailable ? ['xray' as const] : []),
     ];
-    // "New game" window (owner's scheme 18.11). While a game is in progress or the player watches someone else's, a new one cannot be started; as
-    // soon as a game has started (from the window or from the lobby), the window closes by itself.
-    const [newGameOpen, setNewGameOpen] = useState(false);
     const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
     // A new release does not reload the page mid-game (services/releaseCheck.ts); it is taken once the game is over.
     useEffect(() => {
         setGameInProgress(gameRunning);
         return () => setGameInProgress(false);
     }, [gameRunning]);
-    // Hidden in the very render a game starts in: closed only by the effect, the window stayed for one painted frame
-    // with its own game-status line next to the column's (task 39.25). The effect then forgets it was open, so it
-    // does not come back when the game ends.
-    const newGameShown = newGameOpen && !gameRunning;
-    useEffect(() => {
-        if (gameRunning) setNewGameOpen(false);
-    }, [gameRunning]);
+    // "New game" window (owner's scheme 18.11, hooks/useNewGameWindow.ts): not while a game runs, closes when one starts.
+    const newGameWindow = useNewGameWindow(gameRunning);
+    const newGameShown = newGameWindow.shown;
     // The shown tab, the coach tab opening itself on a blunder warning, unread chat (hooks/useSideTabs.ts).
     const {shownTab, selectTab, chatUnread} = useSideTabs(sideTabs, coach.pending?.status === 'warning', chatMessages.length);
     const SIDE_TAB_ICONS = {moves: ListOrdered, chat: MessageSquare, coach: GraduationCap, xray: ScanEye};
@@ -1678,7 +1672,7 @@ export default function Chessboard() {
                     onFlipBoard={() => setIsManualFlip(prev => !prev)}
                 />
 
-                <Button variant="primary" size="lg" icon={<Swords size={18}/>} onClick={() => setNewGameOpen(true)}
+                <Button variant="primary" size="lg" icon={<Swords size={18}/>} onClick={newGameWindow.open}
                         disabled={gameRunning} data-testid="new-game-open" className="w-full shrink-0">
                     {t('newGame.open')}
                 </Button>
@@ -1713,7 +1707,7 @@ export default function Chessboard() {
                         onCancel={cancelMatchmaking}
                         onPlayBot={() => {
                             void cancelMatchmaking();
-                            setNewGameOpen(true);
+                            newGameWindow.open();
                         }}/>
                 )}
 
@@ -1757,7 +1751,7 @@ export default function Chessboard() {
 
                 <NewGameDialog
                     open={newGameShown}
-                    onClose={() => setNewGameOpen(false)}
+                    onClose={newGameWindow.close}
                     options={<BlindfoldLevelPicker/>}
                     timeControl={(
                         <TimeControlPicker
@@ -1786,7 +1780,7 @@ export default function Chessboard() {
                                 void startMatchmaking();
                                 // The search waits in the hall, not in the window: the player sees the lobby, the other
                                 // challenges and their own (owner's remark of 06.12.2026); the card above the lobby cancels it.
-                                setNewGameOpen(false);
+                                newGameWindow.close();
                             }}
                             onCancelMatchmaking={cancelMatchmaking}
                             showInvitePanel={showInvitePanel}
