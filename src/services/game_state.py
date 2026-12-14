@@ -713,8 +713,6 @@ class GameStateManager:
         await self.redis.set(f"user:{white_id}:current_game", str(game_id))
         await self.redis.set(f"user:{black_id}:current_game", str(game_id))
 
-    init_game = initialize_game  # the former method name, kept for compatibility (not used in src/)
-
     async def get_active_game_id(self, user_id: int) -> int | None:
         """
         The id of the game the player is playing now, or None. A stale link
@@ -1026,7 +1024,11 @@ class GameStateManager:
                     continue
 
     async def update_game_state(self, game_id: int, updates: JsonObject) -> None:
-        """Writes fields into the game hash without checking the status; for a running game update_if_in_progress is better."""
+        """
+        Writes fields into the game hash without checking the status - the tests' way to set up a state (the audit of
+        14.12 found no caller in src/). Production code writes through _update_if_in_progress or a claim: a plain HSET
+        after clear_game_state would recreate a stub of the hash without white_id.
+        """
         str_updates = {k: str(v) for k, v in updates.items()}
         await self.redis.hset(self._get_key(game_id), mapping=str_updates)
 
