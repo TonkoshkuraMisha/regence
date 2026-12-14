@@ -16,15 +16,19 @@ const PREVIEW_FEN = 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/2P2N2/PP1P1PPP/RNBQK2R b 
 // Squares of the highlighted last move (c2-c3).
 const LAST_MOVE = ['c2', 'c3'];
 
-/** Mini-board of the set preset; size is the board side in pixels (without the frame). An unknown board theme is replaced with walnut. */
+/**
+ * Mini-board of the set preset; size is the largest board side in pixels (without the frame). The board shrinks with a
+ * narrower card (two cards a row on a phone) and stays square; pieces are sized in percent of a square. An unknown board
+ * theme is replaced with walnut.
+ */
 export function ThemePreview({preset, size = 168}: { preset: ThemePreset; size?: number }) {
     const theme = BOARD_THEMES[preset.board] ?? BOARD_THEMES.walnut;
     const board = useMemo(() => new Chess(PREVIEW_FEN).board(), []);
     return (
         <div className="p-2 rounded-md" style={pageBackgroundStyle(preset.pattern, preset.palette)} data-testid={`preview-${preset.id}`}>
-            <div className="relative p-1.5 rounded mx-auto" style={{backgroundColor: theme.border, width: size + 12}}>
+            <div className="relative p-1.5 rounded mx-auto" style={{backgroundColor: theme.border, maxWidth: size + 12}}>
                 <BoardTextureLayer theme={theme} where="frame"/>
-                <div className="relative grid grid-cols-8" style={{width: size, height: size}}>
+                <div className="relative grid grid-cols-8 grid-rows-8 aspect-square w-full">
                     {board.flatMap((row, r) => row.map((piece, f) => {
                         const square = `${'abcdefgh'[f]}${8 - r}`;
                         const isDark = (r + f) % 2 === 1;

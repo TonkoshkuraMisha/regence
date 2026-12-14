@@ -103,6 +103,16 @@ describe('Settings: appearance and sound', () => {
         expect(screen.getByRole('button', {name: 'Graphite'})).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('picker option names wrap in a narrow cell instead of being cut with an ellipsis (visual pass, step 15)', () => {
+        renderSettings();
+
+        const options = [...Array.from(document.querySelectorAll('[data-testid^="board-"], [data-testid^="pieces-"]')),
+            ...Array.from(screen.getByTestId('page-patterns').querySelectorAll('button')),
+            ...Array.from(screen.getByTestId('page-palettes').querySelectorAll('button'))];
+        expect(options.length).toBeGreaterThan(20);
+        for (const option of options) expect(option.querySelector('.truncate')).toBeNull();
+    });
+
     it('the sound switch changes the state and blocks the test when the sound is off', () => {
         renderSettings();
         const toggle = screen.getByRole('switch');
