@@ -7,7 +7,8 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {clearToken, setToken} from '../../../../services/authToken';
 import {DEFAULT_CARD_RATING, useOwnProfile} from '../useOwnProfile';
 
-const answer = (body: unknown) => vi.fn(async () => ({ok: true, status: 200, json: async () => body} as Response));
+const answer = (body: unknown) =>
+    vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({ok: true, status: 200, json: async () => body} as Response));
 
 afterEach(() => {
     clearToken();
