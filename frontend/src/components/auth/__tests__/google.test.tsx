@@ -106,4 +106,13 @@ describe('SignInMethodsSection', () => {
         });
         expect(await screen.findByRole('alert')).toHaveTextContent('Add an e-mail first');
     });
+
+    it('a broken identities answer hides the section, as any failure does (task 48.16)', async () => {
+        setToken('jwt');
+        const calls = stub(() => ({body: {identities: [{provider: 'google'}], google: 'yes'}}));
+        render(<SignInMethodsSection sectionClass="" headingClass=""/>);
+        await vi.waitFor(() => expect(calls).toHaveLength(1));
+        await act(async () => undefined);
+        expect(screen.queryByTestId('settings-signin-state')).not.toBeInTheDocument();
+    });
 });
