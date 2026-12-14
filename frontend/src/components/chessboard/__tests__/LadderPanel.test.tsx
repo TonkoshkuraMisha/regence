@@ -72,6 +72,23 @@ describe('LadderPanel', () => {
         expect(onStart).toHaveBeenCalledWith(START);
     });
 
+    it('a broken start answer is an error line, and no broken game starts (task 48.16)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => ({ok: true, status: 200,
+            json: async () => (String(input).endsWith('/start') ? {...START, opponent: {id: 'quiet'}} : STATE)}) as Response));
+        const onStart = vi.fn();
+        render(<LadderPanel playDisabled={false} onStart={onStart} lastOutcome={null}/>);
+        const black = await screen.findByRole('button', {name: /Black/});
+        await act(async () => fireEvent.click(black));
+        expect(onStart).not.toHaveBeenCalled();
+        expect(screen.getByRole('alert')).toHaveTextContent(/unexpected answer/i);
+    });
+
+    it('a broken progress answer is an error line, not a crash (task 48.16)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({...STATE, rungs: null})}) as Response));
+        render(<LadderPanel playDisabled={false} onStart={vi.fn()} lastOutcome={null}/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/unexpected answer/i);
+    });
+
     it('while a game is in progress, a new one cannot be started', async () => {
         stub();
         render(<LadderPanel playDisabled onStart={vi.fn()} lastOutcome={null}/>);
