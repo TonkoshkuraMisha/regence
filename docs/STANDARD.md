@@ -1022,6 +1022,21 @@ in `ToDo.md`.
 | Commands | `CLAUDE.md` section 1 |
 | Owners | the owner decides product, legal and money (`docs/owner-decisions/`) |
 
+### Metrics and SLO (owner, 14.12.2026; `docs/owner-decisions/README.md`, section 19)
+
+| Metric | Target | Source |
+|---|---|---|
+| North Star: weekly players who finished at least one game (against a human or a bot; an abort before the first move does not count) | grows week on week | not measured yet - a report to add next to `scripts/product_metrics.py` |
+| Activation: a first game within 5 minutes of registration | > 60 % | `scripts/product_metrics.py` |
+| Retention D1 / D7 / D30 | 35 % / 15 % / 7 % | `scripts/product_metrics.py` |
+| Availability of the site and the game socket | 99.5 % a month (about 3.6 hours); one host without failover cannot honestly promise 99.9 % (ADR-008) | not measured yet |
+| Server move processing; event-loop lag | 99 % under 50 ms; 99 % under 20 ms | `scripts/loadtest/slo_check.py`, gate G-8 |
+| Move latency alert | p95 over 500 ms for 10 minutes | `ops/prometheus`, `RegenceMoveLatencyHigh` |
+| RPO / RTO | `DEPLOY.md`, section 5 | the restore drill |
+
+A finished game is the unit of value; counting players, not games, keeps a few heavy bullet players from inflating
+the North Star.
+
 ### Decisions (owner, 01.12.2026; details in `docs/owner-decisions/README.md`, section 07)
 
 | Standard's open choice | Regence decision |
@@ -1344,7 +1359,9 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
 - **Decision:** one host with Docker Compose, nginx and Cloudflare in front (`DEPLOY.md`); modules separated in code,
   not in processes.
 - **Trade-offs:** no failover without a maintenance window; the host is a single point of failure.
-- **Review triggers:** any scaling trigger of standard section 3, item 4.
+- **Review triggers:** any scaling trigger of standard section 3, item 4. Staging (owner, 14.12.2026): none before launch -
+  CI's production-stack job stands in for it; after launch, once migrations run on real volumes, a small staging host with
+  anonymised data (never a copy of the real database).
 
 #### ADR-009: Strict typing is staged module by module
 - **Status:** accepted (task 35.16).
@@ -1419,6 +1436,31 @@ newest first under this heading as `#### PM-NNN: <date> <title>`. Each systemic 
   client lifecycle tests; operations in CI; an independent review before merge; a guard per escaped defect; the daily
   cold audit (already running).
 
+#### Lessons learned
+
+Small lessons that are not worth a post-mortem: one line each, newest first - the date, the lesson, where it came from,
+the guard if there is one. A lesson a test can enforce becomes that test instead (`CLAUDE.md` 5.8). The first lines came
+from the unmerged task-route draft (#683, 08.12.2026); FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
+
+- 08.12.2026 - A shell heredoc running Python turns `"\n"` inside a string into a real newline and breaks a regex in the
+  file it writes; edit such lines with the editor tool. (44.5)
+- 08.12.2026 - The WebSocket test runner (`tests/test_ws_actions._run`) closes its socket at the end, and a disconnect
+  ends spectating: a test of "a spectator who is still watching" must add the spectator directly, or it passes without
+  checking anything. (44.4, found while writing the test)
+- 08.12.2026 - A module-level client store (like `services/presence.ts`) keeps its timers between tests of one file:
+  reset it in `afterEach`, or a timer made under fake timers blocks the next test. (44.1, `Social.test.tsx`)
+- 08.12.2026 - A test that mocks `fetch` for a whole page answers every request the page makes; a new background
+  request (a poll, a store) must survive an unexpected body. (44.1, CI on `ArenaPages.test.tsx`)
+- 08.12.2026 - A new field in an API answer breaks tests that compare the whole answer; search the tests for the
+  endpoint before changing its shape. (44.1, `test_moderation.py`)
+- 08.12.2026 - A protection added on one channel must be checked on every channel that shows the same data: the
+  presence dot review found the live list, PGN, summary and spectators of a child's game. Map the channels with a search
+  agent before coding. (44.1 → 44.4 → 44.5)
+- 08.12.2026 - `gh pr update-branch` cannot update a pull request that changes a workflow file (missing `workflow` scope);
+  merge `origin/dev` locally and push. (43.1)
+- 08.12.2026 - Background test runs on a 16 GB host are killed for memory; the full run's proof is CI, locally run the
+  targeted tests. (Mr Work)
+
 ### Launch readiness gate
 
 Regence goes public only when every line is green (owner decision of 03.12.2026). Sprint 40 of `ToDo.md` tracks them.
@@ -1475,7 +1517,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
 | TD-9 | No cooldown between draw offers | audit | not planned |
-| TD-10 | Images built on the server, no staging (base images are pinned by digest now, `@sha256:`) | audit | not planned (one server, ADR-008) |
+| TD-10 | Images built on the server, no staging (base images are pinned by digest now, `@sha256:`) | audit | not planned before launch (one server; staging after launch - ADR-008, owner 14.12.2026) |
 | TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | written 04.12.2026 (`docs/ARCHITECTURE.md`, guard `tests/test_migrations_expand_only.py`); the nightly `rollback` job runs release N-1 on N's schema and Redis (05.12) |
 | TD-12 | No mutation testing | audit | not planned |
 | TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |
