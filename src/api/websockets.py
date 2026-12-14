@@ -16,7 +16,7 @@ both counted as rejected. The handler (registered in ACTION_HANDLERS) receives o
 * rematch - offer_rematch, accept_rematch, decline_rematch.
 
 General rules: an action on a game is accepted only from its participant and only in a suitable status
-(_participant_game), otherwise it is silently ignored; a resent move (the same command_id) gets move_ack;
+(_participant_game), otherwise it is silently ignored; a player's resent move (the same command_id) gets move_ack;
 a refusal with an explanation goes as an error code
 (src/core/errors.py). Every refusal of an action that names a game carries that game_id (task 51.3): an error goes to
 every tab of the player, and a tab with another game, a bot or someone else's game on its board tells "mine" by the id.
@@ -986,9 +986,15 @@ async def _sync_move_to_db(ctx: ActionContext, gid: int, res: JsonObject) -> Non
             logger.exception("Could not queue game %s for the database catch-up", gid)
 
 
-async def _move_ack(game_id: int, command_id: str) -> JsonObject:
-    """The move_ack event for a resent move: the command id and the current position of the game."""
-    state = await state_manager.get_game_state(game_id) or {}
+async def _move_ack(game_id: int, command_id: str, viewer_id: int) -> JsonObject | None:
+    """
+    The move_ack event for a resent move: the command id and the current position of the game - only for one of its
+    players (audit 39.82, review of #999): when the Redis hash is gone but the command set is not, the repeat check
+    cannot see the players, so the position restored from the database is checked here. None - not a player.
+    """
+    state = await state_manager.get_game_state(game_id, viewer_id=viewer_id) or {}
+    if viewer_id not in (int(state.get("white_id", 0)), int(state.get("black_id", 0))):
+        return None
     return {
         "event": "move_ack", "game_id": game_id, "command_id": command_id,
         "fen": state.get("board_fen"), "pgn": state.get("pgn", ""),
@@ -1027,7 +1033,11 @@ async def _make_move(ctx: ActionContext, data: JsonObject) -> None:
     if res["status"] == "ignored":
         # The same command came again (a resend after a reconnect): it was applied once; the sender gets an
         # acknowledgement with the current position instead of silence, so it never waits for an answer.
-        await ctx.send(await _move_ack(gid, command_id))
+        ack = await _move_ack(gid, command_id, ctx.user.id)
+        if ack is None:
+            await ctx.reject_move(gid, {"reason": "not_your_turn"})
+        else:
+            await ctx.send(ack)
         return
     if res["status"] == "error":
         await ctx.reject_move(gid, res)

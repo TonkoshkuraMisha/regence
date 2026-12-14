@@ -1095,8 +1095,8 @@ class GameStateManager:
         time deduction and the lag quota, the position change, removal of the opponent's draw offer, and the move's
         telemetry row (game:{id}:moves, task 39.19) - all in one transaction, so an accepted move always has its row.
         Returns a dict with status: "success" (move accepted), "game_over" (mate, draw or flag, the game is already
-        closed in Redis but not in the DB), "ignored" (a command repeat) or "error" with a code in reason; on a player refusal
-        the current position is put into the response.
+        closed in Redis but not in the DB), "ignored" (a player's command repeat; an outsider is refused first) or "error"
+        with a code in reason; on a player refusal the current position is put into the response.
         expected_ply -- the half-move number the client made the move from (protocol v2, task 35.9): a move made on a
         board of another half-move is refused with ply_mismatch and the current position. None -- not checked.
         client_elapsed_ms -- the move thinking time by the client's clock: the difference from the server clock is lag, which
@@ -1111,12 +1111,19 @@ class GameStateManager:
                 try:
                     await pipe.watch(game_key, cmd_key)
 
+                    state = await pipe.hgetall(game_key)
+                    # An outsider is refused before the repeat check (audit 39.82): a command id reaches spectators in
+                    # move_made, and an acknowledged repeat carries the position - a watcher kid mode swept away from a
+                    # child's game must not keep reading it that way.
+                    if state and user_id not in (int(state.get("white_id", 0)), int(state.get("black_id", 0))):
+                        await pipe.unwatch()
+                        return {"status": "error", "reason": "not_your_turn"}
+
                     is_processed = await pipe.sismember(cmd_key, command_id)
                     if is_processed:
                         await pipe.unwatch()
                         return {"status": "ignored", "reason": "already_processed"}
 
-                    state = await pipe.hgetall(game_key)
                     if not state or state.get("status") != "in_progress":
                         await pipe.unwatch()
                         return {"status": "error", "reason": "game_inactive"}
@@ -1138,9 +1145,6 @@ class GameStateManager:
 
                     if user_id != expected_player_id:
                         await pipe.unwatch()
-                        if user_id not in (white_id, black_id):
-                            # We do not return the position in the response to outsiders (spectators).
-                            return {"status": "error", "reason": "not_your_turn"}
                         return _move_rejection("not_your_turn", state)
 
                     now_ms = self.clock.now_ms()
