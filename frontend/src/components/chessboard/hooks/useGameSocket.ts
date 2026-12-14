@@ -177,7 +177,7 @@ const NO_BERSERK: BerserkState = {allowed: false, white: false, black: false};
  * history, else the FEN. A Chess960 game gives only its pieces (displayFen) - chess.js refuses Shredder-FEN castling,
  * and the spectator's handler used to throw half-way (task 42.16). Null when nothing loads: the board keeps its position.
  */
-export function loadSnapshot(data: {pgn?: string; fen?: string}, chess960: boolean): Chess | null {
+export function loadSnapshot(data: {pgn?: string; fen?: string | null}, chess960: boolean): Chess | null {
     const attempt = (load: (game: Chess) => void): Chess | null => {
         const game = new Chess();
         try {
