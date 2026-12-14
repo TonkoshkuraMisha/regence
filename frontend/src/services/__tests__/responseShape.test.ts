@@ -7,6 +7,7 @@ import {isArenaDetail, isArenaList} from '../arenas';
 import {isTournament, isTournamentList} from '../tournaments';
 import {isLeaderboard, isProfileGamesPage, isRatingHistory, isUserProfile} from '../profile';
 import {isSimulList, isSimulView} from '../simuls';
+import {isEventCard, isEventList} from '../events';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
 
 describe('responseShape', () => {
@@ -180,5 +181,30 @@ describe('simul answers', () => {
         expect(isSimulView({...page, boards: [{...page.boards[0], game_id: null}]})).toBe(false);
         expect(isSimulView({...page, score: null})).toBe(false);
         expect(isSimulView({...page, entrants: undefined})).toBe(false);
+    });
+});
+
+describe('custom tournament answers', () => {
+    // The shape events._view builds: the card, its arena, and "me" for a signed-in viewer.
+    const arena = {id: 40, status: 'scheduled', starts_at: '2026-12-20T18:00:00+00:00', ends_at: '2026-12-20T19:00:00+00:00',
+        base_time_ms: 180000, increment_ms: 2000, format: 'swiss', rounds: 5, current_round: 0};
+    const card = {id: 7, title: 'Club Friday', description: '', audience: 'open', max_players: 16, players: 3,
+        organizer_id: 1, organizer: 'coach', checkin_minutes: 0, late_rounds: 0, round_gap_s: 0, next_round_at: null,
+        cancelled: false, arena};
+    const me = {joined: true, organizer: true, may_enter: false, needs_code: false, checked_in: false, withdrawn: false,
+        skip_round: null, requested_byes: 0, removed: false, checkin_open: false};
+
+    it('a visitor\'s card, a player\'s card, the organiser\'s card and a hidden organiser fit', () => {
+        expect(isEventCard(card)).toBe(true);
+        expect(isEventCard({...card, me, audience_ref: null, entry_code: 'ab12cd34'})).toBe(true);
+        expect(isEventCard({...card, organizer: null, organizer_id: null, organizer_hidden: true})).toBe(true);
+        expect(isEventList({events: [card, {...card, id: 8, me}]})).toBe(true);
+    });
+
+    it('a broken card, arena or own state does not', () => {
+        expect(isEventCard({...card, players: '3'})).toBe(false);
+        expect(isEventCard({...card, arena: {...arena, starts_at: null}})).toBe(false);
+        expect(isEventCard({...card, me: {...me, skip_round: '2'}})).toBe(false);
+        expect(isEventList({events: [{...card, title: null}]})).toBe(false);
     });
 });
