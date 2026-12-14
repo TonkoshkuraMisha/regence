@@ -81,6 +81,7 @@ import {useXraySettings} from './xray/useXraySettings';
 import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
 import {outcomeFor, recommendOpponent} from '../services/gameSummary';
 import type {PoolOpponent} from '../services/gameSummary';
+import {useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
@@ -278,10 +279,6 @@ export default function Chessboard() {
     const blindStartedRef = useRef(false);
     // The game for which the "blindfold" mark has already been sent to the archive, so as not to send it twice.
     const blindMarkedRef = useRef<number | null>(null);
-    // Opponent move animation: the piece already stands on the new square and "slides" onto it from the old one (go turns
-    // the transition on). animatedHistoryLength is the history length for which the animation has already been shown.
-    const [moveAnim, setMoveAnim] = useState<{ from: string; to: string; go: boolean } | null>(null);
-    const animatedHistoryLength = useRef(0);
     // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page); over is
     // the square under the pointer, outlined so the player sees where the piece will land.
     const [dragState, setDragState] = useState<{
@@ -1219,23 +1216,10 @@ export default function Chessboard() {
         profileApi.markBlindfold(gameId, blind.level, blind.peeks).catch(quietFailure('blindfold mark'));
     }, [gameId, gameOverResult, activeBot, isRatedGame, blind.level, blind.peeks]);
 
-    // Opponent move animation (task 18.4): only a new opponent move in a live game against a bot or a human.
-    useEffect(() => {
-        const previous = animatedHistoryLength.current;
-        animatedHistoryLength.current = history.length;
-        const last = history[history.length - 1];
-        const mine = myColor === 'white' ? 'w' : 'b';
-        if (!boardPrefs.animateOpponent || viewIndex !== -1 || history.length !== previous + 1 || !(gameId || activeBot)
-            || !last || last.color === mine) return;
-        setMoveAnim({from: last.from, to: last.to, go: false});
-        const frame = requestAnimationFrame(() => setMoveAnim((anim) => anim && {...anim, go: true}));
-        const timer = setTimeout(() => setMoveAnim(null), 240);
-        return () => {
-            cancelAnimationFrame(frame);
-            clearTimeout(timer);
-            setMoveAnim(null);
-        };
-    }, [history.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Opponent move animation (task 18.4, hooks/useOpponentMoveAnimation.ts): only a new opponent move in a live game
+    // against a bot or a human, shown at its live position.
+    const moveAnim = useOpponentMoveAnimation(history, myColor === 'white' ? 'w' : 'b',
+        boardPrefs.animateOpponent && viewIndex === -1 && Boolean(gameId || activeBot));
     const lastMove = activeMoveIndex >= 0 ? history[activeMoveIndex] : null;
 
     // Squares the selected piece can go to (hint dots): only on one's own turn and on the live position.
