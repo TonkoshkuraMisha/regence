@@ -18,8 +18,8 @@
   - `pytest tests/test_language_policy.py tests/test_module_descriptions.py tests/test_rule_guards.py` -> 7 passed.
 - **Not checked / risks:** client commands (`npm run lint`, vitest, build) were not run: no `node_modules` in the
   worktree, and the change touches no client code.
-- **Open questions:** North Star metric and numeric SLO; staging environment; whether `.forge/` should stay tracked.
-- **Next step:** take the next task from the "Now" block of `ToDo.md`.
+- **Open questions:** North Star metric and numeric SLO; staging environment. Answered: `.forge/` stays tracked (owner, #14).
+- **Next step:** task 48.13, next step - the bot-game snapshot out of `Chessboard.tsx` (risk area).
 
 ---
 

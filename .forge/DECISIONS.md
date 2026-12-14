@@ -20,7 +20,7 @@
 | 11 | 2026-12-09 | Tools: Sentry for errors, Grafana Cloud for logs and metrics, Context7 for library docs | one place per signal | 2 | Accepted | `WORKFLOW.md` section 6 |
 | 12 | 2026-12-10 | Forbid as little as possible; freeze lifted for custom tournaments (sprint 47) | limit volume, not capability | 2 | Accepted | `CLAUDE.md` section 2, rule 7 |
 | 13 | 2026-12-13 | CI runs only on merge trains, the release PR and `master`; task PRs land through a train | cut Actions minutes | 2 | Accepted | PR #944, `tests/test_ci_runs_on_trains.py` |
-| 14 | 2026-12-14 | FORGE project memory lives in `.forge/`, in English, and links to `CLAUDE.md` instead of copying it | one source of truth, repository language policy | 2 | Accepted | this file |
+| 14 | 2026-12-14 | FORGE project memory lives in `.forge/`, in English, and links to `CLAUDE.md` instead of copying it; `.forge/` is tracked in the repository (owner, 2026-12-14) | one source of truth, repository language policy; GitHub is the only shelf | 2 | Accepted | this file |
 
 ## Decisions waiting for review
 | # | Review trigger | Who watches |
