@@ -5,7 +5,7 @@ import {fireEvent, render as rtlRender, screen, waitFor} from '@testing-library/
 import type {ReactElement} from 'react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {isSummaryKind, outcomeFor, recommendOpponent} from '../../../services/gameSummary';
+import {isSummaryKind, outcomeFor, recommendOpponent, resultOutcome} from '../../../services/gameSummary';
 import type {PoolOpponent} from '../../../services/gameSummary';
 import {GameSummaryPanel} from '../GameSummaryPanel';
 import {setToken} from '../../../services/authToken';
@@ -20,6 +20,29 @@ const POOL: PoolOpponent[] = [
     {kind: 'historical', id: 'staunton', rating: 2000},
     {kind: 'historical', id: 'morphy', rating: 2150},
 ];
+
+describe('resultOutcome (task 48.13: one reading of a result for the sound, the session count and the recommendation)', () => {
+    it('no result for an empty or unfinished one; the recommendation counts it as a draw', () => {
+        expect(resultOutcome('', 'white')).toBe('none');
+        expect(resultOutcome('*', 'black')).toBe('none');
+        expect(outcomeFor('*', 'black')).toBe('draw');
+    });
+
+    it('a draw by score or by a reason that names it', () => {
+        expect(resultOutcome('1/2-1/2', 'white')).toBe('draw');
+        expect(resultOutcome('draw_agreement', 'black')).toBe('draw');
+    });
+
+    it('a win and a loss by colour, flag codes included', () => {
+        expect(resultOutcome('1-0', 'white')).toBe('win');
+        expect(resultOutcome('1-0', 'black')).toBe('loss');
+        expect(resultOutcome('0-1', 'black')).toBe('win');
+        expect(resultOutcome('0-1', 'white')).toBe('loss');
+        expect(resultOutcome('white_won_on_time', 'white')).toBe('win');
+        expect(resultOutcome('black_won_on_time', 'black')).toBe('win');
+        expect(resultOutcome('black_won_on_time', 'white')).toBe('loss');
+    });
+});
 
 describe('recommendOpponent', () => {
     it('after a win — the nearest one noticeably stronger', () => {
