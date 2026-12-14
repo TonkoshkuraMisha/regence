@@ -17,6 +17,8 @@ import type {OddsChoice} from '../odds';
 import {getBlindfold} from '../../../config/blindfold';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
+import type {Move} from 'chess.js';
+import type {RatingChange} from '../gameEvents';
 import {gameSocket} from '../../../services/gameSocket';
 import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
@@ -80,7 +82,7 @@ export interface UseBotGameOptions {
     currentUsername: string;
     currentUserRating: number;
     setGame: (g: Chess) => void;
-    setHistory: (h: any[]) => void;
+    setHistory: (h: Move[]) => void;
     setViewIndex: (i: number) => void;
     setSelectedSquare: (s: string | null) => void;
     setMyColor: (c: 'white' | 'black') => void;
@@ -89,7 +91,7 @@ export interface UseBotGameOptions {
     /** Clears the premove; used only at the start/end of a bot game. */
     clearPremove: () => void;
     setGameOverResult: (r: string | null) => void;
-    setRatingInfo: (r: any) => void;
+    setRatingInfo: (r: RatingChange | null) => void;
     setDrawOfferStatus: (s: GameStatus | null) => void;
     setRematchStatus: (s: 'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined') => void;
     setWhiteTimeMs: (ms: number) => void;
