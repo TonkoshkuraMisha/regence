@@ -63,6 +63,18 @@ describe('bell', () => {
         expect(screen.getByTestId('probe')).toHaveTextContent('/challenge/abc123');
     });
 
+    it('a broken inbox leaves the bell as it was instead of breaking the header (task 48.16)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const body = String(url).endsWith('/social/notifications') ? {unread: 2} : {unread: 0};
+            return {ok: true, status: 200, json: async () => body} as Response;
+        }));
+        render(routes(<NotificationBell/>));
+        await act(async () => undefined);
+        expect(screen.queryByTestId('notification-badge')).toBeNull();
+        await act(async () => fireEvent.click(screen.getByTestId('notification-bell')));
+        expect(screen.getByTestId('notification-list')).toHaveTextContent('No notifications');
+    });
+
     it('polling the server on a timer', async () => {
         const fetchMock = vi.fn(async () => ({ok: true, status: 200, json: async () => ({unread: 0, items: []})} as Response));
         vi.stubGlobal('fetch', fetchMock);

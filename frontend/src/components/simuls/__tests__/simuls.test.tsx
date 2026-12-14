@@ -127,6 +127,13 @@ describe('SimulPage', () => {
         expect(screen.queryByTestId('simul-finish')).toBeNull();
     });
 
+    it('a broken simul answer is a message on the page, not a crash of the boards (task 48.16)', async () => {
+        stub(() => ({...RUNNING, boards: [{...RUNNING.boards[0], fen: null}]}));
+        renderSimul();
+        expect(await screen.findByText(/The server sent an unexpected answer/)).toBeInTheDocument();
+        expect(screen.queryByTestId('simul-board-31')).toBeNull();
+    });
+
     it('only the host of a running simul is offered to end it', async () => {
         stub(() => ({...RUNNING, is_host: false}));
         renderSimul();

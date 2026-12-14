@@ -189,6 +189,13 @@ describe('custom tournament pages after their review', () => {
         expect(await screen.findByTestId('events-empty')).toBeInTheDocument();
     });
 
+    it('a broken tournament card is a message on the page, not a page drawn from it (task 48.16)', async () => {
+        serve(() => ({...CARD, me: {...ME, may_enter: 'yes'}}));
+        at('/events/7');
+        expect(await screen.findByText(/The server sent an unexpected answer/)).toBeInTheDocument();
+        expect(screen.queryByTestId('event-join')).toBeNull();
+    });
+
     it('an empty list invites a signed-in player to announce a tournament (visual pass, step 8)', async () => {
         serve(() => ({events: []}));
         at('/events');

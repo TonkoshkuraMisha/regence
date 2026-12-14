@@ -6,6 +6,10 @@ import {isOwnAccount} from '../account';
 import {isArenaDetail, isArenaList} from '../arenas';
 import {isTournament, isTournamentList} from '../tournaments';
 import {isLeaderboard, isProfileGamesPage, isRatingHistory, isUserProfile} from '../profile';
+import {isSimulList, isSimulView} from '../simuls';
+import {isEventCard, isEventList} from '../events';
+import {isLeagueTable, isMyTeam} from '../teams';
+import {isInbox} from '../social';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
 
 describe('responseShape', () => {
@@ -156,5 +160,91 @@ describe('arena answers', () => {
         expect(isArenaDetail({...card, standings: [{...row, score: 'six'}], me})).toBe(false);
         expect(isArenaDetail({...card, standings: [], me: {joined: 'yes', waiting: false}})).toBe(false);
         expect(isArenaDetail(card)).toBe(false);
+    });
+});
+
+describe('simul answers', () => {
+    // The shapes src/services/simuls.py builds: _card for the list, view for the page.
+    const card = {id: 4, host: 'master', host_color: 'white', max_boards: 5, players: 1, status: 'open', is_host: false,
+        joined: false};
+    const page = {...card, entrants: ['friend', null], score: 0.5, finished_boards: 1, my_game_id: null,
+        min_boards: 2, max_boards_allowed: 30, boards: [{game_id: 31, opponent: null, fen: '8/8/8/8/8/8/8/8 w - - 0 1',
+            turn: 'white', status: 'finished', result: '1-0'}]};
+
+    it('the server\'s list and page fit', () => {
+        expect(isSimulList({simuls: [card], min_boards: 2, max_boards: 30})).toBe(true);
+        expect(isSimulView(page)).toBe(true);
+        expect(isSimulView({...page, status: 'running', my_game_id: 31})).toBe(true);
+    });
+
+    it('a broken card, board or score does not', () => {
+        expect(isSimulList({simuls: [{...card, players: '1'}], min_boards: 2, max_boards: 30})).toBe(false);
+        expect(isSimulList({simuls: [card]})).toBe(false);
+        expect(isSimulView({...page, boards: [{...page.boards[0], game_id: null}]})).toBe(false);
+        expect(isSimulView({...page, score: null})).toBe(false);
+        expect(isSimulView({...page, entrants: undefined})).toBe(false);
+    });
+});
+
+describe('custom tournament answers', () => {
+    // The shape events._view builds: the card, its arena, and "me" for a signed-in viewer.
+    const arena = {id: 40, status: 'scheduled', starts_at: '2026-12-20T18:00:00+00:00', ends_at: '2026-12-20T19:00:00+00:00',
+        base_time_ms: 180000, increment_ms: 2000, format: 'swiss', rounds: 5, current_round: 0};
+    const card = {id: 7, title: 'Club Friday', description: '', audience: 'open', max_players: 16, players: 3,
+        organizer_id: 1, organizer: 'coach', checkin_minutes: 0, late_rounds: 0, round_gap_s: 0, next_round_at: null,
+        cancelled: false, arena};
+    const me = {joined: true, organizer: true, may_enter: false, needs_code: false, checked_in: false, withdrawn: false,
+        skip_round: null, requested_byes: 0, removed: false, checkin_open: false};
+
+    it('a visitor\'s card, a player\'s card, the organiser\'s card and a hidden organiser fit', () => {
+        expect(isEventCard(card)).toBe(true);
+        expect(isEventCard({...card, me, audience_ref: null, entry_code: 'ab12cd34'})).toBe(true);
+        expect(isEventCard({...card, organizer: null, organizer_id: null, organizer_hidden: true})).toBe(true);
+        expect(isEventList({events: [card, {...card, id: 8, me}]})).toBe(true);
+    });
+
+    it('a broken card, arena or own state does not', () => {
+        expect(isEventCard({...card, players: '3'})).toBe(false);
+        expect(isEventCard({...card, arena: {...arena, starts_at: null}})).toBe(false);
+        expect(isEventCard({...card, me: {...me, skip_round: '2'}})).toBe(false);
+        expect(isEventList({events: [{...card, title: null}]})).toBe(false);
+    });
+});
+
+describe('league answers', () => {
+    // The shapes league.table and league.team_view build, after kid_mode.mask_hidden_players.
+    const row = {id: 3, name: 'Knights', members: 4, points: 12.5, place: 1};
+    const team = {id: 3, name: 'Knights', season: '2026-12', points: 12.5, members: [
+        {username: 'anna', points: 10, owner: true}, {username: null, points: 2.5, owner: false, hidden: true}]};
+
+    it('the server\'s table, a team with a hidden child and no team fit', () => {
+        expect(isLeagueTable({season: '2026-12', teams: [row, {...row, id: 4, place: 2}]})).toBe(true);
+        expect(isLeagueTable({season: '2026-12', teams: []})).toBe(true);
+        expect(isMyTeam({team})).toBe(true);
+        expect(isMyTeam({team: null})).toBe(true);
+    });
+
+    it('a broken row, member or missing team key does not', () => {
+        expect(isLeagueTable({season: '2026-12', teams: [{...row, place: null}]})).toBe(false);
+        expect(isLeagueTable({teams: [row]})).toBe(false);
+        expect(isMyTeam({team: {...team, members: [{username: 'anna', points: '10', owner: true}]}})).toBe(false);
+        expect(isMyTeam({})).toBe(false);
+    });
+});
+
+describe('isInbox', () => {
+    const item = {id: 2, kind: 'challenge', payload: {from: 'magnus', code: 'abc123'}, created_at: '2026-11-15T10:00:00Z',
+        read: false};
+
+    it('the server\'s inbox, an unknown kind and an empty one fit', () => {
+        expect(isInbox({unread: 1, items: [item, {...item, id: 1, kind: 'brand_new_kind', payload: {}, created_at: null}]}))
+            .toBe(true);
+        expect(isInbox({unread: 0, items: []})).toBe(true);
+    });
+
+    it('a missing list, a broken item or payload does not', () => {
+        expect(isInbox({unread: 2})).toBe(false);
+        expect(isInbox({unread: 1, items: [{...item, read: 'no'}]})).toBe(false);
+        expect(isInbox({unread: 1, items: [{...item, payload: null}]})).toBe(false);
     });
 });
