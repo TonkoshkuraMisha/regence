@@ -50,3 +50,13 @@ describe('KidModeSection: a forgotten guardian code', () => {
         expect(screen.queryByTestId('settings-kid-link-email')).toBeNull();
     });
 });
+
+describe('KidModeSection: the optional guardian code', () => {
+    it('has a short placeholder; the rule it sets is a visible line under the field (visual pass, step 15)', () => {
+        renderSection({enabled: false, guardianCodeSet: false, emailBound: true});
+
+        expect(screen.getByTestId('settings-kid-code')).toHaveAttribute('placeholder', 'Guardian code (optional)');
+        expect(screen.getByTestId('settings-kid-code-hint')).toHaveTextContent('If you set a code, only it turns the mode off.');
+    });
+});
+

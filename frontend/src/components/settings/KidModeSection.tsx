@@ -131,6 +131,9 @@ export function KidModeSection({sectionClass, headingClass, inputClass, enabled,
                            placeholder={t(needsCodeOnly ? 'settings.kidGuardianCodeNeeded' : 'settings.kidGuardianCodeOptional')}
                            data-testid="settings-kid-code"/>
                 )}
+                {!needsCodeOnly && !enabled && (
+                    <p className="text-xs text-boxwood/65" data-testid="settings-kid-code-hint">{t('settings.kidGuardianCodeHint')}</p>
+                )}
                 <button type="submit" disabled={!ready || busy} data-testid="settings-kid-toggle"
                         className={buttonClasses('primary', 'md', 'self-start')}>
                     {t(enabled ? 'settings.kidModeDisable' : 'settings.kidModeEnable')}

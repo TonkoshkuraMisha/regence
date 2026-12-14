@@ -27,7 +27,17 @@ from src.db.session import get_db
 from src.models.arena import Arena
 from src.models.user import RatingCategory, User
 from src.services import arena as service
-from src.services import arena_awards, arena_chat, arena_league, civility, conferences, contact_rules, kid_mode, moderation
+from src.services import (
+    arena_awards,
+    arena_chat,
+    arena_league,
+    civility,
+    conferences,
+    contact_rules,
+    events,
+    kid_mode,
+    moderation,
+)
 from src.services.matchmaker import MatchmakingError
 from src.services.switches import switch_guard
 
@@ -39,6 +49,7 @@ RECENT = timedelta(hours=6)
 _CODES = {"arena_not_found": status.HTTP_404_NOT_FOUND, "arena_fair_play": status.HTTP_403_FORBIDDEN,
           "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN,
           "event_entry_only": status.HTTP_403_FORBIDDEN, "arena_chat_participants_only": status.HTTP_403_FORBIDDEN,
+          "arena_chat_audience_only": status.HTTP_403_FORBIDDEN,
           "arena_chat_kid_mode": status.HTTP_403_FORBIDDEN, "chat_banned": status.HTTP_403_FORBIDDEN,
           "arena_chat_empty": status.HTTP_422_UNPROCESSABLE_CONTENT,
           "arena_chat_flagged": status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -274,13 +285,16 @@ async def get_chat(arena_id: int, since: str | None = Query(None, pattern=arena_
     """
     The tournament chat (owner request 13.12.2026): lines newer than `since`, oldest first, read by any signed-in player
     on the arena page; can_write says whether this player may add one. A child gets no chat (kid_mode true): free text
-    from strangers is what kid mode keeps away.
+    from strangers is what kid mode keeps away. A custom tournament with a closed audience is read only by that audience,
+    its participants and its organiser (audit 39.79); anyone else gets arena_chat_audience_only.
     """
     try:
         arena = await service.get(db, arena_id)
         if kid_mode.is_kid(user):
             return {"lines": [], "can_write": False, "kid_mode": True}
         root_id = arena.parent_id or arena.id
+        if not (await events.audience_may_read(db, root_id, user) or await service.has_entry(db, arena, user.id)):
+            raise DomainError("arena_chat_audience_only")
         try:
             await _may_write(db, arena, user)
             can_write = True

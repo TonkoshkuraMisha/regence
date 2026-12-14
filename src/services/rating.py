@@ -34,13 +34,17 @@ PROVISIONAL_GAMES = GAMES.provisional_games
 
 
 def classify_time_control(base_time_ms: int, increment_ms: int) -> RatingCategory:
-    """Time-control category by the estimate of the game's duration (the boundaries are in the module description)."""
-    estimated_s = base_time_ms / 1000 + ESTIMATED_MOVES * (increment_ms / 1000)
-    if estimated_s < _BLITZ_THRESHOLD_S:
+    """
+    Time-control category by the estimate of the game's duration (the boundaries are in the module description). Whole
+    milliseconds, no float seconds (audit 39.85): a duration exactly on a boundary is classed the same way as
+    category_duration_bounds_ms selects it in SQL.
+    """
+    estimated_ms = base_time_ms + ESTIMATED_MOVES * increment_ms
+    if estimated_ms < _BLITZ_THRESHOLD_S * 1000:
         return "bullet"
-    if estimated_s < _RAPID_THRESHOLD_S:
+    if estimated_ms < _RAPID_THRESHOLD_S * 1000:
         return "blitz"
-    if estimated_s < _CLASSICAL_THRESHOLD_S:
+    if estimated_ms < _CLASSICAL_THRESHOLD_S * 1000:
         return "rapid"
     return "classical"
 

@@ -461,6 +461,33 @@ def abandon_claim(state: GameState, claimant_color: str, claim: str, now_ms: int
     return (GameResult.WHITE_WINS if claimant_color == "white" else GameResult.BLACK_WINS), Termination.ABANDONED
 
 
+def flag_is_down(state: GameState, now_ms: int) -> bool:
+    """
+    Whether the side to move has run out of time, past the lag quota it may still be owed (33.3) - the flag rule of
+    evaluate_clock_expiry, shared with the resign and draw handlers (audit 39.84): a game whose flag is down ends on time,
+    not by a resignation or an agreement that reaches the server before the timeout loop's tick.
+    """
+    mover = side_to_move(state)
+    return live_clock_ms(state, mover, now_ms) + lag_allowance_ms(state, mover) <= 0
+
+
+# Terminations of a fallen flag (game_engine.flag_outcome): a loss on time, or a draw against no mating material.
+FLAG_TERMINATIONS = frozenset({Termination.TIMEOUT, Termination.TIMEOUT_VS_INSUFFICIENT_MATERIAL})
+
+
+def flag_final_clocks(state: GameState, flagged: str) -> dict[str, str]:
+    """
+    The clocks a finished game keeps when flagged ran out of time: theirs at zero, the opponent's as stored - plus, in an
+    hourglass game, the flagged side's remainder, which all passed to the opponent. One rule for a flag found on a move
+    attempt and for one the timeout loop finds (audit 39.84: the loop used to keep the flagged side's last remainder).
+    """
+    white_time, black_time = int(state["white_time_ms"]), int(state["black_time_ms"])
+    gain = (white_time if flagged == "white" else black_time) if is_hourglass(state) else 0
+    if flagged == "white":
+        return {"white_time_ms": "0", "black_time_ms": str(black_time + gain)}
+    return {"white_time_ms": str(white_time + gain), "black_time_ms": "0"}
+
+
 def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | None, str] | None:
     """
     Pure check of a flag / abandoned game by state (already converted by _coerce_state).
@@ -475,7 +502,7 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
     white_id, black_id = int(state["white_id"]), int(state["black_id"])
 
     mover = side_to_move(state)
-    if live_clock_ms(state, mover, now_ms) + lag_allowance_ms(state, mover) <= 0:
+    if flag_is_down(state, now_ms):
         result, termination = flag_outcome(state.get("board_fen"), mover)
         if result == GameResult.DRAW:
             return result, None, termination
@@ -783,6 +810,7 @@ class GameStateManager:
             termination: str,
             status: str = "completed",
             guard: StateGuard | None = None,
+            final_fields: Callable[[GameState], dict[str, str]] | None = None,
     ) -> JsonObject | None:
         """
         Atomically moves a game from in_progress to a final status (WATCH/MULTI).
@@ -794,6 +822,8 @@ class GameStateManager:
 
         guard(state) -> bool -- an additional condition rechecked on the fresh state
         inside the transaction (for example, that the flag has indeed fallen and the draw offer is still in force).
+        final_fields(state) -> fields written with the final status, computed on that same fresh state (a flag's final
+        clocks, flag_final_clocks).
 
         Returns the game state at the moment of capture or None if the game was already finished by
         someone else or guard is not satisfied.
@@ -816,6 +846,7 @@ class GameStateManager:
                     ended_at = self.clock.now_ms()
                     pipe.multi()
                     pipe.hset(game_key, mapping={
+                        **(final_fields(state) if final_fields is not None else {}),
                         "status": status,
                         "result": result,
                         "termination": termination,
@@ -1095,8 +1126,8 @@ class GameStateManager:
         time deduction and the lag quota, the position change, removal of the opponent's draw offer, and the move's
         telemetry row (game:{id}:moves, task 39.19) - all in one transaction, so an accepted move always has its row.
         Returns a dict with status: "success" (move accepted), "game_over" (mate, draw or flag, the game is already
-        closed in Redis but not in the DB), "ignored" (a command repeat) or "error" with a code in reason; on a player refusal
-        the current position is put into the response.
+        closed in Redis but not in the DB), "ignored" (a player's command repeat; an outsider is refused first) or "error"
+        with a code in reason; on a player refusal the current position is put into the response.
         expected_ply -- the half-move number the client made the move from (protocol v2, task 35.9): a move made on a
         board of another half-move is refused with ply_mismatch and the current position. None -- not checked.
         client_elapsed_ms -- the move thinking time by the client's clock: the difference from the server clock is lag, which
@@ -1111,12 +1142,19 @@ class GameStateManager:
                 try:
                     await pipe.watch(game_key, cmd_key)
 
+                    state = await pipe.hgetall(game_key)
+                    # An outsider is refused before the repeat check (audit 39.82): a command id reaches spectators in
+                    # move_made, and an acknowledged repeat carries the position - a watcher kid mode swept away from a
+                    # child's game must not keep reading it that way.
+                    if state and user_id not in (int(state.get("white_id", 0)), int(state.get("black_id", 0))):
+                        await pipe.unwatch()
+                        return {"status": "error", "reason": "not_your_turn"}
+
                     is_processed = await pipe.sismember(cmd_key, command_id)
                     if is_processed:
                         await pipe.unwatch()
                         return {"status": "ignored", "reason": "already_processed"}
 
-                    state = await pipe.hgetall(game_key)
                     if not state or state.get("status") != "in_progress":
                         await pipe.unwatch()
                         return {"status": "error", "reason": "game_inactive"}
@@ -1138,9 +1176,6 @@ class GameStateManager:
 
                     if user_id != expected_player_id:
                         await pipe.unwatch()
-                        if user_id not in (white_id, black_id):
-                            # We do not return the position in the response to outsiders (spectators).
-                            return {"status": "error", "reason": "not_your_turn"}
                         return _move_rejection("not_your_turn", state)
 
                     now_ms = self.clock.now_ms()
@@ -1168,17 +1203,13 @@ class GameStateManager:
                         flag_result, flag_termination = flag_outcome(
                             state.get("board_fen"), "white" if is_white_turn else "black",
                         )
-                        # With an "hourglass" clock all of the fallen side's time has already passed to the opponent.
-                        gain = (white_time if is_white_turn else black_time) if is_hourglass(state) else 0
-                        final_white = 0 if is_white_turn else white_time + gain
-                        final_black = black_time + gain if is_white_turn else 0
+                        final_clocks = flag_final_clocks(state, mover)
                         pipe.multi()
                         pipe.hset(game_key, mapping={
                             "status": "completed",
                             "result": flag_result,
                             "termination": flag_termination,
-                            "white_time_ms": str(final_white),
-                            "black_time_ms": str(final_black),
+                            **final_clocks,
                             "ended_at": str(now_ms),
                         })
                         pipe.zadd(PENDING_FINISH_KEY, {str(game_id): now_ms})
@@ -1191,8 +1222,8 @@ class GameStateManager:
                             "termination": flag_termination,
                             "white_id": white_id,
                             "black_id": black_id,
-                            "white_time_ms": final_white,
-                            "black_time_ms": final_black,
+                            "white_time_ms": int(final_clocks["white_time_ms"]),
+                            "black_time_ms": int(final_clocks["black_time_ms"]),
                             "elapsed_ms": elapsed_ms,
                         }
 
@@ -2137,7 +2168,11 @@ class GameStateManager:
         def _still_expired(fresh: GameState) -> bool:
             return evaluate_clock_expiry(fresh, now_ms) == decision
 
-        claimed = await self.claim_game_end(game_id, game_result, reason, guard=_still_expired)
+        def _flag_clocks(fresh: GameState) -> dict[str, str]:
+            return flag_final_clocks(fresh, side_to_move(fresh))
+
+        claimed = await self.claim_game_end(game_id, game_result, reason, guard=_still_expired,
+                                            final_fields=_flag_clocks if reason in FLAG_TERMINATIONS else None)
         if not claimed:
             return
 

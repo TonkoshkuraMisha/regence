@@ -333,6 +333,17 @@ async def _may_enter(db: AsyncSession, event: Event, user: User, code: str | Non
     return user.id == event.organizer_id or await check(db, event, user, code)
 
 
+async def audience_may_read(db: AsyncSession, arena_id: int, user: User) -> bool:
+    """
+    Whether the audience of the custom tournament on this arena (the root row) lets this player read what is said in it
+    (audit 39.79): a site arena or an open tournament - anyone; a closed one - its organiser and whom its audience lets
+    in (club, team, invited). A code tournament checks no code here: its readers are its participants, whom the caller
+    checks by their entry.
+    """
+    event = await db.scalar(select(Event).where(Event.arena_id == arena_id))
+    return event is None or event.audience == "open" or await _may_enter(db, event, user, None)
+
+
 async def _event(db: AsyncSession, event_id: int) -> tuple[Event, Arena]:
     event = await db.get(Event, event_id)
     row = await db.get(Arena, event.arena_id) if event is not None else None
