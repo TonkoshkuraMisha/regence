@@ -82,6 +82,8 @@ import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
 import {outcomeFor, recommendOpponent, resultOutcome} from '../services/gameSummary';
 import type {GameOutcome, PoolOpponent} from '../services/gameSummary';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
+import {useSideTabs} from './chessboard/hooks/useSideTabs';
+import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {PromotionDialog} from './chessboard/PromotionDialog';
@@ -145,8 +147,6 @@ export type {PromotionPiece, TimeControlOption, TimeControlGroup};
 export {BOARD_THEMES, HISTORICAL_BOTS};
 export type {BoardTheme, HistoricalBotId, HistoricalBotProfile};
 
-/** Right column tab of the game hall. */
-type SideTab = 'moves' | 'chat' | 'coach' | 'xray';
 
 /**
  * Main board with all the panels around it. Owns the game state (position, history, own colour, result) and
@@ -1107,7 +1107,6 @@ export default function Chessboard() {
         ...((!gameId && !spectatingGameId) ? ['coach' as const] : []),
         ...(xrayAvailable ? ['xray' as const] : []),
     ];
-    const [sideTab, setSideTab] = useState<SideTab>('moves');
     // "New game" window (owner's scheme 18.11). While a game is in progress or the player watches someone else's, a new one cannot be started; as
     // soon as a game has started (from the window or from the lobby), the window closes by itself.
     const [newGameOpen, setNewGameOpen] = useState(false);
@@ -1124,35 +1123,8 @@ export default function Chessboard() {
     useEffect(() => {
         if (gameRunning) setNewGameOpen(false);
     }, [gameRunning]);
-    const shownTab: SideTab = sideTabs.includes(sideTab) ? sideTab : 'moves';
-    // A tab that disappeared (a game started, the x-ray got locked) is forgotten, so it does not pop back by itself
-    // when the game ends.
-    useEffect(() => {
-        if (shownTab !== sideTab) setSideTab(shownTab);
-    }, [shownTab, sideTab]);
-    // A coach blunder warning cannot be missed: the "Coach" tab opens by itself, and when the player has answered
-    // ("keep the move" or "take back"), the column returns to the moves, unless the player opened it themselves.
-    // Only a warning opens it: the background check of every move ('checking') must not, or the column would blink
-    // to the coach and back on each move.
-    const coachPending = coach.pending?.status === 'warning';
-    const coachOpenedItself = useRef(false);
-    useEffect(() => {
-        if (coachPending) {
-            setSideTab((current) => {
-                if (current !== 'coach') coachOpenedItself.current = true;
-                return 'coach';
-            });
-        } else if (coachOpenedItself.current) {
-            coachOpenedItself.current = false;
-            setSideTab('moves');
-        }
-    }, [coachPending]);
-    // Unread chat messages are a number on the tab while it is closed.
-    const [chatSeen, setChatSeen] = useState(0);
-    useEffect(() => {
-        if (shownTab === 'chat') setChatSeen(chatMessages.length);
-    }, [shownTab, chatMessages.length]);
-    const chatUnread = Math.max(0, chatMessages.length - chatSeen);
+    // The shown tab, the coach tab opening itself on a blunder warning, unread chat (hooks/useSideTabs.ts).
+    const {shownTab, selectTab, chatUnread} = useSideTabs(sideTabs, coach.pending?.status === 'warning', chatMessages.length);
     const SIDE_TAB_ICONS = {moves: ListOrdered, chat: MessageSquare, coach: GraduationCap, xray: ScanEye};
     // For a spectator the chat panel has a "Leave spectating" button: it is always visible, on any tab, and a separate
     // "Chat" tab does not exist for a spectator.
@@ -2210,7 +2182,7 @@ export default function Chessboard() {
                     <div className="flex items-center gap-1.5 shrink-0">
                         {sideTabs.length > 1 && (
                             <div className="flex-1 min-w-0">
-                                <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={setSideTab}
+                                <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={selectTab}
                                                           stretch testIdPrefix="side-tab"
                                                           options={sideTabs.map((id) => {
                                                               const Icon = SIDE_TAB_ICONS[id];
