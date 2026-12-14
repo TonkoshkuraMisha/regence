@@ -54,4 +54,15 @@ describe('teams', () => {
         const post = (fetchMock.mock.calls as unknown as [string, RequestInit][]).find(([, i]) => i?.method === 'POST')!;
         expect(JSON.parse(String(post[1].body))).toEqual({subject: 'team:1', reason: 'spam'});
     });
+
+    it('a broken league table is a message on the page, not a table drawn from it (task 48.16)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const body = String(url).endsWith('/league')
+                ? {season: '2026-11', teams: [{...LEAGUE.teams[0], points: 'nine'}]} : {team: null};
+            return {ok: true, status: 200, json: async () => body} as Response;
+        }));
+        render(<MemoryRouter><TeamsPage/></MemoryRouter>);
+        expect(await screen.findByText(/The server sent an unexpected answer/)).toBeInTheDocument();
+        expect(screen.queryByTestId('league-table')).toBeNull();
+    });
 });

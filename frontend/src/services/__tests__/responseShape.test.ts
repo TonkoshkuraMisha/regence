@@ -8,6 +8,7 @@ import {isTournament, isTournamentList} from '../tournaments';
 import {isLeaderboard, isProfileGamesPage, isRatingHistory, isUserProfile} from '../profile';
 import {isSimulList, isSimulView} from '../simuls';
 import {isEventCard, isEventList} from '../events';
+import {isLeagueTable, isMyTeam} from '../teams';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
 
 describe('responseShape', () => {
@@ -206,5 +207,26 @@ describe('custom tournament answers', () => {
         expect(isEventCard({...card, arena: {...arena, starts_at: null}})).toBe(false);
         expect(isEventCard({...card, me: {...me, skip_round: '2'}})).toBe(false);
         expect(isEventList({events: [{...card, title: null}]})).toBe(false);
+    });
+});
+
+describe('league answers', () => {
+    // The shapes league.table and league.team_view build, after kid_mode.mask_hidden_players.
+    const row = {id: 3, name: 'Knights', members: 4, points: 12.5, place: 1};
+    const team = {id: 3, name: 'Knights', season: '2026-12', points: 12.5, members: [
+        {username: 'anna', points: 10, owner: true}, {username: null, points: 2.5, owner: false, hidden: true}]};
+
+    it('the server\'s table, a team with a hidden child and no team fit', () => {
+        expect(isLeagueTable({season: '2026-12', teams: [row, {...row, id: 4, place: 2}]})).toBe(true);
+        expect(isLeagueTable({season: '2026-12', teams: []})).toBe(true);
+        expect(isMyTeam({team})).toBe(true);
+        expect(isMyTeam({team: null})).toBe(true);
+    });
+
+    it('a broken row, member or missing team key does not', () => {
+        expect(isLeagueTable({season: '2026-12', teams: [{...row, place: null}]})).toBe(false);
+        expect(isLeagueTable({teams: [row]})).toBe(false);
+        expect(isMyTeam({team: {...team, members: [{username: 'anna', points: '10', owner: true}]}})).toBe(false);
+        expect(isMyTeam({})).toBe(false);
     });
 });
