@@ -11,6 +11,7 @@ import {isEventCard, isEventList} from '../events';
 import {isLeagueTable, isMyTeam} from '../teams';
 import {isInbox} from '../social';
 import {isBotGameList, isLiveGameList} from '../watch';
+import {isQueuePlayerList} from '../lobby';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
 
 describe('responseShape', () => {
@@ -268,5 +269,23 @@ describe('watch lists', () => {
         expect(isLiveGameList([{...live, spectators_count: null}])).toBe(false);
         expect(isLiveGameList({games: [live]})).toBe(false);
         expect(isBotGameList([{...bot, move_number: '2'}])).toBe(false);
+    });
+});
+
+describe('lobby challenges', () => {
+    // A row of GET /profile/matchmaking/queue (src/services/matchmaker.py get_queue_players) and the same row of a child
+    // this viewer may not see (src/services/kid_mode.py: name and rating become null, "hidden" is set).
+    const row = {user_id: 4, username: 'anna', rating: 1500, min_rating: 0, max_rating: 4000, base_time_ms: 180000,
+        increment_ms: 2000, category: 'blitz', rated: true};
+    const hidden = {...row, username: null, rating: null, min_rating: null, max_rating: null, hidden: true};
+
+    it('the server\'s rows, a hidden child\'s row and an empty list fit', () => {
+        expect(isQueuePlayerList([row, hidden])).toBe(true);
+        expect(isQueuePlayerList([])).toBe(true);
+    });
+
+    it('a broken row or a non-list does not', () => {
+        expect(isQueuePlayerList([{...row, base_time_ms: '180000'}])).toBe(false);
+        expect(isQueuePlayerList({detail: 'x'})).toBe(false);
     });
 });

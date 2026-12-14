@@ -108,6 +108,11 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
+
+/** A lobby challenge and a game in progress as the server builds them (src/api/profile.py). */
+const QUEUE_ROW = {user_id: 1, username: 'X', rating: 1, base_time_ms: 1, increment_ms: 0};
+const LIVE_ROW = {game_id: 3, white_username: 'A', white_rating: 1500, black_username: 'B', black_rating: 1490,
+    base_time_ms: 180000, increment_ms: 2000, spectators_count: 0};
 describe('useGameSocket: connection', () => {
     it('with a token it connects and subscribes, without a token — no', async () => {
         const {unmount} = mount();
@@ -657,8 +662,8 @@ describe('useGameSocket: server polling', () => {
 
     it('the lobby and Live lists are read when there is no own game; during a game the challenges are cleared', async () => {
         stubFetch((url) => {
-            if (url.includes('matchmaking/queue')) return [{user_id: 1, username: 'X', rating: 1, base_time_ms: 1, increment_ms: 0}];
-            if (url.endsWith('/live')) return [{game_id: 3}];
+            if (url.includes('matchmaking/queue')) return [QUEUE_ROW];
+            if (url.endsWith('/live')) return [LIVE_ROW];
             return undefined;
         });
         const {result} = mount();
@@ -669,6 +674,26 @@ describe('useGameSocket: server polling', () => {
         const during = mount({gameIdRef: {current: 5}});
         await flush();
         expect(during.result.current.queuePlayers).toEqual([]);
+    });
+
+    it('a broken lobby or Live answer keeps the last lists instead of breaking the lobby (task 48.16)', async () => {
+        vi.useFakeTimers();
+        let broken = false;
+        stubFetch((url) => {
+            if (url.includes('matchmaking/queue')) return broken ? {detail: 'x'} : [QUEUE_ROW];
+            if (url.endsWith('/live')) return broken ? [{game_id: 3}] : [LIVE_ROW];
+            return undefined;
+        });
+        const {result} = mount();
+        await flush();
+        await flush();
+        expect(result.current.queuePlayers).toEqual([QUEUE_ROW]);
+        broken = true;
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+        expect(result.current.queuePlayers).toEqual([QUEUE_ROW]);
+        expect(result.current.liveGames).toEqual([LIVE_ROW]);
     });
 
     it('a network failure during polling is written to the console', async () => {

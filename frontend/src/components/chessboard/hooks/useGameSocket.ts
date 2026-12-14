@@ -34,7 +34,9 @@ import {Chess} from 'chess.js';
 import {gameSocket} from '../../../services/gameSocket';
 import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
-import {apiResponse} from '../../../services/http';
+import {apiResponse, readChecked} from '../../../services/http';
+import {isQueuePlayerList, QUEUE_PATH} from '../../../services/lobby';
+import {isLiveGameList, LIVE_PATH} from '../../../services/watch';
 import {withTimeLimit} from '../../../services/timeLimit';
 import {SEARCH_ENDING_CODES} from '../types';
 import {drawStatusAfterMove, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers, versionStep} from '../gameSnapshot';
@@ -957,15 +959,14 @@ export function useGameSocket({
                     if (lobbyDue && (!gameIdRef.current || gameOverResultRef.current)) {
                         lastLobbyAt = now;
                         const [qRes, liveRes] = await Promise.all([
-                            apiResponse(`/profile/matchmaking/queue`, {signal}),
-                            apiResponse(`/profile/games/live`, {signal}),
+                            apiResponse(QUEUE_PATH, {signal}),
+                            apiResponse(LIVE_PATH, {signal}),
                         ]);
-                        if (qRes.ok) {
-                            setQueuePlayers(await qRes.json());
-                        }
-                        if (liveRes.ok) {
-                            setLiveGames(await liveRes.json());
-                        }
+                        // A broken answer (task 48.16) keeps the lists the lobby showed: the next poll may fix it.
+                        const queue = qRes.ok ? await readChecked(qRes, QUEUE_PATH, isQueuePlayerList) : undefined;
+                        if (queue) setQueuePlayers(queue);
+                        const live = liveRes.ok ? await readChecked(liveRes, LIVE_PATH, isLiveGameList) : undefined;
+                        if (live) setLiveGames(live);
                     } else if (gameIdRef.current && !gameOverResultRef.current) {
                         // Keep the same empty array: a fresh [] every poll re-rendered the whole board each 1.5 s.
                         setQueuePlayers((prev) => (prev.length ? [] : prev));
