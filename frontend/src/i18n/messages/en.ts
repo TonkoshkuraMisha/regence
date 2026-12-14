@@ -3938,7 +3938,7 @@ export const en = {
         intro: 'Collections of master games, model games for pawn structures and opening lines, and selected beautiful games.',
         collections: 'Collections',
         empty: 'The library is empty for now.',
-        pick: 'Choose a collection on the left or search for games.',
+        pick: 'Choose a collection or search for games.',
         searchResults: 'Search results',
         noGames: 'No games here.',
         prev: 'Back',
