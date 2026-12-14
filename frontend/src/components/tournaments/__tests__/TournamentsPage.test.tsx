@@ -291,6 +291,14 @@ describe('tournament', () => {
         expect(screen.getByRole('button', {name: 'Save as PNG'})).toBeInTheDocument();
     });
 
+    it('a broken answer is a message on the page, not a crash of the table (task 48.16)', async () => {
+        const broken = {...roundRobin(), standings: [{seat: 2, points: 'one', place: 1}]};
+        stub({'/tournaments/7': () => broken, '/profile/me': () => ({username: 'Alice'})});
+        renderView();
+        expect(await screen.findByRole('alert')).toHaveTextContent('The server sent an unexpected answer');
+        expect(screen.queryByTestId('crosstable')).not.toBeInTheDocument();
+    });
+
     it('a load error is shown with the server text', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({
             ok: false, status: 404,
