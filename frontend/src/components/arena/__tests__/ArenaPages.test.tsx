@@ -135,6 +135,15 @@ describe('arenas', () => {
         expect(leaves[0][1].keepalive).toBe(true);
     });
 
+    it('a broken arena answer is a message on the page, not a crash of the table (task 48.16)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({
+            ...RUNNING, standings: [{place: 1, username: 'magnus', score: 'six'}], me: null,
+        })} as Response)));
+        routes('/arenas/3');
+        expect(await screen.findByText(/The server sent an unexpected answer/)).toBeInTheDocument();
+        expect(screen.queryByText('magnus')).not.toBeInTheDocument();
+    });
+
     it('the lobby announcement', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arena: RUNNING})} as Response)));
         render(<MemoryRouter><ArenaBanner/></MemoryRouter>);

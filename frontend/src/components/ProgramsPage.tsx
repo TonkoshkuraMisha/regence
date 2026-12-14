@@ -133,7 +133,7 @@ export function ProgramPage() {
         if (!program || !facts || !loaded) return;
         const next = programAutoCount(program.weeks.flat(), count, facts);
         if (next > count) void mark(program.id, next);
-    }, [program, facts, loaded, count]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [program, facts, loaded, count]); // eslint-disable-line react-hooks/exhaustive-deps -- mark is a request, not state to follow
 
     if (!program) return <p className="p-4 text-rose-300">{t('programs.notFound')}</p>;
 

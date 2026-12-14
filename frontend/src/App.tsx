@@ -245,7 +245,7 @@ export default function App() {
     // Unlockable appearance (task 18.4): the player's earned achievements; a guest has none.
     useEffect(() => {
         void loadUnlocks(token && userProfile ? userProfile.username : null);
-    }, [token, userProfile?.username]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [token, userProfile?.username]); // eslint-disable-line react-hooks/exhaustive-deps -- only a change of the signed-in player reloads the unlocks
     // The "Moderation" item (17.4) is only for a moderator and a player with the unfair play flag (there, an appeal).
     const [showModeration, setShowModeration] = useState(false);
     useEffect(() => {

@@ -4270,6 +4270,7 @@ export const en = {
         orders: {strength: 'By strength', years: 'By years of life', name: 'By name'},
         onlyOpening: 'Only with a signature opening',
         empty: 'Nobody found',
+        showMore: 'Show more ({n} left)',
         eraUnknown: 'years of life unknown',
         rating: 'strength {rating}',
         opening: 'Signature opening:',

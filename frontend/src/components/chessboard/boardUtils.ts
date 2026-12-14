@@ -149,7 +149,7 @@ export const PIECE_VALUES: Record<string, number> = {p: 1, n: 3, b: 3, r: 5, q: 
  * looks captured, and in a game from a non-standard position the list is meaningless (Chessboard then does not show it).
  * whiteCapturedSymbols are the black pieces captured by White, and vice versa.
  */
-export function calculateMaterialBalance(boardState: any[][]) {
+export function calculateMaterialBalance(boardState: ReturnType<Chess['board']>) {
     const startCounts: Record<string, number> = {p: 8, n: 2, b: 2, r: 2, q: 1};
     const currentWhite: Record<string, number> = {p: 0, n: 0, b: 0, r: 0, q: 0};
     const currentBlack: Record<string, number> = {p: 0, n: 0, b: 0, r: 0, q: 0};

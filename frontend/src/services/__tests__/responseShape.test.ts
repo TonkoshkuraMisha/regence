@@ -3,6 +3,7 @@
 
 import {describe, expect, it} from 'vitest';
 import {isOwnAccount} from '../account';
+import {isArenaDetail, isArenaList} from '../arenas';
 import {isTournament, isTournamentList} from '../tournaments';
 import {isLeaderboard, isProfileGamesPage, isRatingHistory, isUserProfile} from '../profile';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
@@ -129,5 +130,31 @@ describe('profile lists', () => {
         expect(isLeaderboard([{rank: 1, username: 'Magnus', rating: 2100, avatar: null, sponsor: true, podium: 2}])).toBe(true);
         expect(isLeaderboard([{rank: 1, username: 'Magnus'}])).toBe(false);
         expect(isLeaderboard({rows: []})).toBe(false);
+    });
+});
+
+describe('arena answers', () => {
+    // As src/services/arena.py builds them: view() for the card, results() for the table, the page adds me.
+    const card = {id: 3, schedule_key: null, format: 'arena', rounds: 0, current_round: 0, base_time_ms: 180000,
+        increment_ms: 2000, starts_at: '2026-12-14T10:00:00+00:00', ends_at: '2026-12-14T11:00:00+00:00', status: 'running',
+        open_games: 2, last_start_at: '2026-12-14T10:55:00+00:00', berserk: true, conference: null,
+        opponent_conference: null, evening: false, division: 1, parent_id: null};
+    const row = {place: 1, username: null, bot: false, score: 6, games: 3, wins: 3, fire: true, rating: 2100,
+        performance: null, conference: 'central', sheet: [2, 2, 2], fire_sheet: [false, false, true], bye_points: [],
+        berserks: 0};
+    const me = {username: 'Ann', joined: true, waiting: false, withdrawn: false, current_game_id: null,
+        division_arena_id: null, reminder: false, podium_place: null};
+
+    it("the server's list and page fit, a new status word too", () => {
+        expect(isArenaList({arenas: [{...card, players: 12}]})).toBe(true);
+        expect(isArenaDetail({...card, standings: [row], summary: null, conferences: [], me, match: null})).toBe(true);
+        expect(isArenaDetail({...card, status: 'paused', standings: [], me: null})).toBe(true);
+    });
+
+    it('a broken card, table row or player state does not', () => {
+        expect(isArenaList({arenas: [{...card, starts_at: null}]})).toBe(false);
+        expect(isArenaDetail({...card, standings: [{...row, score: 'six'}], me})).toBe(false);
+        expect(isArenaDetail({...card, standings: [], me: {joined: 'yes', waiting: false}})).toBe(false);
+        expect(isArenaDetail(card)).toBe(false);
     });
 });

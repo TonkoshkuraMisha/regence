@@ -23,6 +23,7 @@ import {setGameInProgress} from '../services/releaseCheck';
 import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
+import type {Square} from 'chess.js';
 import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
@@ -82,6 +83,7 @@ import {outcomeFor, recommendOpponent, resultOutcome} from '../services/gameSumm
 import type {GameOutcome, PoolOpponent} from '../services/gameSummary';
 import {useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
 import {useNewGameWindow} from './chessboard/hooks/useNewGameWindow';
+import {useBlindfoldGame} from './chessboard/hooks/useBlindfoldGame';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {useSideTabs} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
@@ -120,11 +122,10 @@ import {fetchBotCatalog} from '../services/botCatalog';
 import {useBoardSize} from './chessboard/hooks/useBoardSize';
 import {useBotDirectory} from './chessboard/hooks/useBotDirectory';
 import {getToken} from '../services/authToken';
-import {profileApi} from '../services/profile';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
 import {LastMoveArrow} from './chessboard/LastMoveArrow';
 import {BlindfoldLevelPicker, BlindfoldPanel} from './chessboard/BlindfoldPanel';
-import {parseMoveInput, startBlindfold, useBlindfold, visibleSquares} from '../config/blindfold';
+import {parseMoveInput, visibleSquares} from '../config/blindfold';
 import {squareLabel, pieceName} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
 import type {Translate, BoardPiece} from '../services/a11y/speech';
@@ -132,7 +133,7 @@ import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {squareCenter} from './chessboard/CoachArrowsOverlay';
-import {quietFailure, showFailure} from '../services/failures';
+import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
 
 // The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
@@ -275,12 +276,6 @@ export default function Chessboard() {
     // Board settings (task 18.4, config/boardPrefs.ts, localStorage regence_board_prefs): last-move display,
     // move input method, "quick move", opponent move animation, order of captured pieces.
     const boardPrefs = useBoardPrefs();
-    // Blindfold play (task 19.5): the level of the current game, peeks.
-    const blind = useBlindfold();
-    // Blindfold mode is already on for the game in progress (it is turned on once, at its start).
-    const blindStartedRef = useRef(false);
-    // The game for which the "blindfold" mark has already been sent to the archive, so as not to send it twice.
-    const blindMarkedRef = useRef<number | null>(null);
     // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page); over is
     // the square under the pointer, outlined so the player sees where the piece will land.
     const [dragState, setDragState] = useState<{
@@ -539,7 +534,7 @@ export default function Chessboard() {
     ): boolean => {
         if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused || aborting) return false;
 
-        const piece = game.get(from as any);
+        const piece = game.get(from as Square);
         const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
 
         if (!piece || piece.color !== (game.turn() === 'w' ? 'w' : 'b') || ((gameId || activeBot || spectatingGameId) && currentTurnColor !== myColor)) {
@@ -586,7 +581,7 @@ export default function Chessboard() {
 
             if (move) {
                 const timeTaken = isPremoveMove ? 0 : Math.max(0, Date.now() - moveStartTime.current);
-                const uciMove = (move as any).uci || `${move.from}${move.to}${move.promotion || ''}`;
+                const uciMove = `${move.from}${move.to}${move.promotion || ''}`;
                 const newHistory = nextGame.history({verbose: true});
 
                 if (activeBot) {
@@ -1029,7 +1024,7 @@ export default function Chessboard() {
             if (selectedSquare === squareId) {
                 setSelectedSquare(null);
             } else {
-                const pieceOnTarget = game.get(squareId as any);
+                const pieceOnTarget = game.get(squareId as Square);
                 if (pieceOnTarget && pieceOnTarget.color === turnChar && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
                     setSelectedSquare(squareId);
                 } else {
@@ -1037,7 +1032,7 @@ export default function Chessboard() {
                 }
             }
         } else {
-            const piece = game.get(squareId as any);
+            const piece = game.get(squareId as Square);
             if (piece && piece.color === turnChar && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
                 setSelectedSquare(squareId);
             } else if (boardPrefs.quickMove && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
@@ -1104,31 +1099,16 @@ export default function Chessboard() {
     const activeMoveIndex = viewIndex === -1 ? history.length - 1 : viewIndex;
     // One's own game is in progress (against a human or a bot): not finished and the player is a participant, not a spectator.
     const liveGame = Boolean(gameId || activeBot) && !gameOverResult && !spectatingGameId;
+    // Blindfold play (task 19.5, hooks/useBlindfoldGame.ts): turned on at an unrated game's start, marked in the archive at
+    // the end of a friendly game against a human.
+    const blind = useBlindfoldGame({
+        liveGame, moves: history.length, unrated: activeBot ? !isRatedBotGame : !isRatedGame,
+        finishedFriendlyGameId: gameId && gameOverResult && !activeBot && !isRatedGame ? gameId : null,
+    });
     // Blindfold: which pieces are visible (null means all are visible: an ordinary game, a peek or a finished game).
     const blindVisible = blind.level > 0 && liveGame && blind.peekUntil <= Date.now()
         ? visibleSquares(blind.level, boardState, history.slice(0, activeMoveIndex + 1), myColor === 'white' ? 'w' : 'b')
         : null;
-
-    // A new game is blindfold if a level is chosen and the game is unrated (the ladder, tournament and rated games are ordinary).
-    useEffect(() => {
-        if (!liveGame) {
-            blindStartedRef.current = false;
-            return;
-        }
-        if (blindStartedRef.current || history.length > 1) return;
-        blindStartedRef.current = true;
-        startBlindfold(activeBot ? !isRatedBotGame : !isRatedGame);
-    }, [liveGame, history.length, activeBot, isRatedBotGame, isRatedGame]);
-
-    // A friendly blindfold game against a human gets a mark in the archive after it ends (a bot one, when the game is saved):
-    // POST /profile/games/{id}/blindfold with the level and the number of peeks; the server accepts it only from a participant
-    // of a finished unrated game.
-    useEffect(() => {
-        if (!gameId || !gameOverResult || activeBot || isRatedGame || blind.level === 0 || blindMarkedRef.current === gameId) return;
-        blindMarkedRef.current = gameId;
-        if (!getToken()) return;
-        profileApi.markBlindfold(gameId, blind.level, blind.peeks).catch(quietFailure('blindfold mark'));
-    }, [gameId, gameOverResult, activeBot, isRatedGame, blind.level, blind.peeks]);
 
     // Opponent move animation (task 18.4, hooks/useOpponentMoveAnimation.ts): only a new opponent move in a live game
     // against a bot or a human, shown at its live position.
@@ -1143,8 +1123,8 @@ export default function Chessboard() {
         const isMyTurnNow = (!gameId && !activeBot) || currentTurnColor === myColor;
         if (isMyTurnNow) {
             try {
-                const movesForSquare = currentGame.moves({square: selectedSquare as any, verbose: true});
-                movesForSquare.forEach((m: any) => legalTargetSquares.add(m.to));
+                const movesForSquare = currentGame.moves({square: selectedSquare as Square, verbose: true});
+                movesForSquare.forEach((m) => legalTargetSquares.add(m.to));
             } catch {
                 // Ignore an invalid square
             }
@@ -1361,7 +1341,7 @@ export default function Chessboard() {
         setManualIncSeconds(tournamentStart.incrementMs / 1000);
         setPendingTournament(tournamentStart);
         navigate('.', {replace: true, state: null});
-    }, [tournamentStart]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [tournamentStart]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
     useEffect(() => {
         if (!pendingTournament) return;
         const applied = Math.round(effectiveWhiteBaseMinutes * 60000) === pendingTournament.baseTimeMs
@@ -1376,7 +1356,7 @@ export default function Chessboard() {
         setTournamentLinkId(pendingTournament.tournamentId);
         setTournamentGameRefId(pendingTournament.gameId);
         setPendingTournament(null);
-    }, [pendingTournament, effectiveWhiteBaseMinutes, effectiveIncSeconds]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [pendingTournament, effectiveWhiteBaseMinutes, effectiveIncSeconds]); // eslint-disable-line react-hooks/exhaustive-deps -- starts once the applied time control matches
 
     // A game against a master of the past from the catalog (task 28.5): the same character as in the "Time Machine", but outside a tournament.
     // On the board the name is in the player's language, the game goes to the archive under the name from the PGN.
@@ -1386,7 +1366,7 @@ export default function Chessboard() {
         navigate('.', {replace: true, state: null});
         setActiveOdds(null);
         startCustomBotGame({name: guestGame.name, savedName: guestGame.savedName, config: guestGame.config}, guestGame.color, null);
-    }, [guestGame]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [guestGame]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
     // The first game after registration (task 17.8): an archetype by the starting rating, the player plays White.
     const firstGame = routeIntent.firstGame;
@@ -1403,7 +1383,7 @@ export default function Chessboard() {
                 );
             })
             .catch(showFailure());
-    }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
     const analyzeFen = routeIntent.analyzeFen;
@@ -1411,7 +1391,7 @@ export default function Chessboard() {
         if (!analyzeFen || gameId || activeBot) return;
         if (handleLoadFen(analyzeFen) === null) coach.setEnabled(true);
         navigate('.', {replace: true, state: null});
-    }, [analyzeFen]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [analyzeFen]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
     // "Watch" from the "Viewing" page (16.3): spectator mode for a game from location.state. Watching goes through the
     // game socket, which only a signed-in player has: a guest is asked to sign in.
@@ -1421,7 +1401,7 @@ export default function Chessboard() {
         if (guest) requestSignIn();
         else handleSpectateGame(spectateId);
         navigate('.', {replace: true, state: null});
-    }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
     // A direct challenge from the profile (17.1): we create a private invitation and, once the server has created it, send it to the opponent.
     const challengeTarget = routeIntent.challenge;
@@ -1434,7 +1414,7 @@ export default function Chessboard() {
         pendingChallenge.current = challengeTarget;
         handleCreatePrivateInvite();
         navigate('.', {replace: true, state: null});
-    }, [challengeTarget]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [challengeTarget]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
     useEffect(() => {
         const target = pendingChallenge.current;
         if (!target || !createdInviteCode) return;
@@ -1447,7 +1427,7 @@ export default function Chessboard() {
                 if (withdrawnInvite.current !== code) setChallengeSent({target, code, ...terms, since: Date.now()});
             })
             .catch(showFailure());
-    }, [createdInviteCode]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [createdInviteCode]); // eslint-disable-line react-hooks/exhaustive-deps -- sends the challenge once, when its invitation exists
 
     // "Your challenge" in the lobby: the player's own row of the lobby list (what the others see), from the moment the
     // search began.

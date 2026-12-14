@@ -2,7 +2,8 @@
 // Catalogue of masters of the past (task 28.5): /masters - all participants of the "Time Machine" tournaments. Any of them can be played in
 // a single game: the master plays with the same character as in the historic tournament, and the game goes to the archive under
 // their name. Names, master blurbs and tournament names come from the catalogues by key. /masters?master=<id> - the card of
-// one master (the "to the opponent" jump from a tournament).
+// one master (the "to the opponent" jump from a tournament). The list shows MASTERS_PAGE cards and a "Show more" button
+// (visual step 22: all 230 cards made the phone page ~58 000 px long); a new search, order or filter starts from the top.
 // Data: services/masters.ts - getMasters (the list) and getMasterConfig (bot setup for the game); the game is
 // started by navigating to "/" with the guestGame route state (parsed by the main board). Route - App.tsx.
 
@@ -23,6 +24,8 @@ const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70';
 // List sort orders (MasterOrder values) and colour choice for the game; labels - masters.orders.* and masters.colors.*.
 const ORDERS: MasterOrder[] = ['strength', 'years', 'name'];
 const COLORS: MasterColor[] = ['white', 'black', 'random'];
+/** Cards shown at first and added by each "Show more". */
+export const MASTERS_PAGE = 24;
 
 /** Master card: era, rating, openings, tournaments and buttons to start a game as the chosen colour. */
 function MasterCard({master, busy, onPlay}: { master: Master; busy: boolean; onPlay: (master: Master, color: MasterColor) => void }) {
@@ -90,6 +93,10 @@ export function MastersPage() {
             && (!onlyOpening || master.openings.white.length + master.openings.black.length > 0));
         return sortMasters(found, order, nameOf, language);
     }, [masters, query, order, onlyOpening, t, language, focus]);
+    // How many cards of the list are on screen; a new search, order or filter starts again from the first page.
+    const [limit, setLimit] = useState(MASTERS_PAGE);
+    useEffect(() => setLimit(MASTERS_PAGE), [query, order, onlyOpening]);
+    const hidden = shown.length - limit;
 
     const play = (master: Master, color: MasterColor) => {
         // A game with a bot is saved to the player's archive: a guest must sign in first.
@@ -146,8 +153,14 @@ export function MastersPage() {
             {masters === null && !error && <p className="text-sm text-boxwood/70">{t('masters.loading')}</p>}
             {masters !== null && shown.length === 0 && <p className="text-sm text-boxwood/70" data-testid="masters-empty">{t('masters.empty')}</p>}
             <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {shown.map((master) => <MasterCard key={master.id} master={master} busy={busy} onPlay={play}/>)}
+                {shown.slice(0, limit).map((master) => <MasterCard key={master.id} master={master} busy={busy} onPlay={play}/>)}
             </ul>
+            {hidden > 0 && (
+                <button type="button" onClick={() => setLimit((n) => n + MASTERS_PAGE)} data-testid="masters-more"
+                        className={buttonClasses('secondary', 'md', 'self-center')}>
+                    {t('masters.showMore', {n: hidden})}
+                </button>
+            )}
         </div>
     );
 }

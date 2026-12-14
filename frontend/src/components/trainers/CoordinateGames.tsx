@@ -84,7 +84,7 @@ export function CoordinateGame({trainer, level, seed, onFinish}: Props) {
             }
         }, 250);
         return () => window.clearInterval(id);
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps -- one timer for the whole game
 
     const answer = (reply: string, square = reply) => {
         if (finished.current) return;

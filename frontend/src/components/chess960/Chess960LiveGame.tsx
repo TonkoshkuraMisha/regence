@@ -254,7 +254,7 @@ export function Chess960LiveGame() {
         if (!myTurn) return;
         send(premove, true);
         setPremove(null);
-    }, [myTurn, result, game?.gameId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [myTurn, result, game?.gameId]); // eslint-disable-line react-hooks/exhaustive-deps -- a premove fires once, when the turn comes
 
     const onSquare = (square: string) => {
         if (!game || result) return;

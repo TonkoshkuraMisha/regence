@@ -27,7 +27,7 @@ export function ClubTableSection({clubId}: { clubId: number }) {
     const load = () => clubsApi.tableStatus(clubId).then(setStatus, (err) => setError(errorMessage(err, 'common.networkError')));
     useEffect(() => {
         void load();
-    }, [clubId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [clubId]); // eslint-disable-line react-hooks/exhaustive-deps -- loads once per club
 
     const run = async (action: () => Promise<void>) => {
         setBusy(true);

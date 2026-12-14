@@ -3,7 +3,9 @@
 // All requests go to /api/v1/arenas (routes in src/api/arenas.py); rules, points, statuses and standings are computed by the server
 // (src/services/arena.py), the per-conference schedule — src/services/arena_schedule.py. The client only displays.
 
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {arrayOf, isBoolean, isNumber, isString, nullable, shape} from './responseShape';
+import type {Guard} from './responseShape';
 
 /** closing (33.1): no more pairings — the last games are finishing or time until the end is running; results — in finished. */
 export type ArenaStatus = 'scheduled' | 'running' | 'closing' | 'finished';
@@ -206,13 +208,37 @@ export interface ArenaChat {
 
 const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/arenas${path}`, init);
 
+// Shape checks of the arena answers the pages poll (task 48.16): the card fields every arena view draws, and for the
+// arena page its standings and the player's state. Other fields are checked when present; status and format words are
+// strings, so a word a newer server adds does not refuse the answer.
+const ARENA_CARD = {id: isNumber, status: isString, starts_at: isString, ends_at: isString, base_time_ms: isNumber,
+    increment_ms: isNumber};
+const ARENA_CARD_OPTIONAL = {schedule_key: nullable(isString), format: isString, rounds: isNumber, current_round: isNumber,
+    players: isNumber, berserk: isBoolean, open_games: isNumber, division: isNumber, parent_id: nullable(isNumber),
+    conference: nullable(isString), opponent_conference: nullable(isString), evening: isBoolean};
+export const isArenaInfo: Guard<ArenaInfo> = shape<ArenaInfo>(ARENA_CARD, ARENA_CARD_OPTIONAL);
+const isArenaStanding: Guard<ArenaStanding> = shape<ArenaStanding>(
+    {place: isNumber, score: isNumber},
+    {username: nullable(isString), games: isNumber, wins: isNumber, fire: isBoolean, rating: isNumber,
+        performance: nullable(isNumber), sheet: arrayOf(isNumber), fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber)},
+);
+/** The arena page (GET /arenas/{id}): the card, the standings and the player's state. */
+export const isArenaDetail: Guard<ArenaDetail> = shape<ArenaDetail>(
+    {...ARENA_CARD, standings: arrayOf(isArenaStanding)},
+    {...ARENA_CARD_OPTIONAL, event_id: nullable(isNumber),
+        me: nullable(shape<NonNullable<ArenaDetail['me']>>({joined: isBoolean, waiting: isBoolean},
+            {current_game_id: nullable(isNumber)}))},
+);
+/** The arena list (GET /arenas). */
+export const isArenaList: Guard<{ arenas: ArenaInfo[] }> = shape<{ arenas: ArenaInfo[] }>({arenas: arrayOf(isArenaInfo)});
+
 /** Arena endpoints. list, current, get and league are open without login; the rest require a token. */
 export const arenasApi = {
     /** Running, upcoming (6 hours ahead) and recently finished arenas. */
-    list: () => call<{ arenas: ArenaInfo[] }>(''),
+    list: () => apiChecked('/arenas', isArenaList),
     /** Lobby announcement: the running arena with the most players, otherwise the nearest by start; null — no arenas. */
     current: () => call<{ arena: ArenaInfo | null }>('/current'),
-    get: (id: number) => call<ArenaDetail>(`/${id}`),
+    get: (id: number) => apiChecked(`/arenas/${id}`, isArenaDetail),
     /** Monthly arena league of the current season in a time-control category. */
     league: (category: LeagueCategory) => call<ArenaLeague>(`/league?category=${category}`),
     /** arena_id — the division the player landed in (on overflow — not the arena that was requested). */

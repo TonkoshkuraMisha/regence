@@ -42,7 +42,7 @@ export function AddToRepertoire({moves}: { moves: string[] }) {
         };
     }, [logged]);
 
-    useEffect(() => setAdded(null), [moves.join(' ')]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => setAdded(null), [moves.join(' ')]); // eslint-disable-line react-hooks/exhaustive-deps -- the joined moves are the key
 
     if (!logged) return null;
 
