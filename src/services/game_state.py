@@ -713,8 +713,6 @@ class GameStateManager:
         await self.redis.set(f"user:{white_id}:current_game", str(game_id))
         await self.redis.set(f"user:{black_id}:current_game", str(game_id))
 
-    init_game = initialize_game  # the former method name, kept for compatibility (not used in src/)
-
     async def get_active_game_id(self, user_id: int) -> int | None:
         """
         The id of the game the player is playing now, or None. A stale link
@@ -1026,7 +1024,11 @@ class GameStateManager:
                     continue
 
     async def update_game_state(self, game_id: int, updates: JsonObject) -> None:
-        """Writes fields into the game hash without checking the status; for a running game update_if_in_progress is better."""
+        """
+        Writes fields into the game hash without checking the status - the tests' way to set up a state (the audit of
+        14.12 found no caller in src/). Production code writes through _update_if_in_progress or a claim: a plain HSET
+        after clear_game_state would recreate a stub of the hash without white_id.
+        """
         str_updates = {k: str(v) for k, v in updates.items()}
         await self.redis.hset(self._get_key(game_id), mapping=str_updates)
 
@@ -1728,7 +1730,8 @@ class GameStateManager:
                              final_pgn: str | None = None) -> JsonObject:
         """
         Records the game result in the DB: ratings by time-control category (if the game is rated), moves with telemetry,
-        PGN, ECO, product events, arena points, then the Redis cleanup. The anti-cheat assessment, the next Swiss round
+        PGN, ECO, product events, arena points, then the Redis cleanup (after the commit; its failure is logged, never
+        raised - the result is recorded). The anti-cheat assessment, the next Swiss round
         and queuing the analysis are not here: they run after the broadcast (finish_game_deferred, _after_finish).
         Returns the changes and the players' new ratings (for an already recorded game -- only the changes).
 
@@ -1888,10 +1891,16 @@ class GameStateManager:
         from src.services import arena as arena_service
         await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line))
         await db.commit()
-        await self._mark_finished_in_db(game_id)
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
-
-        await self.clear_game_state(game_id)
+        # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
+        # would take the already-recorded branch and the follow-up (anti-cheat, analysis) would never run. A leftover
+        # state stays in the pending registry; the reconciliation clears it through that branch. The registry entry goes
+        # last (review of #1008): taken out before a failed clear, nothing would ever retry the leftover state.
+        try:
+            await self.clear_game_state(game_id)
+            await self._mark_finished_in_db(game_id)
+        except Exception:
+            logger.exception("Game %s is recorded, but its Redis cleanup failed; the reconciliation will clear it", game_id)
 
         # The anti-cheat, the next Swiss round and the analysis run after the broadcast (finish_game_deferred).
         return {
@@ -1906,7 +1915,9 @@ class GameStateManager:
     async def handle_player_disconnect(self, user_id: int, manager: GameNotifier) -> None:
         """
         A player disconnected during the game: a mark and the disconnect moment are set in the state, the opponent is told
-        how long remains to wait before the disconnected player loses. The clocks keep running.
+        how long remains to wait before the disconnected player loses. The clocks keep running. Only the first leave of
+        an absence counts (audit 39.84): a second one (the board taken down, then the socket closed) neither restarts the
+        abandon wait and the claim window nor tells the opponent again.
         manager -- the connection manager (connection_manager) through which the message to the opponent goes.
         """
         game_id_str = await self.redis.get(f"user:{user_id}:current_game")
@@ -1925,7 +1936,7 @@ class GameStateManager:
         fresh = await self._update_if_in_progress(game_id, {
             f"{color}_disconnected": "true",
             f"{color}_disconnect_started_at": str(now_ms),
-        })
+        }, unless=lambda current: current.get(f"{color}_disconnected") == "true")
         if fresh is None:
             return
 
@@ -1975,12 +1986,14 @@ class GameStateManager:
         """Updates the fields of a running game; None if it is already finished (see _update_if_in_progress)."""
         return await self._update_if_in_progress(game_id, updates)
 
-    async def _update_if_in_progress(self, game_id: int, updates: JsonObject) -> GameState | None:
+    async def _update_if_in_progress(
+            self, game_id: int, updates: JsonObject, unless: StateGuard | None = None) -> GameState | None:
         """
         Atomically (WATCH/MULTI) updates the game fields only while it is in_progress.
         A plain hset after clear_game_state would recreate a "stub" of the hash without white_id and so on.
         It also recalculates the deadline in game_deadlines (disconnect marks, berserk and so on change).
-        Returns the state before the update or None if the game is no longer running.
+        unless(state) -> bool: when true on the state read inside the transaction, nothing is written (a mark already set).
+        Returns the state before the update, or None if the game is no longer running or `unless` held.
         """
         game_key = self._get_key(game_id)
         async with self.redis.pipeline(transaction=True) as pipe:
@@ -1988,7 +2001,7 @@ class GameStateManager:
                 try:
                     await pipe.watch(game_key)
                     raw = await pipe.hgetall(game_key)
-                    if not raw or raw.get("status") != "in_progress":
+                    if not raw or raw.get("status") != "in_progress" or (unless is not None and unless(_coerce_state(raw))):
                         await pipe.unwatch()
                         return None
                     str_updates = {k: str(v) for k, v in updates.items()}

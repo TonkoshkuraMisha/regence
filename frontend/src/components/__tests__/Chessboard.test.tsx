@@ -126,6 +126,8 @@ describe('The activity calendar on the main page (owner request 03.12)', () => {
         const stats = await screen.findByTestId('activity-stats');
         expect(stats).toHaveTextContent('2 games today');
         expect(stats).toHaveTextContent('4 days in a row');
+        // Below xl the calendar goes after the lobby (visual pass, step 18); on a wide screen it keeps its place on top.
+        expect(screen.getByTestId('hall-activity')).toHaveClass('order-last', 'xl:order-none');
 
         await openBots();
         await act(async () => {

@@ -507,10 +507,12 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     if not await manager.add_spectator(game.game_id, ctx.user.id):
         await ctx.error("spectators_full")      # MAX_SPECTATORS_PER_GAME (task 39.40)
         return
-    # The child rule once more, now that the viewer is on the list (task 45.20, A-7): a player who turned kid mode on
-    # between the check above and the join had their watchers swept (kid_watchers) before this one was there. Read after
-    # the join, either the sweep saw this spectator or this read sees the kid mode - no window is left.
-    if await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
+    # The child and block rules once more, now that the viewer is on the list (task 45.20, A-7; audit 39.84 for blocks):
+    # kid mode turned on, or a block made, between the check above and the join had its watchers swept (kid_watchers)
+    # before this one was there. Read after the join, either the sweep saw this spectator or this read sees the change -
+    # no window is left.
+    if (await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id))
+            or await contact_rules.blocked_among(ctx.db, ctx.user.id, (game.white_id, game.black_id))):
         await manager.remove_spectator(game.game_id, ctx.user.id)
         await ctx.error("spectate_unavailable")
         return

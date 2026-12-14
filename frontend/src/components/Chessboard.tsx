@@ -1783,10 +1783,14 @@ export default function Chessboard() {
 
                 {/* The player's own activity calendar (owner request 03.12.2026): games by day over the year, today's
                     games and the run of days in a row. Hidden while a game is on so the column serves the game; the key
-                    refetches it after every finished game of the session. */}
+                    refetches it after every finished game of the session. Below xl (a phone, a narrow window) it goes last
+                    in the column (visual pass, step 18): there the column stacks under the board, and the open
+                    challenges a player came for sat a whole screen below the calendar. */}
                 {!guest && currentUsername && !gameRunning && (
-                    <ActivityCalendar key={sessionStats.wins + sessionStats.losses + sessionStats.draws}
-                                      username={currentUsername} compact/>
+                    <div className="order-last xl:order-none" data-testid="hall-activity">
+                        <ActivityCalendar key={sessionStats.wins + sessionStats.losses + sessionStats.draws}
+                                          username={currentUsername} compact/>
+                    </div>
                 )}
 
                 {gameId && <PvpGameStatus gameOverResult={gameOverResult} isRatedGame={isRatedGame}/>}
