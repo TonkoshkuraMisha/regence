@@ -57,3 +57,22 @@ async def test_blocking_a_watcher_takes_the_view_away_mid_game(client, db_sessio
 
     assert response.status_code == 200
     assert await ws_module.manager.get_spectator_ids(612) == {bystander.id}
+
+
+async def test_a_block_still_answers_as_done_when_the_spectator_sweep_fails(client, db_session, monkeypatch):
+    """The review of #1013: the block is stored before the sweep; Redis down in the sweep must not turn it into a 500."""
+    from src.core.security import create_user_token
+    from src.services import kid_watchers
+
+    blocker, watcher = users = [User(username=n, hashed_password="x") for n in ("blocker_r", "watcher_r")]
+    db_session.add_all(users)
+    await db_session.commit()
+
+    async def redis_down(*args, **kwargs):
+        raise ConnectionError("redis is down")
+
+    monkeypatch.setattr(kid_watchers, "drop_blocked_spectators", redis_down)
+    response = client.post(f"/api/v1/messages/block/{watcher.username}",
+                           headers={"Authorization": f"Bearer {create_user_token(blocker)}"})
+    assert response.status_code == 200
+    assert watcher.username in response.json()["blocked"]
