@@ -56,8 +56,6 @@ import type {TournamentGameStart} from '../services/tournaments';
 import {abortMyGame} from '../services/tournaments';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
 import {pickFirstOpponent} from '../services/onboarding';
-import type {FirstGameStart} from '../services/onboarding';
-import type {MasterGameStart} from '../services/masters';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
@@ -91,6 +89,7 @@ import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {scrollMoveIntoList} from './chessboard/scrollMove';
+import {boardRouteIntent, startsBotGame} from './chessboard/routeIntent';
 import {stepView} from './chessboard/viewNavigation';
 import {useClickOutside} from '../hooks/useClickOutside';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
@@ -1227,7 +1226,9 @@ export default function Chessboard() {
     // Tournament game (task 15.3): the hall's time control is set to the tournament one, and the game starts when it is applied:
     // that way the time increments of the player and the bot match the tournament's, and the server will accept saving.
     const routeLocation = useLocation();
-    const tournamentStart = (routeLocation.state as { tournamentGame?: TournamentGameStart } | null)?.tournamentGame;
+    // What the page that sent the player here asks for (chessboard/routeIntent.ts).
+    const routeIntent = boardRouteIntent(routeLocation.state);
+    const tournamentStart = routeIntent.tournamentGame;
     // A tournament game waiting until its time control is applied (the first effect sets it, the second starts it).
     const [pendingTournament, setPendingTournament] = useState<TournamentGameStart | null>(null);
     // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner.
@@ -1323,8 +1324,7 @@ export default function Chessboard() {
     const resumedBotGameRef = useRef(false);
     useEffect(() => {
         if (resumedBotGameRef.current || !currentUsername || gameId || activeBot || spectatingGameId) return;
-        const routeState = routeLocation.state as Record<string, unknown> | null;
-        if (routeState && (routeState.tournamentGame || routeState.guestGame || routeState.firstGame)) return;
+        if (startsBotGame(boardRouteIntent(routeLocation.state))) return;
         resumedBotGameRef.current = true;
         const snapshot = loadBotGameSnapshot(currentUsername);
         if (!snapshot) return;
@@ -1386,7 +1386,7 @@ export default function Chessboard() {
 
     // A game against a master of the past from the catalog (task 28.5): the same character as in the "Time Machine", but outside a tournament.
     // On the board the name is in the player's language, the game goes to the archive under the name from the PGN.
-    const guestGame = (routeLocation.state as { guestGame?: MasterGameStart } | null)?.guestGame;
+    const guestGame = routeIntent.guestGame;
     useEffect(() => {
         if (!guestGame || gameId || (activeBot && !gameOverResult)) return;
         navigate('.', {replace: true, state: null});
@@ -1395,7 +1395,7 @@ export default function Chessboard() {
     }, [guestGame]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // The first game after registration (task 17.8): an archetype by the starting rating, the player plays White.
-    const firstGame = (routeLocation.state as { firstGame?: FirstGameStart } | null)?.firstGame;
+    const firstGame = routeIntent.firstGame;
     useEffect(() => {
         if (!firstGame || gameId || (activeBot && !gameOverResult)) return;
         navigate('.', {replace: true, state: null});
@@ -1412,8 +1412,7 @@ export default function Chessboard() {
     }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
-    const location = useLocation();
-    const analyzeFen = (location.state as { analyzeFen?: string } | null)?.analyzeFen;
+    const analyzeFen = routeIntent.analyzeFen;
     useEffect(() => {
         if (!analyzeFen || gameId || activeBot) return;
         if (handleLoadFen(analyzeFen) === null) coach.setEnabled(true);
@@ -1422,7 +1421,7 @@ export default function Chessboard() {
 
     // "Watch" from the "Viewing" page (16.3): spectator mode for a game from location.state. Watching goes through the
     // game socket, which only a signed-in player has: a guest is asked to sign in.
-    const spectateId = (location.state as { spectate?: number } | null)?.spectate;
+    const spectateId = routeIntent.spectate;
     useEffect(() => {
         if (!spectateId || gameId) return;
         if (guest) requestSignIn();
@@ -1431,7 +1430,7 @@ export default function Chessboard() {
     }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // A direct challenge from the profile (17.1): we create a private invitation and, once the server has created it, send it to the opponent.
-    const challengeTarget = (location.state as { challenge?: string } | null)?.challenge;
+    const challengeTarget = routeIntent.challenge;
     const pendingChallenge = useRef<string | null>(null);
     const [challengeSent, setChallengeSent] = useState<OwnChallenge | null>(null);
     // The invitation the player withdrew: a challenge still on its way to the server must not bring its card back.
