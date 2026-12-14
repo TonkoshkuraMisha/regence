@@ -10,6 +10,7 @@ import {isSimulList, isSimulView} from '../simuls';
 import {isEventCard, isEventList} from '../events';
 import {isLeagueTable, isMyTeam} from '../teams';
 import {isInbox} from '../social';
+import {isBotGameList, isLiveGameList} from '../watch';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from '../responseShape';
 
 describe('responseShape', () => {
@@ -246,5 +247,26 @@ describe('isInbox', () => {
         expect(isInbox({unread: 2})).toBe(false);
         expect(isInbox({unread: 1, items: [{...item, read: 'no'}]})).toBe(false);
         expect(isInbox({unread: 1, items: [{...item, payload: null}]})).toBe(false);
+    });
+});
+
+describe('watch lists', () => {
+    // The rows of GET /profile/games/live and GET /watch/bot-games.
+    const live = {game_id: 9, white_id: 1, black_id: 2, white_username: 'anna', white_rating: 1500, black_username: 'bo',
+        black_rating: 1490, white_bot: false, black_bot: true, is_rated: true, category: 'blitz', base_time_ms: 180000,
+        increment_ms: 2000, state_version: 14, spectators_count: 3};
+    const bot = {username: 'kosh', bot_id: 'morphy', player_color: 'black', fen: '8/8/8/8/8/8/8/8 w - - 0 1',
+        last_move: 'e7e5', move_number: 2};
+
+    it('the server\'s rows and empty lists fit', () => {
+        expect(isLiveGameList([live])).toBe(true);
+        expect(isLiveGameList([])).toBe(true);
+        expect(isBotGameList([bot])).toBe(true);
+    });
+
+    it('a broken row or a non-list does not', () => {
+        expect(isLiveGameList([{...live, spectators_count: null}])).toBe(false);
+        expect(isLiveGameList({games: [live]})).toBe(false);
+        expect(isBotGameList([{...bot, move_number: '2'}])).toBe(false);
     });
 });

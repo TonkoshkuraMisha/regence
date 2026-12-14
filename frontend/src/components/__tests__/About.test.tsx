@@ -68,6 +68,14 @@ describe('About', () => {
         const carlsen = within(table).getByRole('link', {name: 'Magnus Carlsen'});
         expect(carlsen.getAttribute('href')).toContain('commons.wikimedia.org');
     });
+
+    it('on a phone each portrait is a short card whose author line says what it is (visual pass, step 25)', () => {
+        renderAbout();
+        const table = screen.getByTestId('portrait-credits');
+        expect(table).toHaveClass('data-table-stack');
+        const authors = table.querySelectorAll('td[data-label="Author of the image"]');
+        expect(authors).toHaveLength(Object.keys(portraitCredits).length);
+    });
 });
 
 describe('piece sets', () => {

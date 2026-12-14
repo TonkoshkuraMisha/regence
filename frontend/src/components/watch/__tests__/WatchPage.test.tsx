@@ -130,4 +130,12 @@ describe('Watch: a failed load of the running games (task 48.12)', () => {
         expect(await screen.findByTestId('watch-live-empty')).toBeInTheDocument();
         expect(screen.queryByTestId('watch-live-failed')).toBeNull();
     });
+
+    it('a broken list of running games says so instead of drawing cards from it (task 48.16)', async () => {
+        stub([{game_id: 9, white_username: 'anna', white_rating: '1500', black_username: 'bo', black_rating: 1490,
+            base_time_ms: 180000, increment_ms: 0, spectators_count: 0}]);
+        renderPage();
+        expect(await screen.findByTestId('watch-live-failed')).toHaveTextContent('The server sent an unexpected answer');
+        expect(screen.queryByTestId('watch-live-empty')).toBeNull();
+    });
 });

@@ -494,7 +494,11 @@ export default function Profile() {
                                                     className="text-xs font-mono text-boxwood/50">({game.black_rating})</span>}
                                             </div>
                                         </td>
-                                        <td className="col-start-2 row-start-1 row-span-2 self-center text-right sm:text-center sm:px-4 sm:py-4">
+                                        {/* On a phone the result column is at most 6rem wide: a long result ("win by
+                                            no-show") takes two lines instead of squeezing both names into four (visual
+                                            pass, step 27). */}
+                                        <td className="col-start-2 row-start-1 row-span-2 self-center text-right max-w-24 sm:max-w-none sm:text-center sm:px-4 sm:py-4"
+                                            data-testid="history-result">
                                             <div className={`font-bold font-serif ${resultColor}`}>
                                                 {resultText} <span
                                                 className="block sm:inline text-xs opacity-70 sm:ml-1">({game.result})</span>
@@ -541,7 +545,10 @@ export default function Profile() {
                 </div>
 
                 {gamesTotal > GAMES_PAGE_SIZE && (
-                    <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-amber-900/40 bg-black/20 font-sans text-sm">
+                    // On a phone the page count takes its own line above the two buttons, instead of four lines
+                    // squeezed between them (visual pass, step 28).
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 sm:px-5 py-3 border-t border-amber-900/40 bg-black/20 font-sans text-sm"
+                         data-testid="games-pager">
                         <button
                             type="button"
                             disabled={gamesPage === 0}
@@ -550,7 +557,8 @@ export default function Profile() {
                         >
                             {t('profile.newer')}
                         </button>
-                        <span className="text-boxwood/70 font-mono">
+                        <span className="text-boxwood/70 font-mono max-sm:order-first max-sm:basis-full max-sm:text-center"
+                              data-testid="games-pager-count">
                             {t('profile.page', {page: gamesPage + 1, pages: totalPages, total: gamesTotal})}
                         </span>
                         <button

@@ -93,6 +93,14 @@ describe('Leaderboard', () => {
         expect(screen.queryByRole('columnheader', {name: 'Profile'})).toBeNull();
     });
 
+    it('a name is never capped in width: it breaks only when it does not fit, never with an ellipsis (visual pass, step 26)', async () => {
+        stubLeaderboardFetch((category) => okJson(TOP_BY_CATEGORY[category] ?? []));
+        renderLeaderboard();
+        const name = await screen.findByRole('link', {name: 'Alice B'});
+        expect(name.className).not.toMatch(/max-w-|truncate|text-ellipsis/);
+        expect(name).toHaveClass('wrap-anywhere');
+    });
+
     it('the "To the board" button leads to the home page', async () => {
         stubLeaderboardFetch(() => okJson([]));
         renderLeaderboard();

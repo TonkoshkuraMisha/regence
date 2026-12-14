@@ -3,10 +3,13 @@
 // report of 11.12.2026), master archive with filters, "Game of the day" and "fun collections" (/watch/*).
 // Routes - src/api/watch.py and src/api/profile.py (ongoing games); all open without sign-in. The archive - historical
 // master games loaded from PGN (src/db/seed.py); collections are precomputed by scripts/build_collections.py
-// (table collection_entries), the server only serves them.
+// (table collection_entries), the server only serves them. The two polled lists - games between people and games
+// against bots - are checked on arrival against the rows the server builds (task 48.16).
 
 import type {LiveGameItem} from '../components/chessboard/types';
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {arrayOf, isBoolean, isNumber, isString, shape} from './responseShape';
+import type {Guard} from './responseShape';
 
 /** Master archive game in a list: players, year, place, result and opening code. */
 export interface ArchiveGame {
@@ -46,6 +49,20 @@ export interface ArchiveFilters {
 export const COLLECTIONS = ['shortest', 'checks', 'capture_streak', 'peaceful', 'promotions', 'pawn_wars', 'stalemates'] as const;
 export type CollectionKey = typeof COLLECTIONS[number];
 
+/**
+ * A game between people in progress (src/api/profile.py get_live_games): the players, their ratings, the control and the
+ * spectators; the bot marks, the rating flag and the category are checked when present.
+ */
+export const isLiveGameList: Guard<LiveGameItem[]> = arrayOf(shape<LiveGameItem>({
+    game_id: isNumber, white_username: isString, white_rating: isNumber, black_username: isString, black_rating: isNumber,
+    base_time_ms: isNumber, increment_ms: isNumber, spectators_count: isNumber,
+}, {is_rated: isBoolean, white_bot: isBoolean, black_bot: isBoolean, category: isString}));
+
+/** A game of a player against a bot (src/api/watch.py bot_games): the player, the bot, the position and the last move. */
+export const isBotGameList: Guard<BotGameItem[]> = arrayOf(shape<BotGameItem>({
+    username: isString, bot_id: isString, player_color: isString, fen: isString, last_move: isString, move_number: isNumber,
+}));
+
 /** GET to /api/v1 via the shared http.ts wrapper (the token is sent if the player is signed in; open routes ignore it). */
 const get = <T>(path: string) => apiRequest<T>(path);
 
@@ -54,9 +71,9 @@ export const PAGE_SIZE = 20;
 
 export const watchApi = {
     /** Games between humans in progress right now. */
-    live: () => get<LiveGameItem[]>('/profile/games/live'),
+    live: () => apiChecked('/profile/games/live', isLiveGameList),
     /** Games of players against bots in progress (positions after the bots' last replies). */
-    botGames: () => get<BotGameItem[]>('/watch/bot-games'),
+    botGames: () => apiChecked('/watch/bot-games', isBotGameList),
     archive: (filters: ArchiveFilters) => {
         const params = new URLSearchParams({limit: String(PAGE_SIZE)});
         for (const [key, value] of Object.entries(filters)) {
