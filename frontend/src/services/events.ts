@@ -3,10 +3,14 @@
 // the lists, announcing, entering, check-in, a requested bye, leaving and cancelling; the organiser's list of players,
 // removing one with a reason and the organiser's log (task 47.5). All requests go to /api/v1/events
 // (routes in src/api/events.py); who may enter, the limits and the rounds are the server's (src/services/events.py,
-// event_rules.py) - the client only shows. The games and the table are the tournament's arena page (/arenas/:id).
+// event_rules.py) - the client only shows. The games and the table are the tournament's arena page (/arenas/:id). The
+// lists and the card are checked on arrival against the shape events._view builds (task 48.16).
 
+import {isArenaInfo} from './arenas';
 import type {ArenaInfo} from './arenas';
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {arrayOf, isBoolean, isNumber, isString, nullable, shape} from './responseShape';
+import type {Guard} from './responseShape';
 
 /** Who may enter: anyone, a club, a league team, the invited players, whoever has the code (never by strength). */
 export type EventAudience = 'open' | 'club' | 'team' | 'invited' | 'code';
@@ -100,13 +104,36 @@ export interface EventBody {
 }
 
 const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/events${path}`, init);
+
+/** The viewer's own state on a card (events._view, "me"): every flag is sent to a signed-in viewer. */
+const isEventMe: Guard<EventMe> = shape<EventMe>({
+    joined: isBoolean, organizer: isBoolean, may_enter: isBoolean, needs_code: isBoolean, checked_in: isBoolean,
+    withdrawn: isBoolean, checkin_open: isBoolean, skip_round: nullable(isNumber), requested_byes: isNumber,
+    removed: isBoolean,
+});
+
+/**
+ * A tournament card (events._view): its own fields and its arena's. The organiser is null for a hidden child or a
+ * deleted account; "me" only for a signed-in viewer, the club or team id only for those let in, the code only for the
+ * organiser.
+ */
+export const isEventCard: Guard<EventCard> = shape<EventCard>({
+    id: isNumber, title: isString, description: isString, audience: isString, max_players: isNumber, players: isNumber,
+    organizer_id: nullable(isNumber), organizer: nullable(isString), checkin_minutes: isNumber, late_rounds: isNumber,
+    round_gap_s: isNumber, next_round_at: nullable(isString), cancelled: isBoolean, arena: isArenaInfo,
+}, {
+    me: isEventMe, organizer_hidden: isBoolean, audience_ref: nullable(isNumber), entry_code: nullable(isString),
+});
+
+/** A list of tournament cards. */
+export const isEventList: Guard<{ events: EventCard[] }> = shape<{ events: EventCard[] }>({events: arrayOf(isEventCard)});
 const post = <T>(path: string, body?: unknown) =>
     call<T>(path, {method: 'POST', ...(body === undefined ? {} : {body: JSON.stringify(body)})});
 
 /** Event endpoints; list and get are open without sign-in, the rest need it. */
 export const eventsApi = {
-    list: (scope: EventScope) => call<{ events: EventCard[] }>(`?scope=${scope}`),
-    get: (id: number) => call<EventCard>(`/${id}`),
+    list: (scope: EventScope) => apiChecked(`/events?scope=${scope}`, isEventList),
+    get: (id: number) => apiChecked(`/events/${id}`, isEventCard),
     create: (body: EventBody) => post<EventCard>('', body),
     join: (id: number, code?: string) => post<EventCard>(`/${id}/join`, code ? {code} : undefined),
     checkIn: (id: number) => post<EventCard>(`/${id}/check-in`),
