@@ -23,10 +23,13 @@ before any await, and then its presence marks in Redis. A socket that fails a se
 (task 51.6), ahead of the connection handler; a board it showed waits in _lost_boards until the handler's disconnect,
 which still judges the leave of the last board.
 
-Delivery: a message is sent at once to the user's local sockets and is always published
-to the channel `user:{uid}` with the id of the sending worker. The other workers deliver it to their
-tabs of this user, the sender skips its own message (no duplicates). A message for everybody (the drain warning
-before a restart, task 35.10) goes the same way through the channel BROADCAST_CHANNEL.
+Delivery: a message is always published to the channel `user:{uid}` with the id of the sending worker, then sent to the
+user's local sockets - all of them at once, each send bounded by WS_SEND_TIMEOUT_S (audit 39.81: one after another, every
+stuck tab added a timeout, and the publish waited for them). The other workers deliver it to their tabs of this user, the
+sender skips its own message (no duplicates). The listener does not wait for those deliveries: each user's messages from
+other workers go through that user's own chain (_queue_remote), in order, so a stuck tab of one player holds only that
+player's messages; past REMOTE_BACKLOG_MAX waiting ones their tabs are closed to resync. A message for everybody (the
+drain warning before a restart, task 35.10) goes through the channel BROADCAST_CHANNEL.
 
 Spectators (task 39.40): a game takes at most MAX_SPECTATORS_PER_GAME; its events reach them in the background, in
 order, SPECTATOR_SEND_CONCURRENCY at a time - the mover and the timeout leader never wait for a slow spectator.
@@ -84,6 +87,10 @@ MAX_SPECTATORS_PER_GAME = 500
 SPECTATOR_SEND_CONCURRENCY = 32
 # While the Redis subscription keeps failing, one warning per this many failed passes (~10 s), not a silent debug line.
 PUBSUB_WARN_EVERY = 20
+# Messages from other workers waiting for one player's local tabs (audit 39.81). Each player's arrive in order in their own
+# chain, so one player's stuck tab no longer holds every other player's messages on this worker; a player whose tabs fall
+# this far behind has them closed (1013, like a timed-out send) - they reconnect and get their game snapshot.
+REMOTE_BACKLOG_MAX = 64
 
 
 def _presence_key(uid: int) -> str:
@@ -134,6 +141,12 @@ class ConnectionManager:
         self._lost_boards: dict[WebSocket, tuple[int, str]] = {}
         # websocket -> (user_id, connection_id in the Redis presence)
         self._connections: dict[WebSocket, tuple[int, str]] = {}
+        # Per player, the last task of the chain that delivers messages from other workers in order, and how many of the
+        # chain's messages are still undelivered (_queue_remote, audit 39.81).
+        self._remote_tails: dict[int, asyncio.Task[None]] = {}
+        self._remote_backlog: dict[int, int] = {}
+        # Fire-and-forget closes of a player too far behind, kept referenced until they end (_track).
+        self._side_tasks: set[asyncio.Task[None]] = set()
         self.redis = redis_client
         self.pubsub = self.redis.pubsub()
         self._listener_task: asyncio.Task[None] | None = None
@@ -204,7 +217,7 @@ class ConnectionManager:
                 if channel == BROADCAST_CHANNEL:
                     await self._deliver_to_everyone_local(raw)
                 elif channel.startswith("user:"):
-                    await self._on_remote_message(int(channel.split(":")[1]), raw)
+                    self._queue_remote(int(channel.split(":")[1]), raw)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -214,6 +227,54 @@ class ConnectionManager:
                                    failures + 1, e)
                 failures += 1
                 await asyncio.sleep(0.5)
+
+    def _queue_remote(self, uid: int, raw: str) -> None:
+        """
+        Hands a message from another worker to the player's own delivery chain (audit 39.81): the listener no longer
+        awaits the delivery, so a stuck tab of one player (up to WS_SEND_TIMEOUT_S per message) holds only that player's
+        later messages, which keep their order. Past REMOTE_BACKLOG_MAX undelivered ones the player's tabs are closed and
+        the message dropped: they resync from the snapshot on reconnect, as after a timed-out send.
+        """
+        backlog = self._remote_backlog.get(uid, 0)
+        if backlog >= REMOTE_BACKLOG_MAX:
+            logger.warning("User %s has %s undelivered messages from other workers; closing their tabs to resync",
+                           uid, backlog)
+            for ws in list(self._user_sockets.get(uid, set())):
+                self._track(asyncio.create_task(self._close_quietly(ws)))
+            return
+        self._remote_backlog[uid] = backlog + 1
+        task = asyncio.create_task(self._deliver_remote_after(self._remote_tails.get(uid), uid, raw))
+        self._remote_tails[uid] = task
+        task.add_done_callback(functools.partial(self._remote_delivered, uid))
+
+    async def _deliver_remote_after(self, previous: asyncio.Task[None] | None, uid: int, raw: str) -> None:
+        """One link of a player's chain: waits for the previous message (whatever became of it), then delivers this one."""
+        if previous is not None:
+            await asyncio.wait([previous])
+        try:
+            await self._on_remote_message(uid, raw)
+        except Exception:
+            logger.exception("Delivering a message from another worker to user %s failed", uid)
+
+    def _remote_delivered(self, uid: int, task: asyncio.Task[None]) -> None:
+        """A link finished: count it off the backlog and forget the chain once its last link is done."""
+        left = self._remote_backlog.get(uid, 1) - 1
+        if left > 0:
+            self._remote_backlog[uid] = left
+        else:
+            self._remote_backlog.pop(uid, None)
+        if self._remote_tails.get(uid) is task:
+            del self._remote_tails[uid]
+
+    async def settle_remote_deliveries(self) -> None:
+        """Waits for the messages from other workers still being delivered (a shutdown, tests)."""
+        while self._remote_tails:
+            await asyncio.wait(list(self._remote_tails.values()))
+
+    def _track(self, task: asyncio.Task[None]) -> None:
+        """Keeps a fire-and-forget task referenced until it ends (an unreferenced task may be collected mid-way)."""
+        self._side_tasks.add(task)
+        task.add_done_callback(self._side_tasks.discard)
 
     async def _on_remote_message(self, uid: int, raw: str) -> None:
         """A message for a user, published by another worker."""
@@ -582,15 +643,14 @@ class ConnectionManager:
         uid = int(user_id)
         sockets = list(self._user_sockets.get(uid, set()))
 
-        delivered = False
         dead_sockets: list[WebSocket] = []
 
-        for ws in sockets:
+        async def send(ws: WebSocket) -> bool:
             try:
                 # A bounded send (task 35.8): a client that cannot take a message in WS_SEND_TIMEOUT_S is dropped and
                 # resyncs on reconnect, instead of holding up the moves of the opponent and the spectators.
                 await asyncio.wait_for(ws.send_text(raw_text), timeout=settings.WS_SEND_TIMEOUT_S)
-                delivered = True
+                return True
             except TimeoutError:
                 logger.warning("Dropping a WebSocket of user %s: a send took longer than %ss", uid,
                                settings.WS_SEND_TIMEOUT_S)
@@ -598,6 +658,10 @@ class ConnectionManager:
                 await self._close_quietly(ws)
             except Exception:
                 dead_sockets.append(ws)
+            return False
+
+        # All the player's tabs at once (audit 39.81): one after another, each stuck tab added its WS_SEND_TIMEOUT_S.
+        delivered = any(await asyncio.gather(*(send(ws) for ws in sockets)))
 
         for dead_ws in dead_sockets:
             await self._drop_dead_socket(uid, dead_ws)
@@ -624,18 +688,18 @@ class ConnectionManager:
 
     async def send_personal_message(self, message: dict[str, Any], user_id: int) -> None:
         """
-        Delivers a message to the user's tabs on this worker and publishes it for
-        the other workers (a user may have tabs on several processes).
+        Publishes a message for the other workers (a user may have tabs on several processes), then delivers it to the
+        user's tabs on this worker. Publishing first (audit 39.81): a stuck local tab, held up to WS_SEND_TIMEOUT_S, used
+        to delay the copy for the user's tabs elsewhere too.
         """
         uid = int(user_id)
         payload_str = json.dumps(message)
-        await self._deliver_local(uid, payload_str)
-
         envelope = json.dumps({"origin": self.worker_id, "data": payload_str})
         try:
             await self.redis.publish(f"user:{uid}", envelope)
         except Exception as exc:
             logger.error("Failed to publish message for user %s: %s", uid, exc)
+        await self._deliver_local(uid, payload_str)
 
     async def broadcast_all(self, message: dict[str, Any]) -> None:
         """A message for every connected player: delivered to this worker's sockets and published for the others."""

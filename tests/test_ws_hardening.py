@@ -171,3 +171,28 @@ def test_a_wrong_site_address_in_production_is_named(monkeypatch, environment, u
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", url)
     monkeypatch.setattr(settings, "ENVIRONMENT", environment)
     assert settings.public_base_url_problem == problem
+
+
+async def test_the_opponent_gets_a_move_while_the_movers_tab_is_stuck(monkeypatch):
+    """Audit 39.81: white's tabs were served first, so a stuck tab of the mover held black's move_made (black's clock ran)."""
+    from src.api import websockets as ws_module
+
+    sent: list[int] = []
+    release = asyncio.Event()
+
+    async def send_personal(message, user_id):
+        if user_id == 1:
+            await release.wait()
+        sent.append(user_id)
+
+    async def to_spectators(game_id, payload):
+        return None
+
+    monkeypatch.setattr(ws_module.manager, "send_personal_message", send_personal)
+    monkeypatch.setattr(ws_module.manager, "broadcast_to_spectators", to_spectators)
+    task = asyncio.create_task(ws_module.broadcast_to_game_participants_and_spectators(9, 1, 2, {"event": "move_made"}))
+    await asyncio.sleep(0.01)
+    assert sent == [2]
+    release.set()
+    await task
+    assert sent == [2, 1]
