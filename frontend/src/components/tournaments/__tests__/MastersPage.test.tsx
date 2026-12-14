@@ -8,7 +8,7 @@ import {setToken} from '../../../services/authToken';
 import {birthYear, matchesQuery, sortMasters} from '../../../services/masters';
 import type {Master} from '../../../services/masters';
 import {guestName} from '../../../services/timeMachine';
-import {MastersPage} from '../MastersPage';
+import {MASTERS_PAGE, MastersPage} from '../MastersPage';
 
 const CONFIG = {target_elo: 2400, aggression: 30};
 const MASTERS: Master[] = [
@@ -97,6 +97,25 @@ describe('masters page', () => {
         expect(screen.getByTestId('masters-count')).toHaveTextContent('3 masters');
         // By default — by strength.
         expect(order()).toEqual(['master-keres', 'master-kieseritzky', 'master-mucklow']);
+    });
+
+    it('a long list shows a page of cards and "Show more"; a new search starts from the top (visual step 22)', async () => {
+        const many: Master[] = Array.from({length: MASTERS_PAGE + 5}, (_, i) => ({
+            id: `m${i}`, pgn_name: `Master ${i}`, era: null, rating: 2000 - i, events: [], openings: {white: [], black: []},
+        }));
+        stub(() => ({guests: many}));
+        renderPage();
+        await screen.findByTestId('master-m0');
+
+        expect(screen.getAllByRole('listitem')).toHaveLength(MASTERS_PAGE);
+        expect(screen.getByTestId('masters-count')).toHaveTextContent(`${MASTERS_PAGE + 5} masters`);
+        fireEvent.click(screen.getByTestId('masters-more'));
+        expect(screen.getAllByRole('listitem')).toHaveLength(MASTERS_PAGE + 5);
+        expect(screen.queryByTestId('masters-more')).not.toBeInTheDocument();
+
+        fireEvent.change(screen.getByTestId('masters-order'), {target: {value: 'name'}});
+        expect(screen.getAllByRole('listitem')).toHaveLength(MASTERS_PAGE);
+        expect(screen.getByTestId('masters-more')).toHaveTextContent('Show more (5 left)');
     });
 
     it('search, order and "only with a signature opening" change the list', async () => {
