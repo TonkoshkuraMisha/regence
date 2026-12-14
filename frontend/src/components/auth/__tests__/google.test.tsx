@@ -74,6 +74,23 @@ describe('GoogleSignupModal', () => {
         expect(onDone).toHaveBeenCalledWith('jwt-google', '/puzzles');
         expect(getToken()).toBe('jwt-google');
     });
+
+    it('a sign-up answer without a token - the unexpected-answer message, nothing is stored (task 48.16)', async () => {
+        stub((_url, method) => (method === 'POST'
+            ? {body: {next: '/puzzles'}}
+            : {body: {username: 'Ann', email: null}}));
+        const onDone = vi.fn();
+        render(<GoogleSignupModal token="tok-123" inviteOnly={false} onDone={onDone} onClose={() => undefined}/>);
+        expect(await screen.findByDisplayValue('Ann')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('auth-age-adult'));
+        fireEvent.click(screen.getByTestId('auth-terms'));
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('google-signup-submit'));
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('The server sent an unexpected answer');
+        expect(onDone).not.toHaveBeenCalled();
+        expect(getToken()).toBeNull();
+    });
 });
 
 describe('SignInMethodsSection', () => {
