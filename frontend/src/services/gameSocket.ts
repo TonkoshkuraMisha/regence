@@ -36,6 +36,7 @@ import {clearToken, getToken, onTokenChange, refreshOutcome, tokenSubject} from 
 import {addBreadcrumb} from './breadcrumbs';
 import {CONNECTION_STATE_EVENT} from './connectionState';
 import {PROTOCOL_VERSION} from './wsProtocol';
+import {isRecord} from './responseShape';
 import type {ConnectionState} from './connectionState';
 
 /** Milliseconds on a monotonic clock: ages and silences, never the wall-clock time (task 39.73). */
@@ -191,13 +192,13 @@ class GameWebSocketService {
      * Hands an event to each listener on its own: one that throws is logged with the event's name and the others still
      * get it (task 39.30 - one throwing listener used to cut the rest off, logged as a JSON error).
      */
-    private dispatch(callbacks: EventCallback[] | undefined, data: any) {
+    private dispatch(callbacks: EventCallback[] | undefined, data: Record<string, unknown>) {
         for (const callback of [...(callbacks ?? [])]) {
             try {
                 callback(data);
             } catch (e) {
                 // The event name comes from the server: an argument, never part of the format string.
-                console.error('WebSocket listener failed for event', String(data?.event), e);
+                console.error('WebSocket listener failed for event', String(data.event), e);
             }
         }
     }
@@ -321,14 +322,21 @@ class GameWebSocketService {
             // The server spoke: the connection really works. Reset the backoff here, not on open - a server that
             // accepts and closes at once must still meet a growing pause (independent review of C-03).
             this.failures = 0;
-            let data: any;
+            let parsed: unknown;
             try {
-                data = JSON.parse(event.data);
+                parsed = JSON.parse(event.data);
             } catch (e) {
                 console.error('Failed to parse WebSocket JSON:', e);
                 return;
             }
-            const eventType = data?.event;
+            // Every server frame is an object with an event name (src/api/websockets.py); anything else is dropped here,
+            // before a listener reads fields of it (task 48.16).
+            if (!isRecord(parsed)) {
+                console.error('WebSocket frame is not an object');
+                return;
+            }
+            const data = parsed;
+            const eventType = String(data.event);
             this.noteAnswer(data);
             // The server measures the network delay itself (task 35.9a): a ping is answered at once, before any
             // listener, so the round trip is not stretched by the page's own work.
@@ -337,7 +345,7 @@ class GameWebSocketService {
                 this.send('pong', {n: data.n});
                 return;
             }
-            if (eventType !== 'clock_update') addBreadcrumb('socket', `event ${String(eventType)}`);
+            if (eventType !== 'clock_update') addBreadcrumb('socket', `event ${eventType}`);
             this.dispatch(this.listeners[eventType], data);
             this.dispatch(this.listeners['*'], data);
         };
@@ -534,7 +542,7 @@ class GameWebSocketService {
      * connecting (the connection is started right here); only chat and probes (DROPPABLE_WHILE_WAITING) are bounded
      * by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS. If the player is not logged in, the message is lost with a console entry.
      */
-    private encode(action: string, payload: any = {}): string {
+    private encode(action: string, payload: Record<string, unknown> = {}): string {
         return JSON.stringify({action, v: PROTOCOL_VERSION, ...payload});
     }
 
@@ -551,7 +559,7 @@ class GameWebSocketService {
         }
     }
 
-    send(action: string, payload: any = {}) {
+    send(action: string, payload: Record<string, unknown> = {}) {
         const serialized = this.encode(action, payload);
         const open = this.ws !== null && this.ws.readyState === WebSocket.OPEN;
         if (action === 'make_move') this.keepUntilAnswered(payload, serialized, open ? this.ws : null);

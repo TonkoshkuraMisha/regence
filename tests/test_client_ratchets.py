@@ -17,10 +17,10 @@ COMMENT = re.compile(r"/\*.*?\*/|(?<![\w:])//[^\n]*", re.S)
 
 # The counts on 11.12.2026 (with train #830), lowered to the counts of 14.12.2026 (task 48.16: chess.js types and the live
 # game's GameEvent replaced 35 `any`, two more matches were words in comments and the test socket helper takes `unknown`;
-# every switch-off now says why, so a new one without a reason fails at once); they may only go down. The five left are
-# the socket service's own (services/gameSocket.ts).
+# every switch-off now says why, so a new one without a reason fails at once); they may only go down. The one left is
+# the socket listener's argument (EventCallback in services/gameSocket.ts): typing it needs per-event listener types.
 DISABLES_WITHOUT_REASON = 0
-ANY_TYPES = 5
+ANY_TYPES = 1
 
 
 def _sources() -> list[tuple[str, str]]:
