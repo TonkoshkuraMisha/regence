@@ -407,3 +407,46 @@ async def test_the_leader_pass_prunes_ghost_challenges(db_session, monkeypatch):
     monkeypatch.setattr(gs.state_manager, "_last_reconcile_ms", 0)
     await gs.state_manager._maybe_reconcile(manager)       # no socket anywhere: the challenge is a ghost
     assert await matchmaker.get_queue_players() == []
+
+
+async def test_lobby_reads_challenges_in_one_round_trip(db_session, monkeypatch):
+    """
+    Audit 39.85: join_queue and get_queue_players read every waiting challenge with its own HGETALL - one Redis round trip
+    per challenge on every lobby entry and every lobby refresh. The challenges are now read in one pipeline; the answer
+    is the same.
+    """
+    waiting = await _users(db_session, 1000, 1500, 2000)          # narrow windows: no two of them pair
+    for user, rating in zip(waiting, (1000, 1500, 2000), strict=True):
+        await matchmaker.join_queue(user.id, user.username, rating, 180000, 0, db=db_session, min_rating=rating - 50,
+                                    max_rating=rating + 50)
+    joiner, = await _users(db_session, 2500)
+    reads: list[str] = []          # HGETALLs sent one by one, each its own round trip
+    in_batch = [False]
+    real_hgetall, real_pipeline = matchmaker.redis.hgetall, matchmaker.redis.pipeline
+
+    async def counting_hgetall(key, *args, **kwargs):
+        if not in_batch[0]:
+            reads.append(key)
+        return await real_hgetall(key, *args, **kwargs)
+
+    def batch_aware_pipeline(transaction=True):
+        pipe = real_pipeline(transaction=transaction)
+        real_execute = pipe.execute
+
+        async def execute():
+            in_batch[0] = True
+            try:
+                return await real_execute()
+            finally:
+                in_batch[0] = False
+        pipe.execute = execute
+        return pipe
+
+    monkeypatch.setattr(matchmaker.redis, "hgetall", counting_hgetall)
+    monkeypatch.setattr(matchmaker.redis, "pipeline", batch_aware_pipeline)
+    assert await matchmaker.join_queue(joiner.id, joiner.username, 2500, 180000, 0, db=db_session, min_rating=2400,
+                                       max_rating=2600) is None
+    players = await matchmaker.get_queue_players()
+
+    assert {p["user_id"] for p in players} == {u.id for u in waiting} | {joiner.id}
+    assert [key for key in reads if key != f"queue:prefs:{joiner.id}"] == []

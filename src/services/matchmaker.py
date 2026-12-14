@@ -43,7 +43,7 @@ import secrets
 import string
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -334,11 +334,8 @@ class Matchmaker:
         await self._ensure_not_in_game(uid, is_self=True)
 
         candidates: list[tuple[int, int]] = []
-        for cand_raw in await self.redis.zrange(queue_name, 0, -1):
-            cand_id = int(cand_raw)
-            if cand_id == uid:
-                continue
-            prefs = await self.redis.hgetall(f"queue:prefs:{cand_id}")
+        waiting = [int(cand_raw) for cand_raw in await self.redis.zrange(queue_name, 0, -1)]
+        for cand_id, prefs in (await self._challenges_of(cand for cand in waiting if cand != uid)).items():
             if not prefs:
                 continue
             cand_rating = int(prefs.get("rating", 0))
@@ -447,6 +444,21 @@ class Matchmaker:
             except WatchError:
                 logger.debug("Queue %s got a challenge while being pruned; it stays listed", queue_name)
 
+    async def _challenges_of(self, user_ids: Iterable[int]) -> dict[int, dict[str, str]]:
+        """
+        The challenge settings (queue:prefs:{id}) of the given players, in their order, read in one pipelined round trip
+        (audit 39.85: one HGETALL per waiting challenge on every lobby entry and refresh). A player without a challenge
+        maps to an empty dict. Not a transaction: each challenge is read as it stands, as the one-by-one reads did.
+        """
+        ids = list(dict.fromkeys(user_ids))
+        if not ids:
+            return {}
+        pipe = self.redis.pipeline(transaction=False)
+        for uid in ids:
+            pipe.hgetall(f"queue:prefs:{uid}")
+        replies = await pipe.execute()
+        return dict(zip(ids, replies, strict=True))
+
     async def get_queue_players(self) -> list[JsonObject]:
         """
         Returns the list of all active challenges in the lobby (one per player): walks the queues from ``active_queues``
@@ -461,11 +473,7 @@ class Matchmaker:
             if not user_ids:
                 await self._prune_queue(queue_name)      # an empty queue left listed (by the code before task 42.5)
                 continue
-            for u_id in user_ids:
-                uid = int(u_id)
-                if uid in seen:
-                    continue
-                prefs = await self.redis.hgetall(f"queue:prefs:{uid}")
+            for uid, prefs in (await self._challenges_of(int(u_id) for u_id in user_ids if int(u_id) not in seen)).items():
                 if prefs:
                     seen.add(uid)
                     base_time_ms = int(prefs.get("base_time_ms", 180000))
