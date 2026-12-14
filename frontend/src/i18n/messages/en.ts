@@ -1275,7 +1275,7 @@ export const en = {
         versus: '{white} vs {black}',
         noMoves: 'No moves yet',
         firstMoveHint: 'Make the first move on the board.',
-        sandboxHint: 'Move the pieces to analyze or choose an opponent on the left.',
+        sandboxHint: 'Move the pieces to analyze, or start a game with "New game".',
         historyView: 'Viewing history ({position}) — back to the game',
         historyStart: 'start',
         historyPly: 'half-move {ply} of {total}',

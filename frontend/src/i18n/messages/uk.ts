@@ -1279,7 +1279,7 @@ export const uk: Messages = {
         versus: '{white} проти {black}',
         noMoves: 'Ходів поки немає',
         firstMoveHint: 'Зробіть перший хід на дошці.',
-        sandboxHint: 'Рухайте фігури для аналізу або оберіть суперника ліворуч.',
+        sandboxHint: 'Рухайте фігури для аналізу або почніть партію кнопкою «Нова партія».',
         historyView: 'Перегляд історії ({position}) — повернутися до гри',
         historyStart: 'початок',
         historyPly: 'напівхід {ply} з {total}',
