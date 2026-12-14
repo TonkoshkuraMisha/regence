@@ -83,7 +83,7 @@ describe('transparency', () => {
         stub();
         await renderPage();
         expect(screen.getByTestId('tuning-table')).toHaveClass('data-table-stack');
-        const labels = [...screen.getByTestId('tuning-archetype:blunderer').querySelectorAll('td[data-label]')]
+        const labels = Array.from(screen.getByTestId('tuning-archetype:blunderer').querySelectorAll('td[data-label]'))
             .map((cell) => cell.getAttribute('data-label'));
         expect(labels).toEqual(['In play vs declared', 'Randomness', 'Move window']);
     });
