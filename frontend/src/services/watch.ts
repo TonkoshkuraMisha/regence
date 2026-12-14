@@ -49,6 +49,9 @@ export interface ArchiveFilters {
 export const COLLECTIONS = ['shortest', 'checks', 'capture_streak', 'peaceful', 'promotions', 'pawn_wars', 'stalemates'] as const;
 export type CollectionKey = typeof COLLECTIONS[number];
 
+/** Games between people in progress: the "Watch" page and the lobby poll of useGameSocket read it. */
+export const LIVE_PATH = '/profile/games/live';
+
 /**
  * A game between people in progress (src/api/profile.py get_live_games): the players, their ratings, the control and the
  * spectators; the bot marks, the rating flag and the category are checked when present.
@@ -71,7 +74,7 @@ export const PAGE_SIZE = 20;
 
 export const watchApi = {
     /** Games between humans in progress right now. */
-    live: () => apiChecked('/profile/games/live', isLiveGameList),
+    live: () => apiChecked(LIVE_PATH, isLiveGameList),
     /** Games of players against bots in progress (positions after the bots' last replies). */
     botGames: () => apiChecked('/watch/bot-games', isBotGameList),
     archive: (filters: ArchiveFilters) => {
