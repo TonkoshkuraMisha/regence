@@ -430,6 +430,8 @@ export const uk: Messages = {
         analysisTheme: 'Тема для розбору партій',
         analysisSame: 'Як у грі',
         analysisCustom: 'Обрана в розборі',
+        siteSkin: 'Кольори сайту',
+        siteSkins: {classic: 'Класичне дерево', calm: 'Спокійний вугільний'},
         pageBackground: 'Тло сторінки',
         pagePatterns: {
             none: 'Без візерунка', celtic: 'Кельтський вузол', map: 'Старовинна мапа', manuscript: 'Рукопис', circuit: 'Друкована плата', bauhaus: 'Баугауз', marble: 'Мармур',
