@@ -244,6 +244,16 @@ describe('Profile', () => {
         expect(screen.queryByText(/^Game 7/)).toBeNull();
     });
 
+    it('on a phone a long result takes two lines, not the names\' width (visual pass, step 27)', async () => {
+        stubFetch({profile: {ok: true, body: PROFILE}, games: {ok: true, body: {items: [
+            game(7, 'Alice', 'Bob', '1-0', {status: 'ABORTED', no_show: true})]}}});
+        renderProfile();
+        const [row] = await screen.findAllByTestId('history-no-show');
+        const result = row.querySelector('[data-testid="history-result"]');
+        expect(result).toHaveClass('max-w-24', 'sm:max-w-none');
+        expect(result).toHaveTextContent('Win by no-show');
+    });
+
     it('the PGN is downloaded by an API link', async () => {
         stubFetch({profile: {ok: true, body: PROFILE}, games: {ok: true, body: {items: GAMES}}});
         renderProfile();
@@ -270,6 +280,13 @@ describe('Profile', () => {
         renderProfile();
 
         expect(await screen.findByText('User Alice not found')).toBeInTheDocument();
+    });
+
+    it('a broken profile answer is a message, not a crash (task 48.16)', async () => {
+        stubFetch({profile: {ok: true, body: {...PROFILE, blitz_rating: 'unknown'}}});
+        renderProfile();
+
+        expect(await screen.findByText(/The server sent an unexpected answer/)).toBeInTheDocument();
     });
 
     it('a failure to load games does not break the profile', async () => {
@@ -343,6 +360,9 @@ describe('Profile: totals and rating history', () => {
         renderProfile();
 
         expect(await screen.findByText(/Page 1 of 3 · 65 in total/)).toBeInTheDocument();
+        // On a phone the count takes its own line above the buttons (visual pass, step 28).
+        expect(screen.getByTestId('games-pager')).toHaveClass('flex-wrap');
+        expect(screen.getByTestId('games-pager-count')).toHaveClass('max-sm:order-first', 'max-sm:basis-full');
         expect(screen.getByRole('button', {name: /Newer/})).toBeDisabled();
 
         fireEvent.click(screen.getByRole('button', {name: /Older/}));

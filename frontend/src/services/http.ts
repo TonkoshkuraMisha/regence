@@ -9,6 +9,8 @@
 // session refresh (shared by every request that got it at once) and one repeat with the new token - after a laptop's
 // sleep the first actions used to fail until the refresh timer woke up. The only other fetch is in authToken.ts: http.ts
 // reads the token from it, and its refresh and logout requests carry the cookie, not the token.
+// apiChecked also checks the answer's shape (services/responseShape.ts, task 48.16): an answer that does not fit is a
+// UiError the page shows, not a crash deeper in a component.
 
 import {API_BASE_URL} from '../config/api';
 import {uiMessage} from '../i18n';
@@ -16,6 +18,7 @@ import type {MessageKey} from '../i18n';
 import {readApiErrorOr, UiError} from './apiErrors';
 import {getToken, refreshOutcome} from './authToken';
 import {addBreadcrumb, CLIENT_ERRORS_PATH, newRequestId} from './breadcrumbs';
+import type {Guard} from './responseShape';
 
 /** HTTP "no content" response: such a request returns undefined, it has no body. */
 const NO_CONTENT = 204;
@@ -127,4 +130,37 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, fallba
     const res = await apiFetch(path, init, fallback);
     if (res.status === NO_CONTENT) return undefined as T;
     return res.json() as Promise<T>;
+}
+
+/**
+ * Request to /api/v1{path} whose JSON answer must fit `guard` (task 48.16, services/responseShape.ts). An answer that does
+ * not fit (or is not JSON) becomes UiError "unexpected answer" - a message the page shows - instead of a crash deeper in
+ * a component; the path is left in the breadcrumbs so an error report shows which endpoint answered wrongly.
+ */
+export async function apiChecked<T>(path: string, guard: Guard<T>, init: RequestInit = {},
+                                    fallback: Fallback = 'common.networkError'): Promise<T> {
+    const res = await apiFetch(path, init, fallback);
+    const body = await readChecked(res, path, guard);
+    if (body !== undefined) return body;
+    throw new UiError(uiMessage('common.unexpectedAnswer'));
+}
+
+/**
+ * The JSON body of a response already received, if it fits `guard`; otherwise undefined, with the path left in the
+ * breadcrumbs (as apiChecked does). An abort or a network failure while the body is read is thrown, not taken for a
+ * broken answer. For a poll that keeps what it showed when one answer is broken (task 48.16: the
+ * lobby lists of useGameSocket) - there is nothing to tell the player, the next poll may fix it.
+ */
+export async function readChecked<T>(res: Response, path: string, guard: Guard<T>): Promise<T | undefined> {
+    let body: unknown;
+    try {
+        body = await res.json();
+    } catch (e) {
+        // Only a body that is not JSON is a broken answer; an abort or a network drop while reading goes to the caller.
+        if (!(e instanceof SyntaxError)) throw e;
+        body = undefined;
+    }
+    if (guard(body)) return body;
+    addBreadcrumb('request', `unexpected answer ${path}`, {status: res.status});
+    return undefined;
 }

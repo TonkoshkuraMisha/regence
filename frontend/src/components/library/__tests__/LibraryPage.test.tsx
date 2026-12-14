@@ -54,6 +54,19 @@ describe('game library', () => {
         expect(mock.mock.calls.some(([u]) => String(u).includes('/collections/2/games?offset=50'))).toBe(true);
     });
 
+    it('on a phone the search is two columns: long fields and the button span both (visual step 20)', async () => {
+        stub();
+        await act(async () => render(<MemoryRouter><LibraryPage/></MemoryRouter>));
+        expect(screen.getByTestId('library-search')).toHaveClass('grid', 'grid-cols-2', 'sm:flex');
+        for (const id of ['library-player', 'library-structure', 'library-theme', 'library-miniature']) {
+            expect(screen.getByTestId(id).closest('label')).toHaveClass('col-span-2');
+        }
+        expect(screen.getByTestId('library-search-submit')).toHaveClass('col-span-2', 'sm:col-auto');
+        // The years sit side by side; the hint no longer points "to the left", which is above on a phone.
+        expect(screen.getByTestId('library-year-from').closest('label')).not.toHaveClass('col-span-2');
+        expect(screen.getByText('Choose a collection or search for games.')).toBeInTheDocument();
+    });
+
     it('search by player', async () => {
         const mock = stub();
         await act(async () => render(<MemoryRouter><LibraryPage/></MemoryRouter>));

@@ -10,7 +10,9 @@ import {ARCHETYPE_PREFIX, isArchetypeId} from '../config/archetypes';
 import type {CustomOpponent} from '../config/archetypes';
 import {ladderOpponentName} from '../config/players';
 import type {I18n, MessageKey} from '../i18n';
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {arrayOf, isBoolean, isNumber, isString, nullable, shape} from './responseShape';
+import type {Guard} from './responseShape';
 import {GUEST_PREFIX, guestShortName} from './timeMachine';
 
 export type TournamentFormat = 'round_robin' | 'knockout' | 'swiss';
@@ -133,6 +135,37 @@ export interface TournamentGameStart {
 
 const BASE = '/tournaments';
 
+// Shape checks of the tournament answers (task 48.16): the fields the tournament page and the list read, so a broken
+// answer is a message on the page instead of a crash in the table while the page polls. A field the page can do without
+// is checked only when present.
+const isTournamentPlayer: Guard<TournamentPlayer> = shape<TournamentPlayer>(
+    {seat: isNumber, kind: isString, rating: isNumber},
+    {user_id: nullable(isNumber), bot_key: nullable(isString), personality_name: nullable(isString), place: nullable(isNumber),
+        eliminated_round: nullable(isNumber)},
+);
+const isTournamentGame: Guard<TournamentGame> = shape<TournamentGame>(
+    {id: isNumber, round: isNumber, white_seat: isNumber, black_seat: isNumber},
+    {board: isNumber, stage: isString, base_time_ms: isNumber, increment_ms: isNumber, result: nullable(isString),
+        game_id: nullable(isNumber)},
+);
+const isStanding: Guard<Standing> = shape<Standing>(
+    {seat: isNumber, points: isNumber, place: isNumber},
+    {head_to_head: isNumber, sonneborn_berger: isNumber, buchholz: isNumber},
+);
+/** A whole tournament (GET /tournaments/{id}). */
+export const isTournament: Guard<Tournament> = shape<Tournament>(
+    {id: isNumber, format: isString, status: isString, players: arrayOf(isTournamentPlayer), games: arrayOf(isTournamentGame),
+        standings: arrayOf(isStanding)},
+    {size: isNumber, base_time_ms: isNumber, increment_ms: isNumber, current_round: isNumber, my_seat: nullable(isNumber),
+        withdrawn: isBoolean, event_key: nullable(isString)},
+);
+/** The player's tournament list (GET /tournaments). */
+export const isTournamentList: Guard<TournamentSummary[]> = arrayOf(shape<TournamentSummary>(
+    {id: isNumber, format: isString, status: isString},
+    {size: isNumber, my_place: nullable(isNumber), career_stage: nullable(isString), event_key: nullable(isString),
+        current_round: isNumber, my_game_ready: isBoolean},
+));
+
 /** Request to the tournaments API (shared apiRequest); on a failure without a server code - the fallback message. */
 const call = <T>(path: string, init: RequestInit, fallback: MessageKey) => apiRequest<T>(path, init, fallback);
 
@@ -140,8 +173,8 @@ const call = <T>(path: string, init: RequestInit, fallback: MessageKey) => apiRe
 export const getFormatSizes = () =>
     call<Record<TournamentFormat, number[]>>(`${BASE}/formats`, {method: 'GET'}, 'tournaments.loadFailed');
 
-export const listTournaments = () => call<TournamentSummary[]>(BASE, {method: 'GET'}, 'tournaments.loadFailed');
-export const getTournament = (id: number) => call<Tournament>(`${BASE}/${id}`, {method: 'GET'}, 'tournaments.loadFailed');
+export const listTournaments = () => apiChecked(BASE, isTournamentList, {method: 'GET'}, 'tournaments.loadFailed');
+export const getTournament = (id: number) => apiChecked(`${BASE}/${id}`, isTournament, {method: 'GET'}, 'tournaments.loadFailed');
 /**
  * Start your game (task A.2). A game started before answers already_started and changes nothing; with forfeit (the player
  * confirmed it) restarting it is a loss, forfeited = true (task 41.41).

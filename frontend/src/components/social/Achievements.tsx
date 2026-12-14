@@ -3,6 +3,8 @@
 // Data: GET /api/v1/profile/{name}/achievements (the list, progress, the club title; computed by the server) directly through fetch,
 // without a token; the "this is me" flag is socialApi.relation (services/social.ts). Names and hints are the achievements.* catalogs.
 // One's own unlocked achievements have a "share" button: a jump to /feed with a ready card (FeedPage.tsx). Rendered in Profile.tsx.
+// Of the locked ones only the LOCKED_PREVIEW nearest to done are shown at first (visual pass, step 17: twenty locked cards
+// one a row pushed the ratings 2,400 px down a phone); the rest open with one tap.
 
 import {useEffect, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
@@ -15,6 +17,12 @@ import {useKidMode} from '../../services/kidMode';
 import type {MessageKey} from '../../i18n';
 import {quietFailure} from '../../services/failures';
 
+// How many locked achievements are shown before "show all": the nearest to done, an even count for the two-column grid.
+const LOCKED_PREVIEW = 4;
+
+/** Share of the way to a locked achievement (0..1), for showing the nearest ones first. */
+const nearness = (a: { progress: number; target: number }) => (a.target > 0 ? a.progress / a.target : 0);
+
 /** Profile achievements block: unlocked first, then locked with progress; for someone else's profile without the "share" button. */
 export function Achievements({username}: { username: string }) {
     const {t} = useI18n();
@@ -23,6 +31,7 @@ export function Achievements({username}: { username: string }) {
     const [data, setData] = useState<AchievementsData | null>(null);
     // One's own unlocked achievements can be shared in the feed (task 30.2).
     const [own, setOwn] = useState(false);
+    const [allLocked, setAllLocked] = useState(false);
 
     useEffect(() => {
         if (!getToken()) return;
@@ -44,7 +53,11 @@ export function Achievements({username}: { username: string }) {
 
     if (!data) return null;
     const earned = data.achievements.filter((a) => a.earned_at);
-    const open = data.achievements.filter((a) => !a.earned_at);
+    const locked = data.achievements.filter((a) => !a.earned_at)
+        .map((a, index) => ({a, index}))
+        .sort((x, y) => nearness(y.a) - nearness(x.a) || x.index - y.index)
+        .map(({a}) => a);
+    const open = allLocked ? locked : locked.slice(0, LOCKED_PREVIEW);
     return (
         <section className="bg-acacia-dark border border-amber-900/40 p-3 rounded flex flex-col gap-2" data-testid="achievements">
             <div className="flex items-baseline justify-between gap-2">
@@ -74,6 +87,12 @@ export function Achievements({username}: { username: string }) {
                     </li>
                 ))}
             </ul>
+            {locked.length > LOCKED_PREVIEW && (
+                <button type="button" onClick={() => setAllLocked((value) => !value)} data-testid="ach-toggle"
+                        aria-expanded={allLocked} className="self-start text-sm text-amber-300 hover:underline">
+                    {allLocked ? t('achievements.showFewer') : t('achievements.showAllLocked', {count: locked.length})}
+                </button>
+            )}
         </section>
     );
 }

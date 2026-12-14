@@ -68,7 +68,7 @@ export function GameSummaryPanel({gameId, playerColor, recommendation, onPlayRec
         let cancelled = false;
         setReport(null);
         setError(null);
-        analysisApi.run<Report>('played', gameId, 'summary.failed')
+        analysisApi.run('played', gameId, 'summary.failed')
             .then((data) => !cancelled && setReport(data))
             .catch((err) => !cancelled && setError(errorMessage(err, 'summary.failed')));
         return () => {

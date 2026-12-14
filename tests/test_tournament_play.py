@@ -245,6 +245,51 @@ async def test_polling_does_not_flood_the_queue(client, db_session, token_user_1
     assert published_simulations == first + first
 
 
+@pytest.mark.asyncio
+async def test_a_poll_with_nothing_due_takes_no_lock(client, db_session, token_user_1, published_simulations,
+                                                     monkeypatch):
+    """
+    Audit 39.85: every 3 s poll of the tournament page locked the owner's users row and committed, though nearly always
+    nothing was due. Now only a poll that finds something to queue takes the lock.
+    """
+    from src.services import tournaments as service
+
+    t = create(client, token_user_1)
+    locks: list[int] = []
+    real_lock = service._lock_owner
+
+    async def counting_lock(db, owner_id):
+        locks.append(owner_id)
+        await real_lock(db, owner_id)
+
+    monkeypatch.setattr(service, "_lock_owner", counting_lock)
+    for _ in range(3):
+        client.get(f"{API}/{t['id']}", headers=auth(token_user_1))
+    assert locks == []
+
+    first = list(published_simulations)
+    stale = datetime.now(UTC) - timedelta(minutes=5)
+    await db_session.execute(update(TournamentGame).where(TournamentGame.id == first[0]).values(queued_at=stale))
+    await db_session.commit()
+    client.get(f"{API}/{t['id']}", headers=auth(token_user_1))
+    assert len(locks) == 1 and published_simulations == first + first
+
+
+@pytest.mark.asyncio
+async def test_the_quick_check_sees_exactly_the_simulatable_games(client, db_session, token_user_1, test_user_1):
+    """The column query of the quick check matches simulatable_games: the player's own games are not bot games."""
+    from src.models.tournament import Tournament
+    from src.services import tournaments as service
+
+    t = create(client, token_user_1)
+    tournament = await db_session.get(Tournament, t["id"])
+    await db_session.refresh(tournament)
+    games = await service.simulatable_games(db_session, tournament)
+    moments = await service._owner_bot_game_moments(db_session, test_user_1.id)
+    assert games and len(games) < len([g for g in t["games"] if g["round"] == t["current_round"]])
+    assert sorted(moments, key=str) == sorted(((g.queued_at, g.started_at) for g in games), key=str)
+
+
 def test_resigning_before_the_first_move_is_recorded(client, token_user_1, published_simulations):
     t = create(client, token_user_1)
     game, color, opponent = my_game(t)

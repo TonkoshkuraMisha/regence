@@ -20,6 +20,7 @@ import {useSiteConfig} from '../../services/beta';
 import {Glyph} from '../ui';
 import {isGroupActive, NAV_GROUPS, visibleItems} from './navGroups';
 import type {NavGroup} from './navGroups';
+import {useClickOutside} from '../../hooks/useClickOutside';
 
 /** Header labels: from this width the whole header with labels fits (see the measurements in App.tsx). */
 const LABEL = 'hidden min-[1360px]:inline';
@@ -59,25 +60,19 @@ export function MainNav({signedIn, kidMode}: Props) {
         setMobileOpen(false);
     }, [location.key]);
 
+    useClickOutside(rootRef, () => {
+        setOpen(null);
+        setMobileOpen(false);
+    });
     useEffect(() => {
-        const onDown = (event: MouseEvent) => {
-            if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-                setOpen(null);
-                setMobileOpen(false);
-            }
-        };
         const onKey = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 setOpen(null);
                 setMobileOpen(false);
             }
         };
-        document.addEventListener('mousedown', onDown);
         document.addEventListener('keydown', onKey);
-        return () => {
-            document.removeEventListener('mousedown', onDown);
-            document.removeEventListener('keydown', onKey);
-        };
+        return () => document.removeEventListener('keydown', onKey);
     }, []);
 
     const toggle = (id: string) => setOpen((current) => (current === id ? null : id));

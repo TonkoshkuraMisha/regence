@@ -672,7 +672,10 @@ For each section: what it does → files → where the data comes from → how i
   `DATE_STYLES` registry (`useI18n().date(value, style)`, `.number(value)`), and the text follows the site's language, not
   the browser's. The guard `tests/test_date_format_guard.py` fails on `toLocale*String`, `Intl.*Format` or `date-fns`
   anywhere else in the client.
-- **Appearance:** boards, piece sets, theme bundles, backgrounds, sounds (`frontend/src/config/boardAppearance.ts`,
+- **Appearance:** site skins - the colours of every page (owner decision 14.12.2026: "classic wood", the palette before
+  13.12.2026, is the default; "calm charcoal" is a choice): `data-skin` on `<html>` from `config/siteSkin.ts`, the token values
+  in `index.css`, the picker `components/settings/SiteSkinSection.tsx`, kept in localStorage `regence_site_skin`.
+  Boards, piece sets, theme bundles, backgrounds, sounds (`frontend/src/config/boardAppearance.ts`,
   `themePresets.ts`, `services/soundEngine.ts`). Every asset has a free licence and an entry in `ATTRIBUTION.md` (test
   `assets_licensing`).
 - **Installation on a phone:** a service worker and a manifest (`services/pwa.ts`, `public/sw.js`).
@@ -821,7 +824,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `App.tsx` answers by opening the sign-in window). A game with a bot survives a reload: a snapshot in
   `localStorage` (`services/botGameSnapshot.ts`, key `regence_bot_game`, valid for a day, only for the same player) is
   written after every move and when the page is closed, and when the board is opened the game continues with the clocks
-  reduced by the reload time. A finished game's save carries its own `save_id` and waits in `localStorage`
+  reduced by the reload time; one tab of the browser owns the snapshot (Web Locks, `services/botGameTabs.ts`) and writes,
+  clears and resumes it (`chessboard/hooks/useBotGameSnapshot.ts`). A finished game's save carries its own `save_id` and waits in `localStorage`
   (`services/pendingBotSave.ts`, key `regence_pending_bot_saves`, keyed by `save_id`) until the server takes or refuses it; it is repeated
   while the network is down and sent again when the board next opens, and the server answers a repeat with the game
   already written (`games.client_save_id`, unique - task 41.44). In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the

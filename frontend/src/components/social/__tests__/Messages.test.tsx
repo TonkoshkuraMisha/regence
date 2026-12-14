@@ -145,6 +145,29 @@ describe('messages page', () => {
     });
 });
 
+describe('phone layout (visual pass, step 16)', () => {
+    // jsdom has no layout: the classes that keep a 390 px phone readable are pinned instead. Before the step the header
+    // actions took the whole width and the name stood one letter a line; long previews widened the page's only column.
+    it('the thread header wraps its actions under the name, which keeps a readable width', async () => {
+        stubFetch((url) => {
+            if (url.endsWith('/settings')) return {dm_policy: 'all', blocked: []};
+            if (url.includes('/with/')) return {username: 'magnus', avatar: null, can_write: true, reason: null, blocked: false, messages: []};
+            return {unread: 0, conversations: []};
+        });
+        page('/messages/magnus');
+        const header = (await screen.findByTestId('dm-thread')).querySelector('header')!;
+        expect(header.className).toContain('flex-wrap');
+        expect(screen.getByTestId('dm-thread-name').className).toMatch(/\bmin-w-32\b/);
+    });
+
+    it('the single phone column can shrink below its longest preview', async () => {
+        stubFetch((url) => (url.endsWith('/settings') ? {dm_policy: 'all', blocked: []} : {unread: 0, conversations: []}));
+        page('/messages');
+        await screen.findByTestId('dm-empty');
+        expect(screen.getByTestId('dm-layout').className).toContain('grid-cols-[minmax(0,1fr)]');
+    });
+});
+
 describe('bell', () => {
     it('unread messages count in the counter, the first row leads to "Messages"', async () => {
         stubFetch((url, init) => {

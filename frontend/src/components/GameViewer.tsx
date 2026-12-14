@@ -80,7 +80,7 @@ import {
 import type {FullGameAnalysisReport} from './gameViewer/viewerModel';
 import {CoachCommentBox, CriticalMoments, EvalChart, SideStatsCard} from './gameViewer/AnalysisSummary';
 import {MoveList} from './gameViewer/MoveList';
-import {scrollMoveIntoList} from './chessboard/scrollMove';
+import {useShownMoveInList} from './chessboard/hooks/useShownMoveInList';
 import {NavigationControls} from './gameViewer/NavigationControls';
 import {ViewerAppearancePanel} from './gameViewer/ViewerAppearancePanel';
 import {useKidMode} from '../services/kidMode';
@@ -287,7 +287,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
             libraryApi.annotation(gameId).then((note) => epoch.current() === mine && setLibraryAnnotation(note))
                 .catch(quietFailure('library annotation'));
         }
-    }, [gameId, library, imported]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [gameId, library, imported]); // eslint-disable-line react-hooks/exhaustive-deps -- loads once per game
 
     const handleRunFullAnalysis = async () => {
         if (!gameId || isAnalyzing) return;
@@ -344,14 +344,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
         last: () => goToMove(navigationRef.current.history.length - 1),
     });
 
-    useEffect(() => {
-        // Only the move list window scrolls: the page and the board stay in place (scrollMove.ts).
-        const list = notationScrollRef.current;
-        if (!list) return;
-        const activeElement = list.querySelector<HTMLElement>('.active-move');
-        if (activeElement) scrollMoveIntoList(list, activeElement);
-        else if (viewIndex === -1) list.scrollTop = 0;
-    }, [viewIndex]);
+    // The move list follows the shown move; at the start position it goes to the top (hooks/useShownMoveInList.ts).
+    useShownMoveInList(notationScrollRef, '.active-move', viewIndex, history.length, 'top');
 
     const currentGame = useMemo(() => {
         const cg = startFen ? new Chess(startFen) : new Chess();

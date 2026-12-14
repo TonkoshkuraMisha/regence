@@ -16,7 +16,7 @@ both counted as rejected. The handler (registered in ACTION_HANDLERS) receives o
 * rematch - offer_rematch, accept_rematch, decline_rematch.
 
 General rules: an action on a game is accepted only from its participant and only in a suitable status
-(_participant_game), otherwise it is silently ignored; a resent move (the same command_id) gets move_ack;
+(_participant_game), otherwise it is silently ignored; a player's resent move (the same command_id) gets move_ack;
 a refusal with an explanation goes as an error code
 (src/core/errors.py). Every refusal of an action that names a game carries that game_id (task 51.3): an error goes to
 every tab of the player, and a tab with another game, a bot or someone else's game on its board tells "mine" by the id.
@@ -69,6 +69,7 @@ from src.services.game_engine import game_variant, start_fen_of
 from src.services.game_state import (
     abandon_claim,
     berserk_fields,
+    flag_is_down,
     is_hourglass,
     is_rated_state,
     live_clock_ms,
@@ -200,9 +201,12 @@ async def broadcast_to_game_participants_and_spectators(
         black_id: int,
         payload: JsonObject,
 ) -> None:
-    """Sends an event to both players and to all spectators watching the game."""
-    await manager.send_personal_message(payload, white_id)
-    await manager.send_personal_message(payload, black_id)
+    """
+    Sends an event to both players at once, then to all spectators watching the game. At once (audit 39.81): one after
+    the other, a stuck tab of the player who moved held the opponent's move_made while the opponent's clock ran.
+    """
+    await asyncio.gather(manager.send_personal_message(payload, white_id),
+                         manager.send_personal_message(payload, black_id))
     await manager.broadcast_to_spectators(game_id, payload)
 
 
@@ -506,10 +510,12 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     if not await manager.add_spectator(game.game_id, ctx.user.id):
         await ctx.error("spectators_full")      # MAX_SPECTATORS_PER_GAME (task 39.40)
         return
-    # The child rule once more, now that the viewer is on the list (task 45.20, A-7): a player who turned kid mode on
-    # between the check above and the join had their watchers swept (kid_watchers) before this one was there. Read after
-    # the join, either the sweep saw this spectator or this read sees the kid mode - no window is left.
-    if await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
+    # The child and block rules once more, now that the viewer is on the list (task 45.20, A-7; audit 39.84 for blocks):
+    # kid mode turned on, or a block made, between the check above and the join had its watchers swept (kid_watchers)
+    # before this one was there. Read after the join, either the sweep saw this spectator or this read sees the change -
+    # no window is left.
+    if (await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id))
+            or await contact_rules.blocked_among(ctx.db, ctx.user.id, (game.white_id, game.black_id))):
         await manager.remove_spectator(game.game_id, ctx.user.id)
         await ctx.error("spectate_unavailable")
         return
@@ -710,16 +716,23 @@ async def _berserk(ctx: ActionContext, data: JsonObject) -> None:
     })
 
 
+def _flag_still_up(now_ms: int) -> Callable[[JsonObject], bool]:
+    """The claim guard of a resignation or an agreed draw: the side to move still has time (game_state.flag_is_down)."""
+    return lambda fresh: not flag_is_down(fresh, now_ms)
+
+
 @action("resign")
 async def _resign(ctx: ActionContext, data: JsonObject) -> None:
     """
     Resignation: a win for the opponent. Only one claimant can end the game (claim_game_end) - if mate, a flag or a draw
-    ended it at the same moment, the resignation changes nothing. The result and rating are written by finish_game.
+    ended it at the same moment, the resignation changes nothing; a flag already down that the timeout loop has not
+    ticked on yet wins too (audit 39.84) - the game is left to it. The result and rating are written by finish_game.
     """
     game = await _participant_game(ctx, data, in_progress=True)
     game_result = GameResult.BLACK_WINS if ctx.user.id == game.white_id else GameResult.WHITE_WINS
-    if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION):
-        return  # the game has already been ended by another handler (mate, flag, draw) - it broadcast the result
+    if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION,
+                                              guard=_flag_still_up(state_manager.clock.now_ms())):
+        return  # ended by another handler (mate, flag, draw) - it broadcast the result - or the flag is down
 
     rating_updates, followup = await state_manager.finish_game_deferred(
         ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
@@ -816,7 +829,7 @@ async def _accept_draw(ctx: ActionContext, data: JsonObject) -> None:
     """
     Accept a draw offered by the opponent. The presence of the offer is re-checked atomically when the game ends
     (the guard in claim_game_end): if by that moment there is no offer any more (a reply move and a refusal remove it),
-    the game continues.
+    the game continues; so it does when the flag of the side to move is already down (audit 39.84) - it ends on time.
     """
     game = await _participant_game(ctx, data, in_progress=True)
     draw_offer = str(game.state.get("draw_offer") or "")
@@ -824,9 +837,11 @@ async def _accept_draw(ctx: ActionContext, data: JsonObject) -> None:
         await ctx.error("no_draw_offer")
         return
 
+    flag_up = _flag_still_up(state_manager.clock.now_ms())
+
     def _draw_offer_still_valid(fresh: JsonObject, acceptor_id: int = ctx.user.id) -> bool:
         offer = str(fresh.get("draw_offer") or "")
-        return offer.isdigit() and int(offer) != acceptor_id
+        return offer.isdigit() and int(offer) != acceptor_id and flag_up(fresh)
 
     game_result = GameResult.DRAW
     if not await state_manager.claim_game_end(
@@ -986,9 +1001,15 @@ async def _sync_move_to_db(ctx: ActionContext, gid: int, res: JsonObject) -> Non
             logger.exception("Could not queue game %s for the database catch-up", gid)
 
 
-async def _move_ack(game_id: int, command_id: str) -> JsonObject:
-    """The move_ack event for a resent move: the command id and the current position of the game."""
-    state = await state_manager.get_game_state(game_id) or {}
+async def _move_ack(game_id: int, command_id: str, viewer_id: int) -> JsonObject | None:
+    """
+    The move_ack event for a resent move: the command id and the current position of the game - only for one of its
+    players (audit 39.82, review of #999): when the Redis hash is gone but the command set is not, the repeat check
+    cannot see the players, so the position restored from the database is checked here. None - not a player.
+    """
+    state = await state_manager.get_game_state(game_id, viewer_id=viewer_id) or {}
+    if viewer_id not in (int(state.get("white_id", 0)), int(state.get("black_id", 0))):
+        return None
     return {
         "event": "move_ack", "game_id": game_id, "command_id": command_id,
         "fen": state.get("board_fen"), "pgn": state.get("pgn", ""),
@@ -1027,7 +1048,11 @@ async def _make_move(ctx: ActionContext, data: JsonObject) -> None:
     if res["status"] == "ignored":
         # The same command came again (a resend after a reconnect): it was applied once; the sender gets an
         # acknowledgement with the current position instead of silence, so it never waits for an answer.
-        await ctx.send(await _move_ack(gid, command_id))
+        ack = await _move_ack(gid, command_id, ctx.user.id)
+        if ack is None:
+            await ctx.reject_move(gid, {"reason": "not_your_turn"})
+        else:
+            await ctx.send(ack)
         return
     if res["status"] == "error":
         await ctx.reject_move(gid, res)
@@ -1286,21 +1311,26 @@ async def matchmaking_endpoint(
     ws_client = getattr(websocket, "client", None)
     # Too many open connections of this player or address on this process (task 35.8): refused before accepting.
     if not manager.has_room_for(current_user.id, ws_client.host if ws_client else None):
-        # 1013 (try again later), never 1008: the client treats 1008 as a revoked session and logs the player out.
+        # Closed before accept(): the ASGI server answers the handshake with HTTP 403, so the client sees 1006 and retries
+        # with its backoff - the 1013 never reaches it. Never 1008 here: the client treats 1008 as a revoked session.
         await websocket.close(code=WS_CLOSE_FLOOD)
         end_log_context(log_token)
         return
     # boards=1: the client announces its boards (task 45.13) - then only a board, not any new tab, is "back" to the game.
     announces_boards = getattr(websocket, "query_params", {}).get("boards") == "1"
-    await manager.connect(websocket, current_user.id, announces_boards=announces_boards)
-    logger.info("ws_connected")
-    # The player's address is needed by the fair-play rule: an engine request without a token from the same address
-    # during their game is rejected.
-    await remember_player_ip(current_user.id, ws_client.host if ws_client else None)
     obs.WS_CONNECTIONS.inc()
     strikes = _StrikeCounter()
-    pinger = asyncio.create_task(_rtt_pinger(current_user.id, websocket))
+    pinger: asyncio.Task[None] | None = None
     try:
+        # Inside the try (audit 39.84): connect registers the socket before it tells the game the player is back, and a
+        # failure there (Redis down) must still reach `finally: manager.disconnect` - else the dead socket stays in the
+        # local maps, the heartbeat keeps its presence and the connection caps count it.
+        await manager.connect(websocket, current_user.id, announces_boards=announces_boards)
+        logger.info("ws_connected")
+        # The player's address is needed by the fair-play rule: an engine request without a token from the same address
+        # during their game is rejected.
+        await remember_player_ip(current_user.id, ws_client.host if ws_client else None)
+        pinger = asyncio.create_task(_rtt_pinger(current_user.id, websocket))
         # The greeting, the snapshot of the player's game and the drain warning go to this new connection only: sent to
         # every tab of the player they would reset a game going on in another tab (review 03.12.2026, C-15).
         # protocol_version: the client sends it back in every message ("v", task 35.9).
@@ -1328,7 +1358,8 @@ async def matchmaking_endpoint(
     except Exception:
         logger.exception("WebSocket unexpected error for user %s", current_user.id)
     finally:
-        pinger.cancel()
+        if pinger is not None:
+            pinger.cancel()
         obs.WS_CONNECTIONS.dec()
         # We close only this connection: the user's other tabs stay online.
         await manager.disconnect(current_user.id, websocket)

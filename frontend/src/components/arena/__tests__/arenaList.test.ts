@@ -1,7 +1,7 @@
 // Pure rules of the arenas list (visual pass, step 6): the group of each status and the order of the groups.
 
 import {describe, expect, it} from 'vitest';
-import {arenaGroup, groupArenas} from '../arenaList';
+import {GROUP_PREVIEW, arenaGroup, groupArenas, shownArenas} from '../arenaList';
 
 describe('arenas list groups', () => {
     it('running and closing are "now", scheduled is "next", finished is "finished"', () => {
@@ -17,5 +17,13 @@ describe('arenas list groups', () => {
         ] as const;
         expect(groupArenas(list).map((g) => [g.key, g.arenas.map((a) => a.id)])).toEqual([['now', [2, 4]], ['next', [1, 3]]]);
         expect(groupArenas([])).toEqual([]);
+    });
+
+    it('a long group shows its first GROUP_PREVIEW arenas until expanded; "now" always whole', () => {
+        const many = Array.from({length: GROUP_PREVIEW + 3}, (_, i) => i);
+        expect(shownArenas('next', many, false)).toEqual(many.slice(0, GROUP_PREVIEW));
+        expect(shownArenas('finished', many, false)).toHaveLength(GROUP_PREVIEW);
+        expect(shownArenas('next', many, true)).toEqual(many);
+        expect(shownArenas('now', many, false)).toEqual(many);
     });
 });

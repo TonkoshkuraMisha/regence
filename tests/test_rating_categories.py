@@ -10,7 +10,7 @@ import pytest
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services.game_state import state_manager
-from src.services.rating import classify_time_control
+from src.services.rating import ESTIMATED_MOVES, category_duration_bounds_ms, classify_time_control
 
 
 @pytest.mark.parametrize(("base_time_ms", "increment_ms", "expected"), [
@@ -25,6 +25,25 @@ from src.services.rating import classify_time_control
 ])
 def test_classify_time_control_matches_lichess_thresholds(base_time_ms, increment_ms, expected):
     assert classify_time_control(base_time_ms, increment_ms) == expected
+
+
+@pytest.mark.parametrize(("base_time_ms", "increment_ms"), [
+    (49_760, 3_256),        # 49.76 + 130.24 s: float seconds made 179.99999999999997 - bullet
+    (100_100, 2_000),
+    (0, 4_500),             # exactly 180 s by increment alone
+    (480_000 - 40 * 7_777, 7_777),
+    (1_500_000 - 40 * 3_333, 3_333),
+])
+def test_classification_is_exact_and_agrees_with_the_sql_bounds(base_time_ms, increment_ms):
+    """
+    Audit 39.85: a duration exactly on a boundary (integer milliseconds) was classed by float seconds, which can land a
+    hair below it - and disagree with category_duration_bounds_ms, which games are selected by in SQL.
+    """
+    category = classify_time_control(base_time_ms, increment_ms)
+    lower, upper = category_duration_bounds_ms(category)
+    estimate_ms = base_time_ms + ESTIMATED_MOVES * increment_ms
+    assert (lower is None or estimate_ms >= lower) and (upper is None or estimate_ms < upper)
+    assert category != "bullet" or estimate_ms < 180_000
 
 
 async def _rated_game(db_session, white: User, black: User, base_time_ms: int, increment_ms: int) -> Game:

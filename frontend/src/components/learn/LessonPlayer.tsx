@@ -123,12 +123,12 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
         setFirstTry(true);
         setDemoDone(step.type !== 'demo');
         return clearTimers;
-    }, [phase, index]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [phase, index]); // eslint-disable-line react-hooks/exhaustive-deps -- resets the step state once per step
 
     // Report of the furthest step.
     useEffect(() => {
         if (phase === 'steps') onStep?.(index);
-    }, [phase, index]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [phase, index]); // eslint-disable-line react-hooks/exhaustive-deps -- reports each step once
 
     // Demonstration: actions in turn.
     useEffect(() => {
@@ -178,7 +178,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
         step.actions.forEach(schedule);
         later(() => setDemoDone(true), delay);
         return clearTimers;
-    }, [step, demoRun]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [step, demoRun]); // eslint-disable-line react-hooks/exhaustive-deps -- plays a demo once per step or replay
 
     // --- answers -------------------------------------------------------------------------------------
     const onMove = useCallback((uci: string) => {

@@ -22,6 +22,7 @@ import {SAVE_RETRY_DELAYS_MS} from '../chessboard/hooks/useBotGame';
 import {loadPendingSaves} from '../../services/pendingBotSave';
 import {fastSaveRetries} from '../../test/fastSaveRetries';
 import {gameSocket} from '../../services/gameSocket';
+import {analysisReport} from '../../test/analysisReport';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -126,6 +127,8 @@ describe('The activity calendar on the main page (owner request 03.12)', () => {
         const stats = await screen.findByTestId('activity-stats');
         expect(stats).toHaveTextContent('2 games today');
         expect(stats).toHaveTextContent('4 days in a row');
+        // Below xl the calendar goes after the lobby (visual pass, step 18); on a wide screen it keeps its place on top.
+        expect(screen.getByTestId('hall-activity')).toHaveClass('order-last', 'xl:order-none');
 
         await openBots();
         await act(async () => {
@@ -923,7 +926,7 @@ describe('game summary', () => {
             const body = (() => {
                 if (url.includes('/bots/move')) return replies.shift();
                 if (url.includes('/bots/save-game')) return {game_id: 77, status: 'finished', result: '0-1'};
-                if (url.includes('/analysis/game/77')) return {
+                if (url.includes('/analysis/game/77')) return analysisReport({
                     white: {accuracy: 20}, black: {accuracy: 100},
                     moves: [
                         {ply: 1, move_number: 1, color: 'white', san: 'f3'},
@@ -933,7 +936,7 @@ describe('game summary', () => {
                     ],
                     summary: {kind: 'decisive_blunder', turning_point_ply: 3, lead_changes: 0, equal_share: 0.5,
                               white: {best_ply: null, worst_ply: 3}, black: {best_ply: 4, worst_ply: null}},
-                };
+                });
                 if (url.includes('/bots/catalog')) return {calibration: null, historical: [], archetypes: []};
                 if (url.includes('/profile/me')) return {id: 1, username: 'TestPlayer', blitz_rating: 1500};
                 if (url.includes('/profile/games/my-active')) return {active: false};

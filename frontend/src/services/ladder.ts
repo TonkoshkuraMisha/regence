@@ -2,10 +2,13 @@
 // Club ladder (games against bots by rungs): GET /api/v1/bots/ladder — ladder rating and rungs,
 // POST /bots/ladder/start — the current rung's opponent and colour (src/api/ladder.py, rules — src/services/ladder.py).
 // Login only. Used by chessboard/LadderPanel.tsx (ladder tab) and Chessboard.tsx (game start).
-// Request and errors — apiRequest (http.ts).
+// Request and errors — http.ts; the progress and the start answers are checked on arrival against the server's models
+// (src/api/ladder.py LadderState, LadderStartResponse; task 48.16): a broken answer is the panel's error line, not a crash.
 
 import type {LadderOutcome} from '../components/chessboard/hooks/useBotGame';
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from './responseShape';
+import type {Guard} from './responseShape';
 import type {PersonalityConfig} from './personalities';
 
 /** Ladder rung from the GET /bots/ladder response. */
@@ -49,11 +52,33 @@ export interface LadderStart {
     forfeited: LadderOutcome | null;
 }
 
+/** A rung and the ladder's progress (src/api/ladder.py RungOut, LadderState); a status word is checked as a string. */
+export const isLadderState: Guard<LadderState> = shape<LadderState>({
+    rating: isNumber, games: isNumber, step: isNumber, total: isNumber, active_opponent: nullable(isString),
+    rungs: arrayOf(shape<Rung>({key: isString, kind: isString, id: isString, rating: isNumber, measured: isBoolean, status: isString})),
+});
+
+/** The result of an abandoned ladder game the server counted (src/services/ladder.py LadderOutcome). */
+const isLadderOutcome: Guard<LadderOutcome> = shape<LadderOutcome>({
+    counted: isBoolean, reason: nullable(isString), delta: isNumber, rating: isNumber, step: isNumber, promoted: isBoolean,
+    opponent: isString,
+});
+
+/**
+ * The start of a rung's game (src/api/ladder.py LadderStartResponse): the opponent - a bot id or an archetype's sliders,
+ * either may be null - the colour, the rung and the forfeited previous game; the sliders are the server's own model.
+ */
+export const isLadderStart: Guard<LadderStart> = shape<LadderStart>({
+    opponent: shape<LadderOpponent>({key: isString, kind: isString, id: isString, rating: isNumber},
+        {bot_id: nullable(isString), config: nullable(isRecord)}),
+    color: isString, step: isNumber,
+}, {forfeited: nullable(isLadderOutcome)});
+
 export const ladderApi = {
-    state: () => apiRequest<LadderState>('/bots/ladder', {}, 'ladder.loadFailed'),
+    state: () => apiChecked('/bots/ladder', isLadderState, {}, 'ladder.loadFailed'),
     /** Start a game of the current rung; random — the server picks the colour. */
     start: (color: 'white' | 'black' | 'random') =>
-        apiRequest<LadderStart>('/bots/ladder/start', {method: 'POST', body: JSON.stringify({color})}, 'ladder.startFailed'),
+        apiChecked('/bots/ladder/start', isLadderStart, {method: 'POST', body: JSON.stringify({color})}, 'ladder.startFailed'),
     /** Cancel the open game before the player's first move (task 44.7): no result, no rating; abort_too_late after it. */
     abort: () => apiRequest<{ aborted: boolean }>('/bots/ladder/abort', {method: 'POST'}, 'common.actionFailed'),
 };

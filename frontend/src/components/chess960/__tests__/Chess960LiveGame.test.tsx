@@ -201,6 +201,25 @@ describe('a 960 game with a person', () => {
         expect(screen.getByTestId('c960-live-empty')).toHaveTextContent('No Chess960 game is running');
     });
 
+    it('the clock and the think time ignore a jump of the system clock (audit 39.85, as the main board in 39.73)', async () => {
+        vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout']});
+        try {
+            renderPage();
+            const wall = Date.now();
+            vi.spyOn(Date, 'now').mockReturnValue(wall + 3_600_000);   // the device clock jumps an hour ahead
+            await act(async () => { vi.advanceTimersByTime(500); });
+            // Both clocks still read 3:00 (half a second of 180 s, rounded up) - the jump used to drain the mover's to 0:00.
+            expect(document.body.textContent!.match(/3:00/g)).toHaveLength(2);
+            fireEvent.click(cell('e1'));
+            fireEvent.click(cell('h1'));
+            const sent = vi.mocked(gameSocket.send).mock.calls.at(-1)![1] as {time_taken_ms: number};
+            expect(sent.time_taken_ms).toBeLessThan(60_000);
+        } finally {
+            vi.restoreAllMocks();
+            vi.useRealTimers();
+        }
+    });
+
     it('reconnect: match_found of a 960 game restores the board', async () => {
         renderPage(null);
         await act(async () => handlers.get('match_found')!(MATCH));

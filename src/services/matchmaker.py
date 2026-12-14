@@ -36,6 +36,7 @@ category (src/services/rating.classify_time_control). The state of a running gam
 src/services/game_state.py (``initialize_game``). Player actions come from src/api/websockets.py.
 """
 
+import asyncio
 import json
 import logging
 import random
@@ -43,7 +44,7 @@ import secrets
 import string
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -79,6 +80,11 @@ LIVE_SLOT_KEY = "active_game_players"
 # does not
 # block the player for longer than 15 seconds.
 RESERVATION_TTL_MS = 15_000
+# How long a join waits for a start already holding the player's reservation (another channel's accept, an invitation, a
+# rematch) to finish, and how often it looks (audit 39.85): a start takes well under this; a reservation held longer is
+# treated as no start, as before.
+START_SETTLE_S = 2.0
+START_SETTLE_POLL_S = 0.05
 INVITE_TTL_S = 900  # an invitation by link is valid for 15 minutes
 # How many times address_invite rereads a link another client wrote between its read and its write (WATCH/MULTI).
 INVITE_ADDRESS_ATTEMPTS = 3
@@ -286,6 +292,17 @@ class Matchmaker:
             reserved.append(uid)
         return token
 
+    async def _settled_game(self, user_id: int) -> int | None:
+        """
+        The player's live game once a start holding their reservation has finished (it sets the game, then releases the
+        reservation), waiting at most START_SETTLE_S; None - no game, the start failed or none was running.
+        """
+        for _ in range(round(START_SETTLE_S / START_SETTLE_POLL_S)):
+            if await self.redis.get(_reserve_key(user_id)) is None:
+                break
+            await asyncio.sleep(START_SETTLE_POLL_S)
+        return await self._state_manager.get_active_game_id(user_id)
+
     async def is_engaged(self, user_id: int) -> bool:
         """Whether the player has a live game or is being started into one right now (their reservation is held)."""
         if await self._state_manager.get_active_game_id(int(user_id)) is not None:
@@ -334,11 +351,8 @@ class Matchmaker:
         await self._ensure_not_in_game(uid, is_self=True)
 
         candidates: list[tuple[int, int]] = []
-        for cand_raw in await self.redis.zrange(queue_name, 0, -1):
-            cand_id = int(cand_raw)
-            if cand_id == uid:
-                continue
-            prefs = await self.redis.hgetall(f"queue:prefs:{cand_id}")
+        waiting = [int(cand_raw) for cand_raw in await self.redis.zrange(queue_name, 0, -1)]
+        for cand_id, prefs in (await self._challenges_of(cand for cand in waiting if cand != uid)).items():
             if not prefs:
                 continue
             cand_rating = int(prefs.get("rating", 0))
@@ -360,6 +374,11 @@ class Matchmaker:
             if matched_game_id is not None:
                 return matched_game_id
 
+        # The client joins over the socket and over HTTP at once (audit 39.85): while the other channel is starting a
+        # game for this player (their reservation is held), a challenge published here would be a ghost in the lobby.
+        # The start is waited for: a game it made answers self_in_game, a start that failed leaves the join to go on.
+        if await self._settled_game(uid) is not None:
+            raise MatchmakingError("self_in_game")
         await self.leave_queue(uid)
         await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
         # The challenge first, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that
@@ -378,6 +397,13 @@ class Matchmaker:
             # When the challenge was published: its rating window widens with the wait (task 35.14).
             "published_at": str(self.clock()),
         })
+        # Write, then check: a start that began after the check above (or accepted this very challenge) holds the
+        # reservation or has set the player's game by now - it is waited for, and if it made a game the challenge is
+        # taken down and the caller gets that game, as for a match found here.
+        started = await self._settled_game(uid)
+        if started is not None:
+            await self.leave_queue(uid)
+            return started
         logger.info(
             "User %s (%s) published %s challenge in lobby (%s+%s)",
             uid, username, "rated" if rated else "casual", base_ms, inc_ms,
@@ -447,6 +473,21 @@ class Matchmaker:
             except WatchError:
                 logger.debug("Queue %s got a challenge while being pruned; it stays listed", queue_name)
 
+    async def _challenges_of(self, user_ids: Iterable[int]) -> dict[int, dict[str, str]]:
+        """
+        The challenge settings (queue:prefs:{id}) of the given players, in their order, read in one pipelined round trip
+        (audit 39.85: one HGETALL per waiting challenge on every lobby entry and refresh). A player without a challenge
+        maps to an empty dict. Not a transaction: each challenge is read as it stands, as the one-by-one reads did.
+        """
+        ids = list(dict.fromkeys(user_ids))
+        if not ids:
+            return {}
+        pipe = self.redis.pipeline(transaction=False)
+        for uid in ids:
+            pipe.hgetall(f"queue:prefs:{uid}")
+        replies = await pipe.execute()
+        return dict(zip(ids, replies, strict=True))
+
     async def get_queue_players(self) -> list[JsonObject]:
         """
         Returns the list of all active challenges in the lobby (one per player): walks the queues from ``active_queues``
@@ -461,11 +502,7 @@ class Matchmaker:
             if not user_ids:
                 await self._prune_queue(queue_name)      # an empty queue left listed (by the code before task 42.5)
                 continue
-            for u_id in user_ids:
-                uid = int(u_id)
-                if uid in seen:
-                    continue
-                prefs = await self.redis.hgetall(f"queue:prefs:{uid}")
+            for uid, prefs in (await self._challenges_of(int(u_id) for u_id in user_ids if int(u_id) not in seen)).items():
                 if prefs:
                     seen.add(uid)
                     base_time_ms = int(prefs.get("base_time_ms", 180000))

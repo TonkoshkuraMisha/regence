@@ -1,8 +1,8 @@
 // --- FILE: frontend/src/components/Settings.tsx ---
-// Settings: appearance (theme sets, board, pieces, page background, move notation - task 36.9, sound), avatar, language, the "translation
+// Settings: appearance (site colours - settings/SiteSkinSection.tsx, theme sets, board, pieces, page background, move notation - task 36.9, sound), avatar, language, the "translation
 // helper" mode, e-mail for password reset, password change with ending sessions on other devices, kid mode
 // (settings/KidModeSection.tsx), export and deletion of one's own data (deletion closes the account at once and erases it
-// after a grace period). Appearance is stored in localStorage (config/boardAppearance.ts, pageBackground.ts, boardPrefs.ts);
+// after a grace period). Appearance is stored in localStorage (config/siteSkin.ts, boardAppearance.ts, pageBackground.ts, boardPrefs.ts);
 // the avatar, theme set and translation mode are in the profile on the server (services/profileSettings.ts, GET /profile/me);
 // password, e-mail and deletion are /auth/change-password and /account/*. Route is App.tsx.
 
@@ -43,6 +43,7 @@ import type {UiMessage} from '../i18n';
 import LanguageSwitcher from './LanguageSwitcher';
 import {InstallAppSection} from './settings/InstallAppSection';
 import {NotationSection} from './settings/NotationSection';
+import {SiteSkinSection} from './settings/SiteSkinSection';
 import {PushSection} from './settings/PushSection';
 import {SignInMethodsSection} from './settings/SignInMethodsSection';
 import {DevicesSection} from './settings/DevicesSection';
@@ -73,6 +74,9 @@ const sectionClass = 'bg-acacia-dark border border-amber-900/40 p-5 rounded shad
 const headingClass = 'text-lg font-bold text-amber-200 mb-3 flex items-center gap-2';
 const inputClass =
     'field w-full px-3 py-2';
+// The name of a board, piece set or page background in a picker cell: it wraps onto a second line in a narrow cell
+// (a phone shows two cells a row) instead of being cut with an ellipsis, so every option can be read.
+const OPTION_LABEL = 'min-w-0 leading-tight break-words';
 const optionClass = (active: boolean) =>
     `p-2 rounded-md border text-left text-sm transition cursor-pointer flex items-center gap-2.5 ${
         active
@@ -333,10 +337,12 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                 </section>
             )}
 
+            <SiteSkinSection sectionClass={sectionClass} headingClass={headingClass} optionClass={optionClass}/>
+
             <section className={sectionClass} data-testid="theme-presets">
                 <h2 className={headingClass}><Palette size={18} className="text-amber-400"/> {t('settings.presets')}</h2>
                 <p className="text-sm text-boxwood/75 mb-3">{t('settings.presetsHint')}</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3">
                     {THEME_PRESETS.map((preset) => {
                         const lock = presetLock(preset);
                         return (
@@ -384,7 +390,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                 <span style={{backgroundColor: theme.dark}}/>
                                 <span style={{backgroundColor: theme.light}}/>
                             </span>
-                            <span className="truncate">{theme.name}</span>
+                            <span className={OPTION_LABEL}>{theme.name}</span>
                             {lock && <Lock size={12} className="text-amber-400 shrink-0" aria-label={unlockText(lock)}/>}
                         </button>
                         );
@@ -392,7 +398,9 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                 </div>
 
                 <div className="text-xs text-boxwood/65 font-bold mb-1.5">{t('settings.pieces')}</div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {/* One set a row on a phone: a set name carries its style in brackets ("Lewis (Medieval)"), and in half a
+                    phone width the bracketed word would break in the middle. */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {Object.values(PIECE_SETS).map((set) => {
                         const lock = lockOf('pieces', set.id);
                         return (
@@ -412,7 +420,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                             >
                                 <img loading="lazy" decoding="async" src={getPieceSvgUrl(set.id, 'w', 'n')} alt="" className="w-8 h-8" draggable={false}/>
                             </span>
-                            <span className="truncate">{set.name}</span>
+                            <span className={OPTION_LABEL}>{set.name}</span>
                             {lock && <Lock size={12} className="text-amber-400 shrink-0" aria-label={unlockText(lock)}/>}
                         </button>
                         );
@@ -444,11 +452,11 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                             className={optionClass(pagePattern === pattern)}
                         >
                             <span className="w-9 h-9 rounded shrink-0 border border-black/50" style={pageBackgroundStyle(pattern, pagePalette)}/>
-                            <span className="truncate">{t(`settings.pagePatterns.${pattern}`)}</span>
+                            <span className={OPTION_LABEL}>{t(`settings.pagePatterns.${pattern}`)}</span>
                         </button>
                     ))}
                 </div>
-                <div className="flex flex-wrap gap-2" data-testid="page-palettes">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="page-palettes">
                     {(Object.keys(PAGE_PALETTES) as PagePalette[]).map((palette) => (
                         <button
                             key={palette}
@@ -458,7 +466,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                             className={optionClass(pagePalette === palette)}
                         >
                             <span className="w-5 h-5 rounded-full shrink-0 border border-black/50" style={{backgroundColor: PAGE_PALETTES[palette]}}/>
-                            <span>{t(`settings.pagePalettes.${palette}`)}</span>
+                            <span className={OPTION_LABEL}>{t(`settings.pagePalettes.${palette}`)}</span>
                         </button>
                     ))}
                 </div>
@@ -625,7 +633,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                             <button
                                 type="submit"
                                 disabled={isSaving}
-                                className="self-start px-4 py-2 rounded-md bg-boxwood text-acacia-dark font-bold text-sm border border-amber-700/50 hover:bg-boxwood-light transition cursor-pointer disabled:opacity-60"
+                                className={buttonClasses('primary', 'md', 'self-start')}
                             >
                                 {t(isSaving ? 'settings.saving' : 'settings.changePassword')}
                             </button>
@@ -643,7 +651,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         <button
                             type="button"
                             onClick={() => void onLogoutEverywhere()}
-                            className="px-4 py-2 rounded-md bg-red-950/60 border border-red-800 text-red-200 text-sm font-bold hover:bg-red-900/60 transition cursor-pointer"
+                            className={buttonClasses('danger', 'md')}
                         >
                             {t('settings.logoutEverywhere')}
                         </button>
@@ -674,7 +682,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                 </button>
                                 {email && (
                                     <button type="button" onClick={removeEmail} disabled={!emailPassword} data-testid="settings-email-remove"
-                                            className={buttonClasses('secondary', 'lg')}>
+                                            className={buttonClasses('secondary', 'md')}>
                                         {t('settings.emailRemove')}
                                     </button>
                                 )}
@@ -695,22 +703,24 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     <section className={sectionClass} data-testid="settings-my-data">
                         <h2 className={headingClass}><Download size={18} className="text-amber-400"/> {t('settings.myData')}</h2>
                         <p className="text-sm text-boxwood/80 mb-3 max-w-xl">{t('settings.myDataNote')}</p>
-                        <button type="button" onClick={() => void downloadMyData()} data-testid="settings-export"
-                                className={buttonClasses('primary', 'md', 'flex')}>
-                            <Download size={15}/> {t('settings.exportData')}
-                        </button>
-                        <button type="button" data-testid="settings-export-games"
-                                onClick={() => {
-                                    setDataError(null);
-                                    downloadMyGamesPgn(username ?? null)
-                                        .then((count) => {
-                                            if (!count) setDataError({key: 'transparency.exportEmpty'});
-                                        })
-                                        .catch((err) => setDataError(errorMessage(err, 'settings.exportFailed')));
-                                }}
-                                className={buttonClasses('secondary', 'lg', 'mt-2')}>
-                            <Download size={15}/> {t('settings.exportGames')}
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => void downloadMyData()} data-testid="settings-export"
+                                    className={buttonClasses('primary', 'md')}>
+                                <Download size={15}/> {t('settings.exportData')}
+                            </button>
+                            <button type="button" data-testid="settings-export-games"
+                                    onClick={() => {
+                                        setDataError(null);
+                                        downloadMyGamesPgn(username ?? null)
+                                            .then((count) => {
+                                                if (!count) setDataError({key: 'transparency.exportEmpty'});
+                                            })
+                                            .catch((err) => setDataError(errorMessage(err, 'settings.exportFailed')));
+                                    }}
+                                    className={buttonClasses('secondary', 'md')}>
+                                <Download size={15}/> {t('settings.exportGames')}
+                            </button>
+                        </div>
                         <form onSubmit={(e) => void deleteAccount(e)} className="mt-5 flex flex-col gap-2 max-w-sm">
                             <p className="text-sm text-red-200 font-bold flex items-center gap-1.5">
                                 <Trash2 size={15}/> {t('settings.deleteAccount')}
@@ -720,7 +730,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                    onChange={(e) => setDeletePassword(e.target.value)} className={inputClass}
                                    placeholder={t('settings.currentPassword')} data-testid="settings-delete-password"/>
                             <button type="submit" disabled={!deletePassword || isDeleting} data-testid="settings-delete"
-                                    className="self-start px-4 py-2 rounded-md bg-red-950/60 border border-red-800 text-red-200 text-sm font-bold hover:bg-red-900/60 transition cursor-pointer disabled:opacity-40">
+                                    className={buttonClasses('danger', 'md', 'self-start')}>
                                 {t('settings.deleteAccount')}
                             </button>
                         </form>

@@ -99,7 +99,7 @@ export function GuessPage() {
         } else {
             loadNext(mode, choices);
         }
-    }, [positionId, choices]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [positionId, choices]); // eslint-disable-line react-hooks/exhaustive-deps -- loads once per position and choice count
 
     // Whole game: the plan is the selected moments of the current position's game; a new game means a new score.
     useEffect(() => {

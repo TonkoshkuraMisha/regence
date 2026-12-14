@@ -4,7 +4,8 @@
 // language go to the service worker's cache (services/pushTexts.ts, read by public/sw.js). Off: the browser unsubscribes
 // and the server forgets the endpoint. Needs the service worker, so only in the build (services/pwa.ts).
 
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {isString, nullable, shape} from './responseShape';
 import {pushTemplates} from './pushTexts';
 import type {MessageKey} from '../i18n';
 
@@ -25,8 +26,11 @@ export function pushSupported(win: Window = window): boolean {
 /** The Notification API of the window (absent from the Window type). */
 const notificationApi = (win: Window) => (win as Window & { Notification: typeof Notification }).Notification;
 
+/** The push config, checked on arrival (task 48.16): a key that is not a string would break keyBytes mid-subscribe. */
+const isPushConfig = shape<{ public_key: string | null }>({public_key: nullable(isString)});
+
 export async function publicKey(): Promise<string | null> {
-    return (await apiRequest<{ public_key: string | null }>('/push/config')).public_key;
+    return (await apiChecked('/push/config', isPushConfig)).public_key;
 }
 
 /** The base64url key as the bytes applicationServerKey wants. */

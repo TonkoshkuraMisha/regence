@@ -14,6 +14,7 @@ import {setLanguage} from '../../i18n';
 import {setToken} from '../../services/authToken';
 import {openHuman} from '../../test/newGame';
 import {setConfirmAsker} from '../../services/confirm';
+import {analysisReport} from '../../test/analysisReport';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -571,7 +572,7 @@ describe('result of a game with a person', () => {
     it('after the game ends — the review of this game and the key moves; during the game the review is not requested', async () => {
         renderBoard({
             '/profile/games/my-active': () => ({...MATCH, active: true}),
-            '/analysis/game/5': () => ({
+            '/analysis/game/5': () => analysisReport({
                 white: {accuracy: 91}, black: {accuracy: 64},
                 moves: [{ply: 1, move_number: 1, color: 'white', san: 'e4'}, {ply: 2, move_number: 1, color: 'black', san: 'f6'}],
                 summary: {kind: 'decisive_blunder', turning_point_ply: 2, lead_changes: 0, equal_share: 0.5,

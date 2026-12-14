@@ -149,3 +149,21 @@ async def test_games_far_from_deadline_are_not_touched(finished):
 
     assert finished == []
     assert 98 not in state_manager._timeout_failures
+
+
+@pytest.mark.parametrize(("hourglass", "black_after"), [(False, 60_000), (True, 61_000)])
+async def test_a_flag_found_by_the_loop_leaves_the_clocks_a_move_would(finished, hourglass, black_after):
+    """
+    Audit 39.84: a flag the timeout loop found kept the flagged side's remainder from the last move (1000 ms here), while
+    a flag found on a move attempt zeroes it (and in an hourglass game hands that time to the opponent). Both paths now
+    leave the same final clocks.
+    """
+    await _flagged_game(95, 10, 20)
+    if hourglass:
+        await state_manager.update_game_state(95, {"hourglass": "1"})
+
+    await state_manager.check_timeouts_once(DummyManager(), now_ms=NOW)
+
+    state = await state_manager.get_game_state(95)
+    assert finished == [(95, "0-1", "timeout")]
+    assert (int(state["white_time_ms"]), int(state["black_time_ms"])) == (0, black_after)

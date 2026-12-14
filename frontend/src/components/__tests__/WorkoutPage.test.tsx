@@ -1,6 +1,6 @@
 // The daily workout (task 22.2): a plan with marks and a streak, jumps to puzzles by theme, the trainer, openings, mistakes.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {WorkoutPage} from '../WorkoutPage';
@@ -64,6 +64,20 @@ describe('daily workout', () => {
         expect(screen.getByTestId('week-puzzles')).toHaveTextContent('Puzzles: 9 solved of 12');
         expect(screen.getByTestId('week-days')).toHaveTextContent('Active days: 4 of 7');
         expect(screen.getByTestId('week-advice')).toHaveTextContent('A steady week');
+    });
+
+    it('a broken plan is an error line, not a crash; a step kind a newer server adds does not refuse the plan (task 48.16)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: unknown) => ({ok: true, status: 200,
+            json: async () => (String(url).endsWith('/workout/week') ? WEEK : {...PLAN, steps: null})}) as Response));
+        await act(async () => page());
+        expect(screen.getByText(/unexpected answer/i)).toBeInTheDocument();
+        cleanup();
+
+        vi.stubGlobal('fetch', vi.fn(async (url: unknown) => ({ok: true, status: 200,
+            json: async () => (String(url).endsWith('/workout/week') ? WEEK
+                : {...PLAN, steps: [...PLAN.steps, {kind: 'endgame', positions: 3}]})}) as Response));
+        await act(async () => page());
+        expect(screen.getByTestId('workout-status')).toHaveTextContent('Days in a row: 3');
     });
 
     it('without a login — a hint', () => {

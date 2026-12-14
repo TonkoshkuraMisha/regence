@@ -66,6 +66,10 @@ describe('Double strike', () => {
     });
 });
 
+/** A trainer's history as src/api/trainers.py builds it. */
+const HISTORY = {results: [100, 300].map((score, i) => ({level: 1, score, time_ms: 30000, mistakes: 0,
+    created_at: `2026-12-1${i}T10:00:00+00:00`}))};
+
 describe('trainers page', () => {
     it('a list with records and saving the result', async () => {
         setToken('jwt');
@@ -73,16 +77,38 @@ describe('trainers page', () => {
             ok: true, status: 200,
             json: async () => (String(url).endsWith('/records')
                 ? {records: {quiet_path: {best: 450, max_level: 3, attempts: 4}}}
-                : {results: [{score: 100}, {score: 300}]}),
+                : HISTORY),
         } as Response)));
         render(<MemoryRouter initialEntries={['/train']}><Routes><Route path="/train" element={<TrainersPage/>}/></Routes></MemoryRouter>);
         expect(await screen.findByText('Record 450 · up to level 3')).toBeInTheDocument();
         expect(screen.getByTestId('trainer-double_strike')).toHaveAttribute('href', '/train/double_strike');
     });
 
+    it('broken records are left out and the list of trainers stays (task 48.16)', async () => {
+        setToken('jwt');
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+            ok: true, status: 200,
+            json: async () => (String(url).endsWith('/records') ? {records: {quiet_path: {best: '450'}}} : HISTORY),
+        } as Response)));
+        render(<MemoryRouter initialEntries={['/train']}><Routes><Route path="/train" element={<TrainersPage/>}/></Routes></MemoryRouter>);
+        expect(await screen.findByTestId('trainer-quiet_path')).toBeInTheDocument();
+        await act(async () => {});
+        expect(screen.queryByText(/Record/)).toBeNull();
+    });
+
+    it('the sections come first, then the drills under their own heading (visual step 19)', () => {
+        render(<MemoryRouter initialEntries={['/train']}><Routes><Route path="/train" element={<TrainersPage/>}/></Routes></MemoryRouter>);
+        const sections = ['programs', 'exam', 'repertoire', 'chess960', 'mini-games'].map((id) => screen.getByTestId(`trainer-${id}`));
+        expect(sections.map((link) => link.getAttribute('href'))).toEqual(['/programs', '/exam', '/repertoire', '/play/960', '/train/games']);
+        const heading = screen.getByRole('heading', {level: 2, name: 'Board vision drills'});
+        // Every section precedes the heading, every drill follows it.
+        for (const link of sections) expect(link.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(heading.compareDocumentPosition(screen.getByTestId('trainer-quiet_path')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
     it('a trainer page: a chart and a start; an unknown one — a message', async () => {
         setToken('jwt');
-        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({results: [{score: 100}, {score: 300}]})} as Response)));
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => (HISTORY)} as Response)));
         const view = render(<MemoryRouter initialEntries={['/train/knight_route']}><Routes><Route path="/train/:trainerId" element={<TrainerPage/>}/></Routes></MemoryRouter>);
         expect(await screen.findByTestId('trainer-chart')).toBeInTheDocument();
         fireEvent.click(screen.getByTestId('trainer-start'));

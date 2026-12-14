@@ -6,8 +6,8 @@
 // /subscriptions - the opt-in daily import (src/services/game_import_schedule.py). A Fischer random (Chess960) game is
 // replayed on the server (/games/{id}/chess960): the client chess library has no 960 castling.
 
-import {apiRequest} from './http';
-import type {Archive960} from './chess960';
+import {apiChecked, apiRequest} from './http';
+import {isArchive960} from './chess960';
 
 /** Site from which games are fetched by nickname. */
 export type ImportSource = 'lichess' | 'chesscom';
@@ -80,7 +80,7 @@ export const importApi = {
     game: (id: number | string) => call<ImportedGameView & { puzzle_plies: number[] }>(`/games/${id}`),
     remove: (id: number) => call<void>(`/games/${id}`, {method: 'DELETE'}),
     /** A Fischer game step by step: the position after every ply, replayed by the server with 960 castling. */
-    chess960: (id: number | string) => call<Archive960>(`/games/${id}/chess960`),
+    chess960: (id: number | string) => apiChecked(`/imports/games/${id}/chess960`, isArchive960),
     /** Daily import: the sites followed; the server imports on a schedule, once a day. */
     subscriptions: () => call<{ subscriptions: ImportSubscriptionView[] }>('/subscriptions'),
     subscribe: (source: ImportSource, username: string) =>

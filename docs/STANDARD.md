@@ -1022,6 +1022,21 @@ in `ToDo.md`.
 | Commands | `CLAUDE.md` section 1 |
 | Owners | the owner decides product, legal and money (`docs/owner-decisions/`) |
 
+### Metrics and SLO (owner, 14.12.2026; `docs/owner-decisions/README.md`, section 19)
+
+| Metric | Target | Source |
+|---|---|---|
+| North Star: weekly players who finished at least one game (against a human or a bot; an abort before the first move does not count) | grows week on week | not measured yet - a report to add next to `scripts/product_metrics.py` |
+| Activation: a first game within 5 minutes of registration | > 60 % | `scripts/product_metrics.py` |
+| Retention D1 / D7 / D30 | 35 % / 15 % / 7 % | `scripts/product_metrics.py` |
+| Availability of the site and the game socket | 99.5 % a month (about 3.6 hours); one host without failover cannot honestly promise 99.9 % (ADR-008) | not measured yet |
+| Server move processing; event-loop lag | 99 % under 50 ms; 99 % under 20 ms | `scripts/loadtest/slo_check.py`, gate G-8 |
+| Move latency alert | p95 over 500 ms for 10 minutes | `ops/prometheus`, `RegenceMoveLatencyHigh` |
+| RPO / RTO | `DEPLOY.md`, section 5 | the restore drill |
+
+A finished game is the unit of value; counting players, not games, keeps a few heavy bullet players from inflating
+the North Star.
+
 ### Decisions (owner, 01.12.2026; details in `docs/owner-decisions/README.md`, section 07)
 
 | Standard's open choice | Regence decision |
@@ -1344,7 +1359,9 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
 - **Decision:** one host with Docker Compose, nginx and Cloudflare in front (`DEPLOY.md`); modules separated in code,
   not in processes.
 - **Trade-offs:** no failover without a maintenance window; the host is a single point of failure.
-- **Review triggers:** any scaling trigger of standard section 3, item 4.
+- **Review triggers:** any scaling trigger of standard section 3, item 4. Staging (owner, 14.12.2026): none before launch -
+  CI's production-stack job stands in for it; after launch, once migrations run on real volumes, a small staging host with
+  anonymised data (never a copy of the real database).
 
 #### ADR-009: Strict typing is staged module by module
 - **Status:** accepted (task 35.16).
@@ -1419,6 +1436,31 @@ newest first under this heading as `#### PM-NNN: <date> <title>`. Each systemic 
   client lifecycle tests; operations in CI; an independent review before merge; a guard per escaped defect; the daily
   cold audit (already running).
 
+#### Lessons learned
+
+Small lessons that are not worth a post-mortem: one line each, newest first - the date, the lesson, where it came from,
+the guard if there is one. A lesson a test can enforce becomes that test instead (`CLAUDE.md` 5.8). The first lines came
+from the unmerged task-route draft (#683, 08.12.2026); FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
+
+- 08.12.2026 - A shell heredoc running Python turns `"\n"` inside a string into a real newline and breaks a regex in the
+  file it writes; edit such lines with the editor tool. (44.5)
+- 08.12.2026 - The WebSocket test runner (`tests/test_ws_actions._run`) closes its socket at the end, and a disconnect
+  ends spectating: a test of "a spectator who is still watching" must add the spectator directly, or it passes without
+  checking anything. (44.4, found while writing the test)
+- 08.12.2026 - A module-level client store (like `services/presence.ts`) keeps its timers between tests of one file:
+  reset it in `afterEach`, or a timer made under fake timers blocks the next test. (44.1, `Social.test.tsx`)
+- 08.12.2026 - A test that mocks `fetch` for a whole page answers every request the page makes; a new background
+  request (a poll, a store) must survive an unexpected body. (44.1, CI on `ArenaPages.test.tsx`)
+- 08.12.2026 - A new field in an API answer breaks tests that compare the whole answer; search the tests for the
+  endpoint before changing its shape. (44.1, `test_moderation.py`)
+- 08.12.2026 - A protection added on one channel must be checked on every channel that shows the same data: the
+  presence dot review found the live list, PGN, summary and spectators of a child's game. Map the channels with a search
+  agent before coding. (44.1 → 44.4 → 44.5)
+- 08.12.2026 - `gh pr update-branch` cannot update a pull request that changes a workflow file (missing `workflow` scope);
+  merge `origin/dev` locally and push. (43.1)
+- 08.12.2026 - Background test runs on a 16 GB host are killed for memory; the full run's proof is CI, locally run the
+  targeted tests. (Mr Work)
+
 ### Launch readiness gate
 
 Regence goes public only when every line is green (owner decision of 03.12.2026). Sprint 40 of `ToDo.md` tracks them.
@@ -1475,7 +1517,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
 | TD-9 | No cooldown between draw offers | audit | not planned |
-| TD-10 | Images built on the server, no staging (base images are pinned by digest now, `@sha256:`) | audit | not planned (one server, ADR-008) |
+| TD-10 | Images built on the server, no staging (base images are pinned by digest now, `@sha256:`) | audit | not planned before launch (one server; staging after launch - ADR-008, owner 14.12.2026) |
 | TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | written 04.12.2026 (`docs/ARCHITECTURE.md`, guard `tests/test_migrations_expand_only.py`); the nightly `rollback` job runs release N-1 on N's schema and Redis (05.12) |
 | TD-12 | No mutation testing | audit | not planned |
 | TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |
@@ -1497,6 +1539,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-29 | The fair-play signals have no engine-correlation measure (how often the moves match an engine's first choice); timing, focus and same-address engine requests only | 09.12.2026 (task 42.22) | with the anticheat work after launch |
 | TD-30 | The fair-play address check (`src/api/fair_play.py`, `_guard` over `state_manager.active_games_of`) does not restore a game whose Redis hash is gone: right after a Redis loss, until a move restores the game, a guest at a playing player's address gets engine analysis and no `_record_engine_signal` is written (the requester's own game is still found; the docstring says so) | 12.12.2026 (cold audit) | with the next fair-play change, or if Redis losses become more than rare |
 | TD-31 | Only `api` heals itself (`scripts/api_healthcheck.py`, task 43.8): `web` (`docker-compose.prod.yml`, service `web`) has no healthcheck, and the `worker*`/`beat` checks only mark a container unhealthy - Docker never restarts it (the compose comment at the `api` healthcheck says so). A hung nginx or a live-but-stuck worker stays down until queue-backlog or `RegenceBeatStopped` alerts, or a human, notice | 13.12.2026 (cold audit) | with the next operations change, or an autoheal sidecar if a stuck worker is ever seen |
+| TD-32 | ~~The known-device cookie (`src/services/known_device.py`, task 43.15 P2-22) is a stateless JWT valid 180 days and is not revoked by a password change or a `token_version` bump: a former intruder who once signed in keeps a failed-attempt counter of their own (`account:<key>:device:<id>`, `src/api/auth.py` `_authenticate`) next to the shared one - about twice the per-account guesses per window, still under the per-IP limit~~ — closed: the cookie carries the account's `token_version` and the sign-in refuses a stale one (a cookie from before the claim counts as version 0) | 14.12.2026 (cold audit) | closed 14.12.2026 |
 
 #### External review of 03.12.2026
 
@@ -1576,6 +1619,7 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 14.12.2026 | Scheduled routine, Monday (live game core: `game_state.py`, `game_engine.py`, `websockets.py`, `ws_protocol.py`, `matchmaker.py`, `connection_manager.py`, `lag_probe.py`, `rating.py`, `rating_ledger.py`) + `dev` `a1ef85f0`..`ef897a76` (trains 61-80, #920-#994: tournament chat, arena leave, known device, `elo.py`, simul finish, owner share of the simulation queue, visual pass): three independent reviewers, every finding re-checked against the code | 22 / 3 (no P0; P1: 5) - not confirmed: a server close with 1000 stranding the client (already disproved 12.12), a flagged player coming back to an arena after leaving (`come_back` clears `withdrawn_at`, but `ready` calls `check_entry` and the Swiss filter `arena.py:412-421` applies `standing_players`, so no new game), `elo.py` changing any rating (values and branch order identical); checked and sound: the arena chat itself (kid mode both ways, blocks, civility, chat ban, rate limit, bounded stream with TTL in one MULTI, `since` validated) | sprint 39: 39.79-39.85, TD-32; two comments fixed (`websockets.py` pre-accept close, `known_device.py` cookie path) |
 | 13.12.2026 | Scheduled routine, Sunday (operations: `Dockerfile`, compose files, `frontend/nginx*.conf` and `*.inc`, `.github/workflows/`, `ops/prometheus/alerts.yml`, `src/main.py`, `src/core/config.py`, `DEPLOY.md`) + `dev` after the second audit of 12.12 (#911 move resend and `command_id` echo, #912 organiser log and removal, #913 events menu item, #917 resign after the end and lazy-window errors) | 10 / 8 (no P0; P1: 2) - not confirmed: `/health*` answering 405 to HEAD (whether the uptime monitor sends HEAD is not in the repository), a move ignored without an answer pinning the board through `hasUnansweredMove` (`_make_move` always answers: `move_ack`, `reject_move` or the move), a failed window chunk reloading the page (the reload once per `RELOAD_GUARD_MS`, then the window, is the design of 39.69), the `/health` location not clearing `Connection` (harmless), the echoed `command_id` (bounded by `MAX_CODE_CHARS`, sent only to the player's own tabs), remove vs join and remove vs remove (both under the arena row lock; a withdrawn player is paired neither by `arena.ready` nor by a Swiss round), kid-mode masking of the organiser's roster and log, security headers / CSP / `X-Forwarded-For` / alert metric names (all consistent) | sprint 39: 39.75-39.78, two additions to 39.73 and 39.74; TD-31 |
 | 12.12.2026 | Routine run by hand (second pass of the day), Saturday (client live game: `http.ts`, `gameSocket.ts`, `useClock.ts`, `usePremoves.ts`, the clock and time reads of `useGameSocket.ts` / `Chessboard.tsx` / `useBotGame.ts`) + `dev` after the morning audit (#910, `src/db/sampling.py`) | 2 / 5 (no P0, no P1) - not confirmed: #910 `pick_random` (even in both regimes, a join duplicate is deduplicated, the removed-row fallback is safe), the 401 repeat in `http.ts` (every 401 in `src/api` is raised before the handler acts or answers a sign-in path), the premove promotion 'q' on an ordinary move (chess.js ignores it; D7 of 07.12), two tabs firing one premove (the owner tab fires the instant the turn comes), a cancelled search re-joining after a reconnect (`searchParamsRef` is cleared first) | sprint 39: 39.73 (both findings in one task) |
 | 12.12.2026 | By hand (no scheduled audit since 10.12: the routine cannot push, GitHub 403), Saturday (client live game) + the missed Friday of 11.12 (data, migrations, workers) + `dev` `db2be272`..`c10e6583` (#869-#907, everything after the snapshot the external reviews of 11-12.12 read): four independent reviewers, every finding re-checked against the code | 16 / 3 (no P0; P1: 4) - not confirmed: a server close with 1000 leaving the client without a reconnect (an uvicorn + websockets experiment: a handler that returns sends no close frame, the browser sees 1006 and reconnects), the `#` name collision in migration `d4a8b2c6e1f3` (applied in production since 0.11.0), a double click queueing the same confirmation twice (not proved) | sprint 39: 39.67-39.72, TD-30; three comments fixed (`game_state._write_db_copy`, `ban_evasion` key name, a misplaced docblock in `useGameSocket.ts`) |

@@ -5,10 +5,11 @@ import {fireEvent, render as rtlRender, screen, waitFor} from '@testing-library/
 import type {ReactElement} from 'react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {isSummaryKind, outcomeFor, recommendOpponent} from '../../../services/gameSummary';
+import {isSummaryKind, outcomeFor, recommendOpponent, resultOutcome} from '../../../services/gameSummary';
 import type {PoolOpponent} from '../../../services/gameSummary';
 import {GameSummaryPanel} from '../GameSummaryPanel';
 import {setToken} from '../../../services/authToken';
+import {analysisReport} from '../../../test/analysisReport';
 
 /** The panel links to the full review, so it renders inside a router. */
 const render = (ui: ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
@@ -20,6 +21,29 @@ const POOL: PoolOpponent[] = [
     {kind: 'historical', id: 'staunton', rating: 2000},
     {kind: 'historical', id: 'morphy', rating: 2150},
 ];
+
+describe('resultOutcome (task 48.13: one reading of a result for the sound, the session count and the recommendation)', () => {
+    it('no result for an empty or unfinished one; the recommendation counts it as a draw', () => {
+        expect(resultOutcome('', 'white')).toBe('none');
+        expect(resultOutcome('*', 'black')).toBe('none');
+        expect(outcomeFor('*', 'black')).toBe('draw');
+    });
+
+    it('a draw by score or by a reason that names it', () => {
+        expect(resultOutcome('1/2-1/2', 'white')).toBe('draw');
+        expect(resultOutcome('draw_agreement', 'black')).toBe('draw');
+    });
+
+    it('a win and a loss by colour, flag codes included', () => {
+        expect(resultOutcome('1-0', 'white')).toBe('win');
+        expect(resultOutcome('1-0', 'black')).toBe('loss');
+        expect(resultOutcome('0-1', 'black')).toBe('win');
+        expect(resultOutcome('0-1', 'white')).toBe('loss');
+        expect(resultOutcome('white_won_on_time', 'white')).toBe('win');
+        expect(resultOutcome('black_won_on_time', 'black')).toBe('win');
+        expect(resultOutcome('black_won_on_time', 'white')).toBe('loss');
+    });
+});
 
 describe('recommendOpponent', () => {
     it('after a win — the nearest one noticeably stronger', () => {
@@ -51,7 +75,7 @@ describe('recommendOpponent', () => {
     });
 });
 
-const REPORT = {
+const REPORT = analysisReport({
     white: {accuracy: 61.5}, black: {accuracy: 88.2},
     moves: [
         {ply: 1, move_number: 1, color: 'white', san: 'f3', eval_cp: -20, coach: null},
@@ -64,7 +88,7 @@ const REPORT = {
         kind: 'decisive_blunder', turning_point_ply: 3, lead_changes: 0, equal_share: 0.5,
         white: {best_ply: null, worst_ply: 3}, black: {best_ply: 4, worst_ply: null},
     },
-};
+});
 
 beforeEach(() => setToken('jwt'));
 afterEach(() => {
@@ -129,5 +153,13 @@ describe('GameSummaryPanel', () => {
         render(<GameSummaryPanel gameId={42} playerColor="white" recommendation={null} ratingChange={null}/>);
         await waitFor(() => expect(screen.getByTestId('summary-accuracy')).toBeTruthy());
         expect(screen.queryByTestId('summary-rating')).toBeNull();
+    });
+
+    it('a report with a broken move - the unexpected-answer line, not a crashed panel (task 48.16)', async () => {
+        const broken = {...REPORT, moves: [{ply: 1, san: 'f3'}]};
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => broken}) as Response));
+        render(<GameSummaryPanel gameId={42} playerColor="white" recommendation={null} ratingChange={null}/>);
+        expect(await screen.findByRole('status')).toHaveTextContent('The server sent an unexpected answer');
+        expect(screen.queryByTestId('summary-accuracy')).toBeNull();
     });
 });

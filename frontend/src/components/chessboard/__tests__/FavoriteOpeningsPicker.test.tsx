@@ -101,4 +101,15 @@ describe('a failed opening search (task 48.12)', () => {
         expect(screen.queryByTestId('openings-search-failed-white')).toBeNull();
         expect(screen.getByText(/Ruy Lopez/)).toBeInTheDocument();
     });
+    it('a broken search answer is the search failure, not a crash (task 48.16)', async () => {
+        vi.useFakeTimers();
+        const mock = stub();
+        const ok = mock.getMockImplementation()!;
+        mock.mockImplementation(async (url: string) => (String(url).includes('q=')
+            ? {ok: true, status: 200, json: async () => ({openings: [{name: 'Ruy Lopez'}]})} as Response
+            : ok(url)));
+        render(<Harness/>);
+        await search('white', 'ruy');
+        expect(screen.getByTestId('openings-search-failed-white')).toBeInTheDocument();
+    });
 });

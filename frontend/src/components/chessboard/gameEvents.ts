@@ -1,0 +1,59 @@
+// --- FILE: frontend/src/components/chessboard/gameEvents.ts ---
+// The fields of a live game's server events the board reads (task 48.16): one type for the payloads useGameSocket.ts
+// handles, instead of `any`, so the type checker sees a misspelt or wrongly typed field. Built from the server's events
+// (src/api/websockets.py: match_found and GET /profile/games/my-active through _match_payload, move_made through
+// _move_payload, game_over, berserk, spectate_started, chat_message, chat_history, draw and rematch offers, error) and
+// the snapshot helpers (gameSnapshot.ts SnapshotFields, useGameSocket.ts ServerPosition and OpponentGoneFields). Every
+// field is optional: each event carries only its own; the handlers still check what they read, as before.
+
+import type {SnapshotFields} from './gameSnapshot';
+
+/** A live game's event or snapshot as the server sends it; only the fields the board reads. */
+export interface GameEvent extends SnapshotFields {
+    game_id?: number | string | null;
+    /** The player's colour in a match_found snapshot. */
+    color?: string;
+    /** The position: FEN (null in a snapshot of a game without one) and the game record. */
+    fen?: string | null;
+    pgn?: string;
+    san?: string;
+    /** standard | chess960 (21.3): a 960 game runs on its own page. */
+    variant?: string;
+    is_rated?: boolean;
+    hourglass?: boolean;
+    increment_ms?: number;
+    /** move_made: the move ended the game; game_over: the result and why. */
+    game_over?: boolean;
+    result?: string | null;
+    reason?: string | null;
+    /** An arena first-move no-show (task 46.5). */
+    no_show?: unknown;
+    /** Rating changes in game_over. */
+    white_delta?: number;
+    black_delta?: number;
+    white_new_rating?: number;
+    black_new_rating?: number;
+    /** Berserk (33.3). */
+    berserk_allowed?: boolean;
+    white_berserk?: boolean;
+    black_berserk?: boolean;
+    /** The opponent dropped out (41.4). */
+    opponent_gone_ms?: number | string | null;
+    claim_after_ms?: number | string | null;
+    max_wait_ms?: number | string | null;
+    /** An invitation (invite_created) or a refusal's error code (error), its parameters and the server's text. */
+    code?: string;
+    params?: unknown;
+    message?: unknown;
+    action?: string;
+    /** Chat: one message (chat_message) or the history (chat_history). */
+    sender?: string;
+    text?: string;
+    preset?: unknown;
+    timestamp?: number;
+    messages?: unknown;
+    active?: boolean;
+}
+
+/** The rating changes a finished game brings (game_over, or a saved bot game's answer). */
+export type RatingChange = Pick<GameEvent, 'white_delta' | 'black_delta' | 'white_new_rating' | 'black_new_rating'>;

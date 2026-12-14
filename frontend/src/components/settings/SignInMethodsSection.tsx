@@ -21,7 +21,7 @@ export function SignInMethodsSection({sectionClass, headingClass}: { sectionClas
     const load = useCallback(() => {
         if (!googleSignIn) return;
         oauthApi.identities().then((r) => setState({
-            google: r?.google === true, linked: Array.isArray(r?.identities) && r.identities.some((i) => i.provider === 'google'),
+            google: r.google, linked: r.identities.some((i) => i.provider === 'google'),
         }), () => setState(null));
     }, [googleSignIn]);
     useEffect(load, [load]);

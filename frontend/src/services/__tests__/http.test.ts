@@ -1,12 +1,14 @@
 // --- FILE: frontend/src/services/__tests__/http.test.ts ---
 // The shared API request (services/http.ts): the /api/v1 address, the login token and Content-Type for a JSON body, a 204 reply without a body,
 // a server refusal — a UiError with the error code, no network — a "no connection" UiError; apiResponse leaves the status to the
-// caller, pingServer measures /health.
+// caller, pingServer measures /health; apiChecked refuses an answer of an unexpected shape with a UiError the page can show.
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {UiError} from '../apiErrors';
 import {setToken} from '../authToken';
-import {apiRequest, apiResponse, isSignInPath, pingServer} from '../http';
+import {apiChecked, apiRequest, apiResponse, isSignInPath, pingServer, readChecked} from '../http';
+import {getBreadcrumbs} from '../breadcrumbs';
+import {isNumber, shape} from '../responseShape';
 import type {MessageKey} from '../../i18n';
 
 function stubFetch(response: Partial<Response> | Error) {
@@ -209,5 +211,45 @@ describe('a refused token is refreshed once (task 43.10)', () => {
         setToken('jwt');
         await apiResponse('/auth/login', {method: 'POST'});
         expect(seen.some((s) => s.url.endsWith('/auth/refresh'))).toBe(false);
+    });
+});
+
+describe('apiChecked', () => {
+    const isScore = shape<{score: number}>({score: isNumber});
+
+    it('an answer that fits is returned', async () => {
+        stubFetch({json: async () => ({score: 3, extra: 'allowed'})});
+        await expect(apiChecked('/score', isScore)).resolves.toEqual({score: 3, extra: 'allowed'});
+    });
+
+    it('a broken answer is a clear UiError, not a crash later, and leaves its path in the breadcrumbs', async () => {
+        stubFetch({json: async () => ({score: 'three'})});
+        const err = await apiChecked('/score', isScore).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(UiError);
+        expect((err as UiError).ui).toEqual({key: 'common.unexpectedAnswer'});
+        expect(getBreadcrumbs().some((c) => c.name === 'unexpected answer /score')).toBe(true);
+    });
+
+    it('an answer that is not JSON is the same UiError', async () => {
+        stubFetch({json: async () => { throw new SyntaxError('Unexpected token <'); }});
+        await expect(apiChecked('/score', isScore)).rejects.toMatchObject({ui: {key: 'common.unexpectedAnswer'}});
+    });
+
+    it('an abort or a dropped network while the body is read is not taken for a broken answer (48.16 step 11 review)', async () => {
+        const broken = () => getBreadcrumbs().filter((c) => c.name === 'unexpected answer /score').length;
+        const before = broken();
+        const abort = new DOMException('aborted', 'AbortError');
+        stubFetch({json: async () => { throw abort; }});
+        await expect(apiChecked('/score', isScore)).rejects.toBe(abort);
+        const res = {status: 200, json: async () => { throw new TypeError('network'); }} as unknown as Response;
+        await expect(readChecked(res, '/score', isScore)).rejects.toThrow('network');
+        expect(broken()).toBe(before);
+    });
+
+    it('a refusal keeps its own error code', async () => {
+        stubFetch({ok: false, status: 404, json: async () => ({detail: {code: 'not_found'}})});
+        const err = await apiChecked('/score', isScore).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(UiError);
+        expect((err as UiError).ui).not.toEqual({key: 'common.unexpectedAnswer'});
     });
 });

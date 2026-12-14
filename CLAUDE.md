@@ -44,6 +44,10 @@
   `frontend/scripts/ui-stand.mjs` in the pull request.
 - Do not edit this `CLAUDE.md` in the middle of a session unless asked (it resets the prompt cache).
 
+**FORGE (owner decision of 14.12.2026).** The FORGE skill's `.forge/PROJECT.md` is only a map from FORGE's records to
+this project's files; records stay in the project's own files (the "Now" block of `ToDo.md`, `docs/owner-decisions/`,
+`docs/STANDARD.md`), and `/forge save` means "Finishing a task" below.
+
 **GitHub is the only shelf (owner decision of 02.12.2026 — always, without being reminded).** The owner works from three
 machines and cannot remember what was left where. Nothing may exist only on one machine:
 - Any work that is paused, postponed, frozen, experimental or half-done goes to GitHub at once, on its own branch with

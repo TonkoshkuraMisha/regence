@@ -3,9 +3,12 @@
 // games as a single PGN file.
 // Endpoints: GET /api/v1/bots/calibration/runs, /bots/calibration/runs/{name} and /bots/tuning-log (src/api/bots.py),
 // GET /api/v1/bots/engine (engine info for the "About" page, GPL), GET /api/v1/public (src/api/public.py) - all open without sign-in, with the open-API rate limit; own games -
-// GET /api/v1/account/games.pgn (src/api/account.py), sign-in only.
+// GET /api/v1/account/games.pgn (src/api/account.py), sign-in only. The JSON answers are checked on arrival against the
+// rows the server builds (task 48.16): a broken one is the page's "unexpected answer" message, not a crash of the page.
 
-import {apiFetch, apiRequest, apiUrl} from './http';
+import {apiChecked, apiFetch, apiUrl} from './http';
+import {arrayOf, isNumber, isString, nullable, shape} from './responseShape';
+import type {Guard} from './responseShape';
 
 /** Engine of this installation (GET /bots/engine): its exact version and source - a GPL requirement (task 23.1). */
 export interface EngineInfo {
@@ -14,7 +17,10 @@ export interface EngineInfo {
 }
 
 /** Installation engine info (src/api/bots.py); open without sign-in. */
-export const fetchEngineInfo = () => apiRequest<EngineInfo>('/bots/engine');
+export const fetchEngineInfo = () => apiChecked('/bots/engine', isEngineInfo);
+
+/** The engine's name (null - none installed) and the link to its source (src/services/engine_info.py describe). */
+export const isEngineInfo: Guard<EngineInfo> = shape<EngineInfo>({name: nullable(isString), source_url: isString});
 
 /** Info about the latest calibration (meta section of src/services/bots/calibration.json). */
 export interface CalibrationMeta {
@@ -61,15 +67,47 @@ export interface TuningLog {
     rules: { games: number; drift: number };
 }
 
+/** The calibration runs answer: the latest calibration's meta (null - none yet) and the run logs. */
+export interface CalibrationRuns {
+    calibration: CalibrationMeta | null;
+    runs: CalibrationRun[];
+}
+
+/** A "was, became" pair of a tuning entry. */
+const isPair: Guard<[number, number]> = (value): value is [number, number] =>
+    Array.isArray(value) && value.length === 2 && value.every(isNumber);
+
+/** The latest calibration and the run logs (src/api/bots.py calibration runs, src/services/bots/calibration.py runs). */
+export const isCalibrationRuns: Guard<CalibrationRuns> = shape<CalibrationRuns>({
+    calibration: nullable(shape<CalibrationMeta>({date: isString, games: isNumber},
+        {anchors: arrayOf(isNumber), anchor_movetime_s: isNumber})),
+    runs: arrayOf(shape<CalibrationRun>({name: isString, date: isString, title: isString, kind: isString, size: isNumber})),
+});
+
+/** The open API's description (src/api/public.py). */
+export const isPublicApiInfo: Guard<PublicApiInfo> = shape<PublicApiInfo>({
+    version: isNumber, endpoints: arrayOf(isString),
+    rate_limit: shape<PublicApiInfo['rate_limit']>({requests: isNumber, window_s: isNumber}),
+});
+
+/** The tuning log and its rules (src/api/bots.py get_tuning_log). */
+export const isTuningLog: Guard<TuningLog> = shape<TuningLog>({
+    entries: arrayOf(shape<TuningEntry>({
+        key: isString, created_at: nullable(isString), games: isNumber, measured: isNumber, target: isNumber,
+        randomness: isPair, blunder_guard_cp: isPair,
+    })),
+    rules: shape<TuningLog['rules']>({games: isNumber, drift: isNumber}),
+});
+
 /** Direct link to the run log file - for downloading. */
 export const runUrl = (name: string) => apiUrl(`/bots/calibration/runs/${encodeURIComponent(name)}`);
 
 export const transparencyApi = {
-    runs: () => apiRequest<{ calibration: CalibrationMeta | null; runs: CalibrationRun[] }>('/bots/calibration/runs'),
+    runs: () => apiChecked('/bots/calibration/runs', isCalibrationRuns),
     /** Run log - text, not JSON. */
     runText: async (name: string) => (await apiFetch(`/bots/calibration/runs/${encodeURIComponent(name)}`)).text(),
-    publicApi: () => apiRequest<PublicApiInfo>('/public'),
-    tuningLog: () => apiRequest<TuningLog>('/bots/tuning-log'),
+    publicApi: () => apiChecked('/public', isPublicApiInfo),
+    tuningLog: () => apiChecked('/bots/tuning-log', isTuningLog),
 };
 
 /** Save text as a file (one-day link: CSP allows blob:). */

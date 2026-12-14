@@ -44,6 +44,7 @@ import {dropPushSubscription} from './services/push';
 import {BackBar, BackProvider} from './components/nav/BackBar';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
 import {everyWhileVisible} from './hooks/useTick';
+import {useClickOutside} from './hooks/useClickOutside';
 import {NotFoundPage} from './components/NotFoundPage';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
@@ -244,7 +245,7 @@ export default function App() {
     // Unlockable appearance (task 18.4): the player's earned achievements; a guest has none.
     useEffect(() => {
         void loadUnlocks(token && userProfile ? userProfile.username : null);
-    }, [token, userProfile?.username]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [token, userProfile?.username]); // eslint-disable-line react-hooks/exhaustive-deps -- only a change of the signed-in player reloads the unlocks
     // The "Moderation" item (17.4) is only for a moderator and a player with the unfair play flag (there, an appeal).
     const [showModeration, setShowModeration] = useState(false);
     useEffect(() => {
@@ -434,15 +435,7 @@ export default function App() {
         handleLogout();
     };
 
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-                setIsProfileOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
+    useClickOutside(dropdownRef, () => setIsProfileOpen(false));
 
     const username = userProfile?.username || t('nav.guest');
     // Blitz is the headline rating in the compact navigation (as on chess.com/lichess.org);

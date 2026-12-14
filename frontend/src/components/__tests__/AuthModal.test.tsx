@@ -126,6 +126,18 @@ describe('AuthModal: login', () => {
         expect(String(init.body)).toBe('username=alice&password=secret-pass');
     });
 
+    it('a login answer without a token — the unexpected-answer message, nothing is saved (task 48.16)', async () => {
+        stubFetch(response(200, {token_type: 'bearer'}));
+        const onSuccess = vi.fn();
+        render(<AuthModal onSuccess={onSuccess}/>);
+
+        fillAndSubmit('alice', 'secret-pass', /Log in/);
+
+        expect(await screen.findByText(/The server sent an unexpected answer/)).toBeInTheDocument();
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(getToken()).toBeNull();
+    });
+
     it('a wrong password — a clear error, the token is not saved', async () => {
         stubFetch(response(401, {detail: {code: 'login_failed', params: {}, message: 'Incorrect username or password'}}));
         const onSuccess = vi.fn();

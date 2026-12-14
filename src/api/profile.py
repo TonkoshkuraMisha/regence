@@ -40,6 +40,7 @@ from sqlalchemy.orm import aliased
 from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit, section_limit
+from src.api.ws_protocol import BaseTimeMs, IncrementMs, LobbyRating
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
@@ -75,11 +76,14 @@ lobby_router = APIRouter(prefix="/profile", tags=["Profile & Games"],
 
 
 class QueueJoinRequest(BaseModel):
-    """A lobby challenge over HTTP: time control, the opponent rating bounds and the game type (rated by default)."""
-    base_time_ms: int = 180000
-    increment_ms: int = 0
-    min_rating: int | None = None
-    max_rating: int | None = None
+    """
+    A lobby challenge over HTTP: time control, the opponent rating bounds and the game type (rated by default). The
+    bounds are the socket's join_queue ones (ws_protocol, audit 39.85): the same challenge, whichever channel sent it.
+    """
+    base_time_ms: BaseTimeMs = 180000
+    increment_ms: IncrementMs = 0
+    min_rating: LobbyRating | None = None
+    max_rating: LobbyRating | None = None
     rated: bool = True
 
 

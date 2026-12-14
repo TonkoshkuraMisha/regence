@@ -11,8 +11,8 @@ export const PAGE_PATTERNS = [
 export type PagePattern = (typeof PAGE_PATTERNS)[number];
 
 export const PAGE_PALETTES = {
-    // room follows --color-room of index.css (the site palette of 13.12.2026): the page is the darkest layer, panels sit above it.
-    room: '#1A1612', teal: '#12323C', parchment: '#3B3022',
+    // room is --color-room of the chosen site skin (index.css, config/siteSkin.ts): the page follows the skin.
+    room: 'var(--color-room)', teal: '#12323C', parchment: '#3B3022',
     // Task 31.1: autumn park twilight, club bottle green, school notebook ink.
     autumn: '#3A2814', bottle: '#1F3028', ink: '#252C3D',
 } as const;

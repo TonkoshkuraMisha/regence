@@ -286,38 +286,8 @@ export default function Profile() {
                 </div>
 
                 <div className="md:col-span-2 flex flex-col gap-4">
-                    <ActivityCalendar username={profile.username}/>
-                    <Achievements username={profile.username}/>
-                    <SkillMap username={profile.username}/>
-                    <TournamentHistory username={profile.username}/>
-                    {profile.arena_trophies && profile.arena_trophies.gold + profile.arena_trophies.silver + profile.arena_trophies.bronze > 0 && (
-                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
-                             data-testid="profile-arena-trophies">
-                            <div className="text-boxwood/70 text-xs flex-1">{t('profile.arenaTrophies')}</div>
-                            {(['gold', 'silver', 'bronze'] as const).map((medal) => (
-                                <span key={medal} className={`flex items-center gap-1 font-mono font-bold ${MEDAL_COLORS[medal]}`}
-                                      title={t(`profile.medals.${medal}`)} data-testid={`profile-trophy-${medal}`}>
-                                    <Trophy size={14} aria-label={t(`profile.medals.${medal}`)}/>{profile.arena_trophies![medal]}
-                                </span>
-                            ))}
-                        </div>
-                    )}
-                    <ProfilePosts username={profile.username}/>
-                    {profile.ladder && profile.ladder.games > 0 && (
-                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
-                             data-testid="profile-ladder">
-                            <div className="text-boxwood/70 text-xs  ">{t('profile.ladder')}</div>
-                            <div className="flex-1 h-1.5 rounded bg-black/50 overflow-hidden">
-                                <div className="h-full bg-amber-500"
-                                     style={{width: `${Math.round((Math.min(profile.ladder.step, profile.ladder.total) / profile.ladder.total) * 100)}%`}}/>
-                            </div>
-                            <div className="font-mono text-amber-300 text-sm"
-                                 title={t('profile.ladderStep', {step: Math.min(profile.ladder.step, profile.ladder.total), total: profile.ladder.total})}>
-                                {Math.min(profile.ladder.step, profile.ladder.total)}/{profile.ladder.total}
-                            </div>
-                            <div className="text-xl font-mono font-bold text-amber-400">{profile.ladder.rating}</div>
-                        </div>
-                    )}
+                    {/* The ratings and the results first: what a visitor opens a profile for (visual pass, step 17 - on a
+                        phone they sat below the calendar, every achievement, the skill map and the posts). */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         {RATING_CATEGORIES.map(({key, category}) => (
                             <div
@@ -366,6 +336,38 @@ export default function Profile() {
                             </div>
                         </div>
                     </div>
+                    <ActivityCalendar username={profile.username}/>
+                    <Achievements username={profile.username}/>
+                    <SkillMap username={profile.username}/>
+                    <TournamentHistory username={profile.username}/>
+                    {profile.arena_trophies && profile.arena_trophies.gold + profile.arena_trophies.silver + profile.arena_trophies.bronze > 0 && (
+                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
+                             data-testid="profile-arena-trophies">
+                            <div className="text-boxwood/70 text-xs flex-1">{t('profile.arenaTrophies')}</div>
+                            {(['gold', 'silver', 'bronze'] as const).map((medal) => (
+                                <span key={medal} className={`flex items-center gap-1 font-mono font-bold ${MEDAL_COLORS[medal]}`}
+                                      title={t(`profile.medals.${medal}`)} data-testid={`profile-trophy-${medal}`}>
+                                    <Trophy size={14} aria-label={t(`profile.medals.${medal}`)}/>{profile.arena_trophies![medal]}
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                    <ProfilePosts username={profile.username}/>
+                    {profile.ladder && profile.ladder.games > 0 && (
+                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
+                             data-testid="profile-ladder">
+                            <div className="text-boxwood/70 text-xs  ">{t('profile.ladder')}</div>
+                            <div className="flex-1 h-1.5 rounded bg-black/50 overflow-hidden">
+                                <div className="h-full bg-amber-500"
+                                     style={{width: `${Math.round((Math.min(profile.ladder.step, profile.ladder.total) / profile.ladder.total) * 100)}%`}}/>
+                            </div>
+                            <div className="font-mono text-amber-300 text-sm"
+                                 title={t('profile.ladderStep', {step: Math.min(profile.ladder.step, profile.ladder.total), total: profile.ladder.total})}>
+                                {Math.min(profile.ladder.step, profile.ladder.total)}/{profile.ladder.total}
+                            </div>
+                            <div className="text-xl font-mono font-bold text-amber-400">{profile.ladder.rating}</div>
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -422,9 +424,9 @@ export default function Profile() {
                     <h2 className="text-sm text-amber-500/80 font-bold">{t('profile.gameHistory')}</h2>
                 </div>
 
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm font-sans whitespace-nowrap">
-                        <thead className="bg-black/40 text-boxwood/60 text-xs ">
+                <div className="sm:overflow-x-auto">
+                    <table className="block sm:table w-full text-left text-sm font-sans sm:whitespace-nowrap">
+                        <thead className="hidden sm:table-header-group bg-black/40 text-boxwood/60 text-xs ">
                         <tr>
                             <th className="px-4 py-4 font-medium">{t('common.white')}</th>
                             <th className="px-4 py-4 font-medium">{t('common.black')}</th>
@@ -435,10 +437,10 @@ export default function Profile() {
                             <th className="px-4 py-4 font-medium text-right">PGN</th>
                         </tr>
                         </thead>
-                        <tbody className="divide-y divide-amber-900/20 text-boxwood-light">
+                        <tbody className="block sm:table-row-group divide-y divide-amber-900/20 text-boxwood-light">
                         {games.length === 0 ? (
                             <tr>
-                                <td colSpan={7} className="px-6 py-8 text-center text-boxwood/50 font-serif">
+                                <td colSpan={7} className="block sm:table-cell px-6 py-8 text-center text-boxwood/50 font-serif">
                                     {t('profile.noGames')}
                                 </td>
                             </tr>
@@ -463,13 +465,13 @@ export default function Profile() {
                                         data-testid={game.no_show ? 'history-no-show' : undefined}
                                         // A no-show has no moves to view: the row does not open the game viewer.
                                         onClick={game.no_show ? undefined : () => navigate(`/game/${game.game_id}`, {state: {game}})}
-                                        className={game.no_show ? 'transition group' : 'hover:bg-black/30 transition group cursor-pointer'}
+                                        className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-3 py-2 sm:table-row sm:p-0 ${game.no_show ? 'transition group' : 'hover:bg-black/30 transition group cursor-pointer'}`}
                                         title={t(game.no_show ? 'profile.noShowHint' : 'profile.openGameHint')}
                                     >
-                                        <td className="px-4 py-4">
+                                        <td className="col-start-1 row-start-1 py-0.5 sm:px-4 sm:py-4">
                                             <div className="flex items-center gap-2">
                                                 <span
-                                                    className="w-3 h-3 rounded-sm border border-gray-400 bg-white inline-block"></span>
+                                                    className="w-3 h-3 shrink-0 rounded-sm border border-gray-400 bg-white inline-block"></span>
                                                 <PlayerNameLink
                                                     name={game.white_username}
                                                     onClick={(e) => e.stopPropagation()}
@@ -479,10 +481,10 @@ export default function Profile() {
                                                     className="text-xs font-mono text-boxwood/50">({game.white_rating})</span>}
                                             </div>
                                         </td>
-                                        <td className="px-4 py-4">
+                                        <td className="col-start-1 row-start-2 py-0.5 sm:px-4 sm:py-4">
                                             <div className="flex items-center gap-2">
                                                 <span
-                                                    className="w-3 h-3 rounded-sm border border-gray-600 bg-black inline-block"></span>
+                                                    className="w-3 h-3 shrink-0 rounded-sm border border-gray-600 bg-black inline-block"></span>
                                                 <PlayerNameLink
                                                     name={game.black_username}
                                                     onClick={(e) => e.stopPropagation()}
@@ -492,10 +494,14 @@ export default function Profile() {
                                                     className="text-xs font-mono text-boxwood/50">({game.black_rating})</span>}
                                             </div>
                                         </td>
-                                        <td className="px-4 py-4 text-center">
+                                        {/* On a phone the result column is at most 6rem wide: a long result ("win by
+                                            no-show") takes two lines instead of squeezing both names into four (visual
+                                            pass, step 27). */}
+                                        <td className="col-start-2 row-start-1 row-span-2 self-center text-right max-w-24 sm:max-w-none sm:text-center sm:px-4 sm:py-4"
+                                            data-testid="history-result">
                                             <div className={`font-bold font-serif ${resultColor}`}>
                                                 {resultText} <span
-                                                className="text-xs opacity-70 ml-1">({game.result})</span>
+                                                className="block sm:inline text-xs opacity-70 sm:ml-1">({game.result})</span>
                                             </div>
                                             {game.blindfold && (
                                                 <div className="text-[11px] text-sky-300/90" data-testid="blindfold-badge">
@@ -508,16 +514,16 @@ export default function Profile() {
                                                 </div>
                                             )}
                                         </td>
-                                        <td className="px-4 py-4 text-center font-mono text-amber-500/80">
+                                        <td className="hidden sm:table-cell px-4 py-4 text-center font-mono text-amber-500/80">
                                             {game.eco || '—'}
                                         </td>
-                                        <td className="px-4 py-4 text-center text-boxwood/70">
+                                        <td className="hidden sm:table-cell px-4 py-4 text-center text-boxwood/70">
                                             {game.site || '—'}
                                         </td>
-                                        <td className="px-4 py-4 text-center text-boxwood/70 font-mono">
+                                        <td className="col-start-1 row-start-3 self-center pt-1 text-xs text-boxwood/70 font-mono sm:text-sm sm:text-center sm:px-4 sm:py-4">
                                             {gameDisplayDate(game.pgn_date, game.finished_at, language) ?? '—'}
                                         </td>
-                                        <td className="px-4 py-4 text-right">
+                                        <td className="col-start-2 row-start-3 pt-1 text-right sm:px-4 sm:py-4">
                                             {/* A no-show has no move record to download (task 42.17). */}
                                             {!game.no_show && <a
                                                 href={`${API_BASE_URL}/api/v1/profile/games/${game.game_id}/pgn`}
@@ -539,7 +545,10 @@ export default function Profile() {
                 </div>
 
                 {gamesTotal > GAMES_PAGE_SIZE && (
-                    <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-amber-900/40 bg-black/20 font-sans text-sm">
+                    // On a phone the page count takes its own line above the two buttons, instead of four lines
+                    // squeezed between them (visual pass, step 28).
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 sm:px-5 py-3 border-t border-amber-900/40 bg-black/20 font-sans text-sm"
+                         data-testid="games-pager">
                         <button
                             type="button"
                             disabled={gamesPage === 0}
@@ -548,7 +557,8 @@ export default function Profile() {
                         >
                             {t('profile.newer')}
                         </button>
-                        <span className="text-boxwood/70 font-mono">
+                        <span className="text-boxwood/70 font-mono max-sm:order-first max-sm:basis-full max-sm:text-center"
+                              data-testid="games-pager-count">
                             {t('profile.page', {page: gamesPage + 1, pages: totalPages, total: gamesTotal})}
                         </span>
                         <button

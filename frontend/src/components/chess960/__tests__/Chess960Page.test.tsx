@@ -93,6 +93,16 @@ describe('Fischer random chess', () => {
         expect(screen.getByTestId('c960-status')).toHaveTextContent('The bot is to move.');
     });
 
+    it('a move answer without the position - the error line; the board keeps its position (task 48.16)', async () => {
+        stub((path) => (path.startsWith('/new') ? state()
+            : {...state({moves: ['e2e4', 'e7e5'], sans: ['e4', 'e5']}), fen: undefined} as unknown as State960));
+        await act(async () => page());
+        click('e2');
+        await act(async () => click('e4'));
+        expect(screen.getByRole('alert')).toHaveTextContent('The server sent an unexpected answer');
+        expect(screen.queryByTestId('c960-moves')).toBeNull();  // no move was taken from the broken answer
+    });
+
     it('a server error is shown', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({
             ok: false, status: 503, json: async () => ({detail: {code: 'engine_busy', params: {}, message: ''}}),
