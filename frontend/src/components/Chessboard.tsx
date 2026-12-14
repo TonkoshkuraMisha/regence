@@ -88,6 +88,7 @@ import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {scrollMoveIntoList} from './chessboard/scrollMove';
 import {stepView} from './chessboard/viewNavigation';
+import {useClickOutside} from '../hooks/useClickOutside';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
@@ -541,18 +542,7 @@ export default function Chessboard() {
     }, [history.length, viewIndex]);
 
     // A click outside the appearance dropdown closes it.
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (appearanceDropdownRef.current && !appearanceDropdownRef.current.contains(event.target as Node)) {
-                setShowAppearanceDropdown(false);
-            }
-        };
-
-        if (showAppearanceDropdown) {
-            document.addEventListener('mousedown', handleClickOutside);
-        }
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [showAppearanceDropdown]);
+    useClickOutside(appearanceDropdownRef, () => setShowAppearanceDropdown(false), showAppearanceDropdown);
 
     // The player's own profile (GET /profile/me): id, to remove one's own challenge from the lobby, name for the card and chat, blitz
     // rating for the card in a bot game and the coach level.
