@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/main.tsx ---
-// Client entry point: loads styles, sets the page background before the first paint, registers phone installation
+// Client entry point: loads styles, sets the site skin and the page background before the first paint, registers phone installation
 // and renders the app (App) inside the router.
 
 // First: migrate settings from the old platform name (michess_… → regence_…) before the modules that read settings.
@@ -15,6 +15,7 @@ import './index.css'
 import App from './App.tsx'
 import { getLanguage, loadCatalog, setLanguage } from './i18n'
 import { applyPageBackground } from './config/pageBackground'
+import { applySiteSkin } from './config/siteSkin'
 import { initPwa } from './services/pwa'
 import { installClientErrorReporting } from './services/clientErrors'
 import { installTranslateGuard } from './services/translateGuard'
@@ -27,7 +28,8 @@ installTranslateGuard()
 installStaleBundleReload()
 // A tab kept open across a release (a phone brings it back from memory) takes the new release (releaseCheck.ts).
 installReleaseCheck()
-// Page background (task 18.1) — before the first paint so it does not flicker.
+// Site colours (skins, config/siteSkin.ts) and the page background (task 18.1) — before the first paint so they do not flicker.
+applySiteSkin()
 applyPageBackground()
 // Sentry (project regence-web) — only when VITE_SENTRY_DSN is set; its library loads in the background (task 36.6).
 initSentry()

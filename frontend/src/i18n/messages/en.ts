@@ -426,6 +426,8 @@ export const en = {
         analysisTheme: 'Theme for game review',
         analysisSame: 'Same as in play',
         analysisCustom: 'Chosen in the review',
+        siteSkin: 'Site colours',
+        siteSkins: {classic: 'Classic wood', calm: 'Calm charcoal'},
         pageBackground: 'Page background',
         pagePatterns: {
             none: 'None', celtic: 'Celtic knot', map: 'Old map', manuscript: 'Manuscript', circuit: 'Circuit board', bauhaus: 'Bauhaus', marble: 'Marble',

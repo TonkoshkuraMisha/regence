@@ -1,8 +1,8 @@
 // --- FILE: frontend/src/components/Settings.tsx ---
-// Settings: appearance (theme sets, board, pieces, page background, move notation - task 36.9, sound), avatar, language, the "translation
+// Settings: appearance (site colours - settings/SiteSkinSection.tsx, theme sets, board, pieces, page background, move notation - task 36.9, sound), avatar, language, the "translation
 // helper" mode, e-mail for password reset, password change with ending sessions on other devices, kid mode
 // (settings/KidModeSection.tsx), export and deletion of one's own data (deletion closes the account at once and erases it
-// after a grace period). Appearance is stored in localStorage (config/boardAppearance.ts, pageBackground.ts, boardPrefs.ts);
+// after a grace period). Appearance is stored in localStorage (config/siteSkin.ts, boardAppearance.ts, pageBackground.ts, boardPrefs.ts);
 // the avatar, theme set and translation mode are in the profile on the server (services/profileSettings.ts, GET /profile/me);
 // password, e-mail and deletion are /auth/change-password and /account/*. Route is App.tsx.
 
@@ -43,6 +43,7 @@ import type {UiMessage} from '../i18n';
 import LanguageSwitcher from './LanguageSwitcher';
 import {InstallAppSection} from './settings/InstallAppSection';
 import {NotationSection} from './settings/NotationSection';
+import {SiteSkinSection} from './settings/SiteSkinSection';
 import {PushSection} from './settings/PushSection';
 import {SignInMethodsSection} from './settings/SignInMethodsSection';
 import {DevicesSection} from './settings/DevicesSection';
@@ -335,6 +336,8 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     </label>
                 </section>
             )}
+
+            <SiteSkinSection sectionClass={sectionClass} headingClass={headingClass} optionClass={optionClass}/>
 
             <section className={sectionClass} data-testid="theme-presets">
                 <h2 className={headingClass}><Palette size={18} className="text-amber-400"/> {t('settings.presets')}</h2>

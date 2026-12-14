@@ -672,7 +672,10 @@ For each section: what it does → files → where the data comes from → how i
   `DATE_STYLES` registry (`useI18n().date(value, style)`, `.number(value)`), and the text follows the site's language, not
   the browser's. The guard `tests/test_date_format_guard.py` fails on `toLocale*String`, `Intl.*Format` or `date-fns`
   anywhere else in the client.
-- **Appearance:** boards, piece sets, theme bundles, backgrounds, sounds (`frontend/src/config/boardAppearance.ts`,
+- **Appearance:** site skins - the colours of every page (owner decision 14.12.2026: "classic wood", the palette before
+  13.12.2026, is the default; "calm charcoal" is a choice): `data-skin` on `<html>` from `config/siteSkin.ts`, the token values
+  in `index.css`, the picker `components/settings/SiteSkinSection.tsx`, kept in localStorage `regence_site_skin`.
+  Boards, piece sets, theme bundles, backgrounds, sounds (`frontend/src/config/boardAppearance.ts`,
   `themePresets.ts`, `services/soundEngine.ts`). Every asset has a free licence and an entry in `ATTRIBUTION.md` (test
   `assets_licensing`).
 - **Installation on a phone:** a service worker and a manifest (`services/pwa.ts`, `public/sw.js`).

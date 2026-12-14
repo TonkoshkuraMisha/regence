@@ -310,7 +310,7 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 **Settings** (`/settings`):
 
-- **Appearance:** board colours and textures, piece sets, theme bundles, backgrounds, sounds; move list in letters or
+- **Appearance:** the site's colours - "Classic wood" (the default) or "Calm charcoal"; board colours and textures, piece sets, theme bundles, backgrounds, sounds; move list in letters or
   figurines.
 - **Language:** English or Ukrainian.
 - **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.
