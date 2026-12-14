@@ -48,6 +48,11 @@ MAX_FIELD_NAME_CHARS = 32           # the field or action name echoed back in a 
 UCI_MOVE_PATTERN = r"^[a-h][1-8][a-h][1-8][qrbn]?$"
 
 Id = Annotated[int, Field(strict=True, ge=1, le=MAX_ID)]
+# The terms of a lobby challenge, shared with its HTTP twin (profile.QueueJoinRequest, audit 39.85): both channels
+# store the same challenge in Redis, so both take the same bounds.
+BaseTimeMs = Annotated[int, Field(ge=0, le=MAX_BASE_TIME_MS)]
+IncrementMs = Annotated[int, Field(ge=0, le=MAX_INCREMENT_MS)]
+LobbyRating = Annotated[int, Field(ge=0, le=MAX_RATING)]
 NonNegativeInt = Annotated[int, Field(strict=True, ge=0, le=MAX_ID)]
 
 
@@ -68,10 +73,10 @@ class _GameAction(_Message):
 
 
 class JoinQueue(_Message):
-    base_time_ms: Annotated[int, Field(ge=0, le=MAX_BASE_TIME_MS)] = 180_000
-    increment_ms: Annotated[int, Field(ge=0, le=MAX_INCREMENT_MS)] = 0
-    min_rating: Annotated[int, Field(ge=0, le=MAX_RATING)] | None = None
-    max_rating: Annotated[int, Field(ge=0, le=MAX_RATING)] | None = None
+    base_time_ms: BaseTimeMs = 180_000
+    increment_ms: IncrementMs = 0
+    min_rating: LobbyRating | None = None
+    max_rating: LobbyRating | None = None
     rated: bool = True
 
 
