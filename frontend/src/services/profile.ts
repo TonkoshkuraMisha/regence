@@ -2,9 +2,12 @@
 // Player profile and leaderboard: GET /api/v1/profile/<name> (profile, ladder, arena trophies), /stats (totals over all
 // games), /games (paged; for master champions — their PGN archive), /rating-history (rating values saved by the
 // server when games finish), /profile/leaderboard. Routes — src/api/profile.py; everything is open without login.
-// Used by Profile.tsx, ChampionGames.tsx and Leaderboard.tsx. Request and errors — the common apiRequest (http.ts).
+// Used by Profile.tsx, ChampionGames.tsx and Leaderboard.tsx. Request and errors — the common apiRequest (http.ts); the
+// profile itself is checked on arrival (apiChecked, isUserProfile - task 48.16).
 
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {isBoolean, isNumber, isString, nullable, shape} from './responseShape';
+import type {Guard} from './responseShape';
 
 /** "+12", "-8", "0": a signed rating change (profile chart, game summary). */
 export function formatRatingDelta(delta: number): string {
@@ -102,6 +105,18 @@ export interface LeaderboardEntry {
     rating: number;
 }
 
+/**
+ * The profile fields the profile page reads (task 48.16): the name and the four ratings must be there; the badges, the
+ * ladder and the trophies are checked when present, so the page shows a broken answer as a message instead of crashing.
+ */
+export const isUserProfile: Guard<UserProfile> = shape<UserProfile>(
+    {id: isNumber, username: isString, bullet_rating: isNumber, blitz_rating: isNumber, rapid_rating: isNumber,
+        classical_rating: isNumber},
+    {avatar: nullable(isString), sponsor: isBoolean, podium: nullable(isNumber), kid_mode: isBoolean, created_at: isString,
+        ladder: shape({rating: isNumber, games: isNumber, step: isNumber, total: isNumber}),
+        arena_trophies: shape({gold: isNumber, silver: isNumber, bronze: isNumber})},
+);
+
 /** Player profile path: the name is encoded (master names may contain spaces and commas). */
 const playerPath = (username: string) => `/profile/${encodeURIComponent(username)}`;
 
@@ -122,7 +137,7 @@ export const profileApi = {
     /** A game link's id, numeric or random public (task 35.14b) -> both; unknown - game_not_found. */
     gameRef: (ref: string) => apiRequest<{ id: number; public_id: string | null }>(`/profile/games/ref/${encodeURIComponent(ref)}`),
     /** Profile; no player — UiError with text user_not_found, any other refusal — profile.loadFailed. */
-    get: (username: string) => apiRequest<UserProfile>(playerPath(username), {}, 'profile.loadFailed'),
+    get: (username: string) => apiChecked(playerPath(username), isUserProfile, {}, 'profile.loadFailed'),
     stats: (username: string) => apiRequest<PlayerStats>(`${playerPath(username)}/stats`),
     /** Games by day over the last year; the player themselves also gets the days they were on the site. */
     activity: (username: string) => apiRequest<ActivityCalendarData>(`${playerPath(username)}/activity`),
