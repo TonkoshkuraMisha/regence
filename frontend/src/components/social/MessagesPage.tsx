@@ -225,14 +225,16 @@ function ThreadView({username, initialAttach, onChanged}: {
 
     return (
         <section className="flex flex-col min-h-0 h-full" data-testid="dm-thread">
-            <header className="flex items-center justify-between gap-2 pb-2 border-b border-amber-900/40">
+            {/* On a phone the two actions wrap under the name instead of squeezing it to one letter a line. */}
+            <header className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-2 border-b border-amber-900/40">
                 <Link to="/messages" className="md:hidden p-1 text-boxwood/80" aria-label={t('dm.back')} title={t('dm.back')}>
                     <ArrowLeft size={18}/>
                 </Link>
-                <Link to={`/profile/${encodeURIComponent(thread?.username ?? username)}`} className="font-bold min-w-0 wrap-anywhere hover:underline">
+                <Link to={`/profile/${encodeURIComponent(thread?.username ?? username)}`} data-testid="dm-thread-name"
+                      className="flex-1 min-w-32 font-bold wrap-anywhere hover:underline">
                     {thread?.username ?? username}
                 </Link>
-                <span className="flex items-center gap-3 shrink-0">
+                <span className="flex items-center gap-3 shrink-0 ml-auto">
                     <button type="button" onClick={() => void hideConversation()} data-testid="dm-hide"
                             className="text-xs flex items-center gap-1 text-boxwood/80 hover:underline">
                         <EyeOff size={12}/> {t('dm.hide')}
@@ -331,8 +333,10 @@ export function MessagesPage() {
             <div className="mb-3">
                 <PageHeader icon={<MessageSquare size={24}/>} title={t('dm.title')} actions={<RulesLink/>}/>
             </div>
-            <div className="grid md:grid-cols-[260px_1fr] gap-4 bg-room-dark/80 border border-amber-900/50 rounded-lg p-3 min-h-[60vh]">
-                <aside className={username ? 'hidden md:block' : 'block'}>
+            {/* minmax(0, 1fr): the phone's single column may shrink below a long preview (the previews truncate). */}
+            <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[260px_minmax(0,1fr)] gap-4 bg-room-dark/80 border border-amber-900/50 rounded-lg p-3 min-h-[60vh]"
+                 data-testid="dm-layout">
+                <aside className={username ? 'hidden md:block min-w-0' : 'block min-w-0'}>
                     <ConversationList items={items} active={username}/>
                     <DmSettingsPanel/>
                 </aside>
