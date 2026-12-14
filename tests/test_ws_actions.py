@@ -326,6 +326,84 @@ async def test_draw_offer_flow_and_refusals(duo, monkeypatch):
     assert not socket.events("game_over")
 
 
+async def _flag_white(state_version: int = 2) -> None:
+    """White to move with their flag down well past any lag allowance (the timeout loop has not ticked yet)."""
+    long_ago = state_manager.clock.now_ms() - 600_000
+    await state_manager.update_game_state(GID, {"state_version": str(state_version), "turn": "white",
+                                                "white_time_ms": "1000", "last_move_at": str(long_ago)})
+
+
+async def test_a_fallen_flag_is_not_turned_into_a_draw_by_accepting_an_offer(duo):
+    """
+    Audit 39.84: accept_draw did not look at the clock. White's flag is down (the timeout loop has not ticked yet) and
+    black's old offer stands: white's accept must not save a lost game. The game is left to the flag.
+    """
+    white, black, _ = duo
+    await _flag_white()
+    await state_manager.update_game_state(GID, {"draw_offer": str(black.id)})
+
+    socket = await _run(white, [{"action": "accept_draw", "game_id": GID}])
+
+    assert not socket.events("game_over")
+    assert (await state_manager.get_game_state(GID))["status"] == "in_progress"
+    await _loop_tick()                                  # the timeout loop takes over: the game ends on time
+    assert (await state_manager.get_game_state(GID))["termination"] == "timeout"
+
+
+async def _loop_tick() -> None:
+    """One pass of the timeout loop at the injected clock's now, with the database write stubbed (the loop is tested)."""
+    from src.services import game_state as game_state_module
+
+    class _Sent:
+        async def send_personal_message(self, message, user_id):
+            return None
+
+    async def no_followup() -> None:
+        return None
+
+    async def finish(db, game_id, result, termination="unknown", final_pgn=None):
+        return {}, no_followup
+
+    class _NoDb:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    real_finish, real_session = state_manager.finish_game_deferred, game_state_module.AsyncSessionLocal
+    state_manager.finish_game_deferred, game_state_module.AsyncSessionLocal = finish, _NoDb
+    try:
+        await state_manager.redis.zadd("game_deadlines", {str(GID): 0})
+        await state_manager.check_timeouts_once(_Sent())
+    finally:
+        state_manager.finish_game_deferred, game_state_module.AsyncSessionLocal = real_finish, real_session
+
+
+async def test_a_flag_still_up_inside_the_lag_allowance_lets_a_draw_through(duo):
+    """The review of #1004: the guard is the flag rule itself - with time left (lag quota included) the agreement ends
+    the game as before."""
+    white, black, _ = duo
+    await state_manager.update_game_state(GID, {"state_version": "2", "turn": "white", "white_time_ms": "1000",
+                                                "last_move_at": str(state_manager.clock.now_ms() - 900),
+                                                "draw_offer": str(black.id)})
+
+    socket = await _run(white, [{"action": "accept_draw", "game_id": GID}])
+
+    assert socket.events("game_over")[0]["reason"] == "draw_agreement"
+
+
+async def test_a_resignation_does_not_overtake_the_opponents_fallen_flag(duo):
+    """Audit 39.84: black resigning while white's flag is already down would hand white a game white lost on time."""
+    _, black, _ = duo
+    await _flag_white()
+
+    socket = await _run(black, [{"action": "resign", "game_id": GID}])
+
+    assert not socket.events("game_over")
+    assert (await state_manager.get_game_state(GID))["status"] == "in_progress"
+
+
 async def test_draw_offer_after_game_ended_is_ignored(duo, monkeypatch):
     white, _, _ = duo
 
