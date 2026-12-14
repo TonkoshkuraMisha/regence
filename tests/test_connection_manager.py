@@ -626,3 +626,35 @@ async def test_closing_a_socket_that_never_answers_is_bounded(mgr, monkeypatch):
     monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 0.05)
     mgr._user_sockets[7] = {Hanging()}
     await asyncio.wait_for(mgr._close_local_sockets(7), timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_a_heartbeat_does_not_bring_back_the_mark_of_a_socket_that_closed_under_it(mgr, monkeypatch,
+                                                                                        no_game_side_effects):
+    """
+    Audit 39.80: the heartbeat wrote from a snapshot of the connections, with an await between players. A socket closed
+    in that window had its marks removed by disconnect, then written back by the heartbeat - the player looked online and
+    at the board, so a later "left the board" check never ran handle_player_disconnect. The heartbeat now takes back
+    whatever it wrote for a connection that is no longer local.
+    """
+    monkeypatch.setattr(cm, "BOARD_GRACE_S", 0)
+    ws = FakeSocket()
+    await mgr.connect(ws, 5, announces_boards=True)
+    await mgr.set_board(ws, 5, True)
+    conn = mgr._connections[ws][1]
+    real_zadd = mgr.redis.zadd
+    closed = False
+
+    async def zadd_after_a_close(key, mapping):
+        nonlocal closed
+        if not closed:
+            closed = True
+            await mgr.disconnect(5, ws)            # the close lands between the snapshot and the write
+        return await real_zadd(key, mapping)
+
+    monkeypatch.setattr(mgr.redis, "zadd", zadd_after_a_close)
+    await mgr._heartbeat_once()
+
+    assert await mgr.redis.zscore("presence:user:5", conn) is None
+    assert await mgr.redis.zscore("presence:board:5", conn) is None
+    assert await mgr.is_user_online(5) is False and await mgr.is_at_board(5) is False
