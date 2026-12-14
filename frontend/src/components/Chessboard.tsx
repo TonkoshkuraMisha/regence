@@ -23,6 +23,7 @@ import {setGameInProgress} from '../services/releaseCheck';
 import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
+import type {Square} from 'chess.js';
 import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
@@ -539,7 +540,7 @@ export default function Chessboard() {
     ): boolean => {
         if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused || aborting) return false;
 
-        const piece = game.get(from as any);
+        const piece = game.get(from as Square);
         const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
 
         if (!piece || piece.color !== (game.turn() === 'w' ? 'w' : 'b') || ((gameId || activeBot || spectatingGameId) && currentTurnColor !== myColor)) {
@@ -586,7 +587,7 @@ export default function Chessboard() {
 
             if (move) {
                 const timeTaken = isPremoveMove ? 0 : Math.max(0, Date.now() - moveStartTime.current);
-                const uciMove = (move as any).uci || `${move.from}${move.to}${move.promotion || ''}`;
+                const uciMove = `${move.from}${move.to}${move.promotion || ''}`;
                 const newHistory = nextGame.history({verbose: true});
 
                 if (activeBot) {
@@ -1029,7 +1030,7 @@ export default function Chessboard() {
             if (selectedSquare === squareId) {
                 setSelectedSquare(null);
             } else {
-                const pieceOnTarget = game.get(squareId as any);
+                const pieceOnTarget = game.get(squareId as Square);
                 if (pieceOnTarget && pieceOnTarget.color === turnChar && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
                     setSelectedSquare(squareId);
                 } else {
@@ -1037,7 +1038,7 @@ export default function Chessboard() {
                 }
             }
         } else {
-            const piece = game.get(squareId as any);
+            const piece = game.get(squareId as Square);
             if (piece && piece.color === turnChar && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
                 setSelectedSquare(squareId);
             } else if (boardPrefs.quickMove && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
@@ -1143,8 +1144,8 @@ export default function Chessboard() {
         const isMyTurnNow = (!gameId && !activeBot) || currentTurnColor === myColor;
         if (isMyTurnNow) {
             try {
-                const movesForSquare = currentGame.moves({square: selectedSquare as any, verbose: true});
-                movesForSquare.forEach((m: any) => legalTargetSquares.add(m.to));
+                const movesForSquare = currentGame.moves({square: selectedSquare as Square, verbose: true});
+                movesForSquare.forEach((m) => legalTargetSquares.add(m.to));
             } catch {
                 // Ignore an invalid square
             }

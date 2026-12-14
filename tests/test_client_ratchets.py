@@ -12,9 +12,10 @@ ROOT = Path(__file__).resolve().parent.parent / "frontend" / "src"
 DISABLE = re.compile(r"(?:eslint|oxlint)-disable(?:-next-line|-line)?\b[^\n]*")
 ANY = re.compile(r":\s*any\b|\bas any\b|<any>")
 
-# The counts on 11.12.2026 (with train #830); they may only go down.
-DISABLES_WITHOUT_REASON = 35
-ANY_TYPES = 43
+# The counts on 11.12.2026 (with train #830), lowered to the counts of 14.12.2026 (task 48.16: chess.js types replaced
+# eight `any`); they may only go down.
+DISABLES_WITHOUT_REASON = 34
+ANY_TYPES = 35
 
 
 def _sources() -> list[tuple[str, str]]:

@@ -333,7 +333,7 @@ export function useBotGame({
         // Without moves only a counted game is saved (ladder, tournament): resigning before the first move is also a result.
         if (verboseMoves.length === 0 && !ladderRef.current && !tournamentGameRef.current) return;
         botGameSavedRef.current = true;
-        const movesUci = verboseMoves.map((m: any) => `${m.from}${m.to}${m.promotion || ''}`);
+        const movesUci = verboseMoves.map((m) => `${m.from}${m.to}${m.promotion || ''}`);
         const saveId = newSaveId();
         const body = JSON.stringify({
             bot_id: botId, player_color: playerColor, result,
