@@ -4,7 +4,7 @@
 import {act, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {TransparencyPage} from '../TransparencyPage';
+import {RUNS_SHOWN, TransparencyPage} from '../TransparencyPage';
 import {resetBotCatalogCache} from '../../services/botCatalog';
 import {setToken} from '../../services/authToken';
 
@@ -93,6 +93,15 @@ describe('transparency', () => {
         expect(screen.getByText('2026-11-16_masters.log')).toBeInTheDocument();
     });
 
+    it('on a phone each journal row is a short card: its values carry their column names (visual pass, step 24)', async () => {
+        stub();
+        await renderPage();
+        expect(screen.getByTestId('tuning-table')).toHaveClass('data-table-stack');
+        const labels = Array.from(screen.getByTestId('tuning-archetype:blunderer').querySelectorAll('td[data-label]'))
+            .map((cell) => cell.getAttribute('data-label'));
+        expect(labels).toEqual(['In play vs declared', 'Randomness', 'Move window']);
+    });
+
     it('bot memory: rating by games with people and a strength correction (task 32.1)', async () => {
         stub();
         await renderPage();
@@ -129,6 +138,22 @@ describe('transparency', () => {
         expect(calls.some(([u]) => u.endsWith('/calibration/runs/2026-11-16_masters.log'))).toBe(true);
         await act(async () => fireEvent.click(screen.getByTestId('run-show-2026-11-16_masters.log')));
         expect(screen.queryByTestId('run-text')).toBeNull();
+    });
+
+    it('the newest match logs first, the rest behind "Show all" (visual pass, step 23)', async () => {
+        stub();
+        const served = globalThis.fetch;
+        const many = Array.from({length: RUNS_SHOWN + 3}, (_, i) => ({
+            name: `2026-12-${String(20 - i).padStart(2, '0')}_run.log`, date: '2026-12-01', title: 'run', kind: 'log', size: 2048}));
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => (String(url).endsWith('/calibration/runs')
+            ? {ok: true, json: async () => ({...RUNS, runs: many})} as Response : served(url, init))));
+        await renderPage();
+        expect(screen.getAllByTestId(/^run-show-/)).toHaveLength(RUNS_SHOWN);
+        expect(screen.getByTestId('run-show-2026-12-20_run.log')).toBeInTheDocument();
+        expect(screen.queryByTestId('run-show-2026-12-12_run.log')).toBeNull();
+        fireEvent.click(screen.getByTestId('runs-more'));
+        expect(screen.getAllByTestId(/^run-show-/)).toHaveLength(RUNS_SHOWN + 3);
+        expect(screen.queryByTestId('runs-more')).toBeNull();
     });
 
     it('the open API: the limit and addresses with explanations; an unknown address — without an explanation', async () => {

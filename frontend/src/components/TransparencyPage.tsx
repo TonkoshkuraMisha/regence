@@ -1,6 +1,6 @@
 // --- FILE: frontend/src/components/TransparencyPage.tsx ---
 // "How we measure bot strength" and open data (task 24.3): the calibration methodology, a "declared / measured +/-95%" table
-// for each bot, run logs as they are, export of one's own games to PGN and a description of the read-only open API.
+// for each bot, run logs as they are (the newest RUNS_SHOWN first, the rest behind "Show all"), export of one's own games to PGN and a description of the read-only open API.
 // Data is services/botCatalog.ts (bot strengths) and services/transparency.ts (calibration runs, the tuning log,
 // the public API description, PGN export). The OpenAPI document of the open API (task 38.2) is a link in that list.
 // The page is visible without sign-in; export only when signed in. Route is App.tsx.
@@ -34,6 +34,11 @@ const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70 fle
 const headingClass = 'text-lg font-bold text-amber-200 flex items-center gap-2';
 // Calibration methodology steps; texts are transparency.method.<step>.
 const METHOD_STEPS = ['anchors', 'pairs', 'fit', 'scale'] as const;
+/**
+ * Match logs shown before "Show all" (visual pass, step 23): the newest few - the list is the server's, newest first -
+ * so the moderation report and the open data below are not pushed down by twenty log rows on a phone.
+ */
+export const RUNS_SHOWN = 6;
 // Explanation of an API address by its last part; an address unknown to the client is shown without an explanation.
 const ENDPOINT_NOTES: [RegExp, string][] = [
     [/\/public$/, 'index'], [/\/players\/\{username\}$/, 'player'], [/\/games\.pgn$/, 'playerPgn'],
@@ -58,6 +63,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
     const [api, setApi] = useState<PublicApiInfo | null>(null);
     const [tuning, setTuning] = useState<TuningLog | null>(null);
     const [openRun, setOpenRun] = useState<{ name: string; text: string } | null>(null);
+    const [allRuns, setAllRuns] = useState(false);
     const [error, setError] = useState<UiMessage | null>(null);
     const [exportNote, setExportNote] = useState<UiMessage | null>(null);
     const [busy, setBusy] = useState(false);
@@ -190,7 +196,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                 )}
                 {tuning && tuning.entries.length > 0 && (
                     <div className="overflow-x-auto">
-                        <table className="data-table w-full text-sm" data-testid="tuning-table">
+                        <table className="data-table data-table-stack w-full text-sm" data-testid="tuning-table">
                             <thead>
                                 <tr className="text-left text-boxwood/75 border-b border-amber-900/50">
                                     <th className="py-1 pr-3 font-normal">{t('transparency.tuningCol.date')}</th>
@@ -209,12 +215,18 @@ export function TransparencyPage({username = null}: { username?: string | null }
                                             <td className="py-1 pr-3 whitespace-nowrap">
                                                 {entry.created_at ? date(entry.created_at, 'date') : '—'}
                                             </td>
-                                            <td className="py-1 pr-3">{hasMessage(nameKey) ? t(nameKey as MessageKey) : id}</td>
-                                            <td className="py-1 pr-3 font-mono">
+                                            <td className="py-1 pr-3 max-sm:text-right max-sm:font-semibold">
+                                                {hasMessage(nameKey) ? t(nameKey as MessageKey) : id}
+                                            </td>
+                                            <td className="py-1 pr-3 font-mono stack-wide" data-label={t('transparency.tuningCol.measured')}>
                                                 {t('transparency.tuningMeasured', {measured: entry.measured, target: entry.target, games: entry.games})}
                                             </td>
-                                            <td className="py-1 pr-3 font-mono">{entry.randomness[0]} → {entry.randomness[1]}</td>
-                                            <td className="py-1 font-mono">{entry.blunder_guard_cp[0]} → {entry.blunder_guard_cp[1]}</td>
+                                            <td className="py-1 pr-3 font-mono" data-label={t('transparency.tuningCol.randomness')}>
+                                                <span className="whitespace-nowrap">{entry.randomness[0]} → {entry.randomness[1]}</span>
+                                            </td>
+                                            <td className="py-1 font-mono max-sm:text-right" data-label={t('transparency.tuningCol.guard')}>
+                                                <span className="whitespace-nowrap">{entry.blunder_guard_cp[0]} → {entry.blunder_guard_cp[1]}</span>
+                                            </td>
                                         </tr>
                                     );
                                 })}
@@ -228,7 +240,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                 <h2 className={headingClass}><FileText size={18} className="text-amber-400"/> {t('transparency.runsTitle')}</h2>
                 <p className="text-sm text-boxwood/85">{t('transparency.runsNote')}</p>
                 <ul className="flex flex-col gap-1 text-sm">
-                    {runs.map((run) => (
+                    {(allRuns ? runs : runs.slice(0, RUNS_SHOWN)).map((run) => (
                         <li key={run.name} className="flex flex-col gap-1">
                             <span className="flex flex-wrap items-center justify-between gap-2 bg-black/30 rounded px-3 py-1.5">
                                 <span className="font-mono break-all">{run.name}</span>
@@ -254,6 +266,12 @@ export function TransparencyPage({username = null}: { username?: string | null }
                         </li>
                     ))}
                 </ul>
+                {!allRuns && runs.length > RUNS_SHOWN && (
+                    <button type="button" onClick={() => setAllRuns(true)} data-testid="runs-more"
+                            className={buttonClasses('secondary', 'md', 'self-start')}>
+                        {t('transparency.showAllRuns', {n: runs.length})}
+                    </button>
+                )}
             </section>
 
             <section className={sectionClass} data-testid="transparency-moderation">

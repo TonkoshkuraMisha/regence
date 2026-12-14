@@ -39,7 +39,9 @@ import {isQueuePlayerList, QUEUE_PATH} from '../../../services/lobby';
 import {isLiveGameList, LIVE_PATH} from '../../../services/watch';
 import {withTimeLimit} from '../../../services/timeLimit';
 import {SEARCH_ENDING_CODES} from '../types';
-import {drawStatusAfterMove, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers, versionStep} from '../gameSnapshot';
+import {
+    drawStatusAfterMove, FALLBACK_BASE_TIME_MS, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
+} from '../gameSnapshot';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
@@ -50,6 +52,8 @@ import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
 import {quietFailure, showFailure} from '../../../services/failures';
 import {useLater} from './useLater';
+import type {GameEvent, RatingChange} from '../gameEvents';
+import type {Move} from 'chess.js';
 
 // Draw statuses are shared objects: Chessboard uses the status key to decide whether to show the "Accept / Decline" buttons.
 const DRAW_OFFER_INCOMING = status('status.drawOffered');
@@ -128,7 +132,7 @@ export interface UseGameSocketOptions {
     setHourglass: (on: boolean) => void;
 
     setGame: (g: Chess) => void;
-    setHistory: (h: any[]) => void;
+    setHistory: (h: Move[]) => void;
     setViewIndex: (i: number) => void;
     setGameId: (id: number | null) => void;
     setMyColor: (c: 'white' | 'black') => void;
@@ -136,7 +140,7 @@ export interface UseGameSocketOptions {
     setActiveBot: (id: BotOpponentId | null) => void;
     setWhitePlayer: (p: GamePlayer) => void;
     setBlackPlayer: (p: GamePlayer) => void;
-    setRatingInfo: (r: any) => void;
+    setRatingInfo: (r: RatingChange | null) => void;
     setGameOverResult: (r: string | null) => void;
     setDrawOfferStatus: React.Dispatch<React.SetStateAction<GameStatus | null>>;
     setRematchStatus: (s: 'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined') => void;
@@ -175,7 +179,7 @@ const NO_BERSERK: BerserkState = {allowed: false, white: false, black: false};
  * history, else the FEN. A Chess960 game gives only its pieces (displayFen) - chess.js refuses Shredder-FEN castling,
  * and the spectator's handler used to throw half-way (task 42.16). Null when nothing loads: the board keeps its position.
  */
-export function loadSnapshot(data: {pgn?: string; fen?: string}, chess960: boolean): Chess | null {
+export function loadSnapshot(data: {pgn?: string; fen?: string | null}, chess960: boolean): Chess | null {
     const attempt = (load: (game: Chess) => void): Chess | null => {
         const game = new Chess();
         try {
@@ -190,7 +194,7 @@ export function loadSnapshot(data: {pgn?: string; fen?: string}, chess960: boole
     return fromPgn ?? (data.fen ? attempt((game) => game.load(data.fen as string)) : null);
 }
 
-function berserkFrom(data: any): BerserkState {
+function berserkFrom(data: GameEvent): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }
 
@@ -258,9 +262,9 @@ export interface UseGameSocketResult {
     createdInviteCode: string | null;
     inviteCopied: boolean;
     /** Puts a whole game on the board from a server snapshot: a match_found event or an HTTP response (my-active, join, accept). */
-    applyMatchFoundSnapshot: (data: any, fromSocket?: boolean) => void;
+    applyMatchFoundSnapshot: (data: GameEvent, fromSocket?: boolean) => void;
     /** Updates the game in progress from a move snapshot: a move_made event or a fresher my-active response. */
-    applyMoveMadeSnapshot: (data: any) => void;
+    applyMoveMadeSnapshot: (data: GameEvent) => void;
     /** Publishes a lobby challenge with the chosen control and game type (WebSocket and, for reliability, HTTP). */
     startMatchmaking: () => Promise<void>;
     cancelMatchmaking: () => Promise<void>;
@@ -371,21 +375,21 @@ export function useGameSocket({
      * Without this check a late game_over of the previous game would end the new one (a rematch),
      * and moves of a game the player was watching before starting their own would land on their board.
      */
-    const isCurrentGameEvent = useCallback((data: any): boolean => {
+    const isCurrentGameEvent = useCallback((data: GameEvent): boolean => {
         if (data?.game_id === undefined || data?.game_id === null) return true;
         const gid = Number(data.game_id);
         return gid === gameIdRef.current || gid === spectatingRef.current;
     }, [gameIdRef]);
 
     /** The event refers to one's own game, not a watched one: draw and rematch offers are not needed by a spectator. */
-    const isOwnGameEvent = useCallback((data: any): boolean => {
+    const isOwnGameEvent = useCallback((data: GameEvent): boolean => {
         if (gameIdRef.current === null) return false;
         if (data?.game_id === undefined || data?.game_id === null) return true;
         return Number(data.game_id) === gameIdRef.current;
     }, [gameIdRef]);
 
     /** Ends the game on screen: result, sound and statistics, once per game. */
-    const concludeGame = useCallback((data: any) => {
+    const concludeGame = useCallback((data: GameEvent) => {
         clearPremove();
         setPendingPromotion(null);
         // The result may have already arrived (move_made with game_over, then game_over): we do not announce or
@@ -408,7 +412,7 @@ export function useGameSocket({
     // A whole-game snapshot: a new game (start, rematch, accepted challenge) or restoring one's own game in progress
     // after a page reload. The position is taken from the server PGN (with move history), and from the FEN if parsing fails.
     // fromSocket: the snapshot is the WebSocket match_found (fresh, in order with the other events), not an HTTP answer.
-    const applyMatchFoundSnapshot = useCallback((data: any, fromSocket = false) => {
+    const applyMatchFoundSnapshot = useCallback((data: GameEvent, fromSocket = false) => {
         if (!data || !data.game_id) return;
         // Fischer Random game (21.3): chess.js cannot replay 960 castling, so the game runs on its own page.
         if (data.variant === 'chess960') {
@@ -527,7 +531,7 @@ export function useGameSocket({
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
-    const applyMoveMadeSnapshot = useCallback((data: any) => {
+    const applyMoveMadeSnapshot = useCallback((data: GameEvent) => {
         // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
         const step = versionStep(data, stateVersionRef.current);
         if (!step.apply) return;
@@ -572,33 +576,33 @@ export function useGameSocket({
 
         gameSocket.connect(token);
 
-        const handleMatchFound = (data: any) => {
+        const handleMatchFound = (data: GameEvent) => {
             applyMatchFoundSnapshot(data, true);
         };
 
         // The opponent dropped out of one's own game / came back (task 41.4); a spectator does not get these events.
-        const handleOpponentDisconnected = (data: any) => {
+        const handleOpponentDisconnected = (data: GameEvent) => {
             if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
             setOpponentGone({
                 gameId: Number(data.game_id), since: Date.now(),
                 claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: Number(data.max_wait_ms ?? 0),
             });
         };
-        const handleOpponentReconnected = (data: any) => {
+        const handleOpponentReconnected = (data: GameEvent) => {
             if (isOwnGameEvent(data)) setOpponentGone(null);
         };
 
-        const handleMoveMade = (data: any) => {
+        const handleMoveMade = (data: GameEvent) => {
             if (!isCurrentGameEvent(data)) return;
             applyMoveMadeSnapshot(data);
         };
 
-        const handleGameOver = (data: any) => {
+        const handleGameOver = (data: GameEvent) => {
             if (!isCurrentGameEvent(data)) return;
             setOpponentGone(null);
             concludeGame(data);
-            if (data.white_time_ms !== undefined) setWhiteTimeMs(data.white_time_ms);
-            if (data.black_time_ms !== undefined) setBlackTimeMs(data.black_time_ms);
+            if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
+            if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
             // An arena no-show is a win for the other side (task 46.5): said as such, not as "aborted".
             const summary = describeNoShow(data.no_show, isOwnGameEvent(data) ? myColorRef.current : null)
                 ?? describeGameOver(data.result, data.reason);
@@ -606,7 +610,7 @@ export function useGameSocket({
         };
 
         // Berserk (one's own or the opponent's): new clocks and a mark on the player.
-        const handleBerserkEvent = (data: any) => {
+        const handleBerserkEvent = (data: GameEvent) => {
             if (!isCurrentGameEvent(data) || gameOverResultRef.current) return;
             if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
             if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
@@ -624,26 +628,26 @@ export function useGameSocket({
             setBlackTimeMs(Number(data.black_time_ms));
         };
 
-        const handleDrawOffered = (data: any) => {
+        const handleDrawOffered = (data: GameEvent) => {
             if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
             setDrawOfferStatus(DRAW_OFFER_INCOMING);
             playAudio('offer');
         };
 
-        const handleDrawDeclined = (data: any) => {
+        const handleDrawDeclined = (data: GameEvent) => {
             if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
             setDrawOfferStatus(DRAW_DECLINED);
             playAudio('decline');
             later(() => setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawDeclined') ? null : prev)), 3000);
         };
 
-        const handleRematchOffered = (data: any) => {
+        const handleRematchOffered = (data: GameEvent) => {
             if (!isOwnGameEvent(data)) return;
             setRematchStatus('offered_by_opponent');
             playAudio('offer');
         };
 
-        const handleRematchDeclined = (data: any) => {
+        const handleRematchDeclined = (data: GameEvent) => {
             if (!isOwnGameEvent(data)) return;
             setRematchStatus('declined');
             playAudio('decline');
@@ -659,7 +663,7 @@ export function useGameSocket({
         };
 
         // The server created an invitation: the link is copied to the clipboard at once (if the browser allows).
-        const handleInviteCreated = (data: any) => {
+        const handleInviteCreated = (data: GameEvent) => {
             if (data.code) {
                 setCreatedInviteCode(data.code);
                 const url = `${window.location.origin}/challenge/${data.code}`;
@@ -677,7 +681,7 @@ export function useGameSocket({
             queueAckRef.current = true;  // the socket delivered the join: no HTTP fallback (startMatchmaking)
         };
 
-        const handleSpectateStarted = (data: any) => {
+        const handleSpectateStarted = (data: GameEvent) => {
             if (Number(data.game_id) === spectateAskedRef.current) spectateAskedRef.current = null;
             if (gameIdRef.current && !gameOverResultRef.current) {
                 // While the response was pending, one's own game started: we do not become a spectator.
@@ -707,8 +711,8 @@ export function useGameSocket({
             clearPremove();
             setWhitePlayer({username: data.white_username || '', rating: String(data.white_rating || 1200), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null, bot: Boolean(data.white_bot)});
             setBlackPlayer({username: data.black_username || '', rating: String(data.black_rating || 1200), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null, bot: Boolean(data.black_bot)});
-            setWhiteTimeMs(data.white_time_ms ?? data.base_time_ms ?? 180000);
-            setBlackTimeMs(data.black_time_ms ?? data.base_time_ms ?? 180000);
+            setWhiteTimeMs(Number(data.white_time_ms ?? data.base_time_ms ?? FALLBACK_BASE_TIME_MS));
+            setBlackTimeMs(Number(data.black_time_ms ?? data.base_time_ms ?? FALLBACK_BASE_TIME_MS));
 
             spectatingChess960Ref.current = data.variant === 'chess960';
             const restored = loadSnapshot(data, spectatingChess960Ref.current) ?? new Chess();
@@ -726,13 +730,13 @@ export function useGameSocket({
         };
 
         // The chat so far, asked for when a game opens (task 44.8): merged with what arrived live, each message once.
-        const handleChatHistory = (data: any) => {
+        const handleChatHistory = (data: GameEvent) => {
             if (!isCurrentGameEvent(data)) return;
             setChatMessages(prev => mergeChat(prev, chatHistoryFrom(data)));
         };
 
         // Chat message (one's own also comes back as an echo from the server). The last 50 are kept in memory; a quick phrase is stored as a code.
-        const handleChatMessage = (data: any) => {
+        const handleChatMessage = (data: GameEvent) => {
             if (!isCurrentGameEvent(data)) return;
             const item = chatItemFrom(data);
             if (item) {
@@ -773,7 +777,7 @@ export function useGameSocket({
             setViewIndex(-1);
         };
 
-        const handleServerError = (data: any) => {
+        const handleServerError = (data: GameEvent) => {
             console.warn('Server rejected the action:', data);
             // An error reaches every tab of the player (task 51.3). One that names a game concerns only the tab with
             // that game: its own, the one it watches or the one it has just asked to watch. Any other tab - a bot game,

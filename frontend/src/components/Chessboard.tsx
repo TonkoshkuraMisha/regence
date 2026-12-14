@@ -84,6 +84,7 @@ import type {GameOutcome, PoolOpponent} from '../services/gameSummary';
 import {useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
 import {useNewGameWindow} from './chessboard/hooks/useNewGameWindow';
 import {useBlindfoldGame} from './chessboard/hooks/useBlindfoldGame';
+import {useShownMoveInList} from './chessboard/hooks/useShownMoveInList';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {useSideTabs} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
@@ -91,7 +92,6 @@ import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
-import {scrollMoveIntoList} from './chessboard/scrollMove';
 import {boardRouteIntent, startsBotGame} from './chessboard/routeIntent';
 import {stepView} from './chessboard/viewNavigation';
 import {useClickOutside} from '../hooks/useClickOutside';
@@ -502,18 +502,8 @@ export default function Chessboard() {
     });
 
     // The move list follows the shown move: the active move to the middle of the list window, and if there is none
-    // (hidden or no moves yet) on the live position, scrolling to the end.
-    useEffect(() => {
-        if (notationScrollRef.current) {
-            const activeEl = notationScrollRef.current.querySelector<HTMLElement>('.active-move-btn');
-            if (activeEl) {
-                // Only the move list window: the page and the board do not move (scrollMove.ts).
-                scrollMoveIntoList(notationScrollRef.current, activeEl);
-            } else if (viewIndex === -1) {
-                notationScrollRef.current.scrollTop = notationScrollRef.current.scrollHeight;
-            }
-        }
-    }, [history.length, viewIndex]);
+    // (hidden or no moves yet) on the live position, scrolling to the end (hooks/useShownMoveInList.ts).
+    useShownMoveInList(notationScrollRef, '.active-move-btn', viewIndex, history.length, 'end');
 
     // A click outside the appearance dropdown closes it.
     useClickOutside(appearanceDropdownRef, () => setShowAppearanceDropdown(false), showAppearanceDropdown);
