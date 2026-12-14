@@ -79,6 +79,20 @@ describe('transparency', () => {
         expect(screen.getByTestId('transparency-tuning')).toHaveTextContent('After 20 games');
     });
 
+    it('a broken tuning log or API answer is left out, the rest of the page stays (task 48.16)', async () => {
+        stub();
+        const good = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+            const u = String(input);
+            if (u.endsWith('/bots/tuning-log')) return {ok: true, status: 200, json: async () => ({...TUNING, entries: null})} as Response;
+            if (u.endsWith('/public')) return {ok: true, status: 200, json: async () => ({...PUBLIC, endpoints: 'all'})} as Response;
+            return good(input, init);
+        });
+        await renderPage();
+        expect(screen.queryByTestId('tuning-archetype:blunderer')).toBeNull();
+        expect(screen.getByText('2026-11-16_masters.log')).toBeInTheDocument();
+    });
+
     it('on a phone each journal row is a short card: its values carry their column names (visual pass, step 24)', async () => {
         stub();
         await renderPage();

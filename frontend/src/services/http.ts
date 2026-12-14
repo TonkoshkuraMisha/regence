@@ -140,13 +140,27 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, fallba
 export async function apiChecked<T>(path: string, guard: Guard<T>, init: RequestInit = {},
                                     fallback: Fallback = 'common.networkError'): Promise<T> {
     const res = await apiFetch(path, init, fallback);
+    const body = await readChecked(res, path, guard);
+    if (body !== undefined) return body;
+    throw new UiError(uiMessage('common.unexpectedAnswer'));
+}
+
+/**
+ * The JSON body of a response already received, if it fits `guard`; otherwise undefined, with the path left in the
+ * breadcrumbs (as apiChecked does). An abort or a network failure while the body is read is thrown, not taken for a
+ * broken answer. For a poll that keeps what it showed when one answer is broken (task 48.16: the
+ * lobby lists of useGameSocket) - there is nothing to tell the player, the next poll may fix it.
+ */
+export async function readChecked<T>(res: Response, path: string, guard: Guard<T>): Promise<T | undefined> {
     let body: unknown;
     try {
         body = await res.json();
-    } catch {
+    } catch (e) {
+        // Only a body that is not JSON is a broken answer; an abort or a network drop while reading goes to the caller.
+        if (!(e instanceof SyntaxError)) throw e;
         body = undefined;
     }
     if (guard(body)) return body;
     addBreadcrumb('request', `unexpected answer ${path}`, {status: res.status});
-    throw new UiError(uiMessage('common.unexpectedAnswer'));
+    return undefined;
 }

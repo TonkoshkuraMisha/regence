@@ -6,7 +6,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {UiError} from '../apiErrors';
 import {setToken} from '../authToken';
-import {apiChecked, apiRequest, apiResponse, isSignInPath, pingServer} from '../http';
+import {apiChecked, apiRequest, apiResponse, isSignInPath, pingServer, readChecked} from '../http';
 import {getBreadcrumbs} from '../breadcrumbs';
 import {isNumber, shape} from '../responseShape';
 import type {MessageKey} from '../../i18n';
@@ -233,6 +233,17 @@ describe('apiChecked', () => {
     it('an answer that is not JSON is the same UiError', async () => {
         stubFetch({json: async () => { throw new SyntaxError('Unexpected token <'); }});
         await expect(apiChecked('/score', isScore)).rejects.toMatchObject({ui: {key: 'common.unexpectedAnswer'}});
+    });
+
+    it('an abort or a dropped network while the body is read is not taken for a broken answer (48.16 step 11 review)', async () => {
+        const broken = () => getBreadcrumbs().filter((c) => c.name === 'unexpected answer /score').length;
+        const before = broken();
+        const abort = new DOMException('aborted', 'AbortError');
+        stubFetch({json: async () => { throw abort; }});
+        await expect(apiChecked('/score', isScore)).rejects.toBe(abort);
+        const res = {status: 200, json: async () => { throw new TypeError('network'); }} as unknown as Response;
+        await expect(readChecked(res, '/score', isScore)).rejects.toThrow('network');
+        expect(broken()).toBe(before);
     });
 
     it('a refusal keeps its own error code', async () => {

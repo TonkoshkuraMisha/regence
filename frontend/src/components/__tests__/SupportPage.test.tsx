@@ -75,6 +75,13 @@ describe('SupportPage', () => {
         renderPage();
         expect(await screen.findByTestId('support-thanks')).toHaveTextContent('Thank you for supporting Regence!');
     });
+    it('a broken answer is an error line, not a crash (task 48.16)', async () => {
+        setToken('jwt');
+        stub({...INFO, methods: null} as unknown as SupportInfo);
+        renderPage();
+        expect(await screen.findByText(/unexpected answer/i)).toBeInTheDocument();
+        expect(screen.queryByTestId('support-methods')).not.toBeInTheDocument();
+    });
 });
 
 describe('SponsorBadge', () => {
