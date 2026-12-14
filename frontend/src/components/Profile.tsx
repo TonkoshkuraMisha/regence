@@ -494,7 +494,11 @@ export default function Profile() {
                                                     className="text-xs font-mono text-boxwood/50">({game.black_rating})</span>}
                                             </div>
                                         </td>
-                                        <td className="col-start-2 row-start-1 row-span-2 self-center text-right sm:text-center sm:px-4 sm:py-4">
+                                        {/* On a phone the result column is at most 6rem wide: a long result ("win by
+                                            no-show") takes two lines instead of squeezing both names into four (visual
+                                            pass, step 27). */}
+                                        <td className="col-start-2 row-start-1 row-span-2 self-center text-right max-w-24 sm:max-w-none sm:text-center sm:px-4 sm:py-4"
+                                            data-testid="history-result">
                                             <div className={`font-bold font-serif ${resultColor}`}>
                                                 {resultText} <span
                                                 className="block sm:inline text-xs opacity-70 sm:ml-1">({game.result})</span>

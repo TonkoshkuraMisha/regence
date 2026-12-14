@@ -244,6 +244,16 @@ describe('Profile', () => {
         expect(screen.queryByText(/^Game 7/)).toBeNull();
     });
 
+    it('on a phone a long result takes two lines, not the names\' width (visual pass, step 27)', async () => {
+        stubFetch({profile: {ok: true, body: PROFILE}, games: {ok: true, body: {items: [
+            game(7, 'Alice', 'Bob', '1-0', {status: 'ABORTED', no_show: true})]}}});
+        renderProfile();
+        const [row] = await screen.findAllByTestId('history-no-show');
+        const result = row.querySelector('[data-testid="history-result"]');
+        expect(result).toHaveClass('max-w-24', 'sm:max-w-none');
+        expect(result).toHaveTextContent('Win by no-show');
+    });
+
     it('the PGN is downloaded by an API link', async () => {
         stubFetch({profile: {ok: true, body: PROFILE}, games: {ok: true, body: {items: GAMES}}});
         renderProfile();
