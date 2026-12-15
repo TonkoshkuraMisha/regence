@@ -90,4 +90,13 @@ describe('tournament results', () => {
         const rows = arenaRows([standing(1, 'a', 3), standing(2, 'b', 0), standing(3, 'me', 2)], 'me');
         expect(rows.map((r) => [r.name, r.mine])).toEqual([['a', false], ['me', true]]);
     });
+
+    it('arena: a house bot is not in the celebration or the CSV - it has no place (task 39.48)', () => {
+        const bot: ArenaStanding = {place: null, username: 'HouseBot', bot: true, score: 9, games: 5, wins: 4, fire: false,
+            rating: 2000};
+        const person: ArenaStanding = {place: 1, username: 'me', score: 4, games: 3, wins: 2, fire: false, rating: 1600};
+        const rows = arenaRows([bot, person], 'me');
+        expect(rows.map((r) => [r.place, r.name])).toEqual([[1, 'me']]);
+        expect(resultsCsv(rows)).toBe('place,name,rating,score\r\n"1","me","1600","4"');
+    });
 });

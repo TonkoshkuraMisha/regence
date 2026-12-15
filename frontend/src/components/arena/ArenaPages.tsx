@@ -444,7 +444,7 @@ export function ArenaPage() {
             )}
             {celebrating && podium !== null && (
                 <TournamentCelebration place={podium} title={arenaName(arena, t)}
-                                       size={arena.standings.filter((s) => s.games > 0).length} onClose={closeCelebration}
+                                       size={arena.standings.filter((s) => s.games > 0 && !s.bot).length} onClose={closeCelebration}
                                        rows={arenaRows(arena.standings, myName)} detailLabel={t('celebration.perfShort')}/>
             )}
         </div>
