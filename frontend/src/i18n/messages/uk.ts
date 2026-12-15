@@ -1227,6 +1227,7 @@ export const uk: Messages = {
         title: 'Ігровий чат',
         leaveSpectating: 'Вийти з перегляду',
         emptySpectator: 'Повідомлень поки немає.',
+        blockedNotice: 'Ви заблокували {name}. Чат між вами закрито.',
         emptyPlayer: 'Повідомлень поки немає. Привітайте суперника!',
         spectatorReadOnly: 'Глядачі можуть лише читати чат.',
         kidModeNote: 'Дитячий режим: лише швидкі фрази.',
@@ -2895,6 +2896,8 @@ export const uk: Messages = {
         unblock: 'Розблокувати',
         hide: 'Приховати листування',
         blockConfirm: 'Заблокувати {name}? Цей гравець не зможе вам писати.',
+        blockName: 'Заблокувати {name}',
+        blockedDone: 'Заблоковано',
         settings: 'Хто може мені писати',
         policy: {
             all: 'Усі',

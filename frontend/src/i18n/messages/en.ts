@@ -1223,6 +1223,7 @@ export const en = {
         title: 'Game chat',
         leaveSpectating: 'Stop watching',
         emptySpectator: 'No messages yet.',
+        blockedNotice: 'You blocked {name}. The chat between you is closed.',
         emptyPlayer: 'No messages yet. Say hello to your opponent!',
         spectatorReadOnly: 'Spectators can only read the chat.',
         kidModeNote: 'Kid mode: quick phrases only.',
@@ -2861,6 +2862,8 @@ export const en = {
         unblock: 'Unblock',
         hide: 'Hide the conversation',
         blockConfirm: 'Block {name}? They will not be able to write to you.',
+        blockName: 'Block {name}',
+        blockedDone: 'Blocked',
         settings: 'Who can write to me',
         policy: {
             all: 'Everyone',

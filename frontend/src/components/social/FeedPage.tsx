@@ -6,6 +6,7 @@
 // like, comments; src/api/feed.py). A post text is up to 2000 characters, a comment up to 500 (like BODY_MAX and COMMENT_MAX
 // in src/services/feed.py); the feed page loads 20 posts at a time with a "more" load. The insult filter and held
 // texts are in Civility.tsx. Routes are App.tsx; ProfilePosts is rendered by Profile.tsx.
+// Someone else's post or comment carries the report flag and the block icon (BlockButton.tsx, task 46.8).
 
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
@@ -23,6 +24,7 @@ import {AttachmentCard} from './AttachmentCard';
 import {AttachmentPicker} from './AttachmentPicker';
 import type {AttachmentDraft} from './AttachmentPicker';
 import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} from './Civility';
+import {BlockButton} from './BlockButton';
 import {FEED_COMMENT_MAX, FEED_POST_MAX} from '../../config/textLimits';
 import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
@@ -129,7 +131,12 @@ export function PostCard({post, onChange, onRemoved, linkToPost = true}: {
                 ) : (
                     <span className="flex items-center gap-1"><MessageCircle size={15}/> {t('feed.comments', {count: post.comments})}</span>
                 )}
-                {!post.mine && loggedIn && <span className="ml-auto"><TextReportButton subject={`post:${post.id}`}/></span>}
+                {!post.mine && loggedIn && (
+                    <span className="ml-auto inline-flex items-center gap-2">
+                        <TextReportButton subject={`post:${post.id}`}/>
+                        {post.author && <BlockButton username={post.author}/>}
+                    </span>
+                )}
                 {post.mine && (
                     <button type="button" onClick={remove} className="ml-auto flex items-center gap-1 text-xs text-rose-300 hover:underline"
                             data-testid="feed-delete">
@@ -281,7 +288,12 @@ export function PostPage() {
                             </div>
                             <p className="whitespace-pre-wrap break-words">{c.body}</p>
                             {c.held && <HeldNote/>}
-                            {!c.mine && getToken() && <TextReportButton subject={`comment:${c.id}`}/>}
+                            {!c.mine && getToken() && (
+                                <span className="inline-flex items-center gap-2">
+                                    <TextReportButton subject={`comment:${c.id}`}/>
+                                    {c.author && <BlockButton username={c.author}/>}
+                                </span>
+                            )}
                         </div>
                     ))}
                     {flagged && <FlaggedNotice onRephrase={() => setFlagged(false)} onSendAnyway={() => send(undefined, true)}/>}
