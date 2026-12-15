@@ -1673,6 +1673,7 @@ export const en = {
         comment_not_found: 'Comment not found',
         text_flagged: 'This text looks offensive. Please rephrase it — or send it for a moderator to review',
         posting_limited: 'New players and players warned by a moderator can send at most {limit} of these per hour',
+        posting_daily_limit: 'You can send at most {limit} of these in a day - try again tomorrow',
         puzzle_not_active: 'This puzzle is no longer active: open the next one',
         no_puzzles_available: 'No suitable puzzles right now',
         unknown_theme: 'Unknown theme: {theme}',

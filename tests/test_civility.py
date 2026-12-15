@@ -144,6 +144,27 @@ async def test_newcomer_quota(client, token_user_1, test_user_1, db_session, mon
     assert limited.json()["detail"]["code"] == "posting_limited" and limited.json()["detail"]["params"] == {"limit": 2}
 
 
+async def test_everyone_has_a_daily_quota_and_it_frees_after_a_day(client, token_user_1, test_user_1, test_user_2,
+                                                                     db_session, monkeypatch):
+    # Owner decision 15.12.2026: a long-standing player is not "restricted", yet one day holds at most DAILY_QUOTAS.
+    test_user_1.created_at = datetime.now(UTC) - timedelta(days=400)
+    await db_session.commit()
+    monkeypatch.setitem(civility.DAILY_QUOTAS, "dm", 2)
+    for n in range(2):
+        assert client.post(f"{MSG}/with/player2", json={"body": f"#{n}"}, headers=auth(token_user_1)).status_code == 200
+    limited = client.post(f"{MSG}/with/player2", json={"body": "#3"}, headers=auth(token_user_1))
+    assert limited.status_code == 429
+    assert limited.json()["detail"] == {"code": "posting_daily_limit", "params": {"limit": 2},
+                                        "message": "You can send at most 2 of these in a day - try again tomorrow"}
+    # Time is the input: a day and a minute later the same two messages no longer count.
+    later = datetime.now(UTC) + civility.DAILY_WINDOW + timedelta(minutes=1)
+    await civility.check_quota(db_session, test_user_1, "dm", now=later)
+    with pytest.raises(civility.DomainError) as refused:
+        await civility.check_quota(db_session, test_user_1, "dm", now=later - timedelta(minutes=2))
+    assert refused.value.code == "posting_daily_limit"
+    await db_session.rollback()
+
+
 async def test_hide_conversation_until_new_message(client, token_user_1, token_user_2):
     client.post(f"{MSG}/with/player1", json={"body": "1"}, headers=auth(token_user_2))
     assert client.post(f"{MSG}/with/player2/hide", headers=auth(token_user_1)).json() == {"unread": 0}

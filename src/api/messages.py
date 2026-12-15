@@ -33,7 +33,8 @@ blocks_router = APIRouter(dependencies=[Depends(rate_limit("messages", "RATE_LIM
 _CODES = {"dm_closed": status.HTTP_403_FORBIDDEN, "dm_you_blocked": status.HTTP_403_FORBIDDEN,
           "writing_banned": status.HTTP_403_FORBIDDEN, "dm_kid_mode": status.HTTP_403_FORBIDDEN,
           "text_flagged": status.HTTP_409_CONFLICT,
-          "posting_limited": status.HTTP_429_TOO_MANY_REQUESTS}
+          "posting_limited": status.HTTP_429_TOO_MANY_REQUESTS,
+          "posting_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS}
 
 
 def _http(exc: DomainError) -> HTTPException:

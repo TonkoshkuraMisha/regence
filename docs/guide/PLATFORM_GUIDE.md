@@ -311,6 +311,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
   the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
 - **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.
+  A day holds at most 300 messages, 200 comments and 50 posts per player - far more than a conversation needs, it only
+  stops a flood.
 - **Teams** (`/teams`): a monthly league; points for games between players of different teams.
 - **Clubs and coaches** (`/clubs`): a coach leads up to 5 clubs of up to 60 students, gives homework from the course
   and trainers and sees each student's progress. Students join with the invite link; a coach may list the club in the
