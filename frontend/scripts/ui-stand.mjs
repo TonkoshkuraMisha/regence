@@ -10,7 +10,7 @@
 //
 // Options: --base (default http://127.0.0.1:4173), --width/--height (CSS px, default the owner's window 1536x704),
 // --scale (device pixel ratio, default 1.25), --lang (uk|en, default uk), --wait (ms after opening the tab, default 4000:
-// past the three-second start notice), --path (default "/": another page opened during the live game), --click (a data-testid clicked before the shot). The replaced answers are the minimum the game page reads at start
+// past the three-second start notice), --path (default "/": another page opened during the live game), --click (a data-testid clicked before the shot), --idle (no live game: the hall as a player sees it between games). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -27,6 +27,7 @@ const {values: opt} = parseArgs({options: {
     wait: {type: 'string', default: '4000'},
     path: {type: 'string', default: '/'},
     click: {type: 'string', default: ''},
+    idle: {type: 'boolean', default: false},
 }});
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -52,7 +53,8 @@ await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     const answers = {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
-        '/profile/games/my-active': GAME, '/profile/matchmaking/queue': [], '/profile/games/live': [],
+        '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
+        '/profile/games/live': [],
     };
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(answers[path] ?? {})});
 });
@@ -65,7 +67,9 @@ await page.routeWebSocket(/\/ws\//, (ws) => {
 });
 await page.goto(`${opt.base}${opt.path}`);
 // --path other than the board: the page with the live game still on (the bar "your game is on", task 48.24).
-if (opt.path === '/') {
+if (opt.path === '/' && opt.idle) {
+    await page.locator('[data-square="e2"] img').waitFor({timeout: 20000});
+} else if (opt.path === '/') {
     await page.locator('[data-square="e4"] img').waitFor({timeout: 20000});
     await page.getByTestId(`side-tab-${opt.tab}`).click();
 }
