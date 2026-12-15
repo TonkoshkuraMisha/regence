@@ -98,6 +98,9 @@ SESSIONS_PREFIX = "sessions:"
 # again grew the hash and the device list's reads without end. A sign-in past the cap signs the least recently used
 # devices out - a volume limit, nobody is refused a sign-in.
 SESSION_DEVICES_MAX = 30
+# Most surplus devices one sign-in signs out (review of 39.88): a list grown before the cap existed is trimmed over a
+# few sign-ins instead of hundreds of WATCH/MULTI rounds inside one sign-in request.
+SESSION_EVICTIONS_PER_SIGN_IN = 20
 # Coarse device codes from the User-Agent (first match wins; the client names them). The User-Agent itself is not kept.
 BROWSERS = (("edg/", "edge"), ("opr/", "opera"), ("firefox/", "firefox"), ("chrome/", "chrome"), ("safari/", "safari"))
 SYSTEMS = (("android", "android"), ("iphone", "ios"), ("ipad", "ios"), ("windows", "windows"), ("mac os", "macos"),
@@ -175,7 +178,8 @@ async def _sign_out_least_used(user_id: int, *, keep: str) -> None:
     redis = redis_module.redis_client
     entries = await redis.hgetall(_sessions_key(user_id))
     others = sorted((sid for sid in entries if sid != keep), key=lambda sid: _last_used(entries[sid]))
-    for sid in others[:max(0, len(entries) - SESSION_DEVICES_MAX)]:
+    surplus = min(max(0, len(entries) - SESSION_DEVICES_MAX), SESSION_EVICTIONS_PER_SIGN_IN)
+    for sid in others[:surplus]:
         try:
             if not await revoke_session(user_id, sid):
                 await redis.hdel(_sessions_key(user_id), sid)
@@ -348,7 +352,8 @@ async def revoke(token: str | None) -> None:
 
 async def revoke_session(user_id: int, sid: str) -> bool:
     """
-    Sign a device out: its current token stops working and it leaves the list; False when there is no such session.
+    Sign a device out: its current token stops working and it leaves the list; False when there is no such session or
+    its entry names no token (the caller drops such an entry).
     Read and delete are one WATCH/MULTI transaction on the device list (review of 42.10): a refresh that rotates the token
     in between points the entry at a new key, so the delete is retried on the new one - it never deletes the old key and
     leaves the new token alive.
@@ -358,14 +363,11 @@ async def revoke_session(user_id: int, sid: str) -> bool:
         async with redis.pipeline(transaction=True) as pipe:
             await pipe.watch(_sessions_key(user_id))
             raw = await pipe.hget(_sessions_key(user_id), sid)
-            try:
-                entry = json.loads(raw) if raw else None
-            except ValueError:
-                entry = None
-            if entry is None:
+            token_key = _token_key_of(raw)
+            if token_key is None:
                 return False
             pipe.multi()
-            pipe.delete(entry["k"])
+            pipe.delete(token_key)
             pipe.hdel(_sessions_key(user_id), sid)
             try:
                 await pipe.execute()
