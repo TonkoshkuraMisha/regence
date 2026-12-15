@@ -121,9 +121,10 @@ LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
 # review (analysis), "only rows not done yet" (telemetry, indexing, purge), a unique open review (cheater flags). Not
 # listed: what the next beat tick repeats anyway (arena rounds and reminders, correspondence), what would double a
 # message (pushes; letters have their own acks_late), the heartbeat (a late copy would hide a stopped beat), self-play
-# (its hour-long limit reaches the broker's visibility timeout) and the import (its analysis dispatch is not repeatable).
-# A child killed by its time limit is still acknowledged (task_reject_on_worker_lost stays off): a task that kills its
-# worker must not loop.
+# (its hour-long limit reaches the broker's visibility timeout) and the scheduled import, import_subscriptions (its
+# dispatch of reviews is not repeatable; the reviews themselves, analyze_imported_game, are listed).
+# A child process killed alone (its time limit, the OOM killer) is still acknowledged and its task lost
+# (task_reject_on_worker_lost stays off): a task that kills its worker must not loop.
 ACKS_LATE_TASKS = (
     "simulate_tournament_game", "analyze_game", "analyze_imported_game", "archive_move_telemetry",
     "index_missed_positions", "purge_deleted_accounts", "review_cheater_flags",
