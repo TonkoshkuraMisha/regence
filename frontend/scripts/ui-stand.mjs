@@ -10,7 +10,7 @@
 //
 // Options: --base (default http://127.0.0.1:4173), --width/--height (CSS px, default the owner's window 1536x704),
 // --scale (device pixel ratio, default 1.25), --lang (uk|en, default uk), --wait (ms after opening the tab, default 4000:
-// past the three-second start notice), --path (default "/": another page opened during the live game), --click (a data-testid clicked before the shot), --idle (no live game: the hall as a player sees it between games). The replaced answers are the minimum the game page reads at start
+// past the three-second start notice), --path (default "/": another page opened during the live game), --click (a data-testid clicked before the shot), --idle (no live game: the hall as a player sees it between games), --in-arena (the player is in a running arena). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -28,7 +28,11 @@ const {values: opt} = parseArgs({options: {
     path: {type: 'string', default: '/'},
     click: {type: 'string', default: ''},
     idle: {type: 'boolean', default: false},
+    'in-arena': {type: 'boolean', default: false},
 }});
+/** --in-arena: the player has joined a running arena (GET /arenas/mine names it; the pause warning, task 48.24). */
+const MY_ARENA = {id: 41, name: 'Evening blitz', status: 'running', base_minutes: 3, increment_seconds: 2,
+    starts_at: new Date(Date.now() - 600_000).toISOString(), ends_at: new Date(Date.now() + 3_000_000).toISOString(), players: 12};
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const TOKEN = `${b64({alg: 'HS256', typ: 'JWT'})}.${b64({sub: '1', exp: 9999999999})}.stand`;
@@ -54,7 +58,7 @@ await page.route('**/api/v1/**', (route) => {
     const answers = {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
-        '/profile/games/live': [],
+        '/profile/games/live': [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
     };
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(answers[path] ?? {})});
 });
