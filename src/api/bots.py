@@ -1091,15 +1091,17 @@ async def save_bot_game(
         # All tournaments are rated (owner's decision): the player's rating - by the game result in the tournament.
         # The player's row under its lock (task 43.14, P2-15): a PvP game finishing at the same moment cannot lose this.
         rated = await tournament_service.locked_rated_user(db, current_user.id)
+        # A player with the fair-play flag plays it unrated (owner decision 15.12.2026): apply_rating gives None.
         rating_change = tournament_service.apply_rating(rated, tournament_game, tournament_result)
-        new_game.is_rated = True
-        if tournament_game.color == "white":
-            new_game.white_initial_rating, new_game.white_rating_delta = rating_change.before, rating_change.delta
-        else:
-            new_game.black_initial_rating, new_game.black_rating_delta = rating_change.before, rating_change.delta
-        # The ledger row commits with the tournament result below (task 46.7: every rating change is in the ledger).
-        rating_ledger.record_side(db, new_game.id, current_user.id, rating_change.category, rating_change.before,
-                                  rating_change.delta)
+        new_game.is_rated = rating_change is not None
+        if rating_change is not None:
+            if tournament_game.color == "white":
+                new_game.white_initial_rating, new_game.white_rating_delta = rating_change.before, rating_change.delta
+            else:
+                new_game.black_initial_rating, new_game.black_rating_delta = rating_change.before, rating_change.delta
+            # The ledger row commits with the tournament result below (task 46.7: every rating change is in the ledger).
+            rating_ledger.record_side(db, new_game.id, current_user.id, rating_change.category, rating_change.before,
+                                      rating_change.delta)
         await tournament_service.record_result(
             db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
         )

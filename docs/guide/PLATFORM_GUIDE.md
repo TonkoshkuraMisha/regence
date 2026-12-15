@@ -404,7 +404,7 @@ support. The link sets a new code; kid mode stays on.
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
   back.
 - A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
-  link show "casual", and a game with them never changes anyone's rating.
+  link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a
   tournament game the same help (an engine hint, the mentor, analysis, a takeback) is a loss - rated, like every
   tournament game.
