@@ -121,8 +121,17 @@ Prometheus/Alertmanager не запущено, правила `alerts.yml` жо�
 здоров'я; немає тривог на зупинений beat, диск, архів WAL, пам'ять Redis. Мінімальний робочий стек тривог і навчальне
 спрацювання кожної.
 **Зроблено 11.12:** пульс планувальника (`beat_heartbeat` щохвилини → `regence_beat_last_tick_age_seconds`, тривога `RegenceBeatStopped`) і пам'ять Redis (`regence_redis_used_memory_bytes`, `RegenceRedisMemoryHigh`) з інструкціями в DEPLOY. **Зроблено 11.12:** перевірки здоров'я воркерів (сторінка метрик `:9101`) і beat (свіжість файлу розкладу). **Зроблено 15.12:** тривоги `HostDiskSpaceLow` (менше 10 % вільного), `HostMemoryLow` і `RegenceWalArchiveFailing` (метрика
-`regence_wal_archive_failing` з `pg_stat_archiver`) з інструкціями в DEPLOY. **Залишилось:** правила в Grafana Cloud
-(власник імпортує `alerts.yml`), навчальне спрацювання кожної тривоги.
+`regence_wal_archive_failing` з `pg_stat_archiver`) з інструкціями в DEPLOY. **Зроблено 15.12 (запуск):** агент
+`alloy` працює на сервері (метрики `job="regence"` і хоста, логи бекенду йдуть у Grafana Cloud), правила завантажено
+(`load_alert_rules.sh`, простір `regence`). Знайдено ваду: метрики хоста приходили з `job="integrations/unix"`, тож
+тривоги диска, процесора й пам'яті не спрацювали б ніколи; виправлено правилом `discovery.relabel "host"` і охоронним
+тестом `test_every_job_an_alert_names_is_a_job_the_agent_sends`. Друга вада: правила в Prometheus-ruler стека шлють
+у його власний Alertmanager без отримувачів — пробна тривога спрацювала, а лист не прийшов. Правила тепер «керовані
+Grafana» (імпорт `/api/convert/`, папка `regence`), точка контакту — пошта власника (`regence-email`, типова політика);
+пробний лист дійшов 15.12. `load_alert_rules.sh` пише туди ж (токен сервісного акаунта, `GRAFANA_ALERTING_TOKEN_FILE`).
+Сервісний акаунт `regence-alert-rules` створено, скрипт перевірено на сервері (3 групи, 19 правил, усі здорові).
+**Залишилось:** навчальне спрацювання кожної тривоги; після релізу #1168 — `up -d --force-recreate alloy` (мітка
+`job="node"`), а політику `regence-rules` у Grafana можна видалити.
 
 ### - [x] Таск 43.8. P1: контейнери без меж і без самовідновлення (R-08)
 **Залишилось:** `read_only` кореневої ФС для бекенду (перевірити записи Stockfish і Python у CI-стеку), перевірки здоров'я воркерів і beat (разом із 43.7).
