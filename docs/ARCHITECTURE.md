@@ -776,18 +776,32 @@ For each section: what it does → files → where the data comes from → how i
   is withdrawn and keeps every result; the player is told (`event_removed`, push too) and entry refuses them
   (`event_removed`), asked under the arena row lock that removal holds. `GET /events/{id}/log` is for the organiser,
   whoever entered and a removed player (`event_log_closed` otherwise); hidden children's names are masked.
+- **Pairs kept apart** (task 47.3c; sections 15.2 and 15.4): the organiser of a Swiss keeps up to
+  `event_rules.FORBIDDEN_PAIRS_MAX` (10) pairs of entries apart - `POST /events/{id}/forbidden-pairs` and
+  `.../forbidden-pairs/remove` with two entry ids from the organiser's list, which returns them as `forbidden_pairs`.
+  Stored in `event_forbidden_pairs` (smaller entry first; an entry deleted before the start takes its pairs by the
+  foreign key cascade). Never with the organiser's own entry (`event_pair_self`: an organiser who plays does not choose
+  whom to avoid); an arena has none (`event_pairs_swiss_only`). Counted under the arena row lock, so two requests at
+  once keep the limit. The log records `pair_forbidden` / `pair_allowed` without names; a tournament takes at most
+  `PAIR_CHANGES_MAX` (30) such changes (`event_pairs_changes`), so the log the players see cannot be flooded. When a
+  round opens,
+  `arena._pairs_to_avoid` turns these pairs and every block inside the field (`contact_rules.blocked_pairs`, either
+  direction) into seats to avoid - criterion 0 of `swiss_pairing.py`, above a rematch, so such a pair still meets when
+  no other complete pairing exists. A site Swiss is unchanged.
 - **Client** (task 47.5b): `/events` (tabs open / for me / mine), `/events/new` - the wizard (presets, five steps: the
   event, who plays, the format, the time control, the review in plain words; a child gets no text fields), `/events/:id`
   - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code, cancel, the list of
-  players with removal and the log, task 47.5c). The games and
+  players with removal and the log, task 47.5c; a Swiss's pairs kept apart, task 47.3c). The games and
   the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). The menu item
   ("Play" group) appears only while the flag is on: `GET /beta/config` carries `custom_events`, and `navGroups`
   hides an item whose `feature` the server has not switched on (task 47.5d). `frontend/src/components/events/`,
   `services/events.ts`, `services/eventWizard.ts`.
-- **Files.** `src/models/event.py` (`events`, `event_invites`, `event_actions`), `src/services/event_rules.py`,
+- **Files.** `src/models/event.py` (`events`, `event_invites`, `event_actions`, `event_forbidden_pairs`),
+  `src/services/event_rules.py`,
   `src/services/events.py`, `src/services/tiebreaks.py`,
   `src/api/events.py`.
 - **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `event_organiser_log`, `tiebreaks`,
+  `event_forbidden_pairs`, `swiss_pairing`,
   `integration/test_event_races`, `integration/test_event_remove_race`.
 
 ## 5. Background and scheduled tasks

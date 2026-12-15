@@ -372,3 +372,78 @@ async def test_coming_back_and_leaving_at_once_never_delete_a_started_entry(pg):
     async with pg() as db:
         entries = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == root_id))).scalars().all()
     assert len(entries) == 1                          # one entry, never deleted after the start, never doubled
+
+
+async def test_two_forbidden_pairs_at_once_keep_the_limit(pg, monkeypatch):
+    """
+    Task 47.3c: the organiser's forbidden pairs are counted under the arena row lock (events._lock_running), so two
+    requests at the last free place cannot both add a pair. A gate after the count makes the race certain without the
+    lock; with it the second request waits on the row and counts the first one's pair.
+    """
+    from src.models.arena import ArenaPlayer
+    from src.models.event import EventForbiddenPair
+
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
+    monkeypatch.setattr(event_rules, "FORBIDDEN_PAIRS_MAX", 1)
+    async with pg() as db:
+        people = [User(username=f"ev_apart_{i}", hashed_password="pw") for i in range(5)]
+        db.add_all(people)
+        await db.commit()
+        organizer_id = people[0].id
+        made = await events.create(db, people[0], event_rules.EventSpec(
+            format="swiss", title="Apart", description="", base_time_ms=180_000, increment_ms=2_000,
+            starts_at=datetime.now(UTC) + timedelta(hours=2), max_players=8, rounds=5))
+        for person in people[1:]:
+            await events.join(db, made["id"], person)
+        entries = list((await db.execute(select(ArenaPlayer.id).order_by(ArenaPlayer.id))).scalars())
+    arrived: list[int] = []
+    both = asyncio.Event()
+    real_pairs = events._forbidden_pairs
+
+    async def counted_then_gated(db, event_id):
+        found = await real_pairs(db, event_id)
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+        return found
+
+    monkeypatch.setattr(events, "_forbidden_pairs", counted_then_gated)
+
+    async def forbid(first: int, second: int) -> str | None:
+        async with pg() as db:
+            try:
+                await events.forbid_pair(db, made["id"], await db.get(User, organizer_id), first, second)
+            except DomainError as error:
+                return error.code
+        return None
+
+    results = await asyncio.gather(forbid(entries[0], entries[1]), forbid(entries[2], entries[3]))
+    assert sorted(results, key=str) == [None, "event_pairs_limit"]
+    async with pg() as db:
+        assert await db.scalar(select(func.count()).select_from(EventForbiddenPair)) == 1
+
+
+async def test_a_player_leaving_before_the_start_takes_their_forbidden_pairs(pg, monkeypatch):
+    """Task 47.3c: a pair names two entries; leaving before the start deletes the entry and, by the cascade, the pair."""
+    from src.models.event import EventForbiddenPair
+
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
+    async with pg() as db:
+        people = [User(username=f"ev_leave_{i}", hashed_password="pw") for i in range(3)]
+        db.add_all(people)
+        await db.commit()
+        made = await events.create(db, people[0], event_rules.EventSpec(
+            format="swiss", title="Apart", description="", base_time_ms=180_000, increment_ms=2_000,
+            starts_at=datetime.now(UTC) + timedelta(hours=2), max_players=8, rounds=5))
+        for person in people[1:]:
+            await events.join(db, made["id"], person)
+        listed = await events.roster(db, made["id"], people[0])
+        first, second = (p["entry"] for p in listed["players"])
+        assert (await events.forbid_pair(db, made["id"], people[0], first, second))["forbidden_pairs"]
+        await events.leave(db, made["id"], people[2])
+        assert (await events.roster(db, made["id"], people[0]))["forbidden_pairs"] == []
+        assert await db.scalar(select(func.count()).select_from(EventForbiddenPair)) == 0

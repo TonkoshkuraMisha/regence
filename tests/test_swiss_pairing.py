@@ -2,7 +2,8 @@
 Swiss pairings by the Dutch criteria through a maximum weight matching (task 47.3, src/services/swiss_pairing.py,
 ADR-010): a round worked out by hand by the FIDE C.04.3 rules, colour preferences, the float rule, whole simulated
 tournaments of 8, 32 and 100 players with seeded random results (no rematch, every player paired, colours never three in
-a row or two apart), a rematch only when nothing else is possible, and the time of a 256-player round.
+a row or two apart), a rematch only when nothing else is possible, pairs to avoid (task 47.3c: kept apart while any
+other complete pairing exists, even at the price of a rematch) and the time of a 256-player round.
 """
 
 import itertools
@@ -61,9 +62,9 @@ def test_a_repeated_float_direction_costs_on_its_own_level():
     upper = Entrant(1, points=2, colours=["w", "b"], last_float=-1)
     lower = Entrant(2, points=1, colours=["b", "w"], last_float=+1)
     ranks = {1: (0, 1), 2: (0, 1)}
-    assert sp._penalties(upper, lower, ranks)[3] == 2
+    assert sp._penalties(upper, lower, ranks, ())[4] == 2
     fresh = Entrant(3, points=1, colours=["b", "w"], last_float=0)
-    assert sp._penalties(upper, fresh, {1: (0, 1), 3: (0, 1)})[3] == 1
+    assert sp._penalties(upper, fresh, {1: (0, 1), 3: (0, 1)}, ())[4] == 1
 
 
 def test_the_one_repeat_free_pairing_is_found_even_when_unnatural():
@@ -77,6 +78,47 @@ def test_a_rematch_only_when_nothing_else_is_possible():
     games = [Played(1, 2, 1), Played(3, 4, 1), Played(1, 3, 0.5), Played(2, 4, 0.5), Played(1, 4, 1), Played(2, 3, 0)]
     pairs = sp.pair_round([1, 2, 3, 4], games)
     assert sorted(itertools.chain(*pairs)) == [1, 2, 3, 4]
+
+
+def test_an_avoided_pair_is_kept_apart_when_another_pairing_exists():
+    # Round one would be 1-3, 2-4 (top half against the bottom half); 1 and 3 must not meet, so the matching pairs
+    # them with the others instead.
+    assert {frozenset(p) for p in sp.pair_round([1, 2, 3, 4], [])} == {frozenset((1, 3)), frozenset((2, 4))}
+    pairs = sp.pair_round([1, 2, 3, 4], [], avoid={frozenset((1, 3))})
+    assert frozenset((1, 3)) not in {frozenset(p) for p in pairs}
+    assert sorted(itertools.chain(*pairs)) == [1, 2, 3, 4]
+
+
+def test_avoiding_a_pair_outranks_a_rematch():
+    # 1-4, 2-3, 1-3 and 2-4 have met; the only repeat-free pairing is 1-2, 3-4. With 1-2 to avoid, a rematch is the
+    # lesser evil.
+    games = [Played(1, 4, 0.5), Played(2, 3, 0.5), Played(3, 1, 0.5), Played(4, 2, 0.5)]
+    assert {frozenset(p) for p in sp.pair_round([1, 2, 3, 4], games)} == {frozenset((1, 2)), frozenset((3, 4))}
+    avoided = {frozenset(p) for p in sp.pair_round([1, 2, 3, 4], games, avoid={frozenset((1, 2))})}
+    assert frozenset((1, 2)) not in avoided
+
+
+def test_an_unavoidable_pair_is_still_made_so_everyone_plays():
+    # Two players only, and they are to be kept apart: "if it is possible" - it is not, so they meet.
+    assert sp.pair_round([1, 2], [], avoid={frozenset((1, 2))}) in ([(1, 2)], [(2, 1)])
+    # Four players where 1 must avoid both 2 and 3 and 4 must avoid 2: only 1-4, 2-3 is free of them.
+    avoid = {frozenset((1, 2)), frozenset((1, 3)), frozenset((4, 2))}
+    assert {frozenset(p) for p in sp.pair_round([1, 2, 3, 4], [], avoid=avoid)} == {frozenset((1, 4)), frozenset((2, 3))}
+
+
+@pytest.mark.parametrize("seed", [3, 11, 47])
+def test_avoided_pairs_never_meet_across_a_whole_tournament(seed):
+    # Twelve players, five rounds, three pairs to keep apart and seeded random results: every round pairs everyone and
+    # no avoided pair ever meets (a field this size always has another pairing).
+    rng = random.Random(seed)
+    seats = list(range(1, 13))
+    avoid = {frozenset((1, 2)), frozenset((3, 4)), frozenset((5, 12))}
+    games: list[Played] = []
+    for _ in range(5):
+        pairs = sp.pair_round(seats, games, avoid=avoid)
+        assert sorted(itertools.chain(*pairs)) == seats
+        assert not {frozenset(p) for p in pairs} & avoid
+        games += [Played(white, black, rng.choice((0, 0.5, 1))) for white, black in pairs]
 
 
 def test_the_real_standing_counts_a_bye_and_a_win_over_a_dropped_player():

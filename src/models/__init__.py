@@ -27,7 +27,7 @@ from src.models.correspondence import (
     SimulEntry,
 )
 from src.models.email_token import EmailToken
-from src.models.event import Event, EventAction, EventInvite
+from src.models.event import Event, EventAction, EventForbiddenPair, EventInvite
 from src.models.game import Game
 from src.models.guess import GuessPosition
 from src.models.imported_game import ImportedGame, ImportSubscription
@@ -90,6 +90,7 @@ __all__ = [
     "Arena",
     "Event",
     "EventAction",
+    "EventForbiddenPair",
     "EventInvite",
     "ArenaAward",
     "ArenaGame",
