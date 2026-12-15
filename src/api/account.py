@@ -15,7 +15,7 @@ without logging in - by a one-time token from the e-mail (table email_tokens).
 
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +37,7 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
 from src.services import account as service
-from src.services import club_table, email_links, kid_mode, kid_watchers, legal
+from src.services import club_table, email_links, kid_mode, kid_watchers, known_device, legal
 
 router = APIRouter(prefix="/account", tags=["Account"], dependencies=[Depends(section_limit("account"))])
 
@@ -294,6 +294,12 @@ async def request_password_reset(payload: ResetRequest, request: Request, backgr
 
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
-async def confirm_password_reset(payload: ResetConfirm, db: AsyncSession = Depends(get_db)) -> None:
-    """New password via the link from the e-mail: all sessions and other reset links are revoked."""
-    await email_links.confirm_reset(db, payload.token, payload.new_password)
+async def confirm_password_reset(payload: ResetConfirm, response: Response, db: AsyncSession = Depends(get_db)) -> None:
+    """
+    New password via the link from the e-mail: all sessions and other reset links are revoked. The new token version
+    ends every known device (TD-32); this browser just proved the mailbox and set the password, so it becomes known
+    again (task 39.88, as change_password does) - an owner resetting during a guessing attack does not share the
+    account's locked counter with the attacker until the next sign-in.
+    """
+    user = await email_links.confirm_reset(db, payload.token, payload.new_password)
+    known_device.set_cookie(response, user.username_key or username_key(user.username), user.token_version or 0)
