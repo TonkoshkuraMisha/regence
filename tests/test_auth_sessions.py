@@ -399,3 +399,38 @@ async def test_the_new_session_of_a_password_change_survives_a_racing_refresh_of
     assert await auth_sessions.owner_of(swapped) is None               # the swapped-in key went with the list
     assert (await auth_sessions.rotate(new, None, version=1))[2] is not None
     assert len(await auth_sessions.devices(22, None, token_version=1)) == 1
+
+
+# --- Task 39.88: a bounded device list --------------------------------------------------------------------------------
+
+async def test_a_sign_in_past_the_cap_signs_out_the_least_used_device(monkeypatch):
+    """Every sign-in added a device for good; past the cap the least recently used one is signed out, not the new one."""
+    from src.db import redis as redis_module
+
+    monkeypatch.setattr(auth_sessions, "SESSION_DEVICES_MAX", 3)
+    clock = iter(range(1_000, 2_000, 10))
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: next(clock))
+    tokens = [await auth_sessions.issue(31, 0, None) for _ in range(4)]
+
+    assert await auth_sessions.lookup(tokens[0]) is None            # the oldest device is signed out, token and all
+    assert all([await auth_sessions.lookup(token) == (31, 0) for token in tokens[1:]])
+    assert len(await redis_module.redis_client.hgetall(auth_sessions._sessions_key(31))) == 3
+
+
+async def test_the_device_list_reads_every_token_in_one_round_trip(monkeypatch):
+    """The list made one GET per device; it reads the tokens with a single MGET."""
+    from src.db import redis as redis_module
+
+    tokens = [await auth_sessions.issue(32, 0, None) for _ in range(5)]
+    redis = redis_module.redis_client
+    gets: list[str] = []
+    real_get = redis.get
+
+    async def counting_get(key, *args, **kwargs):
+        gets.append(key)
+        return await real_get(key, *args, **kwargs)
+
+    monkeypatch.setattr(redis, "get", counting_get)
+    listed = await auth_sessions.devices(32, tokens[-1], token_version=0)
+    assert len(listed) == 5 and sum(device["current"] for device in listed) == 1
+    assert gets == [auth_sessions._key(tokens[-1])]                 # only the current token, to mark "this device"
