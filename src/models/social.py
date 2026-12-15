@@ -13,10 +13,13 @@ moderator's decision (src/services/civility.py, src/services/moderation.py).
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
+
+# The rows a player has not read yet: the predicate of the partial indexes of unread counts.
+UNREAD_WHERE = "read_at IS NULL"
 
 
 class Follow(Base):
@@ -37,6 +40,10 @@ class Notification(Base):
     when it was read.
     """
     __tablename__ = "notifications"
+    # The bell's unread count (notifications.unread_count) reads only the unread rows of one player (task 45.20): the
+    # read ones pile up for good, and the plain user_id index would make the count walk all of them.
+    __table_args__ = (Index("ix_notifications_unread", "user_id", postgresql_where=text(UNREAD_WHERE),
+                            sqlite_where=text(UNREAD_WHERE)),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -56,7 +63,13 @@ class DirectMessage(Base):
     strings. pair_key = "smaller_id:larger_id" - the conversation of two players by one index."""
 
     __tablename__ = "direct_messages"
-    __table_args__ = (Index("ix_direct_messages_pair_id", "pair_key", "id"),)
+    __table_args__ = (Index("ix_direct_messages_pair_id", "pair_key", "id"),
+                      # The unread count of the messages badge (direct_messages._unread_for, task 45.20): only the
+                      # unread, delivered messages of one recipient. The predicate is written as each database renders
+                      # the query's own filter (held IS false / IS 0), so the planner can prove the index applies.
+                      Index("ix_direct_messages_unread", "recipient_id",
+                            postgresql_where=text(f"{UNREAD_WHERE} AND held IS false"),
+                            sqlite_where=text(f"{UNREAD_WHERE} AND held IS 0")))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     pair_key: Mapped[str] = mapped_column(String(24))
