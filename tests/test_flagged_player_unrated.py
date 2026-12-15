@@ -78,3 +78,28 @@ async def test_two_fair_players_still_play_rated(db_session):
         accepted = await ac.post(f"{API}/accept/{a.id}", headers=_auth(b))
     game = await db_session.scalar(select(Game).where(Game.id == accepted.json()["game_id"]))
     assert game.is_rated is True
+
+
+async def test_a_flagged_player_taking_a_fair_rated_challenge_starts_an_unrated_game(db_session):
+    # The fair player asked for a rated game; the flagged one took it. The game is casual, and the start says so - the
+    # fair player may abort before the first move at no cost (option "c": no ban, no rating taken).
+    fair, flagged = await _players(db_session, "fl_poster", "fl_taker", flagged="fl_taker")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        await ac.post(f"{API}/join", json={"base_time_ms": 180000, "increment_ms": 2000, "rated": True},
+                      headers=_auth(fair))
+        accepted = await ac.post(f"{API}/accept/{fair.id}", headers=_auth(flagged))
+        assert accepted.status_code == 200
+        started = (await ac.get("/api/v1/profile/games/my-active", headers=_auth(fair))).json()
+    assert started["game_id"] == accepted.json()["game_id"] and started["is_rated"] is False
+    game = await db_session.scalar(select(Game).where(Game.id == started["game_id"]))
+    assert game.is_rated is False
+
+
+async def test_the_record_itself_refuses_a_rated_game_with_a_flagged_player(db_session):
+    # Every game the matchmaker creates passes here - a lobby game, a link, a rematch, an arena round of a player flagged
+    # after joining (arena entry refuses a flagged player already, task 39.55).
+    fair, flagged = await _players(db_session, "fl_rec_a", "fl_rec_b", flagged="fl_rec_b")
+    created = await matchmaker._create_game_record(db_session, fair.id, flagged.id, 180000, 2000, now_ms=0, is_rated=True)
+    assert created is not None and created["is_rated"] is False
+    game = await db_session.scalar(select(Game).where(Game.id == created["game_id"]))
+    assert game.is_rated is False
