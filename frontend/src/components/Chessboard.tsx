@@ -37,14 +37,14 @@ import type {SoundEventType} from '../services/soundEngine';
 import {
     BOARD_THEMES,
     lastMoveColor,
-    DEFAULT_PIECE_SET,
-    PIECE_SETS,
     getSavedBoardThemeKey,
     getSavedPieceSetKey,
     getPieceSvgUrl,
     getHarmoniousPieceStyle,
     saveBoardThemeKey,
     savePieceSetKey,
+    boardThemeOf,
+    pieceSetOf,
 } from '../config/boardAppearance';
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import type {BoardTheme} from '../config/boardAppearance';
@@ -299,8 +299,8 @@ export default function Chessboard() {
     const [drawOfferStatus, setDrawOfferStatus] = useState<GameStatus | null>(null);
     const [rematchStatus, setRematchStatus] = useState<'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined'>('none');
 
-    const activeTheme = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut;
-    const activePieceSet = PIECE_SETS[pieceSetKey] || PIECE_SETS[DEFAULT_PIECE_SET];
+    const activeTheme = boardThemeOf(boardThemeKey);
+    const activePieceSet = pieceSetOf(pieceSetKey);
 
     // The chosen time control: minutes and increment. It is the same for both sides; a different starting time is given only by a
     // time handicap (computed by useBotGame or the server).
