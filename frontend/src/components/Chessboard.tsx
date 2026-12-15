@@ -2056,7 +2056,7 @@ export default function Chessboard() {
                     )}
 
                     {gameOverResult && gameId && arenaId && !spectatingGameId && (
-                        <ArenaReturnButton arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
+                        <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
                     )}
                     {gameOverResult && tournamentBar}
                     {!spectatingGameId && gameOverResult && controlsPanel}

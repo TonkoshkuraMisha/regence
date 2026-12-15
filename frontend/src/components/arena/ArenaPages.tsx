@@ -196,14 +196,15 @@ export function ArenaPage() {
         arenasApi.get(id).then((data) => {
             // The player is in another split of this arena (33.2): their table and the "Play" button are there.
             if (data.me?.division_arena_id) {
-                navigate(`/arenas/${data.me.division_arena_id}`, {replace: true});
+                // The way back from a game (fromGame, autoSearch) goes on to the split.
+                navigate(`/arenas/${data.me.division_arena_id}`, {replace: true, state: location.state});
                 return;
             }
             setArena(data);
             // A game is already in progress (started in another tab or while the page waited): to the board.
             if (data.me?.current_game_id) navigate('/');
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
-    }, [id, navigate]);
+    }, [id, navigate, location.state]);
 
     // A finished arena no longer changes: the page stops polling it (task 39.13).
     const finished = arena?.status === 'finished';

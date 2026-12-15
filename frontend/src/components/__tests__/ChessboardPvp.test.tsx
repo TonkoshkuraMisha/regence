@@ -880,6 +880,19 @@ describe('back to the tournament after an arena game (owner request 13.12.2026)'
         expect(JSON.parse(screen.getByTestId('arena-route').textContent ?? '')).toEqual({fromGame: true, autoSearch: true});
     });
 
+    it('a new arena game during the countdown stops it, and its own end counts from five again', async () => {
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        await emitAct('match_found', {...MATCH, arena_id: 12});
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+        expect(screen.getByTestId('back-to-arena')).toHaveTextContent('in 2 s');
+
+        await emitAct('match_found', {...MATCH, game_id: 6, arena_id: 12});
+        expect(screen.queryByTestId('back-to-arena')).toBeNull();
+        await emitAct('game_over', {game_id: 6, result: '0-1', reason: 'resignation'});
+        expect(screen.getByTestId('back-to-arena')).toHaveTextContent('in 5 s');
+    });
+
     it('the next, non-arena game forgets the arena', async () => {
         renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
         await emitAct('match_found', {...MATCH, arena_id: 12});
