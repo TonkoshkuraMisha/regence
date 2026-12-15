@@ -101,3 +101,19 @@ async def test_a_classical_disconnect_tells_the_opponent_ten_minutes_and_schedul
     assert score is not None
     # The loop wakes up when White's absence reaches 10 minutes (Black's own flag is 30 minutes away).
     assert now + 10 * MINUTE - 5_000 <= score <= now + 10 * MINUTE + 5_000
+
+
+@pytest.mark.parametrize("first", ["white", "black"])
+def test_when_both_are_gone_too_long_the_one_who_left_first_loses(first):
+    """
+    Task 39.44: the check ran late (a restart, an outage) and both players are past the timeout - the first to leave is
+    the one who abandoned the game, whichever colour; before, white always lost.
+    """
+    from src.models.game_outcome import GameResult
+
+    state = _state("blitz", 10 * MINUTE)
+    second = "black" if first == "white" else "white"
+    state.update({f"{first}_disconnected": "true", f"{first}_disconnect_started_at": NOW - 9 * MINUTE,
+                  f"{second}_disconnected": "true", f"{second}_disconnect_started_at": NOW - 4 * MINUTE})
+    result, winner, _ = evaluate_clock_expiry(state, NOW)
+    assert (result, winner) == ((GameResult.BLACK_WINS, 2) if first == "white" else (GameResult.WHITE_WINS, 1))
