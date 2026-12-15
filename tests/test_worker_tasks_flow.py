@@ -235,6 +235,17 @@ def test_purge_deleted_accounts(monkeypatch, count):
     assert celery_app.conf.task_routes["purge_deleted_accounts"] == {"queue": "analysis"}
 
 
+@pytest.mark.parametrize("removed", [{"notifications": 0, "email_links": 0}, {"notifications": 3, "email_links": 1}])
+def test_purge_old_records(monkeypatch, removed):
+    from src.services import data_retention
+    from src.worker.celery_app import celery_app
+
+    monkeypatch.setattr(data_retention, "purge_old_records", _recorder([], "r", result=removed))
+    assert tasks.purge_old_records() == removed
+    assert celery_app.conf.beat_schedule["purge-old-records"]["task"] == "purge_old_records"
+    assert celery_app.conf.task_routes["purge_old_records"] == {"queue": "analysis"}
+
+
 @pytest.mark.parametrize("count", [0, 1])
 def test_arena_awards(monkeypatch, count):
     from src.services import arena_awards

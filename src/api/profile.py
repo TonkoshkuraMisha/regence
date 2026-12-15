@@ -64,6 +64,7 @@ from src.services.rating import (
     PROVISIONAL_GAMES,
     category_duration_bounds_ms,
     classify_time_control,
+    rated_game,
 )
 
 router = APIRouter(prefix="/profile", tags=["Profile & Games"], dependencies=[Depends(section_limit("profile"))])
@@ -377,7 +378,7 @@ async def join_matchmaking_http(
             min_rating=req.min_rating,
             max_rating=req.max_rating,
             db=db,
-            rated=req.rated,
+            rated=rated_game(req.rated, current_user),
         )
     except MatchmakingError as err:
         # The frontend duplicates the action over WS and HTTP: if WS has already started the game, we return it.

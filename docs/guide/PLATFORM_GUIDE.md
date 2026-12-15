@@ -238,7 +238,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
   draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the
-  game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places. If a side does
+  game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places - in the
+  arena table a bot's row has no number, and the places count people only. If a side does
   not make its first move, the other side wins by no-show: the game shows so on the end screen, in the game history of
   the profile (without moves to view) and in the profile's totals. **Leave the arena** works at any time before the end:
   before the start your entry is simply gone; after it your games stay in the table, no new game comes, and **Come back**
@@ -252,8 +253,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   summary before it is announced. How much you may organise grows with your games: up to 19 games - one tournament
   ahead and 16 players; 20-199 - three and 64; 200 and more - five and the format's cap (arena 500, Swiss 256); at most
   10 new tournaments a day. A club's coach organising for the club gets the second level at once. **Who may play** is
-  your choice of membership, never strength: open to all, your club, your league team, invited players, or whoever
-  has the entry code. The games are ordinary rated games; a custom tournament counts for neither the season league nor
+  your choice of membership, never strength: open to all, your club, your league team, invited players (a player with a
+  block between you, either way, is not invited and is not told), or whoever has the entry code. The games are ordinary rated games; a custom tournament counts for neither the season league nor
   the Conference Cup.
   - *A Swiss* may ask players to **confirm presence** up to an hour before the start (round one pairs only those who
     did), let players in late until a round you choose, and pause up to 30 minutes between rounds. A player may sit
@@ -310,6 +311,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
   the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
 - **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.
+  A day holds at most 300 messages, 200 comments and 50 posts per player - far more than a conversation needs, it only
+  stops a flood.
 - **Teams** (`/teams`): a monthly league; points for games between players of different teams.
 - **Clubs and coaches** (`/clubs`): a coach leads up to 5 clubs of up to 60 students, gives homework from the course
   and trainers and sees each student's progress. Students join with the invite link; a coach may list the club in the
@@ -367,7 +370,7 @@ messages and posts are erased; your games stay in your opponents' history, where
 
 A player under 16 is registered by a parent or guardian in kid mode. In kid mode free-text chat, private messages
 and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
-follow the other player first. The child's online status dot is shown only to the players the child follows, and only
+follow the other player first. A child can still block a player, and unblock them, from that player's profile. The child's online status dot is shown only to the players the child follows, and only
 they may watch the child's live games or see them in the list of games in progress. To everyone else the child's
 profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, and in
 the games of others, in the game cards of messages and posts, and in the tables of arenas, leagues, legends weeks,
@@ -395,6 +398,8 @@ support. The link sets a new code; kid mode stays on.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
   back.
+- A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
+  link show "casual", and a game with them never changes anyone's rating.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a
   tournament game the same help (an engine hint, the mentor, analysis, a takeback) is a loss - rated, like every
   tournament game.

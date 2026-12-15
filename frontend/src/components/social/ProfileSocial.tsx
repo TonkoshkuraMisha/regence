@@ -5,8 +5,8 @@
 // hidden for a guest and on one's own profile. Rendered in Profile.tsx. Any player can be challenged - no strength thresholds.
 // "Message" is hidden when either side is in kid mode (task 23.1): the server refuses such messages anyway.
 // "Block" / "Unblock" (task 46.8): blocking is reachable from the profile, not only inside a conversation; the state is
-// relation.blocked, the action messagesApi.block / unblock (/api/v1/messages/block). Hidden in one's own kid mode: the
-// server refuses the messages section to a child (dm_kid_mode) - whether a child may block is the owner's question Q-1.
+// relation.blocked, the action messagesApi.block / unblock (/api/v1/messages/block). Shown in kid mode too: a child blocks
+// and unblocks a player itself (owner decision 15.12.2026, Q-1), while the rest of the messages section stays closed.
 
 import {useEffect, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
@@ -67,12 +67,10 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
                     <MessageSquare size={14}/> {t('dm.write')}
                 </button>
             )}
-            {!myKidMode && (
-                <button type="button" onClick={() => void toggleBlock()} data-testid="profile-block"
-                        className={buttonClasses('secondary', 'sm')}>
-                    <Ban size={14}/> {t(relation.blocked ? 'dm.unblock' : 'dm.block')}
-                </button>
-            )}
+            <button type="button" onClick={() => void toggleBlock()} data-testid="profile-block"
+                    className={buttonClasses('secondary', 'sm')}>
+                <Ban size={14}/> {t(relation.blocked ? 'dm.unblock' : 'dm.block')}
+            </button>
             <ReportButton username={username}/>
         </div>
     );

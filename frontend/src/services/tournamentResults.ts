@@ -103,9 +103,13 @@ export function tournamentSummary(tournament: Tournament): TournamentSummary | n
     };
 }
 
-/** Arena final table: arena points, the player's rating on entry; the player's own row is determined by the player's name. */
+/**
+ * Arena final table: arena points, the player's rating on entry; the player's own row is determined by the player's name.
+ * People who played only: a house bot has no place (task 39.48), so it is left out of the celebration and the CSV.
+ */
 export function arenaRows(standings: ArenaStanding[], myName: string | null | undefined): ResultRow[] {
-    return standings.filter((s) => s.games > 0).map((s) => ({
+    const placed = (s: ArenaStanding): s is ArenaStanding & {place: number} => s.games > 0 && !s.bot && s.place !== null;
+    return standings.filter(placed).map((s) => ({
         key: s.username, place: s.place, name: s.username, rating: s.rating, score: String(s.score),
         mine: myName != null && s.username === myName,
         detail: s.performance != null ? `${s.performance}` : undefined,

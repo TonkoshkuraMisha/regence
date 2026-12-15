@@ -138,6 +138,34 @@ async def test_a_newcomers_two_posts_at_once_keep_the_quota(pg, monkeypatch):
     assert await _count(pg, Post) == 1
 
 
+async def test_anyones_two_posts_at_once_keep_the_daily_quota(pg, monkeypatch):
+    # Owner decision 15.12.2026: everyone has a daily limit, so everyone takes the row lock - two posts at once on the
+    # last free place give one post and one posting_daily_limit, not two posts.
+    [author] = await _players(pg, "dbl_regular")
+    monkeypatch.setitem(civility.DAILY_QUOTAS, "post", 1)
+    arrived: list[int] = []
+    both = asyncio.Event()
+    real_check = civility.check_quota
+
+    async def checked_then_gated(db, user, scope):
+        await real_check(db, user, scope)
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+
+    monkeypatch.setattr(civility, "check_quota", checked_then_gated)
+
+    async def post(db):
+        await feed.create(db, await db.get(User, author), "first words", None)
+
+    assert sorted(await _twice(pg, post), key=str) == [None, "posting_daily_limit"]
+    assert await _count(pg, Post) == 1
+
+
 PUSH_KEYS = {"p256dh": "BPublicKeyOfTheBrowser", "auth": "secret"}
 
 

@@ -5,6 +5,7 @@ import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {resetPresence} from '../../../services/presence';
+import {setKidModeOn} from '../../../services/kidMode';
 import {NotificationBell, PlayerSearch} from '../SocialHeader';
 import {ProfileSocial} from '../ProfileSocial';
 
@@ -147,6 +148,21 @@ describe('another player\'s profile', () => {
         expect(await screen.findByText('Block')).toBeInTheDocument();
         expect(ask).toHaveBeenCalledTimes(2);                               // only the block asked
         ask.mockRestore();
+    });
+
+    it('a child sees "Block" on a profile, but not "Message" (owner decision 15.12, Q-1)', async () => {
+        setKidModeOn(true);
+        try {
+            vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ok: true, status: 200,
+                json: async () => (String(url).includes('/social/presence') ? {players: {}}
+                    : {username: 'magnus', self: false, following: false, followed_by: false, friends: false,
+                        online: false, blocked: false})} as Response)));
+            render(routes(<ProfileSocial username="magnus"/>));
+            expect(await screen.findByTestId('profile-block')).toHaveTextContent('Block');
+            expect(screen.queryByTestId('profile-message')).toBeNull();
+        } finally {
+            setKidModeOn(false);
+        }
     });
 
     it('your own profile — there is no block', async () => {

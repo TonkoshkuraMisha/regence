@@ -94,7 +94,8 @@ async def create(db: AsyncSession, author: User, body: str | None, attachment: t
     """
     A new post: text and/or a card attachment. Forbidden when chat is disabled; the quota and the abuse filter
     apply (if triggered -- without send_anyway the refusal text_flagged, with it the post is held back until the
-    moderator decides). Refusals: writing_banned (a moderator's ban, with its end), post_empty, posting_limited.
+    moderator decides). Refusals: writing_banned (a moderator's ban, with its end), post_empty, posting_limited,
+    posting_daily_limit.
     """
     moderation.ensure_may_write(author)
     kid_mode.ensure_not_kid(author, "feed_kid_mode")
@@ -204,7 +205,8 @@ async def add_comment(db: AsyncSession, post_id: int, viewer: User, body: str | 
     The comment and (if the writer is not the author) (the author, the recorded notification) -- delivery is done by the API
     after the commit.
     A comment held back by the filter gives no notification. Refusals: writing_banned (a moderator's ban), comment_closed
-    (the post's author blocked the writer), comment_empty, posting_limited (quota), text_flagged (filter).
+    (the post's author blocked the writer), comment_empty, posting_limited and posting_daily_limit (quotas),
+    text_flagged (filter).
     """
     post = await _post(db, post_id, viewer)
     moderation.ensure_may_write(viewer)

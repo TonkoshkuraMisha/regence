@@ -1158,6 +1158,24 @@ async def bot_ids(db: AsyncSession, user_ids: list[int]) -> set[int]:
     return set((await db.execute(select(User.id).where(User.id.in_(user_ids), User.is_bot.is_(True)))).scalars().all())
 
 
+def human_places(ranked_ids: list[int], bots: set[int]) -> dict[int, int | None]:
+    """
+    Places in ranked order counted among people only (task 39.48): 1, 2, ... skipping the house bots, which get None.
+    The awards walk the same ranked order (arena_awards._award) but skip people without a game too; since the ranking
+    puts every player with points first, the cups and the table agree - they can differ only when fewer than three
+    people scored and someone who joined without playing ranks above a player who lost every game.
+    """
+    places: dict[int, int | None] = {}
+    people = 0
+    for user_id in ranked_ids:
+        if user_id in bots:
+            places[user_id] = None
+        else:
+            people += 1
+            places[user_id] = people
+    return places
+
+
 # A guest's view of an arena page (task 43.12): the page is open without sign-in, so many guests polling it must not each
 # rebuild the table in Python - a guest reads a table at most GUEST_TABLE_TTL_S old, built once per process. A signed-in
 # player always gets the fresh table (their own request limit bounds them). Advancing a round needs no such guard: its
@@ -1185,8 +1203,10 @@ async def guest_results(db: AsyncSession, arena_id: int, *, with_summary: bool,
 
 async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tuple[list[JsonObject], JsonObject | None]:
     """
-    The arena page's results from one read of the games (task 39.13): the table in ranked order - place is the row
-    number, each row with its score line and berserk count (task 33.7, src/services/arena_results.py) - and, only when
+    The arena page's results from one read of the games (task 39.13): the table in ranked order - place counts people
+    only (task 39.48, owner decision 15.12.2026): a house bot keeps its row and order but has no place (None), so the
+    table, the podium and "place X of N" give one number, the one the awards use (arena_awards) - each row with its
+    score line and berserk count (task 33.7, src/services/arena_results.py) - and, only when
     asked (a finished arena), the tournament's numbers: players, average rating, games, moves, wins, draws, berserks.
     """
     games = await _played_games(db, arena_id)
@@ -1199,14 +1219,16 @@ async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tup
     # counts, not the rounds, so the byes follow the games instead of standing in their round's place (task 51.6).
     full_bye, requested_bye = points(1.0, 0), points(0.5, 0)
     bots = await bot_ids(db, [p.user_id for p, _, _ in rows])
-    table = [{"place": i + 1, "username": name, "bot": p.user_id in bots, "score": p.score, "games": p.games, "wins": p.wins,
+    places = human_places([p.user_id for p, _, _ in rows], bots)
+    table = [{"place": places[p.user_id], "username": name, "bot": p.user_id in bots, "score": p.score, "games": p.games,
+              "wins": p.wins,
               "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
               "sheet": sheets.get(p.user_id, []), "fire_sheet": fire_marks.get(p.user_id, []),
               "bye_points": [full_bye] * (p.byes or 0) + [requested_bye] * (p.requested_byes or 0),
               "berserks": berserk_counts.get(p.user_id, 0),
               # A custom Swiss's tie-breaks (task 47.3), in its organiser's order; an arena has none.
               **({"tiebreaks": values[p.user_id]} if values else {})}
-             for i, (p, name, perf) in enumerate(rows)]
+             for p, name, perf in rows]
     numbers = arena_results.summary(games, [p.rating for p, _, _ in rows]) if with_summary else None
     return table, numbers
 

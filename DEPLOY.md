@@ -833,6 +833,7 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | `arena_reminders` | every minute | `notify` | a notification of an arena start to those who pressed "remind me" (5 minutes ahead) |
 | `arena_rounds` | every minute | `notify` | the next round of a running Swiss or conference match, also after a restart and with nobody on the page |
 | `archive_move_telemetry` | once a day, 03:41 UTC | `analysis` | the raw `moves` of games older than 90 days — into the summary `games.telemetry_summary`, then delete |
+| `purge_old_records` | once a day, 04:13 UTC | `analysis` | read notifications 90 days after reading and e-mail links one to two days after expiry (a day's grace, then the next daily run) are deleted (`src/services/data_retention.py`, owner decision 15.12) |
 | `index_missed_positions` | every hour, minute 47 | `analysis` | finished games the analysis task did not lay out into the position index (it failed or was lost), at most 500 a run |
 | `arena_awards` | every 5 minutes | `analysis` | prize places of finished arenas: record, notification, trophies and achievements |
 | `legends_week_start` | Monday 08:11 UTC | `notify` | "the legends week is open" notification to players who finished a legends run in the last 4 weeks |

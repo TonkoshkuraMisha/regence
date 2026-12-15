@@ -10,13 +10,28 @@ Recalculation after a game (FideEloSystem.calculate_new_ratings): the expected r
 from 2400 - 10. The rating does not fall below 100. Called when a rated game finishes
 (src/services/game_state.finish_game); the change is saved in games.*_rating_delta.
 
+A live game between people is rated only when its players asked for it and neither carries the fair-play flag
+(rated_game, task 39.83, owner decision 15.12.2026): a flagged player still plays in the lobby, but those games never move
+anyone's rating. It is applied to every game the matchmaker creates (lobby, links, rematches, arena rounds); tournament
+games against the site's bots keep their own rule (src/api/bots.py).
+
 K is different for each player, so the changes of the two sides need not be equal in size. K, the provisional period and
 the floor are the GAMES system of src/services/elo.py, next to the puzzle and ladder ratings' own (task 46.7).
 """
 
 from src.models.game_outcome import GameResult
-from src.models.user import RatingCategory
+from src.models.user import RatingCategory, User
 from src.services.elo import GAMES, expected_score
+
+
+def rated_game(asked: bool, *players: User) -> bool:
+    """
+    Whether a live game is rated: asked for it and no player carries the fair-play flag (is_cheater; owner decision
+    15.12.2026, option "c" of task 39.83). Checked where the game is created and where a lobby challenge or a link is
+    published, so the opponent sees "casual" before the start.
+    """
+    return asked and not any(player.is_cheater for player in players)
+
 
 # Category by the estimate of a game's duration (base + 40 moves for the per-move increment) - the same
 # heuristic that lichess.org uses to separate bullet/blitz/rapid/classical.

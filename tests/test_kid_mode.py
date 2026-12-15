@@ -108,6 +108,30 @@ async def test_messages_are_closed_both_ways(client, db_session, test_user_1, te
     assert to_kid.status_code == 404 and to_kid.json()["detail"]["code"] == "user_not_found"
 
 
+async def test_a_child_blocks_and_unblocks_a_player_itself(client, db_session, test_user_1, test_user_2, token_user_1):
+    # Owner decision 15.12.2026 (Q-1): blocking is a safety tool, so it stays open in kid mode while messages are closed.
+    await make_kid(db_session, test_user_1)
+    other = test_user_2.username
+    blocked = client.post(f"/api/v1/messages/block/{other}", headers=auth(token_user_1))
+    assert blocked.status_code == 200 and blocked.json()["blocked"] == [other]
+    assert client.get(f"/api/v1/social/relation/{other}", headers=auth(token_user_1)).json()["blocked"] is True
+    unblocked = client.delete(f"/api/v1/messages/block/{other}", headers=auth(token_user_1))
+    assert unblocked.status_code == 200 and unblocked.json()["blocked"] == []
+    # The rest of the section stays closed to the child.
+    settings = client.get("/api/v1/messages/settings", headers=auth(token_user_1))
+    assert settings.status_code == 403 and settings.json()["detail"]["code"] == "dm_kid_mode"
+
+
+async def test_a_child_cannot_learn_of_another_hidden_child_by_blocking(client, db_session, test_user_1, test_user_2,
+                                                                        token_user_1):
+    # The block routes are open to a child now, so they must answer a hidden child like an unknown name - both ways.
+    await make_kid(db_session, test_user_1)
+    await make_kid(db_session, test_user_2)
+    for method in (client.post, client.delete):
+        answer = method(f"/api/v1/messages/block/{test_user_2.username}", headers=auth(token_user_1))
+        assert answer.status_code == 404 and answer.json()["detail"]["code"] == "user_not_found"
+
+
 async def test_feed_is_closed_and_a_kids_posts_stay_private(client, db_session, test_user_1, token_user_1):
     db_session.add(Post(author_id=test_user_1.id, body="before kid mode"))
     await make_kid(db_session, test_user_1)

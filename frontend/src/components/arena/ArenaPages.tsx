@@ -350,7 +350,7 @@ export function ArenaPage() {
                     <span className="flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</span>
                     {mine && (
                         <span className="text-sm font-semibold text-amber-100" data-testid="arena-my-place">
-                            {t('arenas.myPlace', {place: mine.place, total: arena.standings.length, score: mine.score})}
+                            {t('arenas.myPlace', {place: mine.place ?? '', total: arena.standings.filter((s) => !s.bot).length, score: mine.score})}
                         </span>
                     )}
                 </h2>
@@ -382,7 +382,7 @@ export function ArenaPage() {
                                         'data-testid': 'arena-my-row', 'aria-current': 'true' as const,
                                         className: 'bg-amber-900/35 font-semibold [&>td]:text-amber-50 shadow-[inset_3px_0_0_var(--color-amber-400)]',
                                     } : {})}>
-                                    <td>{s.place}</td>
+                                    <td>{s.place ?? ''}</td>
                                     <td><div className="flex items-center gap-2">
                                         {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-16 shrink-0"/>}
                                         {playerLabel(s.username, t)}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}</span>
@@ -444,7 +444,7 @@ export function ArenaPage() {
             )}
             {celebrating && podium !== null && (
                 <TournamentCelebration place={podium} title={arenaName(arena, t)}
-                                       size={arena.standings.filter((s) => s.games > 0).length} onClose={closeCelebration}
+                                       size={arena.standings.filter((s) => s.games > 0 && !s.bot).length} onClose={closeCelebration}
                                        rows={arenaRows(arena.standings, myName)} detailLabel={t('celebration.perfShort')}/>
             )}
         </div>
