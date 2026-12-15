@@ -20,7 +20,7 @@ must not hold a database connection). ``push`` does both steps in a row and is s
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
@@ -103,10 +103,14 @@ async def latest(db: AsyncSession, user_id: int) -> JsonObject:
         select(Notification).where(Notification.user_id == user_id)
         .order_by(Notification.created_at.desc(), Notification.id.desc()).limit(KEEP)
     )).scalars().all()
-    unread = await db.scalar(
-        select(func.count()).select_from(Notification).where(Notification.user_id == user_id, Notification.read_at.is_(None))
-    ) or 0
+    unread = await db.scalar(unread_count(user_id)) or 0
     return {"unread": unread, "items": [view(n) for n in rows]}
+
+
+def unread_count(user_id: int) -> Select[tuple[int]]:
+    """The query of a player's unread notifications count; served by the partial index ix_notifications_unread."""
+    return select(func.count()).select_from(Notification).where(Notification.user_id == user_id,
+                                                                 Notification.read_at.is_(None))
 
 
 async def mark_read(db: AsyncSession, user_id: int, ids: list[int] | None) -> None:
