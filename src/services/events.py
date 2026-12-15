@@ -27,7 +27,6 @@ The whole feature is behind CUSTOM_EVENTS_ENABLED (src/core/config.py) until sta
 rounds (47.3, 47.4) and the wizard (47.5).
 """
 
-import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -35,6 +34,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.moments import as_utc
@@ -321,7 +321,7 @@ async def _is_invited(db: AsyncSession, event: Event, user: User, code: str | No
 
 async def _has_code(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
     return (event.entry_code is not None and code is not None
-            and secrets.compare_digest(club_rules.normal_code(code), event.entry_code))
+            and constant_time.same(event.entry_code, club_rules.normal_code(code)))
 
 
 # Each audience: the check and the refusal of a player it leaves out (None - it leaves nobody out). A new audience is
