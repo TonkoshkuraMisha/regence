@@ -758,8 +758,8 @@ six bots per conference (`PawnBot_C` 750 for newcomers ... `KingBot_C` 2000, mea
 arena: a person who finds nobody for about 8 seconds gets the bot nearest to their rating, and one bot-vs-bot game per
 conference keeps "Playing now" alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
 `site_switches.py pause house_bots` (running games are played to the end); for good: `HOUSE_BOTS=false` and a restart.
-Their strength is measured (task 41.37), but the weakest is about 1150 while beginners start at 600-1000: keep it off
-until a beginner level is added (task 41.40).
+Their strength is measured (task 41.37) and a beginner level was added (task 41.40, `PawnBot` about 750); the owner
+turned them on in production on 15.12.2026.
 
 ## 8a. Mail: e-mail confirmation and password reset
 
