@@ -634,12 +634,31 @@ def fresh_guest_arena_tables():
     arena_service._guest_tables.clear()
 
 
+# The instant every test's limiter windows are counted at: a multiple of a day, so a minute, an hour and a day window all
+# start there and a test has the whole window to itself.
+RATE_LIMIT_TEST_INSTANT = 1_700_006_400.0
+
+
+@pytest.fixture(autouse=True)
+def _one_rate_limit_window(monkeypatch):
+    """
+    Every test counts its requests in one fixed limiter window (rate_limit.window_clock), whatever the wall clock does:
+    a test expecting the third request refused must not pass two in one minute and the third in the next (merge train
+    101). A test that needs time to pass for the limiter patches window_clock itself.
+    """
+    from src.api import rate_limit as rate_limit_module
+
+    monkeypatch.setattr(rate_limit_module, "window_clock", lambda: RATE_LIMIT_TEST_INSTANT)
+
+
 @pytest.fixture
 def freeze_rate_limit_window(monkeypatch):
     """
     Pins the time for the window calculation in rate_limit.py (a multiple of RATE_LIMIT_WINDOW_S from the start of
     the epoch): several requests in a row within a test must land in the same window regardless of the
-    actual execution speed — otherwise the test occasionally fails if the window changes between requests.
+    actual execution speed — otherwise the test occasionally fails if the window changes between requests. The window
+    itself is now pinned for every test (_one_rate_limit_window); this also pins the process clock, which the in-process
+    fallback counters expire by.
     """
     from src.api import rate_limit as rate_limit_module
 

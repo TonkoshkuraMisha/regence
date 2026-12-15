@@ -1449,6 +1449,11 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 15.12.2026 - A test that sends N requests and expects the N+1-th refused depends on the wall clock when the limiter
+  counts fixed windows: train 101's CI failed on the Patreon webhook test (`[200, 200, 200]`) because its requests
+  straddled a minute. 17 such tests did not take the existing `freeze_rate_limit_window`. The window clock is now a seam
+  (`rate_limit.window_clock`) pinned for every test by an autouse fixture; never import `tests.conftest` from a test
+  module - a second import rebuilds the test database under the app. Guard: `tests/test_route_limits.py`.
 - 15.12.2026 - A rule changed by an owner decision is also asserted by tests that run only on real PostgreSQL: the
   Swiss forfeit (#1155) passed every local test and failed train 100's CI on `tests/integration/test_arena_round_races.py`,
   which still expected the old draw. Without a local database, search `tests/integration` for the old behaviour before
