@@ -401,3 +401,36 @@ async def test_every_card_kind_is_covered(db_session, test_user_1, test_user_2):
         keys = {key for key, value in card.items() if value in names}
         assert keys <= set(attachments.CARD_NAME_KEYS.get(kind, ())), kind
         assert bool(keys) == (kind in attachments.CARD_NAME_KEYS), kind
+
+
+async def test_messages_older_than_the_account_are_not_walked(db_session, test_user_1, test_user_2, monkeypatch):
+    """
+    Task 39.72: the rewrite of direct messages walked by id from the table's first row, reading every message older than
+    the account too (no index on created_at); on a large table it hit the statement timeout. It now starts at the first
+    message created since the registration.
+    """
+    db = db_session
+    old_name, registered = test_user_1.username, datetime(2026, 12, 1, tzinfo=UTC)
+    pair = dm.pair_key(test_user_1.id, test_user_2.id)
+    older = [DirectMessage(pair_key=pair, sender_id=test_user_2.id, recipient_id=test_user_1.id, body="old",
+                           created_at=registered - timedelta(days=30)) for _ in range(3)]
+    db.add_all(older)
+    await db.flush()
+    card = {"kind": "game", "ref": "1", "white": old_name, "black": "b", "white_hidden": False, "black_hidden": False,
+            "result": "1-0", "status": "COMPLETED"}
+    newer = DirectMessage(pair_key=pair, sender_id=test_user_2.id, recipient_id=test_user_1.id, body="new",
+                          attachment=card, created_at=registered + timedelta(days=1))
+    db.add(newer)
+    await db.commit()
+    lower_bounds: list[int] = []
+    real_execute = db.execute
+
+    async def watching(statement, *args, **kwargs):
+        if getattr(statement, "is_select", False) and "direct_messages" in str(statement) and "LIMIT" in str(statement):
+            lower_bounds.extend(v for k, v in statement.compile().params.items() if k.startswith("id_"))
+        return await real_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db, "execute", watching)
+    assert await account_names.scrub(db, test_user_1.id, old_name, "deleted_x", registered_at=registered) >= 1
+    assert lower_bounds and lower_bounds[0] == newer.id - 1 >= max(m.id for m in older)
+    assert DirectMessage.__table__.c.created_at.index is True
