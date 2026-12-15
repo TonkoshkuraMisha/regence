@@ -87,7 +87,7 @@ async def test_refusals(client, db_session, test_user_1, token_user_1, token_use
     assert code(token_user_1, "you are rude") == (422, "arena_chat_flagged")
     test_user_1.chat_banned_until = datetime.now(UTC) + timedelta(days=1)
     await db_session.commit()
-    assert code(token_user_1) == (403, "chat_banned")
+    assert code(token_user_1) == (403, "writing_banned")
     test_user_1.chat_banned_until = None
     test_user_1.kid_mode = True
     await db_session.commit()

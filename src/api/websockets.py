@@ -573,9 +573,9 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
     chat is not stored in the database, the insult filter (src/services/civility.py) is not applied to it - a message
     can be reported to a moderator, and free text is kept for two days in Redis (game_chat_log) so the report is
     checked against what the player really wrote (task 39.14). A player whose chat was disabled by a moderator gets the
-    refusal chat_banned. In a game where either player is in kid mode only quick phrases pass; free text gets
-    chat_kid_mode (src/services/kid_mode.py). Between players where either blocked the other nothing passes: chat_closed
-    (task 39.9).
+    refusal writing_banned with the ban's end (moderation.ensure_may_write). In a game where either player is in kid
+    mode only quick phrases pass; free text gets chat_kid_mode (src/services/kid_mode.py). Between players where either
+    blocked the other nothing passes: chat_closed (task 39.9).
     """
     preset = data.get("preset")
     raw_text = data["text"].strip()
@@ -585,9 +585,10 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
         raw_text = ""
     elif not raw_text:
         raise _Ignore
-    if moderation.chat_banned(await _fresh_current_user(ctx.db, ctx.user)):
-        # A moderator disabled chat for the player (task 17.4).
-        await ctx.error("chat_banned")
+    ban_until = moderation.ban_until(await _fresh_current_user(ctx.db, ctx.user))
+    if ban_until is not None:
+        # A moderator disabled chat for the player (task 17.4): the one refusal of every channel, with its end (46.9).
+        await ctx.error("writing_banned", until=ban_until)
         return
     game = await _load_game(ctx, data)
     if ctx.user.id not in (game.white_id, game.black_id):

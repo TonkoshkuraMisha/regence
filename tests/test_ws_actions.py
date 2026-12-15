@@ -206,7 +206,7 @@ async def test_chat_rules(duo, db_session):
     db_user.chat_banned_until = datetime.now(UTC) + timedelta(days=1)
     await db_session.commit()
     banned = await _run(white, [{"action": "chat_message", "game_id": GID, "text": "hi"}])
-    assert banned.codes() == ["chat_banned"]
+    assert banned.codes() == ["writing_banned"]
 
 
 async def test_free_chat_text_is_kept_for_checking_reports(duo):

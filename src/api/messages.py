@@ -28,7 +28,7 @@ router = APIRouter(dependencies=[Depends(rate_limit("messages", "RATE_LIMIT_PUZZ
                                  Depends(refuse_kid_mode("dm_kid_mode"))])
 
 _CODES = {"dm_closed": status.HTTP_403_FORBIDDEN, "dm_you_blocked": status.HTTP_403_FORBIDDEN,
-          "dm_chat_banned": status.HTTP_403_FORBIDDEN, "dm_kid_mode": status.HTTP_403_FORBIDDEN,
+          "writing_banned": status.HTTP_403_FORBIDDEN, "dm_kid_mode": status.HTTP_403_FORBIDDEN,
           "text_flagged": status.HTTP_409_CONFLICT,
           "posting_limited": status.HTTP_429_TOO_MANY_REQUESTS}
 

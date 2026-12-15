@@ -50,7 +50,7 @@ _CODES = {"arena_not_found": status.HTTP_404_NOT_FOUND, "arena_fair_play": statu
           "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN,
           "event_entry_only": status.HTTP_403_FORBIDDEN, "arena_chat_participants_only": status.HTTP_403_FORBIDDEN,
           "arena_chat_audience_only": status.HTTP_403_FORBIDDEN,
-          "arena_chat_kid_mode": status.HTTP_403_FORBIDDEN, "chat_banned": status.HTTP_403_FORBIDDEN,
+          "arena_chat_kid_mode": status.HTTP_403_FORBIDDEN, "writing_banned": status.HTTP_403_FORBIDDEN,
           "arena_chat_empty": status.HTTP_422_UNPROCESSABLE_CONTENT,
           "arena_chat_flagged": status.HTTP_422_UNPROCESSABLE_CONTENT,
           "arena_chat_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE}
@@ -272,8 +272,7 @@ async def _may_write(db: AsyncSession, arena: Arena, user: User) -> None:
     """Who writes in the tournament chat: a participant (any division; one who left too), not a child, not chat-banned."""
     if kid_mode.is_kid(user):
         raise DomainError("arena_chat_kid_mode")
-    if moderation.chat_banned(user):
-        raise DomainError("chat_banned")
+    moderation.ensure_may_write(user)
     if not await service.has_entry(db, arena, user.id):
         raise DomainError("arena_chat_participants_only")
 

@@ -291,8 +291,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Leaderboard** (`/leaderboard`): rankings by time control.
 - **Reports and moderation.** Report a player or anything a player wrote for others - a message, a post, a comment,
   a study room chat line, a club's name and description, a homework, a team name (the flag next to it); moderators decide, and every penalising decision
-  comes with its reasons and a link to object within 180 days - another moderator reviews the objection. Public
-  statistics of moderation: `/transparency`.
+  comes with its reasons and a link to object within 180 days - another moderator reviews the objection. A
+  communication ban stops every text you write for others (chats, messages, posts, names and descriptions), and each
+  refusal says when it ends. Public statistics of moderation: `/transparency`.
 
 ---
 

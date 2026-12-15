@@ -61,13 +61,12 @@ async def is_blocked(db: AsyncSession, blocker_id: int, blocked_id: int) -> bool
 async def check_write(db: AsyncSession, sender: User, recipient: User) -> None:
     """Whether sender may write to recipient; if not -- a DomainError with the reason code. The recipient's block list
     answers with the same dm_closed as a closed setting: a blocked user does not learn that they were blocked.
-    Other codes: cannot_message_self; dm_chat_banned -- the sender has a chat ban from a moderator; dm_kid_mode -- the
+    Other codes: cannot_message_self; writing_banned -- the sender has a chat ban from a moderator; dm_kid_mode -- the
     sender is in kid mode; dm_you_blocked -- the sender blocked the recipient themselves. The following setting lets through
     only those the recipient follows; a recipient in kid mode or with a closed account answers dm_closed."""
     if sender.id == recipient.id:
         raise DomainError("cannot_message_self")
-    if moderation.chat_banned(sender):
-        raise DomainError("dm_chat_banned")
+    moderation.ensure_may_write(sender)
     kid_mode.ensure_not_kid(sender, "dm_kid_mode")
     if kid_mode.is_kid(recipient) or account_state.is_closed(recipient):
         raise DomainError("dm_closed")
