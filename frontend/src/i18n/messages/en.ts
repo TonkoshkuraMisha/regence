@@ -3362,7 +3362,7 @@ export const en = {
         joinedWait: 'You are in — waiting for the start.',
         leave: 'Leave the arena',
         backToArena: 'Back to the tournament',
-        pauseNotice: 'You are playing in the arena {arena}. A game here pauses it: you get no new opponent there until you come back.',
+        pauseNotice: 'You are playing in the tournament "{arena}". A game here pauses it: you get no new opponent there until you come back.',
         backToArenaIn: 'Back to the tournament in {seconds} s',
         chat: {
             title: 'Tournament chat',
