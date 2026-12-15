@@ -188,3 +188,51 @@ def test_a_malformed_authorization_header_gets_the_coded_refusal(client, header)
     """Not a bearer token at all (another scheme, an empty token): the scheme yields no token, the answer is the coded 401."""
     answer = client.get(f"{settings.API_V1_STR}/profile/me", headers={"Authorization": header})
     assert (answer.status_code, answer.json()["detail"]["code"]) == (401, "not_authenticated")
+
+
+def test_an_over_long_name_at_sign_in_is_a_wrong_name_and_leaves_no_long_key(client, monkeypatch):
+    """
+    Task 39.86: the sign-in form did not bound the name, and the per-account limiter put it whole into a Redis key that
+    lived 15 minutes - a 1 MB name, a 1 MB key per request. Now such a name is a wrong name, refused before any key.
+    """
+    from src.api import rate_limit
+
+    keys: list[str] = []
+    real = rate_limit._count_in_window
+
+    async def spy(redis_client, key, window_s):
+        keys.append(key)
+        return await real(redis_client, key, window_s)
+
+    monkeypatch.setattr(rate_limit, "_count_in_window", spy)
+    answer = _login(client, "x" * 100_000)
+    assert answer.status_code == 401 and answer.json()["detail"]["code"] == "login_failed"
+    assert keys and all(":ip:" in key for key in keys)   # the per-address counts only, no account key
+
+
+def test_a_long_identity_is_kept_in_a_limiter_key_as_its_hash():
+    """Task 39.86, the class: whatever identity a caller passes, the limiter's key stays bounded."""
+    from src.api.rate_limit import IDENTITY_KEY_MAX, limit_key
+
+    assert limit_key("login", "ip:10.0.0.1", 7) == "ratelimit:login:ip:10.0.0.1:7"
+    long_key = limit_key("login", "account:" + "y" * 1_000_000, 7)
+    assert len(long_key) < IDENTITY_KEY_MAX and long_key.startswith("ratelimit:login:sha256:")
+    assert long_key != limit_key("login", "account:" + "y" * 999_999, 7)
+
+
+async def test_a_name_as_long_as_the_column_still_signs_in_one_longer_is_a_wrong_name(client, db_session):
+    """
+    Review of 39.86: the bound is the width of users.username, not the registration cap - accounts registered before the
+    cap was lowered (or grown by NFKC) have longer names and must still sign in.
+    """
+    from src.api.auth import LOGIN_NAME_MAX_LENGTH
+    from src.schemas.user import USERNAME_MAX_LENGTH, username_key
+
+    name = "l" * LOGIN_NAME_MAX_LENGTH
+    assert LOGIN_NAME_MAX_LENGTH > USERNAME_MAX_LENGTH
+    db_session.add(User(username=name, username_key=username_key(name),
+                        hashed_password=security.get_password_hash(PASSWORD)))
+    await db_session.commit()
+    assert _login(client, name).status_code == 200
+    too_long = _login(client, name + "l")
+    assert too_long.status_code == 401 and too_long.json()["detail"]["code"] == "login_failed"

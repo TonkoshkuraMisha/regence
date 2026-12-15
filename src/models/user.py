@@ -27,6 +27,11 @@ RatingCategory = Literal["bullet", "blitz", "rapid", "classical"]
 RATING_CATEGORIES: tuple[RatingCategory, ...] = ("bullet", "blitz", "rapid", "classical")
 
 
+# The width of users.username: wider than today's registration cap (schemas.user.USERNAME_MAX_LENGTH), since older
+# accounts and names grown by NFKC normalisation are longer; the sign-in bounds a typed name by it (task 39.86).
+USERNAME_COLUMN_LENGTH = 50
+
+
 class User(Base):
     """
     A users table record: a live player, a bot or an archived player from PGN. What is in which fields - in the module
@@ -40,7 +45,7 @@ class User(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    username: Mapped[str] = mapped_column(String(USERNAME_COLUMN_LENGTH), unique=True, index=True)
     # The normalised name (casefold) of accounts that log in by password: case-insensitive
     # uniqueness ("Misha" and "misha" are one account) and login in any case. For archived players
     # from PGN and bots it is NULL: their names from game headers can differ only by case,
