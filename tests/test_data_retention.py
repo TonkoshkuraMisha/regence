@@ -99,6 +99,7 @@ async def _visible(db, user) -> tuple[int, list, int]:
 
 async def test_year_old_attempts_go_and_the_players_numbers_stay(db_session, test_user_1, test_user_2, monkeypatch):
     monkeypatch.setattr(data_retention, "BATCH", 3)      # several batches: the totals are added to, not overwritten
+    monkeypatch.setattr(data_retention, "UPSERT_ROWS", 2)   # and several upserts per batch (the bind parameter limit)
     line = NOW - timedelta(days=data_retention.ATTEMPT_DAYS)
     ids = {}
     for index, theme in enumerate(("fork", "pin")):

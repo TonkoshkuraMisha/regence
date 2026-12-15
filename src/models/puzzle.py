@@ -165,7 +165,7 @@ class DrillRecord(Base):
 class PuzzleAttempt(Base):
     """
     A player's attempt to solve a puzzle and its result. The solver rating, theme progress and the skill map are computed from
-    attempts.
+    attempts - those of the last year; older ones live on as PuzzleAttemptTotal counts (services/data_retention.py).
     """
     __tablename__ = "puzzle_attempts"
 

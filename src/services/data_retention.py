@@ -39,6 +39,9 @@ LINK_GRACE = timedelta(days=1)
 ATTEMPT_DAYS = 365
 # Rows per delete statement and commit.
 BATCH = 1000
+# Total rows per upsert statement: a batch of BATCH attempts across many players and themes makes up to BATCH x (themes
+# + 1) rows of five values, past asyncpg's 32767 bind parameters (review of #1163); 2000 rows are 10000 parameters.
+UPSERT_ROWS = 2000
 
 
 async def _purge(db: AsyncSession, model: type[Notification] | type[EmailToken], *where: ColumnElement[bool]) -> int:
@@ -83,20 +86,36 @@ def _fold(rows: list[tuple[int, int, bool, int]], themes: dict[int, list[str]]) 
     return totals
 
 
+async def _add_totals(db: AsyncSession, rows: list[dict[str, int | str]]) -> None:
+    """
+    Add counts to puzzle_attempt_totals (one upsert). The batch's clean tail continues the stored one only when the whole
+    batch of that player was clean (its tail equals its attempts); a theme row's tail is always 0 and stays 0.
+    """
+    upsert = dialect_insert(db, PuzzleAttemptTotal).values(rows)
+    new = upsert.excluded
+    await db.execute(upsert.on_conflict_do_update(index_elements=["user_id", "theme"], set_={
+        "attempts": PuzzleAttemptTotal.attempts + new.attempts,
+        "solved": PuzzleAttemptTotal.solved + new.solved,
+        "clean_tail": case((new.clean_tail == new.attempts, PuzzleAttemptTotal.clean_tail + new.clean_tail),
+                           else_=new.clean_tail),
+    }))
+
+
 async def fold_old_attempts(db: AsyncSession, now: datetime | None = None) -> int:
     """Puzzle attempts older than ATTEMPT_DAYS: folded into puzzle_attempt_totals and deleted; returns how many went."""
     cutoff = (now or datetime.now(UTC)) - timedelta(days=ATTEMPT_DAYS)
     folded = 0
     while True:
+        # Oldest first, in the order the streak reads them (created_at, then id): the clean tail is the newest run.
         ids = list((await db.scalars(select(PuzzleAttempt.id).where(PuzzleAttempt.created_at < cutoff)
-                                     .order_by(PuzzleAttempt.id).limit(BATCH))).all())
+                                     .order_by(PuzzleAttempt.created_at, PuzzleAttempt.id).limit(BATCH))).all())
         if not ids:
             return folded
         # Only the rows this statement deleted come back: a concurrent run that took them first leaves nothing here.
         gone = sorted((await db.execute(
             delete(PuzzleAttempt).where(PuzzleAttempt.id.in_(ids)).returning(
-                PuzzleAttempt.id, PuzzleAttempt.user_id, PuzzleAttempt.puzzle_id, PuzzleAttempt.solved,
-                PuzzleAttempt.hints_used))).all())
+                PuzzleAttempt.created_at, PuzzleAttempt.id, PuzzleAttempt.user_id, PuzzleAttempt.puzzle_id,
+                PuzzleAttempt.solved, PuzzleAttempt.hints_used))).all())
         if gone:
             themes: dict[int, list[str]] = defaultdict(list)
             for puzzle_id, theme in await db.execute(select(PuzzleTheme.puzzle_id, PuzzleTheme.theme).where(
@@ -104,17 +123,11 @@ async def fold_old_attempts(db: AsyncSession, now: datetime | None = None) -> in
                 themes[puzzle_id].append(theme)
             totals = _fold([(row.user_id, row.puzzle_id, row.solved, row.hints_used) for row in gone], themes)
             # In key order: two runs folding into the same rows lock them in one order (no deadlock).
-            upsert = dialect_insert(db, PuzzleAttemptTotal).values([
+            rows: list[dict[str, int | str]] = [
                 {"user_id": user_id, "theme": theme, "attempts": a, "solved": s, "clean_tail": tail}
-                for (user_id, theme), (a, s, tail) in sorted(totals.items())])
-            new = upsert.excluded
-            # The batch's clean tail continues the kept one only when the whole batch of that player was clean.
-            await db.execute(upsert.on_conflict_do_update(index_elements=["user_id", "theme"], set_={
-                "attempts": PuzzleAttemptTotal.attempts + new.attempts,
-                "solved": PuzzleAttemptTotal.solved + new.solved,
-                "clean_tail": case((new.clean_tail == new.attempts, PuzzleAttemptTotal.clean_tail + new.clean_tail),
-                                   else_=new.clean_tail),
-            }))
+                for (user_id, theme), (a, s, tail) in sorted(totals.items())]
+            for start in range(0, len(rows), UPSERT_ROWS):
+                await _add_totals(db, rows[start:start + UPSERT_ROWS])
         await db.commit()
         folded += len(gone)
 
