@@ -208,7 +208,7 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     Setting a guardian code forgets the address bound so far (task 39.21): the child may have bound their own with the
     password, and the guardian's letters must not reach it - the guardian binds theirs with the code.
     """
-    user_id = user.id  # read before the checks end the read transaction (the row is expired after that)
+    user_id = user.id  # read before the checks end the read transaction (a habit of the route; nothing is expired)
     period = (user.kid_mode, user.kid_guardian_hash)  # the kid-mode period before this request (task 39.50)
     if payload.enabled:
         if user.kid_guardian_hash is None:

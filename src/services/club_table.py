@@ -157,10 +157,14 @@ async def forget_consents(db: AsyncSession, user_id: int) -> None:
     """
     A new kid-mode period began (src/api/account.py: the mode was turned on or off, or a guardian code was set): every
     table consent of the player is cleared and the consent letters still unused are spent (without commit), so a child
-    is never shown on a consent - or a letter - of an earlier period (tasks 41.34, 39.51).
+    is never shown on a consent - or a letter - of an earlier period (tasks 41.34, 39.51). A reset of a forgotten guardian
+    code (the guardian's own e-mail link, the owner's script) keeps the period: the same guardian goes on.
+    The letters are spent before the memberships are cleared: confirm_consent locks the letter first and the membership
+    second, and the same order here means the two never wait on each other (a deadlock). Either the consent commits
+    first and is cleared here, or the letter is spent first and the guardian's link answers email_link_invalid.
     """
-    await db.execute(update(ClubMember).where(ClubMember.user_id == user_id).values(table_consent_at=None))
     await email_links.spend_club_table_links(db, user_id)
+    await db.execute(update(ClubMember).where(ClubMember.user_id == user_id).values(table_consent_at=None))
 
 
 async def confirm_consent(db: AsyncSession, token: str) -> JsonObject:

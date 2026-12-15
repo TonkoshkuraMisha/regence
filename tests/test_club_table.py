@@ -232,7 +232,6 @@ async def test_table_letters_have_their_own_daily_allowance(client, db_session, 
     assert asked["asked"] == 1 and asked["limited"] == 0
 
 
-
 async def test_asking_for_kid_mode_again_keeps_the_consent(client, db_session, club, letters, token_user_1):
     """
     Task 39.50: kid mode asked again on an account already in it changes nothing, so it must not wipe the guardian's
@@ -279,6 +278,28 @@ async def test_a_letter_of_an_earlier_kid_mode_period_gives_no_consent(client, d
         assert answer.status_code == 200 and answer.json()["kid_mode"] is enabled
     late = client.post(f"{CLUBS}/table-consent-confirm", json={"token": old_letter})
     assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    db_session.expire_all()
+    member = await db_session.scalar(select(ClubMember).where(ClubMember.user_id == kid_id))
+    assert member.table_consent_at is None   # the late letter gave nothing
+
+
+async def test_a_guardian_code_set_in_kid_mode_starts_a_new_period(client, db_session, club, letters, token_user_1):
+    """Task 39.50: kid mode stays on, but a guardian code is set for the first time - a new period, consents cleared."""
+    from sqlalchemy import select
+
+    from src.core.security import get_password_hash
+    from src.models.club import ClubMember
+
+    kid = await _allowed_kid(client, db_session, club, letters, token_user_1)
+    kid.hashed_password = get_password_hash(KID_PHRASE)
+    await db_session.commit()
+    kid_id, kid_token = kid.id, create_user_token(kid)
+    member = await db_session.scalar(select(ClubMember).where(ClubMember.user_id == kid_id))
+    assert member.table_consent_at is not None   # allowed before
+    coded = client.post("/api/v1/account/kid-mode",
+                        json={"enabled": True, "password": KID_PHRASE, "guardian_code": "a new guardian phrase"},
+                        headers=_auth(kid_token))
+    assert coded.status_code == 200 and coded.json()["kid_guardian_code"] is True
     db_session.expire_all()
     member = await db_session.scalar(select(ClubMember).where(ClubMember.user_id == kid_id))
     assert member.table_consent_at is None
