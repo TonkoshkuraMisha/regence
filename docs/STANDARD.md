@@ -1449,6 +1449,10 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 15.12.2026 - A rule changed by an owner decision is also asserted by tests that run only on real PostgreSQL: the
+  Swiss forfeit (#1155) passed every local test and failed train 100's CI on `tests/integration/test_arena_round_races.py`,
+  which still expected the old draw. Without a local database, search `tests/integration` for the old behaviour before
+  pushing a rule change. (43.14, P2-13) Guard: none - the integration suite in CI is the catch; the lesson is the search.
 - 15.12.2026 - Masking a view in its read route is not enough: the write routes of the same view (join, leave, start,
   finish, create) answer with it too, and named a hidden child for a week after the reads were masked. Mask in every
   route that returns the view, through one local helper. (44.12, item 1; found by a search agent over the name-emitting
