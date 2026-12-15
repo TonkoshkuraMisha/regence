@@ -816,7 +816,7 @@ export function useGameSocket({
                     setIsSearching(false);
                 }
             }
-            // A refused move (no code: reject_move) or a coded refusal of a move with the position (rate-limited,
+            // A refusal that carries the position - reject_move's (no code) or a coded one of a move (rate-limited,
             // malformed): the move this tab showed at once is taken back. Only onto the board of that very game, never
             // older than what it shows (task 51.3). A refusal without a position - coded, or reject_move's game_inactive
             // (task 39.71: it carries a reason, not a code) - moves nothing: no "illegal move" sound, premoves kept.
