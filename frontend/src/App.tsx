@@ -42,6 +42,7 @@ import {ConfirmHost} from './components/ui/ConfirmHost';
 import {lazyWindow} from './components/ui/lazyWindow';
 import {dropPushSubscription} from './services/push';
 import {BackBar, BackProvider} from './components/nav/BackBar';
+import {TournamentTabs} from './components/nav/TournamentTabs';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
 import {everyWhileVisible} from './hooks/useTick';
 import {useClickOutside} from './hooks/useClickOutside';
@@ -614,6 +615,8 @@ export default function App() {
             {/* The way back from every page that is not a menu entry (owner rule 13.12.2026, nav/backTrail.ts); the board
                 screens keep their height for the board. */}
             {!isSingleScreenRoute && <BackBar/>}
+            {/* The four tournament pages share one tab strip: with people, with bots (task 48.24). */}
+            <TournamentTabs signedIn={Boolean(token && userProfile)} kidMode={kidMode}/>
 
             <main
                 className={`flex-1 flex justify-center w-full ${

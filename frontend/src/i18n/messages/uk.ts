@@ -134,9 +134,11 @@ export const uk: Messages = {
         back: {label: 'Назад', home: 'Головна'},
         openGroup: 'Відкрити меню «{group}»',
         groups: {play: 'Гра', puzzles: 'Задачі', learn: 'Школа', train: 'Тренажери', watch: 'Перегляд', community: 'Спільнота', tools: 'Інструменти'},
+        sections: {now: 'Грати зараз', tournaments: 'Турніри', other: 'Інші режими'},
+        tournamentTabs: {label: 'Турніри', people: 'З людьми', bots: 'З ботами'},
         items: {
             newGame: 'Нова партія',
-            tournaments: 'Турніри',
+            tournaments: 'Турніри з ботами',
             arenas: 'Арени',
             events: 'Турніри від гравців',
             timeMachine: 'Машина часу',

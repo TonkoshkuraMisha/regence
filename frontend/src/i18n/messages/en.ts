@@ -134,9 +134,11 @@ export const en = {
         back: {label: 'Back', home: 'Home'},
         openGroup: 'Open the menu "{group}"',
         groups: {play: 'Play', puzzles: 'Puzzles', learn: 'School', train: 'Trainers', watch: 'Watch', community: 'Community', tools: 'Tools'},
+        sections: {now: 'Play now', tournaments: 'Tournaments', other: 'Other modes'},
+        tournamentTabs: {label: 'Tournaments', people: 'With people', bots: 'With bots'},
         items: {
             newGame: 'New game',
-            tournaments: 'Tournaments',
+            tournaments: 'Tournaments with bots',
             arenas: 'Arenas',
             events: 'Tournaments by players',
             timeMachine: 'Time machine',

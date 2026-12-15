@@ -5,6 +5,10 @@
 // not a header menu of its own. A new page is a new item in a group, not a new link in App.tsx.
 // Every group and every page carries a colour glyph of our own set (owner request 30.11.2026, ui/glyphs/glyphArt.tsx), so
 // the picture says what lies behind an entry before its label is read.
+// The Play group has three sections (task 48.24, owner decision 16.12.2026, docs/owner-decisions section 21): "Play now",
+// "Tournaments" (with people - arenas and player tournaments; with bots - bot tournaments and the time machine) and "Other
+// modes". Every page keeps its address; only the order and the headings changed. The tournament pages share a tab strip
+// with the same two sides (TournamentTabs.tsx, built from the `tab` of these items).
 // Pure data without network or state; drawn by MainNav.tsx (desktop dropdowns and the mobile panel).
 
 import type {GlyphName} from '../ui/glyphs/glyphArt';
@@ -28,7 +32,24 @@ export interface NavItem {
     noKid?: boolean;
     /** Shown only while the server has the feature switched on (GET /beta/config; custom tournaments, sprint 47). */
     feature?: keyof NavFeatures;
+    /** The heading the item stands under in its group (the Play group's three sections); none - the group has no headings. */
+    section?: NavSectionId;
+    /** A tournament page: the side of the tournament tab strip it belongs to (TournamentTabs.tsx). */
+    tab?: TournamentSide;
 }
+
+/** The sections of the Play group, in display order (task 48.24). */
+export type NavSectionId = 'now' | 'tournaments' | 'other';
+
+/** The heading of each section. */
+export const NAV_SECTION_LABELS: Record<NavSectionId, MessageKey> = {
+    now: 'nav.sections.now',
+    tournaments: 'nav.sections.tournaments',
+    other: 'nav.sections.other',
+};
+
+/** The two sides of the tournaments: against people, against bots. */
+export type TournamentSide = 'people' | 'bots';
 
 /** Features the server may have switched off: their pages stay out of the menu until then. */
 export interface NavFeatures {
@@ -60,15 +81,15 @@ export const NAV_GROUPS: NavGroup[] = [
         prefixes: ['/', '/tournaments', '/events', '/arenas', '/conferences', '/time-machine', '/masters', '/play/960', '/correspondence',
             '/simuls'],
         items: [
-            {to: '/', label: 'nav.items.newGame', glyph: 'newGame'},
-            {to: '/tournaments', label: 'nav.items.tournaments', glyph: 'trophy'},
-            {to: '/arenas', label: 'nav.items.arenas', glyph: 'arena'},
-            {to: '/events', label: 'nav.items.events', glyph: 'calendar', feature: 'customEvents'},
-            {to: '/time-machine', label: 'nav.items.timeMachine', glyph: 'hourglass'},
-            {to: '/masters', label: 'nav.items.masters', glyph: 'portrait'},
-            {to: '/play/960', label: 'nav.items.chess960', glyph: 'shuffle'},
-            {to: '/correspondence', label: 'nav.items.correspondence', glyph: 'envelope', signedIn: true},
-            {to: '/simuls', label: 'nav.items.simuls', glyph: 'simul', signedIn: true},
+            {to: '/', label: 'nav.items.newGame', glyph: 'newGame', section: 'now'},
+            {to: '/arenas', label: 'nav.items.arenas', glyph: 'arena', section: 'tournaments', tab: 'people'},
+            {to: '/events', label: 'nav.items.events', glyph: 'calendar', feature: 'customEvents', section: 'tournaments', tab: 'people'},
+            {to: '/tournaments', label: 'nav.items.tournaments', glyph: 'trophy', section: 'tournaments', tab: 'bots'},
+            {to: '/time-machine', label: 'nav.items.timeMachine', glyph: 'hourglass', section: 'tournaments', tab: 'bots'},
+            {to: '/play/960', label: 'nav.items.chess960', glyph: 'shuffle', section: 'other'},
+            {to: '/correspondence', label: 'nav.items.correspondence', glyph: 'envelope', signedIn: true, section: 'other'},
+            {to: '/simuls', label: 'nav.items.simuls', glyph: 'simul', signedIn: true, section: 'other'},
+            {to: '/masters', label: 'nav.items.masters', glyph: 'portrait', section: 'other'},
         ],
     },
     {
@@ -149,6 +170,31 @@ export const NAV_GROUPS: NavGroup[] = [
 export function visibleItems(group: NavGroup, viewer: NavViewer): NavItem[] {
     return group.items.filter((item) => (!item.signedIn || viewer.signedIn) && (!item.noKid || !viewer.kidMode)
         && (!item.feature || viewer.features?.[item.feature] === true));
+}
+
+/** A run of items under one heading (null - a group without headings). */
+export interface NavSection {
+    id: NavSectionId | null;
+    items: NavItem[];
+}
+
+/** The items split by their headings, in order: a new run starts where the section changes. */
+export function sectionsOf(items: NavItem[]): NavSection[] {
+    const runs: NavSection[] = [];
+    for (const item of items) {
+        const id = item.section ?? null;
+        const last = runs.at(-1);
+        if (last && last.id === id) last.items.push(item);
+        else runs.push({id, items: [item]});
+    }
+    return runs;
+}
+
+/** The tournament pages a viewer sees, by side (the tab strip of TournamentTabs.tsx). */
+export function tournamentTabs(viewer: NavViewer): Record<TournamentSide, NavItem[]> {
+    const play = NAV_GROUPS.find((group) => group.id === 'play');
+    const items = play ? visibleItems(play, viewer) : [];
+    return {people: items.filter((item) => item.tab === 'people'), bots: items.filter((item) => item.tab === 'bots')};
 }
 
 /** Whether a group holds the current page: "/" matches only the home page, other prefixes match their sub-pages too. */
