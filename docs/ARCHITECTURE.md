@@ -729,11 +729,11 @@ For each section: what it does → files → where the data comes from → how i
 - **The beta** (`beta.py`): invitation codes, "Report a problem", the weekly summary.
 - **Tests.** `observability`, `product_metrics`, `public_api`, `beta`, `deploy_config`.
 
-### 4.16. Custom tournaments (sprint 47, being built)
+### 4.16. Custom tournaments (sprint 47)
 
 - **What.** Any player organises a tournament (owner decisions of 10.12.2026; the concept, the wizard and the stages -
-  `docs/owner-decisions/README.md`, section 15). Behind `CUSTOM_EVENTS_ENABLED` until stage 1 is complete: while it is
-  off, `/events` answers `events_off`.
+  `docs/owner-decisions/README.md`, section 15). Switched on by the owner on 15.12.2026; `CUSTOM_EVENTS_ENABLED`
+  stays as a kill switch: while it is off, `/events` answers `events_off`.
 - **How.** An `events` row (organiser, name, description, audience, participant cap) over an arena row of its own: the
   games, clocks, points and Swiss rounds are the arena engine's (4.8). The site's schedule only touches arenas with a
   schedule key; the site's arena lists, the monthly league and the site's trophies leave custom ones and their

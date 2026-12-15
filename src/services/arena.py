@@ -22,7 +22,9 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   the status is closing); every game played is counted;
 * no-show: the first move is not made and the game is cancelled by timeout — a loss for the side to move, a
   win for the opponent; voluntary cancellation in an arena is forbidden; an agreed draw before EARLY_DRAW_PLIES half-moves — 0
-  points for both;
+  points for both; a decisive game shorter than MIN_DECISIVE_PLIES half-moves (a resignation after 1.e4 e5) — 0 points for
+  both, no berserk bonus, no win and no streak (owner decision 15.12.2026, P2-14: two players cannot farm points); the
+  no-show is not a short game - it stays a win for the opponent; Swiss rounds keep every result;
 * standings tie-break: performance in the arena, then fewer games, then the earlier joiner;
 * entry is open to everyone (owner decision of 17.11.2026, CLAUDE.md, rule 7): any registered
   player joins any arena — without a threshold of games played and without arenas "only up to such-and-such rating". Entry is
@@ -91,6 +93,9 @@ DIVISION_SIZE = 500
 SWISS_DIVISION_SIZE = 256
 # A draw by agreement before this number of half-moves (20 is 10 moves) brings no points in an arena.
 EARLY_DRAW_PLIES = 20
+# A decisive arena game shorter than this many half-moves brings no points to either side and no berserk bonus (owner
+# decision 15.12.2026, review finding P2-14): a win and a resignation after 1.e4 e5 must not farm the table.
+MIN_DECISIVE_PLIES = 10
 # How many points a win with "berserk" adds.
 BERSERK_BONUS = 1
 # "Berserk" without increment is available only with a base above this one (a minute): in the 1+0 control it does not exist.
@@ -738,7 +743,8 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     """
     An arena game has finished: points, streaks, counters (without commit). False — this is not an arena game or it is already
     counted.
-    result is "1-0", "0-1" or a draw; termination and plies are needed for the early-draw-by-agreement rule;
+    result is "1-0", "0-1" or a draw; termination and plies are needed for the early-draw-by-agreement rule and the
+    short-game rule (MIN_DECISIVE_PLIES - a checkmate too: a cooperative mate in four is as easy to farm as a resignation);
     berserk_bonus=False — a win without the berserk bonus (opponent's no-show). The game and the rows of both participants are
     taken under
     a lock (ordered by user_id so that crossing transactions do not wait for each other in a circle): points are not lost and
@@ -757,6 +763,10 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     # An agreed draw at the very start brings no points (and breaks the streak): the table is for games actually played.
     early_draw = (result == GameResult.DRAW and termination == Termination.DRAW_AGREEMENT
                   and plies is not None and plies < EARLY_DRAW_PLIES)
+    # A decisive game too short to be a game (P2-14), whatever its termination: a mate in four or a flag at ply 9 is as
+    # easy to arrange between two players as a resignation. The no-show path passes no plies, so its win stands.
+    too_short = result != GameResult.DRAW and no_show is None and plies is not None and plies < MIN_DECISIVE_PLIES
+    void = early_draw or too_short
     game.result = result
     game.plies = plies
     sides = ((game.white_id, white_score, "white"), (game.black_id, 1.0 - white_score, "black"))
@@ -766,16 +776,17 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
         player = players.get(user_id)
         if player is None:
             continue
-        # The early-draw rule is for arenas (in Swiss a round is a round, a draw in it counts as usual).
-        earned = 0 if early_draw and not swiss else points(score, 0 if swiss else player.streak)
-        if score == 1.0 and berserk_bonus and not swiss and getattr(game, f"{color}_berserk"):
+        # The early-draw and short-game rules are for arenas (in Swiss a round is a round, its result counts as usual).
+        voided = void and not swiss
+        earned = 0 if voided else points(score, 0 if swiss else player.streak)
+        if score == 1.0 and berserk_bonus and not voided and not swiss and getattr(game, f"{color}_berserk"):
             earned += BERSERK_BONUS
         setattr(game, f"{color}_points", earned)
         player.score += earned
         player.games += 1
         # No-shows in a row (task 47.4b): the side that never moved adds one, any game played resets it.
         player.missed_in_row = player.missed_in_row + 1 if color == no_show else 0
-        if score == 1.0:
+        if score == 1.0 and not voided:
             player.wins += 1
             player.streak += 1
         else:
@@ -1096,11 +1107,10 @@ async def _launch_round(db: AsyncSession, arena: Arena, prepared: list[JsonObjec
 async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: int) -> JsonObject | None:
     """
     A round game, prepared in the round's transaction (matchmaker.prepare_round_game: the game and its arena row in one
-    savepoint, nothing committed, nobody told - _launch_round does that); None - it could not start (a player is busy with
-    another game): a draw without play, so the round goes on. The drain (DEFERS_ROUND) is not a player's fault: it
-    raises RoundDeferred and the whole round waits (advance_swiss).
+    savepoint, nothing committed, nobody told - _launch_round does that); None - it could not start, and the pair is scored
+    without play so the round goes on (_score_unplayed). The drain (DEFERS_ROUND) is not a player's fault: it raises
+    RoundDeferred and the whole round waits (advance_swiss).
     """
-    from src.models.game import Game, GameStatus
     from src.services.matchmaker import MatchmakingError, matchmaker
 
     def arena_row(session: AsyncSession, game_id: int) -> None:
@@ -1112,20 +1122,44 @@ async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: i
     except MatchmakingError as exc:
         if exc.code == DEFERS_ROUND:
             raise RoundDeferred from exc
-        game = Game(white_player_id=white, black_player_id=black, status=GameStatus.ABORTED, is_rated=False)
-        db.add(game)
-        await db.flush()
-        record = ArenaGame(arena_id=arena.id, game_id=game.id, white_id=white, black_id=black, round=arena.current_round)
-        db.add(record)
-        await db.flush()
-        record.result = GameResult.DRAW
-        for user_id in (white, black):
-            player = await _player(db, arena.id, user_id)
-            if player is not None:
-                player.games += 1
-                player.score += points(0.5, 0)
-        record.white_points = record.black_points = points(0.5, 0)
+        await _score_unplayed(db, arena, white, black, await matchmaker.busy_ids(db, white, black))
         return None
+
+
+async def _score_unplayed(db: AsyncSession, arena: Arena, white: int, black: int, busy: set[int]) -> None:
+    """
+    A round pair that could not start, scored without play (owner decision 15.12.2026, review finding P2-13). A player
+    another live game holds (a casual game kept open over the round boundary) forfeits: 0 for them, a full point for the
+    free opponent - the same as the odd field's bye, so keeping a game open no longer earns half a point for both; the
+    forfeit is recorded as a win (1-0 or 0-1), so it counts as a met pair for the pairing and as a result for the
+    tie-breaks and performance, as the old draw without play did. Both busy - 0 for both, recorded as "*" (closed
+    without a result): no tie-break, pairing or performance sees a game that was not played, and the round does not wait
+    for it. Neither busy (a deleted account, any other refusal) - the old draw without play. The game row is ABORTED and
+    unrated; its arena row carries the result and the points.
+    """
+    from src.models.game import Game, GameStatus
+
+    game = Game(white_player_id=white, black_player_id=black, status=GameStatus.ABORTED, is_rated=False)
+    db.add(game)
+    await db.flush()
+    record = ArenaGame(arena_id=arena.id, game_id=game.id, white_id=white, black_id=black, round=arena.current_round)
+    db.add(record)
+    await db.flush()
+    if len(busy) == 1:
+        record.result = GameResult.BLACK_WINS if white in busy else GameResult.WHITE_WINS
+        earned = {uid: 0 if uid in busy else points(1.0, 0) for uid in (white, black)}
+    elif busy:
+        record.result = "*"
+        earned = dict.fromkeys((white, black), 0)
+    else:
+        record.result = GameResult.DRAW
+        earned = dict.fromkeys((white, black), points(0.5, 0))
+    record.white_points, record.black_points = earned[white], earned[black]
+    for user_id in (white, black):
+        player = await _player(db, arena.id, user_id)
+        if player is not None:
+            player.games += 1
+            player.score += earned[user_id]
 
 
 def performance(results: list[tuple[int, float]]) -> int | None:
@@ -1255,7 +1289,8 @@ async def ranked_with_tiebreaks(
     for any other arena). Order: points; on a tie a custom Swiss takes its organiser's tie-breaks first (task 47.3,
     src/services/tiebreaks.py: opponents' points count everyone who played, byes as the player's own points); then, as
     every arena - performance in the arena, then fewer games (the same points faster), then the earlier joiner. Games
-    closed without points ("*") do not count towards performance. `games` - the finished games when the caller has
+    closed without points ("*") and decisive games scored 0 for both (a short game, PlayedGame.voided) do not count towards
+    performance. `games` - the finished games when the caller has
     already read them (results), else they are read here. A player a moderator marked for unfair play (users.is_cheater,
     task 41.5) or a closed account (task 46.1) is left out of the places - the one rule player_kinds.standing_players:
     the table, the podium and the awards are computed without them; their games still count for the others' performance.
@@ -1270,6 +1305,8 @@ async def ranked_with_tiebreaks(
     results: dict[int, list[tuple[int, float]]] = {p.user_id: [] for p, _ in rows}
     games = games if games is not None else await _played_games(db, arena_id)
     for g in games:
+        if g.voided:
+            continue
         white_score = game_outcome.white_score(g.result or "")
         if g.white_id in results:
             results[g.white_id].append((rating_of.get(g.black_id, 1500), white_score))

@@ -236,7 +236,10 @@ async def test_berserk_through_the_real_client_path(client, db_session, test_use
     assert replied.events("move_made")[0]["black_time_ms"] > 181_000
     assert [e["code"] for e in replied.events("error")] == ["berserk_too_late"]  # their own first move is already made
 
-    # Black resigns: the berserker's win — 2 points and one more.
+    # Black resigns after a real game (MIN_DECISIVE_PLIES half-moves - a shorter one brings no points, P2-14): the
+    # berserker's win — 2 points and one more.
+    line = "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3 f8c5 b1c3 d7d6"
+    await state_manager.update_game_state(game_id, {"moves_uci": line})
     await _ws(black, [{"action": "resign", "game_id": game_id}])
     await db_session.refresh(record)
     assert (record.result, record.white_points, record.black_points) == ("1-0", 3, 0)

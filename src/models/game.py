@@ -50,7 +50,7 @@ class GameStatus(str, enum.Enum):
     IN_PROGRESS - in progress; COMPLETED - finished with a result; ABORTED - cancelled while fewer than two
     plies were made (by a player or because of a no-show on the first move), the rating does not change. ABORTED is also given
     to the stub record
-    of a Swiss round when the game could not be started (src/services/arena.py).
+    of a Swiss round when the game could not be started (src/services/arena.py, _score_unplayed).
     """
     PENDING = "PENDING"
     IN_PROGRESS = "IN_PROGRESS"
