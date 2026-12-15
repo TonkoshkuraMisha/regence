@@ -367,7 +367,7 @@ messages and posts are erased; your games stay in your opponents' history, where
 
 A player under 16 is registered by a parent or guardian in kid mode. In kid mode free-text chat, private messages
 and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
-follow the other player first. The child's online status dot is shown only to the players the child follows, and only
+follow the other player first. A child can still block a player, and unblock them, from that player's profile. The child's online status dot is shown only to the players the child follows, and only
 they may watch the child's live games or see them in the list of games in progress. To everyone else the child's
 profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, and in
 the games of others, in the game cards of messages and posts, and in the tables of arenas, leagues, legends weeks,
