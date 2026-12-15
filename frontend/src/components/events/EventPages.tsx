@@ -210,8 +210,8 @@ function OrganiserLog({entries}: { entries: EventLogEntry[] }) {
                 {entries.map((e, i) => (
                     <li key={`${e.at}-${i}`}>
                         <span className="text-boxwood/60">{date(e.at, 'numericDateTime')}</span>{' '}
-                        {e.kind === 'removed'
-                            ? t('events.actions.removed', {name: playerLabel(e.username, t), reason: t(`events.reasons.${e.reason ?? 'other'}`)})
+                        {e.kind === 'removed' || e.kind === 'withdrawn'
+                            ? t(`events.actions.${e.kind}`, {name: playerLabel(e.username, t), reason: t(`events.reasons.${e.reason ?? 'other'}`)})
                             : t(`events.actions.${e.kind}`)}
                     </li>
                 ))}

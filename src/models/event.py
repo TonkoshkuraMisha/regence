@@ -23,9 +23,10 @@ EVENT_AUDIENCES = ("open", "club", "team", "invited", "code")
 # What the organiser's log records (task 47.5; owner decision of 10.12.2026, section 15.7: the players see every action of
 # the organiser): the tournament announced, cancelled before its start, a player removed with a reason, a pair of players
 # forbidden to meet or allowed again (task 47.3c; the log names no players for these - the pairs are the organiser's,
-# the players see only that the pairing was changed). A new action is one entry here (with a migration of the check
-# constraint) and its text in the client catalogues.
-EVENT_ACTIONS = ("created", "cancelled", "removed", "pair_forbidden", "pair_allowed")
+# the players see only that the pairing was changed), and a player the site withdrew after the no-shows of
+# event_rules.NO_SHOWS_TO_WITHDRAW (task 47.5e; no actor, reason no_show; unlike "removed" it does not bar a return). A
+# new action is one entry here (with a migration of the check constraint) and its text in the client catalogues.
+EVENT_ACTIONS = ("created", "cancelled", "removed", "pair_forbidden", "pair_allowed", "withdrawn")
 # Why the organiser removed a player - a code, never free text (a child organises too, and the log is public to the
 # players): did not show up, behaviour, the player asked, another reason. The service checks a request against it.
 REMOVE_REASONS = ("no_show", "conduct", "request", "other")

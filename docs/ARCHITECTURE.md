@@ -775,7 +775,9 @@ For each section: what it does → files → where the data comes from → how i
   never an account id, so a hidden child's id does not leak) - before the start the seat is freed, after it the player
   is withdrawn and keeps every result; the player is told (`event_removed`, push too) and entry refuses them
   (`event_removed`), asked under the arena row lock that removal holds. `GET /events/{id}/log` is for the organiser,
-  whoever entered and a removed player (`event_log_closed` otherwise); hidden children's names are masked.
+  whoever entered and a removed player (`event_log_closed` otherwise); hidden children's names are masked. Task 47.5e:
+  a player the site withdraws after two no-shows (`arena.on_game_finished`) is logged as `withdrawn` (no actor, reason
+  `no_show`, same transaction); unlike `removed` it does not bar a return.
 - **Pairs kept apart** (task 47.3c; sections 15.2 and 15.4): the organiser of a Swiss keeps up to
   `event_rules.FORBIDDEN_PAIRS_MAX` (10) pairs of entries apart - `POST /events/{id}/forbidden-pairs` and
   `.../forbidden-pairs/remove` with two entry ids from the organiser's list, which returns them as `forbidden_pairs`.

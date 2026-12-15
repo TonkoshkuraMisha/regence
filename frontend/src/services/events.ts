@@ -68,7 +68,7 @@ export interface EventRoster {
  * allowed pair (task 47.3c) names nobody: the players learn that the pairing changed, not whom it concerns.
  */
 export interface EventLogEntry {
-    kind: 'created' | 'cancelled' | 'removed' | 'pair_forbidden' | 'pair_allowed';
+    kind: 'created' | 'cancelled' | 'removed' | 'pair_forbidden' | 'pair_allowed' | 'withdrawn';
     at: string;
     username: string | null;
     /** The name is a hidden child's (kid_mode masks it). */

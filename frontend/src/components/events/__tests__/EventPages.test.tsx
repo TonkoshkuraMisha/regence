@@ -189,6 +189,14 @@ describe('custom tournament pages', () => {
         expect(calls.some((c) => c.method === 'POST')).toBe(false);
     });
 
+    it('the log tells the players who the site withdrew after no-shows (task 47.5e)', async () => {
+        serve(() => ({...CARD, me: {...ME, joined: true}}), {
+            log: {entries: [{kind: 'withdrawn', at: START, username: 'rook', reason: 'no_show'}]},
+        });
+        at('/events/7');
+        expect(await screen.findByTestId('event-log')).toHaveTextContent('rook withdrawn automatically: No-show');
+    });
+
     it('a removed player is told why and sees no way back in', async () => {
         const calls = serve(() => ({...CARD, me: {...ME, may_enter: false, removed: true}}), {
             log: {entries: [{kind: 'removed', at: START, username: 'rook', reason: 'no_show'}]},

@@ -77,6 +77,7 @@ Board pages never need scrolling: the board always fits the window.
 | Play | New game | `/` | Play a person (lobby, quick pairing, invitation link) or a bot; the free board |
 | Play | Tournaments | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
 | Play | Arenas | `/arenas` | Timed arenas and Swiss events against people; the monthly league |
+| Play | Tournaments by players | `/events` | Tournaments any player organises: lists, the wizard, the organiser's tools (once the site turns them on) |
 | Play | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
 | Play | Masters of the past | `/masters` | Play individual historical masters |
 | Play | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
@@ -243,6 +244,31 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   your row is marked and your place is named above it; after an arena game a big **Back to the tournament** button under
   the result opens the table at your row. Under the table is the **tournament chat**: the participants write, anyone
   signed in reads, and a line can be reported with its flag (it is off in kid mode).
+- **Tournaments by players** (`/events`; the menu item and the card on `/tournaments` appear once the site turns the
+  feature on): any signed-in player may organise an arena (20-180 minutes) or a Swiss (3-15 rounds) with the wizard at
+  `/events/new` - presets first, then the format, who may play, the time control, the start and the rules, and a
+  summary before it is announced. How much you may organise grows with your games: up to 19 games - one tournament
+  ahead and 16 players; 20-199 - three and 64; 200 and more - five and the format's cap (arena 500, Swiss 256); at most
+  10 new tournaments a day. A club's coach organising for the club gets the second level at once. **Who may play** is
+  your choice of membership, never strength: open to all, your club, your league team, invited players, or whoever
+  has the entry code. The games are ordinary rated games; a custom tournament counts for neither the season league nor
+  the Conference Cup.
+  - *A Swiss* may ask players to **confirm presence** up to an hour before the start (round one pairs only those who
+    did), let players in late until a round you choose, and pause up to 30 minutes between rounds. A player may sit
+    out up to two rounds for half a point each, may leave at any time (results stay) and come back while entry is
+    open. Two no-shows in a row withdraw a player automatically; the log says so, and entering again brings them back.
+    Equal points are split by the **tie-breaks** the organiser orders in the wizard - Buchholz cut 1, Buchholz,
+    Sonneborn-Berger, wins, direct encounter; the table shows a column for each. Points in the table are arena points
+    (a win is 2), tie-breaks count game points (a win is 1).
+  - *The organiser* can cancel before the start, remove a player with a reason (no-show, behaviour, at the player's
+    request, another), and in a Swiss keep up to 10 pairs of players apart (siblings, one coach's students). If one of
+    two players blocked the other, the site keeps them apart too. Such a pair still meets only if every other pairing is
+    impossible.
+  - *The organiser's log* on the tournament page lists every action - announced, cancelled, a player removed and why,
+    a pair kept apart or allowed again (without names), a player withdrawn after no-shows. The organiser, every
+    participant and a removed player see it.
+  - A child in kid mode organises from presets only, with no free text, and their name as organiser is masked like
+    any hidden child's.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum over the site's arenas, Swisses and conference matches (a custom tournament does not
   count, as it does not count for the season league); on Saturdays two

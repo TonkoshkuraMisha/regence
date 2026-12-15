@@ -70,7 +70,7 @@ from src.db import redis as redis_module
 from src.db.dialect import dialect_insert
 from src.models import game_outcome
 from src.models.arena import ARENA_FORMATS, Arena, ArenaGame, ArenaPlayer, ArenaReminder
-from src.models.event import Event, EventForbiddenPair
+from src.models.event import Event, EventAction, EventForbiddenPair
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
 from src.services import arena_results, arena_schedule, contact_rules, event_rules, player_kinds, tiebreaks
@@ -781,13 +781,19 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
         else:
             player.streak = 0
     # A custom tournament withdraws a player after NO_SHOWS_TO_WITHDRAW no-shows in a row (task 47.4b): an absent
-    # player would keep costing an opponent a real game every round. Site arenas keep their own rules.
+    # player would keep costing an opponent a real game every round. Site arenas keep their own rules. The organiser's
+    # log records it in the same transaction (task 47.5e: the players see why someone left the table), without an
+    # actor - the site did it, not the organiser.
     absent = [p for p in players.values()
               if p.missed_in_row >= event_rules.NO_SHOWS_TO_WITHDRAW and p.withdrawn_at is None]
     root = (arena.parent_id or arena.id) if arena is not None else game.arena_id
-    if absent and await db.scalar(select(Event.id).where(Event.arena_id == root)):
+    event_id = await db.scalar(select(Event.id).where(Event.arena_id == root)) if absent else None
+    if event_id is not None:
+        now = _now()
         for player in absent:
-            player.withdrawn_at = _now()
+            player.withdrawn_at = now
+            db.add(EventAction(event_id=event_id, actor_id=None, kind="withdrawn", target_id=player.user_id,
+                               reason="no_show", created_at=now))
     return True
 
 
