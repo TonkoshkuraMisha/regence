@@ -63,7 +63,7 @@ async def create_team(payload: TeamCreate, db: AsyncSession = Depends(get_db),
         team = await league.create_team(db, user, payload.name)
     except DomainError as exc:
         raise _http(exc) from None
-    return await league.team_view(db, team.id)
+    return await kid_mode.mask_hidden_players(db, user.id, await league.team_view(db, team.id))
 
 
 @router.post("/{team_id}/join", response_model=None)
@@ -72,7 +72,8 @@ async def join_team(team_id: int, db: AsyncSession = Depends(get_db), user: User
         await league.join_team(db, user, team_id)
     except DomainError as exc:
         raise _http(exc) from None
-    return await league.team_view(db, team_id)
+    # The roster as GET /teams/{id} shows it: joining a team must not name a child the newcomer may not see (task 44.12).
+    return await kid_mode.mask_hidden_players(db, user.id, await league.team_view(db, team_id))
 
 
 @router.post("/leave", response_model=None)

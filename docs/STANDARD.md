@@ -1449,6 +1449,10 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 15.12.2026 - Masking a view in its read route is not enough: the write routes of the same view (join, leave, start,
+  finish, create) answer with it too, and named a hidden child for a week after the reads were masked. Mask in every
+  route that returns the view, through one local helper. (44.12, item 1; found by a search agent over the name-emitting
+  services) Guard: `tests/test_kid_mask_siblings.py`, `tests/test_kid_oracles.py`.
 - 08.12.2026 - A shell heredoc running Python turns `"\n"` inside a string into a real newline and breaks a regex in the
   file it writes; edit such lines with the editor tool. (44.5) Guard: none - a habit of the agent's tools, not of the code.
 - 08.12.2026 - The WebSocket test runner (`tests/test_ws_actions._run`) closes its socket at the end, and a disconnect
@@ -1467,7 +1471,7 @@ FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 - 08.12.2026 - A protection added on one channel must be checked on every channel that shows the same data: the
   presence dot review found the live list, PGN, summary and spectators of a child's game. Map the channels with a search
   agent before coding. (44.1 → 44.4 → 44.5) Guard: `tests/test_kid_unknown_name_routes.py` (every `{username}` route),
-  `tests/test_react_name_keys.py` (table keys); answers that carry names - 44.12 item 1, not yet.
+  `tests/test_react_name_keys.py` (table keys), `tests/test_kid_mask_siblings.py` (write answers of masked views).
 - 08.12.2026 - `gh pr update-branch` cannot update a pull request that changes a workflow file (missing `workflow` scope);
   merge `origin/dev` locally and push. (43.1) Guard: none - a GitHub token scope, outside the repository.
 - 08.12.2026 - Background test runs on a 16 GB host are killed for memory; the full run's proof is CI, locally run the
