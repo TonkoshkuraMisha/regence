@@ -42,7 +42,14 @@ from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.session import end_reads, get_db
 from src.models.user import User
-from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
+from src.schemas.user import (
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+    USERNAME_MAX_LENGTH,
+    UserCreate,
+    UserResponse,
+    username_key,
+)
 from src.services import account as account_service
 from src.services import auth_sessions, ban_evasion, known_device, password_policy, registration, turnstile, two_factor
 
@@ -130,6 +137,10 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
         settings.RATE_LIMIT_LOGIN_PER_IP, settings.RATE_LIMIT_LOGIN_WINDOW_S,
         "too_many_login_attempts",
     )
+    if len(form_data.username) > USERNAME_MAX_LENGTH:
+        # No account has such a name (registration bounds it): the answer of a wrong name, before the name reaches the
+        # limiter's keys, the device check or a query (task 39.86: a 1 MB name made a 1 MB Redis key per request).
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "login_failed", headers={"WWW-Authenticate": "Bearer"})
     key = username_key(form_data.username)
     account_key = f"account:{key}"
     # Only the sign-in splits its counter by device: the other checks of the account's secret (password change, account
