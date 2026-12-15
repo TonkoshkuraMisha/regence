@@ -42,8 +42,10 @@ logger = logging.getLogger(__name__)
 # Tournament format: round robin, knockout, Swiss system.
 Format = Literal["round_robin", "knockout", "swiss"]
 
-# A bot game that a worker took and did not finish (crashed) can be taken again after CLAIM_TIMEOUT.
-CLAIM_TIMEOUT = timedelta(minutes=15)
+# A bot game that a worker took and did not finish (crashed) can be taken again after CLAIM_TIMEOUT. Longer than the
+# simulation task's hard time limit (src/worker/celery_app.py LONG_TASK_LIMITS, 30 min; task 43.9): with 15 minutes a
+# slow but live game was claimed a second time while the first worker still played it - the engine work doubled.
+CLAIM_TIMEOUT = timedelta(minutes=35)
 # A bot game that was queued but not started is queued again no sooner than after REQUEUE_AFTER (task A.1):
 # the tournament page polls the server every 3 s, and without this the Celery queue would grow with every poll.
 REQUEUE_AFTER = timedelta(minutes=2)
