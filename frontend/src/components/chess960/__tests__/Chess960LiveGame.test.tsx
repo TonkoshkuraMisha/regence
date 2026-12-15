@@ -119,6 +119,16 @@ describe('a 960 game with a person', () => {
         expect(screen.queryByTestId('c960-live-rematch-offer')).toBeNull();
     });
 
+    it('a rematch offer that waited too long for the connection stops waiting and says so (task 39.71)', async () => {
+        renderPage();
+        await act(async () => handlers.get('game_over')!({event: 'game_over', game_id: 42, result: '0-1', reason: 'resignation'}));
+        fireEvent.click(screen.getByTestId('c960-live-rematch'));
+        await act(async () => handlers.get('action_expired')!({event: 'action_expired', action: 'offer_rematch'}));
+        expect(screen.queryByTestId('c960-live-rematch-sent')).toBeNull();
+        expect(screen.getByTestId('c960-live-rematch')).toBeEnabled();
+        expect(screen.getByTestId('c960-live-rematch-expired')).toHaveTextContent('your request was not sent');
+    });
+
     it('game chat: messages of one\'s own game are visible, of another — not; one\'s own message goes over the socket', async () => {
         renderPage();
         await act(async () => handlers.get('chat_message')!({event: 'chat_message', game_id: 42, sender: 'bob', text: 'Good luck!'}));

@@ -118,7 +118,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(19);   // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17
+        expect(socket.handlers.size).toBe(20);   // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17, action_expired in 39.71
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -534,6 +534,23 @@ describe('useGameSocket: game events', () => {
         expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
         expect(opts.clearPremove).not.toHaveBeenCalled();
         expect(opts.setGame).not.toHaveBeenCalled();
+    });
+
+    it('an expired lobby action undoes what it started and says so: the seek ends the search, a rematch offer stops waiting (task 39.71)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('action_expired', {event: 'action_expired', action: 'join_queue'});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith({key: 'board.connection.actionExpired'});
+        opts.setIsSearching.mockClear();
+        await emit('action_expired', {event: 'action_expired', action: 'spectate_game'});
+        expect(opts.setIsSearching).not.toHaveBeenCalled();
+        // A rematch offer stops waiting; an accept of a challenge only says it - the search is left alone.
+        await emit('action_expired', {event: 'action_expired', action: 'offer_rematch'});
+        expect(opts.setRematchStatus).toHaveBeenLastCalledWith('none');
+        await emit('action_expired', {event: 'action_expired', action: 'accept_challenge'});
+        expect(opts.setIsSearching).not.toHaveBeenCalled();
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(4);
     });
 });
 

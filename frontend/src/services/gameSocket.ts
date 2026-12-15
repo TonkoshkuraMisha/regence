@@ -36,7 +36,7 @@ import {apiResponse} from './http';
 import {withTimeLimit} from './timeLimit';
 import {clearToken, getToken, onTokenChange, refreshOutcome, tokenSubject} from './authToken';
 import {addBreadcrumb} from './breadcrumbs';
-import {CONNECTION_STATE_EVENT} from './connectionState';
+import {ACTION_EXPIRED_EVENT, CONNECTION_STATE_EVENT} from './connectionState';
 import {PROTOCOL_VERSION} from './wsProtocol';
 import {isRecord} from './responseShape';
 import type {ConnectionState} from './connectionState';
@@ -113,6 +113,18 @@ interface UnansweredMove {
 export const MAX_PENDING_MESSAGES = 50;
 /** A droppable action that waited longer than this is not sent on reconnect. */
 export const PENDING_MAX_AGE_MS = 30_000;
+/**
+ * Lobby actions that start something new - a seek, a challenge, an invitation, a rematch, watching a game (task 39.71).
+ * Queued while offline, one used to go out whenever the network came back, an hour later too: the player was suddenly
+ * in a game they had forgotten. Past LOBBY_ACTION_MAX_AGE_MS one is not sent; listeners of ACTION_EXPIRED_EVENT hear
+ * which, so the board stops "searching" and says so. In-game actions (a move, a resignation, a draw answer) are never
+ * dropped: the server refuses them itself once the game moved on.
+ */
+export const EXPIRING_WHILE_WAITING: ReadonlySet<string> = new Set([
+    'join_queue', 'create_invite', 'accept_invite', 'accept_challenge', 'offer_rematch', 'accept_rematch', 'spectate_game',
+]);
+/** How long a lobby action may wait for the connection: a short drop keeps it, a long absence does not. */
+export const LOBBY_ACTION_MAX_AGE_MS = 120_000;
 
 /** The server answered 401 to the ticket request: the token expired or was revoked. */
 class AuthExpiredError extends Error {}
@@ -153,7 +165,7 @@ class GameWebSocketService {
     // Reconnects failed in a row since the last open connection: the pause grows with it.
     private failures = 0;
     private listeners: { [event: string]: StoredListener[] } = {};
-    private pendingMessages: {text: string; at: number; droppable: boolean}[] = [];
+    private pendingMessages: {text: string; action: string; at: number; droppable: boolean}[] = [];
     // Moves sent and not yet answered, oldest first (task 39.67).
     private unanswered: UnansweredMove[] = [];
     // How many board components of this tab are shown (setBoard); above zero the socket is a board for the server.
@@ -315,14 +327,21 @@ class GameWebSocketService {
             this.lastFrameAt = monotonicNow();
             this.resendUnanswered(socket);
             const oldest = monotonicNow() - PENDING_MAX_AGE_MS;
+            const oldestLobby = monotonicNow() - LOBBY_ACTION_MAX_AGE_MS;
             let stale = 0;
+            const expired: string[] = [];
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
                 const msg = this.pendingMessages.shift();
                 if (!msg) continue;
                 if (msg.droppable && msg.at < oldest) stale += 1;
+                else if (EXPIRING_WHILE_WAITING.has(msg.action) && msg.at < oldestLobby) expired.push(msg.action);
                 else socket.send(msg.text);
             }
             if (stale) console.warn(`Dropped ${stale} chat line(s) or probe(s) that waited too long for the connection`);
+            for (const action of expired) {
+                addBreadcrumb('socket', `dropped a stale ${action}`);
+                this.dispatch(this.listeners[ACTION_EXPIRED_EVENT], {event: ACTION_EXPIRED_EVENT, action});
+            }
             for (const move of this.unanswered) {
                 if (move.socket !== null) continue;
                 move.socket = socket;                                          // the queued ones went out just now
@@ -559,7 +578,7 @@ class GameWebSocketService {
     /**
      * Send an action {action, v, ...payload} (v - the protocol version, services/wsProtocol.ts). Without an open connection the message waits in the queue and is sent after
      * connecting (the connection is started right here); only chat and probes (DROPPABLE_WHILE_WAITING) are bounded
-     * by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS. If the player is not logged in, the message is lost with a console entry.
+     * by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS, and lobby actions (EXPIRING_WHILE_WAITING) by LOBBY_ACTION_MAX_AGE_MS. If the player is not logged in, the message is lost with a console entry.
      */
     private encode(action: string, payload: Record<string, unknown> = {}): string {
         return JSON.stringify({action, v: PROTOCOL_VERSION, ...payload});
@@ -591,7 +610,12 @@ class GameWebSocketService {
         const fallbackToken = this.currentToken || getToken();
         if (fallbackToken) {
             const droppable = DROPPABLE_WHILE_WAITING.has(action);
-            this.pendingMessages.push({text: serialized, at: monotonicNow(), droppable});
+            // A newer lobby action of the same kind replaces a waiting one (a second "Play" while offline): the old copy
+            // would otherwise expire on reconnect and its report end the search the new one has just started.
+            if (EXPIRING_WHILE_WAITING.has(action)) {
+                this.pendingMessages = this.pendingMessages.filter((m) => m.action !== action);
+            }
+            this.pendingMessages.push({text: serialized, action, at: monotonicNow(), droppable});
             if (droppable && this.pendingMessages.filter((m) => m.droppable).length > MAX_PENDING_MESSAGES) {
                 this.pendingMessages.splice(this.pendingMessages.findIndex((m) => m.droppable), 1);
                 console.warn('Dropped the oldest chat line waiting for the connection: too many are waiting');
