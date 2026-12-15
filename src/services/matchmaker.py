@@ -1166,7 +1166,8 @@ class Matchmaker:
         Accepts the invitation and starts the game. Between the two players: no block either way; and when the link was
         sent to the acceptor as a direct challenge, the whole rule of personal invitations is checked again
         (contact_rules.may_invite - a child only with players the child follows, task 51.5), as a rematch does: it was
-        checked when the challenge was sent, and follows change. A refusal is challenge_closed in both cases. An open link
+        checked when the challenge was sent, and follows change. A refusal is challenge_closed in both cases (or
+        contact_you_blocked to an acceptor who blocked the author, contact_rules.invite_refusal). An open link
         accepted by someone it was not sent to keeps the block check only. If the start failed (for example, one of the
         players is already in a game or busy with another start), the invitation is returned to Redis so that it can be
         used later -- with the time it had left (_put_back_invite, task 42.18).
@@ -1194,7 +1195,7 @@ class Matchmaker:
                                                            "challenge_closed")
         if author_open is None:
             raise MatchmakingError("invite_invalid")
-        if closed:
+        if closed is not None:
             # The link stays: a block (task 35.14) or the kid rule (task 51.5) closes it only between these two players, and
             # the author can still withdraw it.
             await self._put_back_invite(code, accepted["_raw"])

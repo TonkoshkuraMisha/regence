@@ -3,8 +3,9 @@ A direct challenge: one player's private invitation sent to another as a notific
 02.12.2026).
 
 Who may challenge whom is the shared rule of personal invitations (src/services/contact_rules.py may_invite): no block
-in either direction, and a child in kid mode is challenged only by players the child follows. A refusal is the code
-challenge_closed in every case, so a blocked player does not learn they were blocked. The rule is checked when the
+in either direction, and a child in kid mode is challenged only by players the child follows. The blocked player and a
+refused child's contact always get challenge_closed, so they do not learn of the block; a sender who blocked the target
+is told so (contact_you_blocked, contact_rules.invite_refusal). The rule is checked when the
 challenge is sent and again when it is accepted (task 51.5): the addressee is recorded in the stored invitation
 (matchmaker.address_invite), and matchmaker.start_game_from_invite rechecks may_invite for them - a child who unfollows the
 challenger meanwhile can no longer accept.
