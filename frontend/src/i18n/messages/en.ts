@@ -13,6 +13,7 @@ export const en = {
     common: {
         unknownPlayer: 'Unknown player',
         hiddenPlayer: 'Hidden player',
+        deletedPlayer: 'Deleted player',
         botMark: 'Bot',
         actionFailed: 'That did not work — please try again',
         copyFailed: 'Could not copy — select the text and copy it by hand',
