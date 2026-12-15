@@ -1161,7 +1161,9 @@ async def bot_ids(db: AsyncSession, user_ids: list[int]) -> set[int]:
 def human_places(ranked_ids: list[int], bots: set[int]) -> dict[int, int | None]:
     """
     Places in ranked order counted among people only (task 39.48): 1, 2, ... skipping the house bots, which get None.
-    The awards take the same order (arena_awards._award), so the table's place and the cup always agree.
+    The awards walk the same ranked order (arena_awards._award) but skip people without a game too; since the ranking
+    puts every player with points first, the cups and the table agree - they can differ only when fewer than three
+    people scored and someone who joined without playing ranks above a player who lost every game.
     """
     places: dict[int, int | None] = {}
     people = 0
