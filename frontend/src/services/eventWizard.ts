@@ -85,7 +85,7 @@ export function startValid(state: WizardState): boolean {
 
 /** The step to go back to for a refusal of the server, so the player sees what to fix; review - for any other code. */
 const STEP_OF_CODE: Record<string, Step> = {
-    event_title_invalid: 'event', event_start_invalid: 'event', text_flagged: 'event', event_kid_mode_text: 'event',
+    event_title_invalid: 'event', event_start_invalid: 'event', text_offensive: 'event', event_kid_mode_text: 'event',
     writing_banned: 'event',
     event_players_invalid: 'players', event_invites_invalid: 'players', event_invite_unknown: 'players',
     event_audience_invalid: 'players', event_checkin_invalid: 'players', event_late_rounds_invalid: 'players',

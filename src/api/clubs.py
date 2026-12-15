@@ -30,7 +30,7 @@ _CODES = {
     "club_assignment_not_found": status.HTTP_404_NOT_FOUND, "club_not_member": status.HTTP_404_NOT_FOUND,
     "club_name_invalid": status.HTTP_400_BAD_REQUEST, "club_title_invalid": status.HTTP_400_BAD_REQUEST,
     "club_assignment_invalid": status.HTTP_400_BAD_REQUEST, "club_due_past": status.HTTP_400_BAD_REQUEST,
-    "text_flagged": status.HTTP_400_BAD_REQUEST,
+    "text_offensive": status.HTTP_400_BAD_REQUEST,
     "club_coach_only": status.HTTP_403_FORBIDDEN, "challenge_closed": status.HTTP_403_FORBIDDEN,
     "club_coach_not_verified": status.HTTP_403_FORBIDDEN, "writing_banned": status.HTTP_403_FORBIDDEN,
     "club_table_unavailable": status.HTTP_404_NOT_FOUND,

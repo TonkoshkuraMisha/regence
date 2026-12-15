@@ -85,8 +85,7 @@ def title(text: str) -> str:
 
 def _civil(text: str) -> None:
     # A club is seen by all its students, so offensive text is refused outright (no "send anyway" here).
-    if civility.offensive(text):
-        raise DomainError("text_flagged")
+    civility.refuse_offensive(text)
 
 
 def items(raw: list[JsonObject]) -> list[JsonObject]:

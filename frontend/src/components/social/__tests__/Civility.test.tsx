@@ -5,7 +5,9 @@ import {act, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
-import {CommunityRulesPage, TextReportButton} from '../Civility';
+import {CommunityRulesPage, TextReportButton, isTextFlagged} from '../Civility';
+import {UiError} from '../../../services/apiErrors';
+import {uiMessage} from '../../../i18n';
 import {FeedPage} from '../FeedPage';
 import {MessagesPage} from '../MessagesPage';
 
@@ -35,6 +37,11 @@ afterEach(() => {
 });
 
 describe('insult filter', () => {
+    it('offers a review only for text_flagged: text_offensive (clubs, teams, tournaments, study room) only asks to rephrase', () => {
+        expect(isTextFlagged(new UiError(uiMessage('serverErrors.text_flagged')))).toBe(true);
+        expect(isTextFlagged(new UiError(uiMessage('serverErrors.text_offensive')))).toBe(false);
+    });
+
     it('message: a warning, "send for review" and the "awaiting a moderator" mark', async () => {
         const fetchMock = stubFetch((url, init) => {
             if (url.endsWith('/settings')) return {dm_policy: 'all', blocked: []};

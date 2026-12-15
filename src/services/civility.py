@@ -16,7 +16,8 @@ warn, chat_ban or hide on a complaint against them) send no more than QUOTAS[sco
 Data source: the dictionary and character replacement tables are the file civility_lexicon.txt next to the module (read once
 per
 process; the format is described at its start); penalties — the reports table; the count sent in an hour — direct_messages,
-posts and post_comments. Callers: src/services/direct_messages.py and src/services/feed.py; the nickname filter
+posts and post_comments. Callers: src/services/direct_messages.py and src/services/feed.py (screen, with a review);
+clubs, teams, custom tournaments and the study room (refuse_offensive, no review: text_offensive); the nickname filter
 (src/services/username_policy.py) reuses norm_word and offensive.
 """
 
@@ -132,6 +133,17 @@ def offensive(text: str | None) -> bool:
             return True
     joined = f" {' '.join(tokens)} "
     return any(f" {phrase} " in joined for phrase in phrases)
+
+
+def refuse_offensive(*texts: str | None) -> None:
+    """
+    text_offensive if any of the texts is an insult - for the texts with no "send anyway" (task 46.9): a club's name,
+    description and homework, a team's name, a tournament's name and description, a study room's chat and questions.
+    They are read by many at once and nobody would review a held one, so the refusal only asks to rephrase; text_flagged,
+    which also offers a moderator's review, belongs to the channels that have it (screen: messages, posts, comments).
+    """
+    if any(offensive(text) for text in texts):
+        raise DomainError("text_offensive")
 
 
 def screen(text: str | None, send_anyway: bool) -> bool:

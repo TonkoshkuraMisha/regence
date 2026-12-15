@@ -167,11 +167,9 @@ async def chat(code: str, payload: ChatIn, user: User = Depends(get_current_user
     try:
         kid_mode.ensure_not_kid(user, "chat_kid_mode")
         # The same rules as every other chat (task 39.15): a moderator's chat ban, and no insult (no hold here - the room
-        # chat is not stored, so an insulting line is refused with text_flagged and can be rewritten).
+        # chat is not stored, so an insulting line is refused with text_offensive and can be rewritten).
         moderation.ensure_may_write(user)
-        if civility.offensive(payload.text):
-            # Its own code: the general text_flagged offers "send it for review", which this chat does not have.
-            raise DomainError("study_text_flagged")
+        civility.refuse_offensive(payload.text)
         return await _shown(db, user, await room.say(code, user.id, user.username, payload.text))
     except DomainError as exc:
         raise _http(exc) from None
@@ -186,8 +184,7 @@ async def ask(code: str, payload: QuestionIn, user: User = Depends(get_current_u
         if payload.prompt.strip() or payload.options:
             # A child writes no text others read (task 39.62, like the room chat): a move question without a prompt only.
             kid_mode.ensure_not_kid(user, "chat_kid_mode")
-        if any(civility.offensive(text) for text in (payload.prompt, *payload.options)):
-            raise DomainError("study_text_flagged")
+        civility.refuse_offensive(payload.prompt, *payload.options)
         return await _shown(db, user, await room.ask(code, user.id, payload.model_dump()))
     except DomainError as exc:
         raise _http(exc) from None

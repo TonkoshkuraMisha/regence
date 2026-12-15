@@ -1573,7 +1573,7 @@ export const en = {
         study_host_only: 'Only the host can do this',
         study_bad_position: 'This position is not possible',
         study_empty_message: 'The message is empty',
-        study_text_flagged: 'This message looks insulting - please rewrite it',
+        text_offensive: 'This text looks offensive - please rephrase it',
         study_busy: 'The room is busy right now - try again',
         feature_paused: 'This part of the site is paused for a short while - please try again later',
         study_bad_question: 'The question needs correct answers',
