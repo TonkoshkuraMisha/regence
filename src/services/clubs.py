@@ -309,7 +309,8 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
         await db.rollback()
         return await view(db, club_id, await db.get(User, user_id))
     sent = await notifications.record(db, club.coach_id, "club_joined",
-                                      {"club_id": club.id, "club": club.name, "username": user.username}, commit=False)
+                                      {"club_id": club.id, "club": club.name, "username": user.username}, commit=False,
+                                      actor_id=user.id)
     await db.commit()
     await notifications.deliver(club.coach_id, sent)
     return await view(db, club.id, user)
@@ -355,7 +356,8 @@ async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     member.pending_guardian = False
     sent = await notifications.record(db, club.coach_id, "club_joined",
-                                      {"club_id": club.id, "club": club.name, "username": child.username}, commit=False)
+                                      {"club_id": club.id, "club": club.name, "username": child.username}, commit=False,
+                                      actor_id=child.id)
     await db.commit()
     await notifications.deliver(club.coach_id, sent)
     return {"club": club.name, "username": child.username}

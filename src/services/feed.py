@@ -226,8 +226,10 @@ async def add_comment(db: AsyncSession, post_id: int, viewer: User, body: str | 
     if held:
         await civility.hold(db, viewer.id, f"comment:{comment.id}", text)
     elif post.author_id != viewer.id:
-        note = (post.author_id, await notifications.record(db, post.author_id, "post_comment",
-                                                           {"from": viewer.username, "post_id": post.id}, commit=False))
+        sent = await notifications.record(db, post.author_id, "post_comment",
+                                          {"from": viewer.username, "post_id": post.id}, commit=False,
+                                          actor_id=viewer.id)
+        note = (post.author_id, sent) if sent is not None else None
     await db.commit()
     await db.refresh(comment)
     return _comment_view(comment, viewer, viewer, post), note

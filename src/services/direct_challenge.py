@@ -46,4 +46,4 @@ async def send(db: AsyncSession, sender: User, target: User, code: str) -> None:
     await notifications.push(db, target.id, "challenge", {
         "from": sender.username, "code": code, "base_time_ms": invite.get("base_time_ms"),
         "increment_ms": invite.get("increment_ms"), "rated": bool(invite.get("rated")),
-    })
+    }, actor_id=sender.id)

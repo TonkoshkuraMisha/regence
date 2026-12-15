@@ -86,8 +86,12 @@ class _Outbox:
     def __init__(self) -> None:
         self.items: list[tuple[int, JsonObject]] = []
 
-    async def add(self, db: AsyncSession, user_id: int, kind: str, payload: JsonObject) -> None:
-        self.items.append((user_id, await notifications.record(db, user_id, kind, payload, commit=False)))
+    async def add(self, db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *,
+                  actor_id: int | None = None) -> None:
+        """Records a notification; actor_id for a challenge (notifications.CONTACT_KINDS) - a closed one is dropped."""
+        sent = await notifications.record(db, user_id, kind, payload, commit=False, actor_id=actor_id)
+        if sent is not None:
+            self.items.append((user_id, sent))
 
     async def send(self) -> None:
         for user_id, notification in self.items:
@@ -198,7 +202,7 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
     outbox = _Outbox()
     if target is not None:
         await outbox.add(db, target.id, "correspondence_challenge",
-                         {"challenge_id": challenge.id, "from": author.username, "days": days})
+                         {"challenge_id": challenge.id, "from": author.username, "days": days}, actor_id=author.id)
     await db.commit()
     await outbox.send()
     return await _challenge_view(db, challenge)

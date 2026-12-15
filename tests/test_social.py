@@ -78,9 +78,12 @@ async def test_foreign_or_missing_invite_is_rejected(client, token_user_1, token
     assert self_call.json()["detail"]["code"] == "cannot_challenge_self"
 
 
-async def test_notifications_are_private_and_marked_selectively(client, token_user_1, test_user_1, db_session):
-    first = await notifications.record(db_session, test_user_1.id, "rematch", {"from": "x", "game_id": 1})
-    await notifications.record(db_session, test_user_1.id, "rematch", {"from": "y", "game_id": 2})
+async def test_notifications_are_private_and_marked_selectively(client, token_user_1, test_user_1, test_user_2,
+                                                                db_session):
+    first = await notifications.record(db_session, test_user_1.id, "rematch", {"from": "x", "game_id": 1},
+                                       actor_id=test_user_2.id)
+    await notifications.record(db_session, test_user_1.id, "rematch", {"from": "y", "game_id": 2},
+                               actor_id=test_user_2.id)
     read = client.post(f"{API}/notifications/read", json={"ids": [first["id"]]}, headers=auth(token_user_1)).json()
     assert read["unread"] == 1
     assert [n["payload"]["from"] for n in read["items"]] == ["y", "x"]   # newest first

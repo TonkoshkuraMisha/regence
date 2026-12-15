@@ -902,7 +902,8 @@ async def _offer_rematch(ctx: ActionContext, data: JsonObject) -> None:
     opponent = game.opponent_of(ctx.user.id)
     # The notification centre (17.1): the opponent may have left the game page - the rematch will remain in the bell.
     notification = await notifications.record(ctx.db, opponent, "rematch",
-                                              {"from": ctx.user.username, "game_id": game.game_id})
+                                              {"from": ctx.user.username, "game_id": game.game_id},
+                                              actor_id=ctx.user.id)
     await ctx.release_db()
     await manager.send_personal_message(
         {"event": "rematch_offered", "game_id": game.game_id, "player_id": ctx.user.id}, opponent,

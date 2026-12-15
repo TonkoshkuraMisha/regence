@@ -11,8 +11,9 @@ kind of invitation applies the same ones (they used to be four copies of the blo
   arenas, simuls) stay open to everyone, as rule 7 of CLAUDE.md requires; only blocks close them.
 
 Data: the blocks and follows tables (src/models/social.py). Callers: direct_challenge.py, correspondence.py,
-simuls.py, clubs.py, the rematch offer and accept and the game chat in src/api/websockets.py (task 39.9), and the
-round of a custom Swiss in arena.py (blocked_pairs, task 47.3c: kept apart while another pairing exists).
+simuls.py, clubs.py, the rematch offer and accept and the game chat in src/api/websockets.py (task 39.9), the
+round of a custom Swiss in arena.py (blocked_pairs, task 47.3c: kept apart while another pairing exists), and the last
+filter of notifications.record, which applies them again to every notification by which one player reaches another (46.9).
 """
 
 from __future__ import annotations
