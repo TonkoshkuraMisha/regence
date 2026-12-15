@@ -76,7 +76,8 @@ const MISSING_GAME_POLLS = 2;
 /**
  * The poll tick (a WebSocket safety net). What is asked on a tick (task 41.24 - production 06.12.2026: tabs left open
  * for hours made ~300 requests per visitor, three every 1.5 s each):
- * - one's own live game (my-active) - every tick while it is on, otherwise every IDLE_POLL_EVERY_MS;
+ * - one's own live game (my-active) - every tick while it is on or the player searches (a match_found lost on the way is
+ *   caught within a tick, task 39.52), otherwise every IDLE_POLL_EVERY_MS;
  * - the lobby lists - every tick while the player searches, otherwise every IDLE_POLL_EVERY_MS;
  * - nothing at all while the tab is hidden; a tab shown again asks at once.
  */
@@ -920,7 +921,8 @@ export function useGameSocket({
             if (polling || pageHidden()) return;
             const now = Date.now();
             const inGame = Boolean(gameIdRef.current) && !gameOverResultRef.current;
-            const activeDue = inGame || now - lastActiveAt >= IDLE_POLL_EVERY_MS;
+            // A search waits on a game that may start any moment: a lost match_found is caught within a tick (39.52).
+            const activeDue = inGame || isSearchingRef.current || now - lastActiveAt >= IDLE_POLL_EVERY_MS;
             const lobbyDue = isSearchingRef.current || now - lastLobbyAt >= IDLE_POLL_EVERY_MS;
             if (!activeDue && !lobbyDue) return;
             polling = true;

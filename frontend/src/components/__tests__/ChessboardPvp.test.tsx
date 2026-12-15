@@ -404,6 +404,15 @@ describe('hall polling (task 41.24)', () => {
         expect(calls('/profile/matchmaking/queue')).toBe(1);
     });
 
+    it('while the player searches, one\'s own game is asked every tick: a lost match_found is caught fast (39.52)', async () => {
+        renderBoard({'/profile/matchmaking/queue': () => [{user_id: 1, username: 'TestPlayer', rating: 1500,
+            base_time_ms: 300000, increment_ms: 0, rated: true, category: 'blitz'}]});
+        expect(await screen.findByTestId('own-challenge')).toBeInTheDocument();   // the search the server holds
+        const before = calls('/profile/games/my-active');
+        await wait(3100);   // two ticks of 1.5 s
+        expect(calls('/profile/games/my-active') - before).toBeGreaterThanOrEqual(2);
+    });
+
     it('a hidden tab asks nothing; shown again, it asks at once', async () => {
         let state: DocumentVisibilityState = 'hidden';
         Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state});
