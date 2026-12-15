@@ -3,7 +3,7 @@ A moderator's communication ban covers every text other players read (task 46.9,
 09.12.2026). It was checked in the game chat, direct messages, the feed and the study chat, but not in a club's name,
 description and homework, a team's name or a study question - a banned player kept writing there.
 moderation.ensure_may_write is the one check (code writing_banned); a study question also gets the insult filter the
-study chat has (study_text_flagged).
+study chat has (text_offensive).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -42,7 +42,7 @@ async def test_a_study_question_follows_the_ban_and_the_insult_filter(client, db
     code = client.post(API, headers=auth(token_user_1)).json()["code"]
     insult = client.post(f"{API}/{code}/question", headers=auth(token_user_1),
                          json={"kind": "move", "prompt": "you idiot", "correct": ["e2e4"]})
-    assert insult.status_code == 400 and insult.json()["detail"]["code"] == "study_text_flagged"
+    assert insult.status_code == 400 and insult.json()["detail"]["code"] == "text_offensive"
     await _ban(db_session, test_user_1)
     banned = client.post(f"{API}/{code}/question", headers=auth(token_user_1),
                          json={"kind": "move", "prompt": "Your move?", "correct": ["e2e4"]})
