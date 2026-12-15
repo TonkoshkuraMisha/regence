@@ -30,6 +30,7 @@ def test_no_other_compare_digest_in_src():
         if path.name == "constant_time.py":
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Attribute) and node.attr == "compare_digest":
+            imported = isinstance(node, ast.ImportFrom) and any(alias.name == "compare_digest" for alias in node.names)
+            if imported or (isinstance(node, ast.Attribute) and node.attr == "compare_digest"):
                 offenders.append(f"{path.relative_to(SRC.parent)}:{node.lineno}")
     assert offenders == []

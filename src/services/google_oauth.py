@@ -142,11 +142,16 @@ async def _exchange(code: str, verifier: str) -> JsonObject:
                 "code": code, "client_id": settings.GOOGLE_OAUTH_CLIENT_ID,
                 "client_secret": settings.GOOGLE_OAUTH_CLIENT_SECRET, "redirect_uri": redirect_uri(),
                 "grant_type": "authorization_code", "code_verifier": verifier})
-        tokens = response.json() if response.status_code == 200 else None
+        if response.status_code != 200:
+            # invalid_grant, a wrong client secret, Google down: visible in the logs, not only to the player.
+            logger.warning("Google token endpoint answered %s", response.status_code)
+            raise DomainError("oauth_failed")
+        tokens = response.json()
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("Google token endpoint failed: %r", exc)
+        logger.warning("Google token endpoint failed: %s", type(exc).__name__)
         raise DomainError("oauth_failed") from exc
     if not isinstance(tokens, dict):
+        logger.warning("Google token endpoint answered no JSON object")
         raise DomainError("oauth_failed")
     return tokens
 

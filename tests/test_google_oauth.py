@@ -213,15 +213,23 @@ async def test_an_account_with_two_step_sign_in_is_refused_by_google(client, goo
     assert auth_sessions.REFRESH_COOKIE not in response.cookies
 
 
-async def test_google_unreachable_returns_the_player_with_an_error_not_a_500(client, google, monkeypatch):
+@pytest.mark.parametrize("answer", ["timeout", "not json", "a list", "500"])
+async def test_google_unreachable_returns_the_player_with_an_error_not_a_500(client, google, monkeypatch, answer):
     """Task 39.88: a timeout or a broken answer of the token endpoint was a bare 500; it is the oauth_failed return."""
     import httpx
 
-    async def unreachable(self, *args, **kwargs):
-        raise httpx.ConnectTimeout("google is slow")
+    async def token_endpoint(self, url, *args, **kwargs):
+        if answer == "timeout":
+            raise httpx.ConnectTimeout("google is slow")
+        request = httpx.Request("POST", url)
+        if answer == "not json":
+            return httpx.Response(200, content=b"<html>", request=request)
+        if answer == "a list":
+            return httpx.Response(200, json=["id_token"], request=request)
+        return httpx.Response(500, json={"error": "internal"}, request=request)
 
     monkeypatch.setattr(google_oauth, "_exchange", _real_exchange)
-    monkeypatch.setattr(httpx.AsyncClient, "post", unreachable)
+    monkeypatch.setattr(httpx.AsyncClient, "post", token_endpoint)
     state, _nonce = await _start(client)
     response = _callback(client, state)
     assert response.status_code == 303
