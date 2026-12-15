@@ -151,3 +151,15 @@ async def test_a_child_is_found_only_by_players_the_child_follows(client, token_
     client.post(f"{API}/follow/player1", headers=auth(token_user_2))
     chosen = client.get(f"{API}/search", params={"q": "player2"}, headers=auth(token_user_1)).json()["players"]
     assert [p["username"] for p in chosen] == ["player2"]
+
+
+def test_the_relation_tells_whom_i_blocked_and_never_who_blocked_me(client, test_user_1, test_user_2, token_user_1,
+                                                                       token_user_2):
+    """Task 46.8: the profile offers block / unblock from the relation; the blocked side learns nothing."""
+    me, them = auth(token_user_1), auth(token_user_2)
+    assert client.get(f"{API}/relation/player2", headers=me).json()["blocked"] is False
+    assert client.post("/api/v1/messages/block/player2", headers=me).status_code == 200
+    assert client.get(f"{API}/relation/player2", headers=me).json()["blocked"] is True
+    assert client.get(f"{API}/relation/player1", headers=them).json()["blocked"] is False   # the other side: nothing
+    assert client.delete("/api/v1/messages/block/player2", headers=me).status_code == 200
+    assert client.get(f"{API}/relation/player2", headers=me).json()["blocked"] is False

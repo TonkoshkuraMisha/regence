@@ -125,6 +125,30 @@ describe('another player\'s profile', () => {
         expect(screen.getByTestId('probe')).toHaveTextContent('/{"challenge":"magnus"}');
     });
 
+    it('blocking from the profile asks first, then shows "Unblock"; unblocking needs no question (46.8)', async () => {
+        let blocked = false;
+        const relation = () => ({username: 'magnus', self: false, following: false, followed_by: false, friends: false,
+            online: false, blocked});
+        const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+            if (String(url).includes('/messages/block/')) blocked = init?.method === 'POST';
+            return {ok: true, status: 200, json: async () => (String(url).includes('/social/presence') ? {players: {}}
+                : String(url).includes('/messages/block/') ? {dm_policy: 'all', blocked: []} : relation())} as Response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+        render(routes(<ProfileSocial username="magnus"/>));
+        const button = await screen.findByTestId('profile-block');
+        expect(button).toHaveTextContent('Block');
+        await act(async () => fireEvent.click(button));                     // declined: nothing is sent
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/messages/block/'))).toBe(false);
+        await act(async () => fireEvent.click(button));                     // confirmed
+        expect(await screen.findByText('Unblock')).toBeInTheDocument();
+        await act(async () => fireEvent.click(screen.getByTestId('profile-block')));
+        expect(await screen.findByText('Block')).toBeInTheDocument();
+        expect(ask).toHaveBeenCalledTimes(2);                               // only the block asked
+        ask.mockRestore();
+    });
+
     it('your own profile — there is no block', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
             json: async () => ({username: 'me', self: true, following: false, followed_by: false, friends: false, online: true})} as Response)));
