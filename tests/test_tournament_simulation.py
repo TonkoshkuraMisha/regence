@@ -245,3 +245,35 @@ async def test_a_tournament_the_player_left_queues_and_plays_no_more_bot_games(
     # A game queued before the withdrawal is not played when the worker reaches it.
     assert await sim.simulate(db_session, queued[0], play=fools_mate) == []
     assert (await db_session.execute(select(func.count(Game.id)))).scalar_one() == 0
+
+
+@pytest.mark.asyncio
+async def test_the_share_is_counted_on_fresh_rows_not_on_games_the_session_already_holds(
+        client, db_session, token_user_1, published_simulations,
+):
+    """
+    Task 39.88: the worker's session had loaded the round's games before it counted the share; a game another worker had
+    queued meanwhile still looked waiting in its identity map, so the owner got more than SIM_IN_FLIGHT_PER_OWNER.
+    """
+    from datetime import UTC, datetime
+
+    from sqlalchemy import update
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    _knockout(client, token_user_1)
+    tournament_id = await db_session.scalar(select(Tournament.id))
+    other = AsyncSession(db_session.bind, expire_on_commit=False)
+    async with other:
+        await other.execute(update(TournamentGame).values(queued_at=None))
+        await other.commit()
+    tournament = await db_session.get(Tournament, tournament_id)
+    held = await service.simulatable_games(db_session, tournament)       # this session now holds the games, unqueued
+    await db_session.commit()
+    async with other:                                                     # meanwhile another worker queued one
+        await other.execute(update(TournamentGame).where(TournamentGame.id == held[0].id)
+                            .values(queued_at=datetime.now(UTC)))
+        await other.commit()
+
+    marked = await service.mark_for_queue(db_session, tournament)
+    queued = await db_session.scalar(select(func.count(TournamentGame.id)).where(TournamentGame.queued_at.is_not(None)))
+    assert len(marked) == 1 and queued == service.SIM_IN_FLIGHT_PER_OWNER
