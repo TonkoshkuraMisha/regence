@@ -23,7 +23,7 @@ router = APIRouter(dependencies=[Depends(rate_limit("feed", "RATE_LIMIT_PUZZLES"
                                  Depends(refuse_kid_mode("feed_kid_mode"))])
 
 _CODES = {"post_not_found": status.HTTP_404_NOT_FOUND, "comment_not_found": status.HTTP_404_NOT_FOUND,
-          "posting_banned": status.HTTP_403_FORBIDDEN, "feed_kid_mode": status.HTTP_403_FORBIDDEN,
+          "writing_banned": status.HTTP_403_FORBIDDEN, "feed_kid_mode": status.HTTP_403_FORBIDDEN,
           "comment_closed": status.HTTP_403_FORBIDDEN,
           "text_flagged": status.HTTP_409_CONFLICT, "posting_limited": status.HTTP_429_TOO_MANY_REQUESTS}
 

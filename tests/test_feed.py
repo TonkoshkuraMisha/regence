@@ -121,7 +121,7 @@ async def test_block_and_chat_ban(client, token_user_1, token_user_2, test_user_
     test_user_2.chat_banned_until = datetime.now(UTC) + timedelta(hours=1)
     await db_session.commit()
     banned = post(client, token_user_2, "more")
-    assert banned.status_code == 403 and banned.json()["detail"]["code"] == "posting_banned"
+    assert banned.status_code == 403 and banned.json()["detail"]["code"] == "writing_banned"
 
 
 async def test_hidden_and_deleted(client, token_user_1, token_user_2, db_session):
