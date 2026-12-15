@@ -46,7 +46,8 @@ export interface GameControlsPanelProps {
     onUndoSandboxMove: () => void;
     /** A club ladder or tournament game is in progress: taking back is forbidden. */
     undoLocked?: boolean;
-    /** Tournament game: no rematch; after the game the tournament banner leads on (next game, standings). */
+    /** Tournament game (a bot tournament or an arena): no rematch and, against a human, no "to the lobby"; after the game
+     * the tournament banner or ArenaReturnButton leads on (next game, standings). */
     hideRematch?: boolean;
 }
 
@@ -128,7 +129,9 @@ export function GameControlsPanel({
 
                 {gameOverResult && (
                     <div className="flex flex-col gap-1.5">
-                        {rematchStatus === 'offered_by_opponent' ? (
+                        {/* A tournament game (an arena, task 48.23) has no rematch and no way to the lobby: the player goes back to
+                            the tournament (ArenaReturnButton). */}
+                        {!hideRematch && (rematchStatus === 'offered_by_opponent' ? (
                             <div
                                 className="p-2 rounded-md bg-emerald-950/90 border border-emerald-500/60 flex flex-col gap-1.5 text-xs text-emerald-100 text-center shadow">
                                 <span className="font-bold">{t('controls.rematchOffered')}</span>
@@ -173,7 +176,7 @@ export function GameControlsPanel({
                                     <RotateCcw size={15}/> {t('controls.toLobby')}
                                 </button>
                             </div>
-                        )}
+                        ))}
 
                         {/* A cancelled game has no moves or PGN: nothing to review or download. */}
                         {gameOverResult !== '*' && <div className="grid grid-cols-2 gap-2">

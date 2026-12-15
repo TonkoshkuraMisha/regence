@@ -440,6 +440,24 @@ async def test_rematch_flow(duo):
     assert started and started[-1]["color"] == "white"  # Black from the previous game is now White
 
 
+async def test_an_arena_game_has_no_rematch(duo, monkeypatch):
+    """Task 48.23: a rematch of an arena game would be a game outside the tournament - the player goes back to it."""
+    white, black, _ = duo
+    await state_manager.update_game_state(GID, {"status": "completed"})
+
+    async def arena_game(db, gid):
+        return True
+
+    monkeypatch.setattr(arena_service, "is_arena_game", arena_game)
+    offered = await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    assert offered.codes() == ["arena_no_rematch"]
+    assert not (await state_manager.get_game_state(GID)).get("rematch_offer")
+    # An offer left from before (another client, an old tab) is not taken either: no game starts.
+    await state_manager.set_rematch_offer(GID, str(white.id))
+    accepted = await _run(black, [{"action": "accept_rematch", "game_id": GID}])
+    assert accepted.codes() == ["arena_no_rematch"] and not accepted.events("match_found")
+
+
 def _record_rematch_declined(monkeypatch) -> list[tuple[int, dict]]:
     """Every rematch_declined the server sends, with its receiver (the receiver need not be connected)."""
     sent: list[tuple[int, dict]] = []

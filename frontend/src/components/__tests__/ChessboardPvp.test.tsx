@@ -5,7 +5,7 @@
 
 import {Profiler} from 'react';
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
-import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi, type Mock} from 'vitest';
 import Chessboard from '../Chessboard';
 import {gameSocket} from '../../services/gameSocket';
@@ -839,6 +839,45 @@ describe('back to the tournament after an arena game (owner request 13.12.2026)'
         await emitAct('match_found', MATCH);
         await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
         expect(screen.queryByTestId('back-to-arena')).toBeNull();
+    });
+
+    // Task 48.23 (owner, 15.12.2026): after an arena game the player goes back to the tournament, not anywhere else.
+    it('has no rematch and no way to the lobby; an opponent\'s rematch offer is not shown either', async () => {
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        await emitAct('match_found', {...MATCH, arena_id: 12});
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+        await emitAct('rematch_offered', {game_id: 5, player_id: 2});
+        expect(screen.queryByRole('button', {name: 'Rematch'})).toBeNull();
+        expect(screen.queryByRole('button', {name: 'To the lobby'})).toBeNull();
+        expect(screen.queryByRole('button', {name: 'Accept rematch'})).toBeNull();
+        expect(screen.getByRole('button', {name: 'Game review'})).toBeInTheDocument();
+    });
+
+    it('takes the player back to the arena by itself after a countdown, asking it to look for the next opponent', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [], '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({...MATCH, active: true}),
+        }));
+        const ArenaRoute = () => <div data-testid="arena-route">{JSON.stringify(useLocation().state)}</div>;
+        render(
+            <MemoryRouter initialEntries={['/']}>
+                <Routes>
+                    <Route path="/" element={<Chessboard/>}/>
+                    <Route path="/arenas/:arenaId" element={<ArenaRoute/>}/>
+                </Routes>
+            </MemoryRouter>,
+        );
+        await emitAct('match_found', {...MATCH, arena_id: 12});
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+        expect(screen.getByTestId('back-to-arena')).toHaveTextContent('Back to the tournament in 5 s');
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+        expect(screen.getByTestId('back-to-arena')).toHaveTextContent('in 3 s');
+        expect(screen.queryByTestId('arena-route')).toBeNull();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+        expect(JSON.parse(screen.getByTestId('arena-route').textContent ?? '')).toEqual({fromGame: true, autoSearch: true});
     });
 
     it('the next, non-arena game forgets the arena', async () => {
