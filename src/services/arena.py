@@ -1130,9 +1130,12 @@ async def _score_unplayed(db: AsyncSession, arena: Arena, white: int, black: int
     """
     A round pair that could not start, scored without play (owner decision 15.12.2026, review finding P2-13). A player
     another live game holds (a casual game kept open over the round boundary) forfeits: 0 for them, a full point for the
-    free opponent - the same as the odd field's bye, so keeping a game open no longer earns half a point for both. Both
-    busy - 0 for both (recorded as a draw with no points). Neither busy (a deleted account, any other refusal) - the old
-    draw without play. The game row is ABORTED and unrated; its arena row carries the result and the points.
+    free opponent - the same as the odd field's bye, so keeping a game open no longer earns half a point for both; the
+    forfeit is recorded as a win (1-0 or 0-1), so it counts as a met pair for the pairing and as a result for the
+    tie-breaks and performance, as the old draw without play did. Both busy - 0 for both, recorded as "*" (closed
+    without a result): no tie-break, pairing or performance sees a game that was not played, and the round does not wait
+    for it. Neither busy (a deleted account, any other refusal) - the old draw without play. The game row is ABORTED and
+    unrated; its arena row carries the result and the points.
     """
     from src.models.game import Game, GameStatus
 
@@ -1145,9 +1148,12 @@ async def _score_unplayed(db: AsyncSession, arena: Arena, white: int, black: int
     if len(busy) == 1:
         record.result = GameResult.BLACK_WINS if white in busy else GameResult.WHITE_WINS
         earned = {uid: 0 if uid in busy else points(1.0, 0) for uid in (white, black)}
+    elif busy:
+        record.result = "*"
+        earned = dict.fromkeys((white, black), 0)
     else:
         record.result = GameResult.DRAW
-        earned = dict.fromkeys((white, black), 0 if busy else points(0.5, 0))
+        earned = dict.fromkeys((white, black), points(0.5, 0))
     record.white_points, record.black_points = earned[white], earned[black]
     for user_id in (white, black):
         player = await _player(db, arena.id, user_id)

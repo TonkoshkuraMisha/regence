@@ -238,10 +238,16 @@ async def test_a_refused_start_with_nobody_busy_is_still_a_draw_without_play(db_
     assert drawn.result == "1/2-1/2"
 
 
-async def _busy_in_a_casual_game(*user_ids: int) -> None:
-    """Each player holds a live casual game against someone outside the arena (the Redis current-game key)."""
+async def _busy_in_a_casual_game(db, *user_ids: int) -> None:
+    """Each player holds a live casual game against someone outside the arena: in progress in the database and in Redis."""
     for n, user_id in enumerate(user_ids):
-        await state_manager.initialize_game(game_id=9100 + n, white_id=user_id, black_id=99_000 + n,
+        outsider = User(username=f"casual{n}", hashed_password="x")
+        db.add(outsider)
+        await db.flush()
+        game = Game(white_player_id=user_id, black_player_id=outsider.id, status=GameStatus.IN_PROGRESS, is_rated=False)
+        db.add(game)
+        await db.commit()
+        await state_manager.initialize_game(game_id=game.id, white_id=user_id, black_id=outsider.id,
                                             base_time_ms=180_000, increment_ms=0)
 
 
@@ -252,10 +258,7 @@ async def test_a_player_busy_at_the_round_boundary_forfeits_and_the_opponent_sco
     """
     item, third = swiss
     players = (await db_session.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == item.id))).scalars().all()
-    await _busy_in_a_casual_game(*(p.user_id for p in players))
-    for player in players:                     # free all but one: the busy one must be in the round's pair
-        if player.user_id != players[0].user_id:
-            await state_manager.redis.delete(f"user:{player.user_id}:current_game")
+    await _busy_in_a_casual_game(db_session, players[0].user_id)      # one player busy, the others free
     busy_id = players[0].user_id
     await arena.advance_swiss(db_session, item)
     await db_session.commit()
@@ -277,8 +280,50 @@ async def test_a_player_busy_at_the_round_boundary_forfeits_and_the_opponent_sco
 async def test_both_players_busy_score_nothing(db_session, swiss):
     item, _ = swiss
     players = (await db_session.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == item.id))).scalars().all()
-    await _busy_in_a_casual_game(*(p.user_id for p in players))
+    await _busy_in_a_casual_game(db_session, *(p.user_id for p in players))
     await arena.advance_swiss(db_session, item)
     await db_session.commit()
     (pair,) = await _games(db_session, item.id, 1)
-    assert (pair.result, pair.white_points, pair.black_points) == ("1/2-1/2", 0, 0)
+    assert (pair.result, pair.white_points, pair.black_points) == ("*", 0, 0)   # closed without a result
+
+
+async def test_a_stale_current_game_key_does_not_make_a_free_player_forfeit(db_session, swiss, monkeypatch):
+    """A Redis key whose game has finished in the database is not "busy" (review of #1155): the old draw without play."""
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    item, _ = swiss
+    players = (await db_session.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == item.id))).scalars().all()
+    finished = Game(white_player_id=players[0].user_id, black_player_id=players[1].user_id,
+                    status=GameStatus.COMPLETED, result="1-0")
+    db_session.add(finished)
+    await db_session.commit()
+    for player in players:
+        await state_manager.initialize_game(game_id=finished.id, white_id=player.user_id, black_id=99_500,
+                                            base_time_ms=180_000, increment_ms=0)
+
+    async def refused(*args, **kwargs):
+        raise MatchmakingError("self_in_game")
+
+    monkeypatch.setattr(matchmaker, "prepare_round_game", refused)
+    assert await matchmaker.busy_ids(db_session, *(p.user_id for p in players)) == set()
+    await arena.advance_swiss(db_session, item)
+    await db_session.commit()
+    (pair,) = await _games(db_session, item.id, 1)
+    assert (pair.result, pair.white_points, pair.black_points) == ("1/2-1/2", 1, 1)
+
+
+async def test_a_live_slot_of_a_game_in_progress_is_busy_without_a_redis_key(db_session, swiss):
+    from src.models.active_game import ActiveGamePlayer
+    from src.services.matchmaker import matchmaker
+
+    item, third = swiss
+    outsider = User(username="slot_only", hashed_password="x")
+    db_session.add(outsider)
+    await db_session.flush()
+    live = Game(white_player_id=third.id, black_player_id=outsider.id, status=GameStatus.IN_PROGRESS, is_rated=False)
+    db_session.add(live)
+    await db_session.flush()
+    db_session.add(ActiveGamePlayer(user_id=third.id, game_id=live.id))
+    await db_session.commit()
+    assert await matchmaker.busy_ids(db_session, third.id, outsider.id) == {third.id}
+
