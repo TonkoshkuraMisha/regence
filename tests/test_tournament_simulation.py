@@ -277,3 +277,20 @@ async def test_the_share_is_counted_on_fresh_rows_not_on_games_the_session_alrea
     marked = await service.mark_for_queue(db_session, tournament)
     queued = await db_session.scalar(select(func.count(TournamentGame.id)).where(TournamentGame.queued_at.is_not(None)))
     assert len(marked) == 1 and queued == service.SIM_IN_FLIGHT_PER_OWNER
+
+
+@pytest.mark.asyncio
+async def test_the_fresh_count_keeps_the_callers_unflushed_changes(client, db_session, token_user_1, published_simulations):
+    """Review of 39.88: the app's sessions do not autoflush; the fresh read must not overwrite what the caller set."""
+    from sqlalchemy import update
+
+    _knockout(client, token_user_1)
+    await db_session.execute(update(TournamentGame).values(queued_at=None))   # free places: the fresh count is reached
+    await db_session.commit()
+    tournament = await db_session.get(Tournament, await db_session.scalar(select(Tournament.id)))
+    game = (await service.simulatable_games(db_session, tournament))[0]
+    with db_session.no_autoflush:
+        game.increment_ms = 7_000                                      # set, not flushed, as in the app's sessions
+        assert await service.mark_for_queue(db_session, tournament)
+    stored = await db_session.scalar(select(TournamentGame.increment_ms).where(TournamentGame.id == game.id))
+    assert stored == 7_000

@@ -242,7 +242,7 @@ async def games_of(db: AsyncSession, tournament_id: int, *, fresh: bool = False)
     """
     All games of a tournament by rounds and boards. fresh - the rows as the database has them now, overwriting games this
     session already holds (task 39.88): a count made under a lock must see what another worker committed meanwhile.
-    The session's own changes are flushed before the read, so none is lost.
+    The application's sessions do not autoflush: the caller flushes its own changes first, or the read overwrites them.
     """
     query = (select(TournamentGame).where(TournamentGame.tournament_id == tournament_id)
              .order_by(TournamentGame.round, TournamentGame.board, TournamentGame.id))
@@ -569,7 +569,10 @@ async def mark_for_queue(db: AsyncSession, tournament: Tournament) -> list[int]:
         return []
     await _lock_owner(db, owner_id)
     # Fresh rows, not the session's identity map (task 39.88): a worker that recorded a result had loaded these games
-    # already, and a game another worker queued since would still look waiting - the share would be exceeded.
+    # already, and a game another worker queued since would still look waiting - the share would be exceeded. The
+    # session's own changes are flushed first: the application's sessions do not autoflush, and the fresh read would
+    # overwrite them.
+    await db.flush()
     owned = (await db.execute(
         select(Tournament).where(Tournament.owner_id == owner_id, Tournament.status == "active",
                                  Tournament.withdrawn_at.is_(None)).order_by(Tournament.id)
