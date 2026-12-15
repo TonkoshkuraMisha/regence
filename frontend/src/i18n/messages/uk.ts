@@ -13,6 +13,7 @@ export const uk: Messages = {
     common: {
         unknownPlayer: 'Невідомий гравець',
         hiddenPlayer: 'Прихований гравець',
+        deletedPlayer: 'Видалений гравець',
         botMark: 'Бот',
         actionFailed: 'Не вдалося — спробуйте ще раз',
         copyFailed: 'Не вдалося скопіювати — виділіть текст і скопіюйте вручну',

@@ -352,7 +352,7 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   still running is finished or resigned first, so no opponent is left with a game that can never move again.
 
 **Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,
-messages and posts are erased; your games stay in your opponents' history under an anonymous name.
+messages and posts are erased; your games stay in your opponents' history, where you are shown as "Deleted player", with no profile.
 
 **On a phone:** open the site and choose "Add to home screen" / "Install" - it works like an app.
 

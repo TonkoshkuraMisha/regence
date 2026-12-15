@@ -3,6 +3,7 @@
 // (task 44.5; owner decision of 08.12.2026: a child's profile is closed to strangers - the name is null in a game list,
 // src/api/profile.py <side>_hidden), "Unknown player" for "?" - the PGN standard's "unknown", which a library game may
 // carry as well as a hidden child's game (src/services/kid_mode.hide_in_pgn), so it does not claim anyone was hidden.
+// A deleted account ("deleted_<id>", config/players.ts) is "Deleted player", without a link - it has no profile.
 // Bots and archive names keep their own translated text (config/players.ts).
 // A player's name is never cut with "..." (owner request of 08.12.2026): where it does not fit, it wraps onto the next line
 // (NAME_WRAP). Names are at most 30 characters (src/schemas/user.py, USERNAME_MAX_LENGTH), so two lines always hold one.
@@ -11,7 +12,7 @@
 import type {MouseEvent} from 'react';
 import {Link} from 'react-router-dom';
 import {useI18n} from '../i18n';
-import {displayPlayerName} from '../config/players';
+import {displayPlayerName, isDeletedPlayer} from '../config/players';
 
 /** How a player's name breaks when the line is too narrow: anywhere, onto the next line - never an ellipsis. */
 export const NAME_WRAP = 'wrap-anywhere';
@@ -34,9 +35,11 @@ export function PlayerNameLink({name, className = '', onClick}: {
     name: string | null | undefined; className?: string; onClick?: (event: MouseEvent) => void;
 }) {
     const {t} = useI18n();
-    if (isHiddenPlayer(name)) {
+    if (isHiddenPlayer(name) || isDeletedPlayer(name)) {
         return (
-            <span className={`italic ${NAME_WRAP} ${className}`} data-testid="hidden-player">{playerLabel(name, t)}</span>
+            <span className={`italic ${NAME_WRAP} ${className}`} data-testid={isDeletedPlayer(name) ? 'deleted-player' : 'hidden-player'}>
+                {playerLabel(name, t)}
+            </span>
         );
     }
     return (
