@@ -78,3 +78,40 @@ async def test_a_dropped_notification_is_not_delivered(monkeypatch, db_session, 
                                     actor_id=test_user_2.id) is None
     await notifications.deliver(test_user_1.id, None)
     assert sent == []
+
+
+async def test_a_comment_from_a_player_who_blocked_the_author_is_kept_but_not_announced(client, token_user_2,
+                                                                                    test_user_1, test_user_2,
+                                                                                    db_session):
+    """The real path (POST /feed/posts/{id}/comments): the comment stands, the author's bell stays quiet."""
+    from src.models.social import Post
+    db_session.add(Post(author_id=test_user_1.id, body="Study"))
+    db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
+    await db_session.commit()
+    post_id = await db_session.scalar(select(Post.id))
+    answer = client.post(f"/api/v1/feed/posts/{post_id}/comments", json={"body": "Nice"},
+                         headers={"Authorization": f"Bearer {token_user_2}"})
+    assert answer.status_code == 201
+    assert await _count(db_session) == 0
+
+
+async def test_a_simul_start_skips_the_notice_to_an_entrant_who_blocked_the_host(client, token_user_1, token_user_2,
+                                                                                 test_user_1, test_user_2,
+                                                                                 db_session):
+    """The real path (POST /simuls/{id}/start): every board is made; only the blocked entrant gets no notice."""
+    from src.core.security import create_user_token
+    from src.models.user import User
+    third = User(username="player3", hashed_password="x")
+    db_session.add(third)
+    await db_session.commit()
+    headers = {"Authorization": f"Bearer {token_user_1}"}
+    simul = client.post("/api/v1/simuls", json={"boards": 2, "color": "white"}, headers=headers).json()
+    for token in (token_user_2, create_user_token(third)):
+        assert client.post(f"/api/v1/simuls/{simul['id']}/join",
+                           headers={"Authorization": f"Bearer {token}"}).json()["joined"]
+    db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
+    await db_session.commit()
+    started = client.post(f"/api/v1/simuls/{simul['id']}/start", headers=headers).json()
+    assert started["status"] == "running" and len(started["boards"]) == 2
+    addressees = (await db_session.execute(select(Notification.user_id).where(Notification.kind == "simul_started")))
+    assert addressees.scalars().all() == [third.id]
