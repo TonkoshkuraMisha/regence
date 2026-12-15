@@ -23,8 +23,8 @@ Forbidden pairs (task 47.3c; section 15.2): the organiser of a Swiss keeps up to
 of entered players apart (forbid_pair, allow_pair; never with the organiser's own entry). arena.py reads them, with the
 blocks inside the field, when it opens a round. The log shows that the pairing was changed, not whom it concerns.
 
-The whole feature is behind CUSTOM_EVENTS_ENABLED (src/core/config.py) until stage 1 is complete: the pairing and
-rounds (47.3, 47.4) and the wizard (47.5).
+The whole feature is behind the CUSTOM_EVENTS_ENABLED switch (src/core/config.py), on since the owner's decision of
+15.12.2026.
 """
 
 from collections.abc import Awaitable, Callable

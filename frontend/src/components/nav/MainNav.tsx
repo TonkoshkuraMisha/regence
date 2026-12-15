@@ -9,7 +9,7 @@
 // (/champions, learn/LegendsPage.tsx).
 // Since 30.11 every group and every page has a colour glyph of our own set (ui/glyphs): the dropdown and the mobile panel
 // show glyph and label side by side, larger and bolder than before, so an entry is recognised at a glance.
-// A page of a feature the server has switched off (custom tournaments until CUSTOM_EVENTS_ENABLED) stays out of the
+// A page of a feature the server has switched off (custom tournaments when CUSTOM_EVENTS_ENABLED, on since 15.12.2026, is turned off) stays out of the
 // menu; the switch comes from GET /beta/config (services/beta.ts, useSiteConfig).
 import {useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';

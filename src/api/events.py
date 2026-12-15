@@ -3,7 +3,7 @@ Custom tournaments (sprint 47; concept - docs/owner-decisions/README.md, section
 entering it (task 47.2: by the audience - a club, a team, an invitation list or an entry code), the organiser's tools
 and log (task 47.5: removing a player with a reason; the log the players see; task 47.3c: a Swiss's forbidden pairs).
 The routes validate the input; the rules are src/services/event_rules.py, the course src/services/events.py. Behind
-CUSTOM_EVENTS_ENABLED until stage 1 is complete (events_off, 404).
+the CUSTOM_EVENTS_ENABLED switch, on since 15.12.2026 (off: events_off, 404).
 """
 
 from datetime import datetime
