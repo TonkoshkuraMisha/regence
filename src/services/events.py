@@ -288,7 +288,8 @@ async def _organiser_games(db: AsyncSession, organizer: User, spec: event_rules.
 
 async def _invited_ids(db: AsyncSession, names: tuple[str, ...], organizer_id: int) -> list[int]:
     """
-    The invited players by username (any case), open accounts only; event_invite_unknown names the first one missing.
+    The invited players by username (any case), open accounts only; event_invite_unknown names the first one missing -
+    a child hidden from the organiser (kid_mode.hidden_kids) counts as missing, exactly like a name that does not exist.
     A player with a block between them and the organiser, either way, is left off the list without a word (owner
     decision 15.12.2026): no invitation row, so no notice and no place in their "for me" list - and the organiser, who
     never sees the list back, does not learn of the block.
@@ -296,6 +297,9 @@ async def _invited_ids(db: AsyncSession, names: tuple[str, ...], organizer_id: i
     wanted = event_rules.invite_names(names)
     found = dict((await db.execute(select(func.lower(User.username), User.id).where(
         func.lower(User.username).in_(wanted), *account_state.open_account()))).tuples().all())
+    # A child hidden from the organiser is an unknown name (task 44.5): naming one must not confirm the child exists.
+    hidden = await kid_mode.hidden_kids(db, organizer_id, found.values())
+    found = {low: user_id for low, user_id in found.items() if user_id not in hidden}
     missing = [shown for low, shown in wanted.items() if low not in found]
     if missing:
         raise DomainError("event_invite_unknown", name=missing[0])
