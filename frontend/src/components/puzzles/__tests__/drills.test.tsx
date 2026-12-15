@@ -188,12 +188,28 @@ describe('generator exercises', () => {
             fireEvent.click(screen.getByTestId('drill-timed'));
         });
         expect(screen.getByTestId('drill-run').textContent).toContain('1:00');
-        // A hidden tab: 45 s pass on the clock while the timer fires only once.
-        vi.setSystemTime(Date.now() + 45_000);
+        // A hidden tab: 45 s pass on the (monotonic) clock while the timer fires only once.
+        const realNow = performance.now.bind(performance);
+        const later = vi.spyOn(performance, 'now').mockImplementation(() => realNow() + 45_000);
         await act(async () => {
             await vi.advanceTimersByTimeAsync(300);
         });
         expect(screen.getByTestId('drill-run').textContent).toContain('0:15');
+        later.mockRestore();
+    });
+
+    it('a jump of the system time does not change the run clock (task 39.71)', async () => {
+        stub((url) => (url.includes('/run/start') ? RUN : url.includes('/run/next') ? {...CAPTURE, run: RUN} : undefined));
+        await openDrills();
+        fireEvent.click(screen.getByTestId('drill-piece-r'));
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('drill-timed'));
+        });
+        vi.setSystemTime(Date.now() + 45_000);      // NTP or a manual change: no time passed for the run
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);
+        });
+        expect(screen.getByTestId('drill-run').textContent).toContain('1:00');
     });
 
     it('the knight does not pin: the buttons are unavailable', async () => {
