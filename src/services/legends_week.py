@@ -103,7 +103,8 @@ async def standings(db: AsyncSession, user_id: int | None = None, today: dt.date
 async def send_week_start(db: AsyncSession, today: dt.date | None = None) -> int:
     """
     The notification "the legends week is open" to players with a finished run in the last NOTIFY_LOOKBACK_WEEKS weeks who
-    have no finished run yet this week and were not notified since this Monday 00:00 UTC. Payload: the week's event key and
+    have no finished run yet this week and were not notified since this Monday 00:00 UTC (also when two runs overlap:
+    notifications.claim_once). Payload: the week's event key and
     its Monday. Returns the number sent.
     """
     monday = week_start(today or dt.datetime.now(dt.UTC).date())
@@ -115,8 +116,12 @@ async def send_week_start(db: AsyncSession, today: dt.date | None = None) -> int
     interested -= {row["user_id"] for row in await week_ranking(db, monday)}
     interested -= set((await db.execute(select(Notification.user_id).where(
         Notification.kind == "legends_week", Notification.created_at >= since))).scalars())
+    sent = 0
     for user_id in sorted(interested):
+        if not await notifications.claim_once("legends_week", monday.isoformat(), user_id):
+            continue            # another run of this week's job has it (task 39.72)
         notification = await notifications.record(db, user_id, "legends_week",
                                                   {"event_key": event.key, "starts_on": monday.isoformat()})
         await notifications.deliver(user_id, notification)
-    return len(interested)
+        sent += 1
+    return sent

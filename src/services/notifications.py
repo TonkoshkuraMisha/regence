@@ -116,3 +116,22 @@ async def mark_read(db: AsyncSession, user_id: int, ids: list[int] | None) -> No
         query = query.where(Notification.id.in_(ids))
     await db.execute(query.values(read_at=datetime.now(UTC)))
     await db.commit()
+
+
+# A scheduled notice claimed for one player and one period (task 39.72) lives this long in Redis: past the longest
+# period that uses it (a week), so the claim outlasts every run of the same period.
+ONCE_MARKER_TTL_S = 8 * 24 * 3600
+
+
+async def claim_once(kind: str, period: str, user_id: int) -> bool:
+    """
+    Whether this run may send the scheduled notice ``kind`` of ``period`` (a day, a week) to the player: an atomic SET NX
+    of a Redis marker, so two runs of the same job (two beat processes during a deploy) never both send it. The jobs
+    still skip the players their database read shows as notified; this closes the gap between that read and the write.
+    A claimed notice that then fails to send is not retried in the period - one reminder too few, never one too many.
+    """
+    from src.db import redis as redis_module
+
+    return bool(await redis_module.redis_client.set(f"notified:{kind}:{period}:{int(user_id)}", "1", nx=True,
+                                                    ex=ONCE_MARKER_TTL_S))
+

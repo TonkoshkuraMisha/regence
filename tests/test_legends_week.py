@@ -115,3 +115,28 @@ async def test_week_start_skips_players_already_playing_this_week(db_session, te
     await _finish(db_session, await time_machine.start(
         db_session, test_user_1, legends_week.event_for_week(monday).key, 600_000, 0), 1, test_user_1.id)
     assert await legends_week.send_week_start(db_session, today) == 0
+
+
+async def test_two_overlapping_runs_send_the_week_notice_once(db_session, test_user_1, monkeypatch):
+    """
+    Task 39.72: a run read "not notified yet", then another run (a second beat during a deploy) sent the notice before
+    this one wrote - both sent it. The per-player claim makes the later run skip the player.
+    """
+    from src.services import notifications
+
+    delivered: list[int] = []
+
+    async def fake_deliver(user_id, notification):
+        delivered.append(user_id)
+
+    monkeypatch.setattr(notifications, "deliver", fake_deliver)
+    today = dt.datetime.now(dt.UTC).date()
+    monday = legends_week.week_window(today)[0]
+    last_week = monday - legends_week.WEEK
+    run = await time_machine.start(db_session, test_user_1, legends_week.event_for_week(last_week).key, 600_000, 0)
+    run.created_at = dt.datetime.combine(last_week, dt.time(12), dt.UTC)
+    await _finish(db_session, run, 2, test_user_1.id)
+
+    assert await notifications.claim_once("legends_week", monday.isoformat(), test_user_1.id)   # the other run
+    assert await legends_week.send_week_start(db_session, today) == 0
+    assert delivered == [] and await _notified(db_session, test_user_1.id) == []
