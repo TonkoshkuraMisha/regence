@@ -24,11 +24,6 @@ from src.services import simuls as service
 # or starting one a child joined named the child).
 SIMUL_NAME_KEYS = ("host", "entrants", "opponent")
 
-async def _shown(db: AsyncSession, viewer: User, payload: JsonObject) -> JsonObject:
-    """A simul's payload as the viewer may see it: every answer that names players goes through here (task 44.12)."""
-    return await kid_mode.mask_hidden_players(db, viewer.id, payload, name_keys=SIMUL_NAME_KEYS)
-
-
 router = APIRouter(dependencies=[Depends(rate_limit("simuls", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
 
 # HTTP statuses of the service refusals; the others are 409 (a conflict with the simul's stage).
@@ -41,6 +36,12 @@ _CODES = {
 
 def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_409_CONFLICT))
+
+
+async def _shown(db: AsyncSession, viewer: User, payload: JsonObject) -> JsonObject:
+    """A simul's payload as the viewer may see it: every answer that names players goes through here (task 44.12)."""
+    return await kid_mode.mask_hidden_players(db, viewer.id, payload, name_keys=SIMUL_NAME_KEYS)
+
 
 
 class SimulRequest(BaseModel):
