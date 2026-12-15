@@ -60,6 +60,8 @@ summary. During the beta, sign-up may need an invite code.
   of pages. On a phone the menu opens as a panel.
 - **The way back** (under the header, on the left): every page that is not itself in the menu shows "← <the page above
   it>" - an event goes back to the list of player tournaments, its table to the event, a lesson to its course.
+- **Your game is on** (a green bar under the header): if you open another page during a live game, the bar names your
+  opponent and its **Back to the board** button returns you to the game in one click. It goes away when the game ends.
 - **Your avatar** (top right): Profile, Settings, Log out, Log out on all devices.
 - **Notifications** (the bell): challenges, correspondence moves, club homework, moderation decisions.
 - **Report a problem** sends a description and the technical trail of the page to the team.
