@@ -3,7 +3,7 @@
 // in one typed place instead of six casts in Chessboard.tsx. Each intent is consumed once and the state is cleared
 // (navigate('.', {replace: true, state: null})), so a reload does not repeat it. Senders: the tournament page
 // (tournamentGame), the masters catalog (guestGame), registration (firstGame), a puzzle's "review with the coach"
-// (analyzeFen), the "Viewing" page (spectate) and a profile's challenge button (challenge).
+// (analyzeFen), the "Viewing" page (spectate), a profile's challenge button (challenge) and the Play menu (newGame).
 
 import type {TournamentGameStart} from '../../services/tournaments';
 import type {FirstGameStart} from '../../services/onboarding';
@@ -22,6 +22,8 @@ export interface BoardRouteIntent {
     spectate?: number;
     /** A player to challenge with a private invitation (17.1). */
     challenge?: string;
+    /** Open the New game window (the Play menu's "New game", task 48.24). */
+    newGame?: boolean;
 }
 
 /** The board's intent from location.state; anything that is not an object is no intent. */

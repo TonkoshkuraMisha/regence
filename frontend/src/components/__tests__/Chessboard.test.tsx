@@ -185,6 +185,49 @@ describe('"New game" step by step (owner scheme 18.11)', () => {
         fireEvent.keyDown(window, {key: 'Escape'});
         expect(screen.queryByTestId('new-game')).toBeNull();
     });
+
+    const IDLE = {
+        '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+        '/profile/matchmaking/queue': () => [],
+        '/profile/games/live': () => [],
+        '/profile/games/my-active': () => ({active: false}),
+    };
+
+    it('four choices (48.24): quick game, with a friend, a bot, and the tournament now leads to the current arena', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({
+            ...IDLE,
+            '/arenas/current': () => ({arena: {id: 77, name: 'Evening blitz', status: 'running', base_minutes: 3, increment_seconds: 0,
+                starts_at: new Date().toISOString(), ends_at: new Date(Date.now() + 3_600_000).toISOString(), players: 4}}),
+        }));
+        renderChessboard();
+        fireEvent.click(await screen.findByTestId('new-game-open'));
+        for (const who of ['human', 'friend', 'bot']) expect(screen.getByTestId(`new-game-who-${who}`)).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByTestId('new-game-who-tournament')).toHaveAttribute('href', '/arenas/77'));
+    });
+
+    it('with no arena named the tournament card leads to the arena list', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({...IDLE, '/arenas/current': () => ({arena: null})}));
+        renderChessboard();
+        fireEvent.click(await screen.findByTestId('new-game-open'));
+        expect(screen.getByTestId('new-game-who-tournament')).toHaveAttribute('href', '/arenas');
+    });
+
+    it('"with a friend" opens the invitation at the start step and is remembered', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({...IDLE, '/arenas/current': () => ({arena: null})}));
+        renderChessboard();
+        fireEvent.click(await screen.findByTestId('new-game-open'));
+        fireEvent.click(screen.getByTestId('new-game-who-friend'));
+        fireEvent.click(screen.getByTestId('new-game-next'));
+        expect(screen.getByTestId('new-game-start-friend')).toContainElement(screen.getByTestId('invite-variant'));
+        expect(localStorage.getItem('regence_new_game_who')).toBe('friend');
+    });
+
+    it('the Play menu\'s "New game" opens the window at once (route state newGame)', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter(IDLE));
+        localStorage.setItem('regence_new_game_who', 'human');
+        render(<MemoryRouter initialEntries={[{pathname: '/', state: {newGame: true}}]}><Chessboard/></MemoryRouter>);
+        expect(await screen.findByTestId('new-game-start-human')).toBeInTheDocument();
+    });
 });
 
 describe('move', () => {

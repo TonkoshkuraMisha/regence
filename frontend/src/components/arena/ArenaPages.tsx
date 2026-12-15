@@ -9,7 +9,7 @@
 // 'match', ConferenceMatches.tsx): instead of a table, the score and boards; there is no "Play": the round games start by themselves.
 // Data: services/arenas.ts, arenasApi (GET /api/v1/arenas, /arenas/current, /arenas/{id}; POST join, ready, remind,
 // leave-waiting); the whole arena state is computed by the server (src/services/arena.py), the client only shows and polls.
-// Routes are App.tsx; ArenaBanner is rendered by LobbyPanel.tsx. Entry is open to any registered player, with no strength thresholds.
+// Routes are App.tsx; ArenaBanner is rendered by LobbyPanel.tsx, TournamentNowCard by the New game window (NewGameDialog.tsx). Entry is open to any registered player, with no strength thresholds.
 
 import {BotMark} from '../PlayerMarks';
 import {PresenceDot} from '../PresenceDot';
@@ -38,6 +38,7 @@ import {ArenaChat} from './ArenaChat';
 import {groupArenas, shownArenas} from './arenaList';
 import type {ArenaGroupKey} from './arenaList';
 import {buttonClasses} from '../ui/Button';
+import {Card} from '../ui';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -469,14 +470,35 @@ export function ArenaPage() {
     );
 }
 
+/** The current (or nearest) arena of the schedule, null until the server answers or when there is none. */
+function useCurrentArena(onError: (err: unknown) => unknown): ArenaInfo | null {
+    const [arena, setArena] = useState<ArenaInfo | null>(null);
+    useEffect(() => {
+        arenasApi.current().then((r) => setArena(r.arena)).catch(onError);
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps -- asked once per mount
+    return arena;
+}
+
+/**
+ * "Tournament now" in the New game window (task 48.24, step 2b): the current or nearest arena in one click, or the arena
+ * list while the server names none. A failed request only leaves the list link: the card is a shortcut, not a page.
+ */
+export function TournamentNowCard() {
+    const {t} = useI18n();
+    const now = useNow();
+    const arena = useCurrentArena(quietFailure('tournament now card'));
+    return (
+        <Card to={arena ? `/arenas/${arena.id}` : '/arenas'} testId="new-game-who-tournament" icon={<Trophy size={22}/>}
+              title={t('newGame.tournament')}
+              description={arena ? `${arenaName(arena, t, false)} - ${timing(arena, now, t)}` : t('newGame.tournamentText')}/>
+    );
+}
+
 /** Lobby announcement: the current (or nearest) arena. */
 export function ArenaBanner() {
     const {t} = useI18n();
     const now = useNow();
-    const [arena, setArena] = useState<ArenaInfo | null>(null);
-    useEffect(() => {
-        arenasApi.current().then((r) => setArena(r.arena)).catch(showFailure('common.networkError'));
-    }, []);
+    const arena = useCurrentArena(showFailure('common.networkError'));
     if (!arena) return null;
     return (
         <Link to={`/arenas/${arena.id}`} data-testid="arena-banner"

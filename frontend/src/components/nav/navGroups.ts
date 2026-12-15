@@ -24,8 +24,11 @@ export interface NavItem {
     label: MessageKey;
     /** Colour glyph shown before the label. */
     glyph: GlyphName;
-    /** Route state for a page that opens in a given mode (the puzzle page reads {mode}, as from the daily workout). */
-    state?: { mode: Mode };
+    /**
+     * Route state for a page that opens in a given mode: the puzzle page reads {mode} (as from the daily workout), the
+     * board {newGame} - the New game window open at once (chessboard/routeIntent.ts).
+     */
+    state?: { mode: Mode } | { newGame: true };
     /** Shown only to a signed-in player (the page has nothing for a guest). */
     signedIn?: boolean;
     /** Hidden in kid mode (feed and messages, src/services/kid_mode.py). */
@@ -81,7 +84,7 @@ export const NAV_GROUPS: NavGroup[] = [
         prefixes: ['/', '/tournaments', '/events', '/arenas', '/conferences', '/time-machine', '/masters', '/play/960', '/correspondence',
             '/simuls'],
         items: [
-            {to: '/', label: 'nav.items.newGame', glyph: 'newGame', section: 'now'},
+            {to: '/', label: 'nav.items.newGame', glyph: 'newGame', section: 'now', state: {newGame: true}},
             {to: '/arenas', label: 'nav.items.arenas', glyph: 'arena', section: 'tournaments', tab: 'people'},
             {to: '/events', label: 'nav.items.events', glyph: 'calendar', feature: 'customEvents', section: 'tournaments', tab: 'people'},
             {to: '/tournaments', label: 'nav.items.tournaments', glyph: 'trophy', section: 'tournaments', tab: 'bots'},

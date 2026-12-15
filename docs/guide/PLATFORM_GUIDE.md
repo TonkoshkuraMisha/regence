@@ -118,6 +118,9 @@ privacy `/privacy`, terms `/terms`, moderation transparency `/transparency`, abo
 
 On **Play → New game** (`/`):
 
+- **The New game window** opens straight from the menu and starts with four choices: **Quick game** (a player of your
+  time control), **With a friend** (the invitation link or challenge), **A bot** and **Tournament now** (the current or
+  nearest arena in one click). Your last choice is remembered, so next time the window opens at its start step.
 - **Your activity.** Signed in, you see your last three months in the left column: one square per day, greener for
   more games, plus today's games, how many days in a row you have played and your best run of the year. A day not yet played does not
   break the run; the day changes at 00:00 UTC. The calendar hides while a game is on; the whole year is in your profile.
