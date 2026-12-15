@@ -1390,6 +1390,11 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
   bit for bit against an endorsed engine, so pairings are not for FIDE rating. Tests: `tests/test_swiss_pairing.py`
   (a round worked out by the rules, whole tournaments of 8-100 players: no rematch, colours never three in a row or two
   apart).
+- **Addition (15.12.2026, task 47.3c):** a criterion above all of these - pairs the caller asks to avoid (a custom
+  Swiss's forbidden pairs and players with a block between them, owner decision of 10.12.2026, sections 15.2 and 15.4:
+  "not paired, if it is possible"). Being a weight, not a hard rule, it never leaves a player without a game: such a
+  pair still meets when no other complete pairing exists, and it outranks a rematch. FIDE C.04.3 has no such
+  criterion; it is the organiser's, as in other sites' Swiss events.
 - **Status of the first version:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
 - **Context:** Swiss events here are short and small: daily arena Swisses of 5 rounds and bot tournaments of 6 or 8
   players (4 or 5 rounds, `tournament_rules.SWISS_ROUNDS`). Their pairings are not submitted for FIDE rating.

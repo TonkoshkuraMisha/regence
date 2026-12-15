@@ -70,7 +70,7 @@ from src.db import redis as redis_module
 from src.db.dialect import dialect_insert
 from src.models import game_outcome
 from src.models.arena import ARENA_FORMATS, Arena, ArenaGame, ArenaPlayer, ArenaReminder
-from src.models.event import Event
+from src.models.event import Event, EventForbiddenPair
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
 from src.services import arena_results, arena_schedule, contact_rules, event_rules, player_kinds, tiebreaks
@@ -971,12 +971,26 @@ async def _open_round(db: AsyncSession, arena: Arena, now: datetime) -> list[Jso
     # The real points of the table (a Swiss win is 2 arena points): a bye and a game against a player no longer pairable
     # count, though neither is a record of the replay (task 47.3).
     table_points = {seat_of[p.user_id]: p.score / points(1.0, 0) for p in pairable}
+    # A custom Swiss keeps apart its organiser's forbidden pairs and players with a block between them (task 47.3c;
+    # owner decision of 10.12.2026, section 15.4) while any other complete pairing exists; a site Swiss is unchanged.
+    avoid = await _pairs_to_avoid(db, event, players, seat_of) if event is not None else set()
     # The matching is CPU work (about 3 s for a full division of 256, task 47.3). In a thread the event loop keeps
     # serving - moves and clocks go on - though slower for those seconds, as the pure-Python matching shares the GIL;
     # the arena row stays locked, so nobody else opens this round.
-    pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records, table_points)
+    pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records, table_points, avoid)
     return [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
             for white_seat, black_seat in pairs]
+
+
+async def _pairs_to_avoid(db: AsyncSession, event: Event, players: list[ArenaPlayer],
+                          seat_of: dict[int, int]) -> set[frozenset[int]]:
+    """The seats a custom Swiss's round keeps apart: the organiser's forbidden pairs and the blocks inside the field."""
+    user_of_entry = {p.id: p.user_id for p in players}
+    forbidden = (await db.execute(select(EventForbiddenPair.first_entry, EventForbiddenPair.second_entry)
+                                  .where(EventForbiddenPair.event_id == event.id))).tuples().all()
+    pairs = [(user_of_entry[a], user_of_entry[b]) for a, b in forbidden if a in user_of_entry and b in user_of_entry]
+    pairs += await contact_rules.blocked_pairs(db, seat_of)
+    return event_rules.seats_to_avoid(pairs, seat_of)
 
 
 async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlayer], now: datetime,

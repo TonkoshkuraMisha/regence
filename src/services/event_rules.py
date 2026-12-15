@@ -13,6 +13,7 @@ come with task 47.6. The time control itself is checked by matchmaker.validate_t
 game between people.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -53,6 +54,9 @@ NO_SHOWS_TO_WITHDRAW = 2
 # New tournaments a day per organiser, whatever the level: a cancel-and-create loop is a spam channel too. Counted from
 # the tournaments created (cancelled ones too), so a refused attempt does not use up the day.
 CREATED_PER_DAY = 10
+# Pairs of players an organiser may keep apart in one Swiss (task 47.3c; owner decision of 10.12.2026, section 15.2:
+# "at most a few pairs" - siblings, players of one coach). More would let an organiser steer the pairing.
+FORBIDDEN_PAIRS_MAX = 10
 
 
 @dataclass(frozen=True)
@@ -227,3 +231,32 @@ def ends_at(spec: EventSpec, game_length: timedelta) -> datetime:
     if spec.format == "arena":
         return spec.starts_at + timedelta(minutes=spec.minutes)
     return spec.starts_at + spec.rounds * game_length
+
+
+def check_forbidden_pair(event_format: str, first: int, second: int, organiser_entry: int | None) -> tuple[int, int]:
+    """
+    A pair of entries the organiser keeps apart (task 47.3c), smaller id first as it is stored. Refusals:
+    event_pairs_swiss_only (an arena pairs whoever is free, it has no rounds to plan), event_pair_invalid (one entry
+    twice), event_pair_self - the organiser's own entry: an organiser who plays may not choose whom they avoid.
+    """
+    if event_format != "swiss":
+        raise DomainError("event_pairs_swiss_only")
+    if first == second:
+        raise DomainError("event_pair_invalid")
+    if organiser_entry in (first, second):
+        raise DomainError("event_pair_self")
+    return (first, second) if first < second else (second, first)
+
+
+def check_forbidden_count(stored: int) -> None:
+    """One more forbidden pair while stored are kept: at most FORBIDDEN_PAIRS_MAX. Refusal: event_pairs_limit."""
+    if stored >= FORBIDDEN_PAIRS_MAX:
+        raise DomainError("event_pairs_limit", max=FORBIDDEN_PAIRS_MAX)
+
+
+def seats_to_avoid(user_pairs: Iterable[tuple[int, int]], seat_of: dict[int, int]) -> set[frozenset[int]]:
+    """
+    The pairs of seats a round keeps apart (swiss_pairing criterion 0): the organiser's forbidden pairs and the players
+    with a block between them, both given as user ids; a player without a seat in this round is no constraint.
+    """
+    return {frozenset((seat_of[a], seat_of[b])) for a, b in user_pairs if a in seat_of and b in seat_of and a != b}
