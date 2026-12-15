@@ -90,7 +90,12 @@ def _body(**changes) -> dict:
             "starts_at": start.isoformat(), "max_players": 16, "rounds": 5, **changes}
 
 
-def test_events_are_off_until_stage_one_is_complete(client, token_user_1):
+def test_events_are_on_by_default_and_the_switch_still_turns_them_off(client, token_user_1, monkeypatch):
+    # Owner decision 15.12.2026: custom tournaments are on; CUSTOM_EVENTS_ENABLED stays as a kill switch.
+    from src.core.config import Settings
+
+    assert Settings.model_fields["CUSTOM_EVENTS_ENABLED"].default is True
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", False)
     refused = client.post(API, json=_body(), headers=auth(token_user_1))
     assert (refused.status_code, refused.json()["detail"]["code"]) == (404, "events_off")
     assert client.get(f"{API}/1").json()["detail"]["code"] == "events_off"

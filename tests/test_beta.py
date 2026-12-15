@@ -54,10 +54,12 @@ def invite_only(monkeypatch):
 
 # --- site settings ----------------------------------------------------------------------------------------------
 
-def test_config_defaults_open_registration_and_no_community_link(client):
+def test_config_defaults_open_registration_and_no_community_link(client, monkeypatch):
+    # custom_events mirrors the server's switch (on by default since the owner's decision of 15.12.2026).
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
     assert client.get(f"{API}/config").json() == {
         "invite_only": False, "community_url": None, "version": settings.VERSION, "google_sign_in": False,
-        "turnstile_site_key": None, "custom_events": False}
+        "turnstile_site_key": None, "custom_events": True}
 
 
 @pytest.mark.parametrize(("value", "shown"), [
