@@ -18,7 +18,7 @@ from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
@@ -44,7 +44,19 @@ router = APIRouter(prefix="/account", tags=["Account"], dependencies=[Depends(se
 
 
 class DeleteAccountRequest(BaseModel):
-    password: str = Field(..., min_length=1, max_length=128)
+    """
+    Deleting the account: the password, or - on an account with a guardian code (a child's) - the guardian code instead
+    (task 39.88): a child who signed up with Google has no usable password, and the guardian may close the child's
+    account. Exactly one of the two.
+    """
+    password: str | None = Field(None, min_length=1, max_length=128)
+    guardian_code: str | None = Field(None, min_length=1, max_length=kid_mode.GUARDIAN_CODE_MAX_LENGTH)
+
+    @model_validator(mode="after")
+    def one_secret(self) -> DeleteAccountRequest:
+        if (self.password is None) == (self.guardian_code is None):
+            raise ValueError("password or guardian_code")
+        return self
 
 
 # A simple check of the address shape; the real check is the e-mail with a link.
@@ -183,12 +195,17 @@ async def delete_my_account(
         db: AsyncSession = Depends(get_db),
 ) -> JsonObject:
     """
-    Deletion of one's own account with password confirmation (src/services/account.py). The account is closed and the
-    player logged out at once; after ACCOUNT_DELETION_GRACE_DAYS the data is erased and the name anonymised, games stay with
-    the opponents. Until then logging in with the password offers to restore it. Returns delete_after (ISO time). While a
-    game is in progress - refusal 409 account_in_game.
+    Deletion of one's own account (src/services/account.py), confirmed by the password - or, on a child's account, by
+    the guardian code (400 guardian_code_wrong; a code on an account without one is a wrong password). An adult who signed
+    up with Google has no usable password: they set one with the reset link first (the confirmed Google address is kept).
+    The account is closed and the player logged out at once; after ACCOUNT_DELETION_GRACE_DAYS the data is erased and
+    the name anonymised, games stay with the opponents. Until then logging in with the password offers to restore it.
+    Returns delete_after (ISO time). While a game is in progress - refusal 409 account_in_game.
     """
-    await _check_password(db, user, payload.password)
+    if payload.guardian_code is not None and user.kid_guardian_hash is not None:
+        await _check_secret(db, user, payload.guardian_code, user.kid_guardian_hash, "guardian_code_wrong")
+    else:
+        await _check_password(db, user, payload.password or "")
     when = await service.request_deletion(db, user)
     return {"delete_after": when.isoformat()}
 

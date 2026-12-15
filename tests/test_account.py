@@ -108,6 +108,42 @@ def _login(client, name: str):
     return client.post("/api/v1/auth/login", data={"username": name, "password": PASSWORD})
 
 
+GUARDIAN_CODE = "guardian-code-42"
+
+
+async def test_a_childs_account_is_deleted_with_the_guardian_code(client, db_session, test_user_1, token_user_1):
+    """
+    Task 39.88: a child who signed up with Google has no usable password; the guardian code confirms the deletion of a
+    child's account instead (the guardian may close it). A wrong code is guardian_code_wrong; the child's password still
+    works too - nothing a child could do before is taken away.
+    """
+    user_id = test_user_1.id
+    test_user_1.hashed_password = get_password_hash("unusable-random-" + "x" * 40)   # as a Google sign-up leaves it
+    test_user_1.kid_mode = True
+    test_user_1.kid_guardian_hash = get_password_hash(GUARDIAN_CODE)
+    await db_session.commit()
+    wrong = client.post(f"{API}/delete", headers=auth(token_user_1), json={"guardian_code": "not-the-code"})
+    assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "guardian_code_wrong"
+    done = client.post(f"{API}/delete", headers=auth(token_user_1), json={"guardian_code": GUARDIAN_CODE})
+    assert done.status_code == 200 and done.json()["delete_after"]
+    db_session.expire_all()
+    assert (await db_session.get(User, user_id)).deletion_requested_at is not None
+
+
+async def test_a_guardian_code_does_not_open_an_adult_account_and_one_secret_is_required(
+        client, db_session, test_user_1, token_user_1):
+    user_id = test_user_1.id
+    await with_password(db_session, test_user_1)
+    code = client.post(f"{API}/delete", headers=auth(token_user_1), json={"guardian_code": PASSWORD})
+    assert code.status_code == 400 and code.json()["detail"]["code"] == "wrong_current_password"
+    assert client.post(f"{API}/delete", headers=auth(token_user_1), json={}).status_code == 422
+    both = client.post(f"{API}/delete", headers=auth(token_user_1),
+                       json={"password": PASSWORD, "guardian_code": GUARDIAN_CODE})
+    assert both.status_code == 422
+    db_session.expire_all()
+    assert (await db_session.get(User, user_id)).deletion_requested_at is None
+
+
 async def test_delete_closes_the_account_and_login_offers_restore(client, db_session, test_user_1, token_user_1):
     await with_password(db_session, test_user_1)
     user_id, name = test_user_1.id, test_user_1.username

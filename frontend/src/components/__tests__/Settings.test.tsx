@@ -270,6 +270,30 @@ describe('Settings: my data (task 17.5)', () => {
         expect(gameSocket.disconnect).toHaveBeenCalled();
     });
 
+    it('a child\'s account may confirm the deletion with the guardian code (task 39.88)', async () => {
+        const fetchMock = vi.fn(async (url: string) => (url.includes('/profile/me')
+            ? response(200, {kid_guardian_code: true}) : response(204)));
+        vi.stubGlobal('fetch', fetchMock);
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        const onAccountDeleted = vi.fn();
+        renderSettings({onAccountDeleted});
+        fireEvent.click(await screen.findByTestId('settings-delete-by-guardian'));
+        expect(screen.getByTestId('settings-delete-password')).toHaveAttribute('placeholder', 'Guardian code');
+        fireEvent.change(screen.getByTestId('settings-delete-password'), {target: {value: 'guardian-code-42'}});
+        fireEvent.click(screen.getByTestId('settings-delete'));
+        await waitFor(() => expect(onAccountDeleted).toHaveBeenCalled());
+        const [, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])
+            .find(([url]) => String(url).includes('/account/delete')) as [string, RequestInit];
+        expect(JSON.parse(String(init.body))).toEqual({guardian_code: 'guardian-code-42'});
+    });
+
+    it('an adult account has no guardian-code option', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => response(200, {kid_guardian_code: false})));
+        renderSettings();
+        await screen.findByTestId('settings-delete');
+        expect(screen.queryByTestId('settings-delete-by-guardian')).toBeNull();
+    });
+
     it('a game in progress — the server text, the account is not deleted', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => response(409, {detail: {code: 'account_in_game'}})));
         vi.spyOn(window, 'confirm').mockReturnValue(true);

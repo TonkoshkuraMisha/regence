@@ -363,6 +363,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 **Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,
 messages and posts are erased; your games stay in your opponents' history, where you are shown as "Deleted player", with no profile.
+The deletion is confirmed with the password; a child's account may use the guardian code instead. An account made with
+Google sets a password first (Sign in → Forgot password).
 
 **On a phone:** open the site and choose "Add to home screen" / "Install" - it works like an app.
 
