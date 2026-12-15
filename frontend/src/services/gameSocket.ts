@@ -4,9 +4,11 @@
 // automatically (a pause from RECONNECT_DELAY_MS doubling up to MAX_RECONNECT_DELAY_MS, with a random spread; longer after
 // a "too often" refusal) with the newest access token - a 401 on the ticket refreshes the session once before it means
 // logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); a ticket request
-// unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28); messages sent
+// unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28), and an
+// answer without a ticket (a proxy page) is a failed attempt, retried after the pause (48.16); messages sent
 // while offline are flushed
-// once connected (chat and probes bounded by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS; game actions always wait - 39.31). Components subscribe to events by name (on / off) and send actions via send(name,
+// once connected (chat and probes bounded by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS; game actions always wait - 39.31). Components subscribe to events by name (on / off; a SocketListener declares the fields it reads,
+// never `any` - 48.16) and send actions via send(name,
 // data). Server — src/api/websockets.py: the action name is looked up in ACTION_HANDLERS, replies and broadcasts arrive
 // as messages {event: name, ...data}; a subscription to '*' receives all events. Each listener gets the event on its
 // own: one that throws is logged with the event name and does not keep it from the others (39.30).
