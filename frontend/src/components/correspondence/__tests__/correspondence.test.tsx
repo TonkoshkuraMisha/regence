@@ -170,4 +170,47 @@ describe('CorrespondenceGamePage', () => {
         expect(screen.getByTestId('corr-archive')).toHaveAttribute('href', '/game/77');
         expect(screen.queryByTestId('corr-resign')).not.toBeInTheDocument();
     });
+
+    it('a failed first load offers "Try again", which loads the game (task 39.71)', async () => {
+        let up = false;
+        vi.stubGlobal('fetch', vi.fn(async () => (up
+            ? {ok: true, status: 200, json: async () => GAME}
+            : Promise.reject(new TypeError('Failed to fetch'))) as Response));
+        renderGame();
+        expect(await screen.findByTestId('corr-load-failed')).toBeInTheDocument();
+        up = true;
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('corr-load-failed-retry'));
+        });
+        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Your move');
+        expect(screen.queryByTestId('corr-load-failed')).not.toBeInTheDocument();
+    });
+
+    it('a failed poll is shown only until the next answer arrives (task 39.71)', async () => {
+        vi.useFakeTimers();
+        try {
+            let up = true;
+            const waiting = {...GAME, my_turn: false, turn: 'black' as const};
+            vi.stubGlobal('fetch', vi.fn(async () => (up
+                ? {ok: true, status: 200, json: async () => waiting}
+                : Promise.reject(new TypeError('Failed to fetch'))) as Response));
+            renderGame();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(0);
+            });
+            expect(screen.getByTestId('corr-status')).toHaveTextContent('Waiting for the opponent');
+            up = false;
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(15_000);
+            });
+            expect(screen.getByTestId('corr-load-failed')).toBeInTheDocument();
+            up = true;
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(15_000);
+            });
+            expect(screen.queryByTestId('corr-load-failed')).not.toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

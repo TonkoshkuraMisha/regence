@@ -23,7 +23,7 @@ import {solutionSan, toMove} from './puzzleNotation';
 import {SolutionReplay} from './SolutionReplay';
 import type {ReplayView} from './SolutionReplay';
 import {quietFailure} from '../../services/failures';
-import {COUNTDOWN_TICK_MS, secondsUntil} from '../../services/countdown';
+import {COUNTDOWN_TICK_MS, countdownNow, secondsUntil} from '../../services/countdown';
 import {buttonClasses} from '../ui/Button';
 
 /** Exercise stage: idle -> loading -> solving -> waiting (waiting for the server or the opponent's reply) -> done. */
@@ -143,7 +143,7 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
         setSecondsLeft(run.seconds_left);
         // Counted from the deadline, not by ticks (task 45.19): a hidden tab slows its timers down, and a count of
         // ticks then showed more time than the server's clock gives.
-        const deadline = Date.now() + run.seconds_left * 1000;
+        const deadline = countdownNow() + run.seconds_left * 1000;
         const interval = setInterval(() => setSecondsLeft(secondsUntil(deadline)), COUNTDOWN_TICK_MS);
         return () => clearInterval(interval);
     }, [run?.combo, run === null]); // eslint-disable-line react-hooks/exhaustive-deps -- one countdown per run, from its deadline
