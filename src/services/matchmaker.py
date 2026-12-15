@@ -66,7 +66,7 @@ from src.services import account_state, contact_rules, drain, lag_probe, player_
 from src.services.game_engine import game_variant, starting_side
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
-from src.services.rating import classify_time_control
+from src.services.rating import classify_time_control, rated_game
 
 if TYPE_CHECKING:  # types only: both modules import this one on use
     from src.services.connection_manager import ConnectionManager
@@ -567,6 +567,9 @@ class Matchmaker:
         odds = odds or {}
         start_fen = odds.get("start_fen")
         white_ms, black_ms = odds.get("white_time_ms", base_time), odds.get("black_time_ms", base_time)
+        # The last word on every lobby path (a challenge, a link, a rematch, a seek taken): a flagged player's game is
+        # never rated (task 39.83), even when the flag came after the challenge was published.
+        is_rated = rated_game(is_rated, white_user, black_user)
 
         category = classify_time_control(base_time, inc_time)
         white_rating = white_user.rating_for(category)
