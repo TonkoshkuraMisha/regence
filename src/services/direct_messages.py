@@ -81,12 +81,12 @@ async def check_write(db: AsyncSession, sender: User, recipient: User) -> None:
         raise DomainError("dm_closed")
 
 
-async def write_refusal(db: AsyncSession, sender: User, recipient: User) -> str | None:
-    """None -- may write; otherwise the reason code."""
+async def write_refusal(db: AsyncSession, sender: User, recipient: User) -> DomainError | None:
+    """None -- may write; otherwise the refusal (its code and parameters: writing_banned names the ban's end)."""
     try:
         await check_write(db, sender, recipient)
     except DomainError as exc:
-        return exc.code
+        return exc
     return None
 
 

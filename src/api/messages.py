@@ -66,12 +66,13 @@ async def unread(db: AsyncSession = Depends(get_db), user: User = Depends(get_cu
 @router.get("/with/{username}", response_model=None)
 async def conversation(username: str, before_id: int | None = Query(None, ge=1), db: AsyncSession = Depends(get_db),
                        user: User = Depends(get_current_user)) -> JsonObject:
-    """A conversation (older messages first) and whether one can write now (otherwise - the reason code)."""
+    """A conversation (older messages first) and whether one can write now (otherwise - the reason code and its params)."""
     other = await _player(db, username, user)
-    reason = await dm.write_refusal(db, user, other)
+    refusal = await dm.write_refusal(db, user, other)
     return {"username": other.username, "avatar": other.avatar, **await player_marks.of_user(db, other),
             "messages": await dm.thread(db, user, other, before_id),
-            "can_write": reason is None, "reason": reason,
+            "can_write": refusal is None, "reason": refusal.code if refusal else None,
+            "reason_params": refusal.params if refusal else {},
             "blocked": await dm.is_blocked(db, user.id, other.id)}
 
 

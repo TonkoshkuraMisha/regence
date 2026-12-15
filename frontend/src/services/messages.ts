@@ -72,9 +72,11 @@ export interface Thread {
     username: string;
     avatar: string | null;
     messages: DirectMessage[];
-    /** Whether one can write now; if not — reason: a reason code from the server (text — from the catalog). */
+    /** Whether one can write now; if not — reason: a reason code from the server (text — from the catalog) and its
+     *  parameters (writing_banned: until, the end of the ban). */
     can_write: boolean;
     reason: string | null;
+    reason_params?: Record<string, unknown>;
     blocked: boolean;
 }
 
