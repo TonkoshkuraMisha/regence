@@ -20,7 +20,7 @@ import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
-import {getToken} from '../../services/authToken';
+import {getToken, onTokenChange} from '../../services/authToken';
 import {arenasApi, clock, conferenceKey, controlLabel, secondsUntil} from '../../services/arenas';
 import type {ArenaDetail, ArenaInfo} from '../../services/arenas';
 import {ArenaLeague} from './ArenaLeague';
@@ -497,14 +497,23 @@ export function TournamentNowCard() {
 /**
  * "You are in the arena X: another game pauses it" (task 48.24, step 3; owner decision 16.12.2026 - allowed, with a
  * warning). Shown where another game starts: the New game window and the bot tournament pages. The player's running
- * arena comes from GET /arenas/mine; a guest asks nothing, a failed request shows nothing (the warning is a hint).
+ * arena comes from GET /arenas/mine, asked at mount and on every change of the session; a guest asks nothing, a failed
+ * request shows nothing (the warning is a hint).
  */
 export function ArenaPauseNotice() {
     const {t} = useI18n();
     const [arena, setArena] = useState<ArenaInfo | null>(null);
+    // Asked again when the session changes: a page opened directly mounts before the session is restored.
     useEffect(() => {
-        if (!getToken()) return;
-        arenasApi.mine().then((r) => setArena(r.arena)).catch(quietFailure('arena pause notice'));
+        const ask = (token: string | null) => {
+            if (!token) {
+                setArena(null);
+                return;
+            }
+            arenasApi.mine().then((r) => setArena(r.arena)).catch(quietFailure('arena pause notice'));
+        };
+        ask(getToken());
+        return onTokenChange(ask);
     }, []);
     if (!arena) return null;
     return (

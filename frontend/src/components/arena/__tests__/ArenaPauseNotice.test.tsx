@@ -2,7 +2,7 @@
 // The warning before another game for a player in a running arena (task 48.24, step 3; owner decision 16.12.2026 -
 // allowed, with a warning): named from GET /arenas/mine, with the way back; nothing for a guest, for no arena or a failed
 // request; on the bot tournament pages, not on the arena list.
-import {render, screen, waitFor} from '@testing-library/react';
+import {act, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {ArenaPauseNotice} from '../ArenaPages';
@@ -10,7 +10,7 @@ import {TournamentTabs} from '../../nav/TournamentTabs';
 import {clearToken, setToken} from '../../../services/authToken';
 import {mockFetchRouter} from '../../../test/mocks';
 
-const RUNNING = {arena: {id: 41, name: 'Evening blitz', status: 'running', base_minutes: 3, increment_seconds: 0,
+const RUNNING = {arena: {id: 41, schedule_key: null, format: 'arena', status: 'running', base_time_ms: 180_000, increment_ms: 0,
     starts_at: new Date().toISOString(), ends_at: new Date(Date.now() + 3_600_000).toISOString(), players: 6}};
 
 afterEach(() => {
@@ -36,6 +36,16 @@ describe('ArenaPauseNotice', () => {
         setToken('jwt');
         render(<MemoryRouter><ArenaPauseNotice/></MemoryRouter>);
         await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        expect(screen.queryByTestId('arena-pause-notice')).toBeNull();
+    });
+
+    it('a page opened before the session is restored asks once the session is there', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({'/arenas/mine': () => RUNNING}));
+        render(<MemoryRouter><ArenaPauseNotice/></MemoryRouter>);
+        expect(screen.queryByTestId('arena-pause-notice')).toBeNull();
+        act(() => setToken('jwt'));
+        expect(await screen.findByTestId('arena-pause-notice')).toBeInTheDocument();
+        act(() => clearToken());
         expect(screen.queryByTestId('arena-pause-notice')).toBeNull();
     });
 

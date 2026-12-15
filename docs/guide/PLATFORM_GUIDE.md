@@ -257,7 +257,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   returns you while entry is open (a conference match board cannot be left). The table comes first on the arena page,
   your row is marked and your place is named above it. After an arena game the board takes you back to the table by itself
   in five seconds (the big **Back to the tournament** button under the result counts them down and goes at once), opens it
-  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game. Under the table is the **tournament chat**: the participants write, anyone
+  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game. You may
+  play another game while you are in an arena: the New game window and the pages of tournaments with bots then remind you
+  that a game there pauses the arena (no new opponent comes until you are back) and offer the way back. Under the table is the **tournament chat**: the participants write, anyone
   signed in reads, and a line can be reported with its flag (it is off in kid mode).
 - **Tournaments by players** (`/events`; the menu item and the card on `/tournaments` appear once the site turns the
   feature on): any signed-in player may organise an arena (20-180 minutes) or a Swiss (3-15 rounds) with the wizard at

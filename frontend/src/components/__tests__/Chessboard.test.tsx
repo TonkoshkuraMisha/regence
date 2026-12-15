@@ -196,7 +196,7 @@ describe('"New game" step by step (owner scheme 18.11)', () => {
     it('four choices (48.24): quick game, with a friend, a bot, and the tournament now leads to the current arena', async () => {
         vi.stubGlobal('fetch', mockFetchRouter({
             ...IDLE,
-            '/arenas/current': () => ({arena: {id: 77, name: 'Evening blitz', status: 'running', base_minutes: 3, increment_seconds: 0,
+            '/arenas/current': () => ({arena: {id: 77, schedule_key: null, format: 'arena', status: 'running', base_time_ms: 180_000, increment_ms: 0,
                 starts_at: new Date().toISOString(), ends_at: new Date(Date.now() + 3_600_000).toISOString(), players: 4}}),
         }));
         renderChessboard();
