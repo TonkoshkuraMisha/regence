@@ -564,6 +564,18 @@ const RETIRED_PIECE_SETS: Record<string, string> = {
 
 /** The set every new player starts with (free licence, classic look). */
 export const DEFAULT_PIECE_SET = 'chessnut';
+/** The board every new player starts with, and the one shown for an unknown theme key. */
+export const DEFAULT_BOARD_THEME = 'walnut';
+
+/** The board theme of a key; an unknown key (a retired theme, a damaged setting) shows the default board. */
+export function boardThemeOf(key: string | null | undefined): BoardTheme {
+    return (key ? BOARD_THEMES[key] : undefined) ?? BOARD_THEMES[DEFAULT_BOARD_THEME];
+}
+
+/** The piece set of a key; an unknown key shows the default set. */
+export function pieceSetOf(key: string | null | undefined): PieceSetConfig {
+    return (key ? PIECE_SETS[key] : undefined) ?? PIECE_SETS[DEFAULT_PIECE_SET];
+}
 
 /** localStorage keys of the board look chosen in this browser (it does not go to the server). */
 const BOARD_THEME_STORAGE_KEY = 'regence_board_theme';
@@ -574,7 +586,7 @@ export function getSavedBoardThemeKey(): string {
         const saved = readStored(BOARD_THEME_STORAGE_KEY);
         if (saved && BOARD_THEMES[saved]) return saved;
     }
-    return 'walnut';
+    return DEFAULT_BOARD_THEME;
 }
 
 /** Remembers the board theme in this browser (services/storage: an unavailable storage keeps it for this visit). */
@@ -639,7 +651,7 @@ export function setAnalysisAppearance(board: string | null, pieces: string | nul
 }
 
 export function getPieceSvgUrl(pieceSetKey: string, color: string, type: string): string {
-    const setConfig = PIECE_SETS[pieceSetKey] || PIECE_SETS[DEFAULT_PIECE_SET];
+    const setConfig = pieceSetOf(pieceSetKey);
     return `/assets/pieces/${setConfig.folder}/${color}${type.toUpperCase()}.svg`;
 }
 
@@ -648,8 +660,8 @@ export function getHarmoniousPieceStyle(
     boardThemeKey: string,
     pieceColor: string
 ): { width: string; height: string; filter: string } {
-    const setConfig = PIECE_SETS[pieceSetKey] || PIECE_SETS[DEFAULT_PIECE_SET];
-    const theme = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut;
+    const setConfig = pieceSetOf(pieceSetKey);
+    const theme = boardThemeOf(boardThemeKey);
     const isWhite = pieceColor === 'w';
     const size = `${setConfig.scalePercent}%`;
 

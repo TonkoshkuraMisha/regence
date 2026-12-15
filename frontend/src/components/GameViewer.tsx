@@ -23,7 +23,6 @@ import {Chess} from 'chess.js';
 import {ArrowLeft, Download, Loader2, Sword, Palette, Cpu, Sparkles, Volume2, VolumeX, Crown, Share2} from 'lucide-react';
 import {gameDisplayDate} from '../services/gameDates';
 import {
-    BOARD_THEMES,
     MIN_BOARD_SIZE,
     getMaxViewportBoardSize,
     getDefaultBoardSize
@@ -49,6 +48,7 @@ import {
     lastMoveColor,
     saveBoardThemeKey,
     savePieceSetKey,
+    boardThemeOf,
 } from '../config/boardAppearance';
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
@@ -149,7 +149,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     const notationScrollRef = useRef<HTMLDivElement>(null);
 
-    const activeTheme = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut;
+    const activeTheme = boardThemeOf(boardThemeKey);
 
     const playAudio = useCallback((type: SoundEventType) => {
         soundEngine.play(type);
