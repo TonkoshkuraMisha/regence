@@ -201,7 +201,7 @@ export const en = {
         s1Title: 'Account',
         s1Body: 'Username, a password hash (never the password itself), your settings, and optionally a confirmed e-mail address and country.',
         s2Title: 'Games and progress',
-        s2Body: 'Your games and moves, ratings, lesson, puzzle and drill progress, tournaments and imported games.',
+        s2Body: 'Your games and moves, ratings, lesson, puzzle and drill progress, tournaments and imported games. Each puzzle attempt is kept for a year; after that only its counts remain, so your statistics do not change.',
         s3Title: 'Fair-play data',
         s3Body: 'Raw move timing (move time, window focus, premoves, network delay) is kept for 90 days after a game ends so a fair-play decision can be appealed; afterwards only a summary remains.',
         s4Title: 'Sign-in and analytics',

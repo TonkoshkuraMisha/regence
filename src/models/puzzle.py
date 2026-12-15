@@ -179,6 +179,27 @@ class PuzzleAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
+# The theme of a PuzzleAttemptTotal row that counts every attempt, a puzzle without a theme included.
+ALL_THEMES = "*"
+
+
+class PuzzleAttemptTotal(Base):
+    """
+    What a player's puzzle attempts leave behind once they are deleted after a year (retention, owner decision 15.12.2026;
+    src/services/data_retention.py, the only writer): the counts by theme, so the skill map (services/skills.py) and the
+    achievements' solved count (services/achievements.py) stay as they were. A row per player and theme; the row of
+    ALL_THEMES counts every attempt and keeps clean_tail - the clean solves (solved, no hint) at the newest end of the
+    deleted attempts, which the solve streak (services/puzzles.streak) continues when every kept attempt is clean.
+    """
+    __tablename__ = "puzzle_attempt_totals"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    theme: Mapped[str] = mapped_column(String(40), primary_key=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    solved: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    clean_tail: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
 class PuzzleTimedScore(Base):
     """
     A player's best score in a timed run for a week (the leaderboard, task 26.1): a row per player, run length

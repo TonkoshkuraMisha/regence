@@ -73,7 +73,14 @@ from src.models.patreon import PatreonEvent
 from src.models.personality import BotPersonality
 from src.models.product_event import ProductEvent
 from src.models.push import PushSubscription
-from src.models.puzzle import DrillRecord, PersonalPuzzle, PuzzleAttempt, PuzzleTimedScore, ThemeProgress
+from src.models.puzzle import (
+    DrillRecord,
+    PersonalPuzzle,
+    PuzzleAttempt,
+    PuzzleAttemptTotal,
+    PuzzleTimedScore,
+    ThemeProgress,
+)
 from src.models.rating_history import RatingHistory
 from src.models.repertoire import Repertoire, RepertoireCard
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation, Notification, Post, PostComment, PostLike
@@ -176,6 +183,8 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "simuls_hosted": (Simul, _owned(Simul.host_id)),
     "simul_entries": (SimulEntry, _owned(SimulEntry.user_id)),
     "teams_owned": (Team, _owned(Team.owner_id)),
+    # Puzzle attempts older than a year, as the counts they were folded into (data_retention).
+    "puzzle_attempt_totals": (PuzzleAttemptTotal, _owned(PuzzleAttemptTotal.user_id)),
 }
 # Personal tables exported by sections built by hand in export_data (or by the service that owns them).
 HAND_EXPORTED = frozenset({BotPersonality, LessonProgress, ThemeProgress, PuzzleAttempt, PersonalPuzzle, ImportedGame,
@@ -348,6 +357,7 @@ async def games_pgn(db: AsyncSession, user: User, offset: int = 0) -> tuple[str,
 PERSONAL_TABLES = (
     (BotPersonality, BotPersonality.owner_id), (LessonProgress, LessonProgress.user_id),
     (ThemeProgress, ThemeProgress.user_id), (PuzzleAttempt, PuzzleAttempt.user_id),
+    (PuzzleAttemptTotal, PuzzleAttemptTotal.user_id),
     (PersonalPuzzle, PersonalPuzzle.user_id), (ImportedGame, ImportedGame.user_id),
     (ImportSubscription, ImportSubscription.user_id),
     (DrillRecord, DrillRecord.user_id), (PuzzleTimedScore, PuzzleTimedScore.user_id),

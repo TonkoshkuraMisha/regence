@@ -48,7 +48,7 @@ from src.core.errors import DomainError, DomainValueError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.sampling import pick_random
-from src.models.puzzle import Puzzle, PuzzleAttempt, PuzzleTheme, ThemeProgress
+from src.models.puzzle import ALL_THEMES, Puzzle, PuzzleAttempt, PuzzleAttemptTotal, PuzzleTheme, ThemeProgress
 from src.models.user import User
 from src.services import product_metrics, puzzle_leaders
 from src.services.elo import PUZZLES, expected_score
@@ -581,18 +581,30 @@ def rating_delta(user_rating: int, puzzle_rating: int, games: int, solved: bool,
     return round(delta)
 
 
+# The longest solve streak counted (the attempts scanned back from the newest; a longer one shows this many).
+STREAK_SCAN = 500
+
+
 async def streak(db: AsyncSession, user_id: int) -> int:
-    """Puzzles solved in a row without hints - from the last attempt backwards (no more than 500 attempts are scanned)."""
-    rows = await db.execute(
-        select(PuzzleAttempt.solved, PuzzleAttempt.hints_used).where(PuzzleAttempt.user_id == user_id)
-        .order_by(PuzzleAttempt.created_at.desc(), PuzzleAttempt.id.desc()).limit(500)
-    )
+    """
+    Puzzles solved in a row without hints - from the last attempt backwards, counted up to STREAK_SCAN. When every kept
+    attempt is clean, the streak goes on into the attempts the retention folded after a year (their clean_tail,
+    data_retention) - read in the same statement as the attempts, so a fold running meanwhile is not counted twice.
+    """
+    tail = select(PuzzleAttemptTotal.clean_tail).where(
+        PuzzleAttemptTotal.user_id == user_id, PuzzleAttemptTotal.theme == ALL_THEMES).scalar_subquery()
+    rows = (await db.execute(
+        select(PuzzleAttempt.solved, PuzzleAttempt.hints_used, func.coalesce(tail, 0)).where(PuzzleAttempt.user_id == user_id)
+        .order_by(PuzzleAttempt.created_at.desc(), PuzzleAttempt.id.desc()).limit(STREAK_SCAN)
+    )).all()
+    if not rows:
+        return min(await db.scalar(select(func.coalesce(tail, 0))) or 0, STREAK_SCAN)
     count = 0
-    for solved, hints in rows:
+    for solved, hints, _ in rows:
         if not solved or hints:
-            break
+            return count
         count += 1
-    return count
+    return min(count + int(rows[0][2]), STREAK_SCAN)
 
 
 async def _finish(db: AsyncSession, user: Solver, puzzle: Puzzle, session: PuzzleSession, solved: bool) -> JsonObject:

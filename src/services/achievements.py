@@ -17,7 +17,7 @@ from src.models.achievement import UserAchievement
 from src.models.arena import ArenaPlayer
 from src.models.game import Game
 from src.models.lesson import LessonProgress
-from src.models.puzzle import PuzzleAttempt
+from src.models.puzzle import ALL_THEMES, PuzzleAttempt, PuzzleAttemptTotal
 from src.models.team import TeamMember
 from src.models.tournament import Tournament, TournamentPlayer
 from src.models.trainer import TrainerResult
@@ -89,8 +89,12 @@ async def _metrics(db: AsyncSession, user: User) -> dict[str, int]:
     bots = select(User.id).where(User.is_bot.is_(True))
     human_wins = await db.scalar(select(func.count()).select_from(Game).where(
         finished, Game.winner_id == user.id, Game.white_player_id.not_in(bots), Game.black_player_id.not_in(bots))) or 0
-    puzzles = await db.scalar(select(func.count()).select_from(PuzzleAttempt).where(
-        PuzzleAttempt.user_id == user.id, PuzzleAttempt.solved.is_(True))) or 0
+    # The kept attempts plus those the retention folded after a year (data_retention), in one statement: one snapshot.
+    kept = select(func.count()).select_from(PuzzleAttempt).where(
+        PuzzleAttempt.user_id == user.id, PuzzleAttempt.solved.is_(True)).scalar_subquery()
+    folded = select(PuzzleAttemptTotal.solved).where(
+        PuzzleAttemptTotal.user_id == user.id, PuzzleAttemptTotal.theme == ALL_THEMES).scalar_subquery()
+    puzzles = await db.scalar(select(kept + func.coalesce(folded, 0))) or 0
     completed = (LessonProgress.user_id == user.id) & LessonProgress.completed_at.is_not(None)
     # Lessons exclude the alphabet and endgame exercises (they have their own achievements). Selection is by record code
     # prefix: anything that is not
