@@ -8,11 +8,12 @@ routes are in src/api/account.py.
 
 Deletion has two steps, after the practice of large chess sites (a waiting period, then erasure; games stay with the
 opponents):
-1. request_deletion (POST /account/delete with the password, or on a child's account the guardian code - task 39.88): the account is closed at once - users.deletion_requested_at
-   is set, all tokens are revoked (users.token_version + 1), open WebSockets are closed, fair-play sessions in Redis are
-   dropped. A closed account is hidden from others (src/services/account_state.py) and cannot log in; logging in with the
-   password during the grace period answers account_deletion_pending, and POST /auth/restore with the same password
-   cancels the request (restore). A game in progress or awaiting start refuses the request (409 account_in_game).
+1. request_deletion (POST /account/delete with the password, or on a child's account the guardian code - task 39.88):
+   the account is closed at once - users.deletion_requested_at is set, all tokens are revoked (users.token_version + 1),
+   open WebSockets are closed, fair-play sessions in Redis are dropped. A closed account is hidden from others
+   (src/services/account_state.py) and cannot log in; logging in with the password during the grace period answers
+   account_deletion_pending, and POST /auth/restore with the same password cancels the request (restore). A game in
+   progress or awaiting start refuses the request (409 account_in_game).
 2. purge_due (the daily task purge_deleted_accounts, src/worker/tasks.py) anonymises the accounts whose grace period
    (ACCOUNT_DELETION_GRACE_DAYS) has passed: anonymise. Each account is erased in its own transaction: one that fails is
    rolled back whole, logged and retried the next day, and the others go on. A request in the same session also erases
