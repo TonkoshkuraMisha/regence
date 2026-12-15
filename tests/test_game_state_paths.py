@@ -582,6 +582,22 @@ async def test_a_recovered_game_with_unreplayable_history_keeps_the_old_fallback
     assert "moves_uci" not in state
 
 
+def test_a_finished_game_with_a_full_pgn_rebuilds_its_move_list_without_an_error(caplog):
+    """
+    Production 15.12.2026 (the first house bot games): a finished game is brought back from its row, whose PGN is the full
+    document with headers but no FEN header (an ordinary start). restore_board split it into tokens, choked on "[Event",
+    and logged "Move history lost" as an error on every such restoration.
+    """
+    board = chess.Board()
+    for san in ("e4", "e5", "Nf3", "Nc6", "Bb5"):
+        board.push_san(san)
+    pgn = ('[Event "Arena"]\n[Site "regence.club"]\n[White "RookBot_W"]\n[Black "BishopBot_W"]\n[Result "*"]\n\n'
+           '1. e4 e5 2. Nf3 Nc6 3. Bb5 *\n')
+    with caplog.at_level("WARNING"):
+        assert gs.recovered_moves_uci(board.fen(), pgn, None, 5) == "e2e4 e7e5 g1f3 b8c6 f1b5"
+    assert "Move history lost" not in caplog.text and "Cannot replay" not in caplog.text
+
+
 def test_a_start_that_cannot_be_set_up_leaves_the_move_list_unrebuilt():
     """Review of 42.13: a corrupt initial_fen must not make the whole recovery fail - the list is simply not rebuilt."""
     assert gs.recovered_moves_uci(chess.Board().fen(), "1. e4", "not a fen", 1) is None
