@@ -525,6 +525,16 @@ describe('useGameSocket: game events', () => {
             pgn: '1. zz9', fen: START_FEN, state_version: 9});
         expect(opts.setGame).toHaveBeenCalledTimes(3);
     });
+
+    it('a refusal without a position (game_inactive from reject_move) plays no sound and keeps the premoves (task 39.71)', async () => {
+        const {opts} = mount();
+        await flush();
+        opts.gameIdRef.current = 5;
+        await emit('error', {event: 'error', game_id: 5, reason: 'game_inactive', message: 'game_inactive'});
+        expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
+        expect(opts.clearPremove).not.toHaveBeenCalled();
+        expect(opts.setGame).not.toHaveBeenCalled();
+    });
 });
 
 describe('useGameSocket: server polling', () => {
