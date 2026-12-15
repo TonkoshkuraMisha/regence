@@ -113,6 +113,7 @@ LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
     "archive_move_telemetry": (1500, 1800),
     "index_missed_positions": (1500, 1800),
     "purge_deleted_accounts": (1500, 1800),
+    "purge_old_records": (1500, 1800),
 }
 
 # Tasks a second run cannot harm (task 43.9): their message is acknowledged after the run, not before it, so a worker
@@ -127,7 +128,7 @@ LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
 # (task_reject_on_worker_lost stays off): a task that kills its worker must not loop.
 ACKS_LATE_TASKS = (
     "simulate_tournament_game", "analyze_game", "analyze_imported_game", "archive_move_telemetry",
-    "index_missed_positions", "purge_deleted_accounts", "review_cheater_flags",
+    "index_missed_positions", "purge_deleted_accounts", "review_cheater_flags", "purge_old_records",
 )
 # How long Redis waits for an unacknowledged message before handing it to another worker. A message is unacknowledged
 # while an acks_late task runs and while a retry waits for its countdown (a letter's pause reaches
@@ -183,6 +184,7 @@ celery_app.conf.update(
         # must not wait behind Stockfish reviews in the analysis queue.
         "arena_reminders": {"queue": NOTIFY_QUEUE},
         "archive_move_telemetry": {"queue": ANALYSIS_QUEUE},
+        "purge_old_records": {"queue": ANALYSIS_QUEUE},
         "index_missed_positions": {"queue": ANALYSIS_QUEUE},
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
@@ -216,6 +218,8 @@ celery_app.conf.update(
         # Move telemetry retention (task 9 of the 18.11 plan): once a day at night UTC, at minute 41 - not together with
         # others.
         "archive-move-telemetry": {"task": "archive_move_telemetry", "schedule": crontab(hour=3, minute=41)},
+        # Retention of read notifications and expired e-mail links (owner decision 15.12.2026): once a day, at 04:13 UTC.
+        "purge-old-records": {"task": "purge_old_records", "schedule": crontab(hour=4, minute=13)},
         # Games the analysis task did not index (task 45.20, F-1): every hour, at minute 47 - not with the others.
         "index-missed-positions": {"task": "index_missed_positions", "schedule": crontab(minute=47)},
         # Arena awards (task 33.5): every 5 minutes - winners get their places soon after the results are final.

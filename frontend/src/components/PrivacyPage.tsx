@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/components/PrivacyPage.tsx ---
 // "Privacy" (task 23.1): what is stored about the player, for how long and how to manage it. The text is the `privacy.*` keys
-// of the i18n catalogs; the figures (move retention of 90 days in src/services/telemetry_retention.py, export and deletion in
+// of the i18n catalogs; the figures (move retention of 90 days in src/services/telemetry_retention.py, read notifications
+// after 90 days and e-mail links a day after expiry in src/services/data_retention.py, export and deletion in
 // src/services/account.py) must match the server. The page is open without sign-in; it is linked from the consent checkbox in the
 // registration window (AuthModal.tsx). Route is App.tsx.
 
