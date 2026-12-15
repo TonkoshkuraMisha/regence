@@ -1105,11 +1105,10 @@ async def _launch_round(db: AsyncSession, arena: Arena, prepared: list[JsonObjec
 async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: int) -> JsonObject | None:
     """
     A round game, prepared in the round's transaction (matchmaker.prepare_round_game: the game and its arena row in one
-    savepoint, nothing committed, nobody told - _launch_round does that); None - it could not start (a player is busy with
-    another game): a draw without play, so the round goes on. The drain (DEFERS_ROUND) is not a player's fault: it
-    raises RoundDeferred and the whole round waits (advance_swiss).
+    savepoint, nothing committed, nobody told - _launch_round does that); None - it could not start, and the pair is scored
+    without play so the round goes on (_score_unplayed). The drain (DEFERS_ROUND) is not a player's fault: it raises
+    RoundDeferred and the whole round waits (advance_swiss).
     """
-    from src.models.game import Game, GameStatus
     from src.services.matchmaker import MatchmakingError, matchmaker
 
     def arena_row(session: AsyncSession, game_id: int) -> None:
@@ -1121,20 +1120,38 @@ async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: i
     except MatchmakingError as exc:
         if exc.code == DEFERS_ROUND:
             raise RoundDeferred from exc
-        game = Game(white_player_id=white, black_player_id=black, status=GameStatus.ABORTED, is_rated=False)
-        db.add(game)
-        await db.flush()
-        record = ArenaGame(arena_id=arena.id, game_id=game.id, white_id=white, black_id=black, round=arena.current_round)
-        db.add(record)
-        await db.flush()
-        record.result = GameResult.DRAW
-        for user_id in (white, black):
-            player = await _player(db, arena.id, user_id)
-            if player is not None:
-                player.games += 1
-                player.score += points(0.5, 0)
-        record.white_points = record.black_points = points(0.5, 0)
+        await _score_unplayed(db, arena, white, black, await matchmaker.busy_ids(db, white, black))
         return None
+
+
+async def _score_unplayed(db: AsyncSession, arena: Arena, white: int, black: int, busy: set[int]) -> None:
+    """
+    A round pair that could not start, scored without play (owner decision 15.12.2026, review finding P2-13). A player
+    another live game holds (a casual game kept open over the round boundary) forfeits: 0 for them, a full point for the
+    free opponent - the same as the odd field's bye, so keeping a game open no longer earns half a point for both. Both
+    busy - 0 for both (recorded as a draw with no points). Neither busy (a deleted account, any other refusal) - the old
+    draw without play. The game row is ABORTED and unrated; its arena row carries the result and the points.
+    """
+    from src.models.game import Game, GameStatus
+
+    game = Game(white_player_id=white, black_player_id=black, status=GameStatus.ABORTED, is_rated=False)
+    db.add(game)
+    await db.flush()
+    record = ArenaGame(arena_id=arena.id, game_id=game.id, white_id=white, black_id=black, round=arena.current_round)
+    db.add(record)
+    await db.flush()
+    if len(busy) == 1:
+        record.result = GameResult.BLACK_WINS if white in busy else GameResult.WHITE_WINS
+        earned = {uid: 0 if uid in busy else points(1.0, 0) for uid in (white, black)}
+    else:
+        record.result = GameResult.DRAW
+        earned = dict.fromkeys((white, black), 0 if busy else points(0.5, 0))
+    record.white_points, record.black_points = earned[white], earned[black]
+    for user_id in (white, black):
+        player = await _player(db, arena.id, user_id)
+        if player is not None:
+            player.games += 1
+            player.score += earned[user_id]
 
 
 def performance(results: list[tuple[int, float]]) -> int | None:

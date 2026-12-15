@@ -3337,7 +3337,7 @@ export const en = {
         swissName: 'Swiss {control}, {rounds} rounds',
         division: 'division {n}',
         round: 'round {round} of {total}',
-        swissRules: 'Swiss system: each round you meet an opponent on similar points, never the same one twice. Pairings are made automatically and the game opens on the main board; if you do not show up, you lose on time. A win is 2 points, a draw 1, a bye 2.',
+        swissRules: 'Swiss system: each round you meet an opponent on similar points, never the same one twice. Pairings are made automatically and the game opens on the main board; if you do not show up, you lose on time, and if you are still in another game when the round starts, you lose the round and your opponent gets 2 points. A win is 2 points, a draw 1, a bye 2.',
         swissWaiting: 'You are in: your round game will open by itself as soon as the round starts.',
         rules: 'Win — 2 points, draw — 1. Two wins in a row light the “fire”: points double until the streak breaks. Every game counts: new pairings stop at the last start, so the final games finish in time and go into the table. No first move — a loss; an agreed draw before move 10 brings no points, and neither does a win or loss in under 5 moves (10 half-moves) — for either side, berserk included.',
         startsIn: 'starts in {time}',

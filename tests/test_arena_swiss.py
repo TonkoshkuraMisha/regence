@@ -220,7 +220,7 @@ async def test_a_drain_met_while_pairing_defers_the_round_instead_of_draws(clien
     assert len(await _games(db_session, item.id, 1)) == 1
 
 
-async def test_a_busy_player_still_gets_a_draw_without_play(db_session, swiss, monkeypatch):
+async def test_a_refused_start_with_nobody_busy_is_still_a_draw_without_play(db_session, swiss, monkeypatch):
     """Any other refusal of a pair's start keeps the old rule: that pair is a draw without play, the round goes on."""
     from src.services.matchmaker import MatchmakingError, matchmaker
 
@@ -236,3 +236,49 @@ async def test_a_busy_player_still_gets_a_draw_without_play(db_session, swiss, m
     assert item.current_round == 1
     (drawn,) = await _games(db_session, item.id, 1)
     assert drawn.result == "1/2-1/2"
+
+
+async def _busy_in_a_casual_game(*user_ids: int) -> None:
+    """Each player holds a live casual game against someone outside the arena (the Redis current-game key)."""
+    for n, user_id in enumerate(user_ids):
+        await state_manager.initialize_game(game_id=9100 + n, white_id=user_id, black_id=99_000 + n,
+                                            base_time_ms=180_000, increment_ms=0)
+
+
+async def test_a_player_busy_at_the_round_boundary_forfeits_and_the_opponent_scores_as_for_a_bye(db_session, swiss):
+    """
+    P2-13 (owner decision 15.12.2026): a player who keeps a casual game open over the round boundary gets 0, the free
+    opponent a full point (2 arena points, as the bye); before, both got half a point and keeping a game open paid.
+    """
+    item, third = swiss
+    players = (await db_session.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == item.id))).scalars().all()
+    await _busy_in_a_casual_game(*(p.user_id for p in players))
+    for player in players:                     # free all but one: the busy one must be in the round's pair
+        if player.user_id != players[0].user_id:
+            await state_manager.redis.delete(f"user:{player.user_id}:current_game")
+    busy_id = players[0].user_id
+    await arena.advance_swiss(db_session, item)
+    await db_session.commit()
+    (pair,) = await _games(db_session, item.id, 1)
+    assert busy_id in (pair.white_id, pair.black_id)            # the seeding pairs the busy player (not the bye)
+    free_id = pair.black_id if pair.white_id == busy_id else pair.white_id
+    assert pair.result == ("0-1" if pair.white_id == busy_id else "1-0")
+    earned = {pair.white_id: pair.white_points, pair.black_id: pair.black_points}
+    assert (earned[busy_id], earned[free_id]) == (0, 2)
+    rows = {p.user_id: p for p in (await db_session.execute(
+        select(ArenaPlayer).where(ArenaPlayer.arena_id == item.id))).scalars()}
+    for row in rows.values():
+        await db_session.refresh(row)
+    assert (rows[busy_id].score, rows[busy_id].games) == (0, 1)
+    assert (rows[free_id].score, rows[free_id].games, rows[free_id].byes) == (2, 1, 0)   # a point, not a bye
+    assert (await db_session.get(Game, pair.game_id)).status == GameStatus.ABORTED
+
+
+async def test_both_players_busy_score_nothing(db_session, swiss):
+    item, _ = swiss
+    players = (await db_session.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == item.id))).scalars().all()
+    await _busy_in_a_casual_game(*(p.user_id for p in players))
+    await arena.advance_swiss(db_session, item)
+    await db_session.commit()
+    (pair,) = await _games(db_session, item.id, 1)
+    assert (pair.result, pair.white_points, pair.black_points) == ("1/2-1/2", 0, 0)

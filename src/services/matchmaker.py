@@ -254,6 +254,20 @@ class Matchmaker:
         found = await session.scalar(select(User.id).where(User.id == int(user_id), *account_state.open_account()))
         return found is not None
 
+    async def busy_ids(self, session: AsyncSession, *user_ids: int) -> set[int]:
+        """
+        The players among user_ids a live game holds now - the Redis current-game key (game_state.py) or a live slot of a
+        game still in progress (active_game_players): the two checks prepare_round_game refuses on. Used after a refused
+        round start to tell the busy side from the free one (arena._start_swiss_game, P2-13).
+        """
+        busy = {uid for uid in user_ids if await self._state_manager.get_active_game_id(uid) is not None}
+        rest = [uid for uid in user_ids if uid not in busy]
+        if rest:
+            busy |= set((await session.scalars(
+                select(ActiveGamePlayer.user_id).join(Game, Game.id == ActiveGamePlayer.game_id)
+                .where(ActiveGamePlayer.user_id.in_(rest), Game.status == GameStatus.IN_PROGRESS))).all())
+        return busy
+
     async def _ensure_not_in_game(self, user_id: int, *, is_self: bool) -> None:
         """
         Refusal if the player has a running game (key user:{id}:current_game, game_state.py): self_in_game -- when
