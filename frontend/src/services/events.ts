@@ -161,7 +161,7 @@ export const eventsApi = {
     unskip: (id: number) => call<EventCard>(`/${id}/skip`, {method: 'DELETE'}),
     leave: (id: number) => post<EventCard>(`/${id}/leave`),
     cancel: (id: number) => post<EventCard>(`/${id}/cancel`),
-    /** The organiser's list; a server older than task 47.3c sends no pairs - none, and none may be added. */
+    /** The organiser's list; a server older than task 47.3c sends no pairs - none, and the page shows no pairs block. */
     players: (id: number) => call<Partial<EventRoster> & { players: EventPlayer[] }>(`/${id}/players`)
         .then((r): EventRoster => ({players: r.players, forbidden_pairs: r.forbidden_pairs ?? [],
             forbidden_max: r.forbidden_max ?? 0})),

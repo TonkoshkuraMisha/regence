@@ -374,7 +374,9 @@ export function EventPage() {
                     )}
                     <h3 className="font-bold text-amber-200/90">{t('events.players')}</h3>
                     <OrganiserPlayers players={roster.players} busy={busy} onRemove={remove}/>
-                    {swiss && (
+                    {/* Shown once the organiser's list has come with its limit: no "0 of 0" before the answer, and
+                        nothing from a server without forbidden pairs. */}
+                    {swiss && roster.forbidden_max > 0 && (
                         <ForbiddenPairs roster={roster} busy={busy}
                                         onForbid={(a, b) => actOnPairs(() => eventsApi.forbidPair(id, a, b))}
                                         onAllow={(a, b) => actOnPairs(() => eventsApi.allowPair(id, a, b))}/>
