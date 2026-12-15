@@ -121,17 +121,20 @@ LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
 # review (analysis), "only rows not done yet" (telemetry, indexing, purge), a unique open review (cheater flags). Not
 # listed: what the next beat tick repeats anyway (arena rounds and reminders, correspondence), what would double a
 # message (pushes; letters have their own acks_late), the heartbeat (a late copy would hide a stopped beat), self-play
-# (its hour-long limit reaches the broker's visibility timeout) and the import (its analysis dispatch is not repeatable).
-# A child killed by its time limit is still acknowledged (task_reject_on_worker_lost stays off): a task that kills its
-# worker must not loop.
+# (its hour-long limit reaches the broker's visibility timeout) and the scheduled import, import_subscriptions (its
+# dispatch of reviews is not repeatable; the reviews themselves, analyze_imported_game, are listed).
+# A child process killed alone (its time limit, the OOM killer) is still acknowledged and its task lost
+# (task_reject_on_worker_lost stays off): a task that kills its worker must not loop.
 ACKS_LATE_TASKS = (
     "simulate_tournament_game", "analyze_game", "analyze_imported_game", "archive_move_telemetry",
     "index_missed_positions", "purge_deleted_accounts", "review_cheater_flags",
 )
-# How long Redis waits for an unacknowledged message before handing it to another worker (Celery's default, stated so
-# tests/test_celery_queues.py can hold every acks_late task's hard limit below it - otherwise a long run would be started
-# a second time while the first is still going).
-BROKER_VISIBILITY_TIMEOUT_S = 3600
+# How long Redis waits for an unacknowledged message before handing it to another worker. A message is unacknowledged
+# while an acks_late task runs and while a retry waits for its countdown (a letter's pause reaches
+# mailer.MAIL_RETRY_MAX_S, an hour) - Celery's default of an hour handed such a letter to a second worker, and it went
+# twice (task 39.72). Two hours: above every acks_late task's hard limit and a letter's longest pause plus its own limit
+# (tests/test_celery_queues.py holds both). The cost: a task lost with its whole worker returns after up to two hours.
+BROKER_VISIBILITY_TIMEOUT_S = 7200
 
 
 def _annotations() -> dict[str, dict[str, object]]:
@@ -190,6 +193,13 @@ celery_app.conf.update(
         "beat_heartbeat": {"queue": NOTIFY_QUEUE},
         "send_mail": {"queue": NOTIFY_QUEUE},
         "bot_selfplay": {"queue": SIMULATION_QUEUE},
+        # Task 39.72: a correspondence deadline and its reminder are due at a minute; they must not queue behind engine
+        # reviews in the analysis queue. The legends week notice is a notification like the others.
+        "expire_correspondence": {"queue": NOTIFY_QUEUE},
+        "remind_correspondence": {"queue": NOTIFY_QUEUE},
+        "legends_week_start": {"queue": NOTIFY_QUEUE},
+        # A weekly batch of database reads: the analysis queue, named so every scheduled task has a route.
+        "review_cheater_flags": {"queue": ANALYSIS_QUEUE},
     },
     # Scheduled tasks (the celery beat process, the beat service in docker-compose.prod.yml; the list - DEPLOY.md, section 8c).
     # The warm-up reminder 22.2 - once a day, at 16:00 UTC: evening in Europe.
