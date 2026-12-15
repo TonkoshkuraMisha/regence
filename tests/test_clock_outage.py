@@ -370,3 +370,40 @@ async def test_slow_sockets_never_delay_the_beat(clock, real_redis):
     release.set()
     await state_manager.settle_followups()
     assert sorted(uid for uid, _ in notifier.personal) == [51, 52]
+
+
+async def test_a_compensation_cut_short_by_a_redis_drop_never_moves_a_game_twice(clock, real_redis, monkeypatch):
+    """
+    Task 39.53: the games are moved one by one and the heartbeat is written last. Redis dropped after the first game:
+    the heartbeat stayed old, and the next beat moved that game again by the longer gap. Now each game remembers up to
+    when it was moved; the next beat moves only the games still behind, by their own gap.
+    """
+    first, second = await _running_game(601), await _running_game(602)
+    await state_manager.compensate_outage()
+    clock.advance(5 * 60_000)                  # the server is down for 5 minutes
+    real_shift, real_set = state_manager._shift_game_clock, real_redis.set
+
+    async def drop_after_the_first(game_id, *args):
+        if game_id != first:
+            raise ConnectionError("redis dropped")
+        return await real_shift(game_id, *args)
+
+    async def heartbeat_lost(name, value, *args, **kwargs):
+        if name == HEARTBEAT_KEY:
+            raise ConnectionError("redis dropped")
+        return await real_set(name, value, *args, **kwargs)
+
+    monkeypatch.setattr(state_manager, "_shift_game_clock", drop_after_the_first)
+    monkeypatch.setattr(real_redis, "set", heartbeat_lost)
+    with pytest.raises(ConnectionError):
+        await state_manager.compensate_outage()
+    monkeypatch.setattr(state_manager, "_shift_game_clock", real_shift)
+    monkeypatch.setattr(real_redis, "set", real_set)
+
+    clock.advance(500)                         # Redis is back: the next beat
+    await state_manager.compensate_outage()
+    for gid in (first, second):
+        state = await state_manager.get_game_state(gid)
+        # The first game was moved once, at the cut-short pass, and has run the half-second since; the second is moved
+        # now by the whole gap. Moved twice, the first would show a negative time spent.
+        assert clock.now_ms() - int(state["last_move_at"]) == (500 if gid == first else 0), gid

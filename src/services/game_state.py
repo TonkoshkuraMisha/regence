@@ -195,6 +195,9 @@ FIRST_MOVE_ABORT_MS = 30_000
 OUTAGE_LOCK_POLL_S = 0.05
 # Absolute moments in the game hash that run with the clock and move with it on compensation.
 CLOCK_TIMESTAMP_FIELDS = ("last_move_at", "white_disconnect_started_at", "black_disconnect_started_at")
+# The moment up to which a game's clocks were already moved for an outage (task 39.53): written with the shift itself, so a
+# compensation cut short (Redis gone after some games, the heartbeat still old) never moves a game twice for one gap.
+OUTAGE_COMPENSATED_TO_FIELD = "outage_compensated_to"
 
 
 type GameState = dict[str, Any]
@@ -1542,7 +1545,7 @@ class GameStateManager:
                 game_ids = await self.redis.smembers("active_games")
                 for game_id_str in game_ids:
                     try:
-                        state = await self._shift_game_clock(int(game_id_str), gap)
+                        state = await self._shift_game_clock(int(game_id_str), int(last), now_ms)
                     except Exception:
                         logger.exception("Could not compensate the outage for game %s", game_id_str)
                         continue
@@ -1575,10 +1578,13 @@ class GameStateManager:
             except Exception:
                 logger.exception("Could not send the compensated clocks of game %s", game_id)
 
-    async def _shift_game_clock(self, game_id: int, gap_ms: int) -> GameState | None:
+    async def _shift_game_clock(self, game_id: int, since_ms: int, now_ms: int) -> GameState | None:
         """
-        Moves the clock timestamps of one running game forward by gap_ms and re-plans its deadline (WATCH/MULTI).
-        Returns the shifted state, or None when the game is not running.
+        Moves the clock timestamps of one running game forward by the outage since_ms (the last heartbeat) .. now_ms and
+        re-plans its deadline (WATCH/MULTI). A game already moved for part of it (OUTAGE_COMPENSATED_TO_FIELD - an earlier
+        compensation was cut short before it wrote the heartbeat, task 39.53) is moved only from that moment, and only if
+        the rest is itself an outage (OUTAGE_MIN_MS). Returns the shifted state, or None when the game is not running or
+        has nothing left to move.
         """
         key = self._get_key(game_id)
         async with self.redis.pipeline() as pipe:
@@ -1588,11 +1594,15 @@ class GameStateManager:
                     raw = await pipe.hgetall(key)
                     if not raw or raw.get("status") != "in_progress":
                         return None
+                    gap_ms = now_ms - max(since_ms, int(raw.get(OUTAGE_COMPENSATED_TO_FIELD) or 0))
+                    if gap_ms < OUTAGE_MIN_MS:
+                        return None
                     shifted = {
                         name: str(int(raw[name]) + gap_ms)
                         for name in CLOCK_TIMESTAMP_FIELDS
                         if int(raw.get(name) or 0) > 0
                     }
+                    shifted[OUTAGE_COMPENSATED_TO_FIELD] = str(now_ms)
                     pipe.multi()
                     pipe.hset(key, mapping=shifted)
                     pipe.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms({**raw, **shifted})})
