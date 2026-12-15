@@ -29,6 +29,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
+from src.db.session import end_reads
 from src.models.imported_game import ImportSubscription
 from src.models.user import User
 from src.services import game_import
@@ -96,7 +97,9 @@ async def _in_game_with_human(user_id: int) -> bool:
 async def run_due(db: AsyncSession, now: dt.datetime | None = None, limit: int = RUN_BATCH) -> JsonObject:
     """
     One scheduled run: imports for up to limit due subscriptions. Returns {"runs", "added": [imported game ids]} - the
-    caller sends the new games to the background review.
+    caller sends the new games to the background review. The read of the due list is ended before the loop (task
+    39.72): each import asks Redis and then the remote site (up to its HTTP timeout), and no pool connection may sit idle
+    in a transaction meanwhile; each subscription's result is its own short transaction.
     """
     now = now or dt.datetime.now(dt.UTC)
     rows = (await db.execute(
@@ -106,6 +109,7 @@ async def run_due(db: AsyncSession, now: dt.datetime | None = None, limit: int =
         .order_by(ImportSubscription.last_run_at.asc().nulls_first(), ImportSubscription.id)
         .limit(limit)
     )).all()
+    await end_reads(db)
     busy: set[str] = set()
     added: list[int] = []
     runs = 0
