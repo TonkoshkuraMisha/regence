@@ -264,3 +264,14 @@ async def test_a_pair_that_cannot_be_avoided_still_plays(client, db_session, fie
     assert _forbid(client, event, token_user_1, e["apart0"], e["apart1"]).status_code == 200
     row = await _start(db_session, event)
     assert await _pairs(db_session, row.id, 1) == {frozenset((field[0].id, field[1].id))}
+
+
+async def test_blocked_pairs_of_a_field_one_query_and_no_pair_below_two_players(db_session, test_user_1, test_user_2):
+    """contact_rules.blocked_pairs (task 47.3c): both directions as stored; a field of one or none has no pair."""
+    from src.services import contact_rules
+    db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
+    await db_session.commit()
+    assert await contact_rules.blocked_pairs(db_session, [test_user_1.id, test_user_2.id]) == {
+        (test_user_2.id, test_user_1.id)}
+    assert await contact_rules.blocked_pairs(db_session, [test_user_1.id]) == set()
+    assert await contact_rules.blocked_pairs(db_session, []) == set()
