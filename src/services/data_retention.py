@@ -5,7 +5,8 @@ What goes, and when:
 - a notification the player has read, NOTIFICATION_DAYS after it was read (an unread one stays: the bell still owes it);
 - a one-time link from an e-mail (email_tokens: confirmation, reset, guardian and club letters), once it has expired -
   with LINK_GRACE on top, because the guardian letters' daily allowance (email_links._guardian_letter) counts the links
-  of the last day, and a link with a short lifetime must still be counted while that day runs.
+  of the last day, and a link with a short lifetime must still be counted while that day runs. With the daily run a link
+  goes one to two days after expiry; the privacy policy says "within two days".
 
 What stays: direct messages (people's letters - only the account's deletion removes them, src/services/account.py) and,
 for now, puzzle attempts - the solved count of achievements and the skill map are computed from all of them, so a year's

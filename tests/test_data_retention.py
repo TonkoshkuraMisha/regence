@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 
 from src.models.email_token import EmailToken
 from src.models.social import Notification
-from src.services import data_retention
+from src.services import data_retention, email_links
 
 NOW = datetime(2027, 6, 1, 12, 0, tzinfo=UTC)
 DAY = timedelta(days=1)
@@ -66,3 +66,9 @@ async def test_rows_go_in_batches_and_the_daily_run_reports_each_kind(db_session
     assert await data_retention.purge_old_records(db_session, NOW) == {"notifications": 5, "email_links": 0}
     assert await _count(db_session, Notification) == 0
     assert await data_retention.purge_old_records(db_session, NOW) == {"notifications": 0, "email_links": 0}
+
+
+def test_the_grace_outlasts_the_guardian_letters_daily_look_back():
+    # _guardian_letter counts the links whose expiry is after now + TTL - one day: for any lifetime TTL > 0 that is after
+    # now - one day, so a link it may still count is never older than LINK_GRACE past its expiry.
+    assert timedelta(seconds=email_links.DAY_S) <= data_retention.LINK_GRACE

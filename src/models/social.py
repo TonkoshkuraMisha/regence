@@ -41,7 +41,8 @@ class Notification(Base):
     """
     __tablename__ = "notifications"
     # The bell's unread count (notifications.unread_count) reads only the unread rows of one player (task 45.20): the
-    # read ones pile up for good, and the plain user_id index would make the count walk all of them.
+    # read ones stay for 90 days (src/services/data_retention.py), and the plain user_id index would make the count walk
+    # all of them.
     __table_args__ = (Index("ix_notifications_unread", "user_id", postgresql_where=text(UNREAD_WHERE),
                             sqlite_where=text(UNREAD_WHERE)),)
 
@@ -49,8 +50,8 @@ class Notification(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     # challenge | rematch | tournament_round | report_answer | workout_reminder | post_comment | arena_reminder |
     # arena_podium | legends_week
-    # (the list is notifications.KINDS; the client gets the latest notifications.KEEP, old ones are not deleted from the
-    # database).
+    # (the list is notifications.KINDS; the client gets the latest notifications.KEEP; a read one is deleted 90 days after
+    # reading by src/services/data_retention.py).
     kind: Mapped[str] = mapped_column(String(32))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)

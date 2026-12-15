@@ -69,7 +69,9 @@ CONTACT_KINDS = frozenset(("challenge", "rematch", "correspondence_challenge", "
                            "simul_started", "event_invite"))
 INVITATION_KINDS = frozenset(("challenge", "correspondence_challenge"))
 
-KEEP = 50  # how many of the latest notifications are given to the client; this module does not delete old rows from the table
+# How many of the latest notifications are given to the client. Old rows are not deleted here: a read one goes 90 days
+# after reading (src/services/data_retention.py), an unread one stays until it is read.
+KEEP = 50
 
 
 def view(n: Notification) -> JsonObject:
