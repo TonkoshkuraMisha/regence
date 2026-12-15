@@ -13,9 +13,10 @@ password reset and a new guardian code (a forgotten one, task 41.11: the letter 
 without logging in - by a one-time token from the e-mail (table email_tokens).
 """
 
+import asyncio
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +38,7 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
 from src.services import account as service
-from src.services import club_table, email_links, kid_mode, kid_watchers, legal
+from src.services import club_table, email_links, kid_mode, kid_watchers, known_device, legal
 
 router = APIRouter(prefix="/account", tags=["Account"], dependencies=[Depends(section_limit("account"))])
 
@@ -149,9 +150,16 @@ async def _limit_mail(request: Request, email: str) -> None:
 
 @router.get("/export", response_model=None)
 async def export_my_data(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JSONResponse:
-    """All of the player's data as one JSON file (GDPR, right to portability); only one's own, login required."""
+    """
+    All of the player's data as one JSON file (GDPR, right to portability); only one's own, login required. The whole
+    export is encoded in a worker thread (task 39.88): for a player with years of games it is megabytes of JSON, and
+    encoding it on the event loop held every other request of this process meanwhile.
+    """
     data = await service.export_data(db, user)
-    return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="regence-{user.id}.json"'})
+    await end_reads(db)                                # no pool connection held while the file is encoded
+    return await asyncio.to_thread(
+        JSONResponse, data, headers={"Content-Disposition": f'attachment; filename="regence-{user.id}.json"'},
+    )
 
 
 @router.get("/games.pgn", response_model=None, response_class=PlainTextResponse)
@@ -208,7 +216,8 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     Setting a guardian code forgets the address bound so far (task 39.21): the child may have bound their own with the
     password, and the guardian's letters must not reach it - the guardian binds theirs with the code.
     """
-    user_id = user.id  # read before the checks end the read transaction (the row is expired after that)
+    user_id = user.id  # read before the checks end the read transaction (a habit of the route; nothing is expired)
+    period = (user.kid_mode, user.kid_guardian_hash)  # the kid-mode period before this request (task 39.50)
     if payload.enabled:
         if user.kid_guardian_hash is None:
             await _check_password(db, user, payload.password or "")  # it ends the read transaction too
@@ -221,9 +230,11 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     else:
         await _check_password(db, user, payload.password or "")
         kid_mode.disable(user)
-    # A guardian's consent to the club table for an outside site was given for this kid-mode period (task 41.34): any
-    # change of the mode clears it, so a child is never shown on a consent given before.
-    await club_table.forget_consents(db, user_id)
+    # A guardian's consent to the club table for an outside site was given for this kid-mode period (task 41.34): a new
+    # period - the mode turned on or off, or a guardian code set - clears it. A request that changes nothing (kid mode
+    # asked again on an account already in it) keeps the consents: a child must not be able to wipe them (task 39.50).
+    if (user.kid_mode, user.kid_guardian_hash) != period:
+        await club_table.forget_consents(db, user_id)
     await db.commit()
     # Turned on mid-game: the spectators the child does not follow stop watching now, not after the game (task 44.4).
     await kid_watchers.drop_hidden_spectators(db, user)
@@ -268,8 +279,9 @@ async def remove_email(
         payload: EmailRemoveRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ) -> None:
     """Unbind the e-mail (the password, or the guardian code on a child's account): afterwards the password cannot be
-    reset by e-mail."""
+    reset by e-mail - the reset and confirmation letters already sent are spent too (task 39.88)."""
     await _check_address_owner(db, user, payload.password, payload.guardian_code)
+    await email_links.spend_unused(db, user.id, email_links.RESET, email_links.VERIFY)
     user.email = None
     await db.commit()
 
@@ -294,6 +306,12 @@ async def request_password_reset(payload: ResetRequest, request: Request, backgr
 
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
-async def confirm_password_reset(payload: ResetConfirm, db: AsyncSession = Depends(get_db)) -> None:
-    """New password via the link from the e-mail: all sessions and other reset links are revoked."""
-    await email_links.confirm_reset(db, payload.token, payload.new_password)
+async def confirm_password_reset(payload: ResetConfirm, response: Response, db: AsyncSession = Depends(get_db)) -> None:
+    """
+    New password via the link from the e-mail: all sessions and other reset links are revoked. The new token version
+    ends every known device (TD-32); this browser just proved the mailbox and set the password, so it becomes known
+    again (task 39.88, as change_password does) - an owner resetting during a guessing attack does not share the
+    account's locked counter with the attacker until the next sign-in.
+    """
+    user = await email_links.confirm_reset(db, payload.token, payload.new_password)
+    known_device.set_cookie(response, user.username_key or username_key(user.username), user.token_version or 0)

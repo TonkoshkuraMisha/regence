@@ -46,6 +46,29 @@ def test_export_contains_profile_games_and_personalities(client, token_user_1):
         assert isinstance(data[key], list)
 
 
+def test_the_export_is_encoded_off_the_event_loop(client, token_user_1, monkeypatch):
+    """Task 39.88: years of games are megabytes of JSON; encoding them on the loop held every other request."""
+    import asyncio
+
+    from fastapi.responses import JSONResponse
+
+    on_loop: list[bool] = []
+    real_render = JSONResponse.render
+
+    def watching_render(self, content):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return real_render(self, content)
+
+    monkeypatch.setattr(JSONResponse, "render", watching_render)
+    response = client.get(f"{API}/export", headers=auth(token_user_1))
+    assert response.status_code == 200 and response.json()["format"] == account.EXPORT_FORMAT
+    assert on_loop[-1] is False
+
+
 def test_every_table_the_deletion_erases_is_exported():
     """Task 36.4: the export (GDPR access) returns everything anonymise erases; a new personal table must join the export
     or NOT_EXPORTED with a reason, otherwise this test fails."""

@@ -187,20 +187,22 @@ async def bot_users(db: AsyncSession, conferences: list[str]) -> dict[int, House
     found = {user.username: user for user in (await db.execute(
         select(User).where(User.username.in_([bot.username for bot in wanted])))).scalars()}
     out: dict[int, HouseBot] = {}
-    for bot in wanted:
-        user = found.get(bot.username)
-        if user is not None and not user.is_bot:
-            logger.warning("House bot name %s belongs to a person; that bot stays out", bot.username)
-            continue
-        if user is None:
-            user = User(username=bot.username, hashed_password=NO_LOGIN, is_bot=True)
-            db.add(user)
-        for category in RATING_CATEGORIES:
-            if getattr(user, f"{category}_rating") != bot.rating:
-                setattr(user, f"{category}_rating", bot.rating)
-        await db.flush()
-        out[user.id] = bot
     try:
+        for bot in wanted:
+            user = found.get(bot.username)
+            if user is not None and not user.is_bot:
+                logger.warning("House bot name %s belongs to a person; that bot stays out", bot.username)
+                continue
+            if user is None:
+                user = User(username=bot.username, hashed_password=NO_LOGIN, is_bot=True)
+                db.add(user)
+            for category in RATING_CATEGORIES:
+                if getattr(user, f"{category}_rating") != bot.rating:
+                    setattr(user, f"{category}_rating", bot.rating)
+            # The insert of a new bot reaches the database here, so a duplicate name raced in by another process fails
+            # here, not at the commit (task 39.49): both are inside the try.
+            await db.flush()
+            out[user.id] = bot
         await db.commit()
     except IntegrityError:  # another process created one at the same moment: the next pass reads it
         await db.rollback()

@@ -33,6 +33,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import re
 import secrets
 from dataclasses import dataclass
@@ -45,14 +46,18 @@ import jwt
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.executors import run_network
 from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.oauth import OAuthIdentity
 from src.models.user import User
 from src.schemas.user import USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH
 from src.services import account_state
+
+logger = logging.getLogger(__name__)
 
 PROVIDER = "google"
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -127,22 +132,37 @@ async def _take(key: str) -> JsonObject | None:
 
 
 async def _exchange(code: str, verifier: str) -> JsonObject:
-    """The token endpoint's answer for the authorization code."""
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_S) as client:
-        response = await client.post(TOKEN_URL, data={
-            "code": code, "client_id": settings.GOOGLE_OAUTH_CLIENT_ID,
-            "client_secret": settings.GOOGLE_OAUTH_CLIENT_SECRET, "redirect_uri": redirect_uri(),
-            "grant_type": "authorization_code", "code_verifier": verifier})
-    if response.status_code != 200:
+    """
+    The token endpoint's answer for the authorization code. Google unreachable, slow or answering with no JSON object is
+    oauth_failed like a refusal (task 39.88): the callback turns DomainError into the player's return to the site, and
+    anything else was a bare 500.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_S) as client:
+            response = await client.post(TOKEN_URL, data={
+                "code": code, "client_id": settings.GOOGLE_OAUTH_CLIENT_ID,
+                "client_secret": settings.GOOGLE_OAUTH_CLIENT_SECRET, "redirect_uri": redirect_uri(),
+                "grant_type": "authorization_code", "code_verifier": verifier})
+        if response.status_code != 200:
+            # invalid_grant, a wrong client secret, Google down: visible in the logs, not only to the player.
+            logger.warning("Google token endpoint answered %s", response.status_code)
+            raise DomainError("oauth_failed")
+        tokens = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Google token endpoint failed: %s", type(exc).__name__)
+        raise DomainError("oauth_failed") from exc
+    if not isinstance(tokens, dict):
+        logger.warning("Google token endpoint answered no JSON object")
         raise DomainError("oauth_failed")
-    tokens: JsonObject = response.json()
     return tokens
 
 
 @lru_cache(maxsize=1)
 def _jwks() -> jwt.PyJWKClient:
-    # PyJWKClient keeps the fetched keys and refetches when a token names an unknown key id.
-    return jwt.PyJWKClient(JWKS_URL, cache_keys=True)
+    # PyJWKClient keeps the fetched keys and refetches when a token names an unknown key id. Its fetch is a blocking
+    # urllib call (task 39.87): verify_id_token therefore runs on the network pool, never on the event loop, and the
+    # fetch waits at most HTTP_TIMEOUT_S instead of the library's 30 s.
+    return jwt.PyJWKClient(JWKS_URL, cache_keys=True, timeout=HTTP_TIMEOUT_S)
 
 
 def _signing_key(token: str) -> Any:
@@ -150,13 +170,16 @@ def _signing_key(token: str) -> Any:
 
 
 def verify_id_token(token: str, nonce: str) -> JsonObject:
-    """The verified claims of Google's ID token; oauth_failed for a bad signature, audience, issuer, expiry or nonce."""
+    """
+    The verified claims of Google's ID token; oauth_failed for a bad signature, audience, issuer, expiry or nonce.
+    Blocking (it may fetch Google's keys): async code calls it through run_network (tests/test_no_blocking_hash.py).
+    """
     try:
         claims = jwt.decode(token, _signing_key(token), algorithms=["RS256"], audience=settings.GOOGLE_OAUTH_CLIENT_ID,
                             options={"require": ["exp", "iat", "iss", "sub", "aud"]})
     except (jwt.PyJWTError, httpx.HTTPError) as exc:
         raise DomainError("oauth_failed") from exc
-    if claims.get("iss") not in ISSUERS or not secrets.compare_digest(str(claims.get("nonce", "")), nonce):
+    if claims.get("iss") not in ISSUERS or not constant_time.same(str(claims.get("nonce", "")), nonce):
         raise DomainError("oauth_failed")
     return claims
 
@@ -180,12 +203,15 @@ async def callback(db: AsyncSession, *, code: str, state: str, cookie_state: str
     """Steps 2 and 3 of the module docstring."""
     if not enabled():
         raise DomainError("oauth_off")
-    if not cookie_state or not secrets.compare_digest(cookie_state, state):
+    if not cookie_state or not constant_time.same(cookie_state, state):
         raise DomainError("oauth_failed")
     pending = await _take(_PENDING + state)
     if pending is None:
         raise DomainError("oauth_expired")
-    claims = verify_id_token(str((await _exchange(code, pending["verifier"])).get("id_token", "")), pending["nonce"])
+    id_token = str((await _exchange(code, pending["verifier"])).get("id_token", ""))
+    # Off the event loop (task 39.87): the first sign-in, every key refresh and an unknown key id fetch Google's keys
+    # synchronously, and on the loop that stalled every live game of the worker for Google's answer time.
+    claims = await run_network(verify_id_token, id_token, pending["nonce"])
     return await resolve(db, claims, pending["next"])
 
 

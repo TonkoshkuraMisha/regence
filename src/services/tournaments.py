@@ -42,8 +42,10 @@ logger = logging.getLogger(__name__)
 # Tournament format: round robin, knockout, Swiss system.
 Format = Literal["round_robin", "knockout", "swiss"]
 
-# A bot game that a worker took and did not finish (crashed) can be taken again after CLAIM_TIMEOUT.
-CLAIM_TIMEOUT = timedelta(minutes=15)
+# A bot game that a worker took and did not finish (crashed) can be taken again after CLAIM_TIMEOUT. Longer than the
+# simulation task's hard time limit (src/worker/celery_app.py LONG_TASK_LIMITS, 30 min; task 43.9): with 15 minutes a
+# slow but live game was claimed a second time while the first worker still played it - the engine work doubled.
+CLAIM_TIMEOUT = timedelta(minutes=35)
 # A bot game that was queued but not started is queued again no sooner than after REQUEUE_AFTER (task A.1):
 # the tournament page polls the server every 3 s, and without this the Celery queue would grow with every poll.
 REQUEUE_AFTER = timedelta(minutes=2)
@@ -238,12 +240,17 @@ async def players_of(db: AsyncSession, tournament_id: int) -> list[TournamentPla
     )).scalars().all())
 
 
-async def games_of(db: AsyncSession, tournament_id: int) -> list[TournamentGame]:
-    """All games of a tournament by rounds and boards."""
-    return list((await db.execute(
-        select(TournamentGame).where(TournamentGame.tournament_id == tournament_id)
-        .order_by(TournamentGame.round, TournamentGame.board, TournamentGame.id)
-    )).scalars().all())
+async def games_of(db: AsyncSession, tournament_id: int, *, fresh: bool = False) -> list[TournamentGame]:
+    """
+    All games of a tournament by rounds and boards. fresh - the rows as the database has them now, overwriting games this
+    session already holds (task 39.88): a count made under a lock must see what another worker committed meanwhile.
+    The application's sessions do not autoflush: the caller flushes its own changes first, or the read overwrites them.
+    """
+    query = (select(TournamentGame).where(TournamentGame.tournament_id == tournament_id)
+             .order_by(TournamentGame.round, TournamentGame.board, TournamentGame.id))
+    if fresh:
+        query = query.execution_options(populate_existing=True)
+    return list((await db.execute(query)).scalars().all())
 
 
 def _record(game: TournamentGame) -> rules.GameRecord:
@@ -478,17 +485,17 @@ def opponent_matches(opponent: TournamentPlayer, bot_id: str, personality_name: 
     return bot_id == "custom" and personality_name == expected
 
 
-async def simulatable_games(db: AsyncSession, tournament: Tournament) -> list[TournamentGame]:
+async def simulatable_games(db: AsyncSession, tournament: Tournament, *, fresh: bool = False) -> list[TournamentGame]:
     """
     Games of the current round without a result where both are bots: they are played by the server (task 15.2). None in a
     tournament the player left (task 45.17 B-8, owner decision of 13.12.2026): it is in no list, history or career, so
-    playing its bot games out would only hold the shared simulation queue.
+    playing its bot games out would only hold the shared simulation queue. fresh - see games_of.
     """
     if tournament.status != "active" or tournament.withdrawn_at is not None:
         return []
     humans = {p.seat for p in await players_of(db, tournament.id) if p.kind == "user"}
     return [
-        g for g in await games_of(db, tournament.id)
+        g for g in await games_of(db, tournament.id, fresh=fresh)
         if g.round == tournament.current_round and g.result is None
         and g.white_seat not in humans and g.black_seat not in humans
     ]
@@ -563,11 +570,17 @@ async def mark_for_queue(db: AsyncSession, tournament: Tournament) -> list[int]:
     if not queue_plan(await _owner_bot_game_moments(db, owner_id), now):
         return []
     await _lock_owner(db, owner_id)
+    # Fresh rows, not the session's identity map (task 39.88): a worker that recorded a result had loaded these games
+    # already, and a game another worker queued since would still look waiting - the share would be exceeded. The
+    # session's own changes are flushed first: the application's sessions do not autoflush, and the fresh read would
+    # overwrite them.
+    await db.flush()
     owned = (await db.execute(
         select(Tournament).where(Tournament.owner_id == owner_id, Tournament.status == "active",
                                  Tournament.withdrawn_at.is_(None)).order_by(Tournament.id)
+        .execution_options(populate_existing=True)
     )).scalars().all()
-    games = [game for owned_one in owned for game in await simulatable_games(db, owned_one)]
+    games = [game for owned_one in owned for game in await simulatable_games(db, owned_one, fresh=True)]
     ids = []
     for i in queue_plan([(game.queued_at, game.started_at) for game in games], now):
         games[i].queued_at = now

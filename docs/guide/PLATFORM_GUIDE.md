@@ -304,8 +304,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - on the site, blue -
   playing (a click opens the game to watch), a hollow ring - offline. Only signed-in players see the dots. Settings ->
   Avatar -> "Show my online status" hides yours from everyone else.
-- **Follow, challenge, block** from a profile. A block in either direction closes challenges, simuls and clubs
-  between you.
+- **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
+  conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
+  the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
 - **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.
 - **Teams** (`/teams`): a monthly league; points for games between players of different teams.
 - **Clubs and coaches** (`/clubs`): a coach leads up to 5 clubs of up to 60 students, gives homework from the course
@@ -317,8 +318,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Leaderboard** (`/leaderboard`): rankings by time control.
 - **Reports and moderation.** Report a player or anything a player wrote for others - a message, a post, a comment,
   a study room chat line, a club's name and description, a homework, a team name (the flag next to it); moderators decide, and every penalising decision
-  comes with its reasons and a link to object within 180 days - another moderator reviews the objection. Public
-  statistics of moderation: `/transparency`.
+  comes with its reasons and a link to object within 180 days - another moderator reviews the objection. A
+  communication ban stops every text you write for others (chats, messages, posts, names and descriptions), and each
+  refusal says when it ends. Public statistics of moderation: `/transparency`.
 
 ---
 
@@ -347,12 +349,13 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   confirms the appointment, and if you turn it off and on again the owner confirms it once more (the moderation page
   says when it waits for that).
 - **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
-  sign out any one of them. A copied sign-in is closed automatically.
+  sign out any one of them. A copied sign-in is closed automatically. At most 30 devices stay signed in: a new sign-in
+  past that signs out the one used least recently.
 - **My data:** download everything the site holds about you; delete your account. A live, correspondence or simul game
   still running is finished or resigned first, so no opponent is left with a game that can never move again.
 
 **Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,
-messages and posts are erased; your games stay in your opponents' history under an anonymous name.
+messages and posts are erased; your games stay in your opponents' history, where you are shown as "Deleted player", with no profile.
 
 **On a phone:** open the site and choose "Add to home screen" / "Install" - it works like an app.
 

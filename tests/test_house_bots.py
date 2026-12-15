@@ -287,3 +287,29 @@ async def test_a_bot_already_in_a_live_game_is_refused_quietly(db_session, runne
 
     assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 0
     assert await arena.waiting_ids(running.id) == {person_id}   # the row the runner goes on with is still readable
+
+
+async def test_a_bot_raced_in_by_another_process_fails_the_flush_and_is_read_next_pass(db_session, monkeypatch):
+    """
+    Task 39.49: the insert of a new bot reaches the database at the flush inside the loop, so a duplicate name created by
+    another process meanwhile fails there; bot_users catches it (None, rolled back), and the next pass reads the rows.
+    """
+    from sqlalchemy import insert
+
+    wanted = house_bots.roster("central")[0].username
+    real_flush = db_session.flush
+    raced: list[bool] = []
+
+    async def flush_after_a_rival(*args, **kwargs):
+        if not raced:   # the other process wins the name between our read and our insert
+            raced.append(True)
+            await db_session.execute(insert(User).values(username=wanted, hashed_password=house_bots.NO_LOGIN,
+                                                          is_bot=True))
+        return await real_flush(*args, **kwargs)
+
+    monkeypatch.setattr(db_session, "flush", flush_after_a_rival)
+    assert await house_bots.bot_users(db_session, ["central"]) is None
+    monkeypatch.setattr(db_session, "flush", real_flush)
+    db_session.expire_all()
+    bots = await house_bots.bot_users(db_session, ["central"])
+    assert bots is not None and len(bots) == len(house_bots.roster("central"))

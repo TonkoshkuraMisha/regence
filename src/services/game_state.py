@@ -28,8 +28,9 @@ stop it. A server outage does (task 35.2): every API process beats the heartbeat
 (heartbeat_loop - not a step of the timeout pass, so a slow pass is no outage, task 39.39), and a gap of OUTAGE_MIN_MS or
 more moves every running game's clock timestamps forward by the gap (compensate_outage: at process start before any move
 is served, then on every beat), and both players and the spectators of a shifted game get a clock_sync event with the
-clocks as they are now (task 42.17: the screens counted down through the outage); a game recovered from the database
-after a Redis loss restarts the mover's clock at the recovery moment. All time reads go through the injected clock
+clocks as they are now (task 42.17: the screens counted down through the outage); each game is moved once per outage, even
+when a Redis drop cuts the compensation short (its own mark outage_compensated_to, task 39.53); a game recovered from the
+database after a Redis loss restarts the mover's clock at the recovery moment. All time reads go through the injected clock
 (Clock, SystemClock).
 The lag quota is LAG_PER_MOVE_MS and LAG_PER_GAME_MS: network delay (server time minus the
 thinking time stated by the client) is returned to the player within the quota, and the flag falls with a delay by its
@@ -195,6 +196,9 @@ FIRST_MOVE_ABORT_MS = 30_000
 OUTAGE_LOCK_POLL_S = 0.05
 # Absolute moments in the game hash that run with the clock and move with it on compensation.
 CLOCK_TIMESTAMP_FIELDS = ("last_move_at", "white_disconnect_started_at", "black_disconnect_started_at")
+# The moment up to which a game's clocks were already moved for an outage (task 39.53): written with the shift itself, so a
+# compensation cut short (Redis gone after some games, the heartbeat still old) never moves a game twice for one gap.
+OUTAGE_COMPENSATED_TO_FIELD = "outage_compensated_to"
 
 
 type GameState = dict[str, Any]
@@ -230,6 +234,11 @@ class SystemClock:
 
     def now_ms(self) -> int:
         return int(time.time() * 1000)
+
+
+def clock_datetime(clock: Clock) -> datetime.datetime:
+    """The clock's moment as an aware UTC datetime - for the dates a game stores (task 39.46: never datetime.now)."""
+    return datetime.datetime.fromtimestamp(clock.now_ms() / 1000, tz=UTC)
 
 
 # Games whose copy in the games table lags behind Redis after a failed write (task 35.1): id -> first failure (ms).
@@ -497,7 +506,9 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
        The flag falls with a delay by the available lag quota (33.3): a move sent in time but
        delayed in the network may still arrive and be counted (process_atomic_move).
     2. Abandoned game: a player disconnected for longer than abandon_timeout_ms (by time control; their clock may
-       not even be running if it is currently the opponent's move).
+       not even be running if it is currently the opponent's move). When both are gone that long (the check ran late:
+       a restart, an outage), the one who left first is the one who abandoned the game - their timeout ran out first;
+       before, white always lost (task 39.44).
     """
     white_id, black_id = int(state["white_id"]), int(state["black_id"])
 
@@ -508,10 +519,9 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
             return result, None, termination
         return result, (black_id if mover == "white" else white_id), termination
 
-    for color in ("white", "black"):
-        if state.get(f"{color}_disconnected") != "true":
-            continue
-        started_at = int(state.get(f"{color}_disconnect_started_at") or 0)
+    gone = sorted((int(state.get(f"{color}_disconnect_started_at") or 0), color) for color in ("white", "black")
+                  if state.get(f"{color}_disconnected") == "true")
+    for started_at, color in gone:   # the earliest leaver first
         if started_at > 0 and now_ms - started_at >= abandon_timeout_ms(state):
             stayed = "black" if color == "white" else "white"
             # As with a flag: if the remaining player cannot deliver mate by any
@@ -1517,6 +1527,9 @@ class GameStateManager:
         released (task 42.17): the screens kept counting down through the outage, and a shift changes no state_version,
         so nothing else would correct them before the next move. The sends run in the background (settle_followups
         awaits them), so they never delay a beat; a failed send is logged and changes nothing.
+        Each game records up to when it was moved (OUTAGE_COMPENSATED_TO_FIELD, task 39.53): a compensation cut short by a
+        Redis drop - some games moved, the heartbeat still old - is finished by the next beat without moving a game twice.
+        A game moved in the cut-short pass gets no clock_sync (the pass raised before the sends); its next move corrects it.
         Returns the compensated gap in ms (0 - none).
         """
         now_ms = self.clock.now_ms()
@@ -1542,14 +1555,15 @@ class GameStateManager:
                 game_ids = await self.redis.smembers("active_games")
                 for game_id_str in game_ids:
                     try:
-                        state = await self._shift_game_clock(int(game_id_str), gap)
+                        state = await self._shift_game_clock(int(game_id_str), int(last), now_ms)
                     except Exception:
                         logger.exception("Could not compensate the outage for game %s", game_id_str)
                         continue
                     if state is not None:
                         shifted.append((int(game_id_str), state))
                 compensated = gap
-                logger.warning("Server outage of %s ms: clocks of %s running games moved forward", gap, len(game_ids))
+                logger.warning("Server outage of %s ms: clocks of %s of %s running games moved forward", gap, len(shifted),
+                               len(game_ids))
             await self.redis.set(HEARTBEAT_KEY, now_ms)
         finally:
             # Only our own lock (task 51.6): one that expired and was taken by another process between a GET and a DELETE
@@ -1575,10 +1589,13 @@ class GameStateManager:
             except Exception:
                 logger.exception("Could not send the compensated clocks of game %s", game_id)
 
-    async def _shift_game_clock(self, game_id: int, gap_ms: int) -> GameState | None:
+    async def _shift_game_clock(self, game_id: int, since_ms: int, now_ms: int) -> GameState | None:
         """
-        Moves the clock timestamps of one running game forward by gap_ms and re-plans its deadline (WATCH/MULTI).
-        Returns the shifted state, or None when the game is not running.
+        Moves the clock timestamps of one running game forward by the outage since_ms (the last heartbeat) .. now_ms and
+        re-plans its deadline (WATCH/MULTI). A game already moved for part of it (OUTAGE_COMPENSATED_TO_FIELD - an earlier
+        compensation was cut short before it wrote the heartbeat, task 39.53) is moved only from that moment, and only if
+        the rest is itself an outage (OUTAGE_MIN_MS). Returns the shifted state, or None when the game is not running or
+        has nothing left to move.
         """
         key = self._get_key(game_id)
         async with self.redis.pipeline() as pipe:
@@ -1588,11 +1605,17 @@ class GameStateManager:
                     raw = await pipe.hgetall(key)
                     if not raw or raw.get("status") != "in_progress":
                         return None
+                    done = int(raw.get(OUTAGE_COMPENSATED_TO_FIELD) or 0)
+                    # A mark ahead of now is left by a wall clock stepped back (NTP): it says nothing about this gap.
+                    gap_ms = now_ms - (max(since_ms, done) if done <= now_ms else since_ms)
+                    if gap_ms < OUTAGE_MIN_MS:
+                        return None
                     shifted = {
                         name: str(int(raw[name]) + gap_ms)
                         for name in CLOCK_TIMESTAMP_FIELDS
                         if int(raw.get(name) or 0) > 0
                     }
+                    shifted[OUTAGE_COMPENSATED_TO_FIELD] = str(now_ms)
                     pipe.multi()
                     pipe.hset(key, mapping=shifted)
                     pipe.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms({**raw, **shifted})})
@@ -1838,7 +1861,9 @@ class GameStateManager:
             if not final_pgn:
                 final_pgn = state.get("pgn")
 
-        today_str = datetime.datetime.now(datetime.UTC).strftime("%Y.%m.%d")
+        # The PGN date by the injected clock, like every other time of a game (task 39.46): a test that moves the clock
+        # sees the date move with it.
+        today_str = clock_datetime(self.clock).strftime("%Y.%m.%d")
         db_game.status = GameStatus.COMPLETED
         db_game.finished_at = func.now()
         db_game.pgn_date = today_str
@@ -2277,7 +2302,6 @@ class GameStateManager:
         Returns the players' current ratings (an abort does not change them) and the no-show side the arena counted now
         (None - not an arena game, or the abort was already recorded): the one source of the "win by no-show" words.
         """
-        from datetime import datetime
         counted_no_show: str | None = None
 
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
@@ -2296,7 +2320,7 @@ class GameStateManager:
             db_game.white_rating_delta = 0
             db_game.black_rating_delta = 0
             is_tz = getattr(Game.__table__.c.finished_at.type, "timezone", False)
-            now_utc = datetime.now(UTC)
+            now_utc = clock_datetime(self.clock)   # the injected clock, not the machine's (task 39.46)
             db_game.finished_at = now_utc if is_tz else now_utc.replace(tzinfo=None)
             # Arena: a no-show -- a loss for the one who did not make the first move (abort_game and reconciliation both
             # pass the side to move); no side given -- a game without points.

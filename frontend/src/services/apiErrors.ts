@@ -1,18 +1,27 @@
 // --- FILE: frontend/src/services/apiErrors.ts ---
 // Server errors → messages in the player's language. The server returns a code, parameters and an English text
 // (src/core/errors.py); the player-facing text is taken from the serverErrors catalog by code. The server's English text
-// is shown only if the client does not know the code yet (for example, a stale tab).
+// is shown only if the client does not know the code yet (for example, a stale tab). A parameter that is a date (ISO from
+// the server, DATE_PARAMS) is shown in the site's date style, in the language of the moment the error arrived.
 
-import {hasMessage, uiMessage} from '../i18n';
-import type {MessageKey, MessageParam, UiMessage} from '../i18n';
+import {formatDate, getLanguage, hasMessage, uiMessage} from '../i18n';
+import type {DateStyle, MessageKey, MessageParam, UiMessage} from '../i18n';
 
 type Params = Record<string, MessageParam>;
+
+/**
+ * Server error parameters that carry a date, and how each is shown: until - the end of a moderator's communication ban
+ * (writing_banned, task 46.9), delete_after - the day an account waiting for deletion is erased.
+ */
+const DATE_PARAMS: Record<string, DateStyle> = {until: 'dateTime', delete_after: 'date'};
 
 function primitiveParams(raw: unknown): Params {
     const params: Params = {};
     if (raw && typeof raw === 'object') {
         for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
-            if (typeof value === 'string' || typeof value === 'number') params[name] = value;
+            if (typeof value === 'string' && name in DATE_PARAMS) {
+                params[name] = formatDate(getLanguage(), value, DATE_PARAMS[name]);
+            } else if (typeof value === 'string' || typeof value === 'number') params[name] = value;
             else if (typeof value === 'boolean') params[name] = String(value);
         }
     }

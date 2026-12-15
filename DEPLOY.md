@@ -584,6 +584,19 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Mitigate:** fewer engine processes or workers; move the workers to another host.
 - **Follow-up:** a scaling trigger (CPU > 70 % at peaks) — an ADR.
 
+#### HostDiskSpaceLow
+- **Players:** nothing yet; at 0 PostgreSQL refuses writes - moves, sign-ins and results fail, and the WAL archive stops.
+- **Check:** `df -h`; `du -sh "$BACKUP_DIR"/*` (snapshots, base backups, `wal`); `docker system df`.
+- **Mitigate:** `docker image prune -a` (old images), remove snapshots older than the backup retention; never delete
+  files from `pg_wal` by hand.
+- **Follow-up:** a bigger disk or off-server copies only (`--profile offsite`); a retention that fits the disk.
+
+#### HostMemoryLow
+- **Players:** everything slows down; next the kernel kills a container and its players see errors.
+- **Check:** `docker stats --no-stream` - which container; `free -m`.
+- **Mitigate:** fewer engine processes or workers; restart the container that grows.
+- **Follow-up:** memory limits per container (`mem_limit`, task 43.8) that add up below the host's memory.
+
 #### RegenceTimeoutChecksFailing
 - **Players:** flags, no-shows and abandoned games may not end on time.
 - **Check:** the api log for `timeout`; Redis health; who holds `timeouts:leader`.
@@ -614,6 +627,15 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Mitigate:** `redis-cli CONFIG SET maxmemory 600mb` and `CONFIG SET maxmemory-policy noeviction` at once; then
   `docker compose up -d redis` at a quiet moment so the command line holds it.
 - **Follow-up:** who or what removed the flag (an override file, a manual `CONFIG SET`).
+
+#### RegenceWalArchiveFailing
+- **Players:** nothing yet; point-in-time recovery cannot go past the last archived segment, and `pg_wal` grows until
+  `HostDiskSpaceLow` fires.
+- **Check:** `docker compose logs db | grep -i archive`; `docker compose exec db psql -U "$POSTGRES_USER" -c "SELECT *
+  FROM pg_stat_archiver"`; is `BACKUP_DIR/wal` mounted and writable, is its disk full?
+- **Mitigate:** fix the cause (permissions, a full disk, a missing mount); PostgreSQL retries the same segment by itself
+  and the alert clears at the next success.
+- **Follow-up:** after a long failure take a fresh base backup (section "Point-in-time recovery").
 
 #### RegenceRedisMemoryHigh
 - **Players:** nothing yet; at Redis's own cap (`REDIS_MAXMEMORY`, ~60% of the container's `REDIS_MEM_LIMIT`) Redis

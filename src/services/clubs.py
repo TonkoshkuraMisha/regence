@@ -21,7 +21,8 @@ shows everyone its public page - the name, the description, the coach and the nu
 player may join it without the code. The members, the homework and the progress stay inside the club.
 
 Privacy. An unlisted club is visible only to its coach and students (club_not_found for anyone else); the invite code
-opens only the preview of the club. A block between the coach and the player closes joining (challenge_closed).
+opens only the preview of the club. A block between the coach and the player closes joining (club_join_closed, or
+contact_you_blocked to the one who blocked).
 Accounts waiting for deletion are left out of the student lists. Tables clubs, club_members, club_assignments
 (src/models/club.py); routes src/api/clubs.py; the account export and deletion handle the rows (src/services/account.py).
 """
@@ -293,8 +294,9 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
     await _lock_club(db, club_id)
     if len(await _students(db, club_id)) >= club_rules.MAX_STUDENTS:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
-    if await contact_rules.blocked_either_way(db, club.coach_id, user.id):
-        raise DomainError("challenge_closed")
+    refusal = await contact_rules.block_refusal(db, user.id, club.coach_id, "club_join_closed")
+    if refusal is not None:
+        raise DomainError(refusal)
     if user.kid_mode:
         # A child joins only the club of a coach the owner has checked (task 41.11, owner decision P4).
         coach = await db.get(User, club.coach_id)
@@ -309,7 +311,8 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
         await db.rollback()
         return await view(db, club_id, await db.get(User, user_id))
     sent = await notifications.record(db, club.coach_id, "club_joined",
-                                      {"club_id": club.id, "club": club.name, "username": user.username}, commit=False)
+                                      {"club_id": club.id, "club": club.name, "username": user.username}, commit=False,
+                                      actor_id=user.id)
     await db.commit()
     await notifications.deliver(club.coach_id, sent)
     return await view(db, club.id, user)
@@ -355,7 +358,8 @@ async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     member.pending_guardian = False
     sent = await notifications.record(db, club.coach_id, "club_joined",
-                                      {"club_id": club.id, "club": club.name, "username": child.username}, commit=False)
+                                      {"club_id": club.id, "club": club.name, "username": child.username}, commit=False,
+                                      actor_id=child.id)
     await db.commit()
     await notifications.deliver(club.coach_id, sent)
     return {"club": club.name, "username": child.username}

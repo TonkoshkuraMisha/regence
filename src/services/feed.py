@@ -94,10 +94,9 @@ async def create(db: AsyncSession, author: User, body: str | None, attachment: t
     """
     A new post: text and/or a card attachment. Forbidden when chat is disabled; the quota and the abuse filter
     apply (if triggered -- without send_anyway the refusal text_flagged, with it the post is held back until the
-    moderator decides). Refusals: posting_banned, post_empty, posting_limited.
+    moderator decides). Refusals: writing_banned (a moderator's ban, with its end), post_empty, posting_limited.
     """
-    if moderation.chat_banned(author):
-        raise DomainError("posting_banned")
+    moderation.ensure_may_write(author)
     kid_mode.ensure_not_kid(author, "feed_kid_mode")
     text = clean_text(body, BODY_MAX)
     card = await build_attachment(db, *attachment, author=author, kinds=POST_KINDS) if attachment else None
@@ -204,12 +203,11 @@ async def add_comment(db: AsyncSession, post_id: int, viewer: User, body: str | 
     """
     The comment and (if the writer is not the author) (the author, the recorded notification) -- delivery is done by the API
     after the commit.
-    A comment held back by the filter gives no notification. Refusals: posting_banned (chat ban), comment_closed
+    A comment held back by the filter gives no notification. Refusals: writing_banned (a moderator's ban), comment_closed
     (the post's author blocked the writer), comment_empty, posting_limited (quota), text_flagged (filter).
     """
     post = await _post(db, post_id, viewer)
-    if moderation.chat_banned(viewer):
-        raise DomainError("posting_banned")
+    moderation.ensure_may_write(viewer)
     kid_mode.ensure_not_kid(viewer, "feed_kid_mode")
     blocked = await db.scalar(select(Block.id).where(Block.blocker_id == post.author_id, Block.blocked_id == viewer.id))
     if blocked is not None:
@@ -226,8 +224,10 @@ async def add_comment(db: AsyncSession, post_id: int, viewer: User, body: str | 
     if held:
         await civility.hold(db, viewer.id, f"comment:{comment.id}", text)
     elif post.author_id != viewer.id:
-        note = (post.author_id, await notifications.record(db, post.author_id, "post_comment",
-                                                           {"from": viewer.username, "post_id": post.id}, commit=False))
+        sent = await notifications.record(db, post.author_id, "post_comment",
+                                          {"from": viewer.username, "post_id": post.id}, commit=False,
+                                          actor_id=viewer.id)
+        note = (post.author_id, sent) if sent is not None else None
     await db.commit()
     await db.refresh(comment)
     return _comment_view(comment, viewer, viewer, post), note

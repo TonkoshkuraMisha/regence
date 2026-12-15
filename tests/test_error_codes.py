@@ -70,6 +70,8 @@ def _codes_used_in_source() -> set[str]:
         "ProtocolError": 0, "_reject": 3,
         # Kid mode and secret checks (task 23.1): the refusal code is an argument.
         "refuse_kid_mode": 0, "ensure_not_kid": 1, "_check_secret": 4,
+        # Contact rules (task 46.8): the channel's own closed code, used when the blocked player is refused.
+        "block_refusal": 3,
     }
     used: set[str] = set()
     for path in (ROOT / "src").rglob("*.py"):
@@ -96,6 +98,10 @@ def _codes_used_in_source() -> set[str]:
                     # rate_limit(..., code="...") - its own 429 code for endpoints without an engine.
                     if keyword.arg == "code" and isinstance(keyword.value, ast.Constant) and name == "rate_limit":
                         used.add(keyword.value.value)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.endswith("_refusal"):
+                # A refusal function returns its code for the caller to raise (contact_rules.block_refusal).
+                used.update(ret.value.value for ret in ast.walk(node) if isinstance(ret, ast.Return)
+                            and isinstance(ret.value, ast.Constant) and isinstance(ret.value.value, str))
             if isinstance(node, ast.FunctionDef) and node.name == "rate_limit":
                 # The default 429 code is the value of the code parameter.
                 for arg, default in zip(reversed(node.args.args), reversed(node.args.defaults), strict=False):

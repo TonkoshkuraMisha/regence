@@ -121,24 +121,30 @@ def _now() -> datetime:
 def chat_banned(user: User, now: datetime | None = None) -> bool:
     """
     Whether the communication ban is in effect now (users.chat_banned_until; a time without a zone is treated as UTC).
-    Checked by the game chat, direct messages, the feed and the study chat; ensure_may_write applies it to the other
-    texts players read.
+    Every channel refuses through ensure_may_write (or ban_until, where the refusal is not an exception).
     """
+    return ban_until(user, now) is not None
+
+
+def ban_until(user: User, now: datetime | None = None) -> str | None:
+    """When the communication ban in effect ends (ISO, UTC), or None when there is none: the refusal's parameter."""
     until = user.chat_banned_until
     if until is None:
-        return False
+        return None
     until = until.replace(tzinfo=UTC) if until.tzinfo is None else until
-    return until > (now or _now())
+    return until.isoformat() if until > (now or _now()) else None
 
 
 def ensure_may_write(user: User) -> None:
     """
-    writing_banned while the communication ban lasts - the one check for a text other players read that is not a chat:
-    a club's name, description and homework, a team's name, a study question (task 46.9; the ban used to stop at the
-    chats, direct messages and the feed).
+    The one refusal of the communication ban on every channel (task 46.9): writing_banned with ``until``, when it ends -
+    the game, tournament and study chats, direct messages, posts and comments, a club's name, description and homework,
+    a team's name, a study question, a tournament's announcement. It used to be four codes, none of which said when the
+    ban ends.
     """
-    if chat_banned(user):
-        raise DomainError("writing_banned")
+    until = ban_until(user)
+    if until is not None:
+        raise DomainError("writing_banned", until=until)
 
 
 async def report(db: AsyncSession, reporter: User, target: User, kind: str, reason: str, comment: str | None,

@@ -221,7 +221,8 @@ function ThreadView({username, initialAttach, onChanged}: {
         }
     };
 
-    const refusal = thread && !thread.can_write && thread.reason ? serverErrorMessage(thread.reason) : null;
+    const refusal = thread && !thread.can_write && thread.reason
+        ? serverErrorMessage(thread.reason, thread.reason_params) : null;
 
     return (
         <section className="flex flex-col min-h-0 h-full" data-testid="dm-thread">

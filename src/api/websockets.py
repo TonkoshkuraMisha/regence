@@ -573,9 +573,9 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
     chat is not stored in the database, the insult filter (src/services/civility.py) is not applied to it - a message
     can be reported to a moderator, and free text is kept for two days in Redis (game_chat_log) so the report is
     checked against what the player really wrote (task 39.14). A player whose chat was disabled by a moderator gets the
-    refusal chat_banned. In a game where either player is in kid mode only quick phrases pass; free text gets
-    chat_kid_mode (src/services/kid_mode.py). Between players where either blocked the other nothing passes: chat_closed
-    (task 39.9).
+    refusal writing_banned with the ban's end (moderation.ensure_may_write). In a game where either player is in kid
+    mode only quick phrases pass; free text gets chat_kid_mode (src/services/kid_mode.py). Between players where either
+    blocked the other nothing passes: chat_closed (task 39.9).
     """
     preset = data.get("preset")
     raw_text = data["text"].strip()
@@ -585,9 +585,10 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
         raw_text = ""
     elif not raw_text:
         raise _Ignore
-    if moderation.chat_banned(await _fresh_current_user(ctx.db, ctx.user)):
-        # A moderator disabled chat for the player (task 17.4).
-        await ctx.error("chat_banned")
+    ban_until = moderation.ban_until(await _fresh_current_user(ctx.db, ctx.user))
+    if ban_until is not None:
+        # A moderator disabled chat for the player (task 17.4): the one refusal of every channel, with its end (46.9).
+        await ctx.error("writing_banned", until=ban_until)
         return
     game = await _load_game(ctx, data)
     if ctx.user.id not in (game.white_id, game.black_id):
@@ -878,11 +879,11 @@ async def _decline_draw(ctx: ActionContext, data: JsonObject) -> None:
 
 # --- Rematch -----------------------------------------------------------------------------
 
-async def _may_invite(ctx: ActionContext, other_id: int) -> bool:
+async def _invite_refusal(ctx: ActionContext, other_id: int) -> str | None:
     """The contact rules between the player and the other side of the game (blocks and kid mode, contact_rules)."""
     me = await _fresh_current_user(ctx.db, ctx.user)
     other = await ctx.db.get(User, other_id)
-    return other is not None and await contact_rules.may_invite(ctx.db, me, other)
+    return "challenge_closed" if other is None else await contact_rules.invite_refusal(ctx.db, me, other)
 
 
 @action("offer_rematch")
@@ -890,19 +891,21 @@ async def _offer_rematch(ctx: ActionContext, data: JsonObject) -> None:
     """
     Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent. A rematch
     is a personal invitation, so the contact rules apply (src/services/contact_rules.py, task 39.9): after a block
-    either way, or to or from a child who does not follow the other player, the refusal is challenge_closed and the
-    opponent gets nothing.
+    either way, or to or from a child who does not follow the other player, the refusal is challenge_closed (or
+    contact_you_blocked to the player who blocked) and the opponent gets nothing.
     """
     game = await _participant_game(ctx, data, in_progress=False)
-    if not await _may_invite(ctx, game.opponent_of(ctx.user.id)):
-        await ctx.error("challenge_closed")
+    refusal = await _invite_refusal(ctx, game.opponent_of(ctx.user.id))
+    if refusal is not None:
+        await ctx.error(refusal)
         return
     if not await state_manager.set_rematch_offer(game.game_id, str(ctx.user.id)):
         raise _Ignore  # the finished game's state has expired: there is nothing to offer a rematch on
     opponent = game.opponent_of(ctx.user.id)
     # The notification centre (17.1): the opponent may have left the game page - the rematch will remain in the bell.
     notification = await notifications.record(ctx.db, opponent, "rematch",
-                                              {"from": ctx.user.username, "game_id": game.game_id})
+                                              {"from": ctx.user.username, "game_id": game.game_id},
+                                              actor_id=ctx.user.id)
     await ctx.release_db()
     await manager.send_personal_message(
         {"event": "rematch_offered", "game_id": game.game_id, "player_id": ctx.user.id}, opponent,
@@ -920,8 +923,9 @@ async def _accept_rematch(ctx: ActionContext, data: JsonObject) -> None:
         await ctx.error("no_rematch_offer")
         return
     # A block made after the offer closes it too (task 39.9): no game between blocked players.
-    if not await _may_invite(ctx, offerer):
-        await ctx.error("challenge_closed")
+    refusal = await _invite_refusal(ctx, offerer)
+    if refusal is not None:
+        await ctx.error(refusal)
         return
 
     # Both players are notified inside start_pvp_game. If someone has already started another game,
@@ -1309,8 +1313,9 @@ async def matchmaking_endpoint(
     """
     log_token = start_log_context(user_id=current_user.id, channel="ws", ws_id=new_request_id())
     ws_client = getattr(websocket, "client", None)
-    # Too many open connections of this player or address on this process (task 35.8): refused before accepting.
-    if not manager.has_room_for(current_user.id, ws_client.host if ws_client else None):
+    # Too many open connections of this player or address on this process (task 35.8): refused before accepting. The
+    # check holds the place at once (task 39.43): parallel handshakes cannot all pass it while each awaits its accept.
+    if not manager.reserve(websocket, current_user.id, ws_client.host if ws_client else None):
         # Closed before accept(): the ASGI server answers the handshake with HTTP 403, so the client sees 1006 and retries
         # with its backoff - the 1013 never reaches it. Never 1008 here: the client treats 1008 as a revoked session.
         await websocket.close(code=WS_CLOSE_FLOOD)

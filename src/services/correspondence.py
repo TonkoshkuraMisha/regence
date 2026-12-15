@@ -86,8 +86,12 @@ class _Outbox:
     def __init__(self) -> None:
         self.items: list[tuple[int, JsonObject]] = []
 
-    async def add(self, db: AsyncSession, user_id: int, kind: str, payload: JsonObject) -> None:
-        self.items.append((user_id, await notifications.record(db, user_id, kind, payload, commit=False)))
+    async def add(self, db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *,
+                  actor_id: int | None = None) -> None:
+        """Records a notification; actor_id for a challenge (notifications.CONTACT_KINDS) - a closed one is dropped."""
+        sent = await notifications.record(db, user_id, kind, payload, commit=False, actor_id=actor_id)
+        if sent is not None:
+            self.items.append((user_id, sent))
 
     async def send(self) -> None:
         for user_id, notification in self.items:
@@ -144,10 +148,11 @@ async def _ensure_room(db: AsyncSession, user: User) -> None:
         raise DomainError("correspondence_game_limit", max=rules.MAX_ACTIVE_GAMES)
 
 
-async def _ensure_not_blocked(db: AsyncSession, a: int, b: int) -> None:
-    """A block in either direction closes challenges between the two (the blocked one does not learn which side)."""
-    if await contact_rules.blocked_either_way(db, a, b):
-        raise DomainError("challenge_closed")
+async def _ensure_not_blocked(db: AsyncSession, actor_id: int, other_id: int) -> None:
+    """A block either way closes challenges between the two (contact_rules.block_refusal: who blocked picks the code)."""
+    refusal = await contact_rules.block_refusal(db, actor_id, other_id, "challenge_closed")
+    if refusal is not None:
+        raise DomainError(refusal)
 
 
 async def _real_player(db: AsyncSession, username: str) -> User:
@@ -183,8 +188,9 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
                 CorrespondenceChallenge.from_id == author.id, CorrespondenceChallenge.to_id == target.id).limit(1)):
             raise DomainError("correspondence_challenge_pending")
         # A challenge addressed to one player is a personal invitation: blocks and kid mode (contact_rules.may_invite).
-        if not await contact_rules.may_invite(db, author, target):
-            raise DomainError("challenge_closed")
+        refusal = await contact_rules.invite_refusal(db, author, target)
+        if refusal is not None:
+            raise DomainError(refusal)
     challenge = CorrespondenceChallenge(from_id=author.id, to_id=target.id if target else None, days_per_move=days,
                                         color=color)
     db.add(challenge)
@@ -198,7 +204,7 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
     outbox = _Outbox()
     if target is not None:
         await outbox.add(db, target.id, "correspondence_challenge",
-                         {"challenge_id": challenge.id, "from": author.username, "days": days})
+                         {"challenge_id": challenge.id, "from": author.username, "days": days}, actor_id=author.id)
     await db.commit()
     await outbox.send()
     return await _challenge_view(db, challenge)
@@ -242,7 +248,7 @@ async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
     author = await db.get(User, challenge.from_id)
     if author is None or author.is_bot or account_state.is_closed(author):
         raise DomainError("challenge_gone")
-    await _ensure_not_blocked(db, author.id, user.id)
+    await _ensure_not_blocked(db, user.id, author.id)
     # Both players' game counts are checked under their row locks: two challenges of one author accepted at once
     # used to both pass the author's limit (the challenge lock above covers one challenge only).
     await _lock_players(db, author.id, user.id)

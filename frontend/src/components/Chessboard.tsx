@@ -32,6 +32,7 @@ import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
 import {fenPly} from '../services/wsProtocol';
+import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
 import {
@@ -90,6 +91,7 @@ import {useSideTabs} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
+import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {boardRouteIntent, startsBotGame} from './chessboard/routeIntent';
@@ -172,7 +174,8 @@ export default function Chessboard() {
     const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
     // The position tools under the move list ("..."): a position from FEN, reset, the position in words.
     const [boardToolsOpen, setBoardToolsOpen] = useState(false);
-    const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => soundEngine.isMuted());
+    // The sound switch in the controls (hooks/useSoundToggle.ts).
+    const sound = useSoundToggle();
     const appearanceDropdownRef = useRef<HTMLDivElement>(null);
 
     const [spectatingGameId, setSpectatingGameId] = useState<number | null>(null);
@@ -286,8 +289,6 @@ export default function Chessboard() {
     } | null>(null);
 
 
-    // Session score: wins, losses and draws since the page was opened; not saved anywhere.
-    const [sessionStats, setSessionStats] = useState({wins: 0, losses: 0, draws: 0});
     // Game result on the board: '1-0', '0-1', '1/2-1/2', '*' (cancelled); null means the game is in progress or there is none.
     const [gameOverResult, setGameOverResult] = useState<string | null>(null);
     const gameOverResultRef = useRef<string | null>(null);
@@ -354,20 +355,8 @@ export default function Chessboard() {
         soundEngine.play(OUTCOME_SOUNDS[resultOutcome(result, playerColor)]);
     }, []);
 
-    const handleToggleSound = () => {
-        const nextMuted = soundEngine.toggleMute();
-        setIsSoundMuted(nextMuted);
-        if (!nextMuted) {
-            soundEngine.play('move');
-        }
-    };
-
-    const updateSessionStats = useCallback((result: string) => {
-        const outcome = resultOutcome(result, myColorRef.current);
-        if (outcome === 'none') return;
-        const field = outcome === 'win' ? 'wins' : outcome === 'draw' ? 'draws' : 'losses';
-        setSessionStats(prev => ({...prev, [field]: prev[field] + 1}));
-    }, []);
+    // Session score: wins, losses and draws since the page was opened; not saved anywhere.
+    const {sessionStats, updateSessionStats} = useSessionScore(myColorRef);
 
     // usePremoves owns setPremove, but is called later (it needs executeMove, and that needs values from useBotGame), so
     // clearPremove reaches it through a ref that is filled right after usePremoves runs in this same render (task 44.10:
@@ -1464,8 +1453,8 @@ export default function Chessboard() {
 
                 <GameHallHeader
                     sessionStats={sessionStats}
-                    isSoundMuted={isSoundMuted}
-                    onToggleSound={handleToggleSound}
+                    isSoundMuted={sound.muted}
+                    onToggleSound={sound.toggle}
                     onFlipBoard={() => setIsManualFlip(prev => !prev)}
                 />
 

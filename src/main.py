@@ -93,6 +93,7 @@ from src.core.observability import (
     refresh_active_players,
     refresh_queue_lengths,
     refresh_scheduler_and_redis,
+    refresh_wal_archive,
     watch_event_loop_lag,
 )
 from src.core.security import PasswordHasherBusyError
@@ -357,16 +358,16 @@ async def health_check() -> JSONResponse:
 async def metrics() -> Response:
     """
     Prometheus metrics (src/core/observability.py). Not published outside through nginx - only inside the compose network.
-    Before serving, the number of players today (a counter in Redis), the games in progress and the Celery queue lengths
-    are refreshed.
+    Before serving, the number of players today (a counter in Redis), the games in progress, the Celery queue lengths and
+    whether WAL archiving fails (pg_stat_archiver) are refreshed.
     """
     # The refreshes read Redis; a stuck Redis must not hang the scrape - the gauges keep their last values then.
     try:
         await asyncio.wait_for(asyncio.gather(refresh_active_players(), refresh_active_games(), refresh_queue_lengths(),
-                                              refresh_scheduler_and_redis()),
+                                              refresh_scheduler_and_redis(), refresh_wal_archive()),
                                timeout=HEALTH_CHECK_TIMEOUT_S)
     except TimeoutError:
-        logger.warning("Metric refresh from Redis timed out; serving the last values")
+        logger.warning("Metric refresh from Redis or the database timed out; serving the last values")
     return metrics_response()
 
 

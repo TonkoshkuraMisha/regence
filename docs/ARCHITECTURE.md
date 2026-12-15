@@ -193,7 +193,8 @@ For each section: what it does → files → where the data comes from → how i
   refresh token in an HttpOnly cookie, and only its hash is stored in Redis. Every refresh rotates it (task 36.12): the
   replaced token works only for a 60-second grace (another tab), and its later use closes that device's session as
   stolen. Settings lists the signed-in devices (`GET /auth/sessions`: browser and system codes, dates) and signs any of
-  them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`). A password change, "sign out
+  them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`); at most `SESSION_DEVICES_MAX` (30)
+  devices, a sign-in past it signs the least recently used one out (task 39.88). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:
   `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (hashed like a password).
 - **Password hashes (task 35.13).** Argon2id (`src/core/security.py`); bcrypt hashes from before 35.13 still verify and
@@ -201,8 +202,10 @@ For each section: what it does → files → where the data comes from → how i
   registration, mail) count in the process when Redis is down instead of letting everything through
   (`rate_limit.ACCOUNT_GUARD_SCOPES`), and nginx limits the account routes per address in front of every process
   (`limit_req` zone `account_guard`, `frontend/nginx.conf` and `nginx_locations.inc`).
+- **Secrets compared with outside values (task 39.88).** Always `src/core/constant_time.same` (UTF-8 bytes, never
+  raises on any text); `tests/test_constant_time.py` keeps every other `compare_digest` out of `src/`.
 - **Two-step sign-in (task 35.13).** Optional for everyone, required for moderators: `src/services/two_factor.py`
-  (rules), `src/core/totp.py` (RFC 6238 codes), `src/core/secret_box.py` (the secret encrypted with a key derived from
+  (rules), `src/core/totp.py` (RFC 6238 codes; ASCII digits only), `src/core/secret_box.py` (the secret encrypted with a key derived from
   `SECRET_KEY`), routes `/auth/2fa` (`src/api/two_factor.py`), the code at `/auth/login` (form field `otp`). A code is
   accepted once (`users.totp_last_step`); 8 recovery codes, stored as hashes. Every moderator check goes through
   `two_factor.require_moderator` / `acts_as_moderator`: the role acts only with the two-step setup the owner endorsed

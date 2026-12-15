@@ -114,10 +114,17 @@ async def test_block_both_ways(client, token_user_1, token_user_2):
 
 
 async def test_chat_ban_stops_messages(client, token_user_1, test_user_1, test_user_2, db_session):
-    test_user_1.chat_banned_until = datetime.now(UTC) + timedelta(hours=1)
+    until = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    test_user_1.chat_banned_until = until
     await db_session.commit()
     banned = client.post(f"{API}/with/player2", json={"body": "hi"}, headers=auth(token_user_1))
-    assert banned.status_code == 403 and banned.json()["detail"]["code"] == "dm_chat_banned"
+    assert banned.status_code == 403 and banned.json()["detail"]["code"] == "writing_banned"
+    # The one refusal of every channel says when the ban ends (task 46.9).
+    assert datetime.fromisoformat(banned.json()["detail"]["params"]["until"]) == until
+    # The conversation page says the same, with the same end, before the player even tries.
+    thread = client.get(f"{API}/with/player2", headers=auth(token_user_1)).json()
+    assert (thread["can_write"], thread["reason"]) == (False, "writing_banned")
+    assert datetime.fromisoformat(thread["reason_params"]["until"]) == until
 
 
 async def test_messages_need_login(client):

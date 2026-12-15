@@ -95,7 +95,8 @@ async def test_join_refusals(client, token_user_1, token_user_2, test_user_1, te
     db_session.add(Block(blocker_id=test_user_1.id, blocked_id=test_user_2.id))
     await db_session.commit()
     blocked = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
-    assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "challenge_closed"
+    # The coach blocked the player: joining is closed, in the club's own words that do not reveal the block (46.8).
+    assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "club_join_closed"
 
     renewed = client.post(f"{API}/{club['id']}/code", headers=_auth(token_user_1)).json()
     assert renewed["invite_code"] != club["invite_code"]
@@ -166,3 +167,11 @@ async def test_listed_club_pages(client, token_user_1, token_user_2, db_session)
 
     kept = client.patch(f"{API}/{listed['id']}", headers=_auth(token_user_1), json={"name": "Open school 2"}).json()
     assert kept["listed"] is True and kept["about"] == ""
+
+
+def test_an_offensive_club_text_is_refused_without_a_review_offer(client, token_user_1):
+    """Task 46.9: a club has no "send it for review", so its refusal is text_offensive (rephrase), not text_flagged."""
+    refused = client.post(API, json={"name": "Idiot squad"}, headers=_auth(token_user_1))
+    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "text_offensive"
+    about = client.post(API, json={"name": "Kyiv juniors", "about": "for idiots"}, headers=_auth(token_user_1))
+    assert about.json()["detail"]["code"] == "text_offensive"

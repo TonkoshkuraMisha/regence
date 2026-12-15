@@ -165,14 +165,19 @@ def _ratings_compatible(rating_a: int, window_a: tuple[int, int], rating_b: int,
 
 
 
+CHESS960_POSITIONS = 960  # the starting placements of Fischer chess, numbered 0-959
 VARIANTS = ("standard", "chess960")  # game variants by invitation; an unknown value is replaced with standard
 
 
 def chess960_start(number: int | None = None) -> str:
-    """The starting position of a Fischer game (21.3) in Shredder-FEN: random of 960 or by number."""
+    """
+    The starting position of a Fischer game (21.3) in Shredder-FEN: random of 960 or by number. The random number comes
+    from the system's secure source (secrets), not the module random, whose sequence can be reconstructed from what it
+    gave out before - a player must not be able to predict the next placement (task 42.17).
+    """
     from src.services.game_engine import fen_of
 
-    board = chess.Board.from_chess960_pos(random.randrange(960) if number is None else number)
+    board = chess.Board.from_chess960_pos(secrets.randbelow(CHESS960_POSITIONS) if number is None else number)
     return fen_of(board)
 
 
@@ -292,11 +297,16 @@ class Matchmaker:
             reserved.append(uid)
         return token
 
-    async def _settled_game(self, user_id: int) -> int | None:
+    async def _settled_game(self, user_id: int, db: AsyncSession | None = None) -> int | None:
         """
         The player's live game once a start holding their reservation has finished (it sets the game, then releases the
-        reservation), waiting at most START_SETTLE_S; None - no game, the start failed or none was running.
+        reservation), waiting at most START_SETTLE_S; None - no game, the start failed or none was running. The caller's
+        session ends its read transaction first (task 39.88, class 3): the wait must not hold a pool connection idle in a
+        transaction for up to START_SETTLE_S. The callers (the lobby join over the socket and over HTTP) have only read by
+        then: end_reads commits, so a caller with pending writes would have them committed here.
         """
+        if db is not None:
+            await end_reads(db)
         for _ in range(round(START_SETTLE_S / START_SETTLE_POLL_S)):
             if await self.redis.get(_reserve_key(user_id)) is None:
                 break
@@ -377,7 +387,7 @@ class Matchmaker:
         # The client joins over the socket and over HTTP at once (audit 39.85): while the other channel is starting a
         # game for this player (their reservation is held), a challenge published here would be a ghost in the lobby.
         # The start is waited for: a game it made answers self_in_game, a start that failed leaves the join to go on.
-        if await self._settled_game(uid) is not None:
+        if await self._settled_game(uid, db) is not None:
             raise MatchmakingError("self_in_game")
         await self.leave_queue(uid)
         await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
@@ -400,7 +410,7 @@ class Matchmaker:
         # Write, then check: a start that began after the check above (or accepted this very challenge) holds the
         # reservation or has set the player's game by now - it is waited for, and if it made a game the challenge is
         # taken down and the caller gets that game, as for a match found here.
-        started = await self._settled_game(uid)
+        started = await self._settled_game(uid, db)
         if started is not None:
             await self.leave_queue(uid)
             return started
@@ -896,8 +906,9 @@ class Matchmaker:
                 acceptor_rating = await self._fresh_rating(session, a_id, category)
                 if acceptor_rating is None:
                     raise MatchmakingError("player_not_found")
-                if await contact_rules.blocked_either_way(session, c_id, a_id):
-                    raise MatchmakingError("challenge_closed")
+                refusal = await contact_rules.block_refusal(session, a_id, c_id, "challenge_closed")
+                if refusal is not None:
+                    raise MatchmakingError(refusal)
                 # A closing account's challenge is dead (task 51.4): account.request_deletion commits the request before
                 # it takes the challenge down, and in that window nobody may start a game with the account.
                 if not await self._account_open(session, c_id):
@@ -1165,7 +1176,8 @@ class Matchmaker:
         Accepts the invitation and starts the game. Between the two players: no block either way; and when the link was
         sent to the acceptor as a direct challenge, the whole rule of personal invitations is checked again
         (contact_rules.may_invite - a child only with players the child follows, task 51.5), as a rematch does: it was
-        checked when the challenge was sent, and follows change. A refusal is challenge_closed in both cases. An open link
+        checked when the challenge was sent, and follows change. A refusal is challenge_closed in both cases (or
+        contact_you_blocked to an acceptor who blocked the author, contact_rules.invite_refusal). An open link
         accepted by someone it was not sent to keeps the block check only. If the start failed (for example, one of the
         players is already in a game or busy with another start), the invitation is returned to Redis so that it can be
         used later -- with the time it had left (_put_back_invite, task 42.18).
@@ -1180,21 +1192,24 @@ class Matchmaker:
             # An author who closed the account takes the link with them (task 42.11): it is not put back for anyone.
             author_open = await session.scalar(select(User.id).where(
                 User.id == accepted["creator_id"], *account_state.open_account()))
+            closed: str | None
             if author_open is None:
-                closed = False
+                closed = None
             elif accepted["addressed"]:
                 creator = await self._fresh_user(session, accepted["creator_id"])
                 acceptor = await self._fresh_user(session, acceptor_id)
-                closed = creator is None or acceptor is None or not await contact_rules.may_invite(session, creator, acceptor)
+                closed = ("challenge_closed" if creator is None or acceptor is None
+                          else await contact_rules.invite_refusal(session, acceptor, creator))
             else:
-                closed = await contact_rules.blocked_either_way(session, accepted["creator_id"], int(acceptor_id))
+                closed = await contact_rules.block_refusal(session, int(acceptor_id), accepted["creator_id"],
+                                                           "challenge_closed")
         if author_open is None:
             raise MatchmakingError("invite_invalid")
-        if closed:
+        if closed is not None:
             # The link stays: a block (task 35.14) or the kid rule (task 51.5) closes it only between these two players, and
             # the author can still withdraw it.
             await self._put_back_invite(code, accepted["_raw"])
-            raise MatchmakingError("challenge_closed")
+            raise MatchmakingError(closed)
 
         try:
             return await self.start_pvp_game(
