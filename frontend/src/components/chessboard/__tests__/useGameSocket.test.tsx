@@ -526,7 +526,7 @@ describe('useGameSocket: game events', () => {
         expect(opts.setGame).toHaveBeenCalledTimes(3);
     });
 
-    it('a lobby action dropped after a long wait ends the search and says so; a stale spectate request ends watching (task 39.71)', async () => {
+    it('an expired lobby action undoes what it started and says so: the seek ends the search, a rematch offer stops waiting (task 39.71)', async () => {
         const {opts} = mount();
         await flush();
         await emit('action_expired', {event: 'action_expired', action: 'join_queue'});
@@ -535,6 +535,12 @@ describe('useGameSocket: game events', () => {
         opts.setIsSearching.mockClear();
         await emit('action_expired', {event: 'action_expired', action: 'spectate_game'});
         expect(opts.setIsSearching).not.toHaveBeenCalled();
+        // A rematch offer stops waiting; an accept of a challenge only says it - the search is left alone.
+        await emit('action_expired', {event: 'action_expired', action: 'offer_rematch'});
+        expect(opts.setRematchStatus).toHaveBeenLastCalledWith('none');
+        await emit('action_expired', {event: 'action_expired', action: 'accept_challenge'});
+        expect(opts.setIsSearching).not.toHaveBeenCalled();
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(4);
     });
 });
 

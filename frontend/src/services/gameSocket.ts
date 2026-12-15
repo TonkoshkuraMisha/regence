@@ -610,6 +610,11 @@ class GameWebSocketService {
         const fallbackToken = this.currentToken || getToken();
         if (fallbackToken) {
             const droppable = DROPPABLE_WHILE_WAITING.has(action);
+            // A newer lobby action of the same kind replaces a waiting one (a second "Play" while offline): the old copy
+            // would otherwise expire on reconnect and its report end the search the new one has just started.
+            if (EXPIRING_WHILE_WAITING.has(action)) {
+                this.pendingMessages = this.pendingMessages.filter((m) => m.action !== action);
+            }
             this.pendingMessages.push({text: serialized, action, at: monotonicNow(), droppable});
             if (droppable && this.pendingMessages.filter((m) => m.droppable).length > MAX_PENDING_MESSAGES) {
                 this.pendingMessages.splice(this.pendingMessages.findIndex((m) => m.droppable), 1);

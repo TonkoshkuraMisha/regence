@@ -232,6 +232,21 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(expired).toEqual(['join_queue', 'accept_challenge']);
     });
 
+    it('a second seek while offline replaces the waiting one: nothing expires, one seek goes out (task 39.71)', async () => {
+        const ws = await connectingSocket();
+        const expired: unknown[] = [];
+        const listener = (data: {action?: unknown}) => expired.push(data.action);
+        gameSocket.on(ACTION_EXPIRED_EVENT, listener);
+        gameSocket.send('join_queue', {time_control: '3+2'});
+        gameSocket.send('leave_queue');
+        vi.advanceTimersByTime(LOBBY_ACTION_MAX_AGE_MS + 1);
+        gameSocket.send('join_queue', {time_control: '5+0'});
+        ws.open();
+        gameSocket.off(ACTION_EXPIRED_EVENT, listener);
+        expect(expired).toEqual([]);
+        expect(sentActions(ws).map((m) => [m.action, m.time_control])).toEqual([['leave_queue', undefined], ['join_queue', '5+0']]);
+    });
+
     it('a lobby action survives a short drop (task 39.71)', async () => {
         const ws = await connectingSocket();
         gameSocket.send('join_queue', {time_control: '3+2'});

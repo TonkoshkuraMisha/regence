@@ -778,13 +778,19 @@ export function useGameSocket({
             setViewIndex(-1);
         };
 
-        // A lobby action that waited too long for the connection was not sent (gameSocket, task 39.71): the board stops
-        // searching or asking to watch, and says why - the player starts again if they still want to.
+        // A lobby action that waited too long for the connection was not sent (gameSocket, task 39.71). Each undoes what
+        // it had started on this board - the seek ends the search (before the server's "connected" could re-join it),
+        // a rematch offer stops waiting, a watch request is forgotten - and the board says why; an accept of a rematch,
+        // a challenge or an invitation only says it, so the player can try again.
         const handleActionExpired = (data: {action?: unknown}) => {
-            if (data.action === 'spectate_game') spectateAskedRef.current = null;
-            else {
+            if (data.action === 'join_queue') {
                 searchParamsRef.current = null;
+                isSearchingRef.current = false;
                 setIsSearching(false);
+            } else if (data.action === 'offer_rematch') {
+                setRematchStatus('none');
+            } else if (data.action === 'spectate_game') {
+                spectateAskedRef.current = null;
             }
             setDrawOfferStatus({key: 'board.connection.actionExpired'});
         };

@@ -17,6 +17,7 @@ import {getToken} from '../../services/authToken';
 import {GameChatPanel} from '../chessboard/GameChatPanel';
 import {useGameChat} from '../chessboard/gameChat';
 import {gameSocket} from '../../services/gameSocket';
+import {ACTION_EXPIRED_EVENT} from '../../services/connectionState';
 import {fenPly} from '../../services/wsProtocol';
 import {describeGameOver} from '../chessboard/status';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -130,7 +131,8 @@ export function Chess960LiveGame() {
         initial && initial.draw_offer_from !== undefined && initial.draw_offer_from !== null
             && Number(initial.draw_offer_from) === Number(initial.opponent_id) ? 'incoming' : 'none');
     // Rematch after the game ends: the server starts a 960 game with the same setup, colours swap (create_rematch_game).
-    const [rematch, setRematch] = useState<'none' | 'sent' | 'incoming' | 'declined'>('none');
+    // expired: the offer or the accept waited too long for the connection and was not sent (task 39.71).
+    const [rematch, setRematch] = useState<'none' | 'sent' | 'incoming' | 'declined' | 'expired'>('none');
     // A move (or a premove) the server refused, said on the page (task 45.19, E-15): only the server knows the 960 rules,
     // and a refused move used to vanish without a word - the board simply stayed as it was.
     const [refusal, setRefusal] = useState<UiMessage | null>(null);
@@ -201,6 +203,10 @@ export function Chess960LiveGame() {
         const onRematchDeclined = (data: GameMessage) => {
             if (own(data)) setRematch('declined');
         };
+        // A rematch offer that waited too long for the connection was not sent (services/gameSocket.ts, task 39.71).
+        const onActionExpired = (data: {action?: unknown}) => {
+            if (data.action === 'offer_rematch' || data.action === 'accept_rematch') setRematch('expired');
+        };
         gameSocket.on('match_found', onMatch);
         gameSocket.on('move_made', onMove);
         gameSocket.on('game_over', onOver);
@@ -209,6 +215,7 @@ export function Chess960LiveGame() {
         gameSocket.on('rematch_offered', onRematchOffered);
         gameSocket.on('rematch_declined', onRematchDeclined);
         gameSocket.on('error', onError);
+        gameSocket.on(ACTION_EXPIRED_EVENT, onActionExpired);
         return () => {
             gameSocket.off('match_found', onMatch);
             gameSocket.off('move_made', onMove);
@@ -218,6 +225,7 @@ export function Chess960LiveGame() {
             gameSocket.off('rematch_offered', onRematchOffered);
             gameSocket.off('rematch_declined', onRematchDeclined);
             gameSocket.off('error', onError);
+            gameSocket.off(ACTION_EXPIRED_EVENT, onActionExpired);
         };
     }, []);
 
@@ -392,6 +400,7 @@ export function Chess960LiveGame() {
                     )}
                     {result && rematch === 'sent' && <p className="text-xs text-amber-200" data-testid="c960-live-rematch-sent">{t('chess960.live.rematchSent')}</p>}
                     {result && rematch === 'declined' && <p className="text-xs text-amber-200">{t('chess960.live.rematchDeclined')}</p>}
+                    {result && rematch === 'expired' && <p className="text-xs text-rose-300" data-testid="c960-live-rematch-expired">{t('board.connection.actionExpired')}</p>}
                     {result && (
                         <div className="flex flex-wrap gap-2">
                             {rematch !== 'incoming' && (
