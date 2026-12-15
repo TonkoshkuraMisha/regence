@@ -230,7 +230,8 @@ attempts and on engine requests are counted by client IP.
    `www` → `regence.club` were added; the Worker itself is kept for a rollback - attach a domain back to it and remove
    the A record to show the waiting page again.
 
-In the server's `.env`: `PUBLIC_BASE_URL=https://regence.club`; `COOKIE_SECURE` turns on by itself when `ENVIRONMENT=production`.
+In the server's `.env`: `PUBLIC_BASE_URL=https://regence.club`; `COOKIE_SECURE` turns on by itself when `ENVIRONMENT=production`. Production refuses to start with `COOKIE_SECURE=false`
+or with the example `POSTGRES_PASSWORD` of `.env.example` (`scripts/deploy/make_env.py` draws a random one).
 
 ## 5. Backups
 
