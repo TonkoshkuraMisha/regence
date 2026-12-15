@@ -64,7 +64,9 @@ summary. During the beta, sign-up may need an invite code.
 - **Notifications** (the bell): challenges, correspondence moves, club homework, moderation decisions.
 - **Report a problem** sends a description and the technical trail of the page to the team.
 - **The connection indicator** shows the delay to the server. During a game a badge over the board tells you when the
-  connection is lost or restored.
+  connection is lost or restored. Moves and game answers made without a connection are sent when it is back; a seek,
+  a challenge, a rematch or a request to watch waits at most two minutes - after a longer break it is not sent, and the
+  board says so.
 
 Board pages never need scrolling: the board always fits the window.
 

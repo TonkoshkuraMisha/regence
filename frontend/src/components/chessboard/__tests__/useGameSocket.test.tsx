@@ -118,7 +118,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(19);   // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17
+        expect(socket.handlers.size).toBe(20);   // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17, action_expired in 39.71
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -524,6 +524,17 @@ describe('useGameSocket: game events', () => {
         await emit('error', {event: 'error', game_id: 5, reason: 'version_mismatch', message: 'version_mismatch',
             pgn: '1. zz9', fen: START_FEN, state_version: 9});
         expect(opts.setGame).toHaveBeenCalledTimes(3);
+    });
+
+    it('a lobby action dropped after a long wait ends the search and says so; a stale spectate request ends watching (task 39.71)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('action_expired', {event: 'action_expired', action: 'join_queue'});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith({key: 'board.connection.actionExpired'});
+        opts.setIsSearching.mockClear();
+        await emit('action_expired', {event: 'action_expired', action: 'spectate_game'});
+        expect(opts.setIsSearching).not.toHaveBeenCalled();
     });
 });
 

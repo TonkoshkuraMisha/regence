@@ -5,8 +5,8 @@
 // is back).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {gameSocket, HALF_OPEN_MS, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
-import {CONNECTION_STATE_EVENT} from '../connectionState';
+import {gameSocket, HALF_OPEN_MS, LOBBY_ACTION_MAX_AGE_MS, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
+import {ACTION_EXPIRED_EVENT, CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
 import {PROTOCOL_VERSION} from '../wsProtocol';
 
@@ -214,6 +214,30 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         gameSocket.send('chat', {text: 'fresh'});
         ws.open();
         expect(sentActions(ws).map((m) => m.text)).toEqual(['fresh']);
+    });
+
+    it('a seek or a challenge queued long ago is not sent and is reported; a fresh one and in-game actions are (task 39.71)', async () => {
+        const ws = await connectingSocket();
+        const expired: unknown[] = [];
+        const listener = (data: {action?: unknown}) => expired.push(data.action);
+        gameSocket.on(ACTION_EXPIRED_EVENT, listener);
+        gameSocket.send('join_queue', {time_control: '3+2'});
+        gameSocket.send('accept_challenge', {target_user_id: 7});
+        gameSocket.send('make_move', {game_id: 5, move: 'e2e4'});
+        vi.advanceTimersByTime(LOBBY_ACTION_MAX_AGE_MS + 1);
+        gameSocket.send('spectate_game', {game_id: 9});
+        ws.open();
+        gameSocket.off(ACTION_EXPIRED_EVENT, listener);
+        expect(sentActions(ws).map((m) => m.action)).toEqual(['make_move', 'spectate_game']);
+        expect(expired).toEqual(['join_queue', 'accept_challenge']);
+    });
+
+    it('a lobby action survives a short drop (task 39.71)', async () => {
+        const ws = await connectingSocket();
+        gameSocket.send('join_queue', {time_control: '3+2'});
+        vi.advanceTimersByTime(LOBBY_ACTION_MAX_AGE_MS - 1);
+        ws.open();
+        expect(sentActions(ws).map((m) => m.action)).toEqual(['join_queue']);
     });
 
     it('a move, a resignation and a draw answer are never dropped, however long the wait (task 39.31)', async () => {

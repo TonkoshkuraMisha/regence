@@ -1267,6 +1267,7 @@ export const en = {
             reconnecting: 'Connection lost — reconnecting…',
             offline: 'No network — your moves will be sent when it is back',
             draining: 'The server restarts soon: running games go on, new games start again in a few minutes',
+            actionExpired: 'The connection was away too long, so your request was not sent — try again',
             maintenance: 'Short maintenance {time}: the site may not answer for a few minutes',
         },
         tools: 'Position tools: FEN, reset, position in words',
