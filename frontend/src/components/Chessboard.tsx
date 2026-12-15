@@ -28,6 +28,7 @@ import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'l
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
+import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
@@ -403,7 +404,7 @@ export default function Chessboard() {
     const activeBotProfile = activeBot ? botProfileFor(activeBot) : null;
 
     const {
-        arenaId, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
+        arenaId, earlyDrawPlies, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
@@ -1018,6 +1019,13 @@ export default function Chessboard() {
         ...(xrayAvailable ? ['xray' as const] : []),
     ];
     const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
+    // The arena game this board showed while it ran (task 48.23): only its end takes the player back to the arena by
+    // itself. A finished game the board opens on later (the server keeps a finished game's state for a while) does not.
+    const [liveArenaGameId, setLiveArenaGameId] = useState<number | null>(null);
+    const arenaGameLive = Boolean(arenaId && gameId && !gameOverResult && !spectatingGameId);
+    useEffect(() => {
+        if (arenaGameLive) setLiveArenaGameId(gameId);
+    }, [arenaGameLive, gameId]);
     // A new release does not reload the page mid-game (services/releaseCheck.ts); it is taken once the game is over.
     useEffect(() => {
         setGameInProgress(gameRunning);
@@ -1359,10 +1367,11 @@ export default function Chessboard() {
     const controlsPanel = (
         <GameControlsPanel
             mode={gameId ? 'pvp' : activeBot ? 'bot' : 'sandbox'}
-            hideRematch={inTournamentGame}
+            hideRematch={inTournamentGame || Boolean(arenaId)}
             gameId={gameId}
             savedBotGameId={savedBotGameId}
             historyLength={history.length}
+            earlyDrawPlies={earlyDrawPlies}
             gameOverResult={gameOverResult}
             rematchStatus={rematchStatus}
             isBotThinking={isBotThinking}
@@ -1986,6 +1995,11 @@ export default function Chessboard() {
                             <div
                                 className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
                                 <span>{renderStatus(drawOfferStatus, t)}</span>
+                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && drawWouldScoreNothing(history.length, earlyDrawPlies) && (
+                                    <span className="text-amber-300/90" data-testid="early-draw-warning-offer">
+                                        {t('controls.earlyArenaDraw', {moves: earlyDrawMoves(earlyDrawPlies)})}
+                                    </span>
+                                )}
                                 {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
                                     <div className="flex justify-center gap-2">
                                         <button
@@ -2048,7 +2062,9 @@ export default function Chessboard() {
                         </div>
                     )}
 
-                    {gameOverResult && gameId && arenaId && !spectatingGameId && <ArenaReturnButton arenaId={arenaId}/>}
+                    {gameOverResult && gameId && arenaId && !spectatingGameId && (
+                        <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
+                    )}
                     {gameOverResult && tournamentBar}
                     {!spectatingGameId && gameOverResult && controlsPanel}
 

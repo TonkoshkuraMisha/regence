@@ -336,3 +336,41 @@ async def test_swiss_game_gives_no_berserk_bonus(db_session, test_user_1, test_u
     await arena.on_game_finished(db_session, game_id, "1-0", termination="checkmate", plies=40)
     record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()
     assert (record.white_points, record.black_points) == (2, 0)
+
+
+def test_the_early_draw_threshold_is_the_arenas_and_none_for_rounds():
+    # Task 46.6: the client warns from this number, the scoring voids by the same one (finish_game).
+    now = datetime.now(UTC)
+    assert arena.early_draw_plies(_arena(now)) == arena.EARLY_DRAW_PLIES
+    assert arena.early_draw_plies(_arena(now, fmt="swiss")) == 0
+    assert arena.early_draw_plies(_arena(now, fmt="match")) == 0
+
+
+async def test_an_arena_game_tells_the_players_the_early_draw_threshold(client, db_session, test_user_1, test_user_2,
+                                                                        token_user_1, token_user_2, monkeypatch):
+    # The threshold reaches the player on every path a client takes the game by: the pairing's match_found, the state,
+    # the WebSocket snapshot, the HTTP poll and a state rebuilt from the database (task 46.6).
+    from src.services.connection_manager import manager
+
+    sent: list[dict] = []
+    deliver = manager.send_personal_message
+
+    async def record(message, user_id):
+        sent.append(message)
+        await deliver(message, user_id)
+
+    monkeypatch.setattr(manager, "send_personal_message", record)
+    item = _arena(datetime.now(UTC))
+    game_id, state = await _paired_game(client, db_session, item, token_user_1, token_user_2)
+    paired = [m for m in sent if m.get("event") == "match_found" and m.get("game_id") == game_id]
+    assert len(paired) == 2 and all(m["early_draw_plies"] == arena.EARLY_DRAW_PLIES for m in paired)
+    assert state["early_draw_plies"] == str(arena.EARLY_DRAW_PLIES)
+    users = {test_user_1.id: test_user_1, test_user_2.id: test_user_2}
+    socket = await _ws(users[state["white_id"]], [])
+    assert socket.events("match_found")[0]["early_draw_plies"] == arena.EARLY_DRAW_PLIES
+    tokens = {test_user_1.id: token_user_1, test_user_2.id: token_user_2}
+    polled = client.get("/api/v1/profile/games/my-active", headers=auth(tokens[state["black_id"]])).json()
+    assert polled["early_draw_plies"] == arena.EARLY_DRAW_PLIES
+    await state_manager.redis.delete(state_manager._get_key(game_id))
+    restored = await state_manager.get_game_state(game_id)
+    assert restored["early_draw_plies"] == str(arena.EARLY_DRAW_PLIES)

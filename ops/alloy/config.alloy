@@ -58,8 +58,20 @@ prometheus.exporter.unix "host" {
   }
 }
 
+// The exporter's targets already carry job="integrations/unix", and a target's own job wins over `job_name`: without
+// this rule the host series arrived under that job, and the CPU, memory and disk alerts (job="node") never matched
+// anything (found on the first connection to Grafana Cloud, 15.12.2026).
+discovery.relabel "host" {
+  targets = prometheus.exporter.unix.host.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "node"
+  }
+}
+
 prometheus.scrape "node" {
-  targets         = prometheus.exporter.unix.host.targets
+  targets         = discovery.relabel.host.output
   job_name        = "node"
   scrape_interval = "30s"
   forward_to      = [prometheus.relabel.server.receiver]

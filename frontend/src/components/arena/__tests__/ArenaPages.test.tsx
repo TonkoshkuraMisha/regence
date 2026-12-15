@@ -564,6 +564,62 @@ describe('the standings are the main content (owner request 13.12.2026)', () => 
         }
     });
 
+    // Task 48.23 (owner, 15.12.2026): the board takes the player back after an arena game and the search goes on by itself.
+    function serveCountingReady(me: Record<string, unknown>, arena: Record<string, unknown> = {}) {
+        const ready: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const u = String(url);
+            if (u.endsWith('/ready')) ready.push(u);
+            const body = u.endsWith('/ready') ? {waiting: true} : u.endsWith('/leave-waiting') ? {waiting: false}
+                : {...RUNNING, ...arena, standings: STANDINGS,
+                    me: {username: 'me1', joined: true, withdrawn: false, waiting: false, current_game_id: null, ...me}};
+            return {ok: true, status: 200, json: async () => body} as unknown as Response;
+        }));
+        return ready;
+    }
+
+    function openFromGame(state: Record<string, unknown>) {
+        render(
+            <MemoryRouter initialEntries={[{pathname: '/arenas/3', state}]}>
+                <Routes><Route path="/arenas/:arenaId" element={<ArenaPage/>}/></Routes>
+            </MemoryRouter>,
+        );
+    }
+
+    it('back from a game by itself, a timed arena looks for the next opponent without a click', async () => {
+        const ready = serveCountingReady({});
+        openFromGame({fromGame: true, autoSearch: true});
+        expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        expect(screen.queryByTestId('arena-play')).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(ready.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('back from a game by the button alone (no autoSearch), the page only shows the place', async () => {
+        const ready = serveCountingReady({});
+        openFromGame({fromGame: true});
+        expect(await screen.findByTestId('arena-play')).toBeInTheDocument();
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(ready).toEqual([]);
+    });
+
+    it('a player who left the arena and a round format are not put into a search', async () => {
+        const left = serveCountingReady({withdrawn: true});
+        openFromGame({fromGame: true, autoSearch: true});
+        await screen.findByTestId('arena-my-row');
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(left).toEqual([]);
+        expect(screen.queryByTestId('arena-searching')).toBeNull();
+    });
+
+    it('a Swiss arena is paired by rounds: no search either', async () => {
+        const ready = serveCountingReady({}, {format: 'swiss'});
+        openFromGame({fromGame: true, autoSearch: true});
+        await screen.findByTestId('arena-my-row');
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(ready).toEqual([]);
+    });
+
     it('opened from the list, the page does not jump', async () => {
         serve();
         const scroll = vi.fn();

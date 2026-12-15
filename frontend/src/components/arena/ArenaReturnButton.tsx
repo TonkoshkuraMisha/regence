@@ -2,24 +2,44 @@
 // The way back to the tournament after an arena game (owner request 13.12.2026: "a big and visible button - back to the
 // tournament, where we see the standings and our place"). Shown by Chessboard under the result of a finished game whose
 // snapshot named an arena (gameSnapshot.snapshotArena). It opens /arenas/{id} with the router state fromGame, by which
-// the arena page scrolls to the player's own row and marks it.
-import {Link} from 'react-router-dom';
+// the arena page scrolls to the player's own row and marks it, and autoSearch, by which a timed arena looks for the
+// next opponent at once (task 48.23, owner 15.12.2026: the player never has to find the tournament again).
+// An arena game the board showed live (`autoReturn`) goes back by itself after ARENA_RETURN_SECONDS, counted down on the
+// button. The count runs while the tab is visible (useTick): a hidden tab is not moved away under the player.
+import {useEffect, useState} from 'react';
+import {Link, useNavigate} from 'react-router-dom';
 import {Trophy} from 'lucide-react';
 import {useI18n} from '../../i18n';
+import {useTick} from '../../hooks/useTick';
 import {buttonClasses} from '../ui/Button';
 
-/** Router state the arena page reads: the player came from a game and wants to see their place. */
+/** Seconds the result stays on the board before the player is taken back to the arena. */
+export const ARENA_RETURN_SECONDS = 5;
+const SECOND_MS = 1000;
+
+/**
+ * Router state the arena page reads: the player came from a game and wants to see their place; autoSearch - the page
+ * starts looking for the next opponent by itself.
+ */
 export interface ArenaReturnState {
     fromGame: true;
+    autoSearch?: boolean;
 }
 
-export function ArenaReturnButton({arenaId}: { arenaId: number }) {
+const RETURN_STATE: ArenaReturnState = {fromGame: true, autoSearch: true};
+
+export function ArenaReturnButton({arenaId, autoReturn = false}: { arenaId: number; autoReturn?: boolean }) {
     const {t} = useI18n();
-    const state: ArenaReturnState = {fromGame: true};
+    const navigate = useNavigate();
+    const [left, setLeft] = useState(ARENA_RETURN_SECONDS);
+    useTick(() => setLeft((seconds) => Math.max(0, seconds - 1)), SECOND_MS, autoReturn && left > 0);
+    useEffect(() => {
+        if (autoReturn && left === 0) navigate(`/arenas/${arenaId}`, {state: RETURN_STATE});
+    }, [autoReturn, left, arenaId, navigate]);
     return (
-        <Link to={`/arenas/${arenaId}`} state={state} data-testid="back-to-arena"
+        <Link to={`/arenas/${arenaId}`} state={RETURN_STATE} data-testid="back-to-arena"
               className={buttonClasses('primary', 'lg', 'w-full mb-3 py-3.5 text-lg ring-1 ring-amber-300/60 shadow-lg')}>
-            <Trophy size={20}/> {t('arenas.backToArena')}
+            <Trophy size={20}/> {autoReturn ? t('arenas.backToArenaIn', {seconds: left}) : t('arenas.backToArena')}
         </Link>
     );
 }

@@ -1243,6 +1243,7 @@ export const en = {
         berserkHint: 'Half of your time and no increment: a win brings 1 extra point. Only before your first move.',
         resign: 'Resign',
         offerDraw: 'Draw',
+        earlyArenaDraw: 'In an arena a draw before move {moves} brings no points.',
         rematchOffered: 'Your opponent offers a rematch (colors switched)!',
         acceptRematch: 'Accept rematch',
         waitingAnswer: 'Waiting for an answer…',
@@ -1595,6 +1596,7 @@ export const en = {
         arena_not_running: 'This arena is not running',
         arena_pairing_closed: 'The last start of this arena has passed: the remaining games are being finished',
         arena_no_abort: 'An arena game cannot be aborted: a missing first move counts as a loss',
+        arena_no_rematch: 'An arena game has no rematch: the next opponent is found in the tournament',
         arena_fair_play: 'Arenas are closed while your account is flagged by the fair-play system',
         events_off: 'Custom tournaments are not available yet',
         event_not_found: 'Tournament not found',
@@ -3358,6 +3360,7 @@ export const en = {
         joinedWait: 'You are in — waiting for the start.',
         leave: 'Leave the arena',
         backToArena: 'Back to the tournament',
+        backToArenaIn: 'Back to the tournament in {seconds} s',
         chat: {
             title: 'Tournament chat',
             empty: 'No messages yet.',

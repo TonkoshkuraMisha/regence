@@ -10,7 +10,8 @@
 //
 // Options: --base (default http://127.0.0.1:4173), --width/--height (CSS px, default the owner's window 1536x704),
 // --scale (device pixel ratio, default 1.25), --lang (uk|en, default uk), --wait (ms after opening the tab, default 4000:
-// past the three-second start notice). The replaced answers are the minimum the game page reads at start
+// past the three-second start notice), --arena-over (the game belongs to an arena and ends by resignation once the board is
+// up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -25,6 +26,7 @@ const {values: opt} = parseArgs({options: {
     scale: {type: 'string', default: '1.25'},
     lang: {type: 'string', default: 'uk'},
     wait: {type: 'string', default: '4000'},
+    'arena-over': {type: 'boolean', default: false},
 }});
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -34,7 +36,8 @@ const ME = {id: 1, username: 'KarpovMisha356', blitz_rating: 1379, bullet_rating
 const GAME = {active: true, game_id: 77, color: 'white', state_version: 10, is_rated: true, fen: '',
     pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7',
     white_username: 'KarpovMisha356', white_rating: 1379, black_username: 'Kosh_from_Vorlon', black_rating: 1345,
-    white_time_ms: 162000, black_time_ms: 137000, base_time_ms: 180000, increment_ms: 2000, opponent_id: 2};
+    white_time_ms: 162000, black_time_ms: 137000, base_time_ms: 180000, increment_ms: 2000, opponent_id: 2,
+    ...(opt['arena-over'] ? {arena_id: 3, berserk_allowed: true} : {})};
 const LINES = ['Привіт', 'Як твої справи?', 'в мене все нормально а у вас', 'Теж добре, дякую', 'Цікаве відкриття',
     'Так, іспанка', 'Давно її граю', 'А я вчуся', 'Гарний хід', 'Дякую!', 'Скільки в тебе часу?', 'Майже три хвилини',
     'У мене менше', 'Удачі!'];
@@ -54,7 +57,9 @@ await page.route('**/api/v1/**', (route) => {
     };
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(answers[path] ?? {})});
 });
+let socket = null;
 await page.routeWebSocket(/\/ws\//, (ws) => {
+    socket = ws;
     ws.onMessage((raw) => {
         if (JSON.parse(String(raw)).action === 'chat_history') {
             ws.send(JSON.stringify({event: 'chat_history', game_id: GAME.game_id, messages: HISTORY}));
@@ -64,6 +69,11 @@ await page.routeWebSocket(/\/ws\//, (ws) => {
 await page.goto(`${opt.base}/`);
 await page.locator('[data-square="e4"] img').waitFor({timeout: 20000});
 await page.getByTestId(`side-tab-${opt.tab}`).click();
+if (opt['arena-over']) {
+    await page.waitForTimeout(1000);
+    socket?.send(JSON.stringify({event: 'game_over', game_id: GAME.game_id, result: '1-0', reason: 'resignation',
+        white_delta: 0, black_delta: 0}));
+}
 await page.waitForTimeout(Number(opt.wait));
 
 mkdirSync(opt.out, {recursive: true});

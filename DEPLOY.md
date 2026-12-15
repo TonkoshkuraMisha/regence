@@ -380,13 +380,15 @@ players' IP addresses, PostgreSQL and Redis stay on the server. It reads Docker'
 1. Grafana Cloud: create a stack in the **EU** region (players' log lines stay in the EU). On its page note the
    Prometheus "Remote Write Endpoint" and "Username", and Loki's URL (append `/loki/api/v1/push`) and "User".
 2. Administration -> Access policies: a policy `regence-agent` with `metrics:write` and `logs:write`, a token of it in
-   a file outside the repository (`chmod 600`); a second policy `regence-rules` with `rules:read` and `rules:write`,
-   its token in another file.
+   a file outside the repository (`chmod 600`). Administration -> Service accounts: an account `regence-alert-rules`
+   with the role Editor (it reads and writes alert rules and folders), a token of it in another file.
 3. In `.env`: `COMPOSE_PROFILES=observability`, the four `GRAFANA_CLOUD_*` addresses and users,
-   `GRAFANA_CLOUD_TOKEN_FILE` and `GRAFANA_CLOUD_RULES_TOKEN_FILE` (the file paths), then `docker compose up -d`.
-4. `bash scripts/deploy/load_alert_rules.sh` - the rules of `ops/prometheus/alerts.yml` go into the namespace `regence`
-   (rerun it after every change of the file). Alerting -> Contact points: an e-mail or Telegram receiver; the default
-   notification policy sends every alert there.
+   `GRAFANA_CLOUD_TOKEN_FILE` (the file path), `GRAFANA_URL` (`https://<stack>.grafana.net`) and
+   `GRAFANA_ALERTING_TOKEN_FILE`, then `docker compose up -d`. A new token needs a minute or two before Grafana accepts it.
+4. Alerting -> Contact points: an e-mail receiver; Alerting -> Notification policies: make it the default policy's
+   contact point. Then `bash scripts/deploy/load_alert_rules.sh` - the rules of `ops/prometheus/alerts.yml` become
+   Grafana-managed rules in the folder `regence` (rerun it after every change of the file). Not the stack's Prometheus
+   ruler: its rules notify through the ruler's own Alertmanager, which has no receiver, so they reach nobody (15.12.2026).
 5. Explore -> Loki: `{component="api"} |= "client_error"` finds the page error reports; `| json | game_id="20767"`
    follows one game. The developer reads the same data through the Grafana Cloud connector of the owner's claude.ai
    account (WORKFLOW.md section 6).
@@ -756,8 +758,8 @@ six bots per conference (`PawnBot_C` 750 for newcomers ... `KingBot_C` 2000, mea
 arena: a person who finds nobody for about 8 seconds gets the bot nearest to their rating, and one bot-vs-bot game per
 conference keeps "Playing now" alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
 `site_switches.py pause house_bots` (running games are played to the end); for good: `HOUSE_BOTS=false` and a restart.
-Their strength is measured (task 41.37), but the weakest is about 1150 while beginners start at 600-1000: keep it off
-until a beginner level is added (task 41.40).
+Their strength is measured (task 41.37) and a beginner level was added (task 41.40, `PawnBot` about 750); the owner
+turned them on in production on 15.12.2026.
 
 ## 8a. Mail: e-mail confirmation and password reset
 
@@ -919,7 +921,7 @@ section 3). Revoke the old value at its issuer only after the new one works.
 | `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env`, `up -d backup-offsite`, then delete the old key | nothing |
 | `WEB_PUSH_PRIVATE_KEY` | only if it leaked: `scripts/dev/make_vapid_keys.py`, `.env`, `up -d` | every push subscription ends; players turn notifications on again |
 | `BREVO_WEBHOOK_TOKEN` | a new random value in `.env`, `up -d`, then the same value in the Brevo webhook address | nothing (bounces sent meanwhile are refused and retried by Brevo) |
-| Grafana Cloud tokens (`GRAFANA_CLOUD_TOKEN_FILE`, `GRAFANA_CLOUD_RULES_TOKEN_FILE`) | a new access policy token in Grafana Cloud, write it to the file, `up -d alloy`, then delete the old token | nothing (metrics and logs pause for a minute) |
+| Grafana Cloud tokens (`GRAFANA_CLOUD_TOKEN_FILE`; `GRAFANA_ALERTING_TOKEN_FILE` is a service account token) | a new access policy token in Grafana Cloud, write it to the file, `up -d alloy`, then delete the old token | nothing (metrics and logs pause for a minute) |
 
 **Security reports (task 49.5).** Vulnerabilities are reported privately through GitHub (the repository's Security tab,
 `SECURITY.md`); the site publishes the contact at `/.well-known/security.txt` (`frontend/public/.well-known/`), whose
