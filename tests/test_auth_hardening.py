@@ -218,3 +218,21 @@ def test_a_long_identity_is_kept_in_a_limiter_key_as_its_hash():
     long_key = limit_key("login", "account:" + "y" * 1_000_000, 7)
     assert len(long_key) < IDENTITY_KEY_MAX and long_key.startswith("ratelimit:login:sha256:")
     assert long_key != limit_key("login", "account:" + "y" * 999_999, 7)
+
+
+async def test_a_name_as_long_as_the_column_still_signs_in_one_longer_is_a_wrong_name(client, db_session):
+    """
+    Review of 39.86: the bound is the width of users.username, not the registration cap - accounts registered before the
+    cap was lowered (or grown by NFKC) have longer names and must still sign in.
+    """
+    from src.api.auth import LOGIN_NAME_MAX_LENGTH
+    from src.schemas.user import USERNAME_MAX_LENGTH, username_key
+
+    name = "l" * LOGIN_NAME_MAX_LENGTH
+    assert LOGIN_NAME_MAX_LENGTH > USERNAME_MAX_LENGTH
+    db_session.add(User(username=name, username_key=username_key(name),
+                        hashed_password=security.get_password_hash(PASSWORD)))
+    await db_session.commit()
+    assert _login(client, name).status_code == 200
+    too_long = _login(client, name + "l")
+    assert too_long.status_code == 401 and too_long.json()["detail"]["code"] == "login_failed"
