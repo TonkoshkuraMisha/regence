@@ -42,6 +42,7 @@ import {ConfirmHost} from './components/ui/ConfirmHost';
 import {lazyWindow} from './components/ui/lazyWindow';
 import {dropPushSubscription} from './services/push';
 import {BackBar, BackProvider} from './components/nav/BackBar';
+import {ActiveGameBar} from './components/nav/ActiveGameBar';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
 import {everyWhileVisible} from './hooks/useTick';
 import {useClickOutside} from './hooks/useClickOutside';
@@ -613,6 +614,8 @@ export default function App() {
 
             {/* The way back from every page that is not a menu entry (owner rule 13.12.2026, nav/backTrail.ts); the board
                 screens keep their height for the board. */}
+            {/* A live game is one click away from every other page (task 48.24, owner decision 16.12.2026). */}
+            {token && userProfile && <ActiveGameBar/>}
             {!isSingleScreenRoute && <BackBar/>}
 
             <main

@@ -132,6 +132,7 @@ export const en = {
     nav: {
         menu: 'Menu',
         back: {label: 'Back', home: 'Home'},
+        activeGame: {title: 'Your game is on', withOpponent: 'Your game against {opponent} is on', back: 'Back to the board'},
         openGroup: 'Open the menu "{group}"',
         groups: {play: 'Play', puzzles: 'Puzzles', learn: 'School', train: 'Trainers', watch: 'Watch', community: 'Community', tools: 'Tools'},
         items: {
