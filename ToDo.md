@@ -2487,7 +2487,7 @@ Redis з двома паралельними відновленнями.
 `state_manager.clock`), `src/services/game_state.py:1492` (`datetime.now` для дати PGN) і `:1890` (`finished_at`
 скасування), `src/services/connection_manager.py:74` (присутність). Виправити: `state_manager.clock` / переданий `now`.
 
-### - [ ] Таск 39.47. P2: кожен хід переграє всю партію синхронно в `async`
+### - [x] Таск 39.47. P2: кожен хід переграє всю партію синхронно в `async`
 Холодний аудит 07.12: `src/services/game_engine.py:344` (`restore_board` штовхає всі `moves_uci`) викликається з
 `async def _apply_move` (`game_state.py:1008`) усередині циклу WATCH і повторюється на кожен `WatchError`; ~3,4 мс на 131
 напівхід і росте лінійно, блокуючи цикл подій. Виправити: кеш дошки за версією або виконавець; заміряти до й після.
