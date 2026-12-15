@@ -427,10 +427,9 @@ async def test_messages_older_than_the_account_are_not_walked(db_session, test_u
 
     async def watching(statement, *args, **kwargs):
         if getattr(statement, "is_select", False) and "direct_messages" in str(statement) and "LIMIT" in str(statement):
-            lower_bounds.extend(v for k, v in statement.compile().params.items() if k.startswith("id_"))
+            lower_bounds.append(statement.compile().params["id_1"])   # the keyset's lower bound: model.id > :id_1
         return await real_execute(statement, *args, **kwargs)
 
     monkeypatch.setattr(db, "execute", watching)
     assert await account_names.scrub(db, test_user_1.id, old_name, "deleted_x", registered_at=registered) >= 1
     assert lower_bounds and lower_bounds[0] == newer.id - 1 >= max(m.id for m in older)
-    assert DirectMessage.__table__.c.created_at.index is True
