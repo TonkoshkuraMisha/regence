@@ -13,6 +13,7 @@ password reset and a new guardian code (a forgotten one, task 41.11: the letter 
 without logging in - by a one-time token from the e-mail (table email_tokens).
 """
 
+import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
@@ -149,9 +150,16 @@ async def _limit_mail(request: Request, email: str) -> None:
 
 @router.get("/export", response_model=None)
 async def export_my_data(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JSONResponse:
-    """All of the player's data as one JSON file (GDPR, right to portability); only one's own, login required."""
+    """
+    All of the player's data as one JSON file (GDPR, right to portability); only one's own, login required. The whole
+    export is encoded in a worker thread (task 39.88): for a player with years of games it is megabytes of JSON, and
+    encoding it on the event loop held every other request of this process meanwhile.
+    """
     data = await service.export_data(db, user)
-    return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="regence-{user.id}.json"'})
+    await end_reads(db)                                # no pool connection held while the file is encoded
+    return await asyncio.to_thread(
+        JSONResponse, data, headers={"Content-Disposition": f'attachment; filename="regence-{user.id}.json"'},
+    )
 
 
 @router.get("/games.pgn", response_model=None, response_class=PlainTextResponse)
