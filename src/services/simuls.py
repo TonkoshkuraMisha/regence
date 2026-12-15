@@ -206,8 +206,11 @@ async def start(db: AsyncSession, host: User, simul_id: int) -> JsonObject:
     await db.flush()
     sent = []
     for entry in entries:
-        sent.append((entry.user_id, await notifications.record(
-            db, entry.user_id, "simul_started", {"simul_id": simul.id, "host": host.username}, commit=False)))
+        note = await notifications.record(db, entry.user_id, "simul_started",
+                                          {"simul_id": simul.id, "host": host.username}, commit=False,
+                                          actor_id=host.id)
+        if note is not None:
+            sent.append((entry.user_id, note))
     await db.commit()
     for user_id, notification in sent:
         await notifications.deliver(user_id, notification)

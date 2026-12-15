@@ -15,16 +15,24 @@ send_web_push sends it to the player's subscribed browsers).
 
 Order in WebSocket handlers and background tasks: ``record`` -> release the database session -> ``deliver`` (the network
 must not hold a database connection). ``push`` does both steps in a row and is suitable only for HTTP handlers.
+The last filter (task 46.9): a notification of CONTACT_KINDS - one player reaching another - names its actor, and
+``record`` drops it (returns None, records nothing) when a block stands between the two or, for an invitation, the
+rules of contact_rules.may_invite refuse it (kid mode). Every channel checks this before; the filter catches a channel
+that forgot. Notifications of a game already running (a move, a draw offer, a deadline) are never dropped: a block must
+not make a player lose on time. ``deliver`` and ``push`` take the dropped None in stride.
 """
 
 import logging
 from datetime import UTC, datetime
+from typing import overload
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
 from src.models.social import Notification
+from src.models.user import User
+from src.services import contact_rules
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +59,12 @@ NAME_KEYS: dict[str, tuple[str, ...]] = {
     "correspondence_draw": ("opponent",), "correspondence_reminder": ("opponent",),
     "club_joined": ("username",), "simul_started": ("host",),
 }
+# The kinds by which one player reaches another (an actor is named): a block closes them, so record drops them when one
+# stands between the actor and the addressee. The personal invitations among them also follow kid mode (may_invite).
+CONTACT_KINDS = frozenset(("challenge", "rematch", "correspondence_challenge", "post_comment", "club_joined",
+                           "simul_started"))
+INVITATION_KINDS = frozenset(("challenge", "correspondence_challenge"))
+
 KEEP = 50  # how many of the latest notifications are given to the client; this module does not delete old rows from the table
 
 
@@ -60,12 +74,36 @@ def view(n: Notification) -> JsonObject:
     return {"id": n.id, "kind": n.kind, "payload": n.payload or {}, "created_at": created, "read": n.read_at is not None}
 
 
-async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *, commit: bool = True) -> JsonObject:
+async def _closed(db: AsyncSession, actor_id: int, user_id: int, kind: str) -> bool:
+    """Whether the contact rules close this notification from actor to the addressee (the module's last filter)."""
+    if kind in INVITATION_KINDS:
+        actor, addressee = await db.get(User, actor_id), await db.get(User, user_id)
+        return actor is None or addressee is None or not await contact_rules.may_invite(db, actor, addressee)
+    return await contact_rules.blocked_either_way(db, actor_id, user_id)
+
+
+@overload
+async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *, commit: bool = True,
+                 actor_id: None = None) -> JsonObject: ...
+
+
+@overload
+async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *, commit: bool = True,
+                 actor_id: int) -> JsonObject | None: ...
+
+
+async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *, commit: bool = True,
+                 actor_id: int | None = None) -> JsonObject | None:
     """
     Records a notification (without delivery); returns its form for the client. commit=False - the record stays in the
-    caller's transaction (the caller commits together with its own changes).
+    caller's transaction (the caller commits together with its own changes). A kind of CONTACT_KINDS needs its actor_id
+    (and only it takes one); such a notification the contact rules close is not recorded - None (the module docstring).
     """
     assert kind in KINDS, kind
+    assert (kind in CONTACT_KINDS) == (actor_id is not None), kind
+    if actor_id is not None and await _closed(db, actor_id, user_id, kind):
+        logger.info("Notification %s from user %s to user %s dropped by the contact rules", kind, actor_id, user_id)
+        return None
     notification = Notification(user_id=user_id, kind=kind, payload=payload)
     db.add(notification)
     await db.flush()
@@ -75,8 +113,13 @@ async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject,
     return view(notification)
 
 
-async def deliver(user_id: int, notification: JsonObject) -> None:
-    """Sending to open tabs - after the record and after releasing the database session (the WebSocket rule)."""
+async def deliver(user_id: int, notification: JsonObject | None) -> None:
+    """
+    Sending to open tabs - after the record and after releasing the database session (the WebSocket rule). None - a
+    notification record dropped (the last filter): nothing to send.
+    """
+    if notification is None:
+        return
     try:
         from src.services.connection_manager import manager
 
@@ -90,9 +133,10 @@ async def deliver(user_id: int, notification: JsonObject) -> None:
         await task_dispatch.schedule_web_push(user_id, notification)
 
 
-async def push(db: AsyncSession, user_id: int, kind: str, payload: JsonObject) -> JsonObject:
+async def push(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *,
+               actor_id: int | None = None) -> JsonObject | None:
     """Record (with commit) and deliver at once; the database session is not released meanwhile - see the module docstring."""
-    notification = await record(db, user_id, kind, payload)
+    notification = await record(db, user_id, kind, payload, actor_id=actor_id)
     await deliver(user_id, notification)
     return notification
 
