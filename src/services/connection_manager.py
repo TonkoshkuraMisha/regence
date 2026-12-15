@@ -521,6 +521,7 @@ class ConnectionManager:
         Whether one more connection of this player and address fits on this process (task 35.8): at most
         WS_MAX_SOCKETS_PER_USER per player and WS_MAX_SOCKETS_PER_IP per address - a flood of sockets from one account or
         host cannot exhaust the server. A board is never refused (task 45.13): the bounds fit a player's idle tabs.
+        The places held by handshakes still in accept() count too (reserve, task 39.43).
         """
         uid = int(user_id)
         mine = sum(1 for owner, _ in self._reserved.values() if owner == uid)
@@ -573,9 +574,10 @@ class ConnectionManager:
         any order of events the disconnect flag is either not set or is cleared.
         """
         uid = int(user_id)
-        for held in [ws for ws, (owner, _) in self._reserved.items()
-                     if owner == uid and (websocket is None or ws is websocket)]:
-            self._reserved.pop(held, None)   # a handshake that never reached its registration
+        if websocket is not None:
+            # A handshake that never reached its registration. With websocket=None the places of handshakes still in
+            # accept() stay: each is freed by its own endpoint's finally, and the caps keep counting it meanwhile.
+            self._reserved.pop(websocket, None)
 
         if websocket is None:   # every local socket, and the lost boards a failed send already forgot
             lost = [ws for ws, (owner, _) in self._lost_boards.items() if owner == uid]
