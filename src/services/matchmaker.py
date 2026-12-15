@@ -292,11 +292,15 @@ class Matchmaker:
             reserved.append(uid)
         return token
 
-    async def _settled_game(self, user_id: int) -> int | None:
+    async def _settled_game(self, user_id: int, db: AsyncSession | None = None) -> int | None:
         """
         The player's live game once a start holding their reservation has finished (it sets the game, then releases the
-        reservation), waiting at most START_SETTLE_S; None - no game, the start failed or none was running.
+        reservation), waiting at most START_SETTLE_S; None - no game, the start failed or none was running. The caller's
+        session ends its read transaction first (task 39.88, class 3): the wait must not hold a pool connection idle in a
+        transaction for up to START_SETTLE_S.
         """
+        if db is not None:
+            await end_reads(db)
         for _ in range(round(START_SETTLE_S / START_SETTLE_POLL_S)):
             if await self.redis.get(_reserve_key(user_id)) is None:
                 break
@@ -377,7 +381,7 @@ class Matchmaker:
         # The client joins over the socket and over HTTP at once (audit 39.85): while the other channel is starting a
         # game for this player (their reservation is held), a challenge published here would be a ghost in the lobby.
         # The start is waited for: a game it made answers self_in_game, a start that failed leaves the join to go on.
-        if await self._settled_game(uid) is not None:
+        if await self._settled_game(uid, db) is not None:
             raise MatchmakingError("self_in_game")
         await self.leave_queue(uid)
         await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
@@ -400,7 +404,7 @@ class Matchmaker:
         # Write, then check: a start that began after the check above (or accepted this very challenge) holds the
         # reservation or has set the player's game by now - it is waited for, and if it made a game the challenge is
         # taken down and the caller gets that game, as for a match found here.
-        started = await self._settled_game(uid)
+        started = await self._settled_game(uid, db)
         if started is not None:
             await self.leave_queue(uid)
             return started
