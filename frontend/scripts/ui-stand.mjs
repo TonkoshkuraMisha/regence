@@ -10,7 +10,7 @@
 //
 // Options: --base (default http://127.0.0.1:4173), --width/--height (CSS px, default the owner's window 1536x704),
 // --scale (device pixel ratio, default 1.25), --lang (uk|en, default uk), --wait (ms after opening the tab, default 4000:
-// past the three-second start notice). The replaced answers are the minimum the game page reads at start
+// past the three-second start notice), --path (default "/": another page opened during the live game). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -25,6 +25,7 @@ const {values: opt} = parseArgs({options: {
     scale: {type: 'string', default: '1.25'},
     lang: {type: 'string', default: 'uk'},
     wait: {type: 'string', default: '4000'},
+    path: {type: 'string', default: '/'},
 }});
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -61,9 +62,12 @@ await page.routeWebSocket(/\/ws\//, (ws) => {
         }
     });
 });
-await page.goto(`${opt.base}/`);
-await page.locator('[data-square="e4"] img').waitFor({timeout: 20000});
-await page.getByTestId(`side-tab-${opt.tab}`).click();
+await page.goto(`${opt.base}${opt.path}`);
+// --path other than the board: the page with the live game still on (the bar "your game is on", task 48.24).
+if (opt.path === '/') {
+    await page.locator('[data-square="e4"] img').waitFor({timeout: 20000});
+    await page.getByTestId(`side-tab-${opt.tab}`).click();
+}
 await page.waitForTimeout(Number(opt.wait));
 
 mkdirSync(opt.out, {recursive: true});
