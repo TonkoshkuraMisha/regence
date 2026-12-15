@@ -77,7 +77,9 @@ class DirectMessage(Base):
     recipient_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     body: Mapped[str] = mapped_column(String(1000), default="", server_default="")
     attachment: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Indexed (task 39.72): an account's anonymisation reads only the messages since its registration
+    # (account_names.scrub), and without the index it walked the whole table under the statement timeout.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Held by the insult filter (task 30.3): visible only to the sender until the moderator decides.
     held: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
