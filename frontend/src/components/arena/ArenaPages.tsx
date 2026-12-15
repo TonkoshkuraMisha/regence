@@ -163,6 +163,12 @@ export function ArenasPage() {
     );
 }
 
+/** The player may look for a game now: joined, not withdrawn, a running timed arena (rounds are paired by the server). */
+function canSearch(arena: ArenaDetail): boolean {
+    return Boolean(arena.me?.joined && !arena.me.withdrawn && arena.status === 'running'
+        && (arena.format ?? 'arena') === 'arena');
+}
+
 /** Single arena page: joining, "Play" (pair search by polling), a reminder, the table or a match, conference standings, the prize winner's celebration. */
 export function ArenaPage() {
     const {t} = useI18n();
@@ -176,7 +182,10 @@ export function ArenaPage() {
     const searchingRef = useRef(false);
     const [celebrating, setCelebrating] = useState(false);
     // Back from a game (ArenaReturnButton): the page scrolls once to the player's own row, which is always marked.
-    const fromGame = (useLocation().state as ArenaReturnState | null)?.fromGame === true;
+    const location = useLocation();
+    const returnState = location.state as ArenaReturnState | null;
+    const fromGame = returnState?.fromGame === true;
+    const autoSearch = returnState?.autoSearch === true;
     const scrolledRef = useRef(false);
     const celebrationKey = `arena-${id}`;
     // An arena of a player tournament goes back to the tournament's page, where it is entered and left (owner report 13.12.2026).
@@ -187,14 +196,15 @@ export function ArenaPage() {
         arenasApi.get(id).then((data) => {
             // The player is in another split of this arena (33.2): their table and the "Play" button are there.
             if (data.me?.division_arena_id) {
-                navigate(`/arenas/${data.me.division_arena_id}`, {replace: true});
+                // The way back from a game (fromGame, autoSearch) goes on to the split.
+                navigate(`/arenas/${data.me.division_arena_id}`, {replace: true, state: location.state});
                 return;
             }
             setArena(data);
             // A game is already in progress (started in another tab or while the page waited): to the board.
             if (data.me?.current_game_id) navigate('/');
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
-    }, [id, navigate]);
+    }, [id, navigate, location.state]);
 
     // A finished arena no longer changes: the page stops polling it (task 39.13).
     const finished = arena?.status === 'finished';
@@ -205,6 +215,14 @@ export function ArenaPage() {
         if (finished) return;
         return everyWhileVisible(load, REFRESH_MS);
     }, [load, finished]);
+
+    // Back from a game (task 48.23): the search for the next opponent starts by itself. The router state is taken once
+    // (replaced by fromGame alone), so a reload or a later visit does not start a search the player did not ask for.
+    useEffect(() => {
+        if (!autoSearch || !arena) return;
+        navigate(location.pathname, {replace: true, state: {fromGame: true} satisfies ArenaReturnState});
+        if (canSearch(arena)) setSearching(true);
+    }, [autoSearch, arena, navigate, location.pathname]);
 
     useEffect(() => {
         if (!searching) return;
@@ -297,7 +315,7 @@ export function ArenaPage() {
                                     className={buttonClasses('primary', 'lg')}>{t('arenas.comeBack')}</button>}
                         </>
                     )}
-                    {arena.me?.joined && !arena.me.withdrawn && arena.status === 'running' && byTime && !searching && (
+                    {canSearch(arena) && !searching && (
                         <button type="button" onClick={() => {
                             setError(null);
                             setSearching(true);

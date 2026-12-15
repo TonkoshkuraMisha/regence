@@ -566,7 +566,10 @@ For each section: what it does → files → where the data comes from → how i
   filters, "Game of the day", "fun collections" (`collections.py`, the table is filled by
   `scripts/build_collections.py`).
 - **The game library** (`library.py`): a tree of collections, visibility (public, owner's, service). On import only the
-  headers and the main line are taken — comments and variations from editions are not. Pawn structure markup —
+  headers and the main line are taken — comments and variations from editions are not. Before the import the owner's
+  folders are put into one house style once (`pgn_normalize.py`, run by `scripts/normalize_library.py`): Seven Tag
+  Roster plus Elo and ECO, players as "Surname, Given names" unified by `data/library/players.json`, dates
+  "YYYY.MM.DD", headers in Latin letters only, duplicates dropped. Pawn structure markup —
   `pawn_structures.py`; theme marks (tactics that won material, from the mentor's static motif detector, no engine) —
   `game_themes.py`, column `library_games.themes`, filter `theme` of `GET /library/games`. The rules for working with materials — `docs/RESEARCH.md#review-of-the-owners-study-library-15112026`, annotations —
   `docs/RESEARCH.md#library-game-annotations---design-task-274`.

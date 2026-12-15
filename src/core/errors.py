@@ -177,6 +177,7 @@ ERROR_MESSAGES: dict[str, str] = {
 
     "arena_pairing_closed": "The last start of this arena has passed: the remaining games are being finished",
     "arena_no_abort": "An arena game cannot be aborted: a missing first move counts as a loss",
+    "arena_no_rematch": "An arena game has no rematch: the next opponent is found in the tournament",
     "arena_fair_play": "Arenas are closed while your account is flagged by the fair-play system",
     "arena_not_joined": "Join the arena first",
     "arena_match_no_leave": "A conference match board cannot be left",

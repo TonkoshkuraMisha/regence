@@ -123,6 +123,14 @@ describe('GameControlsPanel: a game with a bot', () => {
         expect(screen.getByRole('link')).toHaveAttribute('href', expect.stringMatching(/\/games\/12\/pgn$/));
     });
 
+    it('an arena game against a human (hideRematch, task 48.23): no rematch, no lobby, no answer to an offer; review stays', () => {
+        setup({gameOverResult: '1-0', hideRematch: true, rematchStatus: 'offered_by_opponent'});
+        for (const name of [t('controls.rematch'), t('controls.toLobby'), t('controls.acceptRematch')]) {
+            expect(screen.queryByRole('button', {name})).toBeNull();
+        }
+        expect(button(t('common.gameReview'))).toBeInTheDocument();
+    });
+
     it('a tournament game (hideRematch): after the end the row of buttons is hidden', () => {
         setup({mode: 'bot', gameOverResult: '1-0', hideRematch: true});
         expect(screen.queryByRole('button', {name: new RegExp(t('controls.rematch'))})).toBeNull();

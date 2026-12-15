@@ -246,8 +246,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   the profile (without moves to view) and in the profile's totals. **Leave the arena** works at any time before the end:
   before the start your entry is simply gone; after it your games stay in the table, no new game comes, and **Come back**
   returns you while entry is open (a conference match board cannot be left). The table comes first on the arena page,
-  your row is marked and your place is named above it; after an arena game a big **Back to the tournament** button under
-  the result opens the table at your row. Under the table is the **tournament chat**: the participants write, anyone
+  your row is marked and your place is named above it. After an arena game the board takes you back to the table by itself
+  in five seconds (the big **Back to the tournament** button under the result counts them down and goes at once), opens it
+  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game. Under the table is the **tournament chat**: the participants write, anyone
   signed in reads, and a line can be reported with its flag (it is off in kid mode).
 - **Tournaments by players** (`/events`; the menu item and the card on `/tournaments` appear once the site turns the
   feature on): any signed-in player may organise an arena (20-180 minutes) or a Swiss (3-15 rounds) with the wizard at

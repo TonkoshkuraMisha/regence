@@ -1,0 +1,387 @@
+{
+ "_comment": "Canonical player names of the game library (src/services/pgn_normalize.py): FIDE form 'Surname, Given names', Latin only. 'aliases' are other spellings of the same person met in the owner's files; initials need no alias (they are expanded to the fullest spelling seen, or to the name here).",
+ "players": [
+  {
+   "name": "Adams, Michael"
+  },
+  {
+   "name": "Akesson, Ralf"
+  },
+  {
+   "name": "Alekhine, Alexander",
+   "aliases": [
+    "Alekhine, Alexander A"
+   ]
+  },
+  {
+   "name": "Anand, Viswanathan"
+  },
+  {
+   "name": "Antoshin, Vladimir"
+  },
+  {
+   "name": "Astaneh Lopez, Alex",
+   "aliases": [
+    "Lopez, Alex Astaneh"
+   ]
+  },
+  {
+   "name": "Balashov, Yuri",
+   "aliases": [
+    "Balashov, Yuri S",
+    "Yuri S Balashov"
+   ]
+  },
+  {
+   "name": "Baron, Tal",
+   "aliases": [
+    "Tal Baron",
+    "Tal, Baron"
+   ]
+  },
+  {
+   "name": "Beliavsky, Alexander"
+  },
+  {
+   "name": "Bernstein, Ossip",
+   "aliases": [
+    "Bernstein, Osip"
+   ]
+  },
+  {
+   "name": "Bogoljubov, Efim",
+   "aliases": [
+    "Bogoljubow, Efim D",
+    "Bogoljubow, Efim"
+   ]
+  },
+  {
+   "name": "Botvinnik, Mikhail",
+   "aliases": [
+    "Botvinnik, Mikhail M"
+   ]
+  },
+  {
+   "name": "Capablanca, Jose Raul"
+  },
+  {
+   "name": "Caruana, Fabiano"
+  },
+  {
+   "name": "Corzo y Prinzipe, Juan",
+   "aliases": [
+    "Jorge, Corzo",
+    "Corzo, Jorge"
+   ]
+  },
+  {
+   "name": "de Firmian, Nick",
+   "aliases": [
+    "De, Firmian Nick E",
+    "de Firmian, Nick E"
+   ]
+  },
+  {
+   "name": "Deep Blue",
+   "aliases": [
+    "Blue, Deep",
+    "Deep Blue"
+   ]
+  },
+  {
+   "name": "Deep Junior",
+   "aliases": [
+    "Junior, Deep",
+    "Deep Junior"
+   ]
+  },
+  {
+   "name": "Ding, Liren",
+   "aliases": [
+    "Liren, Ding"
+   ]
+  },
+  {
+   "name": "Duz-Khotimirsky, Fedor",
+   "aliases": [
+    "Chotimirsky, Fyodor Dus",
+    "Chotimirsky, Fyodor Ivanovich Dus",
+    "Duz-Hotimirsky, F I",
+    "Dus Chotimirsky, Fyodor",
+    "Dus Chotimirsky, Fyodor Ivanovich"
+   ]
+  },
+  {
+   "name": "Euwe, Max"
+  },
+  {
+   "name": "Fischer, Robert James",
+   "aliases": [
+    "Fischer, Robert J"
+   ]
+  },
+  {
+   "name": "Flohr, Salo"
+  },
+  {
+   "name": "Fox, Albert",
+   "aliases": [
+    "Albert, Fox"
+   ]
+  },
+  {
+   "name": "Geller, Efim",
+   "aliases": [
+    "Geller, Efim P"
+   ]
+  },
+  {
+   "name": "Huebner, Robert"
+  },
+  {
+   "name": "Ivanchuk, Vassily"
+  },
+  {
+   "name": "Janowski, Dawid",
+   "aliases": [
+    "Janowski, Dawid Markelowicz",
+    "Janowski, Dawid M",
+    "Janovsky, David"
+   ]
+  },
+  {
+   "name": "Karpov, Anatoly"
+  },
+  {
+   "name": "Kasimdzhanov, Rustam"
+  },
+  {
+   "name": "Kasparov, Garry"
+  },
+  {
+   "name": "Keres, Paul"
+  },
+  {
+   "name": "Kholodkevich, Khrisogon",
+   "aliases": [
+    "Khrisogon, Kholodkevich"
+   ]
+  },
+  {
+   "name": "Korchnoi, Viktor"
+  },
+  {
+   "name": "Kramnik, Vladimir"
+  },
+  {
+   "name": "Lasker, Emanuel"
+  },
+  {
+   "name": "Ligterink, Gert"
+  },
+  {
+   "name": "Ljubojevic, Ljubomir"
+  },
+  {
+   "name": "Lutikov, Anatoly"
+  },
+  {
+   "name": "Mamedyarov, Shakhriyar"
+  },
+  {
+   "name": "Marjanovic, Slavoljub"
+  },
+  {
+   "name": "Marovic, Drazen"
+  },
+  {
+   "name": "Marshall, Frank James",
+   "aliases": [
+    "Marshall, Frank J"
+   ]
+  },
+  {
+   "name": "Miles, Anthony"
+  },
+  {
+   "name": "Nikolic, Predrag"
+  },
+  {
+   "name": "Nimzowitsch, Aron",
+   "aliases": [
+    "Aaron, Nimzowitsch",
+    "Nimzowitsch, Aaron"
+   ]
+  },
+  {
+   "name": "Palatnik, Semen"
+  },
+  {
+   "name": "Pardo Simon, David",
+   "aliases": [
+    "Simon, David Pardo"
+   ]
+  },
+  {
+   "name": "Petrosian, Tigran",
+   "aliases": [
+    "Petrosian, Tigran V",
+    "Petrosjan, T",
+    "Petrosjan, Tigran"
+   ]
+  },
+  {
+   "name": "Piket, Jeroen"
+  },
+  {
+   "name": "Ponomariov, Ruslan"
+  },
+  {
+   "name": "Portisch, Lajos"
+  },
+  {
+   "name": "Pribyl, Josef"
+  },
+  {
+   "name": "Reshevsky, Samuel",
+   "aliases": [
+    "Reshevsky, Samuel H"
+   ]
+  },
+  {
+   "name": "Rubinstein, Akiba",
+   "aliases": [
+    "Rubinstein, Akiba K"
+   ]
+  },
+  {
+   "name": "Sanz Alonso, Francisco J",
+   "aliases": [
+    "Sanz, Alonso Francisco J"
+   ]
+  },
+  {
+   "name": "Sax, Gyula"
+  },
+  {
+   "name": "Schmidt, Wlodzimierz"
+  },
+  {
+   "name": "Schroeder, M Sr",
+   "aliases": [
+    "Sr, Schroeder M"
+   ]
+  },
+  {
+   "name": "Seirawan, Yasser"
+  },
+  {
+   "name": "Short, Nigel",
+   "aliases": [
+    "Short, Nigel D"
+   ]
+  },
+  {
+   "name": "Smirin, Ilia"
+  },
+  {
+   "name": "Smyslov, Vasily",
+   "aliases": [
+    "Smyslov, Vassily",
+    "Smyslov, V"
+   ]
+  },
+  {
+   "name": "Spassky, Boris",
+   "aliases": [
+    "Spassky, Boris V"
+   ]
+  },
+  {
+   "name": "Steiner, B Sr",
+   "aliases": [
+    "Sr, Steiner B"
+   ]
+  },
+  {
+   "name": "Steiner, Lajos"
+  },
+  {
+   "name": "Tal, Mikhail"
+  },
+  {
+   "name": "Tarrasch, Siegbert"
+  },
+  {
+   "name": "Timman, Jan",
+   "aliases": [
+    "Timman, Jan H"
+   ]
+  },
+  {
+   "name": "Todorovic",
+   "aliases": [
+    "Todorovic, GM",
+    "Todorovic, GM."
+   ]
+  },
+  {
+   "name": "Tukmakov, Vladimir"
+  },
+  {
+   "name": "Van den Bosch, Johannes",
+   "aliases": [
+    "Van, Den Bosch Johannes"
+   ]
+  },
+  {
+   "name": "Vasilchuk, Yury",
+   "aliases": [
+    "Yury, Vasilchuk"
+   ]
+  },
+  {
+   "name": "Vidmar, Milan Sr",
+   "aliases": [
+    "Sr, Milan Vidmar"
+   ]
+  },
+  {
+   "name": "Wei, Yi",
+   "aliases": [
+    "Yi, Wei"
+   ]
+  },
+  {
+   "name": "Yates, Frederick",
+   "aliases": [
+    "Frederick, Yates"
+   ]
+  },
+  {
+   "name": "Yukhtman, Jacov",
+   "aliases": [
+    "Jacov, Yuhtman"
+   ]
+  },
+  {
+   "name": "Zaitsev, Alexander",
+   "aliases": [
+    "Alexander, Zaitsev"
+   ]
+  },
+  {
+   "name": "Zeid, Teodor",
+   "aliases": [
+    "Teodor, Zeid"
+   ]
+  },
+  {
+   "name": "Znosko-Borovsky, Eugene",
+   "aliases": [
+    "Eugene, Znosko-Borovsky",
+    "Znosko-Borovsky, Eugene Aleksandrovich"
+   ]
+  }
+ ]
+}

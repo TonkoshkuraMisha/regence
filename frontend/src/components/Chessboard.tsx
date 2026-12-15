@@ -1019,6 +1019,13 @@ export default function Chessboard() {
         ...(xrayAvailable ? ['xray' as const] : []),
     ];
     const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
+    // The arena game this board showed while it ran (task 48.23): only its end takes the player back to the arena by
+    // itself. A finished game the board opens on later (the server keeps a finished game's state for a while) does not.
+    const [liveArenaGameId, setLiveArenaGameId] = useState<number | null>(null);
+    const arenaGameLive = Boolean(arenaId && gameId && !gameOverResult && !spectatingGameId);
+    useEffect(() => {
+        if (arenaGameLive) setLiveArenaGameId(gameId);
+    }, [arenaGameLive, gameId]);
     // A new release does not reload the page mid-game (services/releaseCheck.ts); it is taken once the game is over.
     useEffect(() => {
         setGameInProgress(gameRunning);
@@ -1360,7 +1367,7 @@ export default function Chessboard() {
     const controlsPanel = (
         <GameControlsPanel
             mode={gameId ? 'pvp' : activeBot ? 'bot' : 'sandbox'}
-            hideRematch={inTournamentGame}
+            hideRematch={inTournamentGame || Boolean(arenaId)}
             gameId={gameId}
             savedBotGameId={savedBotGameId}
             historyLength={history.length}
@@ -2055,7 +2062,9 @@ export default function Chessboard() {
                         </div>
                     )}
 
-                    {gameOverResult && gameId && arenaId && !spectatingGameId && <ArenaReturnButton arenaId={arenaId}/>}
+                    {gameOverResult && gameId && arenaId && !spectatingGameId && (
+                        <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
+                    )}
                     {gameOverResult && tournamentBar}
                     {!spectatingGameId && gameOverResult && controlsPanel}
 

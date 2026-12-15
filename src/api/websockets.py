@@ -664,6 +664,12 @@ async def _chat_history(ctx: ActionContext, data: JsonObject) -> None:
 
 # --- Ending a game: abort, resignation, draw --------------------------------------------
 
+async def _is_arena_game(ctx: ActionContext, game_id: int) -> bool:
+    """Whether the game belongs to an arena (its own rules: no abort, no rematch)."""
+    from src.services import arena as arena_service
+    return await arena_service.is_arena_game(ctx.db, game_id)
+
+
 @action("abort_game")
 async def _abort_game(ctx: ActionContext, data: JsonObject) -> None:
     """
@@ -673,8 +679,7 @@ async def _abort_game(ctx: ActionContext, data: JsonObject) -> None:
     game = await _participant_game(ctx, data, in_progress=True)
     # An arena game is not aborted at will (33.1): otherwise an inconvenient opponent could be "skipped";
     # a no-show is counted by the first-move timeout.
-    from src.services import arena as arena_service
-    if await arena_service.is_arena_game(ctx.db, game.game_id):
+    if await _is_arena_game(ctx, game.game_id):
         await ctx.error("arena_no_abort")
         return
     abort_res = await state_manager.abort_game(ctx.db, game.game_id)
@@ -893,9 +898,13 @@ async def _offer_rematch(ctx: ActionContext, data: JsonObject) -> None:
     Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent. A rematch
     is a personal invitation, so the contact rules apply (src/services/contact_rules.py, task 39.9): after a block
     either way, or to or from a child who does not follow the other player, the refusal is challenge_closed (or
-    contact_you_blocked to the player who blocked) and the opponent gets nothing.
+    contact_you_blocked to the player who blocked) and the opponent gets nothing. An arena game has no rematch
+    (arena_no_rematch, task 48.23): it would be a game outside the tournament; the player goes back to the arena.
     """
     game = await _participant_game(ctx, data, in_progress=False)
+    if await _is_arena_game(ctx, game.game_id):
+        await ctx.error("arena_no_rematch")
+        return
     refusal = await _invite_refusal(ctx, game.opponent_of(ctx.user.id))
     if refusal is not None:
         await ctx.error(refusal)
@@ -916,8 +925,14 @@ async def _offer_rematch(ctx: ActionContext, data: JsonObject) -> None:
 
 @action("accept_rematch")
 async def _accept_rematch(ctx: ActionContext, data: JsonObject) -> None:
-    """Accept the opponent's rematch: a new game with swapped colours, the same control and type (create_rematch_game)."""
+    """
+    Accept the opponent's rematch: a new game with swapped colours, the same control and type (create_rematch_game).
+    Never for an arena game (arena_no_rematch), even with an offer left by an old client.
+    """
     game = await _participant_game(ctx, data, in_progress=False)
+    if await _is_arena_game(ctx, game.game_id):
+        await ctx.error("arena_no_rematch")
+        return
     # Taken atomically: of two accepts (a double click, two tabs) or an accept racing a decline only one goes on.
     offerer = await state_manager.take_rematch_offer(game.game_id, ctx.user.id)
     if offerer is None:
