@@ -64,6 +64,7 @@ from src.services.rating import (
     PROVISIONAL_GAMES,
     category_duration_bounds_ms,
     classify_time_control,
+    rated_game,
 )
 
 router = APIRouter(prefix="/profile", tags=["Profile & Games"], dependencies=[Depends(section_limit("profile"))])
@@ -147,6 +148,7 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
     from src.services.game_state import (
         berserk_fields,
         is_rated_state,
+        live_clock_ms,
         opponent_gone_fields,
         pending_draw_offer,
         state_manager,
@@ -166,13 +168,14 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
     category = classify_time_control(int(state.get("base_time_ms", 180000)), int(state.get("increment_ms", 0)))
 
     now_ms = state_manager.clock.now_ms()  # the injected clock (ADR-002), as the WebSocket snapshot reads it
-    elapsed = max(0, now_ms - int(state.get("last_move_at", now_ms)))
-    turn = state.get("turn", "white")
-    w_ms = int(state.get("white_time_ms", 180000))
-    b_ms = int(state.get("black_time_ms", 180000))
-
-    white_time = max(0, w_ms - elapsed) if turn in ("white", "w") else w_ms
-    black_time = max(0, b_ms - elapsed) if turn in ("black", "b") else b_ms
+    # The clocks as they are now, by the one rule the WebSocket snapshot uses (game_state.live_clock_ms): the mover's
+    # runs down and, in an hourglass game, the waiting side's grows by as much. The client reconciles a drifted clock
+    # from this answer (task 39.71), so a waiting clock left at its stored value would be pulled back on every poll.
+    clocks = {"white_time_ms": state.get("white_time_ms", 180000), "black_time_ms": state.get("black_time_ms", 180000),
+              "last_move_at": state.get("last_move_at", now_ms), "turn": state.get("turn", "white"),
+              "hourglass": state.get("hourglass")}
+    white_time = max(0, live_clock_ms(clocks, "white", now_ms))
+    black_time = max(0, live_clock_ms(clocks, "black", now_ms))
 
     return {
         "active": True,
@@ -377,7 +380,7 @@ async def join_matchmaking_http(
             min_rating=req.min_rating,
             max_rating=req.max_rating,
             db=db,
-            rated=req.rated,
+            rated=rated_game(req.rated, current_user),
         )
     except MatchmakingError as err:
         # The frontend duplicates the action over WS and HTTP: if WS has already started the game, we return it.

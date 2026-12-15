@@ -8,7 +8,7 @@ Celery background tasks.
   (src/services/bots/memory.py, record_rival_errors). analyze_imported_game - review and puzzles for a game from another site.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
-  review_cheater_flags, index_missed_positions - scheduled (the schedule is src/worker/celery_app.py).
+  review_cheater_flags, index_missed_positions, purge_old_records - scheduled (the schedule is src/worker/celery_app.py).
 * send_web_push - a system notification to the player's subscribed browsers (task 24.2, src/services/web_push.py),
   queued when a notification is delivered.
 
@@ -390,6 +390,30 @@ def archive_move_telemetry() -> int:
     if archived:
         logger.info("Move telemetry archived for %s games", archived)
     return archived
+
+
+async def _purge_old_records_async() -> dict[str, int]:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            from src.services import data_retention
+
+            return await data_retention.purge_old_records(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="purge_old_records", ignore_result=True)
+def purge_old_records() -> dict[str, int]:
+    """
+    Records past their retention (owner decision 15.12.2026): read notifications after 90 days, expired e-mail links,
+    puzzle attempts after a year - folded into their totals first (src/services/data_retention.py); on the celery beat
+    schedule once a day.
+    """
+    removed = _run(_purge_old_records_async())
+    if any(removed.values()):
+        logger.info("Old records purged: %s", removed)
+    return removed
 
 
 async def _index_missed_positions_async() -> tuple[int, int]:

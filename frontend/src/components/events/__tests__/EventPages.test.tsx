@@ -2,6 +2,7 @@
 // code of a code tournament, check-in, a requested bye, the organiser's code and cancel - and the arena page sending a
 // player of a custom tournament to the tournament's page instead of its own "Join". Task 47.5: the organiser removes a
 // player with a reason after confirming, the log is shown to whoever the actions concern, a removed player is told.
+// Task 47.3c: the organiser of a Swiss keeps two players apart and lets them meet again; the log names nobody.
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -56,6 +57,12 @@ afterEach(() => {
 });
 
 describe('custom tournament pages', () => {
+    it('the rules name the tie-breaks in the organiser\'s order (task 47.3)', async () => {
+        serve(() => ({...CARD, tiebreaks: ['sonneborn_berger', 'wins']}));
+        at('/events/7');
+        expect(await screen.findByTestId('event-tiebreaks')).toHaveTextContent('Equal points are decided by: Sonneborn–Berger, Wins');
+    });
+
     it('the list asks for each tab', async () => {
         const calls = serve(() => ({events: [CARD]}));
         at('/events');
@@ -120,6 +127,58 @@ describe('custom tournament pages', () => {
         expect(confirm).toHaveBeenCalledWith(expect.stringContaining('rook'));
     });
 
+    it('the organiser of a Swiss keeps two players apart and lets them meet again (task 47.3c)', async () => {
+        const organiser = {...ME, organizer: true, joined: true, may_enter: false};
+        const players = [{entry: 31, username: 'rook', withdrawn: false, checked_in: false},
+            {entry: 33, username: 'knight', withdrawn: false, checked_in: false},
+            {entry: 34, username: 'gone', withdrawn: true, checked_in: false}];
+        // The server's state: a pair action changes it, and the list read again after the action shows it.
+        const roster: {players: typeof players; forbidden_pairs: number[][]; forbidden_max: number} =
+            {players, forbidden_pairs: [], forbidden_max: 10};
+        const calls = serve((call) => {
+            if (call.path === '/events/7/forbidden-pairs') roster.forbidden_pairs = [[31, 33]];
+            else if (call.path === '/events/7/forbidden-pairs/remove') roster.forbidden_pairs = [];
+            else return {...CARD, me: organiser};
+            return {...roster};
+        }, {
+            players: roster as never,
+            log: {entries: [{kind: 'pair_forbidden', at: START, username: null, reason: null}]} as never,
+        });
+        at('/events/7');
+        expect(await screen.findByTestId('event-forbidden')).toHaveTextContent('0 of 10');
+        expect(screen.getByTestId('event-log')).toHaveTextContent('A pair of players kept apart');
+        const first = screen.getByTestId('event-forbid-first');
+        expect(first).not.toHaveTextContent('gone');                            // withdrawn: no longer paired anyway
+        expect(screen.getByTestId('event-forbid')).toBeDisabled();
+        fireEvent.change(first, {target: {value: '31'}});
+        fireEvent.change(screen.getByTestId('event-forbid-second'), {target: {value: '33'}});
+        fireEvent.click(screen.getByTestId('event-forbid'));
+        expect(await screen.findByTestId('event-pair-31-33')).toHaveTextContent('rook — knight');
+        expect(calls.find((c) => c.method === 'POST')).toMatchObject(
+            {path: '/events/7/forbidden-pairs', body: {first: 31, second: 33}});
+        fireEvent.click(screen.getByTestId('event-allow-31-33'));
+        await waitFor(() => expect(screen.queryByTestId('event-pair-31-33')).toBeNull());
+        expect(calls.filter((c) => c.method === 'POST').at(-1)).toMatchObject(
+            {path: '/events/7/forbidden-pairs/remove', body: {first: 31, second: 33}});
+    });
+
+    it('a full list offers no new pair, and an arena has none at all (task 47.3c)', async () => {
+        const organiser = {...ME, organizer: true, joined: true, may_enter: false};
+        const players = [{entry: 31, username: 'rook', withdrawn: false, checked_in: false},
+            {entry: 33, username: 'knight', withdrawn: false, checked_in: false}];
+        serve(() => ({...CARD, me: organiser}),
+            {players: {players, forbidden_pairs: [[31, 33]], forbidden_max: 1} as never});
+        const {unmount} = at('/events/7');
+        expect(await screen.findByTestId('event-pair-31-33')).toBeInTheDocument();
+        expect(screen.queryByTestId('event-forbid')).toBeNull();
+        unmount();
+        vi.unstubAllGlobals();
+        serve(() => ({...CARD, arena: {...ARENA, format: 'arena'}, me: organiser}), {players: {players} as never});
+        at('/events/7');
+        expect(await screen.findByTestId('event-organizer')).toBeInTheDocument();
+        expect(screen.queryByTestId('event-forbidden')).toBeNull();
+    });
+
     it('nothing is removed when the organiser does not confirm', async () => {
         vi.stubGlobal('confirm', vi.fn(() => false));
         const calls = serve(() => ({...CARD, me: {...ME, organizer: true, joined: true, may_enter: false}}),
@@ -128,6 +187,14 @@ describe('custom tournament pages', () => {
         fireEvent.click(await screen.findByTestId('event-remove-31'));
         await waitFor(() => expect(calls.filter((c) => c.path === '/events/7/players').length).toBeGreaterThan(0));
         expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    });
+
+    it('the log tells the players who the site withdrew after no-shows (task 47.5e)', async () => {
+        serve(() => ({...CARD, me: {...ME, joined: true}}), {
+            log: {entries: [{kind: 'withdrawn', at: START, username: 'rook', reason: 'no_show'}]},
+        });
+        at('/events/7');
+        expect(await screen.findByTestId('event-log')).toHaveTextContent('rook withdrawn automatically: No-show');
     });
 
     it('a removed player is told why and sees no way back in', async () => {

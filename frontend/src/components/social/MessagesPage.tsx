@@ -27,7 +27,7 @@ import type {AttachmentDraft} from './AttachmentPicker';
 import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} from './Civility';
 import {DIRECT_MESSAGE_MAX, DIRECT_MESSAGES_PAGE} from '../../config/textLimits';
 import {quietFailure, showFailure} from '../../services/failures';
-import {confirmAction} from '../../services/confirm';
+import {confirmAndBlock} from './BlockButton';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {buttonClasses} from '../ui/Button';
 import {PageHeader} from '../ui/Page';
@@ -206,22 +206,18 @@ function ThreadView({username, initialAttach, onChanged}: {
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit();
     };
 
-    const toggleBlock = async () => {
+    // The block goes through the rule the profile, the game chat and the feed share (BlockButton.confirmAndBlock).
+    const toggleBlock = () => {
         if (!thread) return;
-        if (thread.blocked) {
-            messagesApi.unblock(username).then(() => {
-                load();
-                notifyChanged();
-            }).catch(showFailure());
-        } else if (await confirmAction(t('dm.blockConfirm', {name: thread.username}))) {
-            messagesApi.block(username).then(() => {
-                load();
-                notifyChanged();
-            }).catch(showFailure());
-        }
+        (thread.blocked ? messagesApi.unblock(username).then(() => true) : confirmAndBlock(thread.username, t)).then((changed) => {
+            if (!changed) return;
+            load();
+            notifyChanged();
+        }).catch(showFailure());
     };
 
-    const refusal = thread && !thread.can_write && thread.reason ? serverErrorMessage(thread.reason) : null;
+    const refusal = thread && !thread.can_write && thread.reason
+        ? serverErrorMessage(thread.reason, thread.reason_params) : null;
 
     return (
         <section className="flex flex-col min-h-0 h-full" data-testid="dm-thread">

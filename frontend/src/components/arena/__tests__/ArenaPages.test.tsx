@@ -186,6 +186,29 @@ describe('fair end of the arena (33.1)', () => {
     });
 });
 
+describe('a custom Swiss\'s tie-breaks (47.3)', () => {
+    it('the table shows a column per tie-break in the organiser\'s order; a site arena none', async () => {
+        const standings = [
+            {place: 1, username: 'anna', score: 3, games: 2, wins: 1, fire: false, rating: 1500, tiebreaks: {sonneborn_berger: 1.75, wins: 1}},
+            {place: 2, username: 'bob', score: 3, games: 2, wins: 1, fire: false, rating: 1500, tiebreaks: {sonneborn_berger: 0.75, wins: 1}},
+        ];
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
+            json: async () => ({...RUNNING, format: 'swiss', rounds: 5, current_round: 2, standings, me: null})} as Response)));
+        const view = routes('/arenas/3');
+        expect(await screen.findByTestId('arena-tb-sonneborn_berger-anna')).toHaveTextContent('1.75');
+        expect(screen.getByTestId('arena-tb-sonneborn_berger-bob')).toHaveTextContent('0.75');
+        const headers = Array.from(screen.getByTestId('arena-standings').querySelectorAll('th')).map((th) => th.textContent);
+        expect(headers.indexOf('SB')).toBeLessThan(headers.indexOf('W'));
+        view.unmount();
+
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
+            json: async () => ({...RUNNING, standings: standings.map(({tiebreaks: _, ...row}) => row), me: null})} as Response)));
+        routes('/arenas/3');
+        expect(await screen.findByTestId('arena-standings')).toBeInTheDocument();
+        expect(screen.queryByTestId('arena-tb-sonneborn_berger-anna')).toBeNull();
+    });
+});
+
 describe('berserk (33.3)', () => {
     it('the berserk rule is shown only where it is available', async () => {
         let current: Record<string, unknown> = {...RUNNING, berserk: true, open_games: 0, standings: [], me: null};
@@ -504,6 +527,21 @@ describe('the standings are the main content (owner request 13.12.2026)', () => 
         expect(table.compareDocumentPosition(rules) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    it('bots keep their rows without a number; the place and its total count people only (task 39.48)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({
+            ...RUNNING, standings: [
+                {place: null, username: 'HouseBot', bot: true, rating: 2000, score: 12, games: 6, sheet: []},
+                {place: 1, username: 'me1', rating: 1500, score: 6, games: 4, sheet: []},
+                {place: 2, username: 'third', rating: 1400, score: 2, games: 3, sheet: []},
+            ],
+            me: {username: 'me1', joined: true, withdrawn: false, waiting: false, current_game_id: null},
+        })}) as Response));
+        routes('/arenas/3');
+        expect(await screen.findByTestId('arena-my-place')).toHaveTextContent('Your place: 1 of 2, 6 pts');
+        const rows = Array.from(screen.getByTestId('arena-standings').querySelectorAll('tbody tr'));
+        expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual(['', '1', '2']);
+    });
+
     it('back from a game, the page scrolls to the player\'s row once', async () => {
         serve();
         const scroll = vi.fn();
@@ -524,6 +562,62 @@ describe('the standings are the main content (owner request 13.12.2026)', () => 
         } finally {
             HTMLElement.prototype.scrollIntoView = original;
         }
+    });
+
+    // Task 48.23 (owner, 15.12.2026): the board takes the player back after an arena game and the search goes on by itself.
+    function serveCountingReady(me: Record<string, unknown>, arena: Record<string, unknown> = {}) {
+        const ready: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const u = String(url);
+            if (u.endsWith('/ready')) ready.push(u);
+            const body = u.endsWith('/ready') ? {waiting: true} : u.endsWith('/leave-waiting') ? {waiting: false}
+                : {...RUNNING, ...arena, standings: STANDINGS,
+                    me: {username: 'me1', joined: true, withdrawn: false, waiting: false, current_game_id: null, ...me}};
+            return {ok: true, status: 200, json: async () => body} as unknown as Response;
+        }));
+        return ready;
+    }
+
+    function openFromGame(state: Record<string, unknown>) {
+        render(
+            <MemoryRouter initialEntries={[{pathname: '/arenas/3', state}]}>
+                <Routes><Route path="/arenas/:arenaId" element={<ArenaPage/>}/></Routes>
+            </MemoryRouter>,
+        );
+    }
+
+    it('back from a game by itself, a timed arena looks for the next opponent without a click', async () => {
+        const ready = serveCountingReady({});
+        openFromGame({fromGame: true, autoSearch: true});
+        expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        expect(screen.queryByTestId('arena-play')).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(ready.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('back from a game by the button alone (no autoSearch), the page only shows the place', async () => {
+        const ready = serveCountingReady({});
+        openFromGame({fromGame: true});
+        expect(await screen.findByTestId('arena-play')).toBeInTheDocument();
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(ready).toEqual([]);
+    });
+
+    it('a player who left the arena and a round format are not put into a search', async () => {
+        const left = serveCountingReady({withdrawn: true});
+        openFromGame({fromGame: true, autoSearch: true});
+        await screen.findByTestId('arena-my-row');
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(left).toEqual([]);
+        expect(screen.queryByTestId('arena-searching')).toBeNull();
+    });
+
+    it('a Swiss arena is paired by rounds: no search either', async () => {
+        const ready = serveCountingReady({}, {format: 'swiss'});
+        openFromGame({fromGame: true, autoSearch: true});
+        await screen.findByTestId('arena-my-row');
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(ready).toEqual([]);
     });
 
     it('opened from the list, the page does not jump', async () => {

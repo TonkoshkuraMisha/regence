@@ -2,14 +2,15 @@
 Custom tournaments (sprint 47, owner decision of 10.12.2026; concept - docs/owner-decisions/README.md, section 15): a
 tournament any player may organise. Its games run in an arena row of its own (src/models/arena.py: format, time
 control, start, rounds) with the arena engine of src/services/arena.py; this table holds only what the site's schedule
-does not have - the organiser, the name and description, who may enter and the participant cap, and the organiser's log
-(EventAction, task 47.5: what the organiser did, shown to the players). The rules of creation are
-src/services/event_rules.py, the course src/services/events.py.
+does not have - the organiser, the name and description, who may enter and the participant cap, the organiser's log
+(EventAction, task 47.5: what the organiser did, shown to the players) and a Swiss's forbidden pairs (EventForbiddenPair,
+task 47.3c: two entered players the organiser keeps apart). The rules of creation are src/services/event_rules.py, the
+course src/services/events.py.
 """
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
@@ -20,9 +21,12 @@ from src.models.base import Base, one_of
 # organiser may always enter their own tournament.
 EVENT_AUDIENCES = ("open", "club", "team", "invited", "code")
 # What the organiser's log records (task 47.5; owner decision of 10.12.2026, section 15.7: the players see every action of
-# the organiser): the tournament announced, cancelled before its start, a player removed with a reason. A new action is
-# one entry here (with a migration of the check constraint) and its text in the client catalogues.
-EVENT_ACTIONS = ("created", "cancelled", "removed")
+# the organiser): the tournament announced, cancelled before its start, a player removed with a reason, a pair of players
+# forbidden to meet or allowed again (task 47.3c; the log names no players for these - the pairs are the organiser's,
+# the players see only that the pairing was changed), and a player the site withdrew after the no-shows of
+# event_rules.NO_SHOWS_TO_WITHDRAW (task 47.5e; no actor, reason no_show; unlike "removed" it does not bar a return). A
+# new action is one entry here (with a migration of the check constraint) and its text in the client catalogues.
+EVENT_ACTIONS = ("created", "cancelled", "removed", "pair_forbidden", "pair_allowed", "withdrawn")
 # Why the organiser removed a player - a code, never free text (a child organises too, and the log is public to the
 # players): did not show up, behaviour, the player asked, another reason. The service checks a request against it.
 REMOVE_REASONS = ("no_show", "conduct", "request", "other")
@@ -55,6 +59,10 @@ class Event(Base):
     # A Swiss's pause between rounds, seconds (task 47.4b): the next round opens this long after the last game of the
     # previous one (checked by the minute's beat task, so up to a minute later); 0 - at once.
     round_gap_s: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # A Swiss's tie-breaks in the organiser's order, codes of src/services/tiebreaks.py joined by commas (task 47.3);
+    # a Swiss announced since stores its order (the default when none was chosen), an empty Swiss value (announced
+    # before) reads as the default order (tiebreaks.stored_order); an arena stores none and ranks by its own rule.
+    tiebreaks: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # The participant cap the organiser chose, within the organiser's level (event_rules.max_players).
     max_players: Mapped[int] = mapped_column(Integer)
     # The organiser cancelled it before the start; a cancelled tournament takes no entries and no longer counts towards
@@ -91,3 +99,21 @@ class EventAction(Base):
                                                   index=True)
     reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EventForbiddenPair(Base):
+    """
+    Two entered players of a custom Swiss its organiser keeps apart (task 47.3c; owner decision of 10.12.2026, section
+    15.2: siblings, players of one coach): the pairing does not put them together while any other complete pairing
+    exists (src/services/swiss_pairing.py, criterion 0). Named by the entries (arena_players), as the organiser's list
+    names them - a hidden child's account id never reaches the organiser; an entry deleted (left before the start)
+    takes its pairs with it. The smaller entry id is first, so a pair is stored once.
+    """
+    __tablename__ = "event_forbidden_pairs"
+    __table_args__ = (UniqueConstraint("event_id", "first_entry", "second_entry", name="uq_event_forbidden_pairs_pair"),
+                      CheckConstraint("first_entry < second_entry", name="ck_event_forbidden_pairs_order"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
+    first_entry: Mapped[int] = mapped_column(ForeignKey("arena_players.id", ondelete="CASCADE"), index=True)
+    second_entry: Mapped[int] = mapped_column(ForeignKey("arena_players.id", ondelete="CASCADE"), index=True)

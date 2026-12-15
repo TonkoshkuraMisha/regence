@@ -1,9 +1,9 @@
 """
 Custom tournaments (sprint 47; concept - docs/owner-decisions/README.md, section 15): announcing one, its card and
 entering it (task 47.2: by the audience - a club, a team, an invitation list or an entry code), the organiser's tools
-and log (task 47.5: removing a player with a reason; the log the players see). The routes validate the
-input; the rules are src/services/event_rules.py, the course src/services/events.py. Behind
-CUSTOM_EVENTS_ENABLED until stage 1 is complete (events_off, 404).
+and log (task 47.5: removing a player with a reason; the log the players see; task 47.3c: a Swiss's forbidden pairs).
+The routes validate the input; the rules are src/services/event_rules.py, the course src/services/events.py. Behind
+the CUSTOM_EVENTS_ENABLED switch, on since 15.12.2026 (off: events_off, 404).
 """
 
 from datetime import datetime
@@ -43,6 +43,8 @@ _CODES = {
     "event_organizer_only": status.HTTP_403_FORBIDDEN, "event_kid_mode_text": status.HTTP_403_FORBIDDEN,
     "event_cancel_closed": status.HTTP_409_CONFLICT, "event_removed": status.HTTP_403_FORBIDDEN,
     "event_remove_self": status.HTTP_409_CONFLICT, "event_log_closed": status.HTTP_403_FORBIDDEN,
+    "event_pairs_limit": status.HTTP_409_CONFLICT, "event_pair_self": status.HTTP_409_CONFLICT,
+    "event_pairs_swiss_only": status.HTTP_409_CONFLICT, "event_pairs_changes": status.HTTP_429_TOO_MANY_REQUESTS,
 }
 
 
@@ -67,12 +69,19 @@ class EventIn(BaseModel):
     checkin_minutes: int = Field(0, ge=0)
     late_rounds: int | None = Field(None, ge=0)
     round_gap_s: int = Field(0, ge=0)
+    tiebreaks: list[Annotated[str, Field(max_length=32)]] = Field([], max_length=8)
 
 
 class RemoveIn(BaseModel):
     """The organiser removes a player: their entry (from GET /players) and the reason code (events.REMOVE_REASONS)."""
     entry: int
     reason: str = Field(..., max_length=16)
+
+
+class PairIn(BaseModel):
+    """Two entries (from GET /players) the organiser keeps apart or lets meet again (task 47.3c)."""
+    first: int
+    second: int
 
 
 class JoinIn(BaseModel):
@@ -86,7 +95,8 @@ async def create(payload: EventIn, user: User = Depends(get_current_user),
     """Announce a tournament (task 47.1): at most event_rules.CREATED_PER_DAY a day, whatever the level."""
     try:
         fields = payload.model_dump()
-        return await service.create(db, user, event_rules.EventSpec(**{**fields, "invites": tuple(fields["invites"])}))
+        return await service.create(db, user, event_rules.EventSpec(**{**fields, "invites": tuple(fields["invites"]),
+                                                                       "tiebreaks": tuple(fields["tiebreaks"])}))
     except DomainError as exc:
         raise _http(exc) from exc
 
@@ -127,6 +137,26 @@ async def players(event_id: int, user: User = Depends(get_current_user),
     """The organiser's list of entered players, to remove one (task 47.5)."""
     try:
         return await service.roster(db, event_id, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{event_id}/forbidden-pairs", response_model=None)
+async def forbid_pair(event_id: int, payload: PairIn, user: User = Depends(get_current_user),
+                      db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The organiser keeps two players of their Swiss apart (task 47.3c); returns the organiser's list."""
+    try:
+        return await service.forbid_pair(db, event_id, user, payload.first, payload.second)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{event_id}/forbidden-pairs/remove", response_model=None)
+async def allow_pair(event_id: int, payload: PairIn, user: User = Depends(get_current_user),
+                     db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The organiser lets two players of their Swiss meet again (task 47.3c); returns the organiser's list."""
+    try:
+        return await service.allow_pair(db, event_id, user, payload.first, payload.second)
     except DomainError as exc:
         raise _http(exc) from exc
 

@@ -6,6 +6,9 @@
 // A sent move stays on the board while the server answers (the piece does not jump back to its square); a refusal
 // returns the server position.
 // A simul board (task 17.2, services/simuls.ts) opens here too: no deadline, and the way back leads to the simul.
+// A failed load or poll shows "could not load" with "Try again" (LoadFailed) until the next answer arrives (task 39.71:
+// one failed poll used to stay on the page for good, and a failed first load had no way to try again); a refused move
+// or answer keeps its own text.
 // Data: services/correspondence.ts.
 
 import {useCallback, useEffect, useState} from 'react';
@@ -19,6 +22,7 @@ import type {CorrespondenceGame} from '../../services/correspondence';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {fenAfterUci, sanMoves} from '../puzzles/puzzleNotation';
 import {Button, Page, PageHeader} from '../ui';
+import {LoadFailed, loadFailure} from '../ui/LoadFailed';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {confirmAction} from '../../services/confirm';
 
@@ -32,6 +36,7 @@ export function CorrespondenceGamePage() {
     const {t, date} = useI18n();
     const [game, setGame] = useState<CorrespondenceGame | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
+    const [loadError, setLoadError] = useState<UiMessage | null>(null);
     const [busy, setBusy] = useState(false);
     // The move sent and not yet answered: the board shows it at once.
     const [sentMove, setSentMove] = useState<{ uci: string; fen: string } | null>(null);
@@ -39,8 +44,9 @@ export function CorrespondenceGamePage() {
     const load = useCallback(async () => {
         try {
             setGame(await correspondenceApi.game(gameId));
+            setLoadError(null);
         } catch (err) {
-            setError(errorMessage(err, 'common.networkError'));
+            setLoadError(loadFailure(err));
         }
     }, [gameId]);
 
@@ -71,7 +77,8 @@ export function CorrespondenceGamePage() {
     if (!game) {
         return (
             <Page width="narrow">
-                {error ? <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p> : <p>{t('correspondence.loading')}</p>}
+                {loadError ? <LoadFailed error={loadError} onRetry={() => void load()} testId="corr-load-failed"/>
+                    : <p>{t('correspondence.loading')}</p>}
             </Page>
         );
     }
@@ -152,6 +159,7 @@ export function CorrespondenceGamePage() {
                         </Link>
                     )}
                     {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
+                    {loadError && <LoadFailed error={loadError} onRetry={() => void load()} testId="corr-load-failed"/>}
                     <section>
                         <h2 className="font-bold text-amber-400 mb-1">{t('correspondence.moves')}</h2>
                         <ol className="grid grid-cols-[auto_1fr_1fr] gap-x-3 gap-y-0.5 font-mono" data-testid="corr-moves">

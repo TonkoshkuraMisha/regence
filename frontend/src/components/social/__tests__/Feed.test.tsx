@@ -9,9 +9,13 @@ import {notificationLink} from '../../../services/social';
 import type {AppNotification} from '../../../services/social';
 import {FeedPage, PostPage, ProfilePosts} from '../FeedPage';
 import {notificationText} from '../SocialHeader';
-import {makeI18n} from '../../../i18n';
+import {formatDate, makeI18n} from '../../../i18n';
 
 type Handler = (url: string, init?: RequestInit) => unknown;
+
+/** The end of a moderator's ban the server sends with writing_banned. */
+const BAN_UNTIL = '2026-12-20T10:00:00+00:00';
+const banParams = (error: Error) => (error.message === 'writing_banned' ? {until: BAN_UNTIL} : {});
 
 function stubFetch(handler: Handler) {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -19,7 +23,7 @@ function stubFetch(handler: Handler) {
         const failed = body instanceof Error;
         return {
             ok: !failed, status: failed ? 403 : 200,
-            json: async () => (failed ? {detail: {code: body.message, params: {}, message: ''}} : body),
+            json: async () => (failed ? {detail: {code: body.message, params: banParams(body), message: ''}} : body),
         } as Response;
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -79,12 +83,13 @@ describe('feed', () => {
     });
 
     it('"Share" opens a field with a ready achievement; an error — a catalog text', async () => {
-        stubFetch((_url, init) => (init?.method === 'POST' ? new Error('posting_banned') : {posts: [], page: 20}));
+        stubFetch((_url, init) => (init?.method === 'POST' ? new Error('writing_banned') : {posts: [], page: 20}));
         at('/feed', {attach: {kind: 'achievement', ref: 'first_game'}});
         expect(await screen.findByTestId('feed-empty')).toBeInTheDocument();
         expect(screen.getByTestId('attachment-achievement')).toHaveTextContent('First game');
         await act(async () => fireEvent.click(screen.getByTestId('feed-publish')));
-        expect(await screen.findByRole('alert')).toHaveTextContent('A moderator has suspended your posts and comments for now');
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+            `A moderator has suspended your messages and texts for other players until ${formatDate('en', BAN_UNTIL, 'dateTime')}`);
     });
 
     it('the post page: comments and a new comment', async () => {

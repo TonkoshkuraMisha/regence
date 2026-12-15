@@ -538,3 +538,29 @@ async def test_a_start_begun_during_the_publish_is_waited_for(db_session, monkey
     assert await matchmaker.join_queue(player.id, player.username, 1500, 180000, 0, db=db_session) == 4343
     await started[0]
     assert await matchmaker.get_queue_players() == []
+
+
+async def test_waiting_for_another_start_holds_no_transaction(db_session, monkeypatch):
+    """
+    Task 39.88 (class 3): the join waits up to START_SETTLE_S for the other channel's start; the caller's session had
+    an open read transaction (the fresh user), so a pool connection sat idle in a transaction for the whole wait.
+    """
+    from sqlalchemy import select
+
+    monkeypatch.setattr(mm_module, "START_SETTLE_POLL_S", 0.01)
+    player, = await _users(db_session, 1500)
+    await db_session.scalar(select(User.id).where(User.id == player.id))   # the caller's read: a transaction is open
+    assert db_session.in_transaction()
+    seen: list[bool] = []
+    real_sleep = asyncio.sleep
+
+    async def watching_sleep(delay):
+        if delay == mm_module.START_SETTLE_POLL_S:   # the join's wait, not the other start's own pause
+            seen.append(db_session.in_transaction())
+        await real_sleep(delay)
+
+    start = await _finish_start(player.id, None, monkeypatch)
+    monkeypatch.setattr(mm_module.asyncio, "sleep", watching_sleep)
+    assert await matchmaker.join_queue(player.id, player.username, 1500, 180000, 0, db=db_session) is None
+    await start
+    assert seen and not any(seen)

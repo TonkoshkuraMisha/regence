@@ -7,7 +7,8 @@ account successfully gets a known-device cookie: a JWT signed with SECRET_KEY na
 random device id, valid KNOWN_DEVICE_DAYS. Its attempts are counted under the account AND that device id - a counter of
 its own with the same limit - so the stranger's guesses no longer lock the owner out on their own device. Every browser
 without a valid cookie for this account still shares the one per-account counter, so guessing a password is limited
-exactly as before; a device id is only ever issued after the password (and the second step) was proven.
+exactly as before; a device id is only ever issued after the password (and the second step) was proven, or after a
+new password was set through the e-mail reset link (task 39.88) - whoever holds the mailbox could reset it anyway.
 
 What counts as no cookie: a missing, tampered or expired one, one of another account, any other JWT (an access token),
 and one issued before the account's token_version last changed (TD-32): a password change or "sign out everywhere"

@@ -10,6 +10,9 @@
 // while the reader is already there (within STICK_TO_BOTTOM_PX), so reading older messages is not interrupted. The wide
 // chat also reads at a larger size (owner request 09.12: messages at 12 px were hard to read): FILL_TEXT for the feed and
 // the input, FILL_FLAG for the report flag.
+// A player can block the opponent right here (task 46.8): the block icon (social/BlockButton.tsx, the rule the profile and
+// the feed share) next to the opponent's messages; the server then closes the chat both ways (chat_closed), so the panel
+// says so and stops offering the input. Spectators see no block icon - the chat they read is not between them and a player.
 
 import {useLayoutEffect, useRef, useState} from 'react';
 import {Flag, MessageSquare, Send} from 'lucide-react';
@@ -18,6 +21,7 @@ import {useI18n} from '../../i18n';
 import {QUICK_CHAT_PRESETS} from './types';
 import {useKidMode} from '../../services/kidMode';
 import {CHAT_EMOJI, CHAT_TEXT_MAX, withEmoji} from './gameChat';
+import {BlockButton} from '../social/BlockButton';
 import type {ChatMessageItem, ChatPresetId} from './types';
 import {showFailure} from '../../services/failures';
 
@@ -60,6 +64,9 @@ export function GameChatPanel({
             .catch(showFailure())
             .finally(() => setReported((s) => new Set(s).add(index)));
     };
+    // The opponent this player blocked from the chat: the chat is closed from then on, so there is nothing to type into.
+    const [blockedName, setBlockedName] = useState<string | null>(null);
+    const writer = !isSpectator && blockedName === null;
     const feedRef = useRef<HTMLDivElement>(null);
     const atBottom = useRef(true);
     const onFeedScroll = () => {
@@ -112,6 +119,9 @@ export function GameChatPanel({
                                         <Flag size={fill ? FILL_FLAG : 10} className="inline"/>
                                     </button>
                             )}
+                            {writer && myName && msg.sender !== myName && (
+                                <span className="ml-1"><BlockButton username={msg.sender} size={fill ? FILL_FLAG : 10} onBlocked={setBlockedName}/></span>
+                            )}
                         </div>
                     ))
                 )}
@@ -122,7 +132,11 @@ export function GameChatPanel({
                 <div className="text-xs text-boxwood/60 italic">{t('chat.spectatorReadOnly')}</div>
             )}
 
-            {!isSpectator && <div className="flex flex-wrap gap-1">
+            {blockedName !== null && (
+                <div className="text-xs text-boxwood/60 italic" data-testid="chat-blocked">{t('chat.blockedNotice', {name: blockedName})}</div>
+            )}
+
+            {writer && <div className="flex flex-wrap gap-1">
                 {QUICK_CHAT_PRESETS.map((preset) => (
                     <button
                         key={preset}
@@ -140,7 +154,7 @@ export function GameChatPanel({
             )}
 
             {/* The free space of the wide chat (task 44.3): emoji for the message; a phone uses its own emoji keyboard. */}
-            {fill && !isSpectator && !kidMode && (
+            {fill && writer && !kidMode && (
                 <div className="hidden xl:flex flex-wrap gap-1" data-testid="chat-emoji">
                     {CHAT_EMOJI.map((emoji) => (
                         <button
@@ -156,7 +170,7 @@ export function GameChatPanel({
                 </div>
             )}
 
-            {!isSpectator && !kidMode && <form
+            {writer && !kidMode && <form
                 onSubmit={(e) => {
                     e.preventDefault();
                     onSendMessage();

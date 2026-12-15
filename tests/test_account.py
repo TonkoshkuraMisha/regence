@@ -46,6 +46,29 @@ def test_export_contains_profile_games_and_personalities(client, token_user_1):
         assert isinstance(data[key], list)
 
 
+def test_the_export_is_encoded_off_the_event_loop(client, token_user_1, monkeypatch):
+    """Task 39.88: years of games are megabytes of JSON; encoding them on the loop held every other request."""
+    import asyncio
+
+    from fastapi.responses import JSONResponse
+
+    on_loop: list[bool] = []
+    real_render = JSONResponse.render
+
+    def watching_render(self, content):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return real_render(self, content)
+
+    monkeypatch.setattr(JSONResponse, "render", watching_render)
+    response = client.get(f"{API}/export", headers=auth(token_user_1))
+    assert response.status_code == 200 and response.json()["format"] == account.EXPORT_FORMAT
+    assert on_loop[-1] is False
+
+
 def test_every_table_the_deletion_erases_is_exported():
     """Task 36.4: the export (GDPR access) returns everything anonymise erases; a new personal table must join the export
     or NOT_EXPORTED with a reason, otherwise this test fails."""
@@ -83,6 +106,61 @@ def test_export_requires_login(client):
 
 def _login(client, name: str):
     return client.post("/api/v1/auth/login", data={"username": name, "password": PASSWORD})
+
+
+GUARDIAN_CODE = "guardian-code-42"
+
+
+async def test_a_childs_account_is_deleted_with_the_guardian_code(client, db_session, test_user_1, token_user_1):
+    """
+    Task 39.88: a child who signed up with Google has no usable password; the guardian code confirms the deletion of a
+    child's account instead (the guardian may close it). A wrong code is guardian_code_wrong; the child's password still
+    works too - nothing a child could do before is taken away.
+    """
+    user_id = test_user_1.id
+    test_user_1.hashed_password = get_password_hash("unusable-random-" + "x" * 40)   # as a Google sign-up leaves it
+    test_user_1.kid_mode = True
+    test_user_1.kid_guardian_hash = get_password_hash(GUARDIAN_CODE)
+    await db_session.commit()
+    wrong = client.post(f"{API}/delete", headers=auth(token_user_1), json={"guardian_code": "not-the-code"})
+    assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "guardian_code_wrong"
+    done = client.post(f"{API}/delete", headers=auth(token_user_1), json={"guardian_code": GUARDIAN_CODE})
+    assert done.status_code == 200 and done.json()["delete_after"]
+    db_session.expire_all()
+    assert (await db_session.get(User, user_id)).deletion_requested_at is not None
+
+
+async def test_a_child_still_deletes_with_the_password_and_wrong_codes_meet_the_daily_limit(
+        client, db_session, test_user_1, token_user_1, monkeypatch):
+    # Nothing a child could do before is taken away; the guardian code's own daily limit (43.15) holds on this route too.
+    monkeypatch.setattr(settings, "RATE_LIMIT_GUARDIAN_FAILURES_PER_DAY", 2)
+    user_id = test_user_1.id
+    await with_password(db_session, test_user_1)
+    test_user_1.kid_mode = True
+    test_user_1.kid_guardian_hash = get_password_hash(GUARDIAN_CODE)
+    await db_session.commit()
+    codes = [client.post(f"{API}/delete", headers=auth(token_user_1), json={"guardian_code": f"wrong-{n}"})
+             for n in range(3)]
+    assert [r.json()["detail"]["code"] for r in codes] == ["guardian_code_wrong", "guardian_code_wrong",
+                                                           "too_many_guardian_attempts"]
+    done = client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD})
+    assert done.status_code == 200
+    db_session.expire_all()
+    assert (await db_session.get(User, user_id)).deletion_requested_at is not None
+
+
+async def test_a_guardian_code_does_not_open_an_adult_account_and_one_secret_is_required(
+        client, db_session, test_user_1, token_user_1):
+    user_id = test_user_1.id
+    await with_password(db_session, test_user_1)
+    code = client.post(f"{API}/delete", headers=auth(token_user_1), json={"guardian_code": PASSWORD})
+    assert code.status_code == 400 and code.json()["detail"]["code"] == "wrong_current_password"
+    assert client.post(f"{API}/delete", headers=auth(token_user_1), json={}).status_code == 422
+    both = client.post(f"{API}/delete", headers=auth(token_user_1),
+                       json={"password": PASSWORD, "guardian_code": GUARDIAN_CODE})
+    assert both.status_code == 422
+    db_session.expire_all()
+    assert (await db_session.get(User, user_id)).deletion_requested_at is None
 
 
 async def test_delete_closes_the_account_and_login_offers_restore(client, db_session, test_user_1, token_user_1):

@@ -24,6 +24,7 @@ from account_attempt_guard, so they all share one counter.
 DailyQuota - daily quotas of the free tier; while FREE_TIER_LIMITS is off, they limit nothing.
 """
 
+import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -122,9 +123,18 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def window_clock() -> float:
+    """
+    The wall clock the fixed windows are numbered by. A seam of its own so the tests can pin every test into one window
+    (tests/conftest.py): with the real clock, a test that makes N requests and expects the N+1-th refused fails whenever
+    the requests straddle a window's end (merge train 101: the Patreon webhook test).
+    """
+    return time.time()
+
+
 def _window(window_s: int) -> tuple[int, int]:
     """(the number of the current window, seconds until its end)."""
-    now = int(time.time())
+    now = int(window_clock())
     return now // window_s, max(1, window_s - now % window_s)
 
 
@@ -136,6 +146,18 @@ def _too_many(code: str, retry_after: int) -> HTTPException:
     )
 
 
+# The longest identity kept as it is in a limiter key; a longer one is stored as its SHA-256 (task 39.86): an identity can
+# come from a player's input (the name typed at sign-in), and a 1 MB name made a 1 MB Redis key for the whole window.
+IDENTITY_KEY_MAX = 128
+
+
+def limit_key(scope: str, identity: str, window_id: int) -> str:
+    """The Redis key of one limiter window: ratelimit:{scope}:{identity}:{window}, the identity bounded (IDENTITY_KEY_MAX)."""
+    if len(identity) > IDENTITY_KEY_MAX:
+        identity = "sha256:" + hashlib.sha256(identity.encode("utf-8", "surrogatepass")).hexdigest()
+    return f"ratelimit:{scope}:{identity}:{window_id}"
+
+
 async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> bool:
     """
     Counts an attempt; False if there are already more than limit of them in the current window.
@@ -144,7 +166,7 @@ async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> b
     if limit <= 0:
         return True
     window_id, _ = _window(window_s)
-    key = f"ratelimit:{scope}:{identity}:{window_id}"
+    key = limit_key(scope, identity, window_id)
     redis_client = redis_module.redis_client
     try:
         count = await _count_in_window(redis_client, key, window_s)
@@ -186,7 +208,7 @@ class FailedAttemptGuard:
     def __init__(self, scope: str, identity: str, limit: int, window_s: int, code: str) -> None:
         self._scope, self._limit, self._window_s, self._code = scope, limit, window_s, code
         window_id, self._retry_after = _window(window_s)
-        self._key = f"ratelimit:{scope}:{identity}:{window_id}"
+        self._key = limit_key(scope, identity, window_id)
         self._counted = False
         self._in_local = False  # counted in the process fallback (Redis was down): given back there too
         self._failed = False
@@ -249,7 +271,7 @@ async def record_attempt(scope: str, identity: str, window_s: int) -> None:
     Redis failure just skips the count; account secrets are counted by FailedAttemptGuard.
     """
     window_id, _ = _window(window_s)
-    key = f"ratelimit:{scope}:{identity}:{window_id}"
+    key = limit_key(scope, identity, window_id)
     try:
         await _count_in_window(redis_module.redis_client, key, window_s)
     except Exception as exc:
@@ -286,7 +308,7 @@ class DailyQuota:
         window_id, retry_after = _window(DAY_S)
         try:
             used = int(await redis_module.redis_client.get(
-                f"ratelimit:{self.scope}:{_client_identity(request)}:{window_id}") or 0)
+                limit_key(self.scope, _client_identity(request), window_id)) or 0)
         except Exception as exc:
             logger.warning("Daily quota unavailable for %s: %s", self.scope, exc)
             return

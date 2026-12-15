@@ -28,23 +28,25 @@ import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'l
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
+import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
 import {fenPly} from '../services/wsProtocol';
+import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
 import {
     BOARD_THEMES,
     lastMoveColor,
-    DEFAULT_PIECE_SET,
-    PIECE_SETS,
     getSavedBoardThemeKey,
     getSavedPieceSetKey,
     getPieceSvgUrl,
     getHarmoniousPieceStyle,
     saveBoardThemeKey,
     savePieceSetKey,
+    boardThemeOf,
+    pieceSetOf,
 } from '../config/boardAppearance';
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import type {BoardTheme} from '../config/boardAppearance';
@@ -89,11 +91,11 @@ import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {useSideTabs} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
-import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
+import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
+import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {boardRouteIntent, startsBotGame} from './chessboard/routeIntent';
-import {stepView} from './chessboard/viewNavigation';
 import {useClickOutside} from '../hooks/useClickOutside';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
@@ -173,7 +175,8 @@ export default function Chessboard() {
     const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
     // The position tools under the move list ("..."): a position from FEN, reset, the position in words.
     const [boardToolsOpen, setBoardToolsOpen] = useState(false);
-    const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => soundEngine.isMuted());
+    // The sound switch in the controls (hooks/useSoundToggle.ts).
+    const sound = useSoundToggle();
     const appearanceDropdownRef = useRef<HTMLDivElement>(null);
 
     const [spectatingGameId, setSpectatingGameId] = useState<number | null>(null);
@@ -287,8 +290,6 @@ export default function Chessboard() {
     } | null>(null);
 
 
-    // Session score: wins, losses and draws since the page was opened; not saved anywhere.
-    const [sessionStats, setSessionStats] = useState({wins: 0, losses: 0, draws: 0});
     // Game result on the board: '1-0', '0-1', '1/2-1/2', '*' (cancelled); null means the game is in progress or there is none.
     const [gameOverResult, setGameOverResult] = useState<string | null>(null);
     const gameOverResultRef = useRef<string | null>(null);
@@ -300,8 +301,8 @@ export default function Chessboard() {
     const [drawOfferStatus, setDrawOfferStatus] = useState<GameStatus | null>(null);
     const [rematchStatus, setRematchStatus] = useState<'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined'>('none');
 
-    const activeTheme = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut;
-    const activePieceSet = PIECE_SETS[pieceSetKey] || PIECE_SETS[DEFAULT_PIECE_SET];
+    const activeTheme = boardThemeOf(boardThemeKey);
+    const activePieceSet = pieceSetOf(pieceSetKey);
 
     // The chosen time control: minutes and increment. It is the same for both sides; a different starting time is given only by a
     // time handicap (computed by useBotGame or the server).
@@ -355,20 +356,8 @@ export default function Chessboard() {
         soundEngine.play(OUTCOME_SOUNDS[resultOutcome(result, playerColor)]);
     }, []);
 
-    const handleToggleSound = () => {
-        const nextMuted = soundEngine.toggleMute();
-        setIsSoundMuted(nextMuted);
-        if (!nextMuted) {
-            soundEngine.play('move');
-        }
-    };
-
-    const updateSessionStats = useCallback((result: string) => {
-        const outcome = resultOutcome(result, myColorRef.current);
-        if (outcome === 'none') return;
-        const field = outcome === 'win' ? 'wins' : outcome === 'draw' ? 'draws' : 'losses';
-        setSessionStats(prev => ({...prev, [field]: prev[field] + 1}));
-    }, []);
+    // Session score: wins, losses and draws since the page was opened; not saved anywhere.
+    const {sessionStats, updateSessionStats} = useSessionScore(myColorRef);
 
     // usePremoves owns setPremove, but is called later (it needs executeMove, and that needs values from useBotGame), so
     // clearPremove reaches it through a ref that is filled right after usePremoves runs in this same render (task 44.10:
@@ -415,7 +404,7 @@ export default function Chessboard() {
     const activeBotProfile = activeBot ? botProfileFor(activeBot) : null;
 
     const {
-        arenaId, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
+        arenaId, earlyDrawPlies, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
@@ -446,12 +435,6 @@ export default function Chessboard() {
 
 
 
-    // The key handler hangs on window: it reads the history and the current move through a ref updated on every
-    // render. From the effect closure (it is re-registered only after rendering) a key press right after
-    // a move saw the previous position, the same race that was in GameViewer.
-    const navigationRef = useRef({history, viewIndex});
-    navigationRef.current = {history, viewIndex};
-
     // Keys: Esc clears the selection, premoves, the promotion window and the appearance dropdown; the left and right arrows
     // page through the game by move, up goes to the start, down to the live position. Arrows are not intercepted in input fields.
     useEffect(() => {
@@ -466,39 +449,10 @@ export default function Chessboard() {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [clearPremove]);
 
-    // Paging through the game from the keyboard: the shared keys (useMoveNavigationKeys - ← → ↑ ↓ Home End). The
-    // handlers read the history through navigationRef. setViewIndex takes only a ready value, not an updater function:
-    // React StrictMode in development calls such a function twice, and the sound from a side effect inside it would
-    // play twice in a row.
-    useMoveNavigationKeys({
-        prev: () => {
-            const {history, viewIndex} = navigationRef.current;
-            if (history.length === 0) return;
-            const nextIdx = stepView('prev', viewIndex, history.length);
-            if (nextIdx === viewIndex) return;
-            setViewIndex(nextIdx);
-            playAudio(nextIdx >= 0 && history[nextIdx] ? resolveMoveSound(history[nextIdx].san) : 'move');
-        },
-        next: () => {
-            const {history, viewIndex} = navigationRef.current;
-            if (history.length === 0 || viewIndex === -1) return;
-            const nextIdx = stepView('next', viewIndex, history.length);
-            setViewIndex(nextIdx);
-            const targetMove = nextIdx === -1 ? history[history.length - 1] : history[nextIdx];
-            if (targetMove) playAudio(resolveMoveSound(targetMove.san));
-        },
-        first: () => {
-            const {history, viewIndex} = navigationRef.current;
-            if (history.length === 0 || viewIndex === -2) return;
-            setViewIndex(-2);
-            playAudio('move');
-        },
-        last: () => {
-            const {history, viewIndex} = navigationRef.current;
-            if (history.length === 0 || viewIndex === -1) return;
-            setViewIndex(-1);
-            playAudio('move');
-        },
+    // Paging through the game: the keys, the buttons under the move list and a click on a move - one set of rules
+    // (hooks/useBoardMoveNavigation.ts, viewNavigation.ts).
+    const moveNavigation = useBoardMoveNavigation({
+        history, viewIndex, setViewIndex, playAudio, onPick: () => setSelectedSquare(null),
     });
 
     // The move list follows the shown move: the active move to the middle of the list window, and if there is none
@@ -738,7 +692,7 @@ export default function Chessboard() {
 
     // The game as the last render saw it, for a handler that waits on the player (tasks 39.68, 39.74): after an await the
     // handler's own closure holds the values from before the question, and the game may have ended meanwhile (a flag, the
-    // bot's mate, the server's game_over) or moved on (the bot's reply). Written on every render, like navigationRef.
+    // bot's mate, the server's game_over) or moved on (the bot's reply). Written on every render.
     const liveGameRef = useRef({gameId, activeBot, game, myColor, gameOverResult});
     liveGameRef.current = {gameId, activeBot, game, myColor, gameOverResult};
 
@@ -1065,6 +1019,13 @@ export default function Chessboard() {
         ...(xrayAvailable ? ['xray' as const] : []),
     ];
     const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
+    // The arena game this board showed while it ran (task 48.23): only its end takes the player back to the arena by
+    // itself. A finished game the board opens on later (the server keeps a finished game's state for a while) does not.
+    const [liveArenaGameId, setLiveArenaGameId] = useState<number | null>(null);
+    const arenaGameLive = Boolean(arenaId && gameId && !gameOverResult && !spectatingGameId);
+    useEffect(() => {
+        if (arenaGameLive) setLiveArenaGameId(gameId);
+    }, [arenaGameLive, gameId]);
     // A new release does not reload the page mid-game (services/releaseCheck.ts); it is taken once the game is over.
     useEffect(() => {
         setGameInProgress(gameRunning);
@@ -1366,54 +1327,6 @@ export default function Chessboard() {
 
     // Navigation through the game (a click in the move list and the rewind buttons) changes only viewIndex; the sound is as for
     // the shown move. Selecting the last move returns to the live position.
-    const handleSelectMoveFromList = (targetIdx: number) => {
-        setSelectedSquare(null);
-        const isAlreadyActive = viewIndex === -1
-            ? targetIdx >= history.length - 1
-            : targetIdx === viewIndex;
-        if (isAlreadyActive) return;
-        if (history[targetIdx]) {
-            playAudio(resolveMoveSound(history[targetIdx].san));
-        }
-        if (targetIdx >= history.length - 1) {
-            setViewIndex(-1);
-        } else {
-            setViewIndex(targetIdx);
-        }
-    };
-
-    const handleNavigateFirst = () => {
-        setViewIndex(-2);
-        playAudio('move');
-    };
-
-    const handleNavigateBack = () => {
-        if (history.length === 0) return;
-        const nextIdx = stepView('prev', viewIndex, history.length);
-        setViewIndex(nextIdx);
-        if (nextIdx >= 0 && history[nextIdx]) {
-            playAudio(resolveMoveSound(history[nextIdx].san));
-        } else {
-            playAudio('move');
-        }
-    };
-
-    const handleNavigateForward = () => {
-        const nextIdx = stepView('next', viewIndex, history.length);
-        setViewIndex(nextIdx);
-        const targetMove = nextIdx === -1 ? history[history.length - 1] : history[nextIdx];
-        if (targetMove) {
-            playAudio(resolveMoveSound(targetMove.san));
-        }
-    };
-
-    const handleNavigateLast = () => {
-        setViewIndex(-1);
-        if (history.length > 0) {
-            playAudio(resolveMoveSound(history[history.length - 1].san));
-        }
-    };
-
     // Piece image of the chosen set (SVG from /assets/pieces/{set}/, the address is built by getPieceSvgUrl); the style
     // sets the set's scale and a shadow matched to the board theme (getHarmoniousPieceStyle).
     const renderPieceSvg = (piece: { type: string; color: string }) => {
@@ -1454,10 +1367,11 @@ export default function Chessboard() {
     const controlsPanel = (
         <GameControlsPanel
             mode={gameId ? 'pvp' : activeBot ? 'bot' : 'sandbox'}
-            hideRematch={inTournamentGame}
+            hideRematch={inTournamentGame || Boolean(arenaId)}
             gameId={gameId}
             savedBotGameId={savedBotGameId}
             historyLength={history.length}
+            earlyDrawPlies={earlyDrawPlies}
             gameOverResult={gameOverResult}
             rematchStatus={rematchStatus}
             isBotThinking={isBotThinking}
@@ -1548,8 +1462,8 @@ export default function Chessboard() {
 
                 <GameHallHeader
                     sessionStats={sessionStats}
-                    isSoundMuted={isSoundMuted}
-                    onToggleSound={handleToggleSound}
+                    isSoundMuted={sound.muted}
+                    onToggleSound={sound.toggle}
                     onFlipBoard={() => setIsManualFlip(prev => !prev)}
                 />
 
@@ -2081,6 +1995,11 @@ export default function Chessboard() {
                             <div
                                 className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
                                 <span>{renderStatus(drawOfferStatus, t)}</span>
+                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && drawWouldScoreNothing(history.length, earlyDrawPlies) && (
+                                    <span className="text-amber-300/90" data-testid="early-draw-warning-offer">
+                                        {t('controls.earlyArenaDraw', {moves: earlyDrawMoves(earlyDrawPlies)})}
+                                    </span>
+                                )}
                                 {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
                                     <div className="flex justify-center gap-2">
                                         <button
@@ -2119,17 +2038,17 @@ export default function Chessboard() {
                         historyLength={history.length}
                         hasActiveSession={Boolean(gameId || activeBot || spectatingGameId)}
                         scrollRef={notationScrollRef}
-                        onSelectMove={handleSelectMoveFromList}
+                        onSelectMove={moveNavigation.pick}
                         onReturnToLive={() => setViewIndex(-1)}
                     />}
 
                     <BoardNavigationControls
                         historyLength={history.length}
                         viewIndex={viewIndex}
-                        onFirst={handleNavigateFirst}
-                        onBack={handleNavigateBack}
-                        onForward={handleNavigateForward}
-                        onLast={handleNavigateLast}
+                        onFirst={moveNavigation.first}
+                        onBack={moveNavigation.back}
+                        onForward={moveNavigation.forward}
+                        onLast={moveNavigation.last}
                         toolsOpen={boardToolsOpen}
                         onToggleTools={() => setBoardToolsOpen((open) => !open)}
                     />
@@ -2143,7 +2062,9 @@ export default function Chessboard() {
                         </div>
                     )}
 
-                    {gameOverResult && gameId && arenaId && !spectatingGameId && <ArenaReturnButton arenaId={arenaId}/>}
+                    {gameOverResult && gameId && arenaId && !spectatingGameId && (
+                        <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
+                    )}
                     {gameOverResult && tournamentBar}
                     {!spectatingGameId && gameOverResult && controlsPanel}
 

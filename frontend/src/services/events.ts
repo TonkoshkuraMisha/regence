@@ -35,6 +35,10 @@ export interface EventMe {
     removed: boolean;
 }
 
+/** A Swiss's tie-breaks - the server's codes (src/services/tiebreaks.py, TIEBREAKS) in its default order. */
+export const TIEBREAKS = ['buchholz_cut1', 'buchholz', 'sonneborn_berger', 'wins', 'direct_encounter'] as const;
+export type Tiebreak = typeof TIEBREAKS[number];
+
 /** Why the organiser removes a player - the server's codes (src/models/event.py, REMOVE_REASONS). */
 export const REMOVE_REASONS = ['no_show', 'conduct', 'request', 'other'] as const;
 export type RemoveReason = typeof REMOVE_REASONS[number];
@@ -49,9 +53,22 @@ export interface EventPlayer {
     checked_in: boolean;
 }
 
-/** One entry of the organiser's log (events.log): the action, when, the player it was about and why. */
+/**
+ * The organiser's list (events.roster): the entered players, a Swiss's forbidden pairs as pairs of their entries
+ * (task 47.3c, smaller entry first) and how many pairs may be kept apart.
+ */
+export interface EventRoster {
+    players: EventPlayer[];
+    forbidden_pairs: [number, number][];
+    forbidden_max: number;
+}
+
+/**
+ * One entry of the organiser's log (events.log): the action, when, the player it was about and why. A forbidden or
+ * allowed pair (task 47.3c) names nobody: the players learn that the pairing changed, not whom it concerns.
+ */
 export interface EventLogEntry {
-    kind: 'created' | 'cancelled' | 'removed';
+    kind: 'created' | 'cancelled' | 'removed' | 'pair_forbidden' | 'pair_allowed' | 'withdrawn';
     at: string;
     username: string | null;
     /** The name is a hidden child's (kid_mode masks it). */
@@ -76,6 +93,8 @@ export interface EventCard {
     checkin_minutes: number;
     late_rounds: number;
     round_gap_s: number;
+    /** A Swiss's tie-breaks in the organiser's order (task 47.3); an arena has none. */
+    tiebreaks?: Tiebreak[];
     next_round_at: string | null;
     cancelled: boolean;
     arena: ArenaInfo;
@@ -101,6 +120,7 @@ export interface EventBody {
     checkin_minutes: number;
     late_rounds: number | null;
     round_gap_s: number;
+    tiebreaks: Tiebreak[];
 }
 
 const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/events${path}`, init);
@@ -141,7 +161,14 @@ export const eventsApi = {
     unskip: (id: number) => call<EventCard>(`/${id}/skip`, {method: 'DELETE'}),
     leave: (id: number) => post<EventCard>(`/${id}/leave`),
     cancel: (id: number) => post<EventCard>(`/${id}/cancel`),
-    players: (id: number) => call<{ players: EventPlayer[] }>(`/${id}/players`),
+    /** The organiser's list; a server older than task 47.3c sends no pairs - none, and the page shows no pairs block. */
+    players: (id: number) => call<Partial<EventRoster> & { players: EventPlayer[] }>(`/${id}/players`)
+        .then((r): EventRoster => ({players: r.players, forbidden_pairs: r.forbidden_pairs ?? [],
+            forbidden_max: r.forbidden_max ?? 0})),
+    /** Keep two entered players of a Swiss apart, or let them meet again (task 47.3c); answers the organiser's list. */
+    forbidPair: (id: number, first: number, second: number) => post<EventRoster>(`/${id}/forbidden-pairs`, {first, second}),
+    allowPair: (id: number, first: number, second: number) =>
+        post<EventRoster>(`/${id}/forbidden-pairs/remove`, {first, second}),
     remove: (id: number, entry: number, reason: RemoveReason) => post<EventCard>(`/${id}/remove`, {entry, reason}),
     log: (id: number) => call<{ entries: EventLogEntry[] }>(`/${id}/log`),
 };

@@ -196,12 +196,23 @@ async def request_reset(db: AsyncSession, email: str, language: str) -> None:
     await mailer.send(email, subject, body)
 
 
+async def spend_unused(db: AsyncSession, user_id: int, *purposes: str) -> None:
+    """
+    Spends the player's still unused links of these purposes (without commit): a letter sent before a password change or
+    before the address was unbound must not work after it (task 39.88).
+    """
+    await db.execute(update(EmailToken).where(
+        EmailToken.user_id == user_id, EmailToken.purpose.in_(purposes), EmailToken.used_at.is_(None),
+    ).values(used_at=_now()).execution_options(synchronize_session=False))
+
+
 async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User:
     """
     A new password via the link from the e-mail: the hash is replaced, all the player's tokens and other reset links are
-    revoked, open
-    connections are closed. A common password or the player's own name is refused first (400 password_too_common, task
-    41.30) - the link is then not consumed and can be used again with another password.
+    revoked, open connections are closed. The link works only while the account still has the address it was sent to
+    (task 39.88, like confirm_guardian_code): an address unbound or replaced since then makes it email_link_invalid.
+    A common password or the player's own name is refused first (400 password_too_common, task 41.30) - the link is then
+    not consumed and can be used again with another password.
     """
     # The link is checked first (a junk token must not take a hashing slot - independent review of #494), the read
     # ends, then the slow hash runs with no connection held, and only then the link is consumed (checked again).
@@ -215,6 +226,8 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     user = await db.get(User, row.user_id)
     if user is None or user.deleted_at is not None:
         raise ApiError(400, "email_link_invalid")
+    if user.email is None or normalize(user.email) != row.email:
+        raise ApiError(400, "email_link_invalid")
     user.hashed_password = hashed
     user.token_version = (user.token_version or 0) + 1
     # A reset after a leak signs every device out - their push subscriptions too (task 39.63).
@@ -222,9 +235,7 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
 
     await web_push.forget_all(db, user.id)
     # The player's other reset links are no longer valid.
-    await db.execute(update(EmailToken).where(
-        EmailToken.user_id == user.id, EmailToken.purpose == RESET, EmailToken.used_at.is_(None),
-    ).values(used_at=_now()))
+    await spend_unused(db, user.id, RESET)
     await db.commit()
     from src.services import auth_sessions
     from src.services.connection_manager import manager
@@ -302,6 +313,16 @@ async def consume_club_consent(db: AsyncSession, token: str) -> EmailToken:
 async def consume_club_table_consent(db: AsyncSession, token: str) -> EmailToken:
     """The guardian's club-table link (task 41.34): marked used (without commit); a bad one - 400 email_link_invalid."""
     return await _consume(db, token, CLUB_TABLE)
+
+
+async def spend_club_table_links(db: AsyncSession, user_id: int) -> None:
+    """
+    Spends the player's still unused club-table consent links (task 39.51): a kid-mode period ended or began, and a letter
+    sent in the earlier one - maybe to another guardian - must not give consent in this one. The caller commits.
+    """
+    await db.execute(update(EmailToken).where(
+        EmailToken.user_id == user_id, EmailToken.used_at.is_(None), EmailToken.purpose == CLUB_TABLE,
+    ).values(used_at=_now()).execution_options(synchronize_session=False))
 
 
 async def forget_unguarded_address(db: AsyncSession, user: User) -> None:

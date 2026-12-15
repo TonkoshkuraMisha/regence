@@ -210,11 +210,19 @@ async def _rename_in_json(db: AsyncSession, target: tuple[Any, ...], old: str, n
                           since: datetime | None) -> int:
     """
     Rewrites one JSON target on the rows its filter selects, created since `since` (all rows when None), BATCH rows at a
-    time (keyset by id). Returns how many rows changed.
+    time (keyset by id). Returns how many rows changed. With `since` the keyset starts at the first row created since
+    then (found through the created_at index): the walk by id used to begin at the table's first row and read every
+    older message too, and on a large table the query hit the statement timeout (task 39.72).
     """
     model, column, match, rename = target
-    conditions = [match(old)] + ([model.created_at >= since] if since is not None else [])
+    conditions = [match(old)]
     changed, last_id = 0, 0
+    if since is not None:
+        conditions.append(model.created_at >= since)
+        first = await db.scalar(select(func.min(model.id)).where(model.created_at >= since))
+        if first is None:
+            return 0
+        last_id = first - 1
     while True:
         rows = (await db.execute(select(model).where(*conditions, model.id > last_id).order_by(model.id).limit(BATCH))
                 ).scalars().all()

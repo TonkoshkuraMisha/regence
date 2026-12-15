@@ -28,6 +28,14 @@ describe('ArenaPodium', () => {
         expect(stand).not.toHaveTextContent('Fourth');
     });
 
+    it('a house bot never stands on the podium, the people move up (task 39.48)', () => {
+        const bot = {...row(1, 'HouseBot', 20, 18, 0), place: null, bot: true};
+        render(<ArenaPodium standings={[bot, ...STANDINGS]} summary={SUMMARY}/>);
+        const stand = screen.getByTestId('arena-podium');
+        expect(stand).not.toHaveTextContent('HouseBot');
+        expect(screen.getByTestId('arena-podium-1')).toHaveTextContent('Gold');
+    });
+
     it('shows the tournament summary from the server', () => {
         render(<ArenaPodium standings={STANDINGS} summary={SUMMARY}/>);
         const summary = screen.getByTestId('arena-summary');

@@ -107,3 +107,22 @@ def test_beat_runs_the_import_every_hour():
 
     entry = celery_app.conf.beat_schedule["import-subscriptions"]
     assert entry["task"] == "import_subscriptions" and "import_subscriptions" in celery_app.tasks
+
+
+async def test_no_transaction_is_held_while_the_site_answers(db_session, sites, test_user_1, monkeypatch):  # noqa: F811
+    """Task 39.72: the due list's read stayed open across Redis and the site's HTTP answer (up to its timeout)."""
+    from src.services import game_import
+
+    sites["lichess"] = _pgn("player1", "rival")
+    await _subscription(db_session, test_user_1)
+    open_during_fetch: list[bool] = []
+    real_fetch = game_import.fetch_games
+
+    async def watching_fetch(*args, **kwargs):
+        open_during_fetch.append(db_session.in_transaction())
+        return await real_fetch(*args, **kwargs)
+
+    monkeypatch.setattr(game_import, "fetch_games", watching_fetch)
+    result = await game_import_schedule.run_due(db_session, now=NOW)
+    assert result["runs"] == 1 and len(result["added"]) == 1
+    assert open_during_fetch == [False]

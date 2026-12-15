@@ -4,13 +4,18 @@
 // location.state.challenge. Data: socialApi.relation, follow and unfollow (services/social.ts, /api/v1/social); the block is
 // hidden for a guest and on one's own profile. Rendered in Profile.tsx. Any player can be challenged - no strength thresholds.
 // "Message" is hidden when either side is in kid mode (task 23.1): the server refuses such messages anyway.
+// "Block" / "Unblock" (task 46.8): blocking is reachable from the profile, not only inside a conversation; the state is
+// relation.blocked, the action confirmAndBlock (BlockButton.tsx, the rule the game chat and the feed share) / messagesApi.unblock (/api/v1/messages/block). Shown in kid mode too: a child blocks
+// and unblocks a player itself (owner decision 15.12.2026, Q-1), while the rest of the messages section stays closed.
 
 import {useEffect, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
-import {MessageSquare, Swords, UserCheck, UserPlus} from 'lucide-react';
+import {Ban, MessageSquare, Swords, UserCheck, UserPlus} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {getToken} from '../../services/authToken';
 import {socialApi} from '../../services/social';
+import {messagesApi} from '../../services/messages';
+import {confirmAndBlock} from './BlockButton';
 import type {Relation} from '../../services/social';
 import {ReportButton} from './ModerationPage';
 import {PresenceDot} from '../PresenceDot';
@@ -18,7 +23,7 @@ import {useKidMode} from '../../services/kidMode';
 import {quietFailure, showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 
-/** Action panel over another player's profile: "online" status, follow, challenge, message and report. */
+/** Action panel over another player's profile: "online" status, follow, challenge, message, block and report. */
 export function ProfileSocial({username, kidMode: theirKidMode = false}: { username: string; kidMode?: boolean }) {
     const {t} = useI18n();
     const myKidMode = useKidMode();
@@ -37,6 +42,8 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
 
     const toggle = () => (relation.following ? socialApi.unfollow(username) : socialApi.follow(username))
         .then(setRelation).catch(showFailure());
+    const toggleBlock = () => (relation.blocked ? messagesApi.unblock(username).then(() => true) : confirmAndBlock(relation.username, t))
+        .then((changed) => changed ? socialApi.relation(username).then(setRelation) : undefined).catch(showFailure());
 
     return (
         <div className="flex flex-wrap items-center justify-center gap-2 mt-3 z-10 text-sm" data-testid="profile-social">
@@ -57,6 +64,10 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
                     <MessageSquare size={14}/> {t('dm.write')}
                 </button>
             )}
+            <button type="button" onClick={() => void toggleBlock()} data-testid="profile-block"
+                    className={buttonClasses('secondary', 'sm')}>
+                <Ban size={14}/> {t(relation.blocked ? 'dm.unblock' : 'dm.block')}
+            </button>
             <ReportButton username={username}/>
         </div>
     );

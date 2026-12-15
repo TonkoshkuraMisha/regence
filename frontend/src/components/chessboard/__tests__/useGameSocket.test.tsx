@@ -5,7 +5,7 @@
 
 import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {POLL_TIMEOUT_MS, useGameSocket} from '../hooks/useGameSocket';
+import {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock, useGameSocket} from '../hooks/useGameSocket';
 import type {UseGameSocketOptions} from '../hooks/useGameSocket';
 import {setToken} from '../../../services/authToken';
 
@@ -118,7 +118,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(19);   // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17
+        expect(socket.handlers.size).toBe(20);   // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17, action_expired in 39.71
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -141,6 +141,17 @@ describe('useGameSocket: game events', () => {
         await flush();
         await emit('match_found', {...MATCH, black_bot: true});
         expect(opts.setBlackPlayer).toHaveBeenCalledWith({username: 'B', rating: '1400', sponsor: false, podium: null, bot: true});
+    });
+
+    it('match_found carries the arena early-draw threshold; a snapshot without it keeps it; a new game resets it (46.6)', async () => {
+        const {result} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, early_draw_plies: 20});
+        expect(result.current.earlyDrawPlies).toBe(20);
+        await emit('match_found', MATCH);                 // the same game again, without the field: kept
+        expect(result.current.earlyDrawPlies).toBe(20);
+        await emit('match_found', {...MATCH, game_id: 6});
+        expect(result.current.earlyDrawPlies).toBe(0);
     });
 
     it('match_found puts the game on the board: colour, clocks, players, position, draw offer', async () => {
@@ -525,9 +536,71 @@ describe('useGameSocket: game events', () => {
             pgn: '1. zz9', fen: START_FEN, state_version: 9});
         expect(opts.setGame).toHaveBeenCalledTimes(3);
     });
+
+    it('a refusal without a position (game_inactive from reject_move) plays no sound and keeps the premoves (task 39.71)', async () => {
+        const {opts} = mount();
+        await flush();
+        opts.gameIdRef.current = 5;
+        await emit('error', {event: 'error', game_id: 5, reason: 'game_inactive', message: 'game_inactive'});
+        expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
+        expect(opts.clearPremove).not.toHaveBeenCalled();
+        expect(opts.setGame).not.toHaveBeenCalled();
+    });
+
+    it('an expired lobby action undoes what it started and says so: the seek ends the search, a rematch offer stops waiting (task 39.71)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('action_expired', {event: 'action_expired', action: 'join_queue'});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith({key: 'board.connection.actionExpired'});
+        opts.setIsSearching.mockClear();
+        await emit('action_expired', {event: 'action_expired', action: 'spectate_game'});
+        expect(opts.setIsSearching).not.toHaveBeenCalled();
+        // A rematch offer stops waiting; an accept of a challenge only says it - the search is left alone.
+        await emit('action_expired', {event: 'action_expired', action: 'offer_rematch'});
+        expect(opts.setRematchStatus).toHaveBeenLastCalledWith('none');
+        await emit('action_expired', {event: 'action_expired', action: 'accept_challenge'});
+        expect(opts.setIsSearching).not.toHaveBeenCalled();
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(4);
+    });
 });
 
 describe('useGameSocket: server polling', () => {
+    it('reconciledClock: only a drift over the threshold, and only from a fast answer (task 39.71, item 2)', () => {
+        expect(reconciledClock(50000, 41000, 200)).toBe(41000);                          // a lost event: corrected
+        expect(reconciledClock(41500, 41000, 200)).toBe(41500);                          // network delay: kept
+        expect(reconciledClock(50000, 41000, CLOCK_RECONCILE_MS)).toBe(50000);           // the answer itself too old
+        expect(reconciledClock(41000, 41000 + CLOCK_RECONCILE_MS + 1, 10)).toBe(41000 + CLOCK_RECONCILE_MS + 1);
+    });
+
+    it('a my-active answer of the shown position corrects a drifted clock; a move on its way or a finished game - no', async () => {
+        vi.useFakeTimers();
+        stubFetch((url) => (url.includes('/my-active')
+            ? {...MATCH, active: true, game_id: 5, state_version: 3, white_time_ms: 41000, black_time_ms: 52000}
+            : undefined));
+        const {opts} = mount({gameIdRef: {current: 5}, stateVersionRef: {current: 3}});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1600);
+        });
+        const updater = (setter: any) => setter.mock.calls.at(-1)?.[0] as ((shown: number) => number) | undefined;
+        expect(updater(opts.setWhiteTimeMs)?.(50000)).toBe(41000);
+        expect(updater(opts.setBlackTimeMs)?.(52300)).toBe(52300);
+        expect(opts.setGameId).not.toHaveBeenCalled();                    // the same game: not put on the board again
+
+        opts.setWhiteTimeMs.mockClear();
+        socket.hasUnansweredMove.mockImplementation((gameId: number) => gameId === 5);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1600);
+        });
+        expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
+        socket.hasUnansweredMove.mockImplementation(() => false);
+        opts.gameOverResultRef.current = '1-0';
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(IDLE_POLL_EVERY_MS + 100);
+        });
+        expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
+    });
+
     it('a late my-active answer about the game the board has left does not put it back (task 39.29)', async () => {
         vi.useFakeTimers();
         let answer: (body: unknown) => void = () => undefined;

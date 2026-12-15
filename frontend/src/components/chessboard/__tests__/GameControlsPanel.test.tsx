@@ -123,6 +123,14 @@ describe('GameControlsPanel: a game with a bot', () => {
         expect(screen.getByRole('link')).toHaveAttribute('href', expect.stringMatching(/\/games\/12\/pgn$/));
     });
 
+    it('an arena game against a human (hideRematch, task 48.23): no rematch, no lobby, no answer to an offer; review stays', () => {
+        setup({gameOverResult: '1-0', hideRematch: true, rematchStatus: 'offered_by_opponent'});
+        for (const name of [t('controls.rematch'), t('controls.toLobby'), t('controls.acceptRematch')]) {
+            expect(screen.queryByRole('button', {name})).toBeNull();
+        }
+        expect(button(t('common.gameReview'))).toBeInTheDocument();
+    });
+
     it('a tournament game (hideRematch): after the end the row of buttons is hidden', () => {
         setup({mode: 'bot', gameOverResult: '1-0', hideRematch: true});
         expect(screen.queryByRole('button', {name: new RegExp(t('controls.rematch'))})).toBeNull();
@@ -142,5 +150,22 @@ describe('GameControlsPanel: free board', () => {
         const props = setup({mode: 'sandbox'});
         fireEvent.click(button(t('controls.undoSandbox')));
         expect(props.onUndoSandboxMove).toHaveBeenCalled();
+    });
+});
+
+describe('GameControlsPanel: an early draw in an arena (task 46.6)', () => {
+    it('warns under "Draw" while a draw would bring no arena points', () => {
+        setup({historyLength: 6, earlyDrawPlies: 20});
+        expect(screen.getByTestId('early-draw-warning')).toHaveTextContent('In an arena a draw before move 10 brings no points.');
+    });
+
+    it('says nothing from the threshold on', () => {
+        setup({historyLength: 20, earlyDrawPlies: 20});
+        expect(screen.queryByTestId('early-draw-warning')).toBeNull();
+    });
+
+    it('says nothing outside an arena', () => {
+        setup({historyLength: 6});
+        expect(screen.queryByTestId('early-draw-warning')).toBeNull();
     });
 });

@@ -12,6 +12,9 @@ certified bit for bit against a FIDE-endorsed engine. Also left out: a bye count
 that look two rounds back.
 
 The criteria, from the strongest (PENALTIES, a smaller total is better):
+0. no pair the caller asked to avoid (task 47.3c: a custom Swiss's forbidden pairs and players with a block between
+   them) - such a pair is made only if no perfect matching exists without one, as the owner's decision words it ("not
+   paired, if it is possible"), so it outranks even a rematch;
 1. no rematch (C.04.3 C1) - allowed only if no perfect matching exists without one (tiny fields, late rounds);
 2. no two players with the same absolute colour preference meet (C3; its exception for the last round's topscorers is
    left out - they get the same weight as anybody, which can only cost a slightly larger score gap at the very top);
@@ -33,6 +36,7 @@ A player's preference: colour difference (whites minus blacks) below -1 or two B
 1 or two Whites in a row - Black, absolute; -1 / +1 - strong; 0 - mild, the colour not played last; no games - none.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from enum import IntEnum
 
@@ -125,8 +129,10 @@ def _group_ranks(ranked: list[Entrant]) -> dict[int, tuple[int, int]]:
     return {seat: (index, len(members)) for members in groups.values() for index, seat in enumerate(members)}
 
 
-def _penalties(a: Entrant, b: Entrant, ranks: dict[int, tuple[int, int]]) -> tuple[int, ...]:
-    """The pair's penalty on each level of PENALTIES, a the higher-ranked."""
+def _penalties(a: Entrant, b: Entrant, ranks: dict[int, tuple[int, int]],
+               avoid: Collection[frozenset[int]]) -> tuple[int, ...]:
+    """The pair's penalty on each level of the criteria above, a the higher-ranked."""
+    avoided = int(frozenset((a.seat, b.seat)) in avoid)
     preference_a, strength_a = a.preference
     preference_b, strength_b = b.preference
     rematch = int(b.seat in a.opponents)
@@ -147,7 +153,7 @@ def _penalties(a: Entrant, b: Entrant, ranks: dict[int, tuple[int, int]]) -> tup
         upper_rank, upper_size, lower_rank = ((rank_a, size_a, rank_b) if a.points > b.points
                                               else (rank_b, size_b, rank_a))
         order = (upper_size - 1 - upper_rank) + lower_rank          # lowest of the upper group, highest of the lower
-    return rematch, absolute_clash, gap * gap, floats, colour_clash, order
+    return avoided, rematch, absolute_clash, gap * gap, floats, colour_clash, order
 
 
 def _level_weights(maxima: list[int], pairs: int) -> list[int]:
@@ -183,19 +189,21 @@ def _colours(a: Entrant, b: Entrant, board: int) -> tuple[int, int]:
     return (a.seat, b.seat) if board % 2 == 0 else (b.seat, a.seat)
 
 
-def pair_round(seats: list[int], games: list[Played],
-               standing: dict[int, float] | None = None) -> list[tuple[int, int]]:
+def pair_round(seats: list[int], games: list[Played], standing: dict[int, float] | None = None,
+               avoid: Collection[frozenset[int]] = ()) -> list[tuple[int, int]]:
     """
     The pairs (White, Black) of the next round for an even number of seats, by board: the highest score first. The bye
-    of an odd field is decided before (arena.py, the lowest-scored player without one); standing - see entrants.
+    of an odd field is decided before (arena.py, the lowest-scored player without one); standing - see entrants; avoid -
+    pairs of seats to keep apart while any other complete pairing exists (criterion 0).
     """
+    avoid = frozenset(avoid)
     if len(seats) % 2:
         raise ValueError("an odd field needs its bye decided first")
     people = entrants(seats, games, standing)
     ranked = _ranking(people)
     ranks = _group_ranks(ranked)
     place = {person.seat: index for index, person in enumerate(ranked)}
-    penalties = {(a.seat, b.seat): _penalties(a, b, ranks)
+    penalties = {(a.seat, b.seat): _penalties(a, b, ranks, avoid)
                  for i, a in enumerate(ranked) for b in ranked[i + 1:]}
     if not penalties:
         return []

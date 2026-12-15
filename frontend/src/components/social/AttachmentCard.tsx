@@ -12,7 +12,7 @@ import {Chess} from 'chess.js';
 import {Award, BookOpen, Crown, Library, Puzzle, Swords, Trophy} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
-import {BOARD_THEMES, getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey} from '../../config/boardAppearance';
+import {getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey, boardThemeOf} from '../../config/boardAppearance';
 import {lessonById, localized} from '../../content/lessons';
 import {attachmentLink} from '../../services/messages';
 import type {Attachment, AttachmentKind} from '../../services/messages';
@@ -33,7 +33,7 @@ export function MiniDiagram({fen, size = 160}: { fen: string; size?: number }) {
         }
     }, [fen]);
     if (!board) return null;
-    const theme = BOARD_THEMES[getSavedBoardThemeKey()] ?? BOARD_THEMES.walnut;
+    const theme = boardThemeOf(getSavedBoardThemeKey());
     const pieces = getSavedPieceSetKey();
     return (
         <div className="grid grid-cols-8 rounded-sm overflow-hidden border border-black/60" style={{width: size, height: size}}

@@ -16,6 +16,7 @@ from src.models.game import Game, GameStatus
 from src.models.social import Notification
 from src.models.user import User
 from src.services import achievements, arena_awards
+from src.services import arena as arena_service
 from src.worker.celery_app import celery_app
 
 NOW = datetime(2026, 11, 18, 18, 0, tzinfo=UTC)
@@ -142,3 +143,22 @@ async def test_the_moderators_mark_revises_the_awards(client, db_session):
     await moderation.resolve(db_session, mod, report.id, "mark_cheater", note="engine moves in the arena")
     winners = (await db_session.execute(select(ArenaAward.user_id).where(ArenaAward.arena_id == arena.id))).scalars()
     assert list(winners) == [users[1].id]
+
+
+def test_places_count_people_only():
+    # Task 39.48: bots keep their order in the table but take no place; the people are numbered 1, 2, ... around them.
+    assert arena_service.human_places([7, 3, 9, 4], bots={7, 9}) == {7: None, 3: 1, 9: None, 4: 2}
+    assert arena_service.human_places([], bots=set()) == {}
+
+
+async def test_the_tables_place_and_the_cup_agree_when_bots_lead(client, db_session):
+    # Two house bots above a person (task 39.48): the person is first in the table, on the podium and in the awards.
+    arena, users = await _arena(db_session, [(12, 6), (10, 6), (8, 5), (2, 3)])
+    for bot in users[:2]:
+        bot.is_bot = True
+    await db_session.commit()
+    page = client.get(f"/api/v1/arenas/{arena.id}").json()
+    assert [(row["place"], row["bot"]) for row in page["standings"]] == [(None, True), (None, True), (1, False), (2, False)]
+    await arena_awards.award_finished(db_session, NOW)
+    awards = (await db_session.execute(select(ArenaAward).order_by(ArenaAward.place))).scalars().all()
+    assert [(a.place, a.user_id) for a in awards] == [("1", users[2].id), ("2", users[3].id)]

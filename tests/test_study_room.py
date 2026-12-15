@@ -94,11 +94,11 @@ async def test_room_chat_follows_the_chat_ban_and_the_insult_filter(client, db_s
 
     code = client.post(API, headers=auth(token_user_1)).json()["code"]
     insult = client.post(f"{API}/{code}/chat", json={"text": "you idiot"}, headers=auth(token_user_2))
-    assert insult.status_code == 400 and insult.json()["detail"]["code"] == "study_text_flagged"
+    assert insult.status_code == 400 and insult.json()["detail"]["code"] == "text_offensive"
     test_user_2.chat_banned_until = datetime.now(UTC) + timedelta(days=1)
     await db_session.commit()
     banned = client.post(f"{API}/{code}/chat", json={"text": "hi"}, headers=auth(token_user_2))
-    assert banned.status_code == 403 and banned.json()["detail"]["code"] == "chat_banned"
+    assert banned.status_code == 403 and banned.json()["detail"]["code"] == "writing_banned"
     assert client.get(f"{API}/{code}", headers=auth(token_user_1)).json()["chat"] == []
 
 

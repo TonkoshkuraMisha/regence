@@ -6,6 +6,8 @@ password reset via a link from an e-mail (src/services/email_links.py, sending -
 
 Binding, deletion and kid mode require the password (turning kid mode off - the guardian code when one is set; binding
 or unbinding the e-mail of an account with a guardian code - that code, task 39.2: the address is the guardian's;
+deleting a child's account - the password or the guardian code, task 39.88: unlike the address, the child's own account
+stays the child's to close, and a child who signed up with Google has no usable password;
 setting a guardian code forgets the address bound before it, task 39.21); failed
 attempts are counted by the same counter as failed logins. E-mails
 are limited by the recipient address and by the address of the request sender (RATE_LIMIT_EMAIL_*). Address confirmation,
@@ -13,11 +15,12 @@ password reset and a new guardian code (a forgotten one, task 41.11: the letter 
 without logging in - by a one-time token from the e-mail (table email_tokens).
 """
 
+import asyncio
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
@@ -37,13 +40,25 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
 from src.services import account as service
-from src.services import club_table, email_links, kid_mode, kid_watchers, legal
+from src.services import club_table, email_links, kid_mode, kid_watchers, known_device, legal
 
 router = APIRouter(prefix="/account", tags=["Account"], dependencies=[Depends(section_limit("account"))])
 
 
 class DeleteAccountRequest(BaseModel):
-    password: str = Field(..., min_length=1, max_length=128)
+    """
+    Deleting the account: the password, or - on an account with a guardian code (a child's) - the guardian code instead
+    (task 39.88): a child who signed up with Google has no usable password, and the guardian may close the child's
+    account. Exactly one of the two.
+    """
+    password: str | None = Field(None, min_length=1, max_length=128)
+    guardian_code: str | None = Field(None, min_length=1, max_length=kid_mode.GUARDIAN_CODE_MAX_LENGTH)
+
+    @model_validator(mode="after")
+    def one_secret(self) -> DeleteAccountRequest:
+        if (self.password is None) == (self.guardian_code is None):
+            raise ValueError("password or guardian_code")
+        return self
 
 
 # A simple check of the address shape; the real check is the e-mail with a link.
@@ -149,9 +164,16 @@ async def _limit_mail(request: Request, email: str) -> None:
 
 @router.get("/export", response_model=None)
 async def export_my_data(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JSONResponse:
-    """All of the player's data as one JSON file (GDPR, right to portability); only one's own, login required."""
+    """
+    All of the player's data as one JSON file (GDPR, right to portability); only one's own, login required. The whole
+    export is encoded in a worker thread (task 39.88): for a player with years of games it is megabytes of JSON, and
+    encoding it on the event loop held every other request of this process meanwhile.
+    """
     data = await service.export_data(db, user)
-    return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="regence-{user.id}.json"'})
+    await end_reads(db)                                # no pool connection held while the file is encoded
+    return await asyncio.to_thread(
+        JSONResponse, data, headers={"Content-Disposition": f'attachment; filename="regence-{user.id}.json"'},
+    )
 
 
 @router.get("/games.pgn", response_model=None, response_class=PlainTextResponse)
@@ -175,12 +197,19 @@ async def delete_my_account(
         db: AsyncSession = Depends(get_db),
 ) -> JsonObject:
     """
-    Deletion of one's own account with password confirmation (src/services/account.py). The account is closed and the
-    player logged out at once; after ACCOUNT_DELETION_GRACE_DAYS the data is erased and the name anonymised, games stay with
-    the opponents. Until then logging in with the password offers to restore it. Returns delete_after (ISO time). While a
-    game is in progress - refusal 409 account_in_game.
+    Deletion of one's own account (src/services/account.py), confirmed by the password - or, on a child's account, by
+    the guardian code (400 guardian_code_wrong; a code on an account without one is a wrong password). An adult who signed
+    up with Google has no usable password: they set one with the reset link first (the confirmed Google address is kept).
+    The account is closed and the player logged out at once; after ACCOUNT_DELETION_GRACE_DAYS the data is erased and
+    the name anonymised, games stay with the opponents. Until then logging in with the password offers to restore it - an
+    account without a usable password (a child who signed up with Google) stays closed: Google sign-in refuses a closed
+    account (oauth_account_closed), so the guardian's decision is final.
+    Returns delete_after (ISO time). While a game is in progress - refusal 409 account_in_game.
     """
-    await _check_password(db, user, payload.password)
+    if payload.guardian_code is not None and user.kid_guardian_hash is not None:
+        await _check_secret(db, user, payload.guardian_code, user.kid_guardian_hash, "guardian_code_wrong")
+    else:
+        await _check_password(db, user, payload.password or "")
     when = await service.request_deletion(db, user)
     return {"delete_after": when.isoformat()}
 
@@ -208,7 +237,8 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     Setting a guardian code forgets the address bound so far (task 39.21): the child may have bound their own with the
     password, and the guardian's letters must not reach it - the guardian binds theirs with the code.
     """
-    user_id = user.id  # read before the checks end the read transaction (the row is expired after that)
+    user_id = user.id  # read before the checks end the read transaction (a habit of the route; nothing is expired)
+    period = (user.kid_mode, user.kid_guardian_hash)  # the kid-mode period before this request (task 39.50)
     if payload.enabled:
         if user.kid_guardian_hash is None:
             await _check_password(db, user, payload.password or "")  # it ends the read transaction too
@@ -221,9 +251,11 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     else:
         await _check_password(db, user, payload.password or "")
         kid_mode.disable(user)
-    # A guardian's consent to the club table for an outside site was given for this kid-mode period (task 41.34): any
-    # change of the mode clears it, so a child is never shown on a consent given before.
-    await club_table.forget_consents(db, user_id)
+    # A guardian's consent to the club table for an outside site was given for this kid-mode period (task 41.34): a new
+    # period - the mode turned on or off, or a guardian code set - clears it. A request that changes nothing (kid mode
+    # asked again on an account already in it) keeps the consents: a child must not be able to wipe them (task 39.50).
+    if (user.kid_mode, user.kid_guardian_hash) != period:
+        await club_table.forget_consents(db, user_id)
     await db.commit()
     # Turned on mid-game: the spectators the child does not follow stop watching now, not after the game (task 44.4).
     await kid_watchers.drop_hidden_spectators(db, user)
@@ -268,8 +300,9 @@ async def remove_email(
         payload: EmailRemoveRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ) -> None:
     """Unbind the e-mail (the password, or the guardian code on a child's account): afterwards the password cannot be
-    reset by e-mail."""
+    reset by e-mail - the reset and confirmation letters already sent are spent too (task 39.88)."""
     await _check_address_owner(db, user, payload.password, payload.guardian_code)
+    await email_links.spend_unused(db, user.id, email_links.RESET, email_links.VERIFY)
     user.email = None
     await db.commit()
 
@@ -294,6 +327,12 @@ async def request_password_reset(payload: ResetRequest, request: Request, backgr
 
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
-async def confirm_password_reset(payload: ResetConfirm, db: AsyncSession = Depends(get_db)) -> None:
-    """New password via the link from the e-mail: all sessions and other reset links are revoked."""
-    await email_links.confirm_reset(db, payload.token, payload.new_password)
+async def confirm_password_reset(payload: ResetConfirm, response: Response, db: AsyncSession = Depends(get_db)) -> None:
+    """
+    New password via the link from the e-mail: all sessions and other reset links are revoked. The new token version
+    ends every known device (TD-32); this browser just proved the mailbox and set the password, so it becomes known
+    again (task 39.88, as change_password does) - an owner resetting during a guessing attack does not share the
+    account's locked counter with the attacker until the next sign-in.
+    """
+    user = await email_links.confirm_reset(db, payload.token, payload.new_password)
+    known_device.set_cookie(response, user.username_key or username_key(user.username), user.token_version or 0)

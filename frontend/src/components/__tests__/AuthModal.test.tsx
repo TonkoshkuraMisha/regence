@@ -102,7 +102,7 @@ describe('AuthModal: age and kid mode (task 23.1)', () => {
 
         fillAndSubmit('alice', 'secret-pass', /Log in/);
 
-        expect(await screen.findByText(/scheduled for deletion on 2026-12-04/)).toBeInTheDocument();
+        expect(await screen.findByText(/scheduled for deletion on 4 Dec 2026\./)).toBeInTheDocument();
         fireEvent.click(screen.getByTestId('auth-restore'));
         await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledWith('jwt-back'));
         expect(String((fetchMock.mock.calls[1] as unknown as [string])[0])).toMatch(/\/api\/v1\/auth\/restore$/);

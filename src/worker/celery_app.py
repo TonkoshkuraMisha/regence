@@ -113,15 +113,51 @@ LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
     "archive_move_telemetry": (1500, 1800),
     "index_missed_positions": (1500, 1800),
     "purge_deleted_accounts": (1500, 1800),
+    "purge_old_records": (1500, 1800),
 }
+
+# Tasks a second run cannot harm (task 43.9): their message is acknowledged after the run, not before it, so a worker
+# that is lost (its container killed, the server rebooted) or shut down mid-task hands the task to the next worker
+# instead of losing it. Each is guarded against a repeat - an atomic claim and a locked result (simulation), the cached
+# review (analysis), "only rows not done yet" (telemetry, indexing, purge), a unique open review (cheater flags). Not
+# listed: what the next beat tick repeats anyway (arena rounds and reminders, correspondence), what would double a
+# message (pushes; letters have their own acks_late), the heartbeat (a late copy would hide a stopped beat), self-play
+# (its hour-long limit reaches the broker's visibility timeout) and the scheduled import, import_subscriptions (its
+# dispatch of reviews is not repeatable; the reviews themselves, analyze_imported_game, are listed). An import that dies
+# between saving the games and dispatching their reviews loses no game: the import list shows them "not reviewed" and the
+# player starts the review from the game page - the same path as a broker outage (task_dispatch.schedule_imported_analyses).
+# A child process killed alone (its time limit, the OOM killer) is still acknowledged and its task lost
+# (task_reject_on_worker_lost stays off): a task that kills its worker must not loop.
+ACKS_LATE_TASKS = (
+    "simulate_tournament_game", "analyze_game", "analyze_imported_game", "archive_move_telemetry",
+    "index_missed_positions", "purge_deleted_accounts", "review_cheater_flags", "purge_old_records",
+)
+# How long Redis waits for an unacknowledged message before handing it to another worker. A message is unacknowledged
+# while an acks_late task runs and while a retry waits for its countdown (a letter's pause reaches
+# mailer.MAIL_RETRY_MAX_S, an hour) - Celery's default of an hour handed such a letter to a second worker, and it went
+# twice (task 39.72). Two hours: above every acks_late task's hard limit and a letter's longest pause plus its own limit
+# (tests/test_celery_queues.py holds both). The cost: a task lost with its whole worker returns after up to two hours.
+# Celery's Redis docs ask for the value in all three settings - the broker's and the result backend's transport options
+# and visibility_timeout itself - and it is one value for the whole broker: apps sharing a Redis take the shortest, so a
+# per-queue timeout (P2-30) would need a broker per queue. One value above the longest limit serves every queue instead.
+BROKER_VISIBILITY_TIMEOUT_S = 7200
+
+
+def _annotations() -> dict[str, dict[str, object]]:
+    """Per-task options: the long tasks' time limits and acks_late for the tasks a repeat cannot harm."""
+    notes: dict[str, dict[str, object]] = {name: {"soft_time_limit": soft, "time_limit": hard}
+                                           for name, (soft, hard) in LONG_TASK_LIMITS.items()}
+    for name in ACKS_LATE_TASKS:
+        notes.setdefault(name, {})["acks_late"] = True
+    return notes
+
 
 celery_app.conf.update(
     # Every task has a time limit (task 43.9): a hung one - an engine, a network call, a lock - no longer holds a worker
     # child for ever; the soft limit lets the task log and clean up, the hard one replaces the child.
     task_soft_time_limit=settings.CELERY_TASK_SOFT_TIME_LIMIT_S,
     task_time_limit=settings.CELERY_TASK_TIME_LIMIT_S,
-    task_annotations={name: {"soft_time_limit": soft, "time_limit": hard}
-                      for name, (soft, hard) in LONG_TASK_LIMITS.items()},
+    task_annotations=_annotations(),
     task_serializer="json",
     accept_content=["json"],
     result_serializer="json",
@@ -133,7 +169,10 @@ celery_app.conf.update(
     broker_transport_options={
         "socket_connect_timeout": settings.CELERY_BROKER_CONNECT_TIMEOUT_S,
         "socket_timeout": settings.CELERY_PUBLISH_TIMEOUT_S,
+        "visibility_timeout": BROKER_VISIBILITY_TIMEOUT_S,
     },
+    result_backend_transport_options={"visibility_timeout": BROKER_VISIBILITY_TIMEOUT_S},
+    visibility_timeout=BROKER_VISIBILITY_TIMEOUT_S,
     task_publish_retry=False,
     # The worker at start still waits for the broker (that is a separate setting).
     broker_connection_retry_on_startup=True,
@@ -152,6 +191,7 @@ celery_app.conf.update(
         # must not wait behind Stockfish reviews in the analysis queue.
         "arena_reminders": {"queue": NOTIFY_QUEUE},
         "archive_move_telemetry": {"queue": ANALYSIS_QUEUE},
+        "purge_old_records": {"queue": ANALYSIS_QUEUE},
         "index_missed_positions": {"queue": ANALYSIS_QUEUE},
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
@@ -162,6 +202,13 @@ celery_app.conf.update(
         "beat_heartbeat": {"queue": NOTIFY_QUEUE},
         "send_mail": {"queue": NOTIFY_QUEUE},
         "bot_selfplay": {"queue": SIMULATION_QUEUE},
+        # Task 39.72: a correspondence deadline and its reminder are due at a minute; they must not queue behind engine
+        # reviews in the analysis queue. The legends week notice is a notification like the others.
+        "expire_correspondence": {"queue": NOTIFY_QUEUE},
+        "remind_correspondence": {"queue": NOTIFY_QUEUE},
+        "legends_week_start": {"queue": NOTIFY_QUEUE},
+        # A weekly batch of database reads: the analysis queue, named so every scheduled task has a route.
+        "review_cheater_flags": {"queue": ANALYSIS_QUEUE},
     },
     # Scheduled tasks (the celery beat process, the beat service in docker-compose.prod.yml; the list - DEPLOY.md, section 8c).
     # The warm-up reminder 22.2 - once a day, at 16:00 UTC: evening in Europe.
@@ -178,6 +225,8 @@ celery_app.conf.update(
         # Move telemetry retention (task 9 of the 18.11 plan): once a day at night UTC, at minute 41 - not together with
         # others.
         "archive-move-telemetry": {"task": "archive_move_telemetry", "schedule": crontab(hour=3, minute=41)},
+        # Retention of read notifications and expired e-mail links (owner decision 15.12.2026): once a day, at 04:13 UTC.
+        "purge-old-records": {"task": "purge_old_records", "schedule": crontab(hour=4, minute=13)},
         # Games the analysis task did not index (task 45.20, F-1): every hour, at minute 47 - not with the others.
         "index-missed-positions": {"task": "index_missed_positions", "schedule": crontab(minute=47)},
         # Arena awards (task 33.5): every 5 minutes - winners get their places soon after the results are final.

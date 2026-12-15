@@ -13,10 +13,13 @@ moderator's decision (src/services/civility.py, src/services/moderation.py).
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
+
+# The rows a player has not read yet: the predicate of the partial indexes of unread counts.
+UNREAD_WHERE = "read_at IS NULL"
 
 
 class Follow(Base):
@@ -37,13 +40,18 @@ class Notification(Base):
     when it was read.
     """
     __tablename__ = "notifications"
+    # The bell's unread count (notifications.unread_count) reads only the unread rows of one player (task 45.20): the
+    # read ones stay for 90 days (src/services/data_retention.py), and the plain user_id index would make the count walk
+    # all of them.
+    __table_args__ = (Index("ix_notifications_unread", "user_id", postgresql_where=text(UNREAD_WHERE),
+                            sqlite_where=text(UNREAD_WHERE)),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     # challenge | rematch | tournament_round | report_answer | workout_reminder | post_comment | arena_reminder |
     # arena_podium | legends_week
-    # (the list is notifications.KINDS; the client gets the latest notifications.KEEP, old ones are not deleted from the
-    # database).
+    # (the list is notifications.KINDS; the client gets the latest notifications.KEEP; a read one is deleted 90 days after
+    # reading by src/services/data_retention.py).
     kind: Mapped[str] = mapped_column(String(32))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
@@ -56,7 +64,13 @@ class DirectMessage(Base):
     strings. pair_key = "smaller_id:larger_id" - the conversation of two players by one index."""
 
     __tablename__ = "direct_messages"
-    __table_args__ = (Index("ix_direct_messages_pair_id", "pair_key", "id"),)
+    __table_args__ = (Index("ix_direct_messages_pair_id", "pair_key", "id"),
+                      # The unread count of the messages badge (direct_messages._unread_for, task 45.20): only the
+                      # unread, delivered messages of one recipient. The predicate is written as each database renders
+                      # the query's own filter (held IS false / IS 0), so the planner can prove the index applies.
+                      Index("ix_direct_messages_unread", "recipient_id",
+                            postgresql_where=text(f"{UNREAD_WHERE} AND held IS false"),
+                            sqlite_where=text(f"{UNREAD_WHERE} AND held IS 0")))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     pair_key: Mapped[str] = mapped_column(String(24))
@@ -64,7 +78,9 @@ class DirectMessage(Base):
     recipient_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     body: Mapped[str] = mapped_column(String(1000), default="", server_default="")
     attachment: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Indexed (task 39.72): an account's anonymisation reads only the messages since its registration
+    # (account_names.scrub), and without the index it walked the whole table under the statement timeout.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Held by the insult filter (task 30.3): visible only to the sender until the moderator decides.
     held: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)

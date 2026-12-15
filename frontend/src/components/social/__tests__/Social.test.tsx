@@ -5,6 +5,7 @@ import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {resetPresence} from '../../../services/presence';
+import {setKidModeOn} from '../../../services/kidMode';
 import {NotificationBell, PlayerSearch} from '../SocialHeader';
 import {ProfileSocial} from '../ProfileSocial';
 
@@ -123,6 +124,45 @@ describe('another player\'s profile', () => {
         expect(screen.getByTestId('profile-friends')).toHaveTextContent('You are friends');
         fireEvent.click(screen.getByTestId('profile-challenge'));
         expect(screen.getByTestId('probe')).toHaveTextContent('/{"challenge":"magnus"}');
+    });
+
+    it('blocking from the profile asks first, then shows "Unblock"; unblocking needs no question (46.8)', async () => {
+        let blocked = false;
+        const relation = () => ({username: 'magnus', self: false, following: false, followed_by: false, friends: false,
+            online: false, blocked});
+        const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+            if (String(url).includes('/messages/block/')) blocked = init?.method === 'POST';
+            return {ok: true, status: 200, json: async () => (String(url).includes('/social/presence') ? {players: {}}
+                : String(url).includes('/messages/block/') ? {dm_policy: 'all', blocked: []} : relation())} as Response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+        render(routes(<ProfileSocial username="magnus"/>));
+        const button = await screen.findByTestId('profile-block');
+        expect(button).toHaveTextContent('Block');
+        await act(async () => fireEvent.click(button));                     // declined: nothing is sent
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/messages/block/'))).toBe(false);
+        await act(async () => fireEvent.click(button));                     // confirmed
+        expect(await screen.findByText('Unblock')).toBeInTheDocument();
+        await act(async () => fireEvent.click(screen.getByTestId('profile-block')));
+        expect(await screen.findByText('Block')).toBeInTheDocument();
+        expect(ask).toHaveBeenCalledTimes(2);                               // only the block asked
+        ask.mockRestore();
+    });
+
+    it('a child sees "Block" on a profile, but not "Message" (owner decision 15.12, Q-1)', async () => {
+        setKidModeOn(true);
+        try {
+            vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ok: true, status: 200,
+                json: async () => (String(url).includes('/social/presence') ? {players: {}}
+                    : {username: 'magnus', self: false, following: false, followed_by: false, friends: false,
+                        online: false, blocked: false})} as Response)));
+            render(routes(<ProfileSocial username="magnus"/>));
+            expect(await screen.findByTestId('profile-block')).toHaveTextContent('Block');
+            expect(screen.queryByTestId('profile-message')).toBeNull();
+        } finally {
+            setKidModeOn(false);
+        }
     });
 
     it('your own profile — there is no block', async () => {

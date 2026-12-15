@@ -31,7 +31,8 @@ import {ArenaPodium, ScoreLine} from './ArenaPodium';
 import {quietFailure, showFailure} from '../../services/failures';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {useBackOverride} from '../nav/BackBar';
-import {eventsApi} from '../../services/events';
+import {eventsApi, TIEBREAKS} from '../../services/events';
+import type {Tiebreak} from '../../services/events';
 import type {ArenaReturnState} from './ArenaReturnButton';
 import {ArenaChat} from './ArenaChat';
 import {groupArenas, shownArenas} from './arenaList';
@@ -162,6 +163,12 @@ export function ArenasPage() {
     );
 }
 
+/** The player may look for a game now: joined, not withdrawn, a running timed arena (rounds are paired by the server). */
+function canSearch(arena: ArenaDetail): boolean {
+    return Boolean(arena.me?.joined && !arena.me.withdrawn && arena.status === 'running'
+        && (arena.format ?? 'arena') === 'arena');
+}
+
 /** Single arena page: joining, "Play" (pair search by polling), a reminder, the table or a match, conference standings, the prize winner's celebration. */
 export function ArenaPage() {
     const {t} = useI18n();
@@ -175,7 +182,10 @@ export function ArenaPage() {
     const searchingRef = useRef(false);
     const [celebrating, setCelebrating] = useState(false);
     // Back from a game (ArenaReturnButton): the page scrolls once to the player's own row, which is always marked.
-    const fromGame = (useLocation().state as ArenaReturnState | null)?.fromGame === true;
+    const location = useLocation();
+    const returnState = location.state as ArenaReturnState | null;
+    const fromGame = returnState?.fromGame === true;
+    const autoSearch = returnState?.autoSearch === true;
     const scrolledRef = useRef(false);
     const celebrationKey = `arena-${id}`;
     // An arena of a player tournament goes back to the tournament's page, where it is entered and left (owner report 13.12.2026).
@@ -186,14 +196,15 @@ export function ArenaPage() {
         arenasApi.get(id).then((data) => {
             // The player is in another split of this arena (33.2): their table and the "Play" button are there.
             if (data.me?.division_arena_id) {
-                navigate(`/arenas/${data.me.division_arena_id}`, {replace: true});
+                // The way back from a game (fromGame, autoSearch) goes on to the split.
+                navigate(`/arenas/${data.me.division_arena_id}`, {replace: true, state: location.state});
                 return;
             }
             setArena(data);
             // A game is already in progress (started in another tab or while the page waited): to the board.
             if (data.me?.current_game_id) navigate('/');
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
-    }, [id, navigate]);
+    }, [id, navigate, location.state]);
 
     // A finished arena no longer changes: the page stops polling it (task 39.13).
     const finished = arena?.status === 'finished';
@@ -204,6 +215,14 @@ export function ArenaPage() {
         if (finished) return;
         return everyWhileVisible(load, REFRESH_MS);
     }, [load, finished]);
+
+    // Back from a game (task 48.23): the search for the next opponent starts by itself. The router state is taken once
+    // (replaced by fromGame alone), so a reload or a later visit does not start a search the player did not ask for.
+    useEffect(() => {
+        if (!autoSearch || !arena) return;
+        navigate(location.pathname, {replace: true, state: {fromGame: true} satisfies ArenaReturnState});
+        if (canSearch(arena)) setSearching(true);
+    }, [autoSearch, arena, navigate, location.pathname]);
 
     useEffect(() => {
         if (!searching) return;
@@ -236,6 +255,9 @@ export function ArenaPage() {
     // Results screen (33.5, the table is 21.11): the results are final and the player played at least one game: once per arena.
     // The prize winner's place is from the server awards; for the others, the row with their name in the results table.
     const myName = arena?.me?.username;
+    // A custom Swiss's tie-break columns (task 47.3), in its organiser's order as the server sent them.
+    const tiebreakCodes = Object.keys(arena?.standings.find((s) => s.tiebreaks)?.tiebreaks ?? {})
+        .filter((code): code is Tiebreak => (TIEBREAKS as readonly string[]).includes(code));
     const myRow = arena?.standings.find((s) => s.username === myName && s.games > 0);
     const podium = arena?.status === 'finished' ? arena.me?.podium_place ?? myRow?.place ?? null : null;
     useEffect(() => {
@@ -293,7 +315,7 @@ export function ArenaPage() {
                                     className={buttonClasses('primary', 'lg')}>{t('arenas.comeBack')}</button>}
                         </>
                     )}
-                    {arena.me?.joined && !arena.me.withdrawn && arena.status === 'running' && byTime && !searching && (
+                    {canSearch(arena) && !searching && (
                         <button type="button" onClick={() => {
                             setError(null);
                             setSearching(true);
@@ -346,7 +368,7 @@ export function ArenaPage() {
                     <span className="flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</span>
                     {mine && (
                         <span className="text-sm font-semibold text-amber-100" data-testid="arena-my-place">
-                            {t('arenas.myPlace', {place: mine.place, total: arena.standings.length, score: mine.score})}
+                            {t('arenas.myPlace', {place: mine.place ?? '', total: arena.standings.filter((s) => !s.bot).length, score: mine.score})}
                         </span>
                     )}
                 </h2>
@@ -355,6 +377,11 @@ export function ArenaPage() {
                         <thead>
                             <tr className="text-boxwood/70 text-left">
                                 <th>#</th><th>{t('arenas.player')}</th><th className="text-right">{t('arenas.score')}</th>
+                                {tiebreakCodes.map((code) => (
+                                    <th key={code} className="text-right" title={t(`events.tiebreaks.${code}`)}>
+                                        {t(`events.tiebreakShort.${code}`)}
+                                    </th>
+                                ))}
                                 <th className="text-right">{t('arenas.games')}</th>
                                 <th className="text-right">{t('arenas.performance')}</th>
                                 <th className="text-right hidden sm:table-cell">{t('arenas.scoreLine')}</th>
@@ -373,7 +400,7 @@ export function ArenaPage() {
                                         'data-testid': 'arena-my-row', 'aria-current': 'true' as const,
                                         className: 'bg-amber-900/35 font-semibold [&>td]:text-amber-50 shadow-[inset_3px_0_0_var(--color-amber-400)]',
                                     } : {})}>
-                                    <td>{s.place}</td>
+                                    <td>{s.place ?? ''}</td>
                                     <td><div className="flex items-center gap-2">
                                         {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-16 shrink-0"/>}
                                         {playerLabel(s.username, t)}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}</span>
@@ -386,6 +413,11 @@ export function ArenaPage() {
                                         {s.fire && <Flame size={14} className="text-orange-400" aria-label={t('arenas.fire')}/>}
                                     </div></td>
                                     <td className="text-right font-bold">{s.score}</td>
+                                    {tiebreakCodes.map((code) => (
+                                        <td key={code} className="text-right font-mono text-boxwood/80" data-testid={`arena-tb-${code}-${s.username}`}>
+                                            {s.tiebreaks?.[code] ?? '—'}
+                                        </td>
+                                    ))}
                                     <td className="text-right font-mono text-boxwood/80">{s.games}</td>
                                     <td className="text-right font-mono text-boxwood/70" data-testid={`arena-perf-${s.username}`}>
                                         {s.performance ?? '—'}
@@ -430,7 +462,7 @@ export function ArenaPage() {
             )}
             {celebrating && podium !== null && (
                 <TournamentCelebration place={podium} title={arenaName(arena, t)}
-                                       size={arena.standings.filter((s) => s.games > 0).length} onClose={closeCelebration}
+                                       size={arena.standings.filter((s) => s.games > 0 && !s.bot).length} onClose={closeCelebration}
                                        rows={arenaRows(arena.standings, myName)} detailLabel={t('celebration.perfShort')}/>
             )}
         </div>

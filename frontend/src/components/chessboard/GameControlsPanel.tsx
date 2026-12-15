@@ -4,12 +4,15 @@
 // free board (take back; reset and a position from FEN are in the "..." tools, SandboxTools.tsx). After a game against a human or a bot: "Review" (the page
 // /game/{id}) and PGN download (GET /profile/games/{id}/pgn). The component itself sends nothing: the actions are
 // performed by Chessboard (WebSocket for a game against a human, the useBotGame hook for a bot).
+// In an arena game a draw before the server's threshold brings no points: a note under "Draw" says so while it holds
+// (earlyDraw.ts, task 46.6).
 
 import type {GamePlayer} from './types';
 import {Flag, Handshake, X, RefreshCw, RotateCcw, Undo2, Eye, Download, Zap, Pause, Play} from 'lucide-react';
 import type {NavigateFunction} from 'react-router-dom';
 import {API_BASE_URL} from '../../config/api';
 import {useI18n} from '../../i18n';
+import {drawWouldScoreNothing, earlyDrawMoves} from './earlyDraw';
 
 /** Rematch state after a game against a human (WebSocket events rematch_offered and rematch_declined). */
 export type RematchStatus = 'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined';
@@ -21,6 +24,8 @@ export interface GameControlsPanelProps {
     /** id of the bot game in the archive: appears after saving (/bots/save-game); without it there is no review or PGN. */
     savedBotGameId: number | null;
     historyLength: number;
+    /** Below how many half-moves an agreed draw brings no arena points; 0 or absent - no such rule (earlyDraw.ts). */
+    earlyDrawPlies?: number;
     gameOverResult: string | null;
     rematchStatus: RematchStatus;
     isBotThinking: boolean;
@@ -46,7 +51,8 @@ export interface GameControlsPanelProps {
     onUndoSandboxMove: () => void;
     /** A club ladder or tournament game is in progress: taking back is forbidden. */
     undoLocked?: boolean;
-    /** Tournament game: no rematch; after the game the tournament banner leads on (next game, standings). */
+    /** Tournament game (a bot tournament or an arena): no rematch and, against a human, no "to the lobby"; after the game
+     * the tournament banner or ArenaReturnButton leads on (next game, standings). */
     hideRematch?: boolean;
 }
 
@@ -55,7 +61,7 @@ export interface GameControlsPanelProps {
  * because the set of available actions (resign vs cancel, rematch vs return to lobby...) differs in each.
  */
 export function GameControlsPanel({
-    mode, gameId, savedBotGameId, historyLength, gameOverResult, rematchStatus, isBotThinking,
+    mode, gameId, savedBotGameId, historyLength, earlyDrawPlies = 0, gameOverResult, rematchStatus, isBotThinking,
     whitePlayer, blackPlayer, navigate, onAbortGame, canAbortBotGame = false, onResign, onOfferDraw, onAcceptRematch,
     onDeclineRematch, onOfferRematch, onResetSandbox, onUndoSandboxMove, undoLocked = false,
     hideRematch = false, onBerserk, onPauseToggle, paused = false,
@@ -126,9 +132,17 @@ export function GameControlsPanel({
                     </button>
                 </div>
 
+                {!gameOverResult && historyLength >= 2 && drawWouldScoreNothing(historyLength, earlyDrawPlies) && (
+                    <p className="text-[11px] text-amber-300/80 text-center" data-testid="early-draw-warning">
+                        {t('controls.earlyArenaDraw', {moves: earlyDrawMoves(earlyDrawPlies)})}
+                    </p>
+                )}
+
                 {gameOverResult && (
                     <div className="flex flex-col gap-1.5">
-                        {rematchStatus === 'offered_by_opponent' ? (
+                        {/* A tournament game (an arena, task 48.23) has no rematch and no way to the lobby: the player goes back to
+                            the tournament (ArenaReturnButton). */}
+                        {!hideRematch && (rematchStatus === 'offered_by_opponent' ? (
                             <div
                                 className="p-2 rounded-md bg-emerald-950/90 border border-emerald-500/60 flex flex-col gap-1.5 text-xs text-emerald-100 text-center shadow">
                                 <span className="font-bold">{t('controls.rematchOffered')}</span>
@@ -173,7 +187,7 @@ export function GameControlsPanel({
                                     <RotateCcw size={15}/> {t('controls.toLobby')}
                                 </button>
                             </div>
-                        )}
+                        ))}
 
                         {/* A cancelled game has no moves or PGN: nothing to review or download. */}
                         {gameOverResult !== '*' && <div className="grid grid-cols-2 gap-2">

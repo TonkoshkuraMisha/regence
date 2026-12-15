@@ -206,7 +206,7 @@ async def test_chat_rules(duo, db_session):
     db_user.chat_banned_until = datetime.now(UTC) + timedelta(days=1)
     await db_session.commit()
     banned = await _run(white, [{"action": "chat_message", "game_id": GID, "text": "hi"}])
-    assert banned.codes() == ["chat_banned"]
+    assert banned.codes() == ["writing_banned"]
 
 
 async def test_free_chat_text_is_kept_for_checking_reports(duo):
@@ -440,6 +440,24 @@ async def test_rematch_flow(duo):
     assert started and started[-1]["color"] == "white"  # Black from the previous game is now White
 
 
+async def test_an_arena_game_has_no_rematch(duo, monkeypatch):
+    """Task 48.23: a rematch of an arena game would be a game outside the tournament - the player goes back to it."""
+    white, black, _ = duo
+    await state_manager.update_game_state(GID, {"status": "completed"})
+
+    async def arena_game(db, gid):
+        return True
+
+    monkeypatch.setattr(arena_service, "is_arena_game", arena_game)
+    offered = await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    assert offered.codes() == ["arena_no_rematch"]
+    assert not (await state_manager.get_game_state(GID)).get("rematch_offer")
+    # An offer left from before (another client, an old tab) is not taken either: no game starts.
+    await state_manager.set_rematch_offer(GID, str(white.id))
+    accepted = await _run(black, [{"action": "accept_rematch", "game_id": GID}])
+    assert accepted.codes() == ["arena_no_rematch"] and not accepted.events("match_found")
+
+
 def _record_rematch_declined(monkeypatch) -> list[tuple[int, dict]]:
     """Every rematch_declined the server sends, with its receiver (the receiver need not be connected)."""
     sent: list[tuple[int, dict]] = []
@@ -513,7 +531,8 @@ async def test_a_block_closes_rematch_and_chat_between_the_players(duo, db_sessi
     db_session.add(Block(blocker_id=black.id, blocked_id=white.id))
     await db_session.commit()
 
-    assert (await _run(black, [{"action": "accept_rematch", "game_id": GID}])).codes() == ["challenge_closed"]
+    # black blocked white: black is told it was their own block, white is not told why (task 46.8).
+    assert (await _run(black, [{"action": "accept_rematch", "game_id": GID}])).codes() == ["contact_you_blocked"]
     await db_session.execute(Notification.__table__.delete())
     await db_session.commit()
     offered = await _run(white, [{"action": "offer_rematch", "game_id": GID}])

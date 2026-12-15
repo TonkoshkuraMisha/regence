@@ -3,7 +3,8 @@
 Direct messages (task 30.1): the list of conversations, a conversation with a player, sending (text and/or a card of a game,
 position,
 puzzle, lesson, tournament), read marks, the "who can write to me" setting and the block list. The section is closed in
-kid mode (403 dm_kid_mode, src/services/kid_mode.py).
+kid mode (403 dm_kid_mode, src/services/kid_mode.py) - except blocking: a child blocks and unblocks a player itself (owner
+decision 15.12.2026, Q-1), so the two block routes sit on their own router, `blocks_router`, without the kid-mode refusal.
 """
 
 import logging
@@ -26,11 +27,14 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(dependencies=[Depends(rate_limit("messages", "RATE_LIMIT_PUZZLES")),
                                  Depends(refuse_kid_mode("dm_kid_mode"))])
+# Blocking is a safety tool a child needs too (owner decision 15.12.2026): same prefix and limit, no kid-mode refusal.
+blocks_router = APIRouter(dependencies=[Depends(rate_limit("messages", "RATE_LIMIT_PUZZLES"))])
 
 _CODES = {"dm_closed": status.HTTP_403_FORBIDDEN, "dm_you_blocked": status.HTTP_403_FORBIDDEN,
-          "dm_chat_banned": status.HTTP_403_FORBIDDEN, "dm_kid_mode": status.HTTP_403_FORBIDDEN,
+          "writing_banned": status.HTTP_403_FORBIDDEN, "dm_kid_mode": status.HTTP_403_FORBIDDEN,
           "text_flagged": status.HTTP_409_CONFLICT,
-          "posting_limited": status.HTTP_429_TOO_MANY_REQUESTS}
+          "posting_limited": status.HTTP_429_TOO_MANY_REQUESTS,
+          "posting_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS}
 
 
 def _http(exc: DomainError) -> HTTPException:
@@ -66,12 +70,13 @@ async def unread(db: AsyncSession = Depends(get_db), user: User = Depends(get_cu
 @router.get("/with/{username}", response_model=None)
 async def conversation(username: str, before_id: int | None = Query(None, ge=1), db: AsyncSession = Depends(get_db),
                        user: User = Depends(get_current_user)) -> JsonObject:
-    """A conversation (older messages first) and whether one can write now (otherwise - the reason code)."""
+    """A conversation (older messages first) and whether one can write now (otherwise - the reason code and its params)."""
     other = await _player(db, username, user)
-    reason = await dm.write_refusal(db, user, other)
+    refusal = await dm.write_refusal(db, user, other)
     return {"username": other.username, "avatar": other.avatar, **await player_marks.of_user(db, other),
             "messages": await dm.thread(db, user, other, before_id),
-            "can_write": reason is None, "reason": reason,
+            "can_write": refusal is None, "reason": refusal.code if refusal else None,
+            "reason_params": refusal.params if refusal else {},
             "blocked": await dm.is_blocked(db, user.id, other.id)}
 
 
@@ -120,7 +125,7 @@ async def put_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
     return await get_settings(db, user)
 
 
-@router.post("/block/{username}", response_model=None)
+@blocks_router.post("/block/{username}", response_model=None)
 async def block(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     other = await _player(db, username, user)
     try:
@@ -137,7 +142,7 @@ async def block(username: str, db: AsyncSession = Depends(get_db), user: User = 
     return await get_settings(db, user)
 
 
-@router.delete("/block/{username}", response_model=None)
+@blocks_router.delete("/block/{username}", response_model=None)
 async def unblock(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     other = await _player(db, username, user, undo=True)
     if (other.kid_mode and await kid_mode.hidden_kids(db, user.id, [other.id])

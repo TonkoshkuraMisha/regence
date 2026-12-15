@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
 from src.models.lesson import LessonProgress
-from src.models.puzzle import PersonalPuzzle, PuzzleAttempt, PuzzleTheme
+from src.models.puzzle import ALL_THEMES, PersonalPuzzle, PuzzleAttempt, PuzzleAttemptTotal, PuzzleTheme
 from src.models.repertoire import Repertoire, RepertoireCard
 from src.models.trainer import TrainerResult
 from src.models.user import User
@@ -52,23 +52,29 @@ async def tactics(db: AsyncSession, user_id: int) -> tuple[list[JsonObject], lis
     themes counts for each of them. Weak ones - the WEAK_THEMES themes with the lowest solved share; with an equal share
     the theme with more attempts comes first.
     """
-    rows = (await db.execute(
-        select(PuzzleTheme.theme, func.count(), func.sum(case((PuzzleAttempt.solved, 1), else_=0)))
-        .join(PuzzleAttempt, PuzzleAttempt.puzzle_id == PuzzleTheme.puzzle_id)
-        .where(PuzzleAttempt.user_id == user_id)
-        .group_by(PuzzleTheme.theme)
-    )).all()
+    kept = (select(PuzzleTheme.theme, func.count(), func.sum(case((PuzzleAttempt.solved, 1), else_=0)))
+            .join(PuzzleAttempt, PuzzleAttempt.puzzle_id == PuzzleTheme.puzzle_id)
+            .where(PuzzleAttempt.user_id == user_id)
+            .group_by(PuzzleTheme.theme))
+    # Attempts older than a year live on as totals (data_retention); one statement, so one snapshot of both.
+    folded = select(PuzzleAttemptTotal.theme, PuzzleAttemptTotal.attempts, PuzzleAttemptTotal.solved).where(
+        PuzzleAttemptTotal.user_id == user_id, PuzzleAttemptTotal.theme != ALL_THEMES)
+    counts: dict[str, list[int]] = {}
+    for theme, total, solved in (await db.execute(kept.union_all(folded))).all():
+        count = counts.setdefault(theme, [0, 0])
+        count[0] += int(total)
+        count[1] += int(solved or 0)
     by_section: dict[str, list[int]] = {section: [0, 0] for section in SECTIONS}
-    themes = []
-    for theme, total, solved in rows:
+    themes: list[JsonObject] = []
+    for theme, (total, solved) in counts.items():
         section = SECTION_OF.get(theme)
         if section is None:
             continue
-        by_section[section][0] += int(solved or 0)
-        by_section[section][1] += int(total)
-        score = _percent(int(solved or 0), int(total))
+        by_section[section][0] += solved
+        by_section[section][1] += total
+        score = _percent(solved, total)
         if score is not None:
-            themes.append({"theme": theme, "section": section, "attempts": int(total), "score": score})
+            themes.append({"theme": theme, "section": section, "attempts": total, "score": score})
     sections = [{"section": section, "attempts": total, "score": _percent(solved, total)}
                 for section, (solved, total) in by_section.items()]
     weakest = sorted(themes, key=lambda t: (t["score"], -t["attempts"]))[:WEAK_THEMES]

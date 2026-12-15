@@ -23,7 +23,6 @@ import {Chess} from 'chess.js';
 import {ArrowLeft, Download, Loader2, Sword, Palette, Cpu, Sparkles, Volume2, VolumeX, Crown, Share2} from 'lucide-react';
 import {gameDisplayDate} from '../services/gameDates';
 import {
-    BOARD_THEMES,
     MIN_BOARD_SIZE,
     getMaxViewportBoardSize,
     getDefaultBoardSize
@@ -36,6 +35,7 @@ import {analysisApi} from '../services/analysis';
 import {positionWords, squareLabel, pieceName} from '../services/a11y/speech';
 import type {Translate, BoardPiece} from '../services/a11y/speech';
 import type {GameSource} from '../services/analysis';
+import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import {customStartFen, pairHalfMoves} from './chessboard/boardUtils';
 import type {SoundEventType} from '../services/soundEngine';
@@ -49,6 +49,7 @@ import {
     lastMoveColor,
     saveBoardThemeKey,
     savePieceSetKey,
+    boardThemeOf,
 } from '../config/boardAppearance';
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
@@ -117,7 +118,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const [libraryAnnotation, setLibraryAnnotation] = useState<LibraryAnnotation | null>(null);
     const [isFlipped, setIsFlipped] = useState(false);
     const [showAppearancePanel, setShowAppearancePanel] = useState(false);
-    const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => soundEngine.isMuted());
+    const {muted: isSoundMuted, toggle: handleToggleSound} = useSoundToggle();
 
     const [analysisReport, setAnalysisReport] = useState<FullGameAnalysisReport | null>(null);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -149,19 +150,11 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     const notationScrollRef = useRef<HTMLDivElement>(null);
 
-    const activeTheme = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut;
+    const activeTheme = boardThemeOf(boardThemeKey);
 
     const playAudio = useCallback((type: SoundEventType) => {
         soundEngine.play(type);
     }, []);
-
-    const handleToggleSound = () => {
-        const nextMuted = soundEngine.toggleMute();
-        setIsSoundMuted(nextMuted);
-        if (!nextMuted) {
-            soundEngine.play('move');
-        }
-    };
 
     useEffect(() => {
         const handleWindowResize = () => setBoardSize(fittedBoardSize(savedBoardSize()));

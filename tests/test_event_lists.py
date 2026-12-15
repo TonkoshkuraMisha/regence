@@ -13,7 +13,7 @@ from sqlalchemy import select
 from src.core.config import settings
 from src.core.security import create_user_token
 from src.models.club import Club, ClubMember
-from src.models.social import Notification
+from src.models.social import Block, Follow, Notification
 from src.models.user import User
 
 API = "/api/v1/events"
@@ -77,6 +77,48 @@ async def test_the_invited_are_told_at_once(client, db_session, test_user_2, tok
     told = (await db_session.execute(select(Notification).where(Notification.user_id == test_user_2.id))).scalars()
     assert [(n.kind, n.payload) for n in told] == [("event_invite", {"event_id": event["id"], "title": "Niche cup"})]
     assert [(uid, n["kind"]) for uid, n in published_pushes] == [(test_user_2.id, "event_invite")]
+
+
+@pytest.mark.parametrize("who_blocked", ["the invited player", "the organiser"])
+async def test_a_block_either_way_stops_the_invitation(client, db_session, test_user_1, test_user_2, token_user_1,
+                                                       token_user_2, published_pushes, monkeypatch, who_blocked):
+    monkeypatch.setattr(settings, "WEB_PUSH_PRIVATE_KEY", "set")
+    # Owner decision 15.12.2026: event_invite is a contact - a block either way stops it, and the organiser is not told.
+    third = User(username="player3", email="p3@example.com", hashed_password="x")
+    db_session.add(third)
+    await db_session.flush()
+    blocker, blocked = (test_user_2, test_user_1) if who_blocked == "the invited player" else (test_user_1, test_user_2)
+    db_session.add(Block(blocker_id=blocker.id, blocked_id=blocked.id))
+    await db_session.commit()
+    event = _announce(client, token_user_1, audience="invited", invites=["player2", "player3"])
+    kinds = (await db_session.execute(select(Notification.user_id, Notification.kind)
+                                      .where(Notification.kind == "event_invite"))).tuples().all()
+    assert kinds == [(third.id, "event_invite")]
+    assert [uid for uid, _ in published_pushes] == [third.id]
+    assert event["id"] not in _ids(client, "for_me", token_user_2)
+    token_3 = create_user_token(third)
+    assert _ids(client, "for_me", token_3) == {event["id"]}
+    entry = client.post(f"{API}/{event['id']}/join", json={}, headers=auth(token_user_2))
+    assert entry.status_code == 403 and entry.json()["detail"]["code"] == "event_invite_only"
+
+
+async def test_a_hidden_child_on_the_invite_list_is_an_unknown_name(client, db_session, busy_organizer, test_user_2,
+                                                                     token_user_1):
+    # Task 44.5: a stranger naming a hidden child learns nothing - the same refusal as for a name that does not exist.
+    test_user_2.kid_mode = True
+    await db_session.commit()
+    start = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
+    body = {"format": "swiss", "title": "Niche cup", "base_time_ms": 180_000, "increment_ms": 2_000,
+            "starts_at": start, "max_players": 16, "rounds": 5, "audience": "invited"}
+    answers = [client.post(API, json={**body, "invites": [name]}, headers=auth(token_user_1)) for name in
+               ("player2", "nobody_zz")]
+    assert [(a.status_code, a.json()["detail"]["code"]) for a in answers] == [(400, "event_invite_unknown")] * 2
+    assert answers[0].json()["detail"]["params"] == {"name": "player2"}
+    assert (await db_session.execute(select(Notification).where(Notification.user_id == test_user_2.id))).first() is None
+    # A child who follows the organiser is not hidden from them and can be invited.
+    db_session.add(Follow(follower_id=test_user_2.id, followee_id=busy_organizer.id))
+    await db_session.commit()
+    _announce(client, token_user_1, audience="invited", invites=["player2"])
 
 
 async def test_the_organiser_cancels_before_the_start_and_the_players_are_told(client, db_session, test_user_2,

@@ -8,9 +8,10 @@
 import {RefreshCw, Volume2, VolumeX} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {Glyph} from '../ui';
+import type {SessionScore} from './hooks/useSessionScore';
 
 export interface GameHallHeaderProps {
-    sessionStats: { wins: number; losses: number; draws: number };
+    sessionStats: SessionScore;
     isSoundMuted: boolean;
     onToggleSound: () => void;
     onFlipBoard: () => void;

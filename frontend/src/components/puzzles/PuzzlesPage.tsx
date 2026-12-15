@@ -50,7 +50,7 @@ import {GuestNotice} from '../GuestNotice';
 import type {Mode} from './puzzleModes';
 import {Card, CardGrid, Glyph, Section} from '../ui';
 import {quietFailure} from '../../services/failures';
-import {COUNTDOWN_TICK_MS, secondsUntil} from '../../services/countdown';
+import {COUNTDOWN_TICK_MS, countdownNow, secondsUntil} from '../../services/countdown';
 import {buttonClasses} from '../ui/Button';
 
 // The save mode is "Save the game" (27.9): a mixed set of puzzles with the goal "draw" (perpetual check, stalemate, fortress, equality).
@@ -277,7 +277,7 @@ export default function PuzzlesPage() {
         setSecondsLeft(run.seconds_left);
         // Counted from the deadline, not by ticks (task 45.19): a hidden tab slows its timers down, and a count of
         // ticks then showed more time than the server's clock gives.
-        const deadline = Date.now() + run.seconds_left * 1000;
+        const deadline = countdownNow() + run.seconds_left * 1000;
         const interval = setInterval(() => setSecondsLeft(secondsUntil(deadline)), COUNTDOWN_TICK_MS);
         return () => clearInterval(interval);
     }, [run?.run_id]); // eslint-disable-line react-hooks/exhaustive-deps -- one countdown per run, from its deadline

@@ -10,7 +10,6 @@ player - to /?oauth_signup=<token>, where the client asks for the name and the c
 /?oauth_error=<code>.
 """
 
-import secrets
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -19,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
+from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.security import create_user_token, hash_password
@@ -113,7 +113,7 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
         "too_many_registrations",
     )
     cookie = request.cookies.get(google_oauth.SIGNUP_COOKIE) or ""
-    if not secrets.compare_digest(cookie, payload.token):
+    if not constant_time.same(cookie, payload.token):
         raise DomainError("oauth_failed").to_http(status.HTTP_403_FORBIDDEN)
     try:
         info = await google_oauth.signup_info(payload.token)

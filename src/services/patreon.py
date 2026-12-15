@@ -37,6 +37,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import constant_time
 from src.core.config import settings
 from src.core.types import JsonObject
 from src.models.patreon import PatreonEvent
@@ -65,7 +66,7 @@ def signature_ok(body: bytes, signature: str | None) -> bool:
     if not signature or not enabled():
         return False
     expected = hmac.new(settings.PATREON_WEBHOOK_SECRET.encode(), body, hashlib.md5).hexdigest()
-    return hmac.compare_digest(expected, signature.strip().lower())
+    return constant_time.same(expected, signature.strip().lower())
 
 
 def active_email(event: str, payload: JsonObject) -> str | None:

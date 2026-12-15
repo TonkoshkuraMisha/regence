@@ -155,6 +155,8 @@ describe('arena answers', () => {
         expect(isArenaList({arenas: [{...card, players: 12}]})).toBe(true);
         expect(isArenaDetail({...card, standings: [row], summary: null, conferences: [], me, match: null})).toBe(true);
         expect(isArenaDetail({...card, status: 'paused', standings: [], me: null})).toBe(true);
+        // A house bot's row has no place (task 39.48): the page must still read the table.
+        expect(isArenaDetail({...card, standings: [{...row, place: null, bot: true}, row], me})).toBe(true);
     });
 
     it('a broken card, table row or player state does not', () => {

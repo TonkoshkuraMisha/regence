@@ -10,13 +10,16 @@ if the player still sends (send_anyway), the text is saved as held (held): only 
 report kind="held" goes to the moderator queue. Automation only marks and holds — the moderator decides
 (release — let it out, hide — remove).
 
-Limits: a newcomer (account younger than NEWCOMER_DAYS) and an offender (within the last VIOLATOR_DAYS a moderator ruled
-warn, chat_ban or hide on a complaint against them) send no more than QUOTAS[scope] per hour.
+Limits: everyone sends no more than DAILY_QUOTAS[scope] in 24 hours (owner decision 15.12.2026: limit the volume, not
+the ability - far above a person's day, it only stops a flood); a newcomer (account younger than NEWCOMER_DAYS) and an
+offender (within the last VIOLATOR_DAYS a moderator ruled warn, chat_ban or hide on a complaint against them) also no
+more than QUOTAS[scope] per hour.
 
 Data source: the dictionary and character replacement tables are the file civility_lexicon.txt next to the module (read once
 per
 process; the format is described at its start); penalties — the reports table; the count sent in an hour — direct_messages,
-posts and post_comments. Callers: src/services/direct_messages.py and src/services/feed.py; the nickname filter
+posts and post_comments. Callers: src/services/direct_messages.py and src/services/feed.py (screen, with a review);
+clubs, teams, custom tournaments and the study room (refuse_offensive, no review: text_offensive); the nickname filter
 (src/services/username_policy.py) reuses norm_word and offensive.
 """
 
@@ -40,6 +43,11 @@ NEWCOMER_DAYS = 3
 VIOLATOR_DAYS = 30
 # Newcomer and offender limits — sends per hour: direct messages, comments, feed posts.
 QUOTAS = {"dm": 20, "comment": 10, "post": 3}
+# Everyone's limits (owner decision 15.12.2026) — sends in DAILY_WINDOW, per scope. Set far above what a person writes in a
+# day, so they cap one player flooding others, never a conversation; refusal posting_daily_limit. The count is of the rows
+# that exist: a text its author deleted no longer counts - a soft limit by design, the flood it caps is still visible.
+DAILY_QUOTAS = {"dm": 300, "comment": 200, "post": 50}
+DAILY_WINDOW = timedelta(hours=24)
 # Moderator decisions on a complaint (reports.action) after which the player is considered an offender.
 PENALTIES = ("warn", "chat_ban", "hide")
 
@@ -134,6 +142,17 @@ def offensive(text: str | None) -> bool:
     return any(f" {phrase} " in joined for phrase in phrases)
 
 
+def refuse_offensive(*texts: str | None) -> None:
+    """
+    text_offensive if any of the texts is an insult - for the texts with no "send anyway" (task 46.9): a club's name,
+    description and homework, a team's name, a tournament's name and description, a study room's chat and questions.
+    They are read by many at once and nobody would review a held one, so the refusal only asks to rephrase; text_flagged,
+    which also offers a moderator's review, belongs to the channels that have it (screen: messages, posts, comments).
+    """
+    if any(offensive(text) for text in texts):
+        raise DomainError("text_offensive")
+
+
 def screen(text: str | None, send_anyway: bool) -> bool:
     """True — hold. Without send_anyway an insulting text is not accepted: suggest rewriting."""
     if not offensive(text):
@@ -169,21 +188,26 @@ _SCOPES = {"dm": (DirectMessage.sender_id, DirectMessage.created_at), "post": (P
            "comment": (PostComment.author_id, PostComment.created_at)}
 
 
-async def check_quota(db: AsyncSession, user: User, scope: str) -> None:
+async def check_quota(db: AsyncSession, user: User, scope: str, now: datetime | None = None) -> None:
     """
-    Sending limit for a newcomer and an offender: if in the last hour in the section scope ("dm", "post", "comment")
-    QUOTAS[scope] has already been sent — a refusal posting_limited. Other players are not affected by the limit.
+    Sending limits in the section scope ("dm", "post", "comment"); the caller commits the new text. A newcomer or an
+    offender who sent QUOTAS[scope] in the last hour - a refusal posting_limited; anyone who sent DAILY_QUOTAS[scope] in
+    the last DAILY_WINDOW - posting_daily_limit (with the limit).
     """
-    if not await restricted(db, user):
-        return
-    # The player's row is locked until the caller commits the new text (task 39.65): parallel requests used to read the
-    # same count and all pass. Only restricted players (newcomers, offenders) take the lock.
+    # The player's row is locked (FOR NO KEY UPDATE) until the caller commits the new text (task 39.65): parallel
+    # requests used to read the same count and all pass. Everyone takes it now that everyone has a daily limit; it is
+    # one player's own row, so it only orders that player's own sends.
     await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     author, created = _SCOPES[scope]
-    since = datetime.now(UTC) - timedelta(hours=1)
-    sent = await db.scalar(select(func.count()).where(author == user.id, created > since)) or 0
-    if sent >= QUOTAS[scope]:
+    now = now or datetime.now(UTC)
+
+    async def sent_since(since: datetime) -> int:
+        return await db.scalar(select(func.count()).where(author == user.id, created > since)) or 0
+
+    if await restricted(db, user) and await sent_since(now - timedelta(hours=1)) >= QUOTAS[scope]:
         raise DomainError("posting_limited", limit=QUOTAS[scope])
+    if await sent_since(now - DAILY_WINDOW) >= DAILY_QUOTAS[scope]:
+        raise DomainError("posting_daily_limit", limit=DAILY_QUOTAS[scope])
 
 
 async def hold(db: AsyncSession, author_id: int, subject: str, text: str) -> None:

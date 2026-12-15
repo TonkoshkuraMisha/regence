@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.17.0"
+    VERSION: str = "0.18.0"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -50,9 +50,9 @@ class Settings(BaseSettings):
     # arena games with people who find no one, so a newcomer always gets a game. Off by default (CI, development); during
     # an incident the "house_bots" switch pauses new pairs without a restart (scripts/site_switches.py).
     HOUSE_BOTS: bool = False
-    # Custom tournaments any player organises (sprint 47, src/services/events.py): off until stage 1 is complete - entry
-    # by audience, rounds and the wizard; while off, the /events routes answer events_off.
-    CUSTOM_EVENTS_ENABLED: bool = False
+    # Custom tournaments any player organises (sprint 47, src/services/events.py): on (owner decision 15.12.2026); the
+    # switch stays as a kill switch - while off, the /events routes answer events_off and the menu hides the page.
+    CUSTOM_EVENTS_ENABLED: bool = True
     # The header in which the proxy in front of the server names the visitor's country (task 33.6), for example "CF-IPCountry"
     # at Cloudflare. The country from it is only offered to the player at selection; empty - no address-based hint.
     COUNTRY_HEADER: str = ""

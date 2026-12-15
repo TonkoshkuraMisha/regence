@@ -52,3 +52,58 @@ def test_the_alerts_watch_these_metrics():
     assert "regence_redis_maxmemory_bytes" in rules["RegenceRedisMemoryHigh"]["expr"]
     # Without a cap the alert above is silent; this one covers it (independent review of #854).
     assert rules["RegenceRedisNoMemoryCap"]["expr"] == "max(regence_redis_maxmemory_bytes) == 0"
+
+
+# --- Task 43.7: the disk, the host's memory and the WAL archive ------------------------------------------------------
+
+def test_archiving_fails_while_the_last_failure_is_newer_than_the_last_success():
+    from datetime import UTC, datetime
+
+    early, late = datetime(2026, 12, 15, 10, tzinfo=UTC), datetime(2026, 12, 15, 11, tzinfo=UTC)
+    assert observability.archive_failing(None, None) is False              # nothing archived yet, nothing failed
+    assert observability.archive_failing(late, early) is False             # failed once, succeeded since
+    assert observability.archive_failing(early, late) is True              # failing now
+    assert observability.archive_failing(None, early) is True              # never succeeded
+
+
+async def test_the_metric_shows_a_failing_archive_and_its_recovery(monkeypatch):
+    from datetime import UTC, datetime
+
+    early, late = datetime(2026, 12, 15, 10, tzinfo=UTC), datetime(2026, 12, 15, 11, tzinfo=UTC)
+    readings = iter([(early, late), (late, early)])
+
+    async def archiver_times():
+        return next(readings)
+
+    monkeypatch.setattr(observability, "_archiver_times", archiver_times)
+    await observability.refresh_wal_archive()
+    assert observability.WAL_ARCHIVE_FAILING._value.get() == 1.0
+    await observability.refresh_wal_archive()
+    assert observability.WAL_ARCHIVE_FAILING._value.get() == 0.0
+
+
+def test_the_disk_memory_and_archive_alerts_read_collected_metrics():
+    rules = {rule["alert"]: rule for group in yaml.safe_load((ROOT / "ops/prometheus/alerts.yml").read_text(
+        encoding="utf-8"))["groups"] for rule in group["rules"] if "alert" in rule}
+    assert rules["RegenceWalArchiveFailing"]["expr"] == "max(regence_wal_archive_failing) == 1"
+    assert "node_filesystem_avail_bytes" in rules["HostDiskSpaceLow"]["expr"]
+    assert "node_memory_MemAvailable_bytes" in rules["HostMemoryLow"]["expr"]
+    # The host metrics come from the agent's collectors: without them both alerts would never fire.
+    alloy = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
+    assert '"filesystem"' in alloy and '"meminfo"' in alloy
+
+
+def test_every_job_an_alert_names_is_a_job_the_agent_sends():
+    # The host exporter's targets bring their own job ("integrations/unix"), which beats the scrape's job_name: the host
+    # alerts (job="node") matched no series on the first day in Grafana Cloud (15.12.2026). Every job an alert reads
+    # must be set by the agent - by a scrape's job_name with targets of our own, or by an explicit relabel rule.
+    import re
+
+    alerts = (ROOT / "ops/prometheus/alerts.yml").read_text(encoding="utf-8")
+    alloy = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
+    wanted = set(re.findall(r'job="([^"]+)"', alerts))
+    assert wanted == {"regence", "node"}
+    relabelled = set(re.findall(r'target_label\s*=\s*"job"\s*\n\s*replacement\s*=\s*"([^"]+)"', alloy))
+    own_targets = {"regence"}  # prometheus.scrape "regence" lists its targets itself, so its job_name holds
+    assert wanted <= relabelled | own_targets
+    assert "targets         = discovery.relabel.host.output" in alloy

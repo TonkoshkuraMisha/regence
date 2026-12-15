@@ -5,7 +5,7 @@
 
 import {Chess} from 'chess.js';
 import {useMemo} from 'react';
-import {BOARD_THEMES, getHarmoniousPieceStyle, getPieceSvgUrl, lastMoveColor} from '../../config/boardAppearance';
+import {getHarmoniousPieceStyle, getPieceSvgUrl, lastMoveColor, boardThemeOf} from '../../config/boardAppearance';
 import {pageBackgroundStyle} from '../../config/pageBackground';
 import type {ThemePreset} from '../../config/themePresets';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
@@ -22,7 +22,7 @@ const LAST_MOVE = ['c2', 'c3'];
  * theme is replaced with walnut.
  */
 export function ThemePreview({preset, size = 168}: { preset: ThemePreset; size?: number }) {
-    const theme = BOARD_THEMES[preset.board] ?? BOARD_THEMES.walnut;
+    const theme = boardThemeOf(preset.board);
     const board = useMemo(() => new Chess(PREVIEW_FEN).board(), []);
     return (
         <div className="p-2 rounded-md" style={pageBackgroundStyle(preset.pattern, preset.palette)} data-testid={`preview-${preset.id}`}>

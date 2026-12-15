@@ -22,7 +22,8 @@ finished games and clock loop failures - src/services/game_state.py, engine time
 the number of players per day - Redis (key active_players:<UTC date>, the mark is set by src/api/deps.get_current_user).
 Task 35.17: rejected moves by reason, the lag refund of every accepted move and failed result-and-rating records -
 src/services/game_state.py; active games - the Redis set active_games, read on every /metrics request; the event-loop
-lag of each API process - watch_event_loop_lag, started by src/main.py. Every alert in ops/prometheus/alerts.yml links
+lag of each API process - watch_event_loop_lag, started by src/main.py; whether WAL archiving fails - PostgreSQL's
+pg_stat_archiver, read on every /metrics request (task 43.7). Every alert in ops/prometheus/alerts.yml links
 to its runbook (DEPLOY.md, section "Runbooks").
 """
 
@@ -144,6 +145,12 @@ REDIS_USED_MEMORY = Gauge(
 REDIS_MAX_MEMORY = Gauge(
     "regence_redis_maxmemory_bytes", "Redis memory cap (INFO maxmemory; 0 - none)", multiprocess_mode="mostrecent",
 )
+# The WAL archive (task 43.7): 1 while PostgreSQL's archiving fails - pg_stat_archiver's last failure is newer than its
+# last success. Then point-in-time recovery stops at the last archived segment, and pg_wal grows until the disk fills.
+WAL_ARCHIVE_FAILING = Gauge(
+    "regence_wal_archive_failing", "1 while PostgreSQL's WAL archiving fails (its last attempt failed)",
+    multiprocess_mode="mostrecent",
+)
 # Games between people running now: SCARD of the Redis set active_games, read on every /metrics request.
 ACTIVE_GAMES = Gauge(
     "regence_active_games", "Games between people in progress", multiprocess_mode="mostrecent",
@@ -233,6 +240,30 @@ async def refresh_scheduler_and_redis(now: float | None = None) -> None:
         REDIS_MAX_MEMORY.set(float(memory.get("maxmemory", 0)))
     except Exception as exc:  # a metric must not bring down /metrics
         logger.debug("Scheduler or Redis memory metric failed: %s", exc)
+
+
+def archive_failing(last_archived: datetime | None, last_failed: datetime | None) -> bool:
+    """Whether WAL archiving is failing now: it failed at some point and has not succeeded since."""
+    return last_failed is not None and (last_archived is None or last_failed > last_archived)
+
+
+async def _archiver_times() -> tuple[datetime | None, datetime | None]:
+    """(last_archived_time, last_failed_time) of pg_stat_archiver - a statistics view any role may read."""
+    from sqlalchemy import text
+
+    from src.db.session import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as db:
+        row = (await db.execute(text("SELECT last_archived_time, last_failed_time FROM pg_stat_archiver"))).one()
+    return row[0], row[1]
+
+
+async def refresh_wal_archive() -> None:
+    """Before serving /metrics (task 43.7): whether WAL archiving is failing (one short read of pg_stat_archiver)."""
+    try:
+        WAL_ARCHIVE_FAILING.set(1.0 if archive_failing(*await _archiver_times()) else 0.0)
+    except Exception as exc:  # a metric must not bring down /metrics; without PostgreSQL the gauge stays as it was
+        logger.debug("WAL archive metric failed: %s", exc)
 
 
 async def refresh_active_games() -> None:

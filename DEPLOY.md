@@ -380,13 +380,15 @@ players' IP addresses, PostgreSQL and Redis stay on the server. It reads Docker'
 1. Grafana Cloud: create a stack in the **EU** region (players' log lines stay in the EU). On its page note the
    Prometheus "Remote Write Endpoint" and "Username", and Loki's URL (append `/loki/api/v1/push`) and "User".
 2. Administration -> Access policies: a policy `regence-agent` with `metrics:write` and `logs:write`, a token of it in
-   a file outside the repository (`chmod 600`); a second policy `regence-rules` with `rules:read` and `rules:write`,
-   its token in another file.
+   a file outside the repository (`chmod 600`). Administration -> Service accounts: an account `regence-alert-rules`
+   with the role Editor (it reads and writes alert rules and folders), a token of it in another file.
 3. In `.env`: `COMPOSE_PROFILES=observability`, the four `GRAFANA_CLOUD_*` addresses and users,
-   `GRAFANA_CLOUD_TOKEN_FILE` and `GRAFANA_CLOUD_RULES_TOKEN_FILE` (the file paths), then `docker compose up -d`.
-4. `bash scripts/deploy/load_alert_rules.sh` - the rules of `ops/prometheus/alerts.yml` go into the namespace `regence`
-   (rerun it after every change of the file). Alerting -> Contact points: an e-mail or Telegram receiver; the default
-   notification policy sends every alert there.
+   `GRAFANA_CLOUD_TOKEN_FILE` (the file path), `GRAFANA_URL` (`https://<stack>.grafana.net`) and
+   `GRAFANA_ALERTING_TOKEN_FILE`, then `docker compose up -d`. A new token needs a minute or two before Grafana accepts it.
+4. Alerting -> Contact points: an e-mail receiver; Alerting -> Notification policies: make it the default policy's
+   contact point. Then `bash scripts/deploy/load_alert_rules.sh` - the rules of `ops/prometheus/alerts.yml` become
+   Grafana-managed rules in the folder `regence` (rerun it after every change of the file). Not the stack's Prometheus
+   ruler: its rules notify through the ruler's own Alertmanager, which has no receiver, so they reach nobody (15.12.2026).
 5. Explore -> Loki: `{component="api"} |= "client_error"` finds the page error reports; `| json | game_id="20767"`
    follows one game. The developer reads the same data through the Grafana Cloud connector of the owner's claude.ai
    account (WORKFLOW.md section 6).
@@ -584,6 +586,19 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Mitigate:** fewer engine processes or workers; move the workers to another host.
 - **Follow-up:** a scaling trigger (CPU > 70 % at peaks) — an ADR.
 
+#### HostDiskSpaceLow
+- **Players:** nothing yet; at 0 PostgreSQL refuses writes - moves, sign-ins and results fail, and the WAL archive stops.
+- **Check:** `df -h`; `du -sh "$BACKUP_DIR"/*` (snapshots, base backups, `wal`); `docker system df`.
+- **Mitigate:** `docker image prune -a` (old images), remove snapshots older than the backup retention; never delete
+  files from `pg_wal` by hand.
+- **Follow-up:** a bigger disk or off-server copies only (`--profile offsite`); a retention that fits the disk.
+
+#### HostMemoryLow
+- **Players:** everything slows down; next the kernel kills a container and its players see errors.
+- **Check:** `docker stats --no-stream` - which container; `free -m`.
+- **Mitigate:** fewer engine processes or workers; restart the container that grows.
+- **Follow-up:** memory limits per container (`mem_limit`, task 43.8) that add up below the host's memory.
+
 #### RegenceTimeoutChecksFailing
 - **Players:** flags, no-shows and abandoned games may not end on time.
 - **Check:** the api log for `timeout`; Redis health; who holds `timeouts:leader`.
@@ -614,6 +629,15 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Mitigate:** `redis-cli CONFIG SET maxmemory 600mb` and `CONFIG SET maxmemory-policy noeviction` at once; then
   `docker compose up -d redis` at a quiet moment so the command line holds it.
 - **Follow-up:** who or what removed the flag (an override file, a manual `CONFIG SET`).
+
+#### RegenceWalArchiveFailing
+- **Players:** nothing yet; point-in-time recovery cannot go past the last archived segment, and `pg_wal` grows until
+  `HostDiskSpaceLow` fires.
+- **Check:** `docker compose logs db | grep -i archive`; `docker compose exec db psql -U "$POSTGRES_USER" -c "SELECT *
+  FROM pg_stat_archiver"`; is `BACKUP_DIR/wal` mounted and writable, is its disk full?
+- **Mitigate:** fix the cause (permissions, a full disk, a missing mount); PostgreSQL retries the same segment by itself
+  and the alert clears at the next success.
+- **Follow-up:** after a long failure take a fresh base backup (section "Point-in-time recovery").
 
 #### RegenceRedisMemoryHigh
 - **Players:** nothing yet; at Redis's own cap (`REDIS_MAXMEMORY`, ~60% of the container's `REDIS_MEM_LIMIT`) Redis
@@ -734,8 +758,8 @@ six bots per conference (`PawnBot_C` 750 for newcomers ... `KingBot_C` 2000, mea
 arena: a person who finds nobody for about 8 seconds gets the bot nearest to their rating, and one bot-vs-bot game per
 conference keeps "Playing now" alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
 `site_switches.py pause house_bots` (running games are played to the end); for good: `HOUSE_BOTS=false` and a restart.
-Their strength is measured (task 41.37), but the weakest is about 1150 while beginners start at 600-1000: keep it off
-until a beginner level is added (task 41.40).
+Their strength is measured (task 41.37) and a beginner level was added (task 41.40, `PawnBot` about 750); the owner
+turned them on in production on 15.12.2026.
 
 ## 8a. Mail: e-mail confirmation and password reset
 
@@ -811,14 +835,15 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | `arena_reminders` | every minute | `notify` | a notification of an arena start to those who pressed "remind me" (5 minutes ahead) |
 | `arena_rounds` | every minute | `notify` | the next round of a running Swiss or conference match, also after a restart and with nobody on the page |
 | `archive_move_telemetry` | once a day, 03:41 UTC | `analysis` | the raw `moves` of games older than 90 days — into the summary `games.telemetry_summary`, then delete |
+| `purge_old_records` | once a day, 04:13 UTC | `analysis` | read notifications 90 days after reading and e-mail links one to two days after expiry (a day's grace, then the next daily run) are deleted (`src/services/data_retention.py`, owner decision 15.12) |
 | `index_missed_positions` | every hour, minute 47 | `analysis` | finished games the analysis task did not lay out into the position index (it failed or was lost), at most 500 a run |
 | `arena_awards` | every 5 minutes | `analysis` | prize places of finished arenas: record, notification, trophies and achievements |
-| `legends_week_start` | Monday 08:11 UTC | `analysis` | "the legends week is open" notification to players who finished a legends run in the last 4 weeks |
+| `legends_week_start` | Monday 08:11 UTC | `notify` | "the legends week is open" notification to players who finished a legends run in the last 4 weeks |
 | `review_cheater_flags` | Monday 06:07 UTC | `analysis` | old unfair-play flags (without a decision for over 60 days) go back into the moderator queue |
 | `import_subscriptions` | every hour, at minute 29 | `analysis` | the opt-in daily import from lichess and chess.com: each subscription once a day, at most 50 per run, a busy or unavailable site is left for the next hour; new games go to the background review |
 | `purge_deleted_accounts` | once a day, 04:23 UTC | `analysis` | accounts whose deletion was requested more than `ACCOUNT_DELETION_GRACE_DAYS` (10) days ago are anonymised: personal and social data erased, games kept without the name. The setting may not be below 3 (`ACCOUNT_DELETION_MIN_GRACE_DAYS`): a smaller value stops the start, since the 2-day game chat copy in Redis must expire first |
-| `expire_correspondence` | every 10 minutes (minute 3, 13, …) | `analysis` | correspondence games past the deadline of the side to move end on time (a draw if the opponent cannot mate); simul boards have no deadline |
-| `remind_correspondence` | every 10 minutes (minute 8, 18, …) | `analysis` | the side to move is reminded once per deadline, a day before it (12 hours in one-day games) - the bell and a system notification |
+| `expire_correspondence` | every 10 minutes (minute 3, 13, …) | `notify` | correspondence games past the deadline of the side to move end on time (a draw if the opponent cannot mate); simul boards have no deadline |
+| `remind_correspondence` | every 10 minutes (minute 8, 18, …) | `notify` | the side to move is reminded once per deadline, a day before it (12 hours in one-day games) - the bell and a system notification |
 
 There must be exactly one beat process per stack: two processes will send every task twice.
 
@@ -896,7 +921,7 @@ section 3). Revoke the old value at its issuer only after the new one works.
 | `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env`, `up -d backup-offsite`, then delete the old key | nothing |
 | `WEB_PUSH_PRIVATE_KEY` | only if it leaked: `scripts/dev/make_vapid_keys.py`, `.env`, `up -d` | every push subscription ends; players turn notifications on again |
 | `BREVO_WEBHOOK_TOKEN` | a new random value in `.env`, `up -d`, then the same value in the Brevo webhook address | nothing (bounces sent meanwhile are refused and retried by Brevo) |
-| Grafana Cloud tokens (`GRAFANA_CLOUD_TOKEN_FILE`, `GRAFANA_CLOUD_RULES_TOKEN_FILE`) | a new access policy token in Grafana Cloud, write it to the file, `up -d alloy`, then delete the old token | nothing (metrics and logs pause for a minute) |
+| Grafana Cloud tokens (`GRAFANA_CLOUD_TOKEN_FILE`; `GRAFANA_ALERTING_TOKEN_FILE` is a service account token) | a new access policy token in Grafana Cloud, write it to the file, `up -d alloy`, then delete the old token | nothing (metrics and logs pause for a minute) |
 
 **Security reports (task 49.5).** Vulnerabilities are reported privately through GitHub (the repository's Security tab,
 `SECURITY.md`); the site publishes the contact at `/.well-known/security.txt` (`frontend/public/.well-known/`), whose

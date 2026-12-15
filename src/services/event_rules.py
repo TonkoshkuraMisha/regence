@@ -13,11 +13,13 @@ come with task 47.6. The time control itself is checked by matchmaker.validate_t
 game between people.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
 from src.core.errors import DomainError
+from src.services import tiebreaks
 
 EventFormat = Literal["arena", "swiss"]
 
@@ -52,6 +54,13 @@ NO_SHOWS_TO_WITHDRAW = 2
 # New tournaments a day per organiser, whatever the level: a cancel-and-create loop is a spam channel too. Counted from
 # the tournaments created (cancelled ones too), so a refused attempt does not use up the day.
 CREATED_PER_DAY = 10
+# Pairs of players an organiser may keep apart in one Swiss (task 47.3c; owner decision of 10.12.2026, section 15.2:
+# "at most a few pairs" - siblings, players of one coach). More would let an organiser steer the pairing.
+FORBIDDEN_PAIRS_MAX = 10
+# Changes of the forbidden pairs (each a line of the public log) one tournament takes: three full sets. The players see
+# the newest events.LOG_SIZE lines, so endless forbid-and-allow would push the organiser's earlier actions out of their
+# sight (section 15.7: the players see every action) - the volume is limited, not the capability (owner, 10.12.2026).
+PAIR_CHANGES_MAX = 3 * FORBIDDEN_PAIRS_MAX
 
 
 @dataclass(frozen=True)
@@ -91,6 +100,8 @@ class EventSpec:
     late_rounds: int | None = None
     # Task 47.4b: the pause between a Swiss's rounds, seconds.
     round_gap_s: int = 0
+    # Task 47.3: a Swiss's tie-breaks in the organiser's order (codes of tiebreaks.TIEBREAKS); empty - the default.
+    tiebreaks: tuple[str, ...] = ()
 
 
 def level(games_played: int) -> Level:
@@ -113,8 +124,9 @@ def check_new_event(spec: EventSpec, games_played: int, upcoming: int, now: date
     Refuses a tournament the organiser may not announce, with the bound in the parameters: event_limit (as many ahead as
     the level allows), event_daily_limit (CREATED_PER_DAY), event_players_invalid, event_start_invalid (also a start
     without a time zone - it would be read as UTC and silently shift by the client's offset), event_length_invalid
-    (arena), event_rounds_invalid (Swiss), event_title_invalid. upcoming and created_today are the organiser's
-    tournaments ahead and created in the last day, counted under their lock - refusals do not use up the day.
+    (arena), event_rounds_invalid (Swiss), event_title_invalid, event_tiebreaks_invalid. upcoming and created_today are
+    the organiser's tournaments ahead and created in the last day, counted under their lock - refusals do not use up
+    the day.
     """
     allowed = level(games_played).upcoming
     if upcoming >= allowed:
@@ -143,6 +155,23 @@ def check_new_event(spec: EventSpec, games_played: int, upcoming: int, now: date
     gap_most = ROUND_GAP_S[1] if spec.format == "swiss" else 0
     if not ROUND_GAP_S[0] <= spec.round_gap_s <= gap_most:
         raise DomainError("event_round_gap_invalid", max=gap_most // 60)
+    check_tiebreaks(spec.format, spec.tiebreaks)
+
+
+def check_tiebreaks(event_format: str, codes: tuple[str, ...]) -> tuple[str, ...]:
+    """
+    The tie-breaks to store (task 47.3): a Swiss's chosen order, each code known and once, or the default order when
+    none was chosen; an arena ranks by its own rule and takes none. Refusal: event_tiebreaks_invalid.
+    """
+    if event_format != "swiss":
+        if codes:
+            raise DomainError("event_tiebreaks_invalid")
+        return ()
+    if not codes:
+        return tiebreaks.DEFAULT_ORDER
+    if len(set(codes)) != len(codes) or any(code not in tiebreaks.TIEBREAKS for code in codes):
+        raise DomainError("event_tiebreaks_invalid")
+    return codes
 
 
 def check_skip(current_round: int, rounds: int, granted: int, pending: bool) -> int:
@@ -206,3 +235,41 @@ def ends_at(spec: EventSpec, game_length: timedelta) -> datetime:
     if spec.format == "arena":
         return spec.starts_at + timedelta(minutes=spec.minutes)
     return spec.starts_at + spec.rounds * game_length
+
+
+def check_forbidden_pair(event_format: str, first: int, second: int, organiser_entry: int | None) -> tuple[int, int]:
+    """
+    A pair of entries the organiser keeps apart (task 47.3c), smaller id first as it is stored. Refusals:
+    event_pairs_swiss_only (an arena pairs whoever is free, it has no rounds to plan), event_pair_invalid (one entry
+    twice), event_pair_self - the organiser's own entry: an organiser who plays may not choose whom they avoid.
+    """
+    if event_format != "swiss":
+        raise DomainError("event_pairs_swiss_only")
+    if first == second:
+        raise DomainError("event_pair_invalid")
+    if organiser_entry in (first, second):
+        raise DomainError("event_pair_self")
+    return (first, second) if first < second else (second, first)
+
+
+def check_forbidden_count(stored: int) -> None:
+    """
+    One more forbidden pair while stored are kept: at most FORBIDDEN_PAIRS_MAX. A pair of a player who withdrew still
+    counts until the organiser lets it go (the organiser's list shows it). Refusal: event_pairs_limit.
+    """
+    if stored >= FORBIDDEN_PAIRS_MAX:
+        raise DomainError("event_pairs_limit", max=FORBIDDEN_PAIRS_MAX)
+
+
+def check_pair_changes(made: int) -> None:
+    """One more change of the forbidden pairs after made of them: at most PAIR_CHANGES_MAX. Refusal: event_pairs_changes."""
+    if made >= PAIR_CHANGES_MAX:
+        raise DomainError("event_pairs_changes", max=PAIR_CHANGES_MAX)
+
+
+def seats_to_avoid(user_pairs: Iterable[tuple[int, int]], seat_of: dict[int, int]) -> set[frozenset[int]]:
+    """
+    The pairs of seats a round keeps apart (swiss_pairing criterion 0): the organiser's forbidden pairs and the players
+    with a block between them, both given as user ids; a player without a seat in this round is no constraint.
+    """
+    return {frozenset((seat_of[a], seat_of[b])) for a, b in user_pairs if a in seat_of and b in seat_of and a != b}

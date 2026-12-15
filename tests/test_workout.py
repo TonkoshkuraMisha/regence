@@ -106,3 +106,24 @@ def test_beat_schedule_has_the_reminder():
 
     assert celery_app.conf.beat_schedule["workout-reminders"]["task"] == "workout_reminders"
     assert "workout_reminders" in celery_app.tasks
+
+
+async def test_a_workout_reminder_claimed_by_another_run_is_not_sent_again(db_session, test_user_1, puzzle, monkeypatch):
+    """Task 39.72: two overlapping runs of the daily job both read "not reminded" and both sent the reminder."""
+    from src.services import notifications
+
+    delivered = []
+
+    async def fake_deliver(user_id, notification):
+        delivered.append(user_id)
+
+    monkeypatch.setattr(notifications, "deliver", fake_deliver)
+    yesterday = NOW - timedelta(days=1, hours=1)
+    attempts(db_session, test_user_1.id, puzzle.id, yesterday, 5)
+    db_session.add(TrainerResult(user_id=test_user_1.id, trainer="coord_find", level=1, score=5, time_ms=1,
+                                 created_at=yesterday))
+    await db_session.commit()
+
+    assert await notifications.claim_once("workout_reminder", workout.day_of(NOW).isoformat(), test_user_1.id)
+    assert await workout.send_reminders(db_session, NOW) == 0
+    assert delivered == []

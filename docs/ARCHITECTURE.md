@@ -82,7 +82,7 @@ socket - the server applies a `command_id` once - so a move written into a half-
 | Players | `users`, `email_tokens`, `user_achievements`, `product_events` | `user.py`, `email_token.py`, `achievement.py`, `product_event.py` |
 | Games | `games`, `moves`, `imported_games`, `import_subscriptions` | `game.py`, `move.py`, `imported_game.py` |
 | Openings and positions | `position_stats`, `position_games`, `repertoires`, `repertoire_moves`, `repertoire_cards` | `position.py`, `repertoire.py` |
-| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_attempts`, `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `trainer.py` |
+| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_attempts`, `puzzle_attempt_totals` (attempts older than a year as counts, `data_retention.py`), `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `trainer.py` |
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
@@ -193,7 +193,8 @@ For each section: what it does → files → where the data comes from → how i
   refresh token in an HttpOnly cookie, and only its hash is stored in Redis. Every refresh rotates it (task 36.12): the
   replaced token works only for a 60-second grace (another tab), and its later use closes that device's session as
   stolen. Settings lists the signed-in devices (`GET /auth/sessions`: browser and system codes, dates) and signs any of
-  them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`). A password change, "sign out
+  them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`); at most `SESSION_DEVICES_MAX` (30)
+  devices, a sign-in past it signs the least recently used one out (task 39.88). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:
   `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (hashed like a password).
 - **Password hashes (task 35.13).** Argon2id (`src/core/security.py`); bcrypt hashes from before 35.13 still verify and
@@ -201,8 +202,10 @@ For each section: what it does → files → where the data comes from → how i
   registration, mail) count in the process when Redis is down instead of letting everything through
   (`rate_limit.ACCOUNT_GUARD_SCOPES`), and nginx limits the account routes per address in front of every process
   (`limit_req` zone `account_guard`, `frontend/nginx.conf` and `nginx_locations.inc`).
+- **Secrets compared with outside values (task 39.88).** Always `src/core/constant_time.same` (UTF-8 bytes, never
+  raises on any text); `tests/test_constant_time.py` keeps every other `compare_digest` out of `src/`.
 - **Two-step sign-in (task 35.13).** Optional for everyone, required for moderators: `src/services/two_factor.py`
-  (rules), `src/core/totp.py` (RFC 6238 codes), `src/core/secret_box.py` (the secret encrypted with a key derived from
+  (rules), `src/core/totp.py` (RFC 6238 codes; ASCII digits only), `src/core/secret_box.py` (the secret encrypted with a key derived from
   `SECRET_KEY`), routes `/auth/2fa` (`src/api/two_factor.py`), the code at `/auth/login` (form field `otp`). A code is
   accepted once (`users.totp_last_step`); 8 recovery codes, stored as hashes. Every moderator check goes through
   `two_factor.require_moderator` / `acts_as_moderator`: the role acts only with the two-step setup the owner endorsed
@@ -563,7 +566,10 @@ For each section: what it does → files → where the data comes from → how i
   filters, "Game of the day", "fun collections" (`collections.py`, the table is filled by
   `scripts/build_collections.py`).
 - **The game library** (`library.py`): a tree of collections, visibility (public, owner's, service). On import only the
-  headers and the main line are taken — comments and variations from editions are not. Pawn structure markup —
+  headers and the main line are taken — comments and variations from editions are not. Before the import the owner's
+  folders are put into one house style once (`pgn_normalize.py`, run by `scripts/normalize_library.py`): Seven Tag
+  Roster plus Elo and ECO, players as "Surname, Given names" unified by `data/library/players.json`, dates
+  "YYYY.MM.DD", headers in Latin letters only, duplicates dropped. Pawn structure markup —
   `pawn_structures.py`; theme marks (tactics that won material, from the mentor's static motif detector, no engine) —
   `game_themes.py`, column `library_games.themes`, filter `theme` of `GET /library/games`. The rules for working with materials — `docs/RESEARCH.md#review-of-the-owners-study-library-15112026`, annotations —
   `docs/RESEARCH.md#library-game-annotations---design-task-274`.
@@ -726,11 +732,11 @@ For each section: what it does → files → where the data comes from → how i
 - **The beta** (`beta.py`): invitation codes, "Report a problem", the weekly summary.
 - **Tests.** `observability`, `product_metrics`, `public_api`, `beta`, `deploy_config`.
 
-### 4.16. Custom tournaments (sprint 47, being built)
+### 4.16. Custom tournaments (sprint 47)
 
 - **What.** Any player organises a tournament (owner decisions of 10.12.2026; the concept, the wizard and the stages -
-  `docs/owner-decisions/README.md`, section 15). Behind `CUSTOM_EVENTS_ENABLED` until stage 1 is complete: while it is
-  off, `/events` answers `events_off`.
+  `docs/owner-decisions/README.md`, section 15). Switched on by the owner on 15.12.2026; `CUSTOM_EVENTS_ENABLED`
+  stays as a kill switch: while it is off, `/events` answers `events_off`.
 - **How.** An `events` row (organiser, name, description, audience, participant cap) over an arena row of its own: the
   games, clocks, points and Swiss rounds are the arena engine's (4.8). The site's schedule only touches arenas with a
   schedule key; the site's arena lists, the monthly league and the site's trophies leave custom ones and their
@@ -755,6 +761,13 @@ For each section: what it does → files → where the data comes from → how i
   two), withdrawal after two no-shows in a row (`arena_players.missed_in_row`, custom tournaments only), and the
   organiser's pause between rounds (`events.round_gap_s` up to 30 minutes; `arenas.next_round_at`, opened by the
   minute's beat task).
+- **Tie-breaks of a custom Swiss** (task 47.3b, FIDE C.07; `src/services/tiebreaks.py`, pure): Buchholz cut 1,
+  Buchholz, Sonneborn-Berger, wins, direct encounter (only when every pair of the tied group has met). The organiser
+  sets their order in the wizard (`events.tiebreaks`, codes joined by commas; checked by `event_rules.check_tiebreaks`,
+  `event_tiebreaks_invalid`; none chosen or stored - `DEFAULT_ORDER`). Opponents' points count every opponent who
+  played, a bye counts as a virtual opponent with the player's own points. `arena.ranked_with_tiebreaks` puts them
+  between points and performance and returns their values; the results rows carry `tiebreaks`, the table shows a column
+  each. A site arena or Swiss keeps its own order.
 - **Lists and the organiser** (task 47.5a): `GET /events?scope=open|for_me|mine` (open - anyone may enter; for_me -
   the club, team and invitation tournaments that let the viewer in, never a code one; mine - organised or entered,
   30 days back); `POST /events/{id}/cancel` before the start. Notifications `event_invite` and `event_cancelled`
@@ -768,19 +781,35 @@ For each section: what it does → files → where the data comes from → how i
   never an account id, so a hidden child's id does not leak) - before the start the seat is freed, after it the player
   is withdrawn and keeps every result; the player is told (`event_removed`, push too) and entry refuses them
   (`event_removed`), asked under the arena row lock that removal holds. `GET /events/{id}/log` is for the organiser,
-  whoever entered and a removed player (`event_log_closed` otherwise); hidden children's names are masked.
+  whoever entered and a removed player (`event_log_closed` otherwise); hidden children's names are masked. Task 47.5e:
+  a player the site withdraws after two no-shows (`arena.on_game_finished`) is logged as `withdrawn` (no actor, reason
+  `no_show`, same transaction); unlike `removed` it does not bar a return.
+- **Pairs kept apart** (task 47.3c; sections 15.2 and 15.4): the organiser of a Swiss keeps up to
+  `event_rules.FORBIDDEN_PAIRS_MAX` (10) pairs of entries apart - `POST /events/{id}/forbidden-pairs` and
+  `.../forbidden-pairs/remove` with two entry ids from the organiser's list, which returns them as `forbidden_pairs`.
+  Stored in `event_forbidden_pairs` (smaller entry first; an entry deleted before the start takes its pairs by the
+  foreign key cascade). Never with the organiser's own entry (`event_pair_self`: an organiser who plays does not choose
+  whom to avoid); an arena has none (`event_pairs_swiss_only`). Counted under the arena row lock, so two requests at
+  once keep the limit. The log records `pair_forbidden` / `pair_allowed` without names; a tournament takes at most
+  `PAIR_CHANGES_MAX` (30) such changes (`event_pairs_changes`), so the log the players see cannot be flooded. When a
+  round opens,
+  `arena._pairs_to_avoid` turns these pairs and every block inside the field (`contact_rules.blocked_pairs`, either
+  direction) into seats to avoid - criterion 0 of `swiss_pairing.py`, above a rematch, so such a pair still meets when
+  no other complete pairing exists. A site Swiss is unchanged.
 - **Client** (task 47.5b): `/events` (tabs open / for me / mine), `/events/new` - the wizard (presets, five steps: the
   event, who plays, the format, the time control, the review in plain words; a child gets no text fields), `/events/:id`
   - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code, cancel, the list of
-  players with removal and the log, task 47.5c). The games and
+  players with removal and the log, task 47.5c; a Swiss's pairs kept apart, task 47.3c). The games and
   the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). The menu item
   ("Play" group) appears only while the flag is on: `GET /beta/config` carries `custom_events`, and `navGroups`
   hides an item whose `feature` the server has not switched on (task 47.5d). `frontend/src/components/events/`,
   `services/events.ts`, `services/eventWizard.ts`.
-- **Files.** `src/models/event.py` (`events`, `event_invites`, `event_actions`), `src/services/event_rules.py`,
-  `src/services/events.py`,
+- **Files.** `src/models/event.py` (`events`, `event_invites`, `event_actions`, `event_forbidden_pairs`),
+  `src/services/event_rules.py`,
+  `src/services/events.py`, `src/services/tiebreaks.py`,
   `src/api/events.py`.
-- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `event_organiser_log`,
+- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `event_organiser_log`, `tiebreaks`,
+  `event_forbidden_pairs`, `swiss_pairing`,
   `integration/test_event_races`, `integration/test_event_remove_race`.
 
 ## 5. Background and scheduled tasks

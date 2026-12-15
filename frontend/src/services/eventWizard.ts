@@ -4,7 +4,8 @@
 // request body. The server checks every bound again (src/services/event_rules.py) and answers with a code and the bound;
 // these only spare the player a round trip. Components: components/events/EventWizard.tsx.
 
-import type {EventAudience, EventBody, EventFormat} from './events';
+import {TIEBREAKS} from './events';
+import type {EventAudience, EventBody, EventFormat, Tiebreak} from './events';
 
 /** The steps of the wizard, in order. */
 export const STEPS = ['event', 'players', 'format', 'control', 'review'] as const;
@@ -37,6 +38,8 @@ export interface WizardState {
     checkinMinutes: number;
     lateRounds: number | null;
     roundGapMinutes: number;
+    /** A Swiss's tie-breaks in the order the organiser set (task 47.3); the server's default order to start with. */
+    tiebreaks: Tiebreak[];
 }
 
 /** A preset fills every step at once; the player changes only what differs. */
@@ -63,8 +66,16 @@ export function initialState(now: Date = new Date()): WizardState {
     return {
         title: '', description: '', format: 'swiss', baseMinutes: 3, incrementSeconds: 2, startsAtLocal: defaultStart(now),
         maxPlayers: 16, minutes: 60, rounds: 5, audience: 'open', audienceRef: null, invites: '', checkinMinutes: 0,
-        lateRounds: null, roundGapMinutes: 0,
+        lateRounds: null, roundGapMinutes: 0, tiebreaks: [...TIEBREAKS],
     };
+}
+
+/** The tie-breaks with the one at `index` moved a place up (the first stays first). */
+export function moveUp(order: Tiebreak[], index: number): Tiebreak[] {
+    if (index <= 0 || index >= order.length) return order;
+    const next = [...order];
+    [next[index - 1], next[index]] = [next[index], next[index - 1]];
+    return next;
 }
 
 /** A preset replaces every setting it is about and resets the round settings it does not name (no stale values). */
@@ -85,12 +96,13 @@ export function startValid(state: WizardState): boolean {
 
 /** The step to go back to for a refusal of the server, so the player sees what to fix; review - for any other code. */
 const STEP_OF_CODE: Record<string, Step> = {
-    event_title_invalid: 'event', event_start_invalid: 'event', text_flagged: 'event', event_kid_mode_text: 'event',
+    event_title_invalid: 'event', event_start_invalid: 'event', text_offensive: 'event', event_kid_mode_text: 'event',
     writing_banned: 'event',
     event_players_invalid: 'players', event_invites_invalid: 'players', event_invite_unknown: 'players',
     event_audience_invalid: 'players', event_checkin_invalid: 'players', event_late_rounds_invalid: 'players',
     club_coach_only: 'players', club_not_found: 'players', event_team_only: 'players',
     event_rounds_invalid: 'format', event_length_invalid: 'format', event_round_gap_invalid: 'format',
+    event_tiebreaks_invalid: 'format',
     invalid_time_control: 'control',
 };
 export function stepOf(code: string | undefined): Step {
@@ -154,5 +166,6 @@ export function buildBody(state: WizardState, kid = false): EventBody {
         checkin_minutes: swiss ? Math.trunc(state.checkinMinutes) : 0,
         late_rounds: swiss && state.lateRounds !== null ? Math.max(0, Math.min(Math.trunc(state.lateRounds), rounds - 1)) : null,
         round_gap_s: swiss ? Math.round(state.roundGapMinutes * 60) : 0,
+        tiebreaks: swiss ? state.tiebreaks : [],
     };
 }

@@ -118,6 +118,28 @@ groups:
           description: "Above 85% for more than ten minutes: consider moving the engine workers to a separate host."
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#hostcpuhigh"
 
+      - alert: HostDiskSpaceLow
+        # Task 43.7: a filesystem of the host (job "node", ops/alloy/config.alloy) has under 10% free. The database, its
+        # WAL archive and the snapshots share it; at 0 PostgreSQL stops accepting writes - no move is saved.
+        expr: min by (instance, mountpoint) (node_filesystem_avail_bytes{job="node"} / node_filesystem_size_bytes{job="node"}) * 100 < 10
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | printf \"%.0f\" }}% free"
+          description: "Free space before PostgreSQL stops: look at the snapshots, the WAL archive and the Docker images."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#hostdiskspacelow"
+
+      - alert: HostMemoryLow
+        # Task 43.7: under 10% of the host's memory is available - next the kernel kills a container (often Redis or an
+        # engine worker).
+        expr: min by (instance) (node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"}) * 100 < 10
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} has {{ $value | printf \"%.0f\" }}% of its memory available"
+          description: "Look at docker stats: engine workers and Redis are the usual cause."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#hostmemorylow"
+
   - name: regence-correctness
     rules:
       - alert: RegenceTimeoutChecksFailing
@@ -148,6 +170,18 @@ groups:
           summary: "The scheduler (celery beat) or the notify worker has stopped"
           description: "No heartbeat for {{ $value | humanizeDuration }}: look at `docker compose ps beat worker-notify`."
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencebeatstopped"
+
+      - alert: RegenceWalArchiveFailing
+        # Task 43.7: PostgreSQL's WAL archiving has failed and not succeeded since (regence_wal_archive_failing, from
+        # pg_stat_archiver): point-in-time recovery stops at the last archived segment, and pg_wal grows until the disk
+        # fills.
+        expr: max(regence_wal_archive_failing) == 1
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "WAL archiving is failing"
+          description: "Recovery to a point in time is stuck at the last archived segment: look at the db container's log (archive_command)."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencewalarchivefailing"
 
       - alert: RegenceRedisNoMemoryCap
         # Review of 11.12.2026: Redis runs without its own cap (maxmemory 0) - it would grow until the kernel kills the

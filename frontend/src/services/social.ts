@@ -36,6 +36,8 @@ export interface Relation {
     followed_by: boolean;
     friends: boolean;
     online: boolean;
+    /** The viewer has blocked this player (task 46.8); whether they blocked the viewer is never told. */
+    blocked: boolean;
 }
 
 /** Notification kinds; the text is assembled on the client from the catalog by kind and payload fields. */

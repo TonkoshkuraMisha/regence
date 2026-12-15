@@ -62,7 +62,10 @@ async def test_pairing_and_scores(client, db_session, running, test_user_1, test
     assert await arena.waiting_ids(running.id) == set()
     record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()
 
-    # A normal game finish counts it in the arena.
+    # A normal game finish counts it in the arena - a game of at least MIN_DECISIVE_PLIES half-moves (a shorter decisive
+    # one brings no points, P2-14; tests/test_arena_fair_end.py).
+    opening = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5", "b1c3", "d7d6"]
+    await state_manager.update_game_state(game_id, {"moves_uci": " ".join(opening)})
     await state_manager.finish_game(db_session, game_id, "1-0", termination="resignation")
     await db_session.refresh(record)
     assert (record.result, record.white_points, record.black_points) == ("1-0", 2, 0)

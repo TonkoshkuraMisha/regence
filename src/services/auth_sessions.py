@@ -94,6 +94,13 @@ ROTATE_ATTEMPTS = 3
 # The player's devices: a Redis hash sessions:<user_id>, field = session id, value = JSON {k: the key of the session's
 # current token, b: browser code, o: system code, c: created, l: last used (Unix seconds)}.
 SESSIONS_PREFIX = "sessions:"
+# Most devices one player stays signed in on (task 39.88): every sign-in adds an entry, so a script signing in again and
+# again grew the hash and the device list's reads without end. A sign-in past the cap signs the least recently used
+# devices out - a volume limit, nobody is refused a sign-in.
+SESSION_DEVICES_MAX = 30
+# Most surplus devices one sign-in signs out (review of 39.88): a list grown before the cap existed is trimmed over a
+# few sign-ins instead of hundreds of WATCH/MULTI rounds inside one sign-in request.
+SESSION_EVICTIONS_PER_SIGN_IN = 20
 # Coarse device codes from the User-Agent (first match wins; the client names them). The User-Agent itself is not kept.
 BROWSERS = (("edg/", "edge"), ("opr/", "opera"), ("firefox/", "firefox"), ("chrome/", "chrome"), ("safari/", "safari"))
 SYSTEMS = (("android", "android"), ("iphone", "ios"), ("ipad", "ios"), ("windows", "windows"), ("mac os", "macos"),
@@ -150,6 +157,35 @@ async def _remember_device(user_id: int, sid: str, token_key: str, user_agent: s
     entry = _device_record(token_key, user_agent, now, created)
     await redis.hset(_sessions_key(user_id), mapping={sid: json.dumps(entry)})
     await redis.expire(_sessions_key(user_id), _ttl_s())
+    if await redis.hlen(_sessions_key(user_id)) > SESSION_DEVICES_MAX:
+        await _sign_out_least_used(user_id, keep=sid)
+
+
+def _last_used(raw: str) -> int:
+    """When a device entry was last used; an unreadable entry counts as the oldest."""
+    try:
+        return int(json.loads(raw)["l"])
+    except (ValueError, KeyError, TypeError):
+        return 0
+
+
+async def _sign_out_least_used(user_id: int, *, keep: str) -> None:
+    """
+    Signs out the least recently used devices beyond SESSION_DEVICES_MAX, never the one just signed in. Each goes
+    through revoke_session (its token and its entry together, safe against a racing refresh); an entry too broken to
+    name its token is only dropped from the list.
+    """
+    redis = redis_module.redis_client
+    entries = await redis.hgetall(_sessions_key(user_id))
+    others = sorted((sid for sid in entries if sid != keep), key=lambda sid: _last_used(entries[sid]))
+    surplus = min(max(0, len(entries) - SESSION_DEVICES_MAX), SESSION_EVICTIONS_PER_SIGN_IN)
+    for sid in others[:surplus]:
+        try:
+            if not await revoke_session(user_id, sid):
+                await redis.hdel(_sessions_key(user_id), sid)
+        except SessionStoreUnavailable:
+            # A device refreshing all the time is left for the next sign-in's pass; this sign-in is not failed for it.
+            logger.warning("Device %s of user %s kept changing; not signed out over the cap", sid, user_id)
 
 
 async def issue(user_id: int, token_version: int, user_agent: str | None = None) -> str:
@@ -162,20 +198,6 @@ async def issue(user_id: int, token_version: int, user_agent: str | None = None)
     await redis_module.redis_client.set(_key(token), _record(user_id, token_version, sid), ex=_ttl_s())
     await _remember_device(user_id, sid, _key(token), user_agent, int(time.time()))
     return token
-
-
-async def lookup(token: str | None) -> tuple[int, int] | None:
-    """(user_id, token_version) of a token that is current or within its grace; None otherwise. Changes nothing."""
-    if not token:
-        return None
-    try:
-        record = _parse(await redis_module.redis_client.get(_key(token)))
-    except Exception as exc:
-        logger.warning("Refresh session lookup failed: %s", exc)
-        return None
-    if record is None or ("g" in record and record["g"] < time.time()):
-        return None
-    return record["u"], record["v"]
 
 
 class SessionStoreUnavailable(Exception):
@@ -316,7 +338,8 @@ async def revoke(token: str | None) -> None:
 
 async def revoke_session(user_id: int, sid: str) -> bool:
     """
-    Sign a device out: its current token stops working and it leaves the list; False when there is no such session.
+    Sign a device out: its current token stops working and it leaves the list; False when there is no such session or
+    its entry names no token (the caller drops such an entry).
     Read and delete are one WATCH/MULTI transaction on the device list (review of 42.10): a refresh that rotates the token
     in between points the entry at a new key, so the delete is retried on the new one - it never deletes the old key and
     leaves the new token alive.
@@ -326,14 +349,11 @@ async def revoke_session(user_id: int, sid: str) -> bool:
         async with redis.pipeline(transaction=True) as pipe:
             await pipe.watch(_sessions_key(user_id))
             raw = await pipe.hget(_sessions_key(user_id), sid)
-            try:
-                entry = json.loads(raw) if raw else None
-            except ValueError:
-                entry = None
-            if entry is None:
+            token_key = _token_key_of(raw)
+            if token_key is None:
                 return False
             pipe.multi()
-            pipe.delete(entry["k"])
+            pipe.delete(token_key)
             pipe.hdel(_sessions_key(user_id), sid)
             try:
                 await pipe.execute()
@@ -425,12 +445,17 @@ async def devices(user_id: int, current_token: str | None, *, token_version: int
     redis = redis_module.redis_client
     current = _parse(await redis.get(_key(current_token))) if current_token else None
     out = []
-    for sid, raw in list((await redis.hgetall(_sessions_key(user_id))).items()):
+    listed: list[tuple[str, JsonObject | None]] = []
+    for sid, raw in (await redis.hgetall(_sessions_key(user_id))).items():
         try:
-            entry = json.loads(raw)
+            listed.append((sid, json.loads(raw)))
         except ValueError:
-            entry = None
-        stored = await redis.get(entry["k"]) if entry else None
+            listed.append((sid, None))
+    # Every device's token record in one round trip (task 39.88), not a GET per device.
+    token_keys = [entry["k"] for _, entry in listed if entry is not None]
+    records = dict(zip(token_keys, await redis.mget(token_keys), strict=True)) if token_keys else {}
+    for sid, entry in listed:
+        stored = records.get(entry["k"]) if entry else None
         record = _parse(stored) if stored is not None else None
         if entry is None or record is None or record["v"] < token_version:
             if entry is not None and stored is not None:

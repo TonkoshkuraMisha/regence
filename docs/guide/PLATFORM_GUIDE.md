@@ -64,7 +64,9 @@ summary. During the beta, sign-up may need an invite code.
 - **Notifications** (the bell): challenges, correspondence moves, club homework, moderation decisions.
 - **Report a problem** sends a description and the technical trail of the page to the team.
 - **The connection indicator** shows the delay to the server. During a game a badge over the board tells you when the
-  connection is lost or restored.
+  connection is lost or restored. Moves and game answers made without a connection are sent when it is back; a seek,
+  a challenge, an invitation, a rematch or a request to watch waits at most two minutes - after a longer break it is not sent, and the
+  board says so.
 
 Board pages never need scrolling: the board always fits the window.
 
@@ -77,6 +79,7 @@ Board pages never need scrolling: the board always fits the window.
 | Play | New game | `/` | Play a person (lobby, quick pairing, invitation link) or a bot; the free board |
 | Play | Tournaments | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
 | Play | Arenas | `/arenas` | Timed arenas and Swiss events against people; the monthly league |
+| Play | Tournaments by players | `/events` | Tournaments any player organises: lists, the wizard, the organiser's tools (once the site turns them on) |
 | Play | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
 | Play | Masters of the past | `/masters` | Play individual historical masters |
 | Play | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
@@ -230,19 +233,48 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 ## 9. Events
 
 - **Arenas** (`/arenas`): play game after game during a set time. A win is 2 points, a draw 1; two wins in a row
-  double your points. **Berserk** before your first move: half the time, no increment, an extra point for a win.
-  Swiss arenas are played in rounds. The top three get trophies in their profile. A finished arena shows the podium
+  double your points. A decisive game shorter than 10 half-moves and an agreed draw before move 10 bring no points to
+  either side; until then a note under "Draw" (and in an incoming draw offer) says so. **Berserk** before your first move: half the time, no increment, an extra point for a win.
+  Swiss arenas are played in rounds; a player still in another game when a round starts loses that round, and the
+  opponent scores as for a bye. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
   draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the
-  game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places. If a side does
+  game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places - in the
+  arena table a bot's row has no number, and the places count people only. If a side does
   not make its first move, the other side wins by no-show: the game shows so on the end screen, in the game history of
   the profile (without moves to view) and in the profile's totals. **Leave the arena** works at any time before the end:
   before the start your entry is simply gone; after it your games stay in the table, no new game comes, and **Come back**
   returns you while entry is open (a conference match board cannot be left). The table comes first on the arena page,
-  your row is marked and your place is named above it; after an arena game a big **Back to the tournament** button under
-  the result opens the table at your row. Under the table is the **tournament chat**: the participants write, anyone
+  your row is marked and your place is named above it. After an arena game the board takes you back to the table by itself
+  in five seconds (the big **Back to the tournament** button under the result counts them down and goes at once), opens it
+  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game. Under the table is the **tournament chat**: the participants write, anyone
   signed in reads, and a line can be reported with its flag (it is off in kid mode).
+- **Tournaments by players** (`/events`; the menu item and the card on `/tournaments` appear once the site turns the
+  feature on): any signed-in player may organise an arena (20-180 minutes) or a Swiss (3-15 rounds) with the wizard at
+  `/events/new` - presets first, then the format, who may play, the time control, the start and the rules, and a
+  summary before it is announced. How much you may organise grows with your games: up to 19 games - one tournament
+  ahead and 16 players; 20-199 - three and 64; 200 and more - five and the format's cap (arena 500, Swiss 256); at most
+  10 new tournaments a day. A club's coach organising for the club gets the second level at once. **Who may play** is
+  your choice of membership, never strength: open to all, your club, your league team, invited players (a player with a
+  block between you, either way, is not invited and is not told), or whoever has the entry code. The games are ordinary rated games; a custom tournament counts for neither the season league nor
+  the Conference Cup.
+  - *A Swiss* may ask players to **confirm presence** up to an hour before the start (round one pairs only those who
+    did), let players in late until a round you choose, and pause up to 30 minutes between rounds. A player may sit
+    out up to two rounds for half a point each, may leave at any time (results stay) and come back while entry is
+    open. Two no-shows in a row withdraw a player automatically; the log says so, and entering again brings them back.
+    Equal points are split by the **tie-breaks** the organiser orders in the wizard - Buchholz cut 1, Buchholz,
+    Sonneborn-Berger, wins, direct encounter; the table shows a column for each. Points in the table are arena points
+    (a win is 2), tie-breaks count game points (a win is 1).
+  - *The organiser* can cancel before the start, remove a player with a reason (no-show, behaviour, at the player's
+    request, another), and in a Swiss keep up to 10 pairs of players apart (siblings, one coach's students). If one of
+    two players blocked the other, the site keeps them apart too. Such a pair still meets only if every other pairing is
+    impossible.
+  - *The organiser's log* on the tournament page lists every action - announced, cancelled, a player removed and why,
+    a pair kept apart or allowed again (without names), a player withdrawn after no-shows. The organiser, every
+    participant and a removed player see it.
+  - A child in kid mode organises from presets only, with no free text, and their name as organiser is masked like
+    any hidden child's.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum over the site's arenas, Swisses and conference matches (a custom tournament does not
   count, as it does not count for the season league); on Saturdays two
@@ -278,9 +310,14 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - on the site, blue -
   playing (a click opens the game to watch), a hollow ring - offline. Only signed-in players see the dots. Settings ->
   Avatar -> "Show my online status" hides yours from everyone else.
-- **Follow, challenge, block** from a profile. A block in either direction closes challenges, simuls and clubs
-  between you.
+- **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
+  conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
+  the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
+  The same "Block" (a crossed circle, with the same question) sits next to the opponent's messages in the game chat and
+  next to someone else's post or comment; blocking from the game chat closes that chat for both of you at once.
 - **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.
+  A day holds at most 300 messages, 200 comments and 50 posts per player - far more than a conversation needs, it only
+  stops a flood.
 - **Teams** (`/teams`): a monthly league; points for games between players of different teams.
 - **Clubs and coaches** (`/clubs`): a coach leads up to 5 clubs of up to 60 students, gives homework from the course
   and trainers and sees each student's progress. Students join with the invite link; a coach may list the club in the
@@ -291,8 +328,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Leaderboard** (`/leaderboard`): rankings by time control.
 - **Reports and moderation.** Report a player or anything a player wrote for others - a message, a post, a comment,
   a study room chat line, a club's name and description, a homework, a team name (the flag next to it); moderators decide, and every penalising decision
-  comes with its reasons and a link to object within 180 days - another moderator reviews the objection. Public
-  statistics of moderation: `/transparency`.
+  comes with its reasons and a link to object within 180 days - another moderator reviews the objection. A
+  communication ban stops every text you write for others (chats, messages, posts, names and descriptions), and each
+  refusal says when it ends. Public statistics of moderation: `/transparency`.
 
 ---
 
@@ -321,12 +359,16 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   confirms the appointment, and if you turn it off and on again the owner confirms it once more (the moderation page
   says when it waits for that).
 - **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
-  sign out any one of them. A copied sign-in is closed automatically.
+  sign out any one of them. A copied sign-in is closed automatically. At most 30 devices stay signed in: a new sign-in
+  past that signs out the one used least recently.
 - **My data:** download everything the site holds about you; delete your account. A live, correspondence or simul game
   still running is finished or resigned first, so no opponent is left with a game that can never move again.
 
 **Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,
-messages and posts are erased; your games stay in your opponents' history under an anonymous name.
+messages and posts are erased; your games stay in your opponents' history, where you are shown as "Deleted player", with no profile.
+The deletion is confirmed with the password; a child's account may use the guardian code instead (a child's account made
+with Google has no password, so once the guardian closes it, it cannot be restored). An adult account made with Google
+sets a password first (Sign in → Forgot password).
 
 **On a phone:** open the site and choose "Add to home screen" / "Install" - it works like an app.
 
@@ -336,7 +378,7 @@ messages and posts are erased; your games stay in your opponents' history under 
 
 A player under 16 is registered by a parent or guardian in kid mode. In kid mode free-text chat, private messages
 and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
-follow the other player first. The child's online status dot is shown only to the players the child follows, and only
+follow the other player first. A child can still block a player, and unblock them, from that player's profile. The child's online status dot is shown only to the players the child follows, and only
 they may watch the child's live games or see them in the list of games in progress. To everyone else the child's
 profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, and in
 the games of others, in the game cards of messages and posts, and in the tables of arenas, leagues, legends weeks,
@@ -364,6 +406,8 @@ support. The link sets a new code; kid mode stays on.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
   back.
+- A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
+  link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a
   tournament game the same help (an engine hint, the mentor, analysis, a takeback) is a loss - rated, like every
   tournament game.

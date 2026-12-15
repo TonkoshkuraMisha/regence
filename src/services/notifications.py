@@ -13,18 +13,29 @@ are rewritten to the anonymous name (src/services/account_names.py, task 51.2).
 Delivery also queues a Web Push for the kinds of src/services/web_push.PUSH_KINDS when push is set up (the Celery task
 send_web_push sends it to the player's subscribed browsers).
 
+A scheduled notice (the warm-up reminder, the legends week) is claimed once per player and period with a Redis marker
+``notified:<kind>:<period>:<user id>`` (``claim_once``, task 39.72), so overlapping runs of the job never send it twice.
+
 Order in WebSocket handlers and background tasks: ``record`` -> release the database session -> ``deliver`` (the network
 must not hold a database connection). ``push`` does both steps in a row and is suitable only for HTTP handlers.
+The last filter (task 46.9): a notification of CONTACT_KINDS - one player reaching another - names its actor, and
+``record`` drops it (returns None, records nothing) when a block stands between the two or, for an invitation, the
+rules of contact_rules.may_invite refuse it (kid mode). Every channel checks this before; the filter catches a channel
+that forgot. Notifications of a game already running (a move, a draw offer, a deadline) are never dropped: a block must
+not make a player lose on time. ``deliver`` and ``push`` take the dropped None in stride.
 """
 
 import logging
 from datetime import UTC, datetime
+from typing import overload
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
 from src.models.social import Notification
+from src.models.user import User
+from src.services import contact_rules
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +47,8 @@ logger = logging.getLogger(__name__)
 # (moderation_action, DSA) and the fair-play flag set or removed, with the reason (fair_play_flag, task 36.5), custom
 # tournaments (sprint 47: an invitation, a tournament the organiser cancelled - to its players, a player the organiser
 # removed - to that player, with the reason code). A new
-# kind is added here and to the client catalogues; an unknown kind is a programmer error (assert in ``record``).
+# kind is added here and to the client catalogues; an unknown kind is a programmer error (assert in ``record``). A kind by
+# which one player reaches another also goes into CONTACT_KINDS (record then requires its actor_id).
 KINDS = ("challenge", "rematch", "tournament_round", "report_answer", "workout_reminder", "post_comment",
          "arena_reminder", "arena_podium", "legends_week", "correspondence_challenge", "correspondence_accepted",
          "correspondence_move", "correspondence_draw", "correspondence_over", "correspondence_reminder", "simul_started",
@@ -51,7 +63,15 @@ NAME_KEYS: dict[str, tuple[str, ...]] = {
     "correspondence_draw": ("opponent",), "correspondence_reminder": ("opponent",),
     "club_joined": ("username",), "simul_started": ("host",),
 }
-KEEP = 50  # how many of the latest notifications are given to the client; this module does not delete old rows from the table
+# The kinds by which one player reaches another (an actor is named): a block closes them, so record drops them when one
+# stands between the actor and the addressee. The personal invitations among them also follow kid mode (may_invite).
+CONTACT_KINDS = frozenset(("challenge", "rematch", "correspondence_challenge", "post_comment", "club_joined",
+                           "simul_started", "event_invite"))
+INVITATION_KINDS = frozenset(("challenge", "correspondence_challenge"))
+
+# How many of the latest notifications are given to the client. Old rows are not deleted here: a read one goes 90 days
+# after reading (src/services/data_retention.py), an unread one stays until it is read.
+KEEP = 50
 
 
 def view(n: Notification) -> JsonObject:
@@ -60,12 +80,36 @@ def view(n: Notification) -> JsonObject:
     return {"id": n.id, "kind": n.kind, "payload": n.payload or {}, "created_at": created, "read": n.read_at is not None}
 
 
-async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *, commit: bool = True) -> JsonObject:
+async def _closed(db: AsyncSession, actor_id: int, user_id: int, kind: str) -> bool:
+    """Whether the contact rules close this notification from actor to the addressee (the module's last filter)."""
+    if kind in INVITATION_KINDS:
+        actor, addressee = await db.get(User, actor_id), await db.get(User, user_id)
+        return actor is None or addressee is None or not await contact_rules.may_invite(db, actor, addressee)
+    return await contact_rules.blocked_either_way(db, actor_id, user_id)
+
+
+@overload
+async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *, commit: bool = True,
+                 actor_id: None = None) -> JsonObject: ...
+
+
+@overload
+async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *, commit: bool = True,
+                 actor_id: int) -> JsonObject | None: ...
+
+
+async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *, commit: bool = True,
+                 actor_id: int | None = None) -> JsonObject | None:
     """
     Records a notification (without delivery); returns its form for the client. commit=False - the record stays in the
-    caller's transaction (the caller commits together with its own changes).
+    caller's transaction (the caller commits together with its own changes). A kind of CONTACT_KINDS needs its actor_id
+    (and only it takes one); such a notification the contact rules close is not recorded - None (the module docstring).
     """
     assert kind in KINDS, kind
+    assert (kind in CONTACT_KINDS) == (actor_id is not None), kind
+    if actor_id is not None and await _closed(db, actor_id, user_id, kind):
+        logger.debug("Notification %s from user %s to user %s dropped by the contact rules", kind, actor_id, user_id)
+        return None
     notification = Notification(user_id=user_id, kind=kind, payload=payload)
     db.add(notification)
     await db.flush()
@@ -75,8 +119,13 @@ async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject,
     return view(notification)
 
 
-async def deliver(user_id: int, notification: JsonObject) -> None:
-    """Sending to open tabs - after the record and after releasing the database session (the WebSocket rule)."""
+async def deliver(user_id: int, notification: JsonObject | None) -> None:
+    """
+    Sending to open tabs - after the record and after releasing the database session (the WebSocket rule). None - a
+    notification record dropped (the last filter): nothing to send.
+    """
+    if notification is None:
+        return
     try:
         from src.services.connection_manager import manager
 
@@ -90,9 +139,10 @@ async def deliver(user_id: int, notification: JsonObject) -> None:
         await task_dispatch.schedule_web_push(user_id, notification)
 
 
-async def push(db: AsyncSession, user_id: int, kind: str, payload: JsonObject) -> JsonObject:
+async def push(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *,
+               actor_id: int | None = None) -> JsonObject | None:
     """Record (with commit) and deliver at once; the database session is not released meanwhile - see the module docstring."""
-    notification = await record(db, user_id, kind, payload)
+    notification = await record(db, user_id, kind, payload, actor_id=actor_id)
     await deliver(user_id, notification)
     return notification
 
@@ -103,10 +153,14 @@ async def latest(db: AsyncSession, user_id: int) -> JsonObject:
         select(Notification).where(Notification.user_id == user_id)
         .order_by(Notification.created_at.desc(), Notification.id.desc()).limit(KEEP)
     )).scalars().all()
-    unread = await db.scalar(
-        select(func.count()).select_from(Notification).where(Notification.user_id == user_id, Notification.read_at.is_(None))
-    ) or 0
+    unread = await db.scalar(unread_count(user_id)) or 0
     return {"unread": unread, "items": [view(n) for n in rows]}
+
+
+def unread_count(user_id: int) -> Select[tuple[int]]:
+    """The query of a player's unread notifications count; served by the partial index ix_notifications_unread."""
+    return select(func.count()).select_from(Notification).where(Notification.user_id == user_id,
+                                                                 Notification.read_at.is_(None))
 
 
 async def mark_read(db: AsyncSession, user_id: int, ids: list[int] | None) -> None:
@@ -116,3 +170,21 @@ async def mark_read(db: AsyncSession, user_id: int, ids: list[int] | None) -> No
         query = query.where(Notification.id.in_(ids))
     await db.execute(query.values(read_at=datetime.now(UTC)))
     await db.commit()
+
+
+# A scheduled notice claimed for one player and one period (task 39.72) lives this long in Redis: past the longest
+# period that uses it (a week), so the claim outlasts every run of the same period.
+ONCE_MARKER_TTL_S = 8 * 24 * 3600
+
+
+async def claim_once(kind: str, period: str, user_id: int) -> bool:
+    """
+    Whether this run may send the scheduled notice ``kind`` of ``period`` (a day, a week) to the player: an atomic SET NX
+    of a Redis marker, so two runs of the same job (two beat processes during a deploy) never both send it. The jobs
+    still skip the players their database read shows as notified; this closes the gap between that read and the write.
+    A claimed notice that then fails to send is not retried in the period - one reminder too few, never one too many.
+    """
+    from src.db import redis as redis_module
+
+    return bool(await redis_module.redis_client.set(f"notified:{kind}:{period}:{int(user_id)}", "1", nx=True,
+                                                    ex=ONCE_MARKER_TTL_S))

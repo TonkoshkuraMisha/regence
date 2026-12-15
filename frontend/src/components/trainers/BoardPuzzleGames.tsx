@@ -6,7 +6,7 @@
 
 import {useMemo, useState} from 'react';
 import {useI18n} from '../../i18n';
-import {BOARD_THEMES, getSavedBoardThemeKey} from '../../config/boardAppearance';
+import {getSavedBoardThemeKey, boardThemeOf} from '../../config/boardAppearance';
 import {
     CLOSED_TOUR_SCORE, OPEN_TOUR_SCORE, allQueenSolutions, conflicts, isClosedTour, isKnightMove, isSolved, isTour, key, knightMoves,
     placementPuzzle, solutionKey, tourSize, uncovered, warnsdorffHint,
@@ -26,7 +26,7 @@ const FILES = 'abcdefgh';
  * hint - a hint, last - the current one.
  */
 function Grid({size, render, onCell}: { size: number; render: (cell: Cell) => { label?: string; tone?: 'bad' | 'dim' | 'hint' | 'last' }; onCell: (cell: Cell) => void }) {
-    const theme = BOARD_THEMES[getSavedBoardThemeKey()] ?? BOARD_THEMES.walnut;
+    const theme = boardThemeOf(getSavedBoardThemeKey());
     const rows = Array.from({length: size}, (_, i) => size - 1 - i);
     return (
         <div className="grid w-full max-w-[460px] aspect-square rounded overflow-hidden border-2 border-black/60 select-none"

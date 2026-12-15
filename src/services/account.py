@@ -8,11 +8,12 @@ routes are in src/api/account.py.
 
 Deletion has two steps, after the practice of large chess sites (a waiting period, then erasure; games stay with the
 opponents):
-1. request_deletion (POST /account/delete with the password): the account is closed at once - users.deletion_requested_at
-   is set, all tokens are revoked (users.token_version + 1), open WebSockets are closed, fair-play sessions in Redis are
-   dropped. A closed account is hidden from others (src/services/account_state.py) and cannot log in; logging in with the
-   password during the grace period answers account_deletion_pending, and POST /auth/restore with the same password
-   cancels the request (restore). A game in progress or awaiting start refuses the request (409 account_in_game).
+1. request_deletion (POST /account/delete with the password, or on a child's account the guardian code - task 39.88):
+   the account is closed at once - users.deletion_requested_at is set, all tokens are revoked (users.token_version + 1),
+   open WebSockets are closed, fair-play sessions in Redis are dropped. A closed account is hidden from others
+   (src/services/account_state.py) and cannot log in; logging in with the password during the grace period answers
+   account_deletion_pending, and POST /auth/restore with the same password cancels the request (restore). A game in
+   progress or awaiting start refuses the request (409 account_in_game).
 2. purge_due (the daily task purge_deleted_accounts, src/worker/tasks.py) anonymises the accounts whose grace period
    (ACCOUNT_DELETION_GRACE_DAYS) has passed: anonymise. Each account is erased in its own transaction: one that fails is
    rolled back whole, logged and retried the next day, and the others go on. A request in the same session also erases
@@ -72,7 +73,14 @@ from src.models.patreon import PatreonEvent
 from src.models.personality import BotPersonality
 from src.models.product_event import ProductEvent
 from src.models.push import PushSubscription
-from src.models.puzzle import DrillRecord, PersonalPuzzle, PuzzleAttempt, PuzzleTimedScore, ThemeProgress
+from src.models.puzzle import (
+    DrillRecord,
+    PersonalPuzzle,
+    PuzzleAttempt,
+    PuzzleAttemptTotal,
+    PuzzleTimedScore,
+    ThemeProgress,
+)
 from src.models.rating_history import RatingHistory
 from src.models.repertoire import Repertoire, RepertoireCard
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation, Notification, Post, PostComment, PostLike
@@ -175,6 +183,8 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "simuls_hosted": (Simul, _owned(Simul.host_id)),
     "simul_entries": (SimulEntry, _owned(SimulEntry.user_id)),
     "teams_owned": (Team, _owned(Team.owner_id)),
+    # Puzzle attempts older than a year, as the counts they were folded into (data_retention).
+    "puzzle_attempt_totals": (PuzzleAttemptTotal, _owned(PuzzleAttemptTotal.user_id)),
 }
 # Personal tables exported by sections built by hand in export_data (or by the service that owns them).
 HAND_EXPORTED = frozenset({BotPersonality, LessonProgress, ThemeProgress, PuzzleAttempt, PersonalPuzzle, ImportedGame,
@@ -347,6 +357,7 @@ async def games_pgn(db: AsyncSession, user: User, offset: int = 0) -> tuple[str,
 PERSONAL_TABLES = (
     (BotPersonality, BotPersonality.owner_id), (LessonProgress, LessonProgress.user_id),
     (ThemeProgress, ThemeProgress.user_id), (PuzzleAttempt, PuzzleAttempt.user_id),
+    (PuzzleAttemptTotal, PuzzleAttemptTotal.user_id),
     (PersonalPuzzle, PersonalPuzzle.user_id), (ImportedGame, ImportedGame.user_id),
     (ImportSubscription, ImportSubscription.user_id),
     (DrillRecord, DrillRecord.user_id), (PuzzleTimedScore, PuzzleTimedScore.user_id),

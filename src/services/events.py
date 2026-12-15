@@ -16,13 +16,17 @@ and the site's own join route refuses a custom tournament (event_entry_only), so
 
 The organiser's log (task 47.5; section 15.7 - the players see what the organiser did): announcing, cancelling and
 removing a player with a reason code (EventAction, written in the same transaction as the action). A removed player
-cannot enter again; their games and results so far stay - a result is the server's, never the organiser's.
+cannot enter again; their games and results so far stay - a result is the server's, never the organiser's. A player
+the site withdraws after two no-shows is logged by arena.on_game_finished ("withdrawn", no actor; task 47.5e).
 
-The whole feature is behind CUSTOM_EVENTS_ENABLED (src/core/config.py) until stage 1 is complete: the pairing and
-rounds (47.3, 47.4) and the wizard (47.5).
+Forbidden pairs (task 47.3c; section 15.2): the organiser of a Swiss keeps up to event_rules.FORBIDDEN_PAIRS_MAX pairs
+of entered players apart (forbid_pair, allow_pair; never with the organiser's own entry). arena.py reads them, with the
+blocks inside the field, when it opens a round. The log shows that the pairing was changed, not whom it concerns.
+
+The whole feature is behind the CUSTOM_EVENTS_ENABLED switch (src/core/config.py), on since the owner's decision of
+15.12.2026.
 """
 
-import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -30,13 +34,14 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.arena import Arena, ArenaPlayer, ArenaReminder
 from src.models.club import Club, ClubMember
-from src.models.event import REMOVE_REASONS, Event, EventAction, EventInvite
+from src.models.event import REMOVE_REASONS, Event, EventAction, EventForbiddenPair, EventInvite
 from src.models.team import TeamMember
 from src.models.user import User
 from src.services import (
@@ -44,12 +49,14 @@ from src.services import (
     arena,
     club_rules,
     clubs,
+    contact_rules,
     event_rules,
     kid_mode,
     league,
     matchmaker,
     moderation,
     notifications,
+    tiebreaks,
 )
 
 
@@ -130,13 +137,14 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
                   audience_ref=spec.audience_ref if spec.audience in ("club", "team") else None,
                   entry_code=club_rules.new_code() if spec.audience == "code" else None,
                   checkin_minutes=spec.checkin_minutes, late_rounds=event_rules.late_rounds(spec),
-                  round_gap_s=spec.round_gap_s)
+                  round_gap_s=spec.round_gap_s,
+                  tiebreaks=",".join(event_rules.check_tiebreaks(spec.format, spec.tiebreaks)))
     db.add(event)
     await db.flush()
     db.add_all(EventInvite(event_id=event.id, user_id=user_id) for user_id in invited)
     db.add(EventAction(event_id=event.id, actor_id=organizer.id, kind="created", created_at=now))
     await db.commit()
-    await _notify(db, invited, "event_invite", {"event_id": event.id, "title": title})
+    await _notify(db, invited, "event_invite", {"event_id": event.id, "title": title}, actor_id=organizer.id)
     return await view(db, event.id, organizer, now)
 
 
@@ -157,14 +165,17 @@ def _hide_masked_ids(payload: JsonObject) -> JsonObject:
     return payload
 
 
-async def _notify(db: AsyncSession, user_ids: list[int], kind: str, payload: JsonObject) -> None:
+async def _notify(db: AsyncSession, user_ids: list[int], kind: str, payload: JsonObject,
+                  actor_id: int | None = None) -> None:
     """
     The same notification to many players (an invitation list, a cancelled tournament's field): every row is recorded
-    and committed first, then delivered - the network is never awaited with the database work open.
+    and committed first, then delivered - the network is never awaited with the database work open. ``actor_id`` names
+    the organiser for a contact kind (event_invite), so notifications.record's last filter drops it across a block.
     """
     if not user_ids:
         return
-    sent = [(user_id, await notifications.record(db, user_id, kind, payload, commit=False)) for user_id in user_ids]
+    sent = [(user_id, await notifications.record(db, user_id, kind, payload, commit=False, actor_id=actor_id))
+            for user_id in user_ids]
     await db.commit()
     for user_id, notification in sent:
         await notifications.deliver(user_id, notification)
@@ -276,17 +287,27 @@ async def _organiser_games(db: AsyncSession, organizer: User, spec: event_rules.
 
 
 async def _invited_ids(db: AsyncSession, names: tuple[str, ...], organizer_id: int) -> list[int]:
-    """The invited players by username (any case), open accounts only; event_invite_unknown names the first one missing."""
+    """
+    The invited players by username (any case), open accounts only; event_invite_unknown names the first one missing -
+    a child hidden from the organiser (kid_mode.hidden_kids) counts as missing, exactly like a name that does not exist.
+    A player with a block between them and the organiser, either way, is left off the list without a word (owner
+    decision 15.12.2026): no invitation row, so no notice and no place in their "for me" list - and the organiser, who
+    never sees the list back, does not learn of the block.
+    """
     wanted = event_rules.invite_names(names)
     found = dict((await db.execute(select(func.lower(User.username), User.id).where(
         func.lower(User.username).in_(wanted), *account_state.open_account()))).tuples().all())
+    # A child hidden from the organiser is an unknown name (task 44.5): naming one must not confirm the child exists.
+    hidden = await kid_mode.hidden_kids(db, organizer_id, found.values())
+    found = {low: user_id for low, user_id in found.items() if user_id not in hidden}
     missing = [shown for low, shown in wanted.items() if low not in found]
     if missing:
         raise DomainError("event_invite_unknown", name=missing[0])
     invited = sorted(user_id for user_id in set(found.values()) if user_id != organizer_id)
     if not invited:  # only the organiser on the list: an invitation tournament nobody else could enter
         raise DomainError("event_invites_invalid", max=len(names))
-    return invited
+    blocked = await contact_rules.blocked_among(db, organizer_id, invited)
+    return [user_id for user_id in invited if user_id not in blocked]
 
 
 # --- entry (task 47.2) --------------------------------------------------------------------------------------------
@@ -314,7 +335,7 @@ async def _is_invited(db: AsyncSession, event: Event, user: User, code: str | No
 
 async def _has_code(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
     return (event.entry_code is not None and code is not None
-            and secrets.compare_digest(club_rules.normal_code(code), event.entry_code))
+            and constant_time.same(event.entry_code, club_rules.normal_code(code)))
 
 
 # Each audience: the check and the refusal of a player it leaves out (None - it leaves nobody out). A new audience is
@@ -492,13 +513,7 @@ async def remove(db: AsyncSession, event_id: int, organizer: User, entry_id: int
         raise DomainError("event_organizer_only")
     if reason not in REMOVE_REASONS:
         raise DomainError("event_reason_invalid")
-    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
-                            .execution_options(populate_existing=True))).scalar_one()
-    await db.refresh(event)
-    if event.cancelled_at is not None:
-        raise DomainError("event_cancelled")
-    if row.finished_at is not None or (row.format not in arena.ROUND_FORMATS and now >= as_utc(row.ends_at)):
-        raise DomainError("arena_finished")
+    row = await _lock_running(db, event, row, now)
     player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.id == entry_id, ArenaPlayer.arena_id == row.id)
                                .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
     if player is None:
@@ -525,10 +540,26 @@ async def remove(db: AsyncSession, event_id: int, organizer: User, entry_id: int
     return await view(db, event.id, organizer, now)
 
 
+async def _lock_running(db: AsyncSession, event: Event, row: Arena, now: datetime) -> Arena:
+    """
+    The arena row of a tournament the organiser changes, locked until the commit (the order of advance_swiss, then any
+    entry), with the event read again under it. Refusals: event_cancelled, arena_finished.
+    """
+    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one()
+    await db.refresh(event)
+    if event.cancelled_at is not None:
+        raise DomainError("event_cancelled")
+    if row.finished_at is not None or (row.format not in arena.ROUND_FORMATS and now >= as_utc(row.ends_at)):
+        raise DomainError("arena_finished")
+    return row
+
+
 async def roster(db: AsyncSession, event_id: int, organizer: User) -> JsonObject:
     """
     The organiser's list of the players who entered, to remove one: the entry id (the handle of remove), the name,
-    withdrawn and checked in. A hidden child's name is masked as everywhere (kid_mode). Refusal: event_organizer_only.
+    withdrawn and checked in; and a Swiss's forbidden pairs as pairs of those entry ids (task 47.3c). A hidden child's
+    name is masked as everywhere (kid_mode). Refusal: event_organizer_only.
     """
     ensure_enabled()
     event, row = await _event(db, event_id)
@@ -538,10 +569,94 @@ async def roster(db: AsyncSession, event_id: int, organizer: User) -> JsonObject
                              .join(User, User.id == ArenaPlayer.user_id)
                              .where(ArenaPlayer.arena_id == row.id, ArenaPlayer.user_id != organizer.id)
                              .order_by(func.lower(User.username)))).tuples().all()
+    pairs = await _forbidden_pairs(db, event.id)
     out: JsonObject = {"players": [{"entry": entry, "username": name, "withdrawn": withdrawn is not None,
                                     "checked_in": checked is not None}
-                                   for entry, name, withdrawn, checked in rows]}
+                                   for entry, name, withdrawn, checked in rows],
+                       "forbidden_pairs": [[first, second] for first, second in pairs],
+                       "forbidden_max": event_rules.FORBIDDEN_PAIRS_MAX}
     return await kid_mode.mask_hidden_players(db, organizer.id, out)
+
+
+async def _forbidden_pairs(db: AsyncSession, event_id: int) -> list[tuple[int, int]]:
+    """A tournament's forbidden pairs as stored (smaller entry first), in the order the organiser added them."""
+    return list((await db.execute(select(EventForbiddenPair.first_entry, EventForbiddenPair.second_entry)
+                                  .where(EventForbiddenPair.event_id == event_id)
+                                  .order_by(EventForbiddenPair.id))).tuples())
+
+
+async def _pair_request(db: AsyncSession, event_id: int, organizer: User, first: int, second: int,
+                        now: datetime) -> tuple[Event, tuple[int, int]]:
+    """
+    The common part of forbid_pair and allow_pair: the organiser check, then the arena row locked (_lock_running),
+    then the pair checked against the organiser's own entry and both entries found in this tournament. Returns the
+    event and the pair as stored. Refusals: event_organizer_only, event_cancelled, arena_finished,
+    event_pairs_swiss_only, event_pair_invalid, event_pair_self, arena_not_joined (an entry not in this tournament, or
+    deleted a moment ago).
+    """
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    if event.organizer_id != organizer.id:
+        raise DomainError("event_organizer_only")
+    row = await _lock_running(db, event, row, now)
+    # The organiser's own entry is read under the lock, so it cannot be replaced between the check and the write.
+    own = await db.scalar(select(ArenaPlayer.id).where(ArenaPlayer.arena_id == row.id,
+                                                       ArenaPlayer.user_id == organizer.id))
+    pair = event_rules.check_forbidden_pair(row.format, first, second, own)
+    found = await db.scalar(select(func.count()).select_from(ArenaPlayer).where(
+        ArenaPlayer.arena_id == row.id, ArenaPlayer.id.in_(pair)))
+    if found != 2:
+        raise DomainError("arena_not_joined")
+    return event, pair
+
+
+async def _pair_changes(db: AsyncSession, event_id: int) -> int:
+    """How many times the organiser changed this tournament's forbidden pairs (the log's pair_* lines)."""
+    return await db.scalar(select(func.count()).select_from(EventAction).where(
+        EventAction.event_id == event_id, EventAction.kind.in_(("pair_forbidden", "pair_allowed")))) or 0
+
+
+async def forbid_pair(db: AsyncSession, event_id: int, organizer: User, first: int, second: int,
+                      now: datetime | None = None) -> JsonObject:
+    """
+    The organiser keeps two entered players of their Swiss apart (task 47.3c; section 15.2 of the owner's decisions):
+    from the next round the pairing does not put them together while another complete pairing exists. At most
+    event_rules.FORBIDDEN_PAIRS_MAX, counted under the arena lock, so two requests at once cannot pass the limit; a
+    repeat changes nothing. The log records the action without names (pair_forbidden); at most
+    event_rules.PAIR_CHANGES_MAX changes a tournament. Returns the organiser's list.
+    Refusals: those of _pair_request, event_pairs_limit, event_pairs_changes.
+    """
+    now = now or _now()
+    event, (low, high) = await _pair_request(db, event_id, organizer, first, second, now)
+    stored = await _forbidden_pairs(db, event.id)
+    if (low, high) not in stored:
+        event_rules.check_forbidden_count(len(stored))
+        event_rules.check_pair_changes(await _pair_changes(db, event.id))
+        db.add(EventForbiddenPair(event_id=event.id, first_entry=low, second_entry=high))
+        db.add(EventAction(event_id=event.id, actor_id=organizer.id, kind="pair_forbidden", created_at=now))
+    await db.commit()
+    return await roster(db, event.id, organizer)
+
+
+async def allow_pair(db: AsyncSession, event_id: int, organizer: User, first: int, second: int,
+                     now: datetime | None = None) -> JsonObject:
+    """
+    The organiser lets two players of their Swiss meet again (task 47.3c): the forbidden pair is deleted and logged
+    (pair_allowed); a pair that was not forbidden changes nothing. A change counts towards
+    event_rules.PAIR_CHANGES_MAX like a forbidden pair. Returns the organiser's list.
+    Refusals: those of _pair_request, event_pairs_changes.
+    """
+    now = now or _now()
+    event, (low, high) = await _pair_request(db, event_id, organizer, first, second, now)
+    if (low, high) in await _forbidden_pairs(db, event.id):
+        event_rules.check_pair_changes(await _pair_changes(db, event.id))
+    gone = await db.execute(delete(EventForbiddenPair).where(
+        EventForbiddenPair.event_id == event.id, EventForbiddenPair.first_entry == low,
+        EventForbiddenPair.second_entry == high))
+    if gone.rowcount:  # type: ignore[attr-defined]
+        db.add(EventAction(event_id=event.id, actor_id=organizer.id, kind="pair_allowed", created_at=now))
+    await db.commit()
+    return await roster(db, event.id, organizer)
 
 
 async def log(db: AsyncSession, event_id: int, viewer: User) -> JsonObject:
@@ -583,6 +698,7 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
         "max_players": event.max_players, "players": players, "organizer_id": event.organizer_id,
         "organizer": organizer,
         "checkin_minutes": event.checkin_minutes, "late_rounds": event.late_rounds, "round_gap_s": event.round_gap_s,
+        "tiebreaks": list(tiebreaks.stored_order(event.tiebreaks, row.format)),
         "next_round_at": as_utc(row.next_round_at).isoformat() if row.next_round_at else None,
         "cancelled": event.cancelled_at is not None, "arena": arena.view(row, now, open_games)}
     if viewer is None:

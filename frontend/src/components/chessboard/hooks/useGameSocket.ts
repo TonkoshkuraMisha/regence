@@ -32,6 +32,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import type {NavigateFunction} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {gameSocket} from '../../../services/gameSocket';
+import {ACTION_EXPIRED_EVENT} from '../../../services/connectionState';
 import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse, readChecked} from '../../../services/http';
@@ -76,7 +77,8 @@ const MISSING_GAME_POLLS = 2;
 /**
  * The poll tick (a WebSocket safety net). What is asked on a tick (task 41.24 - production 06.12.2026: tabs left open
  * for hours made ~300 requests per visitor, three every 1.5 s each):
- * - one's own live game (my-active) - every tick while it is on, otherwise every IDLE_POLL_EVERY_MS;
+ * - one's own live game (my-active) - every tick while it is on or the player searches (a match_found lost on the way is
+ *   caught within a tick, task 39.52), otherwise every IDLE_POLL_EVERY_MS;
  * - the lobby lists - every tick while the player searches, otherwise every IDLE_POLL_EVERY_MS;
  * - nothing at all while the tab is hidden; a tab shown again asks at once.
  */
@@ -88,6 +90,19 @@ export const POLL_TIMEOUT_MS = 5000;
 // After the player cancels a search, a lobby list that still shows the challenge comes from a poll that started before
 // the cancel, not a search to resume (resumeSearch, task 41.26): such a poll ends within POLL_TIMEOUT_MS.
 export const RESUME_AFTER_CANCEL_MS = POLL_TIMEOUT_MS + POLL_EVERY_MS;
+/**
+ * How far the clock on screen may drift from the server's before a my-active answer of the same position corrects it
+ * (task 39.71, item 2). The answer carries the clocks as they are now on the server, but it is late by the network:
+ * applied on every poll (1.5 s) the clock would twitch by the delay. Only a larger drift - an event lost, a clock
+ * shift the screen missed - is corrected, and only from an answer that came back faster than this, so its clocks are
+ * not older than the drift they correct.
+ */
+export const CLOCK_RECONCILE_MS = 2000;
+
+/** The clock to show after a same-position my-active answer: the server's when the drift is real, else the shown one. */
+export function reconciledClock(shownMs: number, serverMs: number, roundTripMs: number): number {
+    return roundTripMs < CLOCK_RECONCILE_MS && Math.abs(shownMs - serverMs) > CLOCK_RECONCILE_MS ? serverMs : shownMs;
+}
 
 /** Whether the page is in a background tab (no polling then; visibilitychange asks again when it is shown). */
 function pageHidden(): boolean {
@@ -151,8 +166,9 @@ export interface UseGameSocketOptions {
     setPendingPromotion: (p: PendingPromotion | null) => void;
     /** Clears the premove; used at the start/end of a game and on a server refusal. */
     clearPremove: () => void;
-    setWhiteTimeMs: (ms: number) => void;
-    setBlackTimeMs: (ms: number) => void;
+    /** The clock setters of useClock; the my-active reconcile reads the shown time through the updater form. */
+    setWhiteTimeMs: React.Dispatch<React.SetStateAction<number>>;
+    setBlackTimeMs: React.Dispatch<React.SetStateAction<number>>;
     setLobbyTab: (t: 'lobby' | 'live') => void;
     setShowInvitePanel: (v: boolean) => void;
     moveStartTime: React.MutableRefObject<number>;
@@ -252,6 +268,8 @@ export interface UseGameSocketResult {
     /** Chat of the game on the board (the last 50 messages); cleared on a new game and when spectating starts. */
     /** The arena of the player's game, null for any other game (snapshotArena). */
     arenaId: number | null;
+    /** Below how many half-moves an agreed draw brings no arena points; 0 - no such rule (earlyDraw.ts). */
+    earlyDrawPlies: number;
     chatMessages: ChatMessageItem[];
     chatInput: string;
     setChatInput: (v: string) => void;
@@ -327,6 +345,8 @@ export function useGameSocket({
     const [createdInviteCode, setCreatedInviteCode] = useState<string | null>(null);
     const [inviteCopied, setInviteCopied] = useState(false);
     const [berserk, setBerserk] = useState<BerserkState>(NO_BERSERK);
+    // The arena's early-draw threshold in half-moves (task 46.6); 0 outside an arena and for a spectator.
+    const [earlyDrawPlies, setEarlyDrawPlies] = useState(0);
 
     // Self-clearing statuses: their timers die with the board (task 42.20).
     const later = useLater();
@@ -467,6 +487,7 @@ export function useGameSocket({
         setIsRatedGame(data.is_rated !== false);
         // A snapshot of the same game without berserk fields (an HTTP poll) does not erase what is already known.
         if (isNewMatch || data.berserk_allowed !== undefined) setBerserk(berserkFrom(data));
+        if (isNewMatch || data.early_draw_plies !== undefined) setEarlyDrawPlies(Number(data.early_draw_plies ?? 0));
         if (isNewMatch || data.hourglass !== undefined) setHourglass(data.hourglass === true);
         setArenaId((shown) => snapshotArena(data, shown, isNewMatch));
         // The opponent dropped out before this snapshot (task 41.4): the claim panel comes back - from a reconnect's
@@ -698,6 +719,7 @@ export function useGameSocket({
             stateVersionRef.current = watchedVersion;
             setIsRatedGame(data.is_rated !== false);
             setBerserk(berserkFrom(data));
+            setEarlyDrawPlies(0);  // a spectator offers no draw
             setHourglass(data.hourglass === true);
             setArenaId(null);      // a watched game leads nowhere back: the button is the players' own
             // A spectator always watches from White's side and does not inherit the state of a previous game.
@@ -777,6 +799,23 @@ export function useGameSocket({
             setViewIndex(-1);
         };
 
+        // A lobby action that waited too long for the connection was not sent (gameSocket, task 39.71). Each undoes what
+        // it had started on this board - the seek ends the search (before the server's "connected" could re-join it),
+        // a rematch offer stops waiting, a watch request is forgotten - and the board says why; an accept of a rematch,
+        // a challenge or an invitation only says it, so the player can try again.
+        const handleActionExpired = (data: {action?: unknown}) => {
+            if (data.action === 'join_queue') {
+                searchParamsRef.current = null;
+                isSearchingRef.current = false;
+                setIsSearching(false);
+            } else if (data.action === 'offer_rematch') {
+                setRematchStatus('none');
+            } else if (data.action === 'spectate_game') {
+                spectateAskedRef.current = null;
+            }
+            setDrawOfferStatus({key: 'board.connection.actionExpired'});
+        };
+
         const handleServerError = (data: GameEvent) => {
             console.warn('Server rejected the action:', data);
             // An error reaches every tab of the player (task 51.3). One that names a game concerns only the tab with
@@ -816,10 +855,11 @@ export function useGameSocket({
                     setIsSearching(false);
                 }
             }
-            // A refused move (no code: reject_move) or a coded refusal of a move with the position (rate-limited,
+            // A refusal that carries the position - reject_move's (no code) or a coded one of a move (rate-limited,
             // malformed): the move this tab showed at once is taken back. Only onto the board of that very game, never
-            // older than what it shows (task 51.3); a refusal without a position (game_inactive) moves nothing.
-            if (data.code && !data.fen && !data.pgn) return;
+            // older than what it shows (task 51.3). A refusal without a position - coded, or reject_move's game_inactive
+            // (task 39.71: it carries a reason, not a code) - moves nothing: no "illegal move" sound, premoves kept.
+            if (!data.fen && !data.pgn) return;
             if (!isOwnGamePosition(data, gameIdRef.current, spectatingRef.current, stateVersionRef.current)) return;
             clearPremove();
             playAudio('illegal');
@@ -845,6 +885,7 @@ export function useGameSocket({
         gameSocket.on('error', handleServerError);
         gameSocket.on('move_ack', handleMoveAck);
         gameSocket.on('clock_sync', handleClockSync);
+        gameSocket.on(ACTION_EXPIRED_EVENT, handleActionExpired);
 
         return () => {
             gameSocket.off('connected', handleConnected);
@@ -866,6 +907,7 @@ export function useGameSocket({
             gameSocket.off('error', handleServerError);
             gameSocket.off('move_ack', handleMoveAck);
             gameSocket.off('clock_sync', handleClockSync);
+            gameSocket.off(ACTION_EXPIRED_EVENT, handleActionExpired);
         };
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeGame, isCurrentGameEvent, isOwnGameEvent,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
@@ -904,7 +946,8 @@ export function useGameSocket({
     }, [gameIdRef, gameOverResultRef, concludeGame, setDrawOfferStatus]);
 
     // Polling the server (a tick every POLL_EVERY_MS; what is asked on a tick - see POLL_EVERY_MS) is a WebSocket safety net and the source of the lobby lists. One's own game in progress (my-active):
-    // a new one is put on the board, a fresher version is caught up with, a vanished one is finished by summary. While a
+    // a new one is put on the board, a fresher version is caught up with, the same version corrects a drifted clock
+    // (CLOCK_RECONCILE_MS), a vanished one is finished by summary. While a
     // bot game or spectating is in progress, my-active is not polled. The lobby and Live lists are read when one has no own game against a
     // human or it is over. One poll at a time, each within POLL_TIMEOUT_MS: on a slow network they used to pile up and
     // crowd out the moves' own requests; a my-active answer about the game the board had when it was asked is dropped if
@@ -920,7 +963,8 @@ export function useGameSocket({
             if (polling || pageHidden()) return;
             const now = Date.now();
             const inGame = Boolean(gameIdRef.current) && !gameOverResultRef.current;
-            const activeDue = inGame || now - lastActiveAt >= IDLE_POLL_EVERY_MS;
+            // A search waits on a game that may start any moment: a lost match_found is caught within a tick (39.52).
+            const activeDue = inGame || isSearchingRef.current || now - lastActiveAt >= IDLE_POLL_EVERY_MS;
             const lobbyDue = isSearchingRef.current || now - lastLobbyAt >= IDLE_POLL_EVERY_MS;
             if (!activeDue && !lobbyDue) return;
             polling = true;
@@ -930,6 +974,7 @@ export function useGameSocket({
                     if (activeDue && token && !activeBot && !spectatingGameId) {
                         lastActiveAt = now;
                         const askedFor = gameIdRef.current;
+                        const askedAt = performance.now();
                         const activeRes = await apiResponse(`/profile/games/my-active`, {
                             headers: {'Authorization': `Bearer ${token}`}, signal,
                         });
@@ -943,6 +988,21 @@ export function useGameSocket({
                                     return;
                                 } else if (Number(activeData.state_version || 0) > stateVersionRef.current) {
                                     applyMoveMadeSnapshot(activeData);
+                                } else if (Number(activeData.state_version || 0) === stateVersionRef.current
+                                    && !gameOverResultRef.current && !gameSocket.hasUnansweredMove(askedFor ?? 0)) {
+                                    // The same position: its clocks correct a drifted screen (CLOCK_RECONCILE_MS). Not
+                                    // while an own move is on its way - the server still counts the mover's time. The
+                                    // updater form leaves useClock's setAt unstamped: a turn change right after may still
+                                    // charge the last tick (<= 50 ms), and the next move's absolute clocks correct it.
+                                    const roundTrip = performance.now() - askedAt;
+                                    if (activeData.white_time_ms != null) {
+                                        const serverMs = Number(activeData.white_time_ms);
+                                        setWhiteTimeMs(shown => reconciledClock(shown, serverMs, roundTrip));
+                                    }
+                                    if (activeData.black_time_ms != null) {
+                                        const serverMs = Number(activeData.black_time_ms);
+                                        setBlackTimeMs(shown => reconciledClock(shown, serverMs, roundTrip));
+                                    }
                                 }
                             } else if (gameIdRef.current && !gameOverResultRef.current) {
                                 // The game is in progress on screen, but the server no longer considers it active: game_over
@@ -999,7 +1059,7 @@ export function useGameSocket({
             stopped.abort();
         };
     }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, gameIdRef,
-        stateVersionRef, gameOverResultRef]);
+        stateVersionRef, gameOverResultRef, setWhiteTimeMs, setBlackTimeMs]);
 
     // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if
     // it had no effect after this long (review 03.12.2026, independent review of C-15).
@@ -1254,7 +1314,7 @@ export function useGameSocket({
     }, [gameId, setDrawOfferStatus, playAudio]);
 
     return {
-        arenaId, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
+        arenaId, earlyDrawPlies, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         applyMatchFoundSnapshot, applyMoveMadeSnapshot, startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,

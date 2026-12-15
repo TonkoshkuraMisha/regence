@@ -1390,6 +1390,11 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
   bit for bit against an endorsed engine, so pairings are not for FIDE rating. Tests: `tests/test_swiss_pairing.py`
   (a round worked out by the rules, whole tournaments of 8-100 players: no rematch, colours never three in a row or two
   apart).
+- **Addition (15.12.2026, task 47.3c):** a criterion above all of these - pairs the caller asks to avoid (a custom
+  Swiss's forbidden pairs and players with a block between them, owner decision of 10.12.2026, sections 15.2 and 15.4:
+  "not paired, if it is possible"). Being a weight, not a hard rule, it never leaves a player without a game: such a
+  pair still meets when no other complete pairing exists, and it outranks a rematch. FIDE C.04.3 has no such
+  criterion; it is the organiser's, as in other sites' Swiss events.
 - **Status of the first version:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
 - **Context:** Swiss events here are short and small: daily arena Swisses of 5 rounds and bot tournaments of 6 or 8
   players (4 or 5 rounds, `tournament_rules.SWISS_ROUNDS`). Their pairings are not submitted for FIDE rating.
@@ -1438,28 +1443,48 @@ newest first under this heading as `#### PM-NNN: <date> <title>`. Each systemic 
 
 #### Lessons learned
 
-Small lessons that are not worth a post-mortem: one line each, newest first - the date, the lesson, where it came from,
-the guard if there is one. A lesson a test can enforce becomes that test instead (`CLAUDE.md` 5.8). The first lines came
-from the unmerged task-route draft (#683, 08.12.2026); FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
+Small lessons that are not worth a post-mortem: one entry each, newest first - the date, the lesson, where it came from,
+and its guard: every entry ends with `Guard:` and the test files that enforce it, or `Guard: none` and why no test can
+(task 44.12, item 4; `tests/test_lessons_guarded.py` checks the form and that the named files exist). A lesson a test can
+enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
+FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 15.12.2026 - A test that sends N requests and expects the N+1-th refused depends on the wall clock when the limiter
+  counts fixed windows: train 101's CI failed on the Patreon webhook test (`[200, 200, 200]`) because its requests
+  straddled a minute. 17 such tests did not take the existing `freeze_rate_limit_window`. The window clock is now a seam
+  (`rate_limit.window_clock`) pinned for every test by an autouse fixture; never import `tests.conftest` from a test
+  module - a second import rebuilds the test database under the app. Guard: `tests/test_route_limits.py`.
+- 15.12.2026 - A rule changed by an owner decision is also asserted by tests that run only on real PostgreSQL: the
+  Swiss forfeit (#1155) passed every local test and failed train 100's CI on `tests/integration/test_arena_round_races.py`,
+  which still expected the old draw. Without a local database, search `tests/integration` for the old behaviour before
+  pushing a rule change. (43.14, P2-13) Guard: none - the integration suite in CI is the catch; the lesson is the search.
+- 15.12.2026 - Masking a view in its read route is not enough: the write routes of the same view (join, leave, start,
+  finish, create) answer with it too, and named a hidden child for a week after the reads were masked. Mask in every
+  route that returns the view, through one local helper. (44.12, item 1; found by a search agent over the name-emitting
+  services) Guard: `tests/test_kid_mask_siblings.py`, `tests/test_kid_oracles.py`.
 - 08.12.2026 - A shell heredoc running Python turns `"\n"` inside a string into a real newline and breaks a regex in the
-  file it writes; edit such lines with the editor tool. (44.5)
+  file it writes; edit such lines with the editor tool. (44.5) Guard: none - a habit of the agent's tools, not of the code.
 - 08.12.2026 - The WebSocket test runner (`tests/test_ws_actions._run`) closes its socket at the end, and a disconnect
   ends spectating: a test of "a spectator who is still watching" must add the spectator directly, or it passes without
-  checking anything. (44.4, found while writing the test)
+  checking anything. (44.4, found while writing the test) Guard: none - a property of a test helper; the helper's
+  docstring says it.
 - 08.12.2026 - A module-level client store (like `services/presence.ts`) keeps its timers between tests of one file:
-  reset it in `afterEach`, or a timer made under fake timers blocks the next test. (44.1, `Social.test.tsx`)
+  reset it in `afterEach`, or a timer made under fake timers blocks the next test. (44.1, `Social.test.tsx`) Guard: none -
+  a leaking timer shows as a failing neighbour test, which is the signal.
 - 08.12.2026 - A test that mocks `fetch` for a whole page answers every request the page makes; a new background
-  request (a poll, a store) must survive an unexpected body. (44.1, CI on `ArenaPages.test.tsx`)
+  request (a poll, a store) must survive an unexpected body. (44.1, CI on `ArenaPages.test.tsx`) Guard:
+  `frontend/src/services/__tests__/responseShape.test.ts` (the services refuse a body of the wrong shape).
 - 08.12.2026 - A new field in an API answer breaks tests that compare the whole answer; search the tests for the
-  endpoint before changing its shape. (44.1, `test_moderation.py`)
+  endpoint before changing its shape. (44.1, `test_moderation.py`) Guard: none - the failing comparison is itself the
+  catch; the lesson is to search first.
 - 08.12.2026 - A protection added on one channel must be checked on every channel that shows the same data: the
   presence dot review found the live list, PGN, summary and spectators of a child's game. Map the channels with a search
-  agent before coding. (44.1 → 44.4 → 44.5)
+  agent before coding. (44.1 → 44.4 → 44.5) Guard: `tests/test_kid_unknown_name_routes.py` (every `{username}` route),
+  `tests/test_react_name_keys.py` (table keys), `tests/test_kid_mask_siblings.py` (write answers of masked views).
 - 08.12.2026 - `gh pr update-branch` cannot update a pull request that changes a workflow file (missing `workflow` scope);
-  merge `origin/dev` locally and push. (43.1)
+  merge `origin/dev` locally and push. (43.1) Guard: none - a GitHub token scope, outside the repository.
 - 08.12.2026 - Background test runs on a 16 GB host are killed for memory; the full run's proof is CI, locally run the
-  targeted tests. (Mr Work)
+  targeted tests. (Mr Work) Guard: none - the host's memory, outside the repository.
 
 ### Launch readiness gate
 
@@ -1540,6 +1565,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-30 | The fair-play address check (`src/api/fair_play.py`, `_guard` over `state_manager.active_games_of`) does not restore a game whose Redis hash is gone: right after a Redis loss, until a move restores the game, a guest at a playing player's address gets engine analysis and no `_record_engine_signal` is written (the requester's own game is still found; the docstring says so) | 12.12.2026 (cold audit) | with the next fair-play change, or if Redis losses become more than rare |
 | TD-31 | Only `api` heals itself (`scripts/api_healthcheck.py`, task 43.8): `web` (`docker-compose.prod.yml`, service `web`) has no healthcheck, and the `worker*`/`beat` checks only mark a container unhealthy - Docker never restarts it (the compose comment at the `api` healthcheck says so). A hung nginx or a live-but-stuck worker stays down until queue-backlog or `RegenceBeatStopped` alerts, or a human, notice | 13.12.2026 (cold audit) | with the next operations change, or an autoheal sidecar if a stuck worker is ever seen |
 | TD-32 | ~~The known-device cookie (`src/services/known_device.py`, task 43.15 P2-22) is a stateless JWT valid 180 days and is not revoked by a password change or a `token_version` bump: a former intruder who once signed in keeps a failed-attempt counter of their own (`account:<key>:device:<id>`, `src/api/auth.py` `_authenticate`) next to the shared one - about twice the per-account guesses per window, still under the per-IP limit~~ — closed: the cookie carries the account's `token_version` and the sign-in refuses a stale one (a cookie from before the claim counts as version 0) | 14.12.2026 (cold audit) | closed 14.12.2026 |
+| TD-33 | Sign-out (`src/services/auth_sessions.py:308-314`) swallows a Redis failure with a warning and `POST /auth/logout` still answers 204 and clears the cookie: with Redis down the 30-day refresh record stays alive although the player sees "signed out" (only a copied cookie could use it); `auth_sessions` and `rate_limit` also read `time.time()` directly (lifetimes tested by monkeypatch, not an injected clock) | 15.12.2026 (cold audit) | with the next sessions change |
 
 #### External review of 03.12.2026
 
@@ -1619,6 +1645,7 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 15.12.2026 | Scheduled routine, Tuesday (accounts and security: `auth.py`, `deps.py`, `oauth.py`, `two_factor.py`, `account.py`, `rate_limit.py`, `fair_play.py`, `security.py`, `auth_sessions.py`, `registration.py`, `email_links.py`, `google_oauth.py`, `totp.py`) + `dev` `ef897a76`..`73ef5696` (trains 81-95, #996-#1093: the fixes of 39.79-39.85, the client answer guards of 48.16, the bot game snapshot hook, site skins, release 0.17.0): the diff read by the lead, the slice by an independent reviewer, every finding re-checked against the code | 11 / 0 (no P0; P1: 2) - checked and sound: password hashing off the loop with the dummy hash, JWT algorithm pinned and token kinds not swappable, refresh rotation and reuse (WATCH/MULTI), WebSocket ticket version and single use, TOTP step and recovery-code CAS, Google state/PKCE/nonce and `safe_next`, e-mail links used once, registration double submit, account erasure, fair-play fail-closed; in the diff: the resign/draw flag guard (`claim_game_end` gets the coerced state), the first-leave-only disconnect mark, the outsider refusal before the repeat check and `_move_ack`, the per-user remote delivery chains and backlog close, the heartbeat take-back, the arena chat audience rule (a code tournament's readers are its entrants), `drop_blocked_spectators` and the post-join block re-check, the known-device `ver` claim, the client answer guards (spot-checked against the server's nullable fields) | sprint 39: 39.86-39.88, TD-33 |
 | 14.12.2026 | Scheduled routine, Monday (live game core: `game_state.py`, `game_engine.py`, `websockets.py`, `ws_protocol.py`, `matchmaker.py`, `connection_manager.py`, `lag_probe.py`, `rating.py`, `rating_ledger.py`) + `dev` `a1ef85f0`..`ef897a76` (trains 61-80, #920-#994: tournament chat, arena leave, known device, `elo.py`, simul finish, owner share of the simulation queue, visual pass): three independent reviewers, every finding re-checked against the code | 22 / 3 (no P0; P1: 5) - not confirmed: a server close with 1000 stranding the client (already disproved 12.12), a flagged player coming back to an arena after leaving (`come_back` clears `withdrawn_at`, but `ready` calls `check_entry` and the Swiss filter `arena.py:412-421` applies `standing_players`, so no new game), `elo.py` changing any rating (values and branch order identical); checked and sound: the arena chat itself (kid mode both ways, blocks, civility, chat ban, rate limit, bounded stream with TTL in one MULTI, `since` validated) | sprint 39: 39.79-39.85, TD-32; two comments fixed (`websockets.py` pre-accept close, `known_device.py` cookie path) |
 | 13.12.2026 | Scheduled routine, Sunday (operations: `Dockerfile`, compose files, `frontend/nginx*.conf` and `*.inc`, `.github/workflows/`, `ops/prometheus/alerts.yml`, `src/main.py`, `src/core/config.py`, `DEPLOY.md`) + `dev` after the second audit of 12.12 (#911 move resend and `command_id` echo, #912 organiser log and removal, #913 events menu item, #917 resign after the end and lazy-window errors) | 10 / 8 (no P0; P1: 2) - not confirmed: `/health*` answering 405 to HEAD (whether the uptime monitor sends HEAD is not in the repository), a move ignored without an answer pinning the board through `hasUnansweredMove` (`_make_move` always answers: `move_ack`, `reject_move` or the move), a failed window chunk reloading the page (the reload once per `RELOAD_GUARD_MS`, then the window, is the design of 39.69), the `/health` location not clearing `Connection` (harmless), the echoed `command_id` (bounded by `MAX_CODE_CHARS`, sent only to the player's own tabs), remove vs join and remove vs remove (both under the arena row lock; a withdrawn player is paired neither by `arena.ready` nor by a Swiss round), kid-mode masking of the organiser's roster and log, security headers / CSP / `X-Forwarded-For` / alert metric names (all consistent) | sprint 39: 39.75-39.78, two additions to 39.73 and 39.74; TD-31 |
 | 12.12.2026 | Routine run by hand (second pass of the day), Saturday (client live game: `http.ts`, `gameSocket.ts`, `useClock.ts`, `usePremoves.ts`, the clock and time reads of `useGameSocket.ts` / `Chessboard.tsx` / `useBotGame.ts`) + `dev` after the morning audit (#910, `src/db/sampling.py`) | 2 / 5 (no P0, no P1) - not confirmed: #910 `pick_random` (even in both regimes, a join duplicate is deduplicated, the removed-row fallback is safe), the 401 repeat in `http.ts` (every 401 in `src/api` is raised before the handler acts or answers a sign-in path), the premove promotion 'q' on an ordinary move (chess.js ignores it; D7 of 07.12), two tabs firing one premove (the owner tab fires the instant the turn comes), a cancelled search re-joining after a reconnect (`searchParamsRef` is cleared first) | sprint 39: 39.73 (both findings in one task) |

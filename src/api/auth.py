@@ -41,10 +41,25 @@ from src.core.security import (
 from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.session import end_reads, get_db
-from src.models.user import User
-from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
+from src.models.user import USERNAME_COLUMN_LENGTH, User
+from src.schemas.user import (
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+    UserCreate,
+    UserResponse,
+    username_key,
+)
 from src.services import account as account_service
-from src.services import auth_sessions, ban_evasion, known_device, password_policy, registration, turnstile, two_factor
+from src.services import (
+    auth_sessions,
+    ban_evasion,
+    email_links,
+    known_device,
+    password_policy,
+    registration,
+    turnstile,
+    two_factor,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"], dependencies=[Depends(section_limit("auth"))])
@@ -111,6 +126,11 @@ async def _known_device(db: AsyncSession, request: Request, username: str, key: 
     return known_device.device_of(token, key, token_version=user.token_version or 0)
 
 
+# The longest name that can sign in: the width of users.username, not the registration cap (USERNAME_MAX_LENGTH) - names
+# registered before the cap was lowered, or grown by NFKC normalisation, are longer and must still sign in (task 39.86).
+LOGIN_NAME_MAX_LENGTH = USERNAME_COLUMN_LENGTH
+
+
 async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, db: AsyncSession,
                         otp: str | None = None, refuse_pending_deletion: bool = False) -> User:
     """
@@ -130,6 +150,10 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
         settings.RATE_LIMIT_LOGIN_PER_IP, settings.RATE_LIMIT_LOGIN_WINDOW_S,
         "too_many_login_attempts",
     )
+    if len(form_data.username.strip()) > LOGIN_NAME_MAX_LENGTH:
+        # No account has such a name: the answer of a wrong name, before the name reaches the limiter's keys, the device
+        # check or a query (task 39.86: a 1 MB name made a 1 MB Redis key per request).
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "login_failed", headers={"WWW-Authenticate": "Bearer"})
     key = username_key(form_data.username)
     account_key = f"account:{key}"
     # Only the sign-in splits its counter by device: the other checks of the account's secret (password change, account
@@ -349,6 +373,8 @@ async def change_password(
 
     password_policy.ensure_acceptable(payload.new_password, current_user.username)  # task 41.30
     current_user.hashed_password = await hash_password(payload.new_password)
+    # A reset letter sent before the change must not undo it (task 39.88); committed with the revocation below.
+    await email_links.spend_unused(db, current_user.id, email_links.RESET)
     await auth_sessions.revoke_everywhere(db, current_user)
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.
     auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version,

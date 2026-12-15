@@ -373,3 +373,15 @@ async def test_the_owner_appoints_and_dismisses_a_moderator_with_an_audit_row(cl
     logged = (await db_session.execute(_select(ModerationLogEntry.action).where(
         ModerationLogEntry.target_id == player.id).order_by(ModerationLogEntry.id))).scalars().all()
     assert logged == ["appoint_mod", "revoke_mod"]
+
+
+async def test_a_code_in_other_digits_is_a_wrong_code_not_an_error(client, player):
+    """Task 39.88: six Arabic-Indic digits passed isdigit() and made compare_digest raise - a 500 on every code field."""
+    arabic = "\u0661\u0662\u0663\u0664\u0665\u0666"
+    setup = client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD})
+    assert setup.status_code == 200
+    wrong = client.post(f"{API}/enable", headers=_headers(player), json={"code": arabic})
+    assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "two_factor_invalid"
+    await _turn_on(client, player)
+    refused = _login(client, arabic)
+    assert refused.status_code == 401 and refused.json()["detail"]["code"] == "two_factor_invalid"

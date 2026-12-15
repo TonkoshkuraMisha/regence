@@ -4,9 +4,11 @@
 // automatically (a pause from RECONNECT_DELAY_MS doubling up to MAX_RECONNECT_DELAY_MS, with a random spread; longer after
 // a "too often" refusal) with the newest access token - a 401 on the ticket refreshes the session once before it means
 // logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); a ticket request
-// unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28); messages sent
+// unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28), and an
+// answer without a ticket (a proxy page) is a failed attempt, retried after the pause (48.16); messages sent
 // while offline are flushed
-// once connected (chat and probes bounded by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS; game actions always wait - 39.31). Components subscribe to events by name (on / off) and send actions via send(name,
+// once connected (chat and probes bounded by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS; game actions always wait - 39.31). Components subscribe to events by name (on / off; a SocketListener declares the fields it reads,
+// never `any` - 48.16) and send actions via send(name,
 // data). Server — src/api/websockets.py: the action name is looked up in ACTION_HANDLERS, replies and broadcasts arrive
 // as messages {event: name, ...data}; a subscription to '*' receives all events. Each listener gets the event on its
 // own: one that throws is logged with the event name and does not keep it from the others (39.30).
@@ -34,7 +36,7 @@ import {apiResponse} from './http';
 import {withTimeLimit} from './timeLimit';
 import {clearToken, getToken, onTokenChange, refreshOutcome, tokenSubject} from './authToken';
 import {addBreadcrumb} from './breadcrumbs';
-import {CONNECTION_STATE_EVENT} from './connectionState';
+import {ACTION_EXPIRED_EVENT, CONNECTION_STATE_EVENT} from './connectionState';
 import {PROTOCOL_VERSION} from './wsProtocol';
 import {isRecord} from './responseShape';
 import type {ConnectionState} from './connectionState';
@@ -42,7 +44,15 @@ import type {ConnectionState} from './connectionState';
 /** Milliseconds on a monotonic clock: ages and silences, never the wall-clock time (task 39.73). */
 const monotonicNow = (): number => performance.now();
 
-type EventCallback = (data: any) => void;
+/**
+ * A listener of one server event (task 48.16). The frame reaching it is already a checked object (see dispatch); the
+ * listener declares the fields it reads, every one optional, and still checks their values - so a listener without a
+ * declared shape gets Record<string, unknown>, never an unchecked `any`. The shapes follow the server's events
+ * (src/api/websockets.py; the protocol version is pinned by wsProtocol.ts).
+ */
+export type SocketListener<T extends object = Record<string, unknown>> = (data: T) => void;
+/** How listeners of any shape are kept: dispatch hands each the checked frame (one narrowing, in one place). */
+type StoredListener = (data: Record<string, unknown>) => void;
 
 /** Pause before reconnecting after a drop or a failed ticket issue; it doubles with every failure in a row. */
 const RECONNECT_DELAY_MS = 1500;
@@ -103,6 +113,18 @@ interface UnansweredMove {
 export const MAX_PENDING_MESSAGES = 50;
 /** A droppable action that waited longer than this is not sent on reconnect. */
 export const PENDING_MAX_AGE_MS = 30_000;
+/**
+ * Lobby actions that start something new - a seek, a challenge, an invitation, a rematch, watching a game (task 39.71).
+ * Queued while offline, one used to go out whenever the network came back, an hour later too: the player was suddenly
+ * in a game they had forgotten. Past LOBBY_ACTION_MAX_AGE_MS one is not sent; listeners of ACTION_EXPIRED_EVENT hear
+ * which, so the board stops "searching" and says so. In-game actions (a move, a resignation, a draw answer) are never
+ * dropped: the server refuses them itself once the game moved on.
+ */
+export const EXPIRING_WHILE_WAITING: ReadonlySet<string> = new Set([
+    'join_queue', 'create_invite', 'accept_invite', 'accept_challenge', 'offer_rematch', 'accept_rematch', 'spectate_game',
+]);
+/** How long a lobby action may wait for the connection: a short drop keeps it, a long absence does not. */
+export const LOBBY_ACTION_MAX_AGE_MS = 120_000;
 
 /** The server answered 401 to the ticket request: the token expired or was revoked. */
 class AuthExpiredError extends Error {}
@@ -125,7 +147,11 @@ async function fetchWsTicket(token: string): Promise<string> {
         if (res.status === 401) throw new AuthExpiredError('Session expired');
         if (res.status === 429) throw new RateLimitedError('Too many reconnects');
         if (!res.ok) throw new Error(`ws-ticket: HTTP ${res.status}`);
-        const data = await res.json();
+        const data: unknown = await res.json();
+        // An answer without a ticket would open a socket the server refuses: fail here, and the reconnect pause applies.
+        if (!isRecord(data) || typeof data.ticket !== 'string' || !data.ticket) {
+            throw new Error('ws-ticket: unexpected answer');
+        }
         return data.ticket;
     });
 }
@@ -138,8 +164,8 @@ class GameWebSocketService {
     private currentUser: string | null = null;
     // Reconnects failed in a row since the last open connection: the pause grows with it.
     private failures = 0;
-    private listeners: { [event: string]: EventCallback[] } = {};
-    private pendingMessages: {text: string; at: number; droppable: boolean}[] = [];
+    private listeners: { [event: string]: StoredListener[] } = {};
+    private pendingMessages: {text: string; action: string; at: number; droppable: boolean}[] = [];
     // Moves sent and not yet answered, oldest first (task 39.67).
     private unanswered: UnansweredMove[] = [];
     // How many board components of this tab are shown (setBoard); above zero the socket is a board for the server.
@@ -192,7 +218,7 @@ class GameWebSocketService {
      * Hands an event to each listener on its own: one that throws is logged with the event's name and the others still
      * get it (task 39.30 - one throwing listener used to cut the rest off, logged as a JSON error).
      */
-    private dispatch(callbacks: EventCallback[] | undefined, data: Record<string, unknown>) {
+    private dispatch(callbacks: StoredListener[] | undefined, data: Record<string, unknown>) {
         for (const callback of [...(callbacks ?? [])]) {
             try {
                 callback(data);
@@ -301,14 +327,21 @@ class GameWebSocketService {
             this.lastFrameAt = monotonicNow();
             this.resendUnanswered(socket);
             const oldest = monotonicNow() - PENDING_MAX_AGE_MS;
+            const oldestLobby = monotonicNow() - LOBBY_ACTION_MAX_AGE_MS;
             let stale = 0;
+            const expired: string[] = [];
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
                 const msg = this.pendingMessages.shift();
                 if (!msg) continue;
                 if (msg.droppable && msg.at < oldest) stale += 1;
+                else if (EXPIRING_WHILE_WAITING.has(msg.action) && msg.at < oldestLobby) expired.push(msg.action);
                 else socket.send(msg.text);
             }
             if (stale) console.warn(`Dropped ${stale} chat line(s) or probe(s) that waited too long for the connection`);
+            for (const action of expired) {
+                addBreadcrumb('socket', `dropped a stale ${action}`);
+                this.dispatch(this.listeners[ACTION_EXPIRED_EVENT], {event: ACTION_EXPIRED_EVENT, action});
+            }
             for (const move of this.unanswered) {
                 if (move.socket !== null) continue;
                 move.socket = socket;                                          // the queued ones went out just now
@@ -345,7 +378,7 @@ class GameWebSocketService {
                 this.send('pong', {n: data.n});
                 return;
             }
-            if (eventType !== 'clock_update') addBreadcrumb('socket', `event ${eventType}`);
+            addBreadcrumb('socket', `event ${eventType}`);
             this.dispatch(this.listeners[eventType], data);
             this.dispatch(this.listeners['*'], data);
         };
@@ -466,19 +499,24 @@ class GameWebSocketService {
         }
     }
 
-    /** Subscribe to a server event by name ('*' — to all); subscribing again with the same function is not duplicated. */
-    on(event: string, callback: EventCallback) {
+    /**
+     * Subscribe to a server event by name ('*' — to all); subscribing again with the same function is not duplicated.
+     * T is the shape the listener reads (SocketListener): the one place a checked frame is handed over as that shape.
+     */
+    on<T extends object = Record<string, unknown>>(event: string, callback: SocketListener<T>) {
+        const stored = callback as StoredListener;
         if (!this.listeners[event]) {
             this.listeners[event] = [];
         }
-        if (!this.listeners[event].includes(callback)) {
-            this.listeners[event].push(callback);
+        if (!this.listeners[event].includes(stored)) {
+            this.listeners[event].push(stored);
         }
     }
 
-    off(event: string, callback: EventCallback) {
+    off<T extends object = Record<string, unknown>>(event: string, callback: SocketListener<T>) {
         if (!this.listeners[event]) return;
-        this.listeners[event] = this.listeners[event].filter(cb => cb !== callback);
+        const stored = callback as StoredListener;
+        this.listeners[event] = this.listeners[event].filter(cb => cb !== stored);
     }
 
     /** Whether a move of this game was sent and has no answer yet (task 39.67): the game hook keeps it on the board. */
@@ -540,7 +578,7 @@ class GameWebSocketService {
     /**
      * Send an action {action, v, ...payload} (v - the protocol version, services/wsProtocol.ts). Without an open connection the message waits in the queue and is sent after
      * connecting (the connection is started right here); only chat and probes (DROPPABLE_WHILE_WAITING) are bounded
-     * by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS. If the player is not logged in, the message is lost with a console entry.
+     * by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS, and lobby actions (EXPIRING_WHILE_WAITING) by LOBBY_ACTION_MAX_AGE_MS. If the player is not logged in, the message is lost with a console entry.
      */
     private encode(action: string, payload: Record<string, unknown> = {}): string {
         return JSON.stringify({action, v: PROTOCOL_VERSION, ...payload});
@@ -572,7 +610,12 @@ class GameWebSocketService {
         const fallbackToken = this.currentToken || getToken();
         if (fallbackToken) {
             const droppable = DROPPABLE_WHILE_WAITING.has(action);
-            this.pendingMessages.push({text: serialized, at: monotonicNow(), droppable});
+            // A newer lobby action of the same kind replaces a waiting one (a second "Play" while offline): the old copy
+            // would otherwise expire on reconnect and its report end the search the new one has just started.
+            if (EXPIRING_WHILE_WAITING.has(action)) {
+                this.pendingMessages = this.pendingMessages.filter((m) => m.action !== action);
+            }
+            this.pendingMessages.push({text: serialized, action, at: monotonicNow(), droppable});
             if (droppable && this.pendingMessages.filter((m) => m.droppable).length > MAX_PENDING_MESSAGES) {
                 this.pendingMessages.splice(this.pendingMessages.findIndex((m) => m.droppable), 1);
                 console.warn('Dropped the oldest chat line waiting for the connection: too many are waiting');

@@ -3,7 +3,7 @@
 // validation catalog with the field name, an unknown code → the server's English text, service exceptions → UiError.
 
 import {describe, expect, it} from 'vitest';
-import {makeI18n, renderUiMessage, type Language} from '../../i18n';
+import {formatDate, makeI18n, renderUiMessage, type Language} from '../../i18n';
 import {
     UiError,
     apiErrorMessage,
@@ -94,5 +94,14 @@ describe('exceptions', () => {
         const ui = {key: 'serverErrors.personality_duplicate' as const};
         expect(errorMessage(new UiError(ui), 'workshop.saveFailed')).toBe(ui);
         expect(errorMessage(new TypeError('Failed to fetch'), 'workshop.saveFailed')).toEqual({key: 'workshop.saveFailed'});
+    });
+});
+
+describe('a date parameter of a server error (task 46.9)', () => {
+    it('the end of a ban and the day of deletion are shown in the site\'s date style, not as ISO', () => {
+        const until = '2026-12-20T10:00:00+00:00';
+        expect(render({code: 'writing_banned', params: {until}})).toBe(
+            `A moderator has suspended your messages and texts for other players until ${formatDate('en', until, 'dateTime')}`);
+        expect(render({code: 'account_deletion_pending', params: {delete_after: '2026-12-30'}})).toContain('30 Dec 2026');
     });
 });

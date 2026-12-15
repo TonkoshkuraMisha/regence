@@ -78,9 +78,12 @@ async def test_foreign_or_missing_invite_is_rejected(client, token_user_1, token
     assert self_call.json()["detail"]["code"] == "cannot_challenge_self"
 
 
-async def test_notifications_are_private_and_marked_selectively(client, token_user_1, test_user_1, db_session):
-    first = await notifications.record(db_session, test_user_1.id, "rematch", {"from": "x", "game_id": 1})
-    await notifications.record(db_session, test_user_1.id, "rematch", {"from": "y", "game_id": 2})
+async def test_notifications_are_private_and_marked_selectively(client, token_user_1, test_user_1, test_user_2,
+                                                                db_session):
+    first = await notifications.record(db_session, test_user_1.id, "rematch", {"from": "x", "game_id": 1},
+                                       actor_id=test_user_2.id)
+    await notifications.record(db_session, test_user_1.id, "rematch", {"from": "y", "game_id": 2},
+                               actor_id=test_user_2.id)
     read = client.post(f"{API}/notifications/read", json={"ids": [first["id"]]}, headers=auth(token_user_1)).json()
     assert read["unread"] == 1
     assert [n["payload"]["from"] for n in read["items"]] == ["y", "x"]   # newest first
@@ -105,7 +108,10 @@ async def _invite(user):
 
 async def test_a_block_either_way_closes_challenges_without_telling_which(client, token_user_1, token_user_2, test_user_1,
                                                                           test_user_2, db_session):
-    """Task 36.1: a blocked player cannot reach the blocker with invitations, nor the blocker the blocked one."""
+    """
+    Task 36.1: a blocked player cannot reach the blocker with invitations, nor the blocker the blocked one. The blocked
+    one gets challenge_closed, which does not reveal the block; the blocker is told it was their own block (46.8).
+    """
     from src.models.social import Block
 
     db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
@@ -114,7 +120,7 @@ async def test_a_block_either_way_closes_challenges_without_telling_which(client
     assert refused.status_code == 403 and refused.json()["detail"]["code"] == "challenge_closed"
     reverse = client.post(f"{API}/challenge/player1", json={"code": await _invite(test_user_2)},
                           headers=auth(token_user_2))
-    assert reverse.json()["detail"]["code"] == "challenge_closed"
+    assert reverse.status_code == 403 and reverse.json()["detail"]["code"] == "contact_you_blocked"
 
 
 async def test_a_child_is_challenged_only_by_players_the_child_follows(client, token_user_1, token_user_2, test_user_1,
@@ -151,3 +157,15 @@ async def test_a_child_is_found_only_by_players_the_child_follows(client, token_
     client.post(f"{API}/follow/player1", headers=auth(token_user_2))
     chosen = client.get(f"{API}/search", params={"q": "player2"}, headers=auth(token_user_1)).json()["players"]
     assert [p["username"] for p in chosen] == ["player2"]
+
+
+def test_the_relation_tells_whom_i_blocked_and_never_who_blocked_me(client, test_user_1, test_user_2, token_user_1,
+                                                                       token_user_2):
+    """Task 46.8: the profile offers block / unblock from the relation; the blocked side learns nothing."""
+    me, them = auth(token_user_1), auth(token_user_2)
+    assert client.get(f"{API}/relation/player2", headers=me).json()["blocked"] is False
+    assert client.post("/api/v1/messages/block/player2", headers=me).status_code == 200
+    assert client.get(f"{API}/relation/player2", headers=me).json()["blocked"] is True
+    assert client.get(f"{API}/relation/player1", headers=them).json()["blocked"] is False   # the other side: nothing
+    assert client.delete("/api/v1/messages/block/player2", headers=me).status_code == 200
+    assert client.get(f"{API}/relation/player2", headers=me).json()["blocked"] is False

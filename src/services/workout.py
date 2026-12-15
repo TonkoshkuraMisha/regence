@@ -131,7 +131,8 @@ def utcnow() -> datetime:
 async def send_reminders(db: AsyncSession, now: datetime) -> int:
     """
     Warm-up reminder (a scheduled Celery beat task, once a day): to players with a running streak who have not yet warmed
-    up today; no more than one reminder a day. Returns the number sent.
+    up today; no more than one reminder a day, also when two runs overlap (notifications.claim_once). Returns the number
+    sent.
     """
     from src.models.social import Notification
     from src.services import notifications
@@ -148,6 +149,8 @@ async def send_reminders(db: AsyncSession, now: datetime) -> int:
         done, streak = await streak_status(db, user_id, now)
         if done or streak == 0:
             continue
+        if not await notifications.claim_once("workout_reminder", today.isoformat(), user_id):
+            continue            # another run of today's job has it (task 39.72)
         notification = await notifications.record(db, user_id, "workout_reminder", {"streak": streak})
         await notifications.deliver(user_id, notification)
         sent += 1
