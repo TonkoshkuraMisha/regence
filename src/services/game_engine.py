@@ -12,6 +12,10 @@ without an engine.
   by repetition and by 50 moves are awarded automatically, without a claim, but only when the position has already arisen on
   the board.
   Repetition cannot be checked from a single position, so restore_board replays the game from the PGN.
+  The replay grows with the game and runs on the event loop for every move (task 39.47: ~1.5 ms at 131 half-moves), so
+  process_move keeps the board after each move in a small per-process cache (BoardCache) keyed by the start position,
+  the move list and the position: the next move of the game copies it (~0.2 ms) instead of replaying; a miss (another
+  worker, a restart, an evicted game) replays as before.
 * flag_outcome -- time ran out: a loss, except when the opponent cannot deliver mate by any
   sequence of moves -- then a draw (FIDE rule 6.9).
 * A starting position of a game with odds or from a custom position is checked for validity by the rules
@@ -19,7 +23,8 @@ without an engine.
 * normalize_pgn_text -- a game in canonical form so that extra blank lines do not break reading.
 * normalize_result -- a result from a foreign PGN is mapped to one of GAME_RESULTS.
 
-The module takes no data from the DB, Redis or settings: everything comes from arguments. Called by src/api/bots.py,
+The module takes no data from the DB, Redis or settings: everything comes from arguments (the board cache holds only
+boards this process built from them; process_move itself is called only by game_state). Called by src/api/bots.py,
 websockets.py and
 analysis.py; the services game_state, matchmaker, analysis_service, library, game_import, mate_finder, move_check, odds,
 personal_puzzles; the game and imported_game models (the GAME_RESULTS set of results) and src/db/seed.py.
@@ -28,6 +33,7 @@ personal_puzzles; the game and imported_game models (the GAME_RESULTS set of res
 import io
 import logging
 import re
+from collections import OrderedDict
 from typing import Any
 
 import chess
@@ -334,6 +340,45 @@ def flag_outcome(board_fen: str | None, flagged_color: str) -> tuple[str, Termin
     return (GameResult.BLACK_WINS if flagged_color == "white" else GameResult.WHITE_WINS), Termination.TIMEOUT
 
 
+# How many boards the per-process cache keeps (task 39.47): one per live game this worker served last, a few hundred
+# plies of history each - tens of megabytes at most. The least recently used is evicted.
+BOARD_CACHE_SIZE = 256
+
+
+class BoardCache:
+    """
+    The boards after the latest moves of live games, keyed by (start FEN, UCI move list, position FEN) - the same facts
+    restore_board replays from, so a hit is the board restore_board would build. Taking a board removes it: the game
+    moves on and its next key is a new one, so the cache holds one board per game rather than one per half-move (a dead
+    entry per ply used to crowd the live ones out). The caller owns the board it takes and may play on it; only
+    process_move uses the cache, from one event loop thread, without awaits in between.
+    """
+
+    def __init__(self, size: int = BOARD_CACHE_SIZE) -> None:
+        self.size = size
+        self._boards: OrderedDict[tuple[str, str, str], chess.Board] = OrderedDict()
+
+    def take(self, key: tuple[str, str, str]) -> chess.Board | None:
+        """The board under key (with its move history), removed from the cache; None if it is not there."""
+        return self._boards.pop(key, None)
+
+    def __len__(self) -> int:
+        return len(self._boards)
+
+    def put(self, key: tuple[str, str, str], board: chess.Board) -> None:
+        """Keeps board under key (the cache owns it from now on: the caller must not change it)."""
+        self._boards[key] = board
+        self._boards.move_to_end(key)
+        while len(self._boards) > self.size:
+            self._boards.popitem(last=False)
+
+    def clear(self) -> None:
+        self._boards.clear()
+
+
+board_cache = BoardCache()
+
+
 class GameEngine:
     """
     Validation and application of a move (process_move) is the only point through which a move of a game with a human gets
@@ -359,10 +404,17 @@ class GameEngine:
         - termination: str | None (a registry code: "checkmate", "stalemate", "repetition", ...)
         - new_moves_uci: str (moves_uci with this move appended; the history for repetitions, task 35.3)
         """
-        try:
-            board = restore_board(fen, current_pgn, moves_uci=moves_uci)
-        except ValueError:
-            return False, None
+        start = _pgn_start_fen(current_pgn or "") or ""
+        board = board_cache.take((start, moves_uci, fen)) if moves_uci else None
+        if board is None:
+            try:
+                board = restore_board(fen, current_pgn, moves_uci=moves_uci)
+            except ValueError:
+                return False, None
+        # Only a board whose history is the game's own list is kept for the next move: one restore_board had to rebuild
+        # from the PGN or the bare FEN (a list that does not lead to the position) is not, so every worker treats such a
+        # game alike.
+        cacheable = bool(moves_uci) and " ".join(m.uci() for m in board.move_stack) == moves_uci
 
         # 1. The move: UCI only, legal, in canonical form
         move = legal_move(board, move_str)
@@ -405,6 +457,8 @@ class GameEngine:
         outcome = terminal_outcome(board)
         is_game_over = outcome is not None
         result, termination = outcome if outcome else (None, None)
+        if cacheable and new_moves_uci and not is_game_over:
+            board_cache.put((start, new_moves_uci, new_fen), board)   # the next move of this game starts from it
 
         return True, {
             "new_fen": new_fen,
