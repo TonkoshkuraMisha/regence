@@ -6,6 +6,8 @@ password reset via a link from an e-mail (src/services/email_links.py, sending -
 
 Binding, deletion and kid mode require the password (turning kid mode off - the guardian code when one is set; binding
 or unbinding the e-mail of an account with a guardian code - that code, task 39.2: the address is the guardian's;
+deleting a child's account - the password or the guardian code, task 39.88: unlike the address, the child's own account
+stays the child's to close, and a child who signed up with Google has no usable password;
 setting a guardian code forgets the address bound before it, task 39.21); failed
 attempts are counted by the same counter as failed logins. E-mails
 are limited by the recipient address and by the address of the request sender (RATE_LIMIT_EMAIL_*). Address confirmation,
@@ -199,7 +201,9 @@ async def delete_my_account(
     the guardian code (400 guardian_code_wrong; a code on an account without one is a wrong password). An adult who signed
     up with Google has no usable password: they set one with the reset link first (the confirmed Google address is kept).
     The account is closed and the player logged out at once; after ACCOUNT_DELETION_GRACE_DAYS the data is erased and
-    the name anonymised, games stay with the opponents. Until then logging in with the password offers to restore it.
+    the name anonymised, games stay with the opponents. Until then logging in with the password offers to restore it - an
+    account without a usable password (a child who signed up with Google) stays closed: Google sign-in refuses a closed
+    account (oauth_account_closed), so the guardian's decision is final.
     Returns delete_after (ISO time). While a game is in progress - refusal 409 account_in_game.
     """
     if payload.guardian_code is not None and user.kid_guardian_hash is not None:

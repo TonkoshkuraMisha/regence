@@ -130,6 +130,25 @@ async def test_a_childs_account_is_deleted_with_the_guardian_code(client, db_ses
     assert (await db_session.get(User, user_id)).deletion_requested_at is not None
 
 
+async def test_a_child_still_deletes_with_the_password_and_wrong_codes_meet_the_daily_limit(
+        client, db_session, test_user_1, token_user_1, monkeypatch):
+    # Nothing a child could do before is taken away; the guardian code's own daily limit (43.15) holds on this route too.
+    monkeypatch.setattr(settings, "RATE_LIMIT_GUARDIAN_FAILURES_PER_DAY", 2)
+    user_id = test_user_1.id
+    await with_password(db_session, test_user_1)
+    test_user_1.kid_mode = True
+    test_user_1.kid_guardian_hash = get_password_hash(GUARDIAN_CODE)
+    await db_session.commit()
+    codes = [client.post(f"{API}/delete", headers=auth(token_user_1), json={"guardian_code": f"wrong-{n}"})
+             for n in range(3)]
+    assert [r.json()["detail"]["code"] for r in codes] == ["guardian_code_wrong", "guardian_code_wrong",
+                                                           "too_many_guardian_attempts"]
+    done = client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD})
+    assert done.status_code == 200
+    db_session.expire_all()
+    assert (await db_session.get(User, user_id)).deletion_requested_at is not None
+
+
 async def test_a_guardian_code_does_not_open_an_adult_account_and_one_secret_is_required(
         client, db_session, test_user_1, token_user_1):
     user_id = test_user_1.id
