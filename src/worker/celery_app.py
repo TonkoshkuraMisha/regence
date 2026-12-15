@@ -115,13 +115,40 @@ LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
     "purge_deleted_accounts": (1500, 1800),
 }
 
+# Tasks a second run cannot harm (task 43.9): their message is acknowledged after the run, not before it, so a worker
+# that is lost (its container killed, the server rebooted) or shut down mid-task hands the task to the next worker
+# instead of losing it. Each is guarded against a repeat - an atomic claim and a locked result (simulation), the cached
+# review (analysis), "only rows not done yet" (telemetry, indexing, purge), a unique open review (cheater flags). Not
+# listed: what the next beat tick repeats anyway (arena rounds and reminders, correspondence), what would double a
+# message (pushes; letters have their own acks_late), the heartbeat (a late copy would hide a stopped beat), self-play
+# (its hour-long limit reaches the broker's visibility timeout) and the import (its analysis dispatch is not repeatable).
+# A child killed by its time limit is still acknowledged (task_reject_on_worker_lost stays off): a task that kills its
+# worker must not loop.
+ACKS_LATE_TASKS = (
+    "simulate_tournament_game", "analyze_game", "analyze_imported_game", "archive_move_telemetry",
+    "index_missed_positions", "purge_deleted_accounts", "review_cheater_flags",
+)
+# How long Redis waits for an unacknowledged message before handing it to another worker (Celery's default, stated so
+# tests/test_celery_queues.py can hold every acks_late task's hard limit below it - otherwise a long run would be started
+# a second time while the first is still going).
+BROKER_VISIBILITY_TIMEOUT_S = 3600
+
+
+def _annotations() -> dict[str, dict[str, object]]:
+    """Per-task options: the long tasks' time limits and acks_late for the tasks a repeat cannot harm."""
+    notes: dict[str, dict[str, object]] = {name: {"soft_time_limit": soft, "time_limit": hard}
+                                           for name, (soft, hard) in LONG_TASK_LIMITS.items()}
+    for name in ACKS_LATE_TASKS:
+        notes.setdefault(name, {})["acks_late"] = True
+    return notes
+
+
 celery_app.conf.update(
     # Every task has a time limit (task 43.9): a hung one - an engine, a network call, a lock - no longer holds a worker
     # child for ever; the soft limit lets the task log and clean up, the hard one replaces the child.
     task_soft_time_limit=settings.CELERY_TASK_SOFT_TIME_LIMIT_S,
     task_time_limit=settings.CELERY_TASK_TIME_LIMIT_S,
-    task_annotations={name: {"soft_time_limit": soft, "time_limit": hard}
-                      for name, (soft, hard) in LONG_TASK_LIMITS.items()},
+    task_annotations=_annotations(),
     task_serializer="json",
     accept_content=["json"],
     result_serializer="json",
@@ -133,6 +160,7 @@ celery_app.conf.update(
     broker_transport_options={
         "socket_connect_timeout": settings.CELERY_BROKER_CONNECT_TIMEOUT_S,
         "socket_timeout": settings.CELERY_PUBLISH_TIMEOUT_S,
+        "visibility_timeout": BROKER_VISIBILITY_TIMEOUT_S,
     },
     task_publish_retry=False,
     # The worker at start still waits for the broker (that is a separate setting).
