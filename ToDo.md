@@ -83,7 +83,7 @@
   «перемога неявкою». **Зроблено 12.12 (46.5):** екран кінця партії (гравцям і глядачам). **Зроблено 13.12:** історія партій
   і підсумки профілю («Перемога неявкою» / «Поразка неявкою», архів).
 - Дрібне, без впливу на гравця: хід, що завершує партію, двічі бере `FOR UPDATE` (`_sync_move_to_db` і `_record_finish`);
-  `_rtt_pinger` питає Redis і для сокетів у лобі; `chess960_start` — модульний `random` (39.46); `LEGACY_ALIASES["normal"]`
+  `_rtt_pinger` питає Redis і для сокетів у лобі; ~~`chess960_start` — модульний `random`~~ (зроблено 15.12: `secrets.randbelow`); `LEGACY_ALIASES["normal"]`
   = `ADJUDICATION`, немає CHECK на `games.turn` і зв'язку `status` з `(result, termination)` (міграція).
 
 ### - [x] Таск 42.18. P2: безпека — посилення
@@ -2508,10 +2508,13 @@ Redis з двома паралельними відновленнями.
 `_notify_match_found` (до 2 с на сокет, до 8 вкладок) йдуть без `ctx.release_db()`. Виправити: звільнити сесію перед
 мережею (правило 4 `CLAUDE.md`); тест, що сесія закрита до відправки.
 
-### - [ ] Таск 39.46. P2: час читається повз інжектований годинник
+### - [x] Таск 39.46. P2: час читається повз інжектований годинник
 Холодний аудит 07.12: `src/services/matchmaker.py:560` (`time.time()` для `games.last_move_at`, тоді як Redis бере
 `state_manager.clock`), `src/services/game_state.py:1492` (`datetime.now` для дати PGN) і `:1890` (`finished_at`
 скасування), `src/services/connection_manager.py:74` (присутність). Виправити: `state_manager.clock` / переданий `now`.
+**Зроблено 15.12:** `last_move_at` уже брав `now_ms` старту; дата PGN і `finished_at` скасування — через
+`clock_datetime(self.clock)` (`tests/test_game_dates_follow_the_clock.py`, падає без виправлення). Присутність лишилась
+на власній точці підміни `connection_manager._now_ms` (її підміняють п'ять тестів): це не час партії.
 
 ### - [ ] Таск 39.47. P2: кожен хід переграє всю партію синхронно в `async`
 Холодний аудит 07.12: `src/services/game_engine.py:344` (`restore_board` штовхає всі `moves_uci`) викликається з

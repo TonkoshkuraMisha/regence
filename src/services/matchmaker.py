@@ -165,14 +165,19 @@ def _ratings_compatible(rating_a: int, window_a: tuple[int, int], rating_b: int,
 
 
 
+CHESS960_POSITIONS = 960  # the starting placements of Fischer chess, numbered 0-959
 VARIANTS = ("standard", "chess960")  # game variants by invitation; an unknown value is replaced with standard
 
 
 def chess960_start(number: int | None = None) -> str:
-    """The starting position of a Fischer game (21.3) in Shredder-FEN: random of 960 or by number."""
+    """
+    The starting position of a Fischer game (21.3) in Shredder-FEN: random of 960 or by number. The random number comes
+    from the system's secure source (secrets), not the module random, whose sequence can be reconstructed from what it
+    gave out before - a player must not be able to predict the next placement (task 42.17).
+    """
     from src.services.game_engine import fen_of
 
-    board = chess.Board.from_chess960_pos(random.randrange(960) if number is None else number)
+    board = chess.Board.from_chess960_pos(secrets.randbelow(CHESS960_POSITIONS) if number is None else number)
     return fen_of(board)
 
 

@@ -232,6 +232,11 @@ class SystemClock:
         return int(time.time() * 1000)
 
 
+def clock_datetime(clock: Clock) -> datetime.datetime:
+    """The clock's moment as an aware UTC datetime - for the dates a game stores (task 39.46: never datetime.now)."""
+    return datetime.datetime.fromtimestamp(clock.now_ms() / 1000, tz=UTC)
+
+
 # Games whose copy in the games table lags behind Redis after a failed write (task 35.1): id -> first failure (ms).
 # The move itself is safe in Redis; the timeout loop leader catches the copy up (sync_pending_games), and the entry
 # leaves the set only when the database holds the version that Redis holds.
@@ -1838,7 +1843,9 @@ class GameStateManager:
             if not final_pgn:
                 final_pgn = state.get("pgn")
 
-        today_str = datetime.datetime.now(datetime.UTC).strftime("%Y.%m.%d")
+        # The PGN date by the injected clock, like every other time of a game (task 39.46): a test that moves the clock
+        # sees the date move with it.
+        today_str = clock_datetime(self.clock).strftime("%Y.%m.%d")
         db_game.status = GameStatus.COMPLETED
         db_game.finished_at = func.now()
         db_game.pgn_date = today_str
@@ -2277,7 +2284,6 @@ class GameStateManager:
         Returns the players' current ratings (an abort does not change them) and the no-show side the arena counted now
         (None - not an arena game, or the abort was already recorded): the one source of the "win by no-show" words.
         """
-        from datetime import datetime
         counted_no_show: str | None = None
 
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
@@ -2296,7 +2302,7 @@ class GameStateManager:
             db_game.white_rating_delta = 0
             db_game.black_rating_delta = 0
             is_tz = getattr(Game.__table__.c.finished_at.type, "timezone", False)
-            now_utc = datetime.now(UTC)
+            now_utc = clock_datetime(self.clock)   # the injected clock, not the machine's (task 39.46)
             db_game.finished_at = now_utc if is_tz else now_utc.replace(tzinfo=None)
             # Arena: a no-show -- a loss for the one who did not make the first move (abort_game and reconciliation both
             # pass the side to move); no side given -- a game without points.

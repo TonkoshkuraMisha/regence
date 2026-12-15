@@ -144,3 +144,18 @@ def test_a_fischer_start_keeps_its_shredder_fen_when_validated():
 
     start_fen = chess.Board.from_chess960_pos(518).fen(shredder=True)
     assert is_chess960_fen(validate_start_fen(start_fen))
+
+
+def test_a_random_placement_comes_from_the_secure_source(monkeypatch):
+    """Task 42.17: the module random's sequence can be reconstructed; the placement is drawn with secrets.randbelow."""
+    from src.services import matchmaker as matchmaker_module
+
+    drawn: list[int] = []
+
+    def randbelow(n: int) -> int:
+        drawn.append(n)
+        return 518   # the standard placement
+
+    monkeypatch.setattr(matchmaker_module.secrets, "randbelow", randbelow)
+    assert chess960_start() == chess960_start(518)
+    assert drawn == [matchmaker_module.CHESS960_POSITIONS] == [960]
