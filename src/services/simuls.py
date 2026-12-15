@@ -207,6 +207,8 @@ async def start(db: AsyncSession, host: User, simul_id: int) -> JsonObject:
     simul.status, simul.started_at = "running", _now()
     await db.flush()
     sent = []
+    # The host is named even to an entrant a child host does not follow: the board just made is the entrant's own game
+    # with the host, and the players always see their game (api/correspondence.get_game; task 44.12 review).
     for entry in entries:
         note = await notifications.record(db, entry.user_id, "simul_started",
                                           {"simul_id": simul.id, "host": host.username}, commit=False,

@@ -1443,28 +1443,43 @@ newest first under this heading as `#### PM-NNN: <date> <title>`. Each systemic 
 
 #### Lessons learned
 
-Small lessons that are not worth a post-mortem: one line each, newest first - the date, the lesson, where it came from,
-the guard if there is one. A lesson a test can enforce becomes that test instead (`CLAUDE.md` 5.8). The first lines came
-from the unmerged task-route draft (#683, 08.12.2026); FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
+Small lessons that are not worth a post-mortem: one entry each, newest first - the date, the lesson, where it came from,
+and its guard: every entry ends with `Guard:` and the test files that enforce it, or `Guard: none` and why no test can
+(task 44.12, item 4; `tests/test_lessons_guarded.py` checks the form and that the named files exist). A lesson a test can
+enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
+FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 15.12.2026 - A rule changed by an owner decision is also asserted by tests that run only on real PostgreSQL: the
+  Swiss forfeit (#1155) passed every local test and failed train 100's CI on `tests/integration/test_arena_round_races.py`,
+  which still expected the old draw. Without a local database, search `tests/integration` for the old behaviour before
+  pushing a rule change. (43.14, P2-13) Guard: none - the integration suite in CI is the catch; the lesson is the search.
+- 15.12.2026 - Masking a view in its read route is not enough: the write routes of the same view (join, leave, start,
+  finish, create) answer with it too, and named a hidden child for a week after the reads were masked. Mask in every
+  route that returns the view, through one local helper. (44.12, item 1; found by a search agent over the name-emitting
+  services) Guard: `tests/test_kid_mask_siblings.py`, `tests/test_kid_oracles.py`.
 - 08.12.2026 - A shell heredoc running Python turns `"\n"` inside a string into a real newline and breaks a regex in the
-  file it writes; edit such lines with the editor tool. (44.5)
+  file it writes; edit such lines with the editor tool. (44.5) Guard: none - a habit of the agent's tools, not of the code.
 - 08.12.2026 - The WebSocket test runner (`tests/test_ws_actions._run`) closes its socket at the end, and a disconnect
   ends spectating: a test of "a spectator who is still watching" must add the spectator directly, or it passes without
-  checking anything. (44.4, found while writing the test)
+  checking anything. (44.4, found while writing the test) Guard: none - a property of a test helper; the helper's
+  docstring says it.
 - 08.12.2026 - A module-level client store (like `services/presence.ts`) keeps its timers between tests of one file:
-  reset it in `afterEach`, or a timer made under fake timers blocks the next test. (44.1, `Social.test.tsx`)
+  reset it in `afterEach`, or a timer made under fake timers blocks the next test. (44.1, `Social.test.tsx`) Guard: none -
+  a leaking timer shows as a failing neighbour test, which is the signal.
 - 08.12.2026 - A test that mocks `fetch` for a whole page answers every request the page makes; a new background
-  request (a poll, a store) must survive an unexpected body. (44.1, CI on `ArenaPages.test.tsx`)
+  request (a poll, a store) must survive an unexpected body. (44.1, CI on `ArenaPages.test.tsx`) Guard:
+  `frontend/src/services/__tests__/responseShape.test.ts` (the services refuse a body of the wrong shape).
 - 08.12.2026 - A new field in an API answer breaks tests that compare the whole answer; search the tests for the
-  endpoint before changing its shape. (44.1, `test_moderation.py`)
+  endpoint before changing its shape. (44.1, `test_moderation.py`) Guard: none - the failing comparison is itself the
+  catch; the lesson is to search first.
 - 08.12.2026 - A protection added on one channel must be checked on every channel that shows the same data: the
   presence dot review found the live list, PGN, summary and spectators of a child's game. Map the channels with a search
-  agent before coding. (44.1 → 44.4 → 44.5)
+  agent before coding. (44.1 → 44.4 → 44.5) Guard: `tests/test_kid_unknown_name_routes.py` (every `{username}` route),
+  `tests/test_react_name_keys.py` (table keys), `tests/test_kid_mask_siblings.py` (write answers of masked views).
 - 08.12.2026 - `gh pr update-branch` cannot update a pull request that changes a workflow file (missing `workflow` scope);
-  merge `origin/dev` locally and push. (43.1)
+  merge `origin/dev` locally and push. (43.1) Guard: none - a GitHub token scope, outside the repository.
 - 08.12.2026 - Background test runs on a 16 GB host are killed for memory; the full run's proof is CI, locally run the
-  targeted tests. (Mr Work)
+  targeted tests. (Mr Work) Guard: none - the host's memory, outside the repository.
 
 ### Launch readiness gate
 

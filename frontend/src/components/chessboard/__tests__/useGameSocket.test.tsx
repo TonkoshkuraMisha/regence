@@ -5,7 +5,7 @@
 
 import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {POLL_TIMEOUT_MS, useGameSocket} from '../hooks/useGameSocket';
+import {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock, useGameSocket} from '../hooks/useGameSocket';
 import type {UseGameSocketOptions} from '../hooks/useGameSocket';
 import {setToken} from '../../../services/authToken';
 
@@ -555,6 +555,41 @@ describe('useGameSocket: game events', () => {
 });
 
 describe('useGameSocket: server polling', () => {
+    it('reconciledClock: only a drift over the threshold, and only from a fast answer (task 39.71, item 2)', () => {
+        expect(reconciledClock(50000, 41000, 200)).toBe(41000);                          // a lost event: corrected
+        expect(reconciledClock(41500, 41000, 200)).toBe(41500);                          // network delay: kept
+        expect(reconciledClock(50000, 41000, CLOCK_RECONCILE_MS)).toBe(50000);           // the answer itself too old
+        expect(reconciledClock(41000, 41000 + CLOCK_RECONCILE_MS + 1, 10)).toBe(41000 + CLOCK_RECONCILE_MS + 1);
+    });
+
+    it('a my-active answer of the shown position corrects a drifted clock; a move on its way or a finished game - no', async () => {
+        vi.useFakeTimers();
+        stubFetch((url) => (url.includes('/my-active')
+            ? {...MATCH, active: true, game_id: 5, state_version: 3, white_time_ms: 41000, black_time_ms: 52000}
+            : undefined));
+        const {opts} = mount({gameIdRef: {current: 5}, stateVersionRef: {current: 3}});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1600);
+        });
+        const updater = (setter: any) => setter.mock.calls.at(-1)?.[0] as ((shown: number) => number) | undefined;
+        expect(updater(opts.setWhiteTimeMs)?.(50000)).toBe(41000);
+        expect(updater(opts.setBlackTimeMs)?.(52300)).toBe(52300);
+        expect(opts.setGameId).not.toHaveBeenCalled();                    // the same game: not put on the board again
+
+        opts.setWhiteTimeMs.mockClear();
+        socket.hasUnansweredMove.mockImplementation((gameId: number) => gameId === 5);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1600);
+        });
+        expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
+        socket.hasUnansweredMove.mockImplementation(() => false);
+        opts.gameOverResultRef.current = '1-0';
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(IDLE_POLL_EVERY_MS + 100);
+        });
+        expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
+    });
+
     it('a late my-active answer about the game the board has left does not put it back (task 39.29)', async () => {
         vi.useFakeTimers();
         let answer: (body: unknown) => void = () => undefined;

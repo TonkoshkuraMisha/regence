@@ -2,7 +2,7 @@
 // Settings: appearance (site colours - settings/SiteSkinSection.tsx, theme sets, board, pieces, page background, move notation - task 36.9, sound), avatar, language, the "translation
 // helper" mode, e-mail for password reset, password change with ending sessions on other devices, kid mode
 // (settings/KidModeSection.tsx), export and deletion of one's own data (deletion closes the account at once and erases it
-// after a grace period). Appearance is stored in localStorage (config/siteSkin.ts, boardAppearance.ts, pageBackground.ts, boardPrefs.ts);
+// after a grace period; a child's account may confirm it with the guardian code instead of the password, task 39.88). Appearance is stored in localStorage (config/siteSkin.ts, boardAppearance.ts, pageBackground.ts, boardPrefs.ts);
 // the avatar, theme set and translation mode are in the profile on the server (services/profileSettings.ts, GET /profile/me);
 // password, e-mail and deletion are /auth/change-password and /account/*. Route is App.tsx.
 
@@ -142,6 +142,8 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
     const [dataError, setDataError] = useState<UiMessage | null>(null);
     const [deletePassword, setDeletePassword] = useState('');
     const [isDeleting, setIsDeleting] = useState(false);
+    // A child's account may be deleted with the guardian code instead of the password (task 39.88).
+    const [deleteByGuardian, setDeleteByGuardian] = useState(false);
     // E-mail (task 17.5): optional, needed for password reset; linked by a link from an email.
     const [email, setEmail] = useState<string | null>(null);
     const [emailInput, setEmailInput] = useState('');
@@ -229,7 +231,8 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
         setDataError(null);
         setIsDeleting(true);
         try {
-            await accountApi.deleteAccount(deletePassword);
+            const byGuardian = guardianCodeSet && deleteByGuardian;
+            await accountApi.deleteAccount(byGuardian ? {guardian_code: deletePassword} : {password: deletePassword});
             gameSocket.disconnect();
             clearToken();
             onAccountDeleted?.();
@@ -722,9 +725,22 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                 <Trash2 size={15}/> {t('settings.deleteAccount')}
                             </p>
                             <p className="text-xs text-boxwood/75">{t('settings.deleteNote')}</p>
-                            <input type="password" autoComplete="current-password" value={deletePassword}
+                            <input type="password" value={deletePassword}
+                                   autoComplete={guardianCodeSet && deleteByGuardian ? 'off' : 'current-password'}
                                    onChange={(e) => setDeletePassword(e.target.value)} className={inputClass}
-                                   placeholder={t('settings.currentPassword')} data-testid="settings-delete-password"/>
+                                   placeholder={t(guardianCodeSet && deleteByGuardian ? 'settings.emailGuardianCode'
+                                       : 'settings.currentPassword')}
+                                   data-testid="settings-delete-password"/>
+                            {guardianCodeSet && (
+                                <label className="text-xs text-boxwood/80 flex items-center gap-2">
+                                    <input type="checkbox" checked={deleteByGuardian} data-testid="settings-delete-by-guardian"
+                                           onChange={(e) => {
+                                               setDeleteByGuardian(e.target.checked);
+                                               setDeletePassword('');   // a typed password is never sent as the code
+                                           }}/>
+                                    {t('settings.deleteByGuardian')}
+                                </label>
+                            )}
                             <button type="submit" disabled={!deletePassword || isDeleting} data-testid="settings-delete"
                                     className={buttonClasses('danger', 'md', 'self-start')}>
                                 {t('settings.deleteAccount')}

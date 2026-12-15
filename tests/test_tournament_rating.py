@@ -2,7 +2,7 @@
 """
 All tournaments are rated (owner decision, 15.11): a player's tournament game changes their rating in the tournament's
 time-control category; an abandoned started game and a resignation mid-game are a rated loss;
-unplayed games do not change the rating.
+unplayed games do not change the rating. A player with the fair-play flag plays them unrated (owner decision 15.12.2026).
 """
 
 from sqlalchemy import select
@@ -73,3 +73,33 @@ async def test_withdrawal_rates_only_the_started_game(client, token_user_1, test
     client.post(f"/api/v1/tournaments/{t2['id']}/withdraw", headers=auth(token_user_1))
     after, games_after = await _rating(db_session, test_user_1.id)
     assert after < before and games_after == games + 1          # only the started game counts
+
+
+async def test_a_flagged_players_bot_tournament_games_are_unrated(client, token_user_1, test_user_1, db_session,
+                                                                  published_simulations):
+    # Owner decision 15.12.2026 (task 39.83): a player with the fair-play flag plays unrated - against bots too. The
+    # game, the forfeit and the withdrawal leave the rating, the game count and the ledger as they were.
+    from src.models.rating_history import RatingHistory
+
+    test_user_1.is_cheater = True
+    await db_session.commit()
+    before = await _rating(db_session, test_user_1.id)
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game)
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent)).json()
+    assert saved["rating_delta"] is None and saved["rating_after"] is None
+    record = (await db_session.execute(select(Game).where(Game.id == saved["game_id"]))).scalar_one()
+    assert record.is_rated is False
+    assert (await db_session.execute(select(RatingHistory).where(RatingHistory.user_id == test_user_1.id))).first() is None
+
+    t2 = create(client, token_user_1, WEAK)
+    game2, _, _ = my_game(t2)
+    start(client, token_user_1, t2, game2)
+    assert start(client, token_user_1, t2, game2, "forfeit").json()["forfeited"] is True
+    t3 = create(client, token_user_1, WEAK)
+    game3, _, _ = my_game(t3)
+    start(client, token_user_1, t3, game3)
+    client.post(f"/api/v1/tournaments/{t3['id']}/withdraw", headers=auth(token_user_1))
+    assert await _rating(db_session, test_user_1.id) == before

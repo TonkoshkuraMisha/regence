@@ -20,7 +20,8 @@ from src.services import kid_mode
 from src.services import simuls as service
 
 # Where a simul's payload names players: the host, the list of entrants, each board's opponent. A child the viewer may
-# not see is anonymous in all of them (task 44.5).
+# not see is anonymous in all of them (task 44.5) - in every answer, the writes' too (task 44.12: joining a child's simul
+# or starting one a child joined named the child).
 SIMUL_NAME_KEYS = ("host", "entrants", "opponent")
 
 router = APIRouter(dependencies=[Depends(rate_limit("simuls", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
@@ -37,6 +38,12 @@ def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_409_CONFLICT))
 
 
+async def _shown(db: AsyncSession, viewer: User, payload: JsonObject) -> JsonObject:
+    """A simul's payload as the viewer may see it: every answer that names players goes through here (task 44.12)."""
+    return await kid_mode.mask_hidden_players(db, viewer.id, payload, name_keys=SIMUL_NAME_KEYS)
+
+
+
 class SimulRequest(BaseModel):
     boards: int = Field(..., description="How many players the host takes on (simuls.MIN_BOARDS..MAX_BOARDS)")
     color: Literal["white", "black"] = "white"
@@ -46,14 +53,14 @@ class SimulRequest(BaseModel):
 async def listing(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     listed = {"simuls": await service.listing(db, user), "min_boards": service.MIN_BOARDS,
               "max_boards": service.MAX_BOARDS}
-    return await kid_mode.mask_hidden_players(db, user.id, listed, name_keys=SIMUL_NAME_KEYS)
+    return await _shown(db, user, listed)
 
 
 @router.post("", response_model=None)
 async def create(payload: SimulRequest, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
-        return await service.create(db, user, boards=payload.boards, host_color=payload.color)
+        return await _shown(db, user, await service.create(db, user, boards=payload.boards, host_color=payload.color))
     except DomainError as exc:
         raise _http(exc) from exc
 
@@ -64,13 +71,13 @@ async def get_simul(simul_id: int, user: User = Depends(get_current_user), db: A
         page = await service.get(db, simul_id, user)
     except DomainError as exc:
         raise _http(exc) from exc
-    return await kid_mode.mask_hidden_players(db, user.id, page, name_keys=SIMUL_NAME_KEYS)
+    return await _shown(db, user, page)
 
 
 @router.post("/{simul_id}/join", response_model=None)
 async def join(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
-        return await service.join(db, user, simul_id)
+        return await _shown(db, user, await service.join(db, user, simul_id))
     except DomainError as exc:
         raise _http(exc) from exc
 
@@ -78,7 +85,7 @@ async def join(simul_id: int, user: User = Depends(get_current_user), db: AsyncS
 @router.delete("/{simul_id}/join", response_model=None)
 async def leave(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
-        return await service.leave(db, user, simul_id)
+        return await _shown(db, user, await service.leave(db, user, simul_id))
     except DomainError as exc:
         raise _http(exc) from exc
 
@@ -86,7 +93,7 @@ async def leave(simul_id: int, user: User = Depends(get_current_user), db: Async
 @router.post("/{simul_id}/start", response_model=None)
 async def start(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
-        return await service.start(db, user, simul_id)
+        return await _shown(db, user, await service.start(db, user, simul_id))
     except DomainError as exc:
         raise _http(exc) from exc
 
@@ -95,7 +102,7 @@ async def start(simul_id: int, user: User = Depends(get_current_user), db: Async
 async def finish(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The host ends a running simul: the boards still being played are drawn (task 45.17 B-6)."""
     try:
-        return await service.finish(db, user, simul_id)
+        return await _shown(db, user, await service.finish(db, user, simul_id))
     except DomainError as exc:
         raise _http(exc) from exc
 

@@ -120,3 +120,34 @@ async def test_the_overview_keeps_the_viewers_own_games_named(client, db_session
     await db_session.commit()
     active = client.get("/api/v1/correspondence", headers=auth(adult)).json()["active"]
     assert "kid_o" in str(active)        # the adult plays this game: the opponent is named
+
+
+async def test_joining_a_childs_simul_or_team_does_not_name_the_child(client, people):
+    # Task 44.12: the write answers (join, leave) carry the same view as the masked reads - joining named the child.
+    kid, _adult, stranger, friend = people
+    simul = client.post("/api/v1/simuls", json={"boards": 2, "color": "white"}, headers=auth(kid))
+    assert simul.status_code == 200, simul.text
+    simul_id = simul.json()["id"]
+    joined = client.post(f"/api/v1/simuls/{simul_id}/join", headers=auth(stranger)).json()
+    assert joined["host"] is None and joined["host_hidden"] is True
+    assert "kid_o" not in str(client.delete(f"/api/v1/simuls/{simul_id}/join", headers=auth(stranger)).json())
+    assert client.post(f"/api/v1/simuls/{simul_id}/join", headers=auth(friend)).json()["host"] == "kid_o"
+
+    team = client.post("/api/v1/teams", json={"name": "Kid Knights"}, headers=auth(kid))
+    assert team.status_code == 201, team.text
+    roster = client.post(f"/api/v1/teams/{team.json()['id']}/join", headers=auth(stranger)).json()
+    assert "kid_o" not in str(roster) and any(m.get("hidden") for m in roster["members"])
+
+
+async def test_starting_a_simul_a_child_joined_shows_the_host_the_board_anonymous(client, people):
+    # The host's start answer lists the boards; GET /simuls/{id} already hid a child the host may not see.
+    kid, adult, _stranger, friend = people
+    simul_id = client.post("/api/v1/simuls", json={"boards": 2, "color": "white"}, headers=auth(adult)).json()["id"]
+    for player in (kid, friend):
+        assert client.post(f"/api/v1/simuls/{simul_id}/join", headers=auth(player)).status_code == 200
+    started = client.post(f"/api/v1/simuls/{simul_id}/start", headers=auth(adult))
+    assert started.status_code == 200, started.text
+    boards = {board["opponent"]: board for board in started.json()["boards"]}
+    assert set(boards) == {None, "friend_o"} and boards[None]["opponent_hidden"] is True   # two boards, one anonymous
+    assert "kid_o" not in str(started.json())
+    assert "kid_o" not in str(client.post(f"/api/v1/simuls/{simul_id}/finish", headers=auth(adult)).json())
