@@ -235,3 +235,25 @@ async def test_a_rematch_after_the_finish_still_gives_the_same_odds(db_session, 
     assert state["odds_giver"] == "black"                                          # a still gives them, now as black
     expected_white, expected_black = odds.odds_times(kind, chess.BLACK, TC[0])
     assert (int(state["white_time_ms"]), int(state["black_time_ms"])) == (expected_white, expected_black)
+
+
+async def test_my_active_gives_an_hourglass_waiting_clock_as_it_is_now(client, db_session, monkeypatch):
+    """
+    Task 39.71 (review of #1162): the client reconciles a drifted clock from my-active, so its clocks must be live for
+    both sides - in an hourglass game the waiting side gains what the mover spends (game_state.live_clock_ms). It was
+    left at its stored value, and a poll would have pulled the waiting clock back.
+    """
+    from src.core.security import create_user_token
+
+    a, b = await _users(db_session, 1500, 1500)
+    invite = await matchmaker.create_private_invite(a.id, "a", 1500, 180000, 0, color_pref="white", rated=True,
+                                                    odds_kind="hourglass")
+    started = await matchmaker.start_game_from_invite(invite["code"], b.id, db=db_session)
+    now_ms = state_manager.clock.now_ms()
+    await state_manager.update_game_state(started["game_id"], {"last_move_at": now_ms - 10_000})   # white thinks 10 s
+
+    polled = client.get("/api/v1/profile/games/my-active",
+                        headers={"Authorization": f"Bearer {create_user_token(b)}"}).json()
+    assert polled["game_id"] == started["game_id"]
+    assert 169_000 <= polled["white_time_ms"] <= 170_000       # the mover's clock ran down
+    assert 190_000 <= polled["black_time_ms"] <= 191_000       # the waiting side gained the same: live, not stored
