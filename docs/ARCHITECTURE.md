@@ -193,7 +193,8 @@ For each section: what it does → files → where the data comes from → how i
   refresh token in an HttpOnly cookie, and only its hash is stored in Redis. Every refresh rotates it (task 36.12): the
   replaced token works only for a 60-second grace (another tab), and its later use closes that device's session as
   stolen. Settings lists the signed-in devices (`GET /auth/sessions`: browser and system codes, dates) and signs any of
-  them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`). A password change, "sign out
+  them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`); at most `SESSION_DEVICES_MAX` (30)
+  devices, a sign-in past it signs the least recently used one out (task 39.88). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:
   `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (hashed like a password).
 - **Password hashes (task 35.13).** Argon2id (`src/core/security.py`); bcrypt hashes from before 35.13 still verify and

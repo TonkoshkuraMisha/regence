@@ -399,3 +399,72 @@ async def test_the_new_session_of_a_password_change_survives_a_racing_refresh_of
     assert await auth_sessions.owner_of(swapped) is None               # the swapped-in key went with the list
     assert (await auth_sessions.rotate(new, None, version=1))[2] is not None
     assert len(await auth_sessions.devices(22, None, token_version=1)) == 1
+
+
+# --- Task 39.88: a bounded device list --------------------------------------------------------------------------------
+
+def _ticking_clock(monkeypatch) -> None:
+    """Each reading of the module's clock is 10 s later, so sign-ins have distinct last-use times."""
+    from types import SimpleNamespace
+
+    clock = iter(range(1_000, 100_000, 10))
+    monkeypatch.setattr(auth_sessions, "time", SimpleNamespace(time=lambda: next(clock)))
+
+async def test_a_sign_in_past_the_cap_signs_out_the_least_used_device(monkeypatch):
+    """Every sign-in added a device for good; past the cap the least recently used one is signed out, not the new one."""
+    from src.db import redis as redis_module
+
+    monkeypatch.setattr(auth_sessions, "SESSION_DEVICES_MAX", 3)
+    _ticking_clock(monkeypatch)
+    tokens = [await auth_sessions.issue(31, 0, None) for _ in range(4)]
+
+    assert await auth_sessions.lookup(tokens[0]) is None            # the oldest device is signed out, token and all
+    assert all([await auth_sessions.lookup(token) == (31, 0) for token in tokens[1:]])
+    assert len(await redis_module.redis_client.hgetall(auth_sessions._sessions_key(31))) == 3
+
+
+async def test_the_device_list_reads_every_token_in_one_round_trip(monkeypatch):
+    """The list made one GET per device; it reads the tokens with a single MGET."""
+    from src.db import redis as redis_module
+
+    tokens = [await auth_sessions.issue(32, 0, None) for _ in range(5)]
+    redis = redis_module.redis_client
+    gets: list[str] = []
+    real_get = redis.get
+
+    async def counting_get(key, *args, **kwargs):
+        gets.append(key)
+        return await real_get(key, *args, **kwargs)
+
+    monkeypatch.setattr(redis, "get", counting_get)
+    listed = await auth_sessions.devices(32, tokens[-1], token_version=0)
+    assert len(listed) == 5 and sum(device["current"] for device in listed) == 1
+    assert gets == [auth_sessions._key(tokens[-1])]                 # only the current token, to mark "this device"
+
+
+async def test_a_broken_device_entry_past_the_cap_is_dropped_and_the_sign_in_works(monkeypatch):
+    """Review of 39.88: an entry that is JSON but names no token raised KeyError inside the sign-in - a 500."""
+    from src.db import redis as redis_module
+
+    monkeypatch.setattr(auth_sessions, "SESSION_DEVICES_MAX", 1)
+    _ticking_clock(monkeypatch)
+    redis = redis_module.redis_client
+    await redis.hset(auth_sessions._sessions_key(33), mapping={"broken": '{"l": 1}', "listy": "[1, 2]"})
+    token = await auth_sessions.issue(33, 0, None)
+
+    assert await auth_sessions.lookup(token) == (33, 0)
+    assert len(await redis.hgetall(auth_sessions._sessions_key(33))) == 1      # only the new device is left
+
+
+async def test_one_sign_in_signs_out_only_a_bounded_number_of_surplus_devices(monkeypatch):
+    """Review of 39.88: a list grown before the cap is trimmed over several sign-ins, not all in one request."""
+    from src.db import redis as redis_module
+
+    _ticking_clock(monkeypatch)
+    tokens = [await auth_sessions.issue(34, 0, None) for _ in range(6)]
+    monkeypatch.setattr(auth_sessions, "SESSION_DEVICES_MAX", 2)
+    monkeypatch.setattr(auth_sessions, "SESSION_EVICTIONS_PER_SIGN_IN", 2)
+    await auth_sessions.issue(34, 0, None)
+
+    assert len(await redis_module.redis_client.hgetall(auth_sessions._sessions_key(34))) == 5
+    assert [await auth_sessions.lookup(token) for token in tokens[:2]] == [None, None]   # the two least used went
