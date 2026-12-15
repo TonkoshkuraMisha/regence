@@ -527,6 +527,21 @@ describe('the standings are the main content (owner request 13.12.2026)', () => 
         expect(table.compareDocumentPosition(rules) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    it('bots keep their rows without a number; the place and its total count people only (task 39.48)', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({
+            ...RUNNING, standings: [
+                {place: null, username: 'HouseBot', bot: true, rating: 2000, score: 12, games: 6, sheet: []},
+                {place: 1, username: 'me1', rating: 1500, score: 6, games: 4, sheet: []},
+                {place: 2, username: 'third', rating: 1400, score: 2, games: 3, sheet: []},
+            ],
+            me: {username: 'me1', joined: true, withdrawn: false, waiting: false, current_game_id: null},
+        })}) as Response));
+        routes('/arenas/3');
+        expect(await screen.findByTestId('arena-my-place')).toHaveTextContent('Your place: 1 of 2, 6 pts');
+        const rows = Array.from(screen.getByTestId('arena-standings').querySelectorAll('tbody tr'));
+        expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual(['', '1', '2']);
+    });
+
     it('back from a game, the page scrolls to the player\'s row once', async () => {
         serve();
         const scroll = vi.fn();

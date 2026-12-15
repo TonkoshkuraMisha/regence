@@ -60,7 +60,8 @@ export function conferenceKey(value: string | null | undefined): ConferenceKey |
 
 /** Arena standings row (arena.standings on the server): places are already assigned by the server. */
 export interface ArenaStanding {
-    place: number;
+    /** Counted among people only (task 39.48): null for a house bot, which keeps its row and order. */
+    place: number | null;
     /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
     username: string | null;
     hidden?: boolean;
@@ -220,8 +221,8 @@ const ARENA_CARD_OPTIONAL = {schedule_key: nullable(isString), format: isString,
     conference: nullable(isString), opponent_conference: nullable(isString), evening: isBoolean};
 export const isArenaInfo: Guard<ArenaInfo> = shape<ArenaInfo>(ARENA_CARD, ARENA_CARD_OPTIONAL);
 const isArenaStanding: Guard<ArenaStanding> = shape<ArenaStanding>(
-    {place: isNumber, score: isNumber},
-    {username: nullable(isString), games: isNumber, wins: isNumber, fire: isBoolean, rating: isNumber,
+    {place: nullable(isNumber), score: isNumber},
+    {username: nullable(isString), bot: isBoolean, games: isNumber, wins: isNumber, fire: isBoolean, rating: isNumber,
         performance: nullable(isNumber), sheet: arrayOf(isNumber), fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber)},
 );
 /** The arena page (GET /arenas/{id}): the card, the standings and the player's state. */

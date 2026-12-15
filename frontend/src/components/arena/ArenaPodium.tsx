@@ -5,7 +5,8 @@
 // (players, average rating, games, moves, white and black wins, draws, berserks). Text never sits under confetti or
 // pictures, so the names and numbers stay readable. All numbers come from the server (GET /arenas/{id}: standings with
 // berserks, summary - src/services/arena_results.py); the shares of a player are computed here from their own counts,
-// over the games actually played: a Swiss bye counts in games but is no game (task 39.19).
+// over the games actually played: a Swiss bye counts in games but is no game (task 39.19). The stand holds people only:
+// a house bot has no place (task 39.48), the same as in the awards.
 
 import {playerLabel} from '../PlayerNameLink';
 import {useI18n} from '../../i18n';
@@ -39,7 +40,7 @@ function played(row: ArenaStanding): number {
 
 export function ArenaPodium({standings, summary}: { standings: ArenaStanding[]; summary: ArenaSummary }) {
     const {t} = useI18n();
-    const onStand = standings.filter((s) => s.games > 0);
+    const onStand = standings.filter((s) => s.games > 0 && !s.bot);
     const dash = (value: number | null) => (value === null ? '—' : `${value}%`);
     return (
         <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem] min-w-0"
