@@ -76,17 +76,21 @@ Board pages never need scrolling: the board always fits the window.
 
 ## 4. Map of the site
 
+The **Play** menu has three sections: **Play now** (a new game), **Tournaments** (with people first, then with bots) and
+**Other modes**. The four tournament pages share a strip of tabs at the top, **With people** (arenas, tournaments by
+players) and **With bots** (tournaments with bots, the time machine), so you move between them in one click.
+
 | Menu | Page | Address | What you can do there |
 |---|---|---|---|
-| Play | New game | `/` | Play a person (lobby, quick pairing, invitation link) or a bot; the free board |
-| Play | Tournaments | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
-| Play | Arenas | `/arenas` | Timed arenas and Swiss events against people; the monthly league |
-| Play | Tournaments by players | `/events` | Tournaments any player organises: lists, the wizard, the organiser's tools (once the site turns them on) |
-| Play | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
-| Play | Masters of the past | `/masters` | Play individual historical masters |
-| Play | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
-| Play | Correspondence | `/correspondence` | Games with days per move (signed in) |
-| Play | Simultaneous exhibitions | `/simuls` | Host or join a simul (signed in) |
+| Play now | New game | `/` | Play a person (lobby, quick pairing, invitation link) or a bot; the free board |
+| Tournaments, with people | Arenas | `/arenas` | Timed arenas and Swiss events against people; the monthly league |
+| Tournaments, with people | Tournaments by players | `/events` | Tournaments any player organises: lists, the wizard, the organiser's tools (once the site turns them on) |
+| Tournaments, with bots | Tournaments with bots | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
+| Tournaments, with bots | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
+| Other modes | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
+| Other modes | Correspondence | `/correspondence` | Games with days per move (signed in) |
+| Other modes | Simultaneous exhibitions | `/simuls` | Host or join a simul (signed in) |
+| Other modes | Masters of the past | `/masters` | Play individual historical masters |
 | Puzzles | Rated, daily, timed, themes, defence, save the game, own mistakes | `/puzzles` | Puzzle modes (section 6) |
 | School | The big course | `/learn/course` | The full study programme, levels 0-5 |
 | School | Chess basics, mating patterns, endgame trainer, master games explained | `/learn/...` | Lessons and exercises |
@@ -116,6 +120,9 @@ privacy `/privacy`, terms `/terms`, moderation transparency `/transparency`, abo
 
 On **Play → New game** (`/`):
 
+- **The New game window** opens straight from the menu and starts with four choices: **Quick game** (a player of your
+  time control), **With a friend** (the invitation link or challenge), **A bot** and **Tournament now** (the current or
+  nearest arena in one click). Your last choice is remembered, so next time the window opens at its start step.
 - **Your activity.** Signed in, you see your last three months in the left column: one square per day, greener for
   more games, plus today's games, how many days in a row you have played and your best run of the year. A day not yet played does not
   break the run; the day changes at 00:00 UTC. The calendar hides while a game is on; the whole year is in your profile.

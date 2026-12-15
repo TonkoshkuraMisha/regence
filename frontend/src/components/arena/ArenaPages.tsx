@@ -9,7 +9,7 @@
 // 'match', ConferenceMatches.tsx): instead of a table, the score and boards; there is no "Play": the round games start by themselves.
 // Data: services/arenas.ts, arenasApi (GET /api/v1/arenas, /arenas/current, /arenas/{id}; POST join, ready, remind,
 // leave-waiting); the whole arena state is computed by the server (src/services/arena.py), the client only shows and polls.
-// Routes are App.tsx; ArenaBanner is rendered by LobbyPanel.tsx. Entry is open to any registered player, with no strength thresholds.
+// Routes are App.tsx; ArenaBanner is rendered by LobbyPanel.tsx, TournamentNowCard by the New game window (NewGameDialog.tsx), ArenaPauseNotice by that window and the tournament tab strip. Entry is open to any registered player, with no strength thresholds.
 
 import {BotMark} from '../PlayerMarks';
 import {PresenceDot} from '../PresenceDot';
@@ -38,6 +38,7 @@ import {ArenaChat} from './ArenaChat';
 import {groupArenas, shownArenas} from './arenaList';
 import type {ArenaGroupKey} from './arenaList';
 import {buttonClasses} from '../ui/Button';
+import {Card} from '../ui';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -469,14 +470,59 @@ export function ArenaPage() {
     );
 }
 
+/** The current (or nearest) arena of the schedule, null until the server answers or when there is none. */
+function useCurrentArena(onError: (err: unknown) => unknown): ArenaInfo | null {
+    const [arena, setArena] = useState<ArenaInfo | null>(null);
+    useEffect(() => {
+        arenasApi.current().then((r) => setArena(r.arena)).catch(onError);
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps -- asked once per mount
+    return arena;
+}
+
+/**
+ * "Tournament now" in the New game window (task 48.24, step 2b): the current or nearest arena in one click, or the arena
+ * list while the server names none. A failed request only leaves the list link: the card is a shortcut, not a page.
+ */
+export function TournamentNowCard() {
+    const {t} = useI18n();
+    const now = useNow();
+    const arena = useCurrentArena(quietFailure('tournament now card'));
+    return (
+        <Card to={arena ? `/arenas/${arena.id}` : '/arenas'} testId="new-game-who-tournament" icon={<Trophy size={22}/>}
+              title={t('newGame.tournament')}
+              description={arena ? `${arenaName(arena, t, false)} - ${timing(arena, now, t)}` : t('newGame.tournamentText')}/>
+    );
+}
+
+/**
+ * "You are in the arena X: another game pauses it" (task 48.24, step 3; owner decision 16.12.2026 - allowed, with a
+ * warning). Shown where another game starts: the New game window and the bot tournament pages. The player's running
+ * arena comes from GET /arenas/mine; a guest asks nothing, a failed request shows nothing (the warning is a hint).
+ */
+export function ArenaPauseNotice() {
+    const {t} = useI18n();
+    const [arena, setArena] = useState<ArenaInfo | null>(null);
+    useEffect(() => {
+        if (!getToken()) return;
+        arenasApi.mine().then((r) => setArena(r.arena)).catch(quietFailure('arena pause notice'));
+    }, []);
+    if (!arena) return null;
+    return (
+        <div role="note" data-testid="arena-pause-notice"
+             className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-amber-600/60 bg-amber-950/60 px-3 py-2 text-sm text-amber-100">
+            <span className="flex-1 min-w-48">{t('arenas.pauseNotice', {arena: arenaName(arena, t, false)})}</span>
+            <Link to={`/arenas/${arena.id}`} data-testid="arena-pause-back" className={buttonClasses('secondary', 'sm')}>
+                <Swords size={14}/> {t('arenas.backToArena')}
+            </Link>
+        </div>
+    );
+}
+
 /** Lobby announcement: the current (or nearest) arena. */
 export function ArenaBanner() {
     const {t} = useI18n();
     const now = useNow();
-    const [arena, setArena] = useState<ArenaInfo | null>(null);
-    useEffect(() => {
-        arenasApi.current().then((r) => setArena(r.arena)).catch(showFailure('common.networkError'));
-    }, []);
+    const arena = useCurrentArena(showFailure('common.networkError'));
     if (!arena) return null;
     return (
         <Link to={`/arenas/${arena.id}`} data-testid="arena-banner"

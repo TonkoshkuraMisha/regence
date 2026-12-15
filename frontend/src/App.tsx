@@ -43,6 +43,7 @@ import {lazyWindow} from './components/ui/lazyWindow';
 import {dropPushSubscription} from './services/push';
 import {BackBar, BackProvider} from './components/nav/BackBar';
 import {ActiveGameBar} from './components/nav/ActiveGameBar';
+import {TournamentTabs} from './components/nav/TournamentTabs';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
 import {everyWhileVisible} from './hooks/useTick';
 import {useClickOutside} from './hooks/useClickOutside';
@@ -617,6 +618,8 @@ export default function App() {
             {/* A live game is one click away from every other page (task 48.24, owner decision 16.12.2026). */}
             {token && userProfile && <ActiveGameBar/>}
             {!isSingleScreenRoute && <BackBar/>}
+            {/* The four tournament pages share one tab strip: with people, with bots (task 48.24). */}
+            <TournamentTabs signedIn={Boolean(token && userProfile)} kidMode={kidMode}/>
 
             <main
                 className={`flex-1 flex justify-center w-full ${

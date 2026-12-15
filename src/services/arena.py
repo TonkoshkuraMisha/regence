@@ -61,7 +61,7 @@ import time
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, and_, delete, func, select
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1365,6 +1365,23 @@ def view(arena: Arena, now: datetime | None = None, open_games: int = 0) -> Json
     out["division"] = arena.division or 1
     out["parent_id"] = arena.parent_id
     return out
+
+
+async def running_entry(db: AsyncSession, user_id: int, now: datetime | None = None) -> Arena | None:
+    """
+    The arena whose pairing still runs and that the player has joined and not left (task 48.24, step 3), or None. A game
+    the player starts elsewhere pauses it for them: the arena pairs only who presses "Play" there, a busy player is
+    skipped, and a round of a Swiss or a conference match goes on without them. The client warns before such a game.
+    Several such arenas (a site arena and a custom tournament at once) - the one that started last.
+    """
+    now = now or _now()
+    rows = (await db.execute(
+        select(Arena).join(ArenaPlayer, ArenaPlayer.arena_id == Arena.id)
+        .where(ArenaPlayer.user_id == user_id, ArenaPlayer.withdrawn_at.is_(None), Arena.starts_at <= now,
+               Arena.finished_at.is_(None), or_(Arena.format.in_(ROUND_FORMATS), Arena.ends_at > now))
+        .order_by(Arena.starts_at.desc(), Arena.id.desc())
+    )).scalars().all()
+    return next((arena for arena in rows if status(arena, now) == "running"), None)
 
 
 async def current_game(db: AsyncSession, arena_id: int, user_id: int) -> int | None:
