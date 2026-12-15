@@ -165,9 +165,9 @@ export const accountApi = {
     /** All of one's data as a single JSON (the right to export). */
     exportData: () => apiRequest<unknown>('/account/export', {}, 'settings.exportFailed'),
     /** Request deletion: the account closes at once and is erased after the grace period (the answer's delete_after, ISO,
-     *  is not read: the page logs out at once). */
-    deleteAccount: (password: string) =>
-        apiRequest<unknown>('/account/delete', post({password}), 'settings.deleteFailed'),
+     *  is not read: the page logs out at once). The password, or on a child's account the guardian code instead (39.88). */
+    deleteAccount: (secret: {password: string} | {guardian_code: string}) =>
+        apiRequest<unknown>('/account/delete', post(secret), 'settings.deleteFailed'),
     /** Accept the current edition of the terms, rules and privacy summary (re-acceptance, task 36.4). */
     acceptTerms: () =>
         apiRequest<unknown>('/account/accept-terms', post({}), 'terms.updateFailed'),

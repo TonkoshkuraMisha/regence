@@ -89,3 +89,14 @@ async def test_a_guest_table_is_rebuilt_only_when_older_than_its_ttl(db_session,
     now[0] += arena_service.GUEST_TABLE_TTL_S
     assert (await arena_service.guest_results(db_session, 7, with_summary=False, clock=lambda: now[0]))[0] == [{"build": 2}]
     assert builds == [7, 7]
+
+
+def test_every_test_counts_in_one_limiter_window():
+    # The guard for the class the webhook test fell into on merge train 101: the limiter's window clock is pinned for
+    # every test (tests/conftest.py), so a test's requests never straddle a window's end.
+    # (conftest is not imported here: a second import of it would rebuild the test database under the app.)
+    from src.api import rate_limit
+
+    pinned = rate_limit.window_clock()
+    assert pinned % 86_400 == 0                 # the start of a day: every minute, hour and day window starts there
+    assert rate_limit._window(60) == (int(pinned) // 60, 60)

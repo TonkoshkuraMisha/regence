@@ -82,7 +82,7 @@ socket - the server applies a `command_id` once - so a move written into a half-
 | Players | `users`, `email_tokens`, `user_achievements`, `product_events` | `user.py`, `email_token.py`, `achievement.py`, `product_event.py` |
 | Games | `games`, `moves`, `imported_games`, `import_subscriptions` | `game.py`, `move.py`, `imported_game.py` |
 | Openings and positions | `position_stats`, `position_games`, `repertoires`, `repertoire_moves`, `repertoire_cards` | `position.py`, `repertoire.py` |
-| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_attempts`, `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `trainer.py` |
+| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_attempts`, `puzzle_attempt_totals` (attempts older than a year as counts, `data_retention.py`), `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `trainer.py` |
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |

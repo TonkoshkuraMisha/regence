@@ -312,6 +312,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
   conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
   the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
+  The same "Block" (a crossed circle, with the same question) sits next to the opponent's messages in the game chat and
+  next to someone else's post or comment; blocking from the game chat closes that chat for both of you at once.
 - **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.
   A day holds at most 300 messages, 200 comments and 50 posts per player - far more than a conversation needs, it only
   stops a flood.
@@ -363,6 +365,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 **Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,
 messages and posts are erased; your games stay in your opponents' history, where you are shown as "Deleted player", with no profile.
+The deletion is confirmed with the password; a child's account may use the guardian code instead (a child's account made
+with Google has no password, so once the guardian closes it, it cannot be restored). An adult account made with Google
+sets a password first (Sign in → Forgot password).
 
 **On a phone:** open the site and choose "Add to home screen" / "Install" - it works like an app.
 
@@ -401,7 +406,7 @@ support. The link sets a new code; kid mode stays on.
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
   back.
 - A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
-  link show "casual", and a game with them never changes anyone's rating.
+  link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a
   tournament game the same help (an engine hint, the mentor, analysis, a takeback) is a loss - rated, like every
   tournament game.

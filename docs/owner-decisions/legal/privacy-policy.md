@@ -32,6 +32,7 @@ questions and for exercising your rights: **{{CONTACT_EMAIL}}**. {{EU_UK_REPRESE
 | Your agreement to these documents: version and time | prove consent | legal obligation / legitimate interest | until you delete the account |
 | Notifications (challenges, results, replies and the like) | tell you what happened | contract | a read notification **90 days** after you read it; an unread one until you read it or delete the account |
 | One-time links from our letters (address confirmation, password reset, guardian consent) | the link in the letter | contract | until the link expires, then deleted **within two days** |
+| Each puzzle attempt (the puzzle, solved or not, hints, the rating before and after, the time) | your puzzle rating, history, streak and skill map | contract | **one year**; afterwards only counts remain (attempts and solved, overall and by theme), so your statistics do not change |
 | Text you write (messages, posts, comments, reports) | provide the function; moderation | contract; legitimate interest | until deleted; held and flagged texts are visible to moderators |
 | **Sponsor status** (only if you link a donation): the badge, since when, and the reference that links the donation to your account (member identity at the platform or the transaction reference) | show the sponsor badge | your consent | until you unlink it or delete the account; {{DONATION_RECORDS_RETENTION}} |
 

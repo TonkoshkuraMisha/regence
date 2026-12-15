@@ -123,9 +123,18 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def window_clock() -> float:
+    """
+    The wall clock the fixed windows are numbered by. A seam of its own so the tests can pin every test into one window
+    (tests/conftest.py): with the real clock, a test that makes N requests and expects the N+1-th refused fails whenever
+    the requests straddle a window's end (merge train 101: the Patreon webhook test).
+    """
+    return time.time()
+
+
 def _window(window_s: int) -> tuple[int, int]:
     """(the number of the current window, seconds until its end)."""
-    now = int(time.time())
+    now = int(window_clock())
     return now // window_s, max(1, window_s - now % window_s)
 
 

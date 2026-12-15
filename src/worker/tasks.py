@@ -406,8 +406,9 @@ async def _purge_old_records_async() -> dict[str, int]:
 @celery_app.task(name="purge_old_records", ignore_result=True)
 def purge_old_records() -> dict[str, int]:
     """
-    Records past their retention (owner decision 15.12.2026): read notifications after 90 days, expired e-mail links
-    (src/services/data_retention.py); on the celery beat schedule once a day.
+    Records past their retention (owner decision 15.12.2026): read notifications after 90 days, expired e-mail links,
+    puzzle attempts after a year - folded into their totals first (src/services/data_retention.py); on the celery beat
+    schedule once a day.
     """
     removed = _run(_purge_old_records_async())
     if any(removed.values()):

@@ -2,7 +2,9 @@
 """
 Teams and the season league (task 17.2): the league table for a season (a calendar month), the team page, creating a
 team, joining and leaving. A player belongs to at most one team. The points rules and the table composition -
-src/services/league.py; points are counted from played games on request, there is no separate results table.
+src/services/league.py; points are counted from played games on request, there is no separate results table. Every
+answer that lists players - the table, a card, a roster after founding or joining - shows a child the viewer may not
+see anonymous (kid_mode.mask_hidden_players; tasks 44.5, 44.12).
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -59,20 +61,23 @@ async def get_team(team_id: int, season: str | None = Query(None, pattern=SEASON
 @router.post("", response_model=None, status_code=status.HTTP_201_CREATED)
 async def create_team(payload: TeamCreate, db: AsyncSession = Depends(get_db),
                       user: User = Depends(get_current_user)) -> JsonObject:
+    """Found a team; the answer is its card, with a child the founder may not see anonymous (task 44.12)."""
     try:
         team = await league.create_team(db, user, payload.name)
     except DomainError as exc:
         raise _http(exc) from None
-    return await league.team_view(db, team.id)
+    return await kid_mode.mask_hidden_players(db, user.id, await league.team_view(db, team.id))
 
 
 @router.post("/{team_id}/join", response_model=None)
 async def join_team(team_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
+    """Join a team; the answer is its roster as GET /teams/{id} shows it to the newcomer."""
     try:
         await league.join_team(db, user, team_id)
     except DomainError as exc:
         raise _http(exc) from None
-    return await league.team_view(db, team_id)
+    # Joining must not name a child the newcomer may not see (task 44.12): the read routes already hid one.
+    return await kid_mode.mask_hidden_players(db, user.id, await league.team_view(db, team_id))
 
 
 @router.post("/leave", response_model=None)

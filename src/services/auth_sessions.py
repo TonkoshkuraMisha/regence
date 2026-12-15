@@ -200,20 +200,6 @@ async def issue(user_id: int, token_version: int, user_agent: str | None = None)
     return token
 
 
-async def lookup(token: str | None) -> tuple[int, int] | None:
-    """(user_id, token_version) of a token that is current or within its grace; None otherwise. Changes nothing."""
-    if not token:
-        return None
-    try:
-        record = _parse(await redis_module.redis_client.get(_key(token)))
-    except Exception as exc:
-        logger.warning("Refresh session lookup failed: %s", exc)
-        return None
-    if record is None or ("g" in record and record["g"] < time.time()):
-        return None
-    return record["u"], record["v"]
-
-
 class SessionStoreUnavailable(Exception):
     """The session store (Redis) could not be reached: the session is neither confirmed nor refused (task 42.3)."""
 

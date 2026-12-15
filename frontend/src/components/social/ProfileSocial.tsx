@@ -5,7 +5,7 @@
 // hidden for a guest and on one's own profile. Rendered in Profile.tsx. Any player can be challenged - no strength thresholds.
 // "Message" is hidden when either side is in kid mode (task 23.1): the server refuses such messages anyway.
 // "Block" / "Unblock" (task 46.8): blocking is reachable from the profile, not only inside a conversation; the state is
-// relation.blocked, the action messagesApi.block / unblock (/api/v1/messages/block). Shown in kid mode too: a child blocks
+// relation.blocked, the action confirmAndBlock (BlockButton.tsx, the rule the game chat and the feed share) / messagesApi.unblock (/api/v1/messages/block). Shown in kid mode too: a child blocks
 // and unblocks a player itself (owner decision 15.12.2026, Q-1), while the rest of the messages section stays closed.
 
 import {useEffect, useState} from 'react';
@@ -15,7 +15,7 @@ import {useI18n} from '../../i18n';
 import {getToken} from '../../services/authToken';
 import {socialApi} from '../../services/social';
 import {messagesApi} from '../../services/messages';
-import {confirmAction} from '../../services/confirm';
+import {confirmAndBlock} from './BlockButton';
 import type {Relation} from '../../services/social';
 import {ReportButton} from './ModerationPage';
 import {PresenceDot} from '../PresenceDot';
@@ -42,11 +42,8 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
 
     const toggle = () => (relation.following ? socialApi.unfollow(username) : socialApi.follow(username))
         .then(setRelation).catch(showFailure());
-    const toggleBlock = async () => {
-        if (!relation.blocked && !await confirmAction(t('dm.blockConfirm', {name: relation.username}))) return;
-        (relation.blocked ? messagesApi.unblock(username) : messagesApi.block(username))
-            .then(() => socialApi.relation(username)).then(setRelation).catch(showFailure());
-    };
+    const toggleBlock = () => (relation.blocked ? messagesApi.unblock(username).then(() => true) : confirmAndBlock(relation.username, t))
+        .then((changed) => changed ? socialApi.relation(username).then(setRelation) : undefined).catch(showFailure());
 
     return (
         <div className="flex flex-wrap items-center justify-center gap-2 mt-3 z-10 text-sm" data-testid="profile-social">

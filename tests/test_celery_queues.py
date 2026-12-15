@@ -76,6 +76,9 @@ def test_no_acks_late_task_can_outlive_the_brokers_visibility_timeout():
     from src.worker import celery_app as app_module
 
     assert celery_app.conf.broker_transport_options["visibility_timeout"] == app_module.BROKER_VISIBILITY_TIMEOUT_S
+    # Celery's Redis docs: the same value in all three settings (task 43.9, P2-30).
+    assert celery_app.conf.result_backend_transport_options["visibility_timeout"] == app_module.BROKER_VISIBILITY_TIMEOUT_S
+    assert celery_app.conf.visibility_timeout == app_module.BROKER_VISIBILITY_TIMEOUT_S
     for name in (*app_module.ACKS_LATE_TASKS, "send_mail"):
         hard = celery_app.tasks[name].time_limit or celery_app.conf.task_time_limit   # own limit, else the default
         assert hard < app_module.BROKER_VISIBILITY_TIMEOUT_S, name

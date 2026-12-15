@@ -35,7 +35,7 @@ from src.services import tournament_rules as rules
 from src.services.bots.archetypes import ARCHETYPE_PREFIX, ARCHETYPES_BY_KEY
 from src.services.bots.calibration import strength_of
 from src.services.bots.guests import GUESTS_BY_ID
-from src.services.rating import classify_time_control, elo_calculator
+from src.services.rating import classify_time_control, elo_calculator, rated_game
 
 logger = logging.getLogger(__name__)
 
@@ -458,12 +458,15 @@ async def locked_rated_user(db: AsyncSession, user_id: int) -> User:
                              .execution_options(populate_existing=True))).scalar_one()
 
 
-def apply_rating(user: User, played: PlayerGame, result: str) -> RatingChange:
+def apply_rating(user: User, played: PlayerGame, result: str) -> RatingChange | None:
     """
     All tournaments are rated (owner's decision, 15.11): the player's game changes their rating in the tournament's
     time-control category. The opponent has the strength at the start of the tournament (TournamentPlayer.rating), their
-    "rating" does not change. Without commit.
+    "rating" does not change. Without commit. None - the game is not rated: the player carries the fair-play flag, whose
+    games go without rating against bots too (owner decision 15.12.2026, task 39.83; rating.rated_game, the lobby's rule).
     """
+    if not rated_game(True, user):
+        return None
     category = classify_time_control(played.tournament.base_time_ms, played.tournament.increment_ms)
     before = user.rating_for(category)
     games = user.games_played_for(category)
