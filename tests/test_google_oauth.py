@@ -26,6 +26,7 @@ from src.services import account, auth_sessions, google_oauth
 API = "/api/v1/auth/oauth"
 CLIENT_ID = "test-client.apps.googleusercontent.com"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_real_exchange = google_oauth._exchange   # the fixture replaces it; one test needs the real one
 
 
 @pytest.fixture
@@ -210,3 +211,18 @@ async def test_an_account_with_two_step_sign_in_is_refused_by_google(client, goo
     assert response.status_code == 303
     assert "oauth_error=two_factor_use_password" in response.headers["location"]
     assert auth_sessions.REFRESH_COOKIE not in response.cookies
+
+
+async def test_google_unreachable_returns_the_player_with_an_error_not_a_500(client, google, monkeypatch):
+    """Task 39.88: a timeout or a broken answer of the token endpoint was a bare 500; it is the oauth_failed return."""
+    import httpx
+
+    async def unreachable(self, *args, **kwargs):
+        raise httpx.ConnectTimeout("google is slow")
+
+    monkeypatch.setattr(google_oauth, "_exchange", _real_exchange)
+    monkeypatch.setattr(httpx.AsyncClient, "post", unreachable)
+    state, _nonce = await _start(client)
+    response = _callback(client, state)
+    assert response.status_code == 303
+    assert parse_qs(urlparse(response.headers["location"]).query)["oauth_error"] == ["oauth_failed"]

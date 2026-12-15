@@ -17,12 +17,12 @@ Table - src/models/mail_suppression.py; setting - BREVO_WEBHOOK_TOKEN (DEPLOY.md
 """
 
 import hashlib
-import hmac
 import logging
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import constant_time
 from src.core.config import settings
 from src.core.types import JsonObject
 from src.db.dialect import dialect_insert
@@ -56,7 +56,7 @@ def token_ok(authorization: str | None) -> bool:
     if not authorization or not enabled():
         return False
     scheme, _, token = authorization.partition(" ")
-    return scheme.lower() == "bearer" and hmac.compare_digest(token.strip(), settings.BREVO_WEBHOOK_TOKEN)
+    return scheme.lower() == "bearer" and constant_time.same(settings.BREVO_WEBHOOK_TOKEN, token.strip())
 
 
 def address_key(email: str) -> str:

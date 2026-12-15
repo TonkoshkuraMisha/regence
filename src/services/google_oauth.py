@@ -33,6 +33,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import re
 import secrets
 from dataclasses import dataclass
@@ -45,6 +46,7 @@ import jwt
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
@@ -53,6 +55,8 @@ from src.models.oauth import OAuthIdentity
 from src.models.user import User
 from src.schemas.user import USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH
 from src.services import account_state
+
+logger = logging.getLogger(__name__)
 
 PROVIDER = "google"
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -127,15 +131,23 @@ async def _take(key: str) -> JsonObject | None:
 
 
 async def _exchange(code: str, verifier: str) -> JsonObject:
-    """The token endpoint's answer for the authorization code."""
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_S) as client:
-        response = await client.post(TOKEN_URL, data={
-            "code": code, "client_id": settings.GOOGLE_OAUTH_CLIENT_ID,
-            "client_secret": settings.GOOGLE_OAUTH_CLIENT_SECRET, "redirect_uri": redirect_uri(),
-            "grant_type": "authorization_code", "code_verifier": verifier})
-    if response.status_code != 200:
+    """
+    The token endpoint's answer for the authorization code. Google unreachable, slow or answering with no JSON object is
+    oauth_failed like a refusal (task 39.88): the callback turns DomainError into the player's return to the site, and
+    anything else was a bare 500.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_S) as client:
+            response = await client.post(TOKEN_URL, data={
+                "code": code, "client_id": settings.GOOGLE_OAUTH_CLIENT_ID,
+                "client_secret": settings.GOOGLE_OAUTH_CLIENT_SECRET, "redirect_uri": redirect_uri(),
+                "grant_type": "authorization_code", "code_verifier": verifier})
+        tokens = response.json() if response.status_code == 200 else None
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Google token endpoint failed: %r", exc)
+        raise DomainError("oauth_failed") from exc
+    if not isinstance(tokens, dict):
         raise DomainError("oauth_failed")
-    tokens: JsonObject = response.json()
     return tokens
 
 
@@ -156,7 +168,7 @@ def verify_id_token(token: str, nonce: str) -> JsonObject:
                             options={"require": ["exp", "iat", "iss", "sub", "aud"]})
     except (jwt.PyJWTError, httpx.HTTPError) as exc:
         raise DomainError("oauth_failed") from exc
-    if claims.get("iss") not in ISSUERS or not secrets.compare_digest(str(claims.get("nonce", "")), nonce):
+    if claims.get("iss") not in ISSUERS or not constant_time.same(str(claims.get("nonce", "")), nonce):
         raise DomainError("oauth_failed")
     return claims
 
@@ -180,7 +192,7 @@ async def callback(db: AsyncSession, *, code: str, state: str, cookie_state: str
     """Steps 2 and 3 of the module docstring."""
     if not enabled():
         raise DomainError("oauth_off")
-    if not cookie_state or not secrets.compare_digest(cookie_state, state):
+    if not cookie_state or not constant_time.same(cookie_state, state):
         raise DomainError("oauth_failed")
     pending = await _take(_PENDING + state)
     if pending is None:

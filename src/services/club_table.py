@@ -21,13 +21,13 @@ the same 404 club_table_unavailable, so the address does not reveal which clubs 
 from __future__ import annotations
 
 import hashlib
-import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import constant_time
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.models.club import Club, ClubMember
@@ -59,7 +59,7 @@ def key_matches(stored_hash: str | None, key: str | None) -> bool:
     """Whether a presented key is the club's current one (constant-time; no stored key - never)."""
     if not stored_hash or not key:
         return False
-    return hmac.compare_digest(stored_hash, key_hash(key))
+    return constant_time.same(stored_hash, key_hash(key))
 
 
 async def _members(db: AsyncSession, club_id: int) -> list[tuple[User, ClubMember]]:

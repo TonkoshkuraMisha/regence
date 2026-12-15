@@ -16,6 +16,8 @@ import secrets
 import struct
 from urllib.parse import quote, urlencode
 
+from src.core import constant_time
+
 # The length of a code and of a time step: the authenticator apps' defaults.
 DIGITS = 6
 STEP_S = 30
@@ -56,11 +58,12 @@ def matching_step(secret: str, code: str, unix_time: float) -> int | None:
     typed code are ignored; the comparison takes constant time.
     """
     typed = code.replace(" ", "")
-    if len(typed) != DIGITS or not typed.isdigit():
+    # isascii too: str.isdigit accepts other scripts' digits (Arabic-Indic), which are no TOTP code (task 39.88).
+    if len(typed) != DIGITS or not (typed.isascii() and typed.isdigit()):
         return None
     now = step_of(unix_time)
     for step in range(now - DRIFT_STEPS, now + DRIFT_STEPS + 1):
-        if hmac.compare_digest(code_at(secret, step), typed):
+        if constant_time.same(code_at(secret, step), typed):
             return step
     return None
 
