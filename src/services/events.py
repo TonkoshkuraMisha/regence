@@ -49,6 +49,7 @@ from src.services import (
     arena,
     club_rules,
     clubs,
+    contact_rules,
     event_rules,
     kid_mode,
     league,
@@ -143,7 +144,7 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
     db.add_all(EventInvite(event_id=event.id, user_id=user_id) for user_id in invited)
     db.add(EventAction(event_id=event.id, actor_id=organizer.id, kind="created", created_at=now))
     await db.commit()
-    await _notify(db, invited, "event_invite", {"event_id": event.id, "title": title})
+    await _notify(db, invited, "event_invite", {"event_id": event.id, "title": title}, actor_id=organizer.id)
     return await view(db, event.id, organizer, now)
 
 
@@ -164,14 +165,17 @@ def _hide_masked_ids(payload: JsonObject) -> JsonObject:
     return payload
 
 
-async def _notify(db: AsyncSession, user_ids: list[int], kind: str, payload: JsonObject) -> None:
+async def _notify(db: AsyncSession, user_ids: list[int], kind: str, payload: JsonObject,
+                  actor_id: int | None = None) -> None:
     """
     The same notification to many players (an invitation list, a cancelled tournament's field): every row is recorded
-    and committed first, then delivered - the network is never awaited with the database work open.
+    and committed first, then delivered - the network is never awaited with the database work open. ``actor_id`` names
+    the organiser for a contact kind (event_invite), so notifications.record's last filter drops it across a block.
     """
     if not user_ids:
         return
-    sent = [(user_id, await notifications.record(db, user_id, kind, payload, commit=False)) for user_id in user_ids]
+    sent = [(user_id, await notifications.record(db, user_id, kind, payload, commit=False, actor_id=actor_id))
+            for user_id in user_ids]
     await db.commit()
     for user_id, notification in sent:
         await notifications.deliver(user_id, notification)
@@ -283,7 +287,12 @@ async def _organiser_games(db: AsyncSession, organizer: User, spec: event_rules.
 
 
 async def _invited_ids(db: AsyncSession, names: tuple[str, ...], organizer_id: int) -> list[int]:
-    """The invited players by username (any case), open accounts only; event_invite_unknown names the first one missing."""
+    """
+    The invited players by username (any case), open accounts only; event_invite_unknown names the first one missing.
+    A player with a block between them and the organiser, either way, is left off the list without a word (owner
+    decision 15.12.2026): no invitation row, so no notice and no place in their "for me" list - and the organiser, who
+    never sees the list back, does not learn of the block.
+    """
     wanted = event_rules.invite_names(names)
     found = dict((await db.execute(select(func.lower(User.username), User.id).where(
         func.lower(User.username).in_(wanted), *account_state.open_account()))).tuples().all())
@@ -293,7 +302,8 @@ async def _invited_ids(db: AsyncSession, names: tuple[str, ...], organizer_id: i
     invited = sorted(user_id for user_id in set(found.values()) if user_id != organizer_id)
     if not invited:  # only the organiser on the list: an invitation tournament nobody else could enter
         raise DomainError("event_invites_invalid", max=len(names))
-    return invited
+    blocked = await contact_rules.blocked_among(db, organizer_id, invited)
+    return [user_id for user_id in invited if user_id not in blocked]
 
 
 # --- entry (task 47.2) --------------------------------------------------------------------------------------------

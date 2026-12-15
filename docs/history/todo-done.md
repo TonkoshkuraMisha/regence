@@ -5123,6 +5123,12 @@ S-6: `_overturn` скидав `chat_banned_until` повністю; тепер �
 «Суперник не зробив першого ходу: перемога неявкою в арені», «Ви не зробили першого ходу: поразка неявкою», глядачу —
 яка сторона. Тести: `test_arena_swiss.py`, `test_game_state_paths.py`, `useGameSocket.test.tsx`, `noShow.test.ts`.
 
+### Таск 46.9 (`event_invite`, частина)
+**15.12, рішення власника:** запрошення на власний турнір — вид контакту. `event_invite` у `CONTACT_KINDS` (останній
+фільтр `notifications.record` з `actor_id` організатора); `events._invited_ids` тихо не вносить гравця з блоком у
+будь-який бік (`contact_rules.blocked_among`) — ні сповіщення, ні push, ні рядка «для мене»; організатор списку не бачить,
+тож про блок не дізнається (`test_a_block_either_way_stops_the_invitation`); посібник (en, uk).
+
 ### Таск 46.11 (Q-1, частина)
 **15.12, рішення власника:** дитина блокує й розблоковує гравця сама. Маршрути `POST/DELETE /messages/block/{username}`
 переїхали на окремий роутер `blocks_router` без `refuse_kid_mode`, решта розділу повідомлень дитині й далі закрита

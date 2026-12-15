@@ -66,7 +66,7 @@ NAME_KEYS: dict[str, tuple[str, ...]] = {
 # The kinds by which one player reaches another (an actor is named): a block closes them, so record drops them when one
 # stands between the actor and the addressee. The personal invitations among them also follow kid mode (may_invite).
 CONTACT_KINDS = frozenset(("challenge", "rematch", "correspondence_challenge", "post_comment", "club_joined",
-                           "simul_started"))
+                           "simul_started", "event_invite"))
 INVITATION_KINDS = frozenset(("challenge", "correspondence_challenge"))
 
 KEEP = 50  # how many of the latest notifications are given to the client; this module does not delete old rows from the table

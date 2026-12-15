@@ -252,8 +252,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   summary before it is announced. How much you may organise grows with your games: up to 19 games - one tournament
   ahead and 16 players; 20-199 - three and 64; 200 and more - five and the format's cap (arena 500, Swiss 256); at most
   10 new tournaments a day. A club's coach organising for the club gets the second level at once. **Who may play** is
-  your choice of membership, never strength: open to all, your club, your league team, invited players, or whoever
-  has the entry code. The games are ordinary rated games; a custom tournament counts for neither the season league nor
+  your choice of membership, never strength: open to all, your club, your league team, invited players (a player with a
+  block between you, either way, is not invited and is not told), or whoever has the entry code. The games are ordinary rated games; a custom tournament counts for neither the season league nor
   the Conference Cup.
   - *A Swiss* may ask players to **confirm presence** up to an hour before the start (round one pairs only those who
     did), let players in late until a round you choose, and pause up to 30 minutes between rounds. A player may sit
