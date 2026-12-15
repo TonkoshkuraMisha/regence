@@ -233,7 +233,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 ## 9. Events
 
 - **Arenas** (`/arenas`): play game after game during a set time. A win is 2 points, a draw 1; two wins in a row
-  double your points. **Berserk** before your first move: half the time, no increment, an extra point for a win.
+  double your points. A decisive game shorter than 10 half-moves and an agreed draw before move 10 bring no points to
+  either side. **Berserk** before your first move: half the time, no increment, an extra point for a win.
   Swiss arenas are played in rounds. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
   draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is

@@ -90,6 +90,29 @@ async def test_early_agreed_draw_scores_nothing(db_session, test_user_1, test_us
     assert rows[by_rule] == (1, 1)          # a draw by the rules — as usual
 
 
+async def test_a_decisive_game_under_ten_plies_scores_nothing_for_either_side(db_session, test_user_1, test_user_2):
+    # P2-14 (owner decision 15.12.2026): 1.e4 e5 and a resignation must not farm points - nor a berserk bonus, nor the
+    # streak that lights the fire. Ten plies is a game; a Swiss round keeps every result.
+    now = datetime.now(UTC)
+    item = blitz(now, started=timedelta(minutes=5), left=timedelta(minutes=50))
+    db_session.add(item)
+    await db_session.commit()
+    for user in (test_user_1, test_user_2):
+        await arena.join(db_session, item, user)
+    short = await _game(db_session, item, test_user_1, test_user_2)
+    (await db_session.scalar(select(ArenaGame).where(ArenaGame.game_id == short))).white_berserk = True
+    await arena.on_game_finished(db_session, short, "1-0", termination="resignation", plies=arena.MIN_DECISIVE_PLIES - 1)
+    full = await _game(db_session, item, test_user_2, test_user_1)
+    await arena.on_game_finished(db_session, full, "0-1", termination="checkmate", plies=arena.MIN_DECISIVE_PLIES)
+    await db_session.commit()
+    rows = {g.game_id: (g.white_points, g.black_points)
+            for g in (await db_session.execute(select(ArenaGame))).scalars()}
+    assert rows[short] == (0, 0)
+    assert rows[full] == (0, 2)
+    winner = await arena._player(db_session, item.id, test_user_1.id)
+    assert (winner.score, winner.wins, winner.streak, winner.games) == (2, 1, 1, 2)
+
+
 async def test_no_show_loses_and_unknown_abort_closes_without_points(client, db_session, test_user_1, test_user_2,
                                                                       token_user_1, token_user_2):
     now = datetime.now(UTC)

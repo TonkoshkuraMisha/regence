@@ -22,7 +22,9 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   the status is closing); every game played is counted;
 * no-show: the first move is not made and the game is cancelled by timeout — a loss for the side to move, a
   win for the opponent; voluntary cancellation in an arena is forbidden; an agreed draw before EARLY_DRAW_PLIES half-moves — 0
-  points for both;
+  points for both; a decisive game shorter than MIN_DECISIVE_PLIES half-moves (a resignation after 1.e4 e5) — 0 points for
+  both, no berserk bonus, no win and no streak (owner decision 15.12.2026, P2-14: two players cannot farm points); the
+  no-show is not a short game - it stays a win for the opponent; Swiss rounds keep every result;
 * standings tie-break: performance in the arena, then fewer games, then the earlier joiner;
 * entry is open to everyone (owner decision of 17.11.2026, CLAUDE.md, rule 7): any registered
   player joins any arena — without a threshold of games played and without arenas "only up to such-and-such rating". Entry is
@@ -91,6 +93,9 @@ DIVISION_SIZE = 500
 SWISS_DIVISION_SIZE = 256
 # A draw by agreement before this number of half-moves (20 is 10 moves) brings no points in an arena.
 EARLY_DRAW_PLIES = 20
+# A decisive arena game shorter than this many half-moves brings no points to either side and no berserk bonus (owner
+# decision 15.12.2026, review finding P2-14): a win and a resignation after 1.e4 e5 must not farm the table.
+MIN_DECISIVE_PLIES = 10
 # How many points a win with "berserk" adds.
 BERSERK_BONUS = 1
 # "Berserk" without increment is available only with a base above this one (a minute): in the 1+0 control it does not exist.
@@ -757,6 +762,9 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     # An agreed draw at the very start brings no points (and breaks the streak): the table is for games actually played.
     early_draw = (result == GameResult.DRAW and termination == Termination.DRAW_AGREEMENT
                   and plies is not None and plies < EARLY_DRAW_PLIES)
+    # A decisive game too short to be a game (P2-14). The no-show path passes no plies, so its win stands.
+    too_short = result != GameResult.DRAW and no_show is None and plies is not None and plies < MIN_DECISIVE_PLIES
+    void = early_draw or too_short
     game.result = result
     game.plies = plies
     sides = ((game.white_id, white_score, "white"), (game.black_id, 1.0 - white_score, "black"))
@@ -766,16 +774,17 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
         player = players.get(user_id)
         if player is None:
             continue
-        # The early-draw rule is for arenas (in Swiss a round is a round, a draw in it counts as usual).
-        earned = 0 if early_draw and not swiss else points(score, 0 if swiss else player.streak)
-        if score == 1.0 and berserk_bonus and not swiss and getattr(game, f"{color}_berserk"):
+        # The early-draw and short-game rules are for arenas (in Swiss a round is a round, its result counts as usual).
+        voided = void and not swiss
+        earned = 0 if voided else points(score, 0 if swiss else player.streak)
+        if score == 1.0 and berserk_bonus and not voided and not swiss and getattr(game, f"{color}_berserk"):
             earned += BERSERK_BONUS
         setattr(game, f"{color}_points", earned)
         player.score += earned
         player.games += 1
         # No-shows in a row (task 47.4b): the side that never moved adds one, any game played resets it.
         player.missed_in_row = player.missed_in_row + 1 if color == no_show else 0
-        if score == 1.0:
+        if score == 1.0 and not voided:
             player.wins += 1
             player.streak += 1
         else:

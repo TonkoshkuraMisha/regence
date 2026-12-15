@@ -1,5 +1,6 @@
 // An end-to-end path in two real browsers (debt from the ToDo): a direct message reaches the other person, a feed post is visible
-// to a follower and gets a "like", an arena game — "Play" for both, a pairing, moves, a resignation and the winner's points in the table.
+// to a follower and gets a "like", an arena game — "Play" for both, a pairing, ten half-moves, a resignation and the winner's
+// points in the table.
 //
 // The players register through the API (the registration limit is raised on the CI stand) and log in through page.request — the same way as
 // in helpers.loginPage. The arena is created by CI before the run (scripts/e2e_arena.py) and its number is passed in E2E_ARENA_ID;
@@ -97,8 +98,13 @@ test.describe.serial('communication and the arena in two browsers', () => {
         await expect(pieceOn(alice.page, 'e2')).toHaveCount(1);
         const aliceWhite = await alice.page.locator('[data-square]').first().getAttribute('data-square') === 'a8';
         const [white, black] = aliceWhite ? [alice, bob] : [bob, alice];
-        await move(white.page, black.page, 'e2', 'e4');
-        await move(black.page, white.page, 'e7', 'e5');
+        // Ten half-moves: a shorter decisive arena game brings no points (owner decision 15.12.2026, P2-14).
+        const opening: [string, string][] = [['e2', 'e4'], ['e7', 'e5'], ['g1', 'f3'], ['b8', 'c6'], ['f1', 'c4'],
+            ['g8', 'f6'], ['d2', 'd3'], ['f8', 'c5'], ['b1', 'c3'], ['d7', 'd6']];
+        for (const [index, [from, to]] of opening.entries()) {
+            const [mover, watcher] = index % 2 === 0 ? [white, black] : [black, white];
+            await move(mover.page, watcher.page, from, to);
+        }
 
         await white.page.getByRole('button', {name: 'Resign'}).click();
         await confirmInPage(white.page);
