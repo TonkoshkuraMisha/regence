@@ -706,9 +706,11 @@ class Matchmaker:
             "state_version": 0,
         }
         if arena:
-            # An arena game (33.3): by these fields the client shows "berserk" before the first move.
+            # An arena game (33.3): by these fields the client shows "berserk" before the first move and warns before an
+            # early draw (task 46.6).
             match_payload["arena_id"] = arena["arena_id"]
             match_payload["berserk_allowed"] = bool(arena.get("berserk_allowed"))
+            match_payload["early_draw_plies"] = int(arena.get("early_draw_plies") or 0)
         await connection_manager.send_personal_message(
             {**match_payload, "color": "white", "opponent_id": created["black_id"]}, created["white_id"],
         )

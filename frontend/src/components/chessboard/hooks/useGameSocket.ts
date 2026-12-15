@@ -268,6 +268,8 @@ export interface UseGameSocketResult {
     /** Chat of the game on the board (the last 50 messages); cleared on a new game and when spectating starts. */
     /** The arena of the player's game, null for any other game (snapshotArena). */
     arenaId: number | null;
+    /** Below how many half-moves an agreed draw brings no arena points; 0 - no such rule (earlyDraw.ts). */
+    earlyDrawPlies: number;
     chatMessages: ChatMessageItem[];
     chatInput: string;
     setChatInput: (v: string) => void;
@@ -343,6 +345,8 @@ export function useGameSocket({
     const [createdInviteCode, setCreatedInviteCode] = useState<string | null>(null);
     const [inviteCopied, setInviteCopied] = useState(false);
     const [berserk, setBerserk] = useState<BerserkState>(NO_BERSERK);
+    // The arena's early-draw threshold in half-moves (task 46.6); 0 outside an arena and for a spectator.
+    const [earlyDrawPlies, setEarlyDrawPlies] = useState(0);
 
     // Self-clearing statuses: their timers die with the board (task 42.20).
     const later = useLater();
@@ -483,6 +487,7 @@ export function useGameSocket({
         setIsRatedGame(data.is_rated !== false);
         // A snapshot of the same game without berserk fields (an HTTP poll) does not erase what is already known.
         if (isNewMatch || data.berserk_allowed !== undefined) setBerserk(berserkFrom(data));
+        if (isNewMatch || data.early_draw_plies !== undefined) setEarlyDrawPlies(Number(data.early_draw_plies ?? 0));
         if (isNewMatch || data.hourglass !== undefined) setHourglass(data.hourglass === true);
         setArenaId((shown) => snapshotArena(data, shown, isNewMatch));
         // The opponent dropped out before this snapshot (task 41.4): the claim panel comes back - from a reconnect's
@@ -714,6 +719,7 @@ export function useGameSocket({
             stateVersionRef.current = watchedVersion;
             setIsRatedGame(data.is_rated !== false);
             setBerserk(berserkFrom(data));
+            setEarlyDrawPlies(0);  // a spectator offers no draw
             setHourglass(data.hourglass === true);
             setArenaId(null);      // a watched game leads nowhere back: the button is the players' own
             // A spectator always watches from White's side and does not inherit the state of a previous game.
@@ -1308,7 +1314,7 @@ export function useGameSocket({
     }, [gameId, setDrawOfferStatus, playAudio]);
 
     return {
-        arenaId, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
+        arenaId, earlyDrawPlies, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         applyMatchFoundSnapshot, applyMoveMadeSnapshot, startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,

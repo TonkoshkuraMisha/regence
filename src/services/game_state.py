@@ -402,11 +402,16 @@ def is_berserk(state: GameState, color: str) -> bool:
 
 
 def berserk_fields(state: GameState) -> JsonObject:
-    """Game snapshot fields for the client: whether berserk is available in this game and who has already played it."""
+    """
+    Arena rule fields of the game snapshot for the client: whether berserk is available and who has already played it,
+    and early_draw_plies - below how many half-moves an agreed draw brings no arena points (0 - no such rule; set from
+    arena.early_draw_plies when the game starts, task 46.6).
+    """
     return {
         "berserk_allowed": state.get("berserk_allowed") == "1",
         "white_berserk": is_berserk(state, "white"),
         "black_berserk": is_berserk(state, "black"),
+        "early_draw_plies": int(state.get("early_draw_plies") or 0),
     }
 
 
@@ -682,7 +687,8 @@ class GameStateManager:
         """
         Creates the state of a new game in Redis, adds it to active_games, game_deadlines and sets the players'
         user:{id}:current_game. Clocks -- base_time_ms for each side unless a custom time is passed (odds).
-        arena -- an arena game (33.3): {"arena_id": ..., "berserk_allowed": bool} -- goes into the game state.
+        arena -- an arena game (33.3): {"arena_id": ..., "berserk_allowed": bool, "early_draw_plies": int} -- goes into
+        the game state.
         hourglass -- an "hourglass" clock (odds, 21.1). odds_kind and odds_giver ("white" / "black") -- odds with a giver
         (material, time, tempo), kept for the rematch (task 43.13, P2-07).
         """
@@ -717,6 +723,7 @@ class GameStateManager:
         if arena:
             state["arena_id"] = str(arena["arena_id"])
             state["berserk_allowed"] = "1" if arena.get("berserk_allowed") else "0"
+            state["early_draw_plies"] = str(int(arena.get("early_draw_plies") or 0))
         await self.redis.hset(self._get_key(game_id), mapping=state)
         await self.redis.sadd("active_games", str(game_id))
         await self.redis.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms(state)})

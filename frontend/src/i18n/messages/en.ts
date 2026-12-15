@@ -1243,6 +1243,7 @@ export const en = {
         berserkHint: 'Half of your time and no increment: a win brings 1 extra point. Only before your first move.',
         resign: 'Resign',
         offerDraw: 'Draw',
+        earlyArenaDraw: 'In an arena a draw before move {moves} brings no points.',
         rematchOffered: 'Your opponent offers a rematch (colors switched)!',
         acceptRematch: 'Accept rematch',
         waitingAnswer: 'Waiting for an answer…',

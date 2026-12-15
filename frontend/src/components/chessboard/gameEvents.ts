@@ -37,6 +37,8 @@ export interface GameEvent extends SnapshotFields {
     berserk_allowed?: boolean;
     white_berserk?: boolean;
     black_berserk?: boolean;
+    /** Below how many half-moves an agreed draw brings no arena points; 0 - no such rule (task 46.6, earlyDraw.ts). */
+    early_draw_plies?: number;
     /** The opponent dropped out (41.4). */
     opponent_gone_ms?: number | string | null;
     claim_after_ms?: number | string | null;
