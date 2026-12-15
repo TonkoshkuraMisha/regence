@@ -734,7 +734,10 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                             {guardianCodeSet && (
                                 <label className="text-xs text-boxwood/80 flex items-center gap-2">
                                     <input type="checkbox" checked={deleteByGuardian} data-testid="settings-delete-by-guardian"
-                                           onChange={(e) => setDeleteByGuardian(e.target.checked)}/>
+                                           onChange={(e) => {
+                                               setDeleteByGuardian(e.target.checked);
+                                               setDeletePassword('');   // a typed password is never sent as the code
+                                           }}/>
                                     {t('settings.deleteByGuardian')}
                                 </label>
                             )}

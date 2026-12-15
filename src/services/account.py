@@ -8,7 +8,7 @@ routes are in src/api/account.py.
 
 Deletion has two steps, after the practice of large chess sites (a waiting period, then erasure; games stay with the
 opponents):
-1. request_deletion (POST /account/delete with the password): the account is closed at once - users.deletion_requested_at
+1. request_deletion (POST /account/delete with the password, or on a child's account the guardian code - task 39.88): the account is closed at once - users.deletion_requested_at
    is set, all tokens are revoked (users.token_version + 1), open WebSockets are closed, fair-play sessions in Redis are
    dropped. A closed account is hidden from others (src/services/account_state.py) and cannot log in; logging in with the
    password during the grace period answers account_deletion_pending, and POST /auth/restore with the same password
