@@ -24,6 +24,7 @@ from src.models.user import User
 from src.schemas.user import USERNAME_MAX_LENGTH
 from src.services import (
     direct_challenge,
+    direct_messages,
     kid_mode,
     kid_watchers,
     notifications,
@@ -135,14 +136,18 @@ async def unfollow(username: str, db: AsyncSession = Depends(get_db), user: User
 
 @router.get("/relation/{username}", response_model=None)
 async def relation(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
-    """Whether I follow them, whether they follow me (together - "friends") and whether they are online."""
+    """
+    Whether I follow them, whether they follow me (together - "friends"), whether they are online and whether I have
+    blocked them (task 46.8: the profile offers block / unblock; whether they blocked me is never told).
+    """
     target = await _player(db, username, user)
     following = await db.scalar(select(Follow.id).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
     followed_by = await db.scalar(select(Follow.id).where(Follow.follower_id == target.id, Follow.followee_id == user.id))
     return {"username": target.username, "self": target.id == user.id,
             "following": following is not None, "followed_by": followed_by is not None,
             "friends": following is not None and followed_by is not None,
-            "online": await presence.is_visible_online(db, user.id, target)}
+            "online": await presence.is_visible_online(db, user.id, target),
+            "blocked": await direct_messages.is_blocked(db, user.id, target.id)}
 
 
 @router.get("/following", response_model=None)
