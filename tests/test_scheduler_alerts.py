@@ -52,3 +52,42 @@ def test_the_alerts_watch_these_metrics():
     assert "regence_redis_maxmemory_bytes" in rules["RegenceRedisMemoryHigh"]["expr"]
     # Without a cap the alert above is silent; this one covers it (independent review of #854).
     assert rules["RegenceRedisNoMemoryCap"]["expr"] == "max(regence_redis_maxmemory_bytes) == 0"
+
+
+# --- Task 43.7: the disk, the host's memory and the WAL archive ------------------------------------------------------
+
+def test_archiving_fails_while_the_last_failure_is_newer_than_the_last_success():
+    from datetime import UTC, datetime
+
+    early, late = datetime(2026, 12, 15, 10, tzinfo=UTC), datetime(2026, 12, 15, 11, tzinfo=UTC)
+    assert observability.archive_failing(None, None) is False              # nothing archived yet, nothing failed
+    assert observability.archive_failing(late, early) is False             # failed once, succeeded since
+    assert observability.archive_failing(early, late) is True              # failing now
+    assert observability.archive_failing(None, early) is True              # never succeeded
+
+
+async def test_the_metric_shows_a_failing_archive_and_its_recovery(monkeypatch):
+    from datetime import UTC, datetime
+
+    early, late = datetime(2026, 12, 15, 10, tzinfo=UTC), datetime(2026, 12, 15, 11, tzinfo=UTC)
+    readings = iter([(early, late), (late, early)])
+
+    async def archiver_times():
+        return next(readings)
+
+    monkeypatch.setattr(observability, "_archiver_times", archiver_times)
+    await observability.refresh_wal_archive()
+    assert observability.WAL_ARCHIVE_FAILING._value.get() == 1.0
+    await observability.refresh_wal_archive()
+    assert observability.WAL_ARCHIVE_FAILING._value.get() == 0.0
+
+
+def test_the_disk_memory_and_archive_alerts_read_collected_metrics():
+    rules = {rule["alert"]: rule for group in yaml.safe_load((ROOT / "ops/prometheus/alerts.yml").read_text(
+        encoding="utf-8"))["groups"] for rule in group["rules"] if "alert" in rule}
+    assert rules["RegenceWalArchiveFailing"]["expr"] == "max(regence_wal_archive_failing) == 1"
+    assert "node_filesystem_avail_bytes" in rules["HostDiskSpaceLow"]["expr"]
+    assert "node_memory_MemAvailable_bytes" in rules["HostMemoryLow"]["expr"]
+    # The host metrics come from the agent's collectors: without them both alerts would never fire.
+    alloy = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
+    assert '"filesystem"' in alloy and '"meminfo"' in alloy
