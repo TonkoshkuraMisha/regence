@@ -241,6 +241,8 @@ export const arenasApi = {
     list: () => apiChecked('/arenas', isArenaList),
     /** Lobby announcement: the running arena with the most players, otherwise the nearest by start; null — no arenas. */
     current: () => call<{ arena: ArenaInfo | null }>('/current'),
+    /** The running arena the signed-in player is in, null - none (task 48.24: another game pauses it). */
+    mine: () => call<{ arena: ArenaInfo | null }>('/mine'),
     get: (id: number) => apiChecked(`/arenas/${id}`, isArenaDetail),
     /** Monthly arena league of the current season in a time-control category. */
     league: (category: LeagueCategory) => call<ArenaLeague>(`/league?category=${category}`),

@@ -1,12 +1,14 @@
 // --- FILE: frontend/src/components/nav/TournamentTabs.tsx ---
 // The tab strip of the tournament pages (task 48.24, owner decision 16.12.2026): "With people" (arenas, tournaments by
 // players) and "With bots" (bot tournaments, the time machine), so a player moves between the four kinds in one click and
-// sees at once which are against people. Each page keeps its own address; App.tsx shows the strip on those four pages
+// sees at once which are against people. On a bot tournament page a player in a running arena also reads that a game here
+// pauses it (ArenaPauseNotice, task 48.24 step 3). Each page keeps its own address; App.tsx shows the strip on those four pages
 // (the place where other pages have the back link - a menu page has none). Pages and sides come from navGroups.ts (`tab`).
 import {Link, useLocation} from 'react-router-dom';
 import {useI18n} from '../../i18n';
 import {useSiteConfig} from '../../services/beta';
 import {Glyph} from '../ui';
+import {ArenaPauseNotice} from '../arena/ArenaPages';
 import {tournamentTabs} from './navGroups';
 import type {NavViewer, TournamentSide} from './navGroups';
 
@@ -19,8 +21,10 @@ export function TournamentTabs({signedIn, kidMode}: { signedIn: boolean; kidMode
     const {customEvents} = useSiteConfig();
     const viewer: NavViewer = {signedIn, kidMode, features: {customEvents}};
     const tabs = tournamentTabs(viewer);
-    if (!SIDES.some((side) => tabs[side].some((item) => item.to === pathname))) return null;
+    const side = SIDES.find((each) => tabs[each].some((item) => item.to === pathname));
+    if (!side) return null;
     return (
+        <>
         <nav aria-label={t('nav.tournamentTabs.label')} data-testid="tournament-tabs"
              className="w-full max-w-4xl mx-auto px-3 pt-3 flex flex-wrap gap-x-6 gap-y-2">
             {SIDES.map((side) => (
@@ -42,5 +46,9 @@ export function TournamentTabs({signedIn, kidMode}: { signedIn: boolean; kidMode
                 </div>
             ))}
         </nav>
+        {side === 'bots' && (
+            <div className="w-full max-w-4xl mx-auto px-3 pt-2"><ArenaPauseNotice/></div>
+        )}
+        </>
     );
 }
