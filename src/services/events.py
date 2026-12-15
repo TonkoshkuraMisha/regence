@@ -16,7 +16,8 @@ and the site's own join route refuses a custom tournament (event_entry_only), so
 
 The organiser's log (task 47.5; section 15.7 - the players see what the organiser did): announcing, cancelling and
 removing a player with a reason code (EventAction, written in the same transaction as the action). A removed player
-cannot enter again; their games and results so far stay - a result is the server's, never the organiser's.
+cannot enter again; their games and results so far stay - a result is the server's, never the organiser's. A player
+the site withdraws after two no-shows is logged by arena.on_game_finished ("withdrawn", no actor; task 47.5e).
 
 Forbidden pairs (task 47.3c; section 15.2): the organiser of a Swiss keeps up to event_rules.FORBIDDEN_PAIRS_MAX pairs
 of entered players apart (forbid_pair, allow_pair; never with the organiser's own entry). arena.py reads them, with the
