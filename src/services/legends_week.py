@@ -104,8 +104,7 @@ async def send_week_start(db: AsyncSession, today: dt.date | None = None) -> int
     """
     The notification "the legends week is open" to players with a finished run in the last NOTIFY_LOOKBACK_WEEKS weeks who
     have no finished run yet this week and were not notified since this Monday 00:00 UTC (also when two runs overlap:
-    notifications.claim_once). Payload: the week's event key and
-    its Monday. Returns the number sent.
+    notifications.claim_once). Payload: the week's event key and its Monday. Returns the number sent.
     """
     monday = week_start(today or dt.datetime.now(dt.UTC).date())
     event = event_for_week(monday)

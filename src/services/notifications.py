@@ -13,6 +13,9 @@ are rewritten to the anonymous name (src/services/account_names.py, task 51.2).
 Delivery also queues a Web Push for the kinds of src/services/web_push.PUSH_KINDS when push is set up (the Celery task
 send_web_push sends it to the player's subscribed browsers).
 
+A scheduled notice (the warm-up reminder, the legends week) is claimed once per player and period with a Redis marker
+``notified:<kind>:<period>:<user id>`` (``claim_once``, task 39.72), so overlapping runs of the job never send it twice.
+
 Order in WebSocket handlers and background tasks: ``record`` -> release the database session -> ``deliver`` (the network
 must not hold a database connection). ``push`` does both steps in a row and is suitable only for HTTP handlers.
 """
@@ -134,4 +137,3 @@ async def claim_once(kind: str, period: str, user_id: int) -> bool:
 
     return bool(await redis_module.redis_client.set(f"notified:{kind}:{period}:{int(user_id)}", "1", nx=True,
                                                     ex=ONCE_MARKER_TTL_S))
-
