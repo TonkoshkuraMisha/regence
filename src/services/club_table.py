@@ -11,7 +11,8 @@ limits as the membership consent of task 36.2b). The public API otherwise never 
 key keeps this table to the site the coach gave it to.
 
 A consent is withdrawn by the coach (withdraw - at the guardian's request), by the child leaving the club (the membership
-row goes), and by any change of kid mode (forget_consents).
+row goes), and by a new kid-mode period - the mode turned on or off, or a guardian code set (forget_consents), which also
+spends the consent letters not yet opened.
 
 The key: "rct_" + 32 random bytes (urlsafe); only its SHA-256 is stored (Club.table_key_hash) and it is shown to the
 coach once. A new key replaces the old one; revoking it stops the table. A wrong key, no key or an unknown club answer
@@ -154,10 +155,12 @@ async def withdraw(db: AsyncSession, coach: User, club_id: int, username: str) -
 
 async def forget_consents(db: AsyncSession, user_id: int) -> None:
     """
-    Kid mode was turned on or off (src/api/account.py): every table consent of the player is cleared (without commit),
-    so a child is never shown on a consent given for an earlier period.
+    A new kid-mode period began (src/api/account.py: the mode was turned on or off, or a guardian code was set): every
+    table consent of the player is cleared and the consent letters still unused are spent (without commit), so a child
+    is never shown on a consent - or a letter - of an earlier period (tasks 41.34, 39.51).
     """
     await db.execute(update(ClubMember).where(ClubMember.user_id == user_id).values(table_consent_at=None))
+    await email_links.spend_club_table_links(db, user_id)
 
 
 async def confirm_consent(db: AsyncSession, token: str) -> JsonObject:

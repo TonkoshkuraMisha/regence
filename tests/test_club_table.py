@@ -231,3 +231,54 @@ async def test_table_letters_have_their_own_daily_allowance(client, db_session, 
     asked = client.post(f"{CLUBS}/{club['id']}/table/consents", headers=_auth(token_user_1)).json()
     assert asked["asked"] == 1 and asked["limited"] == 0
 
+
+
+async def test_asking_for_kid_mode_again_keeps_the_consent(client, db_session, club, letters, token_user_1):
+    """
+    Task 39.50: kid mode asked again on an account already in it changes nothing, so it must not wipe the guardian's
+    consent - with a guardian code set that request needs no password at all, and the child could reset the consents.
+    """
+    from sqlalchemy import select
+
+    from src.core.security import get_password_hash
+    from src.models.club import ClubMember
+
+    kid = await _allowed_kid(client, db_session, club, letters, token_user_1)
+    kid.kid_guardian_hash = get_password_hash("guardian phrase")
+    await db_session.commit()
+    kid_id, kid_token = kid.id, create_user_token(kid)
+    again = client.post("/api/v1/account/kid-mode", json={"enabled": True}, headers=_auth(kid_token))
+    assert again.status_code == 200 and again.json()["kid_mode"] is True
+    db_session.expire_all()
+    member = await db_session.scalar(select(ClubMember).where(ClubMember.user_id == kid_id))
+    assert member.table_consent_at is not None
+
+
+async def test_a_letter_of_an_earlier_kid_mode_period_gives_no_consent(client, db_session, club, letters,
+                                                                       token_user_1):
+    """
+    Task 39.51: the mode turned off and on again starts a new period; a consent letter of the earlier one, not yet
+    opened (maybe sent to another guardian), is spent and cannot allow the child in the table any more.
+    """
+    from sqlalchemy import select
+
+    from src.core.security import get_password_hash
+    from src.models.club import ClubMember
+
+    kid = await _kid(db_session, "late_letter")
+    await _join(client, club, kid)
+    assert client.post(f"{CLUBS}/guardian-confirm", json={"token": _link_token(letters[-1][2])}).status_code == 200
+    client.post(f"{CLUBS}/{club['id']}/table/consents", headers=_auth(token_user_1))
+    old_letter = _link_token(letters[-1][2])
+    kid.hashed_password = get_password_hash(KID_PHRASE)
+    await db_session.commit()
+    kid_id, kid_token = kid.id, create_user_token(kid)
+    for enabled in (False, True):
+        answer = client.post("/api/v1/account/kid-mode", json={"enabled": enabled, "password": KID_PHRASE},
+                             headers=_auth(kid_token))
+        assert answer.status_code == 200 and answer.json()["kid_mode"] is enabled
+    late = client.post(f"{CLUBS}/table-consent-confirm", json={"token": old_letter})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    db_session.expire_all()
+    member = await db_session.scalar(select(ClubMember).where(ClubMember.user_id == kid_id))
+    assert member.table_consent_at is None

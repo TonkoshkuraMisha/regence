@@ -209,6 +209,7 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     password, and the guardian's letters must not reach it - the guardian binds theirs with the code.
     """
     user_id = user.id  # read before the checks end the read transaction (the row is expired after that)
+    period = (user.kid_mode, user.kid_guardian_hash)  # the kid-mode period before this request (task 39.50)
     if payload.enabled:
         if user.kid_guardian_hash is None:
             await _check_password(db, user, payload.password or "")  # it ends the read transaction too
@@ -221,9 +222,11 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     else:
         await _check_password(db, user, payload.password or "")
         kid_mode.disable(user)
-    # A guardian's consent to the club table for an outside site was given for this kid-mode period (task 41.34): any
-    # change of the mode clears it, so a child is never shown on a consent given before.
-    await club_table.forget_consents(db, user_id)
+    # A guardian's consent to the club table for an outside site was given for this kid-mode period (task 41.34): a new
+    # period - the mode turned on or off, or a guardian code set - clears it. A request that changes nothing (kid mode
+    # asked again on an account already in it) keeps the consents: a child must not be able to wipe them (task 39.50).
+    if (user.kid_mode, user.kid_guardian_hash) != period:
+        await club_table.forget_consents(db, user_id)
     await db.commit()
     # Turned on mid-game: the spectators the child does not follow stop watching now, not after the game (task 44.4).
     await kid_watchers.drop_hidden_spectators(db, user)

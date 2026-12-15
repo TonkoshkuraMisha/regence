@@ -304,6 +304,16 @@ async def consume_club_table_consent(db: AsyncSession, token: str) -> EmailToken
     return await _consume(db, token, CLUB_TABLE)
 
 
+async def spend_club_table_links(db: AsyncSession, user_id: int) -> None:
+    """
+    Spends the player's still unused club-table consent links (task 39.51): a kid-mode period ended or began, and a letter
+    sent in the earlier one - maybe to another guardian - must not give consent in this one. The caller commits.
+    """
+    await db.execute(update(EmailToken).where(
+        EmailToken.user_id == user_id, EmailToken.used_at.is_(None), EmailToken.purpose == CLUB_TABLE,
+    ).values(used_at=_now()).execution_options(synchronize_session=False))
+
+
 async def forget_unguarded_address(db: AsyncSession, user: User) -> None:
     """
     A guardian code is set on an account for the first time (cold audit 04.12.2026, task 39.21): the address bound until
