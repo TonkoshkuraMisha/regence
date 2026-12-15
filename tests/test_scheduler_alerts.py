@@ -91,3 +91,19 @@ def test_the_disk_memory_and_archive_alerts_read_collected_metrics():
     # The host metrics come from the agent's collectors: without them both alerts would never fire.
     alloy = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
     assert '"filesystem"' in alloy and '"meminfo"' in alloy
+
+
+def test_every_job_an_alert_names_is_a_job_the_agent_sends():
+    # The host exporter's targets bring their own job ("integrations/unix"), which beats the scrape's job_name: the host
+    # alerts (job="node") matched no series on the first day in Grafana Cloud (15.12.2026). Every job an alert reads
+    # must be set by the agent - by a scrape's job_name with targets of our own, or by an explicit relabel rule.
+    import re
+
+    alerts = (ROOT / "ops/prometheus/alerts.yml").read_text(encoding="utf-8")
+    alloy = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
+    wanted = set(re.findall(r'job="([^"]+)"', alerts))
+    assert wanted == {"regence", "node"}
+    relabelled = set(re.findall(r'target_label\s*=\s*"job"\s*\n\s*replacement\s*=\s*"([^"]+)"', alloy))
+    own_targets = {"regence"}  # prometheus.scrape "regence" lists its targets itself, so its job_name holds
+    assert wanted <= relabelled | own_targets
+    assert "targets         = discovery.relabel.host.output" in alloy
