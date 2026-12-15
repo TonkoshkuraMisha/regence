@@ -33,6 +33,7 @@ OWN_GAME: dict[tuple[str, str], str] = {
     ("arenas.py", "remind"): "the viewer's own reminder: a bool",
     ("arenas.py", "forget_reminder"): "the viewer's own reminder: a bool",
     ("arenas.py", "ready"): "ids only ({game_id} or {waiting}): the pairing is the viewer's own game",
+    ("arenas.py", "my_running_arena"): "the card of the viewer's own arena entry: times and control, no player names",
 }
 ROUTE_METHODS = frozenset(("get", "post", "put", "patch", "delete"))
 
