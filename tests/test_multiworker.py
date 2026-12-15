@@ -203,14 +203,14 @@ async def test_challenge_accepted_once_across_workers(monkeypatch):
     async def fake_rating(session, user_id, category):
         return 1500
 
-    async def not_blocked(session, a_id, b_id):
-        return False
+    async def no_refusal(session, actor_id, other_id, closed):
+        return None
 
     monkeypatch.setattr(matchmaker, "_create_match_record", fake_create)
     monkeypatch.setattr(matchmaker, "_fresh_rating", fake_rating)
     # The block check reads the database; this race test has no session (a stand-in with no open transaction, so the
     # release of the reads before the start is sent - task 51.4, matchmaker._start_reserved_game - has nothing to do).
-    monkeypatch.setattr("src.services.matchmaker.contact_rules.blocked_either_way", not_blocked)
+    monkeypatch.setattr("src.services.matchmaker.contact_rules.block_refusal", no_refusal)
 
     class _NoTransaction:
         """A session stand-in: no transaction is open, so end_reads leaves it alone."""
