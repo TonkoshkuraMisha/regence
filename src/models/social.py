@@ -13,10 +13,15 @@ moderator's decision (src/services/civility.py, src/services/moderation.py).
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
+
+# The unread counters behind every page's badges (task 45.20): partial indexes over the unread rows only, so a count
+# reads a handful of index entries instead of every notification or message the player ever received.
+UNREAD_NOTIFICATIONS_WHERE = "read_at IS NULL"
+UNREAD_MESSAGES_WHERE = "read_at IS NULL AND held IS false"
 
 
 class Follow(Base):
@@ -37,6 +42,10 @@ class Notification(Base):
     when it was read.
     """
     __tablename__ = "notifications"
+    __table_args__ = (
+        Index("ix_notifications_unread", "user_id", postgresql_where=text(UNREAD_NOTIFICATIONS_WHERE),
+              sqlite_where=text(UNREAD_NOTIFICATIONS_WHERE)),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -56,7 +65,11 @@ class DirectMessage(Base):
     strings. pair_key = "smaller_id:larger_id" - the conversation of two players by one index."""
 
     __tablename__ = "direct_messages"
-    __table_args__ = (Index("ix_direct_messages_pair_id", "pair_key", "id"),)
+    __table_args__ = (
+        Index("ix_direct_messages_pair_id", "pair_key", "id"),
+        Index("ix_direct_messages_unread", "recipient_id", "sender_id", postgresql_where=text(UNREAD_MESSAGES_WHERE),
+              sqlite_where=text(UNREAD_MESSAGES_WHERE)),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     pair_key: Mapped[str] = mapped_column(String(24))
