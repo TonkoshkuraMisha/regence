@@ -76,7 +76,8 @@ async def test_a_pair_that_cannot_start_leaves_the_rest_of_the_round(pg, real_re
     await _advance(pg, arena_id)
 
     current, per_round = await _round_of(pg, arena_id)
-    assert (current, per_round) == (1, {1: 2})               # the busy pair is a draw without play, the other plays
+    # The busy pair is scored without play (owner decision 15.12.2026, P2-13: the busy player forfeits), the other plays.
+    assert (current, per_round) == (1, {1: 2})
     async with pg() as db:
         played = (await db.execute(select(ArenaGame).where(ArenaGame.arena_id == arena_id))).scalars().all()
         live = [g for g in played if g.result is None]
@@ -85,10 +86,12 @@ async def test_a_pair_that_cannot_start_leaves_the_rest_of_the_round(pg, real_re
         assert await real_redis.exists(f"game:{live[0].game_id}:state")      # it went live after the commit
         slots = {row.user_id: row.game_id for row in (await db.execute(select(ActiveGamePlayer))).scalars()}
         assert slots[live[0].white_id] == slots[live[0].black_id] == live[0].game_id   # its live slots survived
-        drawn = next(g for g in played if g.result is not None)
+        unplayed = next(g for g in played if g.result is not None)
         scores = {p.user_id: p.score for p in (await db.execute(
             select(ArenaPlayer).where(ArenaPlayer.arena_id == arena_id))).scalars()}
-        assert scores[drawn.white_id] == scores[drawn.black_id] > 0          # the draw without play is scored
+        free = unplayed.black_id if unplayed.white_id == users[0] else unplayed.white_id
+        assert users[0] in (unplayed.white_id, unplayed.black_id)             # the busy player's pair is the unplayed one
+        assert scores[users[0]] == 0 and scores[free] == arena_service.points(1.0, 0)   # forfeit: a point to the free one
 
 
 async def test_a_game_that_cannot_go_live_is_committed_and_recovered(pg, real_redis, monkeypatch):
