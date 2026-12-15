@@ -108,7 +108,10 @@ async def _invite(user):
 
 async def test_a_block_either_way_closes_challenges_without_telling_which(client, token_user_1, token_user_2, test_user_1,
                                                                           test_user_2, db_session):
-    """Task 36.1: a blocked player cannot reach the blocker with invitations, nor the blocker the blocked one."""
+    """
+    Task 36.1: a blocked player cannot reach the blocker with invitations, nor the blocker the blocked one. The blocked
+    one gets challenge_closed, which does not reveal the block; the blocker is told it was their own block (46.8).
+    """
     from src.models.social import Block
 
     db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
@@ -117,7 +120,7 @@ async def test_a_block_either_way_closes_challenges_without_telling_which(client
     assert refused.status_code == 403 and refused.json()["detail"]["code"] == "challenge_closed"
     reverse = client.post(f"{API}/challenge/player1", json={"code": await _invite(test_user_2)},
                           headers=auth(token_user_2))
-    assert reverse.json()["detail"]["code"] == "challenge_closed"
+    assert reverse.status_code == 403 and reverse.json()["detail"]["code"] == "contact_you_blocked"
 
 
 async def test_a_child_is_challenged_only_by_players_the_child_follows(client, token_user_1, token_user_2, test_user_1,

@@ -28,7 +28,8 @@ _CODES = {
     "game_not_found": status.HTTP_404_NOT_FOUND, "player_not_found": status.HTTP_404_NOT_FOUND,
     "correspondence_days_invalid": status.HTTP_400_BAD_REQUEST, "illegal_move": status.HTTP_400_BAD_REQUEST,
     "self_play": status.HTTP_400_BAD_REQUEST, "not_a_player": status.HTTP_403_FORBIDDEN,
-    "challenge_closed": status.HTTP_403_FORBIDDEN, "vacation_days_invalid": status.HTTP_400_BAD_REQUEST,
+    "challenge_closed": status.HTTP_403_FORBIDDEN,
+    "contact_you_blocked": status.HTTP_403_FORBIDDEN, "vacation_days_invalid": status.HTTP_400_BAD_REQUEST,
 }
 
 

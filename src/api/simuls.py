@@ -28,7 +28,8 @@ router = APIRouter(dependencies=[Depends(rate_limit("simuls", "RATE_LIMIT_PUZZLE
 # HTTP statuses of the service refusals; the others are 409 (a conflict with the simul's stage).
 _CODES = {
     "simul_not_found": status.HTTP_404_NOT_FOUND, "simul_boards_invalid": status.HTTP_400_BAD_REQUEST,
-    "simul_host_only": status.HTTP_403_FORBIDDEN, "challenge_closed": status.HTTP_403_FORBIDDEN,
+    "simul_host_only": status.HTTP_403_FORBIDDEN, "simul_join_closed": status.HTTP_403_FORBIDDEN,
+    "contact_you_blocked": status.HTTP_403_FORBIDDEN,
 }
 
 

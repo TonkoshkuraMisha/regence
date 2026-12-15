@@ -513,7 +513,8 @@ async def test_a_block_closes_rematch_and_chat_between_the_players(duo, db_sessi
     db_session.add(Block(blocker_id=black.id, blocked_id=white.id))
     await db_session.commit()
 
-    assert (await _run(black, [{"action": "accept_rematch", "game_id": GID}])).codes() == ["challenge_closed"]
+    # black blocked white: black is told it was their own block, white is not told why (task 46.8).
+    assert (await _run(black, [{"action": "accept_rematch", "game_id": GID}])).codes() == ["contact_you_blocked"]
     await db_session.execute(Notification.__table__.delete())
     await db_session.commit()
     offered = await _run(white, [{"action": "offer_rematch", "game_id": GID}])

@@ -879,11 +879,11 @@ async def _decline_draw(ctx: ActionContext, data: JsonObject) -> None:
 
 # --- Rematch -----------------------------------------------------------------------------
 
-async def _may_invite(ctx: ActionContext, other_id: int) -> bool:
+async def _invite_refusal(ctx: ActionContext, other_id: int) -> str | None:
     """The contact rules between the player and the other side of the game (blocks and kid mode, contact_rules)."""
     me = await _fresh_current_user(ctx.db, ctx.user)
     other = await ctx.db.get(User, other_id)
-    return other is not None and await contact_rules.may_invite(ctx.db, me, other)
+    return "challenge_closed" if other is None else await contact_rules.invite_refusal(ctx.db, me, other)
 
 
 @action("offer_rematch")
@@ -891,12 +891,13 @@ async def _offer_rematch(ctx: ActionContext, data: JsonObject) -> None:
     """
     Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent. A rematch
     is a personal invitation, so the contact rules apply (src/services/contact_rules.py, task 39.9): after a block
-    either way, or to or from a child who does not follow the other player, the refusal is challenge_closed and the
-    opponent gets nothing.
+    either way, or to or from a child who does not follow the other player, the refusal is challenge_closed (or
+    contact_you_blocked to the player who blocked) and the opponent gets nothing.
     """
     game = await _participant_game(ctx, data, in_progress=False)
-    if not await _may_invite(ctx, game.opponent_of(ctx.user.id)):
-        await ctx.error("challenge_closed")
+    refusal = await _invite_refusal(ctx, game.opponent_of(ctx.user.id))
+    if refusal is not None:
+        await ctx.error(refusal)
         return
     if not await state_manager.set_rematch_offer(game.game_id, str(ctx.user.id)):
         raise _Ignore  # the finished game's state has expired: there is nothing to offer a rematch on
@@ -922,8 +923,9 @@ async def _accept_rematch(ctx: ActionContext, data: JsonObject) -> None:
         await ctx.error("no_rematch_offer")
         return
     # A block made after the offer closes it too (task 39.9): no game between blocked players.
-    if not await _may_invite(ctx, offerer):
-        await ctx.error("challenge_closed")
+    refusal = await _invite_refusal(ctx, offerer)
+    if refusal is not None:
+        await ctx.error(refusal)
         return
 
     # Both players are notified inside start_pvp_game. If someone has already started another game,

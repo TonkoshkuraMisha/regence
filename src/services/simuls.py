@@ -14,7 +14,8 @@ resignation or a draw by agreement - with no loss on time; the simul is finished
 the result) and the host's score; a board opens on the correspondence game page.
 
 Openness (CLAUDE.md, invariant 7): anyone signed in may host or join; only a block between the host and the player
-closes joining (challenge_closed). A host keeps one simul open or running at a time. Tables simuls and simul_entries
+closes joining (simul_join_closed, or contact_you_blocked to the one who blocked). A host keeps one simul open or
+running at a time. Tables simuls and simul_entries
 (src/models/correspondence.py); routes src/api/simuls.py.
 
 Concurrency (task 45.5): every change of one simul - join, leave, start, cancel - reads it with its row locked
@@ -162,8 +163,9 @@ async def join(db: AsyncSession, user: User, simul_id: int) -> JsonObject:
         return await view(db, simul, user)
     if len(entries) >= simul.max_boards:
         raise DomainError("simul_full", max=simul.max_boards)
-    if await contact_rules.blocked_either_way(db, simul.host_id, user.id):
-        raise DomainError("challenge_closed")
+    refusal = await contact_rules.block_refusal(db, user.id, simul.host_id, "simul_join_closed")
+    if refusal is not None:
+        raise DomainError(refusal)
     db.add(SimulEntry(simul_id=simul.id, user_id=user.id))
     await db.commit()
     return await view(db, simul, user)

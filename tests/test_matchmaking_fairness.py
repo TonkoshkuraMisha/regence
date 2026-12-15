@@ -69,7 +69,7 @@ async def test_accepting_a_blocked_players_challenge_is_refused(db_session):
     await matchmaker.join_queue(a.id, "a", 1500, *BLITZ, db=db_session)
     with pytest.raises(MatchmakingError) as refused:
         await matchmaker.accept_challenge(a.id, b.id, None, db=db_session)
-    assert refused.value.code == "challenge_closed"
+    assert refused.value.code == "contact_you_blocked"   # b blocked a: b is told so, and how to undo it (46.8)
 
 
 async def test_an_invitation_link_is_closed_between_blocked_players_and_kept_for_others(db_session):

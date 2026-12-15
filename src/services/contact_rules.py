@@ -3,8 +3,10 @@ Who may reach whom (task 36.1, 02.12.2026): one place for the rules that guard i
 kind of invitation applies the same ones (they used to be four copies of the block check, and none protected children).
 
 * A block in either direction closes everything between the two (blocked_either_way): direct challenges,
-  correspondence challenges, joining a simul or a club. The refusal is one code, challenge_closed, so the blocked player
-  does not learn which side blocked.
+  correspondence challenges, joining a simul or a club. The refusal (block_refusal, invite_refusal; task 46.8) depends on
+  who blocked: the player who blocked the other gets contact_you_blocked - they know it, and the text tells them how to
+  undo it - while the blocked player gets the channel's own closed code (challenge_closed for a challenge,
+  club_join_closed, simul_join_closed), which does not reveal the block.
 * A personal invitation - a direct challenge or a correspondence challenge addressed to one player - also respects kid
   mode (owner decision 9.1 of 02.12.2026): a child (src/services/kid_mode.py) is invited only by players the child
   follows - friends and coaches the child chose - and invites only them (may_invite). Public events (open challenges,
@@ -33,6 +35,31 @@ async def blocked_either_way(db: AsyncSession, a_id: int, b_id: int) -> bool:
         ((Block.blocker_id == a_id) & (Block.blocked_id == b_id)) | ((Block.blocker_id == b_id) & (Block.blocked_id == a_id))
     ).limit(1))
     return found is not None
+
+
+async def block_refusal(db: AsyncSession, actor_id: int, other_id: int, closed: str) -> str | None:
+    """
+    The refusal of the actor's contact with the other player when a block stands between them, or None:
+    contact_you_blocked when the actor blocked the other (also when both did), otherwise ``closed`` - the channel's code
+    that does not reveal it.
+    """
+    blockers = set((await db.scalars(select(Block.blocker_id).where(
+        ((Block.blocker_id == actor_id) & (Block.blocked_id == other_id))
+        | ((Block.blocker_id == other_id) & (Block.blocked_id == actor_id))))).all())
+    if actor_id in blockers:
+        return "contact_you_blocked"
+    return closed if blockers else None
+
+
+async def invite_refusal(db: AsyncSession, actor: User, other: User) -> str | None:
+    """
+    The refusal of a personal invitation between the actor (who sends or accepts it) and the other player, or None:
+    block_refusal's codes, then challenge_closed when kid mode closes it (may_invite).
+    """
+    refusal = await block_refusal(db, actor.id, other.id, "challenge_closed")
+    if refusal is not None:
+        return refusal
+    return None if await may_invite(db, actor, other) else "challenge_closed"
 
 
 async def blocked_among(db: AsyncSession, user_id: int, others: Iterable[int]) -> set[int]:
