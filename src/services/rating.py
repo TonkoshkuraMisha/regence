@@ -10,8 +10,10 @@ Recalculation after a game (FideEloSystem.calculate_new_ratings): the expected r
 from 2400 - 10. The rating does not fall below 100. Called when a rated game finishes
 (src/services/game_state.finish_game); the change is saved in games.*_rating_delta.
 
-A game is rated only when its players asked for it and neither carries the fair-play flag (rated_game, task 39.83,
-owner decision 15.12.2026): a flagged player still plays in the lobby, but those games never move anyone's rating.
+A live game between people is rated only when its players asked for it and neither carries the fair-play flag
+(rated_game, task 39.83, owner decision 15.12.2026): a flagged player still plays in the lobby, but those games never move
+anyone's rating. It is applied to every game the matchmaker creates (lobby, links, rematches, arena rounds); tournament
+games against the site's bots keep their own rule (src/api/bots.py).
 
 K is different for each player, so the changes of the two sides need not be equal in size. K, the provisional period and
 the floor are the GAMES system of src/services/elo.py, next to the puzzle and ladder ratings' own (task 46.7).

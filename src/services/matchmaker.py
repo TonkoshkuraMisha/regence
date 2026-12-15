@@ -567,8 +567,9 @@ class Matchmaker:
         odds = odds or {}
         start_fen = odds.get("start_fen")
         white_ms, black_ms = odds.get("white_time_ms", base_time), odds.get("black_time_ms", base_time)
-        # The last word on every lobby path (a challenge, a link, a rematch, a seek taken): a flagged player's game is
-        # never rated (task 39.83), even when the flag came after the challenge was published.
+        # The last word on every path that creates a game here (a challenge, a link, a rematch, a seek taken, an arena
+        # round): a flagged player's game is never rated (task 39.83), even when the flag came after the challenge was
+        # published or the player joined the arena.
         is_rated = rated_game(is_rated, white_user, black_user)
 
         category = classify_time_control(base_time, inc_time)
