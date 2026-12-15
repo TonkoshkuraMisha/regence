@@ -71,6 +71,28 @@ describe('gameSocket: connecting by a one-time ticket', () => {
         }
     });
 
+    it('an answer without a ticket opens no socket with a bad address; the next attempt follows (task 48.16)', async () => {
+        vi.useFakeTimers();
+        try {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            const fetchMock = vi.fn()
+                .mockResolvedValueOnce({ok: true, status: 200, json: async () => ({detail: 'proxy page'})})
+                .mockResolvedValue({ok: true, status: 200, json: async () => ({ticket: 'good'})});
+            vi.stubGlobal('fetch', fetchMock);
+
+            gameSocket.connect('jwt.secret.token');
+            await vi.advanceTimersByTimeAsync(0);
+            expect(FakeWebSocket.instances).toHaveLength(0);   // never "ticket=undefined"
+            await vi.advanceTimersByTimeAsync(60_000);         // the reconnect pause
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            expect(FakeWebSocket.instances).toHaveLength(1);
+            expect(FakeWebSocket.instances[0].url).toContain('ticket=good');
+            warn.mockRestore();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('a ticket whose body stalls after the headers is cut off too (task 39.28)', async () => {
         vi.useFakeTimers();
         try {

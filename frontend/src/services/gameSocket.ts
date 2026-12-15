@@ -42,7 +42,15 @@ import type {ConnectionState} from './connectionState';
 /** Milliseconds on a monotonic clock: ages and silences, never the wall-clock time (task 39.73). */
 const monotonicNow = (): number => performance.now();
 
-type EventCallback = (data: any) => void;
+/**
+ * A listener of one server event (task 48.16). The frame reaching it is already a checked object (see dispatch); the
+ * listener declares the fields it reads, every one optional, and still checks their values - so a listener without a
+ * declared shape gets Record<string, unknown>, never an unchecked `any`. The shapes follow the server's events
+ * (src/api/websockets.py; the protocol version is pinned by wsProtocol.ts).
+ */
+export type SocketListener<T extends object = Record<string, unknown>> = (data: T) => void;
+/** How listeners of any shape are kept: dispatch hands each the checked frame (one narrowing, in one place). */
+type StoredListener = (data: Record<string, unknown>) => void;
 
 /** Pause before reconnecting after a drop or a failed ticket issue; it doubles with every failure in a row. */
 const RECONNECT_DELAY_MS = 1500;
@@ -125,7 +133,11 @@ async function fetchWsTicket(token: string): Promise<string> {
         if (res.status === 401) throw new AuthExpiredError('Session expired');
         if (res.status === 429) throw new RateLimitedError('Too many reconnects');
         if (!res.ok) throw new Error(`ws-ticket: HTTP ${res.status}`);
-        const data = await res.json();
+        const data: unknown = await res.json();
+        // An answer without a ticket would open a socket the server refuses: fail here, and the reconnect pause applies.
+        if (!isRecord(data) || typeof data.ticket !== 'string' || !data.ticket) {
+            throw new Error('ws-ticket: unexpected answer');
+        }
         return data.ticket;
     });
 }
@@ -138,7 +150,7 @@ class GameWebSocketService {
     private currentUser: string | null = null;
     // Reconnects failed in a row since the last open connection: the pause grows with it.
     private failures = 0;
-    private listeners: { [event: string]: EventCallback[] } = {};
+    private listeners: { [event: string]: StoredListener[] } = {};
     private pendingMessages: {text: string; at: number; droppable: boolean}[] = [];
     // Moves sent and not yet answered, oldest first (task 39.67).
     private unanswered: UnansweredMove[] = [];
@@ -192,7 +204,7 @@ class GameWebSocketService {
      * Hands an event to each listener on its own: one that throws is logged with the event's name and the others still
      * get it (task 39.30 - one throwing listener used to cut the rest off, logged as a JSON error).
      */
-    private dispatch(callbacks: EventCallback[] | undefined, data: Record<string, unknown>) {
+    private dispatch(callbacks: StoredListener[] | undefined, data: Record<string, unknown>) {
         for (const callback of [...(callbacks ?? [])]) {
             try {
                 callback(data);
@@ -466,19 +478,24 @@ class GameWebSocketService {
         }
     }
 
-    /** Subscribe to a server event by name ('*' — to all); subscribing again with the same function is not duplicated. */
-    on(event: string, callback: EventCallback) {
+    /**
+     * Subscribe to a server event by name ('*' — to all); subscribing again with the same function is not duplicated.
+     * T is the shape the listener reads (SocketListener): the one place a checked frame is handed over as that shape.
+     */
+    on<T extends object = Record<string, unknown>>(event: string, callback: SocketListener<T>) {
+        const stored = callback as StoredListener;
         if (!this.listeners[event]) {
             this.listeners[event] = [];
         }
-        if (!this.listeners[event].includes(callback)) {
-            this.listeners[event].push(callback);
+        if (!this.listeners[event].includes(stored)) {
+            this.listeners[event].push(stored);
         }
     }
 
-    off(event: string, callback: EventCallback) {
+    off<T extends object = Record<string, unknown>>(event: string, callback: SocketListener<T>) {
         if (!this.listeners[event]) return;
-        this.listeners[event] = this.listeners[event].filter(cb => cb !== callback);
+        const stored = callback as StoredListener;
+        this.listeners[event] = this.listeners[event].filter(cb => cb !== stored);
     }
 
     /** Whether a move of this game was sent and has no answer yet (task 39.67): the game hook keeps it on the board. */
