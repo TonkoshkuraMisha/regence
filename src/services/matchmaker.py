@@ -297,7 +297,8 @@ class Matchmaker:
         The player's live game once a start holding their reservation has finished (it sets the game, then releases the
         reservation), waiting at most START_SETTLE_S; None - no game, the start failed or none was running. The caller's
         session ends its read transaction first (task 39.88, class 3): the wait must not hold a pool connection idle in a
-        transaction for up to START_SETTLE_S.
+        transaction for up to START_SETTLE_S. The callers (the lobby join over the socket and over HTTP) have only read by
+        then: end_reads commits, so a caller with pending writes would have them committed here.
         """
         if db is not None:
             await end_reads(db)
