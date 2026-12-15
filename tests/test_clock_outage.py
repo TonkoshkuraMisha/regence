@@ -407,3 +407,17 @@ async def test_a_compensation_cut_short_by_a_redis_drop_never_moves_a_game_twice
         # The first game was moved once, at the cut-short pass, and has run the half-second since; the second is moved
         # now by the whole gap. Moved twice, the first would show a negative time spent.
         assert clock.now_ms() - int(state["last_move_at"]) == (500 if gid == first else 0), gid
+
+
+async def test_a_mark_left_ahead_by_a_clock_stepped_back_does_not_hide_an_outage(clock, real_redis):
+    """Review of 39.53: the wall clock stepped back (NTP) after a compensation; a real outage that follows still counts."""
+    from src.services.game_state import OUTAGE_COMPENSATED_TO_FIELD
+
+    gid = await _running_game(701)
+    await state_manager.compensate_outage()
+    # The clock went back 10 minutes after the last compensation: its mark is still ahead when the outage ends.
+    await real_redis.hset(state_manager._get_key(gid), OUTAGE_COMPENSATED_TO_FIELD, str(clock.now_ms() + 10 * 60_000))
+    clock.advance(5 * 60_000)
+    assert await state_manager.compensate_outage() == 5 * 60_000
+    state = await state_manager.get_game_state(gid)
+    assert clock.now_ms() - int(state["last_move_at"]) == 0
