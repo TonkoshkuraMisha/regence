@@ -123,7 +123,9 @@ LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
 # listed: what the next beat tick repeats anyway (arena rounds and reminders, correspondence), what would double a
 # message (pushes; letters have their own acks_late), the heartbeat (a late copy would hide a stopped beat), self-play
 # (its hour-long limit reaches the broker's visibility timeout) and the scheduled import, import_subscriptions (its
-# dispatch of reviews is not repeatable; the reviews themselves, analyze_imported_game, are listed).
+# dispatch of reviews is not repeatable; the reviews themselves, analyze_imported_game, are listed). An import that dies
+# between saving the games and dispatching their reviews loses no game: the import list shows them "not reviewed" and the
+# player starts the review from the game page - the same path as a broker outage (task_dispatch.schedule_imported_analyses).
 # A child process killed alone (its time limit, the OOM killer) is still acknowledged and its task lost
 # (task_reject_on_worker_lost stays off): a task that kills its worker must not loop.
 ACKS_LATE_TASKS = (
@@ -135,6 +137,9 @@ ACKS_LATE_TASKS = (
 # mailer.MAIL_RETRY_MAX_S, an hour) - Celery's default of an hour handed such a letter to a second worker, and it went
 # twice (task 39.72). Two hours: above every acks_late task's hard limit and a letter's longest pause plus its own limit
 # (tests/test_celery_queues.py holds both). The cost: a task lost with its whole worker returns after up to two hours.
+# Celery's Redis docs ask for the value in all three settings - the broker's and the result backend's transport options
+# and visibility_timeout itself - and it is one value for the whole broker: apps sharing a Redis take the shortest, so a
+# per-queue timeout (P2-30) would need a broker per queue. One value above the longest limit serves every queue instead.
 BROKER_VISIBILITY_TIMEOUT_S = 7200
 
 
@@ -166,6 +171,8 @@ celery_app.conf.update(
         "socket_timeout": settings.CELERY_PUBLISH_TIMEOUT_S,
         "visibility_timeout": BROKER_VISIBILITY_TIMEOUT_S,
     },
+    result_backend_transport_options={"visibility_timeout": BROKER_VISIBILITY_TIMEOUT_S},
+    visibility_timeout=BROKER_VISIBILITY_TIMEOUT_S,
     task_publish_retry=False,
     # The worker at start still waits for the broker (that is a separate setting).
     broker_connection_retry_on_startup=True,
