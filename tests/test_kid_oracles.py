@@ -147,5 +147,7 @@ async def test_starting_a_simul_a_child_joined_shows_the_host_the_board_anonymou
         assert client.post(f"/api/v1/simuls/{simul_id}/join", headers=auth(player)).status_code == 200
     started = client.post(f"/api/v1/simuls/{simul_id}/start", headers=auth(adult))
     assert started.status_code == 200, started.text
+    boards = {board["opponent"]: board for board in started.json()["boards"]}
+    assert set(boards) == {None, "friend_o"} and boards[None]["opponent_hidden"] is True   # two boards, one anonymous
     assert "kid_o" not in str(started.json())
     assert "kid_o" not in str(client.post(f"/api/v1/simuls/{simul_id}/finish", headers=auth(adult)).json())
