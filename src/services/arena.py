@@ -743,7 +743,8 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     """
     An arena game has finished: points, streaks, counters (without commit). False — this is not an arena game or it is already
     counted.
-    result is "1-0", "0-1" or a draw; termination and plies are needed for the early-draw-by-agreement rule;
+    result is "1-0", "0-1" or a draw; termination and plies are needed for the early-draw-by-agreement rule and the
+    short-game rule (MIN_DECISIVE_PLIES - a checkmate too: a cooperative mate in four is as easy to farm as a resignation);
     berserk_bonus=False — a win without the berserk bonus (opponent's no-show). The game and the rows of both participants are
     taken under
     a lock (ordered by user_id so that crossing transactions do not wait for each other in a circle): points are not lost and
@@ -762,7 +763,8 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     # An agreed draw at the very start brings no points (and breaks the streak): the table is for games actually played.
     early_draw = (result == GameResult.DRAW and termination == Termination.DRAW_AGREEMENT
                   and plies is not None and plies < EARLY_DRAW_PLIES)
-    # A decisive game too short to be a game (P2-14). The no-show path passes no plies, so its win stands.
+    # A decisive game too short to be a game (P2-14), whatever its termination: a mate in four or a flag at ply 9 is as
+    # easy to arrange between two players as a resignation. The no-show path passes no plies, so its win stands.
     too_short = result != GameResult.DRAW and no_show is None and plies is not None and plies < MIN_DECISIVE_PLIES
     void = early_draw or too_short
     game.result = result
@@ -1264,7 +1266,8 @@ async def ranked_with_tiebreaks(
     for any other arena). Order: points; on a tie a custom Swiss takes its organiser's tie-breaks first (task 47.3,
     src/services/tiebreaks.py: opponents' points count everyone who played, byes as the player's own points); then, as
     every arena - performance in the arena, then fewer games (the same points faster), then the earlier joiner. Games
-    closed without points ("*") do not count towards performance. `games` - the finished games when the caller has
+    closed without points ("*") and decisive games scored 0 for both (a short game, PlayedGame.voided) do not count towards
+    performance. `games` - the finished games when the caller has
     already read them (results), else they are read here. A player a moderator marked for unfair play (users.is_cheater,
     task 41.5) or a closed account (task 46.1) is left out of the places - the one rule player_kinds.standing_players:
     the table, the podium and the awards are computed without them; their games still count for the others' performance.
@@ -1279,6 +1282,8 @@ async def ranked_with_tiebreaks(
     results: dict[int, list[tuple[int, float]]] = {p.user_id: [] for p, _ in rows}
     games = games if games is not None else await _played_games(db, arena_id)
     for g in games:
+        if g.voided:
+            continue
         white_score = game_outcome.white_score(g.result or "")
         if g.white_id in results:
             results[g.white_id].append((rating_of.get(g.black_id, 1500), white_score))

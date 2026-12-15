@@ -34,6 +34,14 @@ class PlayedGame:
     black_berserk: bool
     plies: int | None
 
+    @property
+    def voided(self) -> bool:
+        """
+        A decisive game the table scored 0 for both sides - an arena game shorter than arena.MIN_DECISIVE_PLIES (P2-14):
+        it moves no performance either, so resignations after 1.e4 e5 cannot win the first tie-break.
+        """
+        return self.result != GameResult.DRAW and self.white_points == 0 and self.black_points == 0
+
 
 def _finished(games: Iterable[PlayedGame]) -> list[PlayedGame]:
     return [g for g in games if g.result in FINISHED_RESULTS]  # a game closed without a result ("*") does not count
