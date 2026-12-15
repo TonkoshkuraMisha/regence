@@ -57,6 +57,10 @@ CREATED_PER_DAY = 10
 # Pairs of players an organiser may keep apart in one Swiss (task 47.3c; owner decision of 10.12.2026, section 15.2:
 # "at most a few pairs" - siblings, players of one coach). More would let an organiser steer the pairing.
 FORBIDDEN_PAIRS_MAX = 10
+# Changes of the forbidden pairs (each a line of the public log) one tournament takes: three full sets. The players see
+# the newest events.LOG_SIZE lines, so endless forbid-and-allow would push the organiser's earlier actions out of their
+# sight (section 15.7: the players see every action) - the volume is limited, not the capability (owner, 10.12.2026).
+PAIR_CHANGES_MAX = 3 * FORBIDDEN_PAIRS_MAX
 
 
 @dataclass(frozen=True)
@@ -249,9 +253,18 @@ def check_forbidden_pair(event_format: str, first: int, second: int, organiser_e
 
 
 def check_forbidden_count(stored: int) -> None:
-    """One more forbidden pair while stored are kept: at most FORBIDDEN_PAIRS_MAX. Refusal: event_pairs_limit."""
+    """
+    One more forbidden pair while stored are kept: at most FORBIDDEN_PAIRS_MAX. A pair of a player who withdrew still
+    counts until the organiser lets it go (the organiser's list shows it). Refusal: event_pairs_limit.
+    """
     if stored >= FORBIDDEN_PAIRS_MAX:
         raise DomainError("event_pairs_limit", max=FORBIDDEN_PAIRS_MAX)
+
+
+def check_pair_changes(made: int) -> None:
+    """One more change of the forbidden pairs after made of them: at most PAIR_CHANGES_MAX. Refusal: event_pairs_changes."""
+    if made >= PAIR_CHANGES_MAX:
+        raise DomainError("event_pairs_changes", max=PAIR_CHANGES_MAX)
 
 
 def seats_to_avoid(user_pairs: Iterable[tuple[int, int]], seat_of: dict[int, int]) -> set[frozenset[int]]:

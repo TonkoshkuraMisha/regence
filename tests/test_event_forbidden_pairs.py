@@ -194,6 +194,27 @@ async def test_the_limit_of_pairs(client, field, token_user_1, monkeypatch):
     assert (third.status_code, _code(third), third.json()["detail"]["params"]) == (409, "event_pairs_limit", {"max": 2})
 
 
+async def test_endless_forbid_and_allow_cannot_flood_the_log(client, field, token_user_1, monkeypatch):
+    # Review of 47.3c: the players see the newest lines of the log; forbid-and-allow without end would push the
+    # organiser's earlier actions out. The changes a tournament takes are limited; the pairs already kept stay.
+    monkeypatch.setattr(event_rules, "PAIR_CHANGES_MAX", 3)
+    event = _announce(client, token_user_1)
+    _enter(client, event, field[:3])
+    e = _entries(client, event, token_user_1)
+    assert _forbid(client, event, token_user_1, e["apart0"], e["apart1"]).status_code == 200
+    assert _allow(client, event, token_user_1, e["apart0"], e["apart1"]).status_code == 200
+    assert _forbid(client, event, token_user_1, e["apart0"], e["apart1"]).status_code == 200
+    again = _allow(client, event, token_user_1, e["apart0"], e["apart1"])
+    assert (again.status_code, _code(again), again.json()["detail"]["params"]) == (429, "event_pairs_changes", {"max": 3})
+    more = _forbid(client, event, token_user_1, e["apart1"], e["apart2"])
+    assert (more.status_code, _code(more)) == (429, "event_pairs_changes")
+    kept = client.get(f"{API}/{event['id']}/players", headers=auth(token_user_1)).json()["forbidden_pairs"]
+    assert kept == [sorted((e["apart0"], e["apart1"]))]
+    assert _forbid(client, event, token_user_1, e["apart0"], e["apart1"]).status_code == 200   # a repeat is no change
+    log = client.get(f"{API}/{event['id']}/log", headers=auth(token_user_1)).json()["entries"]
+    assert sum(entry["kind"].startswith("pair_") for entry in log) == 3
+
+
 async def test_nothing_changes_in_a_cancelled_tournament(client, field, token_user_1):
     event = _announce(client, token_user_1)
     _enter(client, event, field[:2])

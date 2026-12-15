@@ -573,24 +573,32 @@ async def _forbidden_pairs(db: AsyncSession, event_id: int) -> list[tuple[int, i
 async def _pair_request(db: AsyncSession, event_id: int, organizer: User, first: int, second: int,
                         now: datetime) -> tuple[Event, tuple[int, int]]:
     """
-    The common part of forbid_pair and allow_pair: the cheap refusals first, then the arena row locked
-    (_lock_running), then both entries found in this tournament. Returns the event and the pair as stored.
-    Refusals: event_organizer_only, event_pairs_swiss_only, event_pair_invalid, event_pair_self, event_cancelled,
-    arena_finished, arena_not_joined (an entry not in this tournament, or deleted a moment ago).
+    The common part of forbid_pair and allow_pair: the organiser check, then the arena row locked (_lock_running),
+    then the pair checked against the organiser's own entry and both entries found in this tournament. Returns the
+    event and the pair as stored. Refusals: event_organizer_only, event_cancelled, arena_finished,
+    event_pairs_swiss_only, event_pair_invalid, event_pair_self, arena_not_joined (an entry not in this tournament, or
+    deleted a moment ago).
     """
     ensure_enabled()
     event, row = await _event(db, event_id)
     if event.organizer_id != organizer.id:
         raise DomainError("event_organizer_only")
+    row = await _lock_running(db, event, row, now)
+    # The organiser's own entry is read under the lock, so it cannot be replaced between the check and the write.
     own = await db.scalar(select(ArenaPlayer.id).where(ArenaPlayer.arena_id == row.id,
                                                        ArenaPlayer.user_id == organizer.id))
     pair = event_rules.check_forbidden_pair(row.format, first, second, own)
-    row = await _lock_running(db, event, row, now)
     found = await db.scalar(select(func.count()).select_from(ArenaPlayer).where(
         ArenaPlayer.arena_id == row.id, ArenaPlayer.id.in_(pair)))
     if found != 2:
         raise DomainError("arena_not_joined")
     return event, pair
+
+
+async def _pair_changes(db: AsyncSession, event_id: int) -> int:
+    """How many times the organiser changed this tournament's forbidden pairs (the log's pair_* lines)."""
+    return await db.scalar(select(func.count()).select_from(EventAction).where(
+        EventAction.event_id == event_id, EventAction.kind.in_(("pair_forbidden", "pair_allowed")))) or 0
 
 
 async def forbid_pair(db: AsyncSession, event_id: int, organizer: User, first: int, second: int,
@@ -599,14 +607,16 @@ async def forbid_pair(db: AsyncSession, event_id: int, organizer: User, first: i
     The organiser keeps two entered players of their Swiss apart (task 47.3c; section 15.2 of the owner's decisions):
     from the next round the pairing does not put them together while another complete pairing exists. At most
     event_rules.FORBIDDEN_PAIRS_MAX, counted under the arena lock, so two requests at once cannot pass the limit; a
-    repeat changes nothing. The log records the action without names (pair_forbidden). Returns the organiser's list.
-    Refusals: those of _pair_request, event_pairs_limit.
+    repeat changes nothing. The log records the action without names (pair_forbidden); at most
+    event_rules.PAIR_CHANGES_MAX changes a tournament. Returns the organiser's list.
+    Refusals: those of _pair_request, event_pairs_limit, event_pairs_changes.
     """
     now = now or _now()
     event, (low, high) = await _pair_request(db, event_id, organizer, first, second, now)
     stored = await _forbidden_pairs(db, event.id)
     if (low, high) not in stored:
         event_rules.check_forbidden_count(len(stored))
+        event_rules.check_pair_changes(await _pair_changes(db, event.id))
         db.add(EventForbiddenPair(event_id=event.id, first_entry=low, second_entry=high))
         db.add(EventAction(event_id=event.id, actor_id=organizer.id, kind="pair_forbidden", created_at=now))
     await db.commit()
@@ -617,11 +627,14 @@ async def allow_pair(db: AsyncSession, event_id: int, organizer: User, first: in
                      now: datetime | None = None) -> JsonObject:
     """
     The organiser lets two players of their Swiss meet again (task 47.3c): the forbidden pair is deleted and logged
-    (pair_allowed); a pair that was not forbidden changes nothing. Returns the organiser's list.
-    Refusals: those of _pair_request.
+    (pair_allowed); a pair that was not forbidden changes nothing. A change counts towards
+    event_rules.PAIR_CHANGES_MAX like a forbidden pair. Returns the organiser's list.
+    Refusals: those of _pair_request, event_pairs_changes.
     """
     now = now or _now()
     event, (low, high) = await _pair_request(db, event_id, organizer, first, second, now)
+    if (low, high) in await _forbidden_pairs(db, event.id):
+        event_rules.check_pair_changes(await _pair_changes(db, event.id))
     gone = await db.execute(delete(EventForbiddenPair).where(
         EventForbiddenPair.event_id == event.id, EventForbiddenPair.first_entry == low,
         EventForbiddenPair.second_entry == high))

@@ -44,7 +44,7 @@ _CODES = {
     "event_cancel_closed": status.HTTP_409_CONFLICT, "event_removed": status.HTTP_403_FORBIDDEN,
     "event_remove_self": status.HTTP_409_CONFLICT, "event_log_closed": status.HTTP_403_FORBIDDEN,
     "event_pairs_limit": status.HTTP_409_CONFLICT, "event_pair_self": status.HTTP_409_CONFLICT,
-    "event_pairs_swiss_only": status.HTTP_409_CONFLICT,
+    "event_pairs_swiss_only": status.HTTP_409_CONFLICT, "event_pairs_changes": status.HTTP_429_TOO_MANY_REQUESTS,
 }
 
 

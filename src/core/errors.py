@@ -204,6 +204,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "event_pair_self": "The organiser cannot choose whom they avoid",
     "event_pair_invalid": "Choose two different players",
     "event_pairs_swiss_only": "Pairs are kept apart only in a Swiss tournament",
+    "event_pairs_changes": "The pairs kept apart can be changed at most {max} times in one tournament",
     "event_log_closed": "The organiser's log is shown to the tournament's players",
     "event_club_only": "Only the coach and the students of the club can enter this tournament",
     "event_team_only": "Only the members of the team can enter this tournament",

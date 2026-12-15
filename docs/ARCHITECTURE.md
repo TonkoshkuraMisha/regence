@@ -782,7 +782,9 @@ For each section: what it does → files → where the data comes from → how i
   Stored in `event_forbidden_pairs` (smaller entry first; an entry deleted before the start takes its pairs by the
   foreign key cascade). Never with the organiser's own entry (`event_pair_self`: an organiser who plays does not choose
   whom to avoid); an arena has none (`event_pairs_swiss_only`). Counted under the arena row lock, so two requests at
-  once keep the limit. The log records `pair_forbidden` / `pair_allowed` without names. When a round opens,
+  once keep the limit. The log records `pair_forbidden` / `pair_allowed` without names; a tournament takes at most
+  `PAIR_CHANGES_MAX` (30) such changes (`event_pairs_changes`), so the log the players see cannot be flooded. When a
+  round opens,
   `arena._pairs_to_avoid` turns these pairs and every block inside the field (`contact_rules.blocked_pairs`, either
   direction) into seats to avoid - criterion 0 of `swiss_pairing.py`, above a rematch, so such a pair still meets when
   no other complete pairing exists. A site Swiss is unchanged.
