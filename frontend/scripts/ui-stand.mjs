@@ -31,7 +31,7 @@ const {values: opt} = parseArgs({options: {
     'in-arena': {type: 'boolean', default: false},
 }});
 /** --in-arena: the player has joined a running arena (GET /arenas/mine names it; the pause warning, task 48.24). */
-const MY_ARENA = {id: 41, name: 'Evening blitz', status: 'running', base_minutes: 3, increment_seconds: 2,
+const MY_ARENA = {id: 41, schedule_key: null, format: 'arena', status: 'running', base_time_ms: 180_000, increment_ms: 2_000,
     starts_at: new Date(Date.now() - 600_000).toISOString(), ends_at: new Date(Date.now() + 3_000_000).toISOString(), players: 12};
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
