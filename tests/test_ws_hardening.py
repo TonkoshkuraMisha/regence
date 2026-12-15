@@ -219,3 +219,37 @@ async def test_the_opponent_gets_a_move_while_the_movers_tab_is_stuck(monkeypatc
     release.set()
     await task
     assert sent == [2, 1]
+
+
+async def test_parallel_handshakes_cannot_pass_the_caps_together(monkeypatch):
+    """
+    Task 39.43: the endpoint checked the caps, and connect registered the socket only after `await accept()`, so N
+    parallel handshakes of one player all passed the check in that gap. Through the real endpoint: all handshakes wait in
+    accept at once; only the cap's number get there, the rest are refused at once (1013), and every place held is freed.
+    """
+    from src.api import websockets as ws_module
+
+    monkeypatch.setattr(settings, "WS_MAX_SOCKETS_PER_USER", 2)
+    monkeypatch.setattr(settings, "WS_MAX_SOCKETS_PER_IP", 40)
+    manager = _manager(monkeypatch)
+    monkeypatch.setattr(ws_module, "manager", manager)
+    opened = asyncio.Event()
+    accepting: list[_Socket] = []
+
+    class _SlowHandshake(_Socket):
+        async def accept(self):
+            accepting.append(self)
+            await opened.wait()   # never set: every accepted handshake stays here
+
+    user = type("User", (), {"id": 9})()
+    sockets = [_SlowHandshake("10.0.0.9") for _ in range(6)]
+    tasks = [asyncio.create_task(ws_module.matchmaking_endpoint(s, current_user=user, session_factory=None))
+             for s in sockets]
+    for _ in range(5):
+        await asyncio.sleep(0)
+    refused = [s for s in sockets if s.closed_with == ws_module.WS_CLOSE_FLOOD]
+    assert len(accepting) == 2 and len(refused) == 4
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    assert not manager._reserved and not manager._user_sockets.get(9) and not manager._ip_sockets

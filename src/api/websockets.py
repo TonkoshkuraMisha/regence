@@ -1309,8 +1309,9 @@ async def matchmaking_endpoint(
     """
     log_token = start_log_context(user_id=current_user.id, channel="ws", ws_id=new_request_id())
     ws_client = getattr(websocket, "client", None)
-    # Too many open connections of this player or address on this process (task 35.8): refused before accepting.
-    if not manager.has_room_for(current_user.id, ws_client.host if ws_client else None):
+    # Too many open connections of this player or address on this process (task 35.8): refused before accepting. The
+    # check holds the place at once (task 39.43): parallel handshakes cannot all pass it while each awaits its accept.
+    if not manager.reserve(websocket, current_user.id, ws_client.host if ws_client else None):
         # Closed before accept(): the ASGI server answers the handshake with HTTP 403, so the client sees 1006 and retries
         # with its backoff - the 1013 never reaches it. Never 1008 here: the client treats 1008 as a revoked session.
         await websocket.close(code=WS_CLOSE_FLOOD)

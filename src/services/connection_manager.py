@@ -134,6 +134,9 @@ class ConnectionManager:
         self._ip_sockets: dict[str, set[WebSocket]] = {}
         self._socket_ip: dict[WebSocket, str] = {}
         self._user_sockets: dict[int, set[WebSocket]] = {}
+        # Sockets let past the caps but not registered yet (task 39.43): connect awaits accept() before it registers a
+        # socket, and parallel handshakes all passed the check in that gap. A reservation counts at once.
+        self._reserved: dict[WebSocket, tuple[int, str | None]] = {}
         # The sockets that show a board (task 45.13), per player.
         self._board_sockets: dict[int, set[WebSocket]] = {}
         # The deferred "left the last board" checks of a board turned off (set_board): kept so they are not collected.
@@ -494,6 +497,7 @@ class ConnectionManager:
         if ip:
             self._ip_sockets.setdefault(ip, set()).add(websocket)
             self._socket_ip[websocket] = ip
+        self._reserved.pop(websocket, None)   # counted by the registration from here on
         conn_id = uuid.uuid4().hex
         self._connections[websocket] = (uid, conn_id)
         self.active_connections[uid] = websocket
@@ -518,9 +522,26 @@ class ConnectionManager:
         WS_MAX_SOCKETS_PER_USER per player and WS_MAX_SOCKETS_PER_IP per address - a flood of sockets from one account or
         host cannot exhaust the server. A board is never refused (task 45.13): the bounds fit a player's idle tabs.
         """
-        if len(self._user_sockets.get(int(user_id), ())) >= settings.WS_MAX_SOCKETS_PER_USER:
+        uid = int(user_id)
+        mine = sum(1 for owner, _ in self._reserved.values() if owner == uid)
+        if len(self._user_sockets.get(uid, ())) + mine >= settings.WS_MAX_SOCKETS_PER_USER:
             return False
-        return not (ip and len(self._ip_sockets.get(ip, ())) >= settings.WS_MAX_SOCKETS_PER_IP)
+        if not ip:
+            return True
+        from_ip = sum(1 for _, host in self._reserved.values() if host == ip)
+        return len(self._ip_sockets.get(ip, ())) + from_ip < settings.WS_MAX_SOCKETS_PER_IP
+
+    def reserve(self, websocket: WebSocket, user_id: int, ip: str | None) -> bool:
+        """
+        Checks the caps (has_room_for) and holds a place for this socket in the same step, with no await between (task
+        39.43): N parallel handshakes of one player or address cannot all pass the check while each awaits its accept().
+        False - no room. The place is released by connect (the socket is registered) or by disconnect (the handshake
+        failed); the endpoint calls disconnect in its finally either way.
+        """
+        if not self.has_room_for(user_id, ip):
+            return False
+        self._reserved[websocket] = (int(user_id), ip)
+        return True
 
     def _forget_ip(self, websocket: WebSocket) -> None:
         """Removes a closed socket from the per-address count."""
@@ -552,6 +573,9 @@ class ConnectionManager:
         any order of events the disconnect flag is either not set or is cleared.
         """
         uid = int(user_id)
+        for held in [ws for ws, (owner, _) in self._reserved.items()
+                     if owner == uid and (websocket is None or ws is websocket)]:
+            self._reserved.pop(held, None)   # a handshake that never reached its registration
 
         if websocket is None:   # every local socket, and the lost boards a failed send already forgot
             lost = [ws for ws, (owner, _) in self._lost_boards.items() if owner == uid]
