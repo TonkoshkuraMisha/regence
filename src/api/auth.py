@@ -50,7 +50,16 @@ from src.schemas.user import (
     username_key,
 )
 from src.services import account as account_service
-from src.services import auth_sessions, ban_evasion, known_device, password_policy, registration, turnstile, two_factor
+from src.services import (
+    auth_sessions,
+    ban_evasion,
+    email_links,
+    known_device,
+    password_policy,
+    registration,
+    turnstile,
+    two_factor,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"], dependencies=[Depends(section_limit("auth"))])
@@ -364,6 +373,8 @@ async def change_password(
 
     password_policy.ensure_acceptable(payload.new_password, current_user.username)  # task 41.30
     current_user.hashed_password = await hash_password(payload.new_password)
+    # A reset letter sent before the change must not undo it (task 39.88); committed with the revocation below.
+    await email_links.spend_unused(db, current_user.id, email_links.RESET)
     await auth_sessions.revoke_everywhere(db, current_user)
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.
     auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version,

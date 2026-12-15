@@ -271,8 +271,9 @@ async def remove_email(
         payload: EmailRemoveRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ) -> None:
     """Unbind the e-mail (the password, or the guardian code on a child's account): afterwards the password cannot be
-    reset by e-mail."""
+    reset by e-mail - the reset and confirmation letters already sent are spent too (task 39.88)."""
     await _check_address_owner(db, user, payload.password, payload.guardian_code)
+    await email_links.spend_unused(db, user.id, email_links.RESET, email_links.VERIFY)
     user.email = None
     await db.commit()
 

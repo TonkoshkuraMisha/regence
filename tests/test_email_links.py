@@ -319,3 +319,44 @@ def test_the_reset_answer_does_not_wait_for_the_letter(client, monkeypatch):
     order.append("answer")
     assert response.status_code == 202
     assert order == ["letter", "answer"]                      # the test client runs background work before returning
+
+
+async def _reset_letter(client, db_session, user, token, outbox) -> str:
+    await verified(client, db_session, user, token, outbox)
+    assert client.post(f"{API}/password-reset", json={"email": "alice@example.com", "language": "en"}).status_code == 202
+    return link_token(outbox[-1][2])
+
+
+def _reset_with(client, link: str):
+    return client.post(f"{API}/password-reset/confirm", json={"token": link, "new_password": "late-letter-pass"})
+
+
+async def test_a_reset_letter_sent_before_a_password_change_is_spent(client, db_session, test_user_1, token_user_1,
+                                                                      outbox):
+    """Task 39.88: the owner changed the password after a reset was asked (maybe by someone else): the letter is void."""
+    link = await _reset_letter(client, db_session, test_user_1, token_user_1, outbox)
+    changed = client.post("/api/v1/auth/change-password", headers=auth(token_user_1),
+                          json={"current_password": PASSWORD, "new_password": "owner-new-pass-1"})
+    assert changed.status_code == 200
+    late = _reset_with(client, link)
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+
+
+async def test_a_reset_letter_is_spent_when_the_address_is_unbound(client, db_session, test_user_1, token_user_1,
+                                                                    outbox):
+    """Task 39.88: "afterwards the password cannot be reset by e-mail" holds for the letters already sent too."""
+    link = await _reset_letter(client, db_session, test_user_1, token_user_1, outbox)
+    removed = client.post(f"{API}/email/remove", headers=auth(token_user_1), json={"password": PASSWORD})
+    assert removed.status_code == 204
+    late = _reset_with(client, link)
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+
+
+async def test_a_reset_letter_works_only_for_the_address_still_bound(client, db_session, test_user_1, token_user_1,
+                                                                      outbox):
+    """Task 39.88: the address was replaced since the letter (by any path): the old address's letter is void."""
+    link = await _reset_letter(client, db_session, test_user_1, token_user_1, outbox)
+    await db_session.execute(update(User).where(User.id == test_user_1.id).values(email="bob@example.com"))
+    await db_session.commit()
+    late = _reset_with(client, link)
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
