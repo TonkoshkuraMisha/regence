@@ -143,6 +143,15 @@ describe('useGameSocket: game events', () => {
         expect(opts.setBlackPlayer).toHaveBeenCalledWith({username: 'B', rating: '1400', sponsor: false, podium: null, bot: true});
     });
 
+    it('match_found carries the arena early-draw threshold; a snapshot without it keeps it; a new game resets it (46.6)', async () => {
+        const {result} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, early_draw_plies: 20});
+        expect(result.current.earlyDrawPlies).toBe(20);
+        await emit('match_found', {...MATCH, game_id: 6});
+        expect(result.current.earlyDrawPlies).toBe(0);
+    });
+
     it('match_found puts the game on the board: colour, clocks, players, position, draw offer', async () => {
         const {opts, result} = mount();
         await flush();

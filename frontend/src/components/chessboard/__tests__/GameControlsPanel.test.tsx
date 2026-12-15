@@ -144,3 +144,20 @@ describe('GameControlsPanel: free board', () => {
         expect(props.onUndoSandboxMove).toHaveBeenCalled();
     });
 });
+
+describe('GameControlsPanel: an early draw in an arena (task 46.6)', () => {
+    it('warns under "Draw" while a draw would bring no arena points', () => {
+        setup({historyLength: 6, earlyDrawPlies: 20});
+        expect(screen.getByTestId('early-draw-warning')).toHaveTextContent('In an arena a draw before move 10 brings no points.');
+    });
+
+    it('says nothing from the threshold on', () => {
+        setup({historyLength: 20, earlyDrawPlies: 20});
+        expect(screen.queryByTestId('early-draw-warning')).toBeNull();
+    });
+
+    it('says nothing outside an arena', () => {
+        setup({historyLength: 6});
+        expect(screen.queryByTestId('early-draw-warning')).toBeNull();
+    });
+});

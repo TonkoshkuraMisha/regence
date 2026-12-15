@@ -188,6 +188,15 @@ def berserk_allowed(arena: Arena) -> bool:
     return arena.increment_ms > 0 or arena.base_time_ms > BERSERK_MIN_BASE_MS
 
 
+def early_draw_plies(arena: Arena) -> int:
+    """
+    Below how many half-moves an agreed draw brings no points in this arena's games (EARLY_DRAW_PLIES); 0 - no such rule
+    (a Swiss or a match round counts as usual). The client warns a player who offers or accepts such a draw (task 46.6)
+    from this number, so the rule and the warning cannot disagree.
+    """
+    return 0 if arena.format in ROUND_FORMATS else EARLY_DRAW_PLIES
+
+
 def pairing_open(arena: Arena, now: datetime | None = None) -> bool:
     """The arena is creating pairs now: format arena, the start has come, the "last start" has not yet."""
     now = now or _now()
@@ -654,8 +663,9 @@ def _arena_row(arena_id: int, white: int, black: int) -> Callable[[AsyncSession,
 
 
 def _game_marker(arena: Arena) -> JsonObject:
-    """Arena game marker for the game state and the match_found event: the client uses it to show "berserk"."""
-    return {"arena_id": arena.id, "berserk_allowed": berserk_allowed(arena)}
+    """Arena game marker for the game state and the match_found event: the client shows "berserk" and the early-draw
+    warning from it."""
+    return {"arena_id": arena.id, "berserk_allowed": berserk_allowed(arena), "early_draw_plies": early_draw_plies(arena)}
 
 
 async def is_arena_game(db: AsyncSession, game_id: int) -> bool:
@@ -668,7 +678,8 @@ async def game_state_fields(db: AsyncSession, game_id: int) -> dict[str, str]:
     arena = await db.get(Arena, record.arena_id) if record is not None else None
     if record is None or arena is None:
         return {}
-    fields = {"arena_id": str(arena.id), "berserk_allowed": "1" if berserk_allowed(arena) else "0"}
+    fields = {"arena_id": str(arena.id), "berserk_allowed": "1" if berserk_allowed(arena) else "0",
+              "early_draw_plies": str(early_draw_plies(arena))}
     for color in ("white", "black"):
         if getattr(record, f"{color}_berserk"):
             fields[f"{color}_berserk"] = "1"

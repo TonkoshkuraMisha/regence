@@ -28,6 +28,7 @@ import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'l
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
+import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
@@ -403,7 +404,7 @@ export default function Chessboard() {
     const activeBotProfile = activeBot ? botProfileFor(activeBot) : null;
 
     const {
-        arenaId, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
+        arenaId, earlyDrawPlies, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
@@ -1363,6 +1364,7 @@ export default function Chessboard() {
             gameId={gameId}
             savedBotGameId={savedBotGameId}
             historyLength={history.length}
+            earlyDrawPlies={earlyDrawPlies}
             gameOverResult={gameOverResult}
             rematchStatus={rematchStatus}
             isBotThinking={isBotThinking}
@@ -1986,6 +1988,11 @@ export default function Chessboard() {
                             <div
                                 className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
                                 <span>{renderStatus(drawOfferStatus, t)}</span>
+                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && drawWouldScoreNothing(history.length, earlyDrawPlies) && (
+                                    <span className="text-amber-300/90" data-testid="early-draw-warning-offer">
+                                        {t('controls.earlyArenaDraw', {moves: earlyDrawMoves(earlyDrawPlies)})}
+                                    </span>
+                                )}
                                 {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
                                     <div className="flex justify-center gap-2">
                                         <button
