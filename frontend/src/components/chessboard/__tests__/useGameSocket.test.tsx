@@ -148,6 +148,8 @@ describe('useGameSocket: game events', () => {
         await flush();
         await emit('match_found', {...MATCH, early_draw_plies: 20});
         expect(result.current.earlyDrawPlies).toBe(20);
+        await emit('match_found', MATCH);                 // the same game again, without the field: kept
+        expect(result.current.earlyDrawPlies).toBe(20);
         await emit('match_found', {...MATCH, game_id: 6});
         expect(result.current.earlyDrawPlies).toBe(0);
     });

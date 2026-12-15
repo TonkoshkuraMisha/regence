@@ -9,7 +9,7 @@ export function drawWouldScoreNothing(plies: number, earlyDrawPlies: number): bo
     return earlyDrawPlies > 0 && plies < earlyDrawPlies;
 }
 
-/** The move number the warning names: 20 half-moves are "move 10". */
+/** The move number the warning names: 20 half-moves are "move 10" (the server's threshold is an even number of plies). */
 export function earlyDrawMoves(earlyDrawPlies: number): number {
     return Math.ceil(earlyDrawPlies / 2);
 }
