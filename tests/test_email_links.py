@@ -360,3 +360,22 @@ async def test_a_reset_letter_works_only_for_the_address_still_bound(client, db_
     await db_session.commit()
     late = _reset_with(client, link)
     assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+
+
+async def test_the_browser_that_resets_the_password_stays_a_known_device(client, db_session, test_user_1,
+                                                                          token_user_1, outbox):
+    """
+    Task 39.88: the reset ends every known device with the token version (TD-32), like change_password; unlike it, the
+    reset gave the browser no new mark, so an owner resetting during a guessing attack shared the locked counter.
+    """
+    from src.services import known_device
+
+    await verified(client, db_session, test_user_1, token_user_1, outbox)
+    assert client.post(f"{API}/password-reset", json={"email": "alice@example.com", "language": "en"}).status_code == 202
+    done = client.post(f"{API}/password-reset/confirm",
+                       json={"token": link_token(outbox[-1][2]), "new_password": "brand-new-pass"})
+    assert done.status_code == 204
+    mark = done.cookies.get(known_device.KNOWN_DEVICE_COOKIE)
+    await db_session.refresh(test_user_1)
+    key = test_user_1.username_key or test_user_1.username.casefold()
+    assert mark and known_device.device_of(mark, key, token_version=test_user_1.token_version) is not None
