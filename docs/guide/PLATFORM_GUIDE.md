@@ -279,7 +279,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   playing (a click opens the game to watch), a hollow ring - offline. Only signed-in players see the dots. Settings ->
   Avatar -> "Show my online status" hides yours from everyone else.
 - **Follow, challenge, block** from a profile. A block in either direction closes challenges, simuls and clubs
-  between you.
+  between you. If you blocked the player yourself, the refusal says so (unblock them first); the player you blocked
+  is not told about the block.
 - **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.
 - **Teams** (`/teams`): a monthly league; points for games between players of different teams.
 - **Clubs and coaches** (`/clubs`): a coach leads up to 5 clubs of up to 60 students, gives homework from the course

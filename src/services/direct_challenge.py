@@ -37,8 +37,9 @@ async def send(db: AsyncSession, sender: User, target: User, code: str) -> None:
     """Checks the rules, then turns the sender's private invitation into a notification for the target."""
     if target.id == sender.id:
         raise ApiError(400, "cannot_challenge_self")
-    if not await contact_rules.may_invite(db, sender, target):
-        raise ApiError(403, "challenge_closed")
+    refusal = await contact_rules.invite_refusal(db, sender, target)
+    if refusal is not None:
+        raise ApiError(403, refusal)
     # The addressee is recorded in the link before they hear of it: their accept checks may_invite again (task 51.5).
     invite = await matchmaker.address_invite(code, sender.id, target.id)
     if invite is None:

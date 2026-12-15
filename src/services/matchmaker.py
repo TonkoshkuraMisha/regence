@@ -896,8 +896,9 @@ class Matchmaker:
                 acceptor_rating = await self._fresh_rating(session, a_id, category)
                 if acceptor_rating is None:
                     raise MatchmakingError("player_not_found")
-                if await contact_rules.blocked_either_way(session, c_id, a_id):
-                    raise MatchmakingError("challenge_closed")
+                refusal = await contact_rules.block_refusal(session, a_id, c_id, "challenge_closed")
+                if refusal is not None:
+                    raise MatchmakingError(refusal)
                 # A closing account's challenge is dead (task 51.4): account.request_deletion commits the request before
                 # it takes the challenge down, and in that window nobody may start a game with the account.
                 if not await self._account_open(session, c_id):
@@ -1180,21 +1181,24 @@ class Matchmaker:
             # An author who closed the account takes the link with them (task 42.11): it is not put back for anyone.
             author_open = await session.scalar(select(User.id).where(
                 User.id == accepted["creator_id"], *account_state.open_account()))
+            closed: str | None
             if author_open is None:
-                closed = False
+                closed = None
             elif accepted["addressed"]:
                 creator = await self._fresh_user(session, accepted["creator_id"])
                 acceptor = await self._fresh_user(session, acceptor_id)
-                closed = creator is None or acceptor is None or not await contact_rules.may_invite(session, creator, acceptor)
+                closed = ("challenge_closed" if creator is None or acceptor is None
+                          else await contact_rules.invite_refusal(session, acceptor, creator))
             else:
-                closed = await contact_rules.blocked_either_way(session, accepted["creator_id"], int(acceptor_id))
+                closed = await contact_rules.block_refusal(session, int(acceptor_id), accepted["creator_id"],
+                                                           "challenge_closed")
         if author_open is None:
             raise MatchmakingError("invite_invalid")
         if closed:
             # The link stays: a block (task 35.14) or the kid rule (task 51.5) closes it only between these two players, and
             # the author can still withdraw it.
             await self._put_back_invite(code, accepted["_raw"])
-            raise MatchmakingError("challenge_closed")
+            raise MatchmakingError(closed)
 
         try:
             return await self.start_pvp_game(
