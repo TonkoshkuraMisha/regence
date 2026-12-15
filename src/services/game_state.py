@@ -497,7 +497,9 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
        The flag falls with a delay by the available lag quota (33.3): a move sent in time but
        delayed in the network may still arrive and be counted (process_atomic_move).
     2. Abandoned game: a player disconnected for longer than abandon_timeout_ms (by time control; their clock may
-       not even be running if it is currently the opponent's move).
+       not even be running if it is currently the opponent's move). When both are gone that long (the check ran late:
+       a restart, an outage), the one who left first is the one who abandoned the game - their timeout ran out first;
+       before, white always lost (task 39.44).
     """
     white_id, black_id = int(state["white_id"]), int(state["black_id"])
 
@@ -508,10 +510,9 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
             return result, None, termination
         return result, (black_id if mover == "white" else white_id), termination
 
-    for color in ("white", "black"):
-        if state.get(f"{color}_disconnected") != "true":
-            continue
-        started_at = int(state.get(f"{color}_disconnect_started_at") or 0)
+    gone = sorted((int(state.get(f"{color}_disconnect_started_at") or 0), color) for color in ("white", "black")
+                  if state.get(f"{color}_disconnected") == "true")
+    for started_at, color in gone:   # the earliest leaver first
         if started_at > 0 and now_ms - started_at >= abandon_timeout_ms(state):
             stayed = "black" if color == "white" else "white"
             # As with a flag: if the remaining player cannot deliver mate by any
