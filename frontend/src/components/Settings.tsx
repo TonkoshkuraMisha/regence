@@ -36,6 +36,7 @@ import {setBoardPref, useBoardPrefs} from '../config/boardPrefs';
 import type {BoardPrefs} from '../config/boardPrefs';
 import type {SoundSetId} from '../services/soundEngine';
 import {gameSocket, withSessionsRevoked} from '../services/gameSocket';
+import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine} from '../services/soundEngine';
 import {useI18n} from '../i18n';
 import {MIN_PASSWORD_LENGTH} from '../config/passwordRules';
@@ -106,7 +107,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
         const preset = THEME_PRESETS.find((p) => p.id === id);
         setAnalysisAppearance(preset?.board ?? null, preset?.pieces ?? null);
     };
-    const [isMuted, setIsMuted] = useState(() => soundEngine.isMuted());
+    const {muted: isMuted, toggle: toggleSound} = useSoundToggle();
     // Board settings (task 18.4).
     const boardPrefs = useBoardPrefs();
     // Unlockable appearance (task 18.4): a locked one is shown with a lock and a condition, it cannot be chosen.
@@ -248,12 +249,6 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
         setPieceSetKey(setId);
         savePieceSetKey(setId);
         soundEngine.play('move');
-    };
-
-    const toggleSound = () => {
-        const nextMuted = soundEngine.toggleMute();
-        setIsMuted(nextMuted);
-        if (!nextMuted) soundEngine.play('move');
     };
 
     const handleChangePassword = async (e: React.FormEvent) => {

@@ -32,6 +32,7 @@ import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
 import {fenPly} from '../services/wsProtocol';
+import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
 import {
@@ -172,7 +173,8 @@ export default function Chessboard() {
     const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
     // The position tools under the move list ("..."): a position from FEN, reset, the position in words.
     const [boardToolsOpen, setBoardToolsOpen] = useState(false);
-    const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => soundEngine.isMuted());
+    // The sound switch in the controls (hooks/useSoundToggle.ts).
+    const sound = useSoundToggle();
     const appearanceDropdownRef = useRef<HTMLDivElement>(null);
 
     const [spectatingGameId, setSpectatingGameId] = useState<number | null>(null);
@@ -353,14 +355,6 @@ export default function Chessboard() {
     const playOutcomeSound = useCallback((result: string, playerColor: 'white' | 'black' = myColorRef.current) => {
         soundEngine.play(OUTCOME_SOUNDS[resultOutcome(result, playerColor)]);
     }, []);
-
-    const handleToggleSound = () => {
-        const nextMuted = soundEngine.toggleMute();
-        setIsSoundMuted(nextMuted);
-        if (!nextMuted) {
-            soundEngine.play('move');
-        }
-    };
 
     const updateSessionStats = useCallback((result: string) => {
         const outcome = resultOutcome(result, myColorRef.current);
@@ -1464,8 +1458,8 @@ export default function Chessboard() {
 
                 <GameHallHeader
                     sessionStats={sessionStats}
-                    isSoundMuted={isSoundMuted}
-                    onToggleSound={handleToggleSound}
+                    isSoundMuted={sound.muted}
+                    onToggleSound={sound.toggle}
                     onFlipBoard={() => setIsManualFlip(prev => !prev)}
                 />
 
