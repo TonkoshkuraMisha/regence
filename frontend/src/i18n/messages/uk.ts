@@ -132,6 +132,7 @@ export const uk: Messages = {
     nav: {
         menu: 'Меню',
         back: {label: 'Назад', home: 'Головна'},
+        activeGame: {title: 'Ваша партія триває', withOpponent: 'Ваша партія проти {opponent} триває', back: 'До дошки'},
         openGroup: 'Відкрити меню «{group}»',
         groups: {play: 'Гра', puzzles: 'Задачі', learn: 'Школа', train: 'Тренажери', watch: 'Перегляд', community: 'Спільнота', tools: 'Інструменти'},
         items: {
