@@ -210,3 +210,36 @@ async def test_an_account_with_two_step_sign_in_is_refused_by_google(client, goo
     assert response.status_code == 303
     assert "oauth_error=two_factor_use_password" in response.headers["location"]
     assert auth_sessions.REFRESH_COOKIE not in response.cookies
+
+
+async def test_the_id_token_is_checked_off_the_event_loop(client, google, monkeypatch):
+    """
+    Task 39.87: fetching Google's keys is a blocking urllib call (up to its timeout); run on the event loop it stalled every
+    live game of the worker. The key lookup now runs on the network pool, where no event loop is running.
+    """
+    import asyncio
+
+    on_loop: list[bool] = []
+
+    def signing_key(token):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return KEY.public_key()
+
+    monkeypatch.setattr(google_oauth, "_signing_key", signing_key)
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    assert _callback(client, state).status_code in (302, 303, 307)
+    assert on_loop == [False]
+
+
+def test_the_key_fetch_has_a_short_timeout():
+    """Task 39.87: the key fetch waits at most HTTP_TIMEOUT_S, not the library's 30 s."""
+    google_oauth._jwks.cache_clear()
+    try:
+        assert google_oauth._jwks().timeout == google_oauth.HTTP_TIMEOUT_S
+    finally:
+        google_oauth._jwks.cache_clear()

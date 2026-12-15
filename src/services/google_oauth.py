@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.executors import run_network
 from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.oauth import OAuthIdentity
@@ -141,8 +142,10 @@ async def _exchange(code: str, verifier: str) -> JsonObject:
 
 @lru_cache(maxsize=1)
 def _jwks() -> jwt.PyJWKClient:
-    # PyJWKClient keeps the fetched keys and refetches when a token names an unknown key id.
-    return jwt.PyJWKClient(JWKS_URL, cache_keys=True)
+    # PyJWKClient keeps the fetched keys and refetches when a token names an unknown key id. Its fetch is a blocking
+    # urllib call (task 39.87): verify_id_token therefore runs on the network pool, never on the event loop, and the
+    # fetch waits at most HTTP_TIMEOUT_S instead of the library's 30 s.
+    return jwt.PyJWKClient(JWKS_URL, cache_keys=True, timeout=HTTP_TIMEOUT_S)
 
 
 def _signing_key(token: str) -> Any:
@@ -150,7 +153,10 @@ def _signing_key(token: str) -> Any:
 
 
 def verify_id_token(token: str, nonce: str) -> JsonObject:
-    """The verified claims of Google's ID token; oauth_failed for a bad signature, audience, issuer, expiry or nonce."""
+    """
+    The verified claims of Google's ID token; oauth_failed for a bad signature, audience, issuer, expiry or nonce.
+    Blocking (it may fetch Google's keys): async code calls it through run_network (tests/test_no_blocking_hash.py).
+    """
     try:
         claims = jwt.decode(token, _signing_key(token), algorithms=["RS256"], audience=settings.GOOGLE_OAUTH_CLIENT_ID,
                             options={"require": ["exp", "iat", "iss", "sub", "aud"]})
@@ -185,7 +191,10 @@ async def callback(db: AsyncSession, *, code: str, state: str, cookie_state: str
     pending = await _take(_PENDING + state)
     if pending is None:
         raise DomainError("oauth_expired")
-    claims = verify_id_token(str((await _exchange(code, pending["verifier"])).get("id_token", "")), pending["nonce"])
+    id_token = str((await _exchange(code, pending["verifier"])).get("id_token", ""))
+    # Off the event loop (task 39.87): the first sign-in, every key refresh and an unknown key id fetch Google's keys
+    # synchronously, and on the loop that stalled every live game of the worker for Google's answer time.
+    claims = await run_network(verify_id_token, id_token, pending["nonce"])
     return await resolve(db, claims, pending["next"])
 
 
