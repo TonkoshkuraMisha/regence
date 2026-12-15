@@ -44,7 +44,8 @@ VIOLATOR_DAYS = 30
 # Newcomer and offender limits — sends per hour: direct messages, comments, feed posts.
 QUOTAS = {"dm": 20, "comment": 10, "post": 3}
 # Everyone's limits (owner decision 15.12.2026) — sends in DAILY_WINDOW, per scope. Set far above what a person writes in a
-# day, so they cap one player flooding others, never a conversation; refusal posting_daily_limit.
+# day, so they cap one player flooding others, never a conversation; refusal posting_daily_limit. The count is of the rows
+# that exist: a text its author deleted no longer counts - a soft limit by design, the flood it caps is still visible.
 DAILY_QUOTAS = {"dm": 300, "comment": 200, "post": 50}
 DAILY_WINDOW = timedelta(hours=24)
 # Moderator decisions on a complaint (reports.action) after which the player is considered an offender.
