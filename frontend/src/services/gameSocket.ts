@@ -378,7 +378,7 @@ class GameWebSocketService {
                 this.send('pong', {n: data.n});
                 return;
             }
-            if (eventType !== 'clock_update') addBreadcrumb('socket', `event ${eventType}`);
+            addBreadcrumb('socket', `event ${eventType}`);
             this.dispatch(this.listeners[eventType], data);
             this.dispatch(this.listeners['*'], data);
         };
