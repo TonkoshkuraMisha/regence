@@ -21,7 +21,8 @@ NOVEMBER = datetime(2026, 11, 5, 18, 0, tzinfo=UTC)
 # Every function that builds a table of players, and the rule it must apply. A new table goes here.
 TABLE_BUILDERS = [
     (arena_league.league, "ranked_players"),
-    (arena.ranked, "standing_players"),
+    # 47.3b: the arena table is built by ranked_with_tiebreaks; ranked returns its rows without the tie-break values.
+    (arena.ranked_with_tiebreaks, "standing_players"),
     (conferences._counted, "standing_players"),
     (legends_week, "ranked_players"),
     (puzzle_leaders, "ranked_players"),

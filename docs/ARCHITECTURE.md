@@ -755,6 +755,13 @@ For each section: what it does → files → where the data comes from → how i
   two), withdrawal after two no-shows in a row (`arena_players.missed_in_row`, custom tournaments only), and the
   organiser's pause between rounds (`events.round_gap_s` up to 30 minutes; `arenas.next_round_at`, opened by the
   minute's beat task).
+- **Tie-breaks of a custom Swiss** (task 47.3b, FIDE C.07; `src/services/tiebreaks.py`, pure): Buchholz cut 1,
+  Buchholz, Sonneborn-Berger, wins, direct encounter (only when every pair of the tied group has met). The organiser
+  sets their order in the wizard (`events.tiebreaks`, codes joined by commas; checked by `event_rules.check_tiebreaks`,
+  `event_tiebreaks_invalid`; none chosen or stored - `DEFAULT_ORDER`). Opponents' points count every opponent who
+  played, a bye counts as a virtual opponent with the player's own points. `arena.ranked_with_tiebreaks` puts them
+  between points and performance and returns their values; the results rows carry `tiebreaks`, the table shows a column
+  each. A site arena or Swiss keeps its own order.
 - **Lists and the organiser** (task 47.5a): `GET /events?scope=open|for_me|mine` (open - anyone may enter; for_me -
   the club, team and invitation tournaments that let the viewer in, never a code one; mine - organised or entered,
   30 days back); `POST /events/{id}/cancel` before the start. Notifications `event_invite` and `event_cancelled`
@@ -768,19 +775,35 @@ For each section: what it does → files → where the data comes from → how i
   never an account id, so a hidden child's id does not leak) - before the start the seat is freed, after it the player
   is withdrawn and keeps every result; the player is told (`event_removed`, push too) and entry refuses them
   (`event_removed`), asked under the arena row lock that removal holds. `GET /events/{id}/log` is for the organiser,
-  whoever entered and a removed player (`event_log_closed` otherwise); hidden children's names are masked.
+  whoever entered and a removed player (`event_log_closed` otherwise); hidden children's names are masked. Task 47.5e:
+  a player the site withdraws after two no-shows (`arena.on_game_finished`) is logged as `withdrawn` (no actor, reason
+  `no_show`, same transaction); unlike `removed` it does not bar a return.
+- **Pairs kept apart** (task 47.3c; sections 15.2 and 15.4): the organiser of a Swiss keeps up to
+  `event_rules.FORBIDDEN_PAIRS_MAX` (10) pairs of entries apart - `POST /events/{id}/forbidden-pairs` and
+  `.../forbidden-pairs/remove` with two entry ids from the organiser's list, which returns them as `forbidden_pairs`.
+  Stored in `event_forbidden_pairs` (smaller entry first; an entry deleted before the start takes its pairs by the
+  foreign key cascade). Never with the organiser's own entry (`event_pair_self`: an organiser who plays does not choose
+  whom to avoid); an arena has none (`event_pairs_swiss_only`). Counted under the arena row lock, so two requests at
+  once keep the limit. The log records `pair_forbidden` / `pair_allowed` without names; a tournament takes at most
+  `PAIR_CHANGES_MAX` (30) such changes (`event_pairs_changes`), so the log the players see cannot be flooded. When a
+  round opens,
+  `arena._pairs_to_avoid` turns these pairs and every block inside the field (`contact_rules.blocked_pairs`, either
+  direction) into seats to avoid - criterion 0 of `swiss_pairing.py`, above a rematch, so such a pair still meets when
+  no other complete pairing exists. A site Swiss is unchanged.
 - **Client** (task 47.5b): `/events` (tabs open / for me / mine), `/events/new` - the wizard (presets, five steps: the
   event, who plays, the format, the time control, the review in plain words; a child gets no text fields), `/events/:id`
   - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code, cancel, the list of
-  players with removal and the log, task 47.5c). The games and
+  players with removal and the log, task 47.5c; a Swiss's pairs kept apart, task 47.3c). The games and
   the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). The menu item
   ("Play" group) appears only while the flag is on: `GET /beta/config` carries `custom_events`, and `navGroups`
   hides an item whose `feature` the server has not switched on (task 47.5d). `frontend/src/components/events/`,
   `services/events.ts`, `services/eventWizard.ts`.
-- **Files.** `src/models/event.py` (`events`, `event_invites`, `event_actions`), `src/services/event_rules.py`,
-  `src/services/events.py`,
+- **Files.** `src/models/event.py` (`events`, `event_invites`, `event_actions`, `event_forbidden_pairs`),
+  `src/services/event_rules.py`,
+  `src/services/events.py`, `src/services/tiebreaks.py`,
   `src/api/events.py`.
-- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `event_organiser_log`,
+- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `event_organiser_log`, `tiebreaks`,
+  `event_forbidden_pairs`, `swiss_pairing`,
   `integration/test_event_races`, `integration/test_event_remove_race`.
 
 ## 5. Background and scheduled tasks

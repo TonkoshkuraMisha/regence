@@ -5,7 +5,7 @@
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useI18n} from '../../i18n';
-import {BOARD_THEMES, getSavedBoardThemeKey} from '../../config/boardAppearance';
+import {getSavedBoardThemeKey, boardThemeOf} from '../../config/boardAppearance';
 import {FILES, coordQuestion, isCorrect, levelToOptions} from '../../trainers/coordinates';
 import type {CoordOptions, CoordTrainer} from '../../trainers/coordinates';
 import {ReservedSlot} from '../ReservedSlot';
@@ -23,7 +23,7 @@ interface Props {
 export function CoordBoard({options, highlight, marks, onSquare}: {
     options: CoordOptions; highlight?: string | null; marks?: Record<string, 'good' | 'bad'>; onSquare?: (square: string) => void;
 }) {
-    const theme = BOARD_THEMES[getSavedBoardThemeKey()] ?? BOARD_THEMES.walnut;
+    const theme = boardThemeOf(getSavedBoardThemeKey());
     const ranks = options.side === 'white' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
     const files = options.side === 'white' ? [...FILES] : [...FILES].reverse();
     // No taller than the free window height (useBoardHeightFit), like every board.

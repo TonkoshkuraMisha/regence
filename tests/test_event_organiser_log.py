@@ -56,7 +56,8 @@ def _remove(client, event: dict, token: str, entry: int, reason: str = "conduct"
 
 def test_the_reasons_and_actions_are_codes():
     assert REMOVE_REASONS == ("no_show", "conduct", "request", "other")
-    assert set(EVENT_ACTIONS) == {"created", "cancelled", "removed"}
+    assert set(EVENT_ACTIONS) == {"created", "cancelled", "removed", "pair_forbidden", "pair_allowed",  # 47.3c
+                                  "withdrawn"}                                                       # 47.5e
 
 
 async def test_removed_before_the_start_frees_the_seat_and_cannot_come_back(client, db_session, test_user_2,

@@ -27,7 +27,12 @@ import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoard
 import {squareLabel, pieceName} from '../../services/a11y/speech';
 import type {Translate, BoardPiece} from '../../services/a11y/speech';
 import {
-    BOARD_THEMES, lastMoveColor, getHarmoniousPieceStyle, getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey,
+    lastMoveColor,
+    getHarmoniousPieceStyle,
+    getPieceSvgUrl,
+    getSavedBoardThemeKey,
+    getSavedPieceSetKey,
+    boardThemeOf,
 } from '../../config/boardAppearance';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
 
@@ -152,7 +157,7 @@ export function PuzzleBoard({
     const selected = selection && selection.fen === fen && interactive && !onSquare ? selection.square : null;
     const themeKey = getSavedBoardThemeKey();
     const pieceSet = getSavedPieceSetKey();
-    const theme = BOARD_THEMES[themeKey] || BOARD_THEMES.walnut;
+    const theme = boardThemeOf(themeKey);
     const ranks = orientation === 'white' ? ['8', '7', '6', '5', '4', '3', '2', '1'] : ['1', '2', '3', '4', '5', '6', '7', '8'];
     const files = orientation === 'white' ? FILES : [...FILES].reverse();
     const targets = useMemo(() => new Set(

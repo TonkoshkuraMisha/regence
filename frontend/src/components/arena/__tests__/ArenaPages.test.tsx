@@ -186,6 +186,29 @@ describe('fair end of the arena (33.1)', () => {
     });
 });
 
+describe('a custom Swiss\'s tie-breaks (47.3)', () => {
+    it('the table shows a column per tie-break in the organiser\'s order; a site arena none', async () => {
+        const standings = [
+            {place: 1, username: 'anna', score: 3, games: 2, wins: 1, fire: false, rating: 1500, tiebreaks: {sonneborn_berger: 1.75, wins: 1}},
+            {place: 2, username: 'bob', score: 3, games: 2, wins: 1, fire: false, rating: 1500, tiebreaks: {sonneborn_berger: 0.75, wins: 1}},
+        ];
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
+            json: async () => ({...RUNNING, format: 'swiss', rounds: 5, current_round: 2, standings, me: null})} as Response)));
+        const view = routes('/arenas/3');
+        expect(await screen.findByTestId('arena-tb-sonneborn_berger-anna')).toHaveTextContent('1.75');
+        expect(screen.getByTestId('arena-tb-sonneborn_berger-bob')).toHaveTextContent('0.75');
+        const headers = Array.from(screen.getByTestId('arena-standings').querySelectorAll('th')).map((th) => th.textContent);
+        expect(headers.indexOf('SB')).toBeLessThan(headers.indexOf('W'));
+        view.unmount();
+
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
+            json: async () => ({...RUNNING, standings: standings.map(({tiebreaks: _, ...row}) => row), me: null})} as Response)));
+        routes('/arenas/3');
+        expect(await screen.findByTestId('arena-standings')).toBeInTheDocument();
+        expect(screen.queryByTestId('arena-tb-sonneborn_berger-anna')).toBeNull();
+    });
+});
+
 describe('berserk (33.3)', () => {
     it('the berserk rule is shown only where it is available', async () => {
         let current: Record<string, unknown> = {...RUNNING, berserk: true, open_games: 0, standings: [], me: null};

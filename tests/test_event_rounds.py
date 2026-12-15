@@ -8,12 +8,13 @@ round itself (arena.advance_swiss); the rules are src/services/event_rules.py, t
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.security import create_user_token
 from src.models.arena import Arena, ArenaGame, ArenaPlayer
+from src.models.event import EventAction
 from src.models.user import User
 from src.services import arena, event_rules
 from src.services.game_state import release_live_slots, state_manager
@@ -332,6 +333,13 @@ async def test_two_no_shows_in_a_row_withdraw_a_player_of_a_custom_tournament(cl
     present = await _entry(db_session, row.id, field[1].id)
     assert (absent.missed_in_row, absent.withdrawn_at is not None) == (2, True)
     assert (present.missed_in_row, present.withdrawn_at) == (0, None)
+    # 47.5e: the organiser's log tells the players why the player left the table - the site did it, not the organiser.
+    for token in (token_user_1, create_user_token(field[0]), create_user_token(field[1])):
+        entries = client.get(f"{API}/{event['id']}/log", headers=auth(token)).json()["entries"]
+        assert entries[0] == {"kind": "withdrawn", "at": entries[0]["at"], "username": field[0].username,
+                              "reason": "no_show"}
+    withdrawn = (await db_session.execute(select(EventAction).where(EventAction.kind == "withdrawn"))).scalars().all()
+    assert [(a.actor_id, a.target_id) for a in withdrawn] == [(None, field[0].id)]
 
 
 async def test_the_pause_between_rounds(client, db_session, field, token_user_1):
@@ -379,6 +387,7 @@ async def test_a_site_swiss_keeps_its_rules_after_two_no_shows(db_session, field
         await state_manager.clear_game_state(game.game_id)
     absent = await _entry(db_session, row.id, field[0].id)
     assert (absent.missed_in_row, absent.withdrawn_at) == (2, None)
+    assert await db_session.scalar(select(func.count()).select_from(EventAction)) == 0
 
 
 async def test_a_withdrawn_requester_gets_no_half_point_and_the_request_lapses(client, db_session, field,

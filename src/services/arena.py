@@ -70,10 +70,10 @@ from src.db import redis as redis_module
 from src.db.dialect import dialect_insert
 from src.models import game_outcome
 from src.models.arena import ARENA_FORMATS, Arena, ArenaGame, ArenaPlayer, ArenaReminder
-from src.models.event import Event
+from src.models.event import Event, EventAction, EventForbiddenPair
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
-from src.services import arena_results, arena_schedule, contact_rules, event_rules, player_kinds
+from src.services import arena_results, arena_schedule, contact_rules, event_rules, player_kinds, tiebreaks
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control
 from src.services.tournament_rules import GameRecord
@@ -781,13 +781,19 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
         else:
             player.streak = 0
     # A custom tournament withdraws a player after NO_SHOWS_TO_WITHDRAW no-shows in a row (task 47.4b): an absent
-    # player would keep costing an opponent a real game every round. Site arenas keep their own rules.
+    # player would keep costing an opponent a real game every round. Site arenas keep their own rules. The organiser's
+    # log records it in the same transaction (task 47.5e: the players see why someone left the table), without an
+    # actor - the site did it, not the organiser.
     absent = [p for p in players.values()
               if p.missed_in_row >= event_rules.NO_SHOWS_TO_WITHDRAW and p.withdrawn_at is None]
     root = (arena.parent_id or arena.id) if arena is not None else game.arena_id
-    if absent and await db.scalar(select(Event.id).where(Event.arena_id == root)):
+    event_id = await db.scalar(select(Event.id).where(Event.arena_id == root)) if absent else None
+    if event_id is not None:
+        now = _now()
         for player in absent:
-            player.withdrawn_at = _now()
+            player.withdrawn_at = now
+            db.add(EventAction(event_id=event_id, actor_id=None, kind="withdrawn", target_id=player.user_id,
+                               reason="no_show", created_at=now))
     return True
 
 
@@ -971,12 +977,26 @@ async def _open_round(db: AsyncSession, arena: Arena, now: datetime) -> list[Jso
     # The real points of the table (a Swiss win is 2 arena points): a bye and a game against a player no longer pairable
     # count, though neither is a record of the replay (task 47.3).
     table_points = {seat_of[p.user_id]: p.score / points(1.0, 0) for p in pairable}
+    # A custom Swiss keeps apart its organiser's forbidden pairs and players with a block between them (task 47.3c;
+    # owner decision of 10.12.2026, section 15.4) while any other complete pairing exists; a site Swiss is unchanged.
+    avoid = await _pairs_to_avoid(db, event, players, seat_of) if event is not None else set()
     # The matching is CPU work (about 3 s for a full division of 256, task 47.3). In a thread the event loop keeps
     # serving - moves and clocks go on - though slower for those seconds, as the pure-Python matching shares the GIL;
     # the arena row stays locked, so nobody else opens this round.
-    pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records, table_points)
+    pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records, table_points, avoid)
     return [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
             for white_seat, black_seat in pairs]
+
+
+async def _pairs_to_avoid(db: AsyncSession, event: Event, players: list[ArenaPlayer],
+                          seat_of: dict[int, int]) -> set[frozenset[int]]:
+    """The seats a custom Swiss's round keeps apart: the organiser's forbidden pairs and the blocks inside the field."""
+    user_of_entry = {p.id: p.user_id for p in players}
+    forbidden = (await db.execute(select(EventForbiddenPair.first_entry, EventForbiddenPair.second_entry)
+                                  .where(EventForbiddenPair.event_id == event.id))).tuples().all()
+    pairs = [(user_of_entry[a], user_of_entry[b]) for a, b in forbidden if a in user_of_entry and b in user_of_entry]
+    pairs += await contact_rules.blocked_pairs(db, seat_of)
+    return event_rules.seats_to_avoid(pairs, seat_of)
 
 
 async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlayer], now: datetime,
@@ -1170,7 +1190,7 @@ async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tup
     asked (a finished arena), the tournament's numbers: players, average rating, games, moves, wins, draws, berserks.
     """
     games = await _played_games(db, arena_id)
-    rows = await ranked(db, arena_id, games)
+    rows, values = await ranked_with_tiebreaks(db, arena_id, games)
     sheets, berserk_counts = arena_results.score_sheets(games), arena_results.berserks(games)
     fire_marks = arena_results.fire_sheets(games)
     # A Swiss bye (task 39.19) has no game row: its points are listed apart, so the score line adds up to the score and
@@ -1183,7 +1203,9 @@ async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tup
               "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
               "sheet": sheets.get(p.user_id, []), "fire_sheet": fire_marks.get(p.user_id, []),
               "bye_points": [full_bye] * (p.byes or 0) + [requested_bye] * (p.requested_byes or 0),
-              "berserks": berserk_counts.get(p.user_id, 0)}
+              "berserks": berserk_counts.get(p.user_id, 0),
+              # A custom Swiss's tie-breaks (task 47.3), in its organiser's order; an arena has none.
+              **({"tiebreaks": values[p.user_id]} if values else {})}
              for i, (p, name, perf) in enumerate(rows)]
     numbers = arena_results.summary(games, [p.rating for p, _, _ in rows]) if with_summary else None
     return table, numbers
@@ -1191,13 +1213,30 @@ async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tup
 
 async def ranked(db: AsyncSession, arena_id: int,
                  games: list[arena_results.PlayedGame] | None = None) -> list[tuple[ArenaPlayer, str, int | None]]:
+    """Participants by place: (participant, name, performance) - ranked_with_tiebreaks without the tie-break values."""
+    rows, _ = await ranked_with_tiebreaks(db, arena_id, games)
+    return rows
+
+
+async def _tiebreak_order(db: AsyncSession, arena_id: int) -> tuple[str, ...]:
+    """The tie-breaks of a custom Swiss run in this arena, in its organiser's order; none for any other arena."""
+    found = (await db.execute(select(Event.tiebreaks, Arena.format).join(Arena, Arena.id == Event.arena_id)
+                              .where(Event.arena_id == arena_id))).first()
+    return tiebreaks.stored_order(found[0], found[1]) if found else ()
+
+
+async def ranked_with_tiebreaks(
+        db: AsyncSession, arena_id: int, games: list[arena_results.PlayedGame] | None = None,
+) -> tuple[list[tuple[ArenaPlayer, str, int | None]], dict[int, dict[str, float]]]:
     """
-    Participants by place: (participant, name, performance). Order: points; on a tie — performance in the arena, then fewer
-    games (the same points faster), then the earlier joiner. Games closed without points ("*") do not count towards
-    performance. `games` - the finished games when the caller has already read them (results), else they are read here.
-    A player a moderator marked for unfair play (users.is_cheater, task 41.5) or a closed account (task 46.1) is left out
-    of the places - the one rule player_kinds.standing_players: the table, the podium and the awards are computed
-    without them; their games still count for the others' performance.
+    Participants by place: (participant, name, performance), and the tie-break values of a custom Swiss by player (empty
+    for any other arena). Order: points; on a tie a custom Swiss takes its organiser's tie-breaks first (task 47.3,
+    src/services/tiebreaks.py: opponents' points count everyone who played, byes as the player's own points); then, as
+    every arena - performance in the arena, then fewer games (the same points faster), then the earlier joiner. Games
+    closed without points ("*") do not count towards performance. `games` - the finished games when the caller has
+    already read them (results), else they are read here. A player a moderator marked for unfair play (users.is_cheater,
+    task 41.5) or a closed account (task 46.1) is left out of the places - the one rule player_kinds.standing_players:
+    the table, the podium and the awards are computed without them; their games still count for the others' performance.
     Used by the results table and by awards (src/services/arena_awards.py).
     """
     everyone = (await db.execute(
@@ -1207,20 +1246,34 @@ async def ranked(db: AsyncSession, arena_id: int,
     rows = [(p, name) for p, name, standing in everyone if standing]
     rating_of = {p.user_id: p.rating for p, _, _ in everyone}
     results: dict[int, list[tuple[int, float]]] = {p.user_id: [] for p, _ in rows}
-    for g in games if games is not None else await _played_games(db, arena_id):
+    games = games if games is not None else await _played_games(db, arena_id)
+    for g in games:
         white_score = game_outcome.white_score(g.result or "")
         if g.white_id in results:
             results[g.white_id].append((rating_of.get(g.black_id, 1500), white_score))
         if g.black_id in results:
             results[g.black_id].append((rating_of.get(g.white_id, 1500), 1.0 - white_score))
     perf = {uid: performance(items) for uid, items in results.items()}
+    order = await _tiebreak_order(db, arena_id)
+    values: dict[int, dict[str, float]] = {}
+    if order:
+        # Game points from arena points: a Swiss has no "fire", so a win is always BASE_POINTS[1.0].
+        win = arena_results.BASE_POINTS[1.0]
+        tied = tiebreaks.Field(
+            points={p.user_id: p.score / win for p, _, _ in everyone},
+            games=[tiebreaks.Game(g.white_id, g.black_id, game_outcome.white_score(g.result)) for g in games],
+            byes={p.user_id: (p.byes or 0) + (p.requested_byes or 0) for p, _, _ in everyone},
+            standing={p.user_id for p, _ in rows})
+        values = tiebreaks.compute(tied, order)
 
-    def key(row: tuple[ArenaPlayer, str]) -> tuple[float, int, int, datetime]:
+    def key(row: tuple[ArenaPlayer, str]) -> tuple[float | int | datetime, ...]:
         p = row[0]
         joined = as_utc(p.joined_at) if p.joined_at else _now()
-        return (-p.score, -(perf[p.user_id] or 0), p.games, joined)
+        ahead = tiebreaks.ranking_key(p.score, values[p.user_id], order)[1:] if order else ()
+        return (-p.score, *ahead, -(perf[p.user_id] or 0), p.games, joined)
 
-    return [(p, name, perf[p.user_id]) for p, name in sorted(rows, key=key)]
+    return [(p, name, perf[p.user_id]) for p, name in sorted(rows, key=key)], {
+        p.user_id: values[p.user_id] for p, _ in rows} if values else {}
 
 
 def view(arena: Arena, now: datetime | None = None, open_games: int = 0) -> JsonObject:

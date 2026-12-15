@@ -2,7 +2,8 @@
 // Custom tournaments (sprint 47, task 47.5b; concept - docs/owner-decisions/README.md, section 15): /events lists them
 // (open to anyone, the ones that let me in, my own) with the button to announce one; /events/:id is the tournament's page -
 // its rules, who may enter, entering (with the code of a code tournament), check-in, a requested bye, leaving and, for
-// the organiser, the code to share, cancelling and removing a player with a reason (task 47.5); the organiser's log is
+// the organiser, the code to share, cancelling, removing a player with a reason (task 47.5) and a Swiss's pairs kept
+// apart (task 47.3c: two entered players who do not meet while another pairing exists); the organiser's log is
 // shown to the organiser and the tournament's players (section 15.7). The games and the table are the tournament's arena page
 // (/arenas/:arenaId), which sends a player back here to enter. Data: services/events.ts; every rule is the server's.
 
@@ -15,7 +16,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {controlLabel} from '../../services/arenas';
 import {eventsApi, REMOVE_REASONS} from '../../services/events';
-import type {EventCard, EventLogEntry, EventPlayer, EventScope, RemoveReason} from '../../services/events';
+import type {EventCard, EventLogEntry, EventPlayer, EventRoster, EventScope, RemoveReason} from '../../services/events';
 import {confirmAction} from '../../services/confirm';
 import {showFailure} from '../../services/failures';
 import {playerLabel} from '../PlayerNameLink';
@@ -136,6 +137,68 @@ function OrganiserPlayers({players, busy, onRemove}: {
     );
 }
 
+/**
+ * A Swiss's pairs kept apart (task 47.3c): the organiser picks two players still in play and keeps them apart, or lets
+ * a pair meet again. The server counts the limit and refuses the organiser's own entry; this only offers the choice.
+ */
+function ForbiddenPairs({roster, busy, onForbid, onAllow}: {
+    roster: EventRoster; busy: boolean; onForbid: (first: number, second: number) => void;
+    onAllow: (first: number, second: number) => void;
+}) {
+    const {t} = useI18n();
+    const [first, setFirst] = useState(0);
+    const [second, setSecond] = useState(0);
+    const playing = roster.players.filter((p) => !p.withdrawn);
+    const name = (entry: number) => playerLabel(roster.players.find((p) => p.entry === entry)?.username ?? null, t);
+    const full = roster.forbidden_pairs.length >= roster.forbidden_max;
+    const chooser = (value: number, set: (entry: number) => void, label: string, testId: string) => (
+        <select value={value} aria-label={label} data-testid={testId} onChange={(e) => set(Number(e.target.value))}
+                className="field px-1 py-0.5 border-acacia-dark">
+            <option value={0}>{label}</option>
+            {playing.map((p) => <option key={p.entry} value={p.entry}>{playerLabel(p.username, t)}</option>)}
+        </select>
+    );
+    return (
+        <div className="flex flex-col gap-1.5 text-sm" data-testid="event-forbidden">
+            <h3 className="font-bold text-amber-200/90">
+                {t('events.forbiddenPairs')}{' '}
+                <span className="font-normal text-boxwood/70">
+                    {t('events.forbiddenCount', {count: roster.forbidden_pairs.length, max: roster.forbidden_max})}
+                </span>
+            </h3>
+            <p className="text-xs text-boxwood/70">{t('events.forbiddenAbout')}</p>
+            {roster.forbidden_pairs.length === 0
+                ? <p className="text-boxwood/70">{t('events.noForbidden')}</p>
+                : (
+                    <ul className="flex flex-col gap-1">
+                        {roster.forbidden_pairs.map(([a, b]) => (
+                            <li key={`${a}-${b}`} className="flex flex-wrap items-center gap-2" data-testid={`event-pair-${a}-${b}`}>
+                                <span>{name(a)} — {name(b)}</span>
+                                <button type="button" disabled={busy} onClick={() => onAllow(a, b)} data-testid={`event-allow-${a}-${b}`}
+                                        className="text-amber-300 hover:underline disabled:opacity-50">{t('events.allow')}</button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            {!full && playing.length >= 2 && (
+                <div className="flex flex-wrap items-center gap-2">
+                    {chooser(first, setFirst, t('events.forbidFirst'), 'event-forbid-first')}
+                    {chooser(second, setSecond, t('events.forbidSecond'), 'event-forbid-second')}
+                    <button type="button" disabled={busy || !first || !second || first === second}
+                            onClick={() => {
+                                onForbid(first, second);
+                                setFirst(0);
+                                setSecond(0);
+                            }}
+                            data-testid="event-forbid" className="text-amber-300 hover:underline disabled:opacity-50">
+                        {t('events.forbid')}
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}
+
 /** The organiser's log, newest first (task 47.5): what the organiser did, seen by the tournament's players. */
 function OrganiserLog({entries}: { entries: EventLogEntry[] }) {
     const {t, date} = useI18n();
@@ -147,8 +210,8 @@ function OrganiserLog({entries}: { entries: EventLogEntry[] }) {
                 {entries.map((e, i) => (
                     <li key={`${e.at}-${i}`}>
                         <span className="text-boxwood/60">{date(e.at, 'numericDateTime')}</span>{' '}
-                        {e.kind === 'removed'
-                            ? t('events.actions.removed', {name: playerLabel(e.username, t), reason: t(`events.reasons.${e.reason ?? 'other'}`)})
+                        {e.kind === 'removed' || e.kind === 'withdrawn'
+                            ? t(`events.actions.${e.kind}`, {name: playerLabel(e.username, t), reason: t(`events.reasons.${e.reason ?? 'other'}`)})
                             : t(`events.actions.${e.kind}`)}
                     </li>
                 ))}
@@ -170,7 +233,7 @@ export function EventPage() {
     const [busy, setBusy] = useState(false);
     // The organiser's list of players and the log (task 47.5): read again after an action of this page and when the
     // card's entries, round or status change - not on every poll that changes nothing.
-    const [players, setPlayers] = useState<EventPlayer[]>([]);
+    const [roster, setRoster] = useState<EventRoster>({players: [], forbidden_pairs: [], forbidden_max: 0});
     const [log, setLog] = useState<EventLogEntry[]>([]);
     const [acted, setActed] = useState(0);
 
@@ -201,7 +264,7 @@ export function EventPage() {
         let current = true;           // a newer card's answer replaces this one
         eventsApi.log(id).then((r) => current && setLog(r.entries)).catch(showFailure('common.networkError'));
         if (organiser && !over) {
-            eventsApi.players(id).then((r) => current && setPlayers(r.players)).catch(showFailure('common.networkError'));
+            eventsApi.players(id).then((r) => current && setRoster(r)).catch(showFailure('common.networkError'));
         }
         return () => {
             current = false;
@@ -217,17 +280,22 @@ export function EventPage() {
         ) : null;
     }
 
-    /** Every action answers with the fresh card; a refusal shows its code's text. One action at a time. */
-    const act = (request: () => Promise<EventCard>) => {
+    /**
+     * Every action answers with fresh data - the card, or the organiser's list for a pair kept apart (task 47.3c) -
+     * then the log is read again; a refusal shows its code's text. One action at a time.
+     */
+    const run = <T, >(request: () => Promise<T>, apply: (answer: T) => void) => {
         if (busy) return;
         setError(null);
         setBusy(true);
-        request().then((card) => {
-            setEvent(card);
+        request().then((answer) => {
+            apply(answer);
             setActed((n) => n + 1);
         }).catch((err) => setError(errorMessage(err, 'common.networkError')))
             .finally(() => setBusy(false));
     };
+    const act = (request: () => Promise<EventCard>) => run(request, setEvent);
+    const actOnPairs = (request: () => Promise<EventRoster>) => run(request, setRoster);
     const remove = (player: EventPlayer, reason: RemoveReason) => {
         const name = playerLabel(player.username, t);
         void confirmAction(t('events.removeConfirm', {name, reason: t(`events.reasons.${reason}`)}),
@@ -252,6 +320,11 @@ export function EventPage() {
                     <li>{event.late_rounds > 0 ? t('events.rules.late', {round: event.late_rounds}) : t('events.rules.noLate')}</li>
                     {event.round_gap_s > 0 && <li>{t('events.rules.gap', {minutes: Math.round(event.round_gap_s / 60)})}</li>}
                     <li>{t('events.rules.byes')}</li>
+                    {(event.tiebreaks ?? []).length > 0 && (
+                        <li data-testid="event-tiebreaks">{t('events.rules.tiebreaks', {
+                            list: (event.tiebreaks ?? []).map((code) => t(`events.tiebreaks.${code}`)).join(', '),
+                        })}</li>
+                    )}
                 </ul>
             )}
             {event.cancelled && <p className="text-rose-300 font-bold" data-testid="event-cancelled">{t('events.cancelledNote')}</p>}
@@ -300,7 +373,14 @@ export function EventPage() {
                                 className="self-start text-sm text-rose-300 hover:underline">{t('events.cancel')}</button>
                     )}
                     <h3 className="font-bold text-amber-200/90">{t('events.players')}</h3>
-                    <OrganiserPlayers players={players} busy={busy} onRemove={remove}/>
+                    <OrganiserPlayers players={roster.players} busy={busy} onRemove={remove}/>
+                    {/* Shown once the organiser's list has come with its limit: no "0 of 0" before the answer, and
+                        nothing from a server without forbidden pairs. */}
+                    {swiss && roster.forbidden_max > 0 && (
+                        <ForbiddenPairs roster={roster} busy={busy}
+                                        onForbid={(a, b) => actOnPairs(() => eventsApi.forbidPair(id, a, b))}
+                                        onAllow={(a, b) => actOnPairs(() => eventsApi.allowPair(id, a, b))}/>
+                    )}
                 </section>
             )}
             {concerned && log.length > 0 && <OrganiserLog entries={log}/>}

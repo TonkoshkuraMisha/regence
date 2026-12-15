@@ -11,7 +11,8 @@ kind of invitation applies the same ones (they used to be four copies of the blo
   arenas, simuls) stay open to everyone, as rule 7 of CLAUDE.md requires; only blocks close them.
 
 Data: the blocks and follows tables (src/models/social.py). Callers: direct_challenge.py, correspondence.py,
-simuls.py, clubs.py, and the rematch offer and accept and the game chat in src/api/websockets.py (task 39.9).
+simuls.py, clubs.py, the rematch offer and accept and the game chat in src/api/websockets.py (task 39.9), and the
+round of a custom Swiss in arena.py (blocked_pairs, task 47.3c: kept apart while another pairing exists).
 """
 
 from __future__ import annotations
@@ -45,6 +46,19 @@ async def blocked_among(db: AsyncSession, user_id: int, others: Iterable[int]) -
         ((Block.blocker_id == user_id) & Block.blocked_id.in_(ids))
         | ((Block.blocked_id == user_id) & Block.blocker_id.in_(ids))))
     return {blocked if blocker == user_id else blocker for blocker, blocked in rows}
+
+
+async def blocked_pairs(db: AsyncSession, user_ids: Iterable[int]) -> set[tuple[int, int]]:
+    """
+    Every pair of these players with a block between them, either direction, as (blocker, blocked) - one query for a
+    whole Swiss field (task 47.3c: such players are not paired while another pairing exists).
+    """
+    ids = set(user_ids)
+    if len(ids) < 2:
+        return set()
+    rows = await db.execute(select(Block.blocker_id, Block.blocked_id).where(
+        Block.blocker_id.in_(ids), Block.blocked_id.in_(ids)))
+    return {(blocker, blocked) for blocker, blocked in rows}
 
 
 async def follows(db: AsyncSession, follower_id: int, followee_id: int) -> bool:

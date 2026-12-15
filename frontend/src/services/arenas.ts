@@ -86,6 +86,8 @@ export interface ArenaStanding {
     bye_points?: number[];
     /** How many games the player started with berserk (33.7). */
     berserks?: number;
+    /** A custom Swiss's tie-breaks (task 47.3), code -> value in the organiser's order; absent in any other arena. */
+    tiebreaks?: Record<string, number>;
 }
 
 /** The tournament's numbers under the podium (33.7, src/services/arena_results.py); shares are whole percent, null - no games. */

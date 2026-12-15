@@ -21,6 +21,7 @@ import {
     setAnalysisAppearance,
     saveBoardThemeKey,
     savePieceSetKey,
+    boardThemeOf,
 } from '../config/boardAppearance';
 import {errorMessage} from '../services/apiErrors';
 import {PAGE_PALETTES, PAGE_PATTERNS, applyPageBackground, getSavedPagePalette, getSavedPagePattern, pageBackgroundStyle} from '../config/pageBackground';
@@ -416,7 +417,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         >
                             <span
                                 className="w-9 h-9 rounded shrink-0 flex items-center justify-center"
-                                style={{backgroundColor: (BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut).dark}}
+                                style={{backgroundColor: boardThemeOf(boardThemeKey).dark}}
                             >
                                 <img loading="lazy" decoding="async" src={getPieceSvgUrl(set.id, 'w', 'n')} alt="" className="w-8 h-8" draggable={false}/>
                             </span>
