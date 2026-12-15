@@ -985,7 +985,9 @@ export function useGameSocket({
                                 } else if (Number(activeData.state_version || 0) === stateVersionRef.current
                                     && !gameOverResultRef.current && !gameSocket.hasUnansweredMove(askedFor ?? 0)) {
                                     // The same position: its clocks correct a drifted screen (CLOCK_RECONCILE_MS). Not
-                                    // while an own move is on its way - the server still counts the mover's time.
+                                    // while an own move is on its way - the server still counts the mover's time. The
+                                    // updater form leaves useClock's setAt unstamped: a turn change right after may still
+                                    // charge the last tick (<= 50 ms), and the next move's absolute clocks correct it.
                                     const roundTrip = performance.now() - askedAt;
                                     if (activeData.white_time_ms != null) {
                                         const serverMs = Number(activeData.white_time_ms);
