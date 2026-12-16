@@ -69,6 +69,32 @@ async def test_abandoned_game_is_a_rated_loss(client, token_user_1, test_user_1,
                         "tournament_id": t["id"]}]
 
 
+async def test_two_tabs_confirming_the_same_restart_lose_once(client, token_user_1, test_user_1, db_session):
+    # Review of 17.12: both tabs read the game before either wrote the loss. The second, once it holds the lock, finds
+    # the result already written and gets tournament_game_closed - not a second ledger row and a 500.
+    import pytest
+
+    from src.core.errors import DomainError
+    from src.services import tournaments as tournament_service
+
+    user_id = test_user_1.id
+    before, games = await _rating(db_session, user_id)
+    t = create(client, token_user_1, WEAK)
+    game, _, _ = my_game(t)
+    start(client, token_user_1, t, game)
+    user = await db_session.get(User, user_id)
+    first = await tournament_service.player_game(db_session, user, game["id"])
+    second = await tournament_service.player_game(db_session, user, game["id"])   # read before the first wrote
+    await tournament_service.record_forfeit(db_session, user_id, first)
+    with pytest.raises(DomainError) as refused:
+        await tournament_service.record_forfeit(db_session, user_id, second)
+    assert refused.value.code == "tournament_game_closed"
+    await db_session.rollback()
+    after, games_after = await _rating(db_session, user_id)
+    assert after < before and games_after == games + 1
+    assert len(await _forfeit_rows(db_session, user_id)) == 1
+
+
 async def _forfeit_rows(db, user_id: int) -> list[tuple[int, int, int]]:
     """The player's forfeit rows of the ledger: (tournament game, rating before, rating after)."""
     from src.models.rating_history import RatingHistory

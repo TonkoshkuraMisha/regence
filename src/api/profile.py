@@ -748,12 +748,15 @@ async def get_rating_history(
                       RatingHistory.category == category))
     if rows:
         entries = entries.where(RatingHistory.created_at >= rows[-1][1])
+    # The newest entries (review of 17.12: oldest-first with the limit dropped the latest ones, and the line no longer
+    # ended at the current rating); then the newest `limit` points of both kinds together.
     for entry, tournament_id in (await db.execute(
-            entries.order_by(RatingHistory.created_at, RatingHistory.id).limit(limit))).all():
+            entries.order_by(desc(RatingHistory.created_at), desc(RatingHistory.id)).limit(limit))).all():
         points.append({"game_id": entry.game_id, "finished_at": entry.created_at.isoformat(),
                        "rating": entry.rating_after, "delta": entry.delta, "color": None, "result": None,
                        "kind": entry.kind, **({"tournament_id": tournament_id} if entry.kind == "forfeit" else {})})
     points.sort(key=lambda point: as_utc(datetime.fromisoformat(point["finished_at"])))
+    points = points[-limit:]
 
     return {"category": category, "current_rating": user.rating_for(category), "points": points}
 
