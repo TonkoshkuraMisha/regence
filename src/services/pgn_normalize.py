@@ -13,7 +13,8 @@ The house style:
   initials are expanded to the fullest given name seen for that surname;
 * a date is "YYYY.MM.DD" with "??" for an unknown part; an unknown text header is "?";
 * the main line only, no comments, variations or NAGs (the library keeps the main line, library.parse_game), moves in
-  SAN, 80 columns, UTF-8.
+  SAN, 80 columns, UTF-8; a main line is cut at its first illegal or unreadable move, and a cut game's Result is then
+  only what its kept moves show (a mate, a stalemate, else "*"), never the declared result of the longer game.
 
 Pure rules without a database or files: scripts/normalize_library.py reads the folders and writes the result.
 """
@@ -276,12 +277,14 @@ def text_header(raw: str | None, registry: Registry) -> str:
     return text if text and text not in ("?", "-") and latin(text) else UNKNOWN
 
 
-def final_result(board: chess.Board, declared: str) -> str:
+def final_result(board: chess.Board, declared: str, complete: bool = True) -> str:
     """
-    The Result header: the declared one when it is a PGN result, else the outcome of a mate or stalemate in the final
-    position of the kept moves, else "*".
+    The Result header: the declared one when it is a PGN result and the moves were kept whole, else the outcome of a mate
+    or stalemate in the final position of the kept moves, else "*". A game cut at an illegal or unreadable move
+    (complete=False) does not keep its declared result: that is the result of a game other than the one kept (cold
+    audit 16.12).
     """
-    if declared in RESULTS and declared != "*":
+    if complete and declared in RESULTS and declared != "*":
         return declared
     outcome = board.outcome()
     return outcome.result() if outcome is not None else "*"
@@ -327,8 +330,11 @@ def normalize(game: chess.pgn.Game, registry: Registry, overrides: dict[str, str
         return None
     board = start.copy()
     moves: list[chess.Move] = []
+    # python-chess stops the main line at an unreadable or illegal move and records it in game.errors.
+    complete = not game.errors
     for move in game.mainline_moves():
         if move not in board.legal_moves:
+            complete = False
             break
         moves.append(move)
         board.push(move)
@@ -345,7 +351,7 @@ def normalize(game: chess.pgn.Game, registry: Registry, overrides: dict[str, str
         "Round": text_header(raw.get("Round"), registry),
         "White": white.text() if white else UNKNOWN,
         "Black": black.text() if black else UNKNOWN,
-        "Result": final_result(board, raw.get("Result", "*").strip()),
+        "Result": final_result(board, raw.get("Result", "*").strip(), complete),
     }
     for key, from_name in (("WhiteElo", white_elo), ("BlackElo", black_elo)):
         value = raw.get(key, "").strip()

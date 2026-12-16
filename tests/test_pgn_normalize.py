@@ -135,6 +135,15 @@ def test_a_mate_fills_a_missing_result() -> None:
     assert drawn is not None and drawn.headers["Result"] == "1/2-1/2"
 
 
+def test_a_game_cut_at_an_illegal_move_does_not_keep_the_declared_result() -> None:
+    """Cold audit 16.12, #9: the moves stop at the first illegal one, so the declared result is of a game that is not the
+    one kept - it becomes "*" unless the kept moves end in mate or stalemate themselves."""
+    cut = pn.normalize(game("1. e4 e5 2. Ke3 Nf6", Result="1-0"), pn.Registry())         # 2. Ke3 is illegal
+    assert cut is not None and len(cut.moves) == 2 and cut.headers["Result"] == "*"
+    mated = pn.normalize(game(SCHOLAR + " Ke7", Result="0-1"), pn.Registry())              # moves after mate are cut
+    assert mated is not None and mated.headers["Result"] == "1-0"
+
+
 def test_output_is_the_house_style() -> None:
     raw = game(
         "1. e4 {a comment} e5 (1... c5) 2. Nf3 $1 Nc6 *",
