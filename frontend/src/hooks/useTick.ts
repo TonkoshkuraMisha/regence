@@ -4,7 +4,9 @@
 // a drop-in for setInterval inside an effect: it runs while the page is visible, stops when the tab is hidden, and on the
 // way back does the work at once (the list and the countdown are fresh the moment the player looks) before resuming.
 // useTick is the same as a hook. Not for the game clock, the game socket, presence, an arena's "waiting for a pairing"
-// mark or a countdown that counts by decrementing - those must keep running (they stay on setInterval).
+// mark or a countdown that counts by decrementing - those must keep running (they stay on setInterval). The one
+// exception is a countdown whose point is to stop in a hidden tab: ArenaReturnButton must not move a hidden tab away, and
+// the work done at once on return takes at most one second off its count (cold audit 16.12).
 
 import {useEffect, useRef} from 'react';
 

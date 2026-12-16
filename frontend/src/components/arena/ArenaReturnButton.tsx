@@ -5,7 +5,8 @@
 // the arena page scrolls to the player's own row and marks it, and autoSearch, by which a timed arena looks for the
 // next opponent at once (task 48.23, owner 15.12.2026: the player never has to find the tournament again).
 // An arena game the board showed live (`autoReturn`) goes back by itself after ARENA_RETURN_SECONDS, counted down on the
-// button. The count runs while the tab is visible (useTick): a hidden tab is not moved away under the player.
+// button. The count runs while the tab is visible (useTick): a hidden tab is not moved away under the player; the tick
+// useTick does at once when the tab comes back takes at most one second off the count (the exception its header names).
 import {useEffect, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
 import {Trophy} from 'lucide-react';
