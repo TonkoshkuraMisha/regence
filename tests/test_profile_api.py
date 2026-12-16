@@ -414,6 +414,25 @@ async def test_rating_history_shows_tournament_bot_games_and_refunds(client, db_
     ]
 
 
+async def test_the_rating_chart_keeps_the_newest_points_within_the_limit(client, db_session):
+    """
+    Review of 17.12: the ledger points were read oldest first under the limit, so past the limit the newest were dropped
+    and the line no longer ended at the current rating; games and ledger points together also reached twice the limit.
+    """
+    from src.models.rating_history import RatingHistory
+
+    alice, bob = await _add(db_session, _user("Alice"), _user("Bob"))
+    games = await _add(db_session, *(_rated(bob, alice, "1-0", day=1, deltas=(6, -6)) for _ in range(3)))
+    for game, (day, rating) in zip(games, ((3, 1512), (4, 1518), (5, 1524)), strict=True):
+        db_session.add(RatingHistory(game_id=game.id, user_id=alice.id, kind="compensation", category="blitz",
+                                     rating_before=rating - 6, rating_after=rating, delta=6,
+                                     created_at=datetime(2026, 11, day, tzinfo=UTC)))
+    await db_session.commit()
+
+    points = client.get(f"{API}/Alice/rating-history?category=blitz&limit=2").json()["points"]
+    assert [p["rating"] for p in points] == [1518, 1524]
+
+
 async def test_equal_ratings_are_ordered_by_games_then_by_the_earlier_account(client, db_session):
     """Task 46.6 (R-11): the leaderboard had no second key - equal ratings could swap places between two requests."""
     first, second, third = await _add(db_session, _user("Early", blitz=1600), _user("Busy", blitz=1600),

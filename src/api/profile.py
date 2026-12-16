@@ -52,6 +52,7 @@ from src.models.arena import ArenaGame
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
 from src.models.rating_history import RatingHistory
+from src.models.tournament import TournamentGame
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
 from src.services import account_state, activity, arena_awards, kid_mode, legal, player_kinds, player_marks, sponsors
@@ -690,8 +691,10 @@ async def get_rating_history(
     Taken from the values saved when the game finished (rating before the game + change),
     rather than approximately reconstructed on the client. A game counts when the player's own side is stored - a
     tournament game against a bot stores only the player's side (task 46.7, R-4); the refunds after a cheater (the
-    "compensation" rows of the rating ledger, src/services/rating_ledger.py) are points too, so the line ends at the
-    current rating. Each point says its kind: "game" or "compensation".
+    "compensation" rows of the rating ledger, src/services/rating_ledger.py) are points too, and so are the forfeits in
+    tournaments with bots (kind "forfeit": no game row, game_id null, tournament_id names the tournament; cold audit
+    16.12.2026, item 5), so the line ends at the current rating. Each point says its kind: "game", "compensation" or
+    "forfeit".
     """
     user = await _resolve_user(db, username, viewer)
     if not user:
@@ -738,16 +741,22 @@ async def get_rating_history(
             "result": result,
             "kind": "game",
         })
-    # The refunds of the ledger within the span of the games shown (all of them when no game is shown).
-    refunds = select(RatingHistory).where(RatingHistory.user_id == user.id, RatingHistory.kind == "compensation",
-                                          RatingHistory.category == category)
+    # The refunds and the forfeits of the ledger within the span of the games shown (all of them when no game is shown).
+    entries = (select(RatingHistory, TournamentGame.tournament_id)
+               .outerjoin(TournamentGame, TournamentGame.id == RatingHistory.tournament_game_id)
+               .where(RatingHistory.user_id == user.id, RatingHistory.kind.in_(("compensation", "forfeit")),
+                      RatingHistory.category == category))
     if rows:
-        refunds = refunds.where(RatingHistory.created_at >= rows[-1][1])
-    for refund in (await db.execute(refunds.order_by(RatingHistory.created_at, RatingHistory.id).limit(limit))).scalars():
-        points.append({"game_id": refund.game_id, "finished_at": refund.created_at.isoformat(),
-                       "rating": refund.rating_after, "delta": refund.delta, "color": None, "result": None,
-                       "kind": "compensation"})
+        entries = entries.where(RatingHistory.created_at >= rows[-1][1])
+    # The newest entries (review of 17.12: oldest-first with the limit dropped the latest ones, and the line no longer
+    # ended at the current rating); then the newest `limit` points of both kinds together.
+    for entry, tournament_id in (await db.execute(
+            entries.order_by(desc(RatingHistory.created_at), desc(RatingHistory.id)).limit(limit))).all():
+        points.append({"game_id": entry.game_id, "finished_at": entry.created_at.isoformat(),
+                       "rating": entry.rating_after, "delta": entry.delta, "color": None, "result": None,
+                       "kind": entry.kind, **({"tournament_id": tournament_id} if entry.kind == "forfeit" else {})})
     points.sort(key=lambda point: as_utc(datetime.fromisoformat(point["finished_at"])))
+    points = points[-limit:]
 
     return {"category": category, "current_rating": user.rating_for(category), "points": points}
 

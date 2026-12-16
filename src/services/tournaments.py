@@ -30,7 +30,7 @@ from src.models.game_outcome import GameResult
 from src.models.personality import BotPersonality
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.models.user import User
-from src.services import product_metrics
+from src.services import product_metrics, rating_ledger
 from src.services import tournament_rules as rules
 from src.services.bots.archetypes import ARCHETYPE_PREFIX, ARCHETYPES_BY_KEY
 from src.services.bots.calibration import strength_of
@@ -448,6 +448,28 @@ class RatingChange:
     delta: int
 
 
+async def record_forfeit(db: AsyncSession, user_id: int, played: PlayerGame) -> None:
+    """
+    A started tournament game the player abandons (a confirmed restart, a withdrawal) is a rated loss: the rating, its
+    ledger row and the result in one transaction (record_result commits). The forfeit has no game row, so the ledger row
+    names the tournament game (cold audit 16.12.2026, item 5); nothing is rated for a player with the fair-play flag.
+    The game is re-read under its lock before the rating moves, in the order of every rated save (the player, the
+    tournament, the game): two tabs confirming the same restart, or a restart racing a withdrawal, find the result
+    already written and get tournament_game_closed - not a second ledger row the unique index would refuse with a 500
+    (review of 17.12).
+    """
+    result = loss_for(played.color)
+    rated = await locked_rated_user(db, user_id)
+    await db.refresh(played.tournament, with_for_update=True)
+    await db.refresh(played.game, with_for_update=True)
+    if played.tournament.status != "active" or played.game.result is not None:
+        raise DomainError("tournament_game_closed")
+    change = apply_rating(rated, played, result)
+    if change is not None:
+        rating_ledger.record_forfeit(db, played.game.id, user_id, change.category, change.before, change.delta)
+    await record_result(db, played.tournament, played.game, result)
+
+
 async def locked_rated_user(db: AsyncSession, user_id: int) -> User:
     """
     The player's row read fresh under its lock before a rating change (task 43.14, P2-15): a tournament result, a forfeit
@@ -633,9 +655,8 @@ async def start_player_game(
         if not forfeit:
             return StartResult(played, already_started=True, forfeited=False)
         await ladder.clear_session(user.id, "tournament")
-        # An abandoned game is a rated loss (the user comes from this same session, otherwise the change will not be written).
-        apply_rating(await locked_rated_user(db, user.id), played, loss_for(played.color))
-        await record_result(db, played.tournament, played.game, loss_for(played.color))
+        # An abandoned game is a rated loss.
+        await record_forfeit(db, user.id, played)
         return StartResult(played, already_started=True, forfeited=True)
     # The start claims the game with one conditional UPDATE (task 45.17, B-7): two devices at once both found
     # started_at empty above, both started and played, and one result was lost. Only one UPDATE matches the row; the
@@ -711,6 +732,6 @@ async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None
             # Resigning in the middle of a started game is a rated loss; unplayed games do not change the rating.
             seats = {p.seat: p for p in await players_of(db, tournament.id)}
             opponent = seats[game.black_seat if color == "white" else game.white_seat]
-            fresh = await locked_rated_user(db, user.id)
-            apply_rating(fresh, PlayerGame(tournament, game, color, opponent), loss_for(color))  # type: ignore[arg-type]
+            await record_forfeit(db, user.id, PlayerGame(tournament, game, color, opponent))  # type: ignore[arg-type]
+            continue
         await record_result(db, tournament, game, loss_for(color))
