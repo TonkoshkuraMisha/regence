@@ -99,7 +99,7 @@ async def test_fire_doubles_after_two_wins(db_session, running, test_user_1, tes
         await arena.join(db_session, running, user)
     from src.models.game import Game, GameStatus
     for _ in range(3):
-        game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED)
+        game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED, result="1-0")
         db_session.add(game)
         await db_session.flush()
         db_session.add(ArenaGame(arena_id=running.id, game_id=game.id, white_id=test_user_1.id, black_id=test_user_2.id))

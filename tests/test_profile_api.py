@@ -303,7 +303,7 @@ async def test_stats_count_all_games_from_the_owner_side(client, db_session):
         _game(bob, alice, result="0-1"),          # win as Black
         _game(bob, alice, result="1-0"),          # loss
         _game(alice, bob, result="1/2-1/2"),      # draw
-        _game(alice, bob, result="1-0", status=GameStatus.ABORTED),   # not in the history
+        _game(alice, bob, result="*", status=GameStatus.ABORTED),     # not in the history
         _game(alice, bob, result="1-0", pgn=None),                     # no move record
     )
 

@@ -143,7 +143,7 @@ async def test_a_childs_game_in_progress_is_unknown_to_strangers_by_link_summary
     assert codes(auth(create_user_token(stranger))) == [404, 404, 404]
     assert codes(auth(create_user_token(friend))) == [200, 200, 200]
     assert codes(auth(create_user_token(adult))) == [200, 200, 200]                # the opponent plays in it
-    game.status = GameStatus.COMPLETED                                             # finished games: unchanged here
+    game.status, game.result = GameStatus.COMPLETED, "1-0"                         # finished games: unchanged here
     await db_session.commit()
     assert codes() == [200, 200, 200]
 

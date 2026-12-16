@@ -38,8 +38,8 @@ def test_blindfold_not_in_ladder_or_tournament(client, token_user_1):
 
 async def test_mark_friendly_pvp_game(client, db_session, token_user_1, token_user_2, test_user_1, test_user_2):
     players = {"white_player_id": test_user_1.id, "black_player_id": test_user_2.id}
-    friendly = Game(**players, status=GameStatus.COMPLETED, is_rated=False)
-    rated = Game(**players, status=GameStatus.COMPLETED, is_rated=True)
+    friendly = Game(**players, status=GameStatus.COMPLETED, result="1-0", is_rated=False)
+    rated = Game(**players, status=GameStatus.COMPLETED, result="1-0", is_rated=True)
     running = Game(**players, status=GameStatus.IN_PROGRESS, is_rated=False)
     db_session.add_all([friendly, rated, running])
     await db_session.commit()
