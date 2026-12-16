@@ -79,6 +79,9 @@ Board pages never need scrolling: the board always fits the window.
 The **Play** menu has three sections: **Play now** (a new game), **Tournaments** (with people first, then with bots) and
 **Other modes**. The four tournament pages share a strip of tabs at the top, **With people** (arenas, tournaments by
 players) and **With bots** (tournaments with bots, the time machine), so you move between them in one click.
+The other long menus have headings too: **Puzzles** - Practice, Every day, Defense; **School** - Courses, Masters;
+**Trainers** - Every day, Your level; **Community** - Rankings, Together. A menu's overview page stands last, below a
+line: **All lessons**, **All trainers**, **Support the project**. **Watch** and **Tools** are short lists without headings.
 
 | Menu | Page | Address | What you can do there |
 |---|---|---|---|

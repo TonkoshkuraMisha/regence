@@ -135,7 +135,11 @@ export const en = {
         activeGame: {title: 'Your game is on', withOpponent: 'Your game against {opponent} is on', back: 'Back to the board'},
         openGroup: 'Open the menu "{group}"',
         groups: {play: 'Play', puzzles: 'Puzzles', learn: 'School', train: 'Trainers', watch: 'Watch', community: 'Community', tools: 'Tools'},
-        sections: {now: 'Play now', tournaments: 'Tournaments', other: 'Other modes'},
+        sections: {
+            now: 'Play now', tournaments: 'Tournaments', other: 'Other modes', practice: 'Practice', everyDay: 'Every day',
+            defence: 'Defense', courses: 'Courses', masters: 'Masters', level: 'Your level', rankings: 'Rankings',
+            together: 'Together',
+        },
         tournamentTabs: {label: 'Tournaments', people: 'With people', bots: 'With bots'},
         items: {
             newGame: 'New game',
@@ -156,6 +160,7 @@ export const en = {
             classics: 'Master games explained',
             guess: "Guess the master's move",
             allTrainers: 'All trainers',
+            allLessons: 'All lessons',
             workout: 'Daily workout',
             programs: 'Training programmes',
             exam: 'Diagnostic exam',
