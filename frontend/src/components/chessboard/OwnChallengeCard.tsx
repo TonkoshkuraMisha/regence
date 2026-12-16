@@ -75,8 +75,12 @@ export function OwnChallengeCard({challenge, username, rating, onCancel, onPlayB
                 {rating !== null && <span className="font-mono text-amber-300/90"> ({rating})</span>}
                 {' '}{challenge.target ? t('newGame.ownChallengeTo', {name: challenge.target}) : t('newGame.ownChallengeLobby')}
             </div>
-            <div className="text-xs text-emerald-100/85" data-testid="own-challenge-terms">
-                {timeControlLabel(minutes, seconds)} · {t(`ratingCategory.${category}`)} · {t(challenge.rated ? 'common.rated' : 'common.casual')}
+            {/* The terms and Cancel share a row (owner bug report 16.12.2026: the hall column needs the height). */}
+            <div className="flex items-center justify-between gap-2">
+                <div className="text-xs text-emerald-100/85" data-testid="own-challenge-terms">
+                    {timeControlLabel(minutes, seconds)} · {t(`ratingCategory.${category}`)} · {t(challenge.rated ? 'common.rated' : 'common.casual')}
+                </div>
+                {onCancel && <Button size="sm" className="shrink-0" onClick={onCancel} data-testid="own-challenge-cancel">{t('common.cancel')}</Button>}
             </div>
             {onPlayBot && !challenge.target && now - challenge.since >= BOT_OFFER_AFTER_MS && (
                 <div className="flex flex-col gap-1 border-t border-emerald-600/30 pt-1.5" data-testid="own-challenge-bot-offer">
@@ -85,7 +89,6 @@ export function OwnChallengeCard({challenge, username, rating, onCancel, onPlayB
                             data-testid="own-challenge-play-bot">{t('newGame.botOfferPlay')}</Button>
                 </div>
             )}
-            {onCancel && <Button size="sm" className="self-end" onClick={onCancel} data-testid="own-challenge-cancel">{t('common.cancel')}</Button>}
         </div>
     );
 }
