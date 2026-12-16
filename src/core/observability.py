@@ -263,11 +263,16 @@ async def _archiver_times() -> tuple[datetime | None, datetime | None]:
 
 
 async def refresh_wal_archive() -> None:
-    """Before serving /metrics (task 43.7): whether WAL archiving is failing (one short read of pg_stat_archiver)."""
+    """
+    Before serving /metrics (task 43.7): whether WAL archiving is failing (one short read of pg_stat_archiver). A status
+    that cannot be read counts as failing (cold audit 16.12): keeping the last value meant a read that kept failing
+    could never alert. The alert's `for: 10m` absorbs a short database blip.
+    """
     try:
         WAL_ARCHIVE_FAILING.set(1.0 if archive_failing(*await _archiver_times()) else 0.0)
-    except Exception as exc:  # a metric must not bring down /metrics; without PostgreSQL the gauge stays as it was
-        logger.debug("WAL archive metric failed: %s", exc)
+    except Exception as exc:  # a metric must not bring down /metrics
+        WAL_ARCHIVE_FAILING.set(1.0)
+        logger.warning("WAL archive status unreadable, counted as failing: %s", exc)
 
 
 async def refresh_active_games() -> None:

@@ -172,3 +172,15 @@ async def test_hide_conversation_until_new_message(client, token_user_1, token_u
     client.post(f"{MSG}/with/player1", json={"body": "2"}, headers=auth(token_user_2))
     [talk] = client.get(MSG, headers=auth(token_user_1)).json()["conversations"]
     assert (talk["last"]["body"], talk["unread"]) == ("2", 1)
+
+
+async def test_the_newcomer_window_follows_the_injected_clock(db_session):
+    """Cold audit 16.12, #3: check_quota takes `now`, and restricted() must judge by the same moment, not the wall
+    clock - a newcomer stops being one NEWCOMER_DAYS after registration, at the time the quota is checked."""
+    joined = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    user = User(username="newcomer_clock", hashed_password="x", created_at=joined)
+    db_session.add(user)
+    await db_session.commit()
+    day = timedelta(days=civility.NEWCOMER_DAYS)
+    assert await civility.restricted(db_session, user, now=joined + day - timedelta(minutes=1)) is True
+    assert await civility.restricted(db_session, user, now=joined + day + timedelta(minutes=1)) is False

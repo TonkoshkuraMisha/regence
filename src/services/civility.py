@@ -168,13 +168,13 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
-async def restricted(db: AsyncSession, user: User) -> bool:
+async def restricted(db: AsyncSession, user: User, now: datetime | None = None) -> bool:
     """
-    Whether limits apply to a player: the account is younger than NEWCOMER_DAYS or within the last VIOLATOR_DAYS a moderator
-    ruled
-    a penalty on a complaint against them.
+    Whether limits apply to a player at `now` (the wall clock by default; check_quota passes its own, cold audit 16.12):
+    the account is younger than NEWCOMER_DAYS or within the last VIOLATOR_DAYS a moderator ruled a penalty on a
+    complaint against them.
     """
-    now = datetime.now(UTC)
+    now = now or datetime.now(UTC)
     created = _aware(user.created_at)
     if created is not None and created > now - timedelta(days=NEWCOMER_DAYS):
         return True
@@ -204,7 +204,7 @@ async def check_quota(db: AsyncSession, user: User, scope: str, now: datetime | 
     async def sent_since(since: datetime) -> int:
         return await db.scalar(select(func.count()).where(author == user.id, created > since)) or 0
 
-    if await restricted(db, user) and await sent_since(now - timedelta(hours=1)) >= QUOTAS[scope]:
+    if await restricted(db, user, now) and await sent_since(now - timedelta(hours=1)) >= QUOTAS[scope]:
         raise DomainError("posting_limited", limit=QUOTAS[scope])
     if await sent_since(now - DAILY_WINDOW) >= DAILY_QUOTAS[scope]:
         raise DomainError("posting_daily_limit", limit=DAILY_QUOTAS[scope])

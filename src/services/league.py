@@ -87,7 +87,7 @@ async def team_of(db: AsyncSession, user_id: int) -> Team | None:
 
 async def create_team(db: AsyncSession, user: User, name: str) -> Team:
     """
-    Creates a team: a name from NAME_MIN to NAME_MAX characters, unique case-insensitively, without insults (text_flagged);
+    Creates a team: a name from NAME_MIN to NAME_MAX characters, unique case-insensitively, without insults (text_offensive);
     the player must not belong to another team. The creator becomes the owner and the first member.
     """
     moderation.ensure_may_write(user)   # a team name is read by everyone (task 46.9)

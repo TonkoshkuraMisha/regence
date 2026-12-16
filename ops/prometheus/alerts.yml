@@ -174,7 +174,7 @@ groups:
       - alert: RegenceWalArchiveFailing
         # Task 43.7: PostgreSQL's WAL archiving has failed and not succeeded since (regence_wal_archive_failing, from
         # pg_stat_archiver): point-in-time recovery stops at the last archived segment, and pg_wal grows until the disk
-        # fills.
+        # fills. A status the API cannot read counts as failing too (cold audit 16.12).
         expr: max(regence_wal_archive_failing) == 1
         for: 10m
         labels: {severity: critical}
