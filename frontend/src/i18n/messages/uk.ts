@@ -440,7 +440,10 @@ export const uk: Messages = {
         analysisSame: 'Як у грі',
         analysisCustom: 'Обрана в розборі',
         siteSkin: 'Кольори сайту',
-        siteSkins: {classic: 'Класичне дерево', calm: 'Спокійний вугільний'},
+        siteSkins: {
+            classic: 'Класичне дерево', calm: 'Спокійний вугільний', forest: 'Ліс', slate: 'Сланець', midnight: 'Північ',
+            contrast: 'Висока контрастність',
+        },
         pageBackground: 'Тло сторінки',
         pagePatterns: {
             none: 'Без візерунка', celtic: 'Кельтський вузол', map: 'Старовинна мапа', manuscript: 'Рукопис', circuit: 'Друкована плата', bauhaus: 'Баугауз', marble: 'Мармур',

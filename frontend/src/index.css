@@ -6,8 +6,9 @@
     /* Site colours are skins (owner decision 14.12.2026; config/siteSkin.ts, chosen in the settings). The values here are
        the default skin "classic wood" - the palette before 13.12.2026: wheat text, acacia-brown surfaces, Tailwind's amber
        accent. The skin blocks under @layer base below repeat them for [data-skin="classic"] (so a preview tile can show
-       this skin inside the other one) and give [data-skin="calm"] the quieter palette of 13.12.2026. The token names stay,
-       so every page follows the chosen skin. */
+       this skin inside the other one) and give [data-skin="calm"] the quieter palette of 13.12.2026 and the skins of task
+       48.21 (forest, slate, midnight, high contrast) their own. The token names stay, so every page follows the chosen
+       skin. */
 
     /* Text (Indian boxwood): primary, secondary, muted. */
     --color-boxwood-light: #F5DEB3;
@@ -113,6 +114,104 @@
         --color-amber-800: #6A4D24;
         --color-amber-900: #4F3A1E;
         --color-amber-950: #2B1F11;
+    }
+
+    /* "Forest" (task 48.21, owner request 15.12.2026: 5-8 skins, each comfortable for long play and reading): dark green-grey
+       surfaces, a light sage-white text and a soft green accent - calm for the eyes at night. */
+    [data-skin="forest"] {
+        --color-boxwood-light: #E8EFE6;
+        --color-boxwood: #C9D5C6;
+        --color-boxwood-dark: #A3B2A0;
+        --color-acacia-light: #2D3B33;
+        --color-acacia: #1C2721;
+        --color-acacia-dark: #111A15;
+        --color-room-light: #24302A;
+        --color-room: #151D19;
+        --color-room-dark: #0E1411;
+        --color-amber-50: #F1F8EE;
+        --color-amber-100: #DDEFD6;
+        --color-amber-200: #BFE0B2;
+        --color-amber-300: #9CCD8B;
+        --color-amber-400: #7DB86B;
+        --color-amber-500: #62A052;
+        --color-amber-600: #4C8540;
+        --color-amber-700: #3B6B32;
+        --color-amber-800: #2E5427;
+        --color-amber-900: #23401F;
+        --color-amber-950: #142612;
+    }
+
+    /* "Slate" (48.21): a cool blue-grey - surfaces of slate, a light grey-blue text, a steel-blue accent. */
+    [data-skin="slate"] {
+        --color-boxwood-light: #E6EBF2;
+        --color-boxwood: #C3CCD8;
+        --color-boxwood-dark: #9AA6B5;
+        --color-acacia-light: #2A3542;
+        --color-acacia: #1A222C;
+        --color-acacia-dark: #10161D;
+        --color-room-light: #222B36;
+        --color-room: #141A22;
+        --color-room-dark: #0D1117;
+        --color-amber-50: #EEF5FC;
+        --color-amber-100: #D6E6F7;
+        --color-amber-200: #B0CEF0;
+        --color-amber-300: #88B4E6;
+        --color-amber-400: #6A9DDB;
+        --color-amber-500: #4F86CC;
+        --color-amber-600: #3E6EB0;
+        --color-amber-700: #335A91;
+        --color-amber-800: #2A4A77;
+        --color-amber-900: #223B5E;
+        --color-amber-950: #142338;
+    }
+
+    /* "Midnight" (48.21): deep navy surfaces with a warm ivory text and a gold accent - cool room, warm light. */
+    [data-skin="midnight"] {
+        --color-boxwood-light: #F1EBDD;
+        --color-boxwood: #D6CDBA;
+        --color-boxwood-dark: #ADA58F;
+        --color-acacia-light: #262E4E;
+        --color-acacia: #181E36;
+        --color-acacia-dark: #0E1222;
+        --color-room-light: #1E2440;
+        --color-room: #111527;
+        --color-room-dark: #0B0E1A;
+        --color-amber-50: #FDF8E8;
+        --color-amber-100: #F8EDC6;
+        --color-amber-200: #F0DB94;
+        --color-amber-300: #E6C665;
+        --color-amber-400: #D9B044;
+        --color-amber-500: #C49530;
+        --color-amber-600: #A67A26;
+        --color-amber-700: #87621F;
+        --color-amber-800: #6C4E1B;
+        --color-amber-900: #523C16;
+        --color-amber-950: #2E210B;
+    }
+
+    /* "High contrast" (48.21): black surfaces, white text, a bright yellow accent - every text token reaches WCAG AAA
+       (7:1) on every surface, for weak eyes and bright rooms. Filled buttons stay a dark olive so white text reads. */
+    [data-skin="contrast"] {
+        --color-boxwood-light: #FFFFFF;
+        --color-boxwood: #F2F2F2;
+        --color-boxwood-dark: #D9D9D9;
+        --color-acacia-light: #2E2E2E;
+        --color-acacia: #141414;
+        --color-acacia-dark: #050505;
+        --color-room-light: #1F1F1F;
+        --color-room: #0A0A0A;
+        --color-room-dark: #000000;
+        --color-amber-50: #FFFDE6;
+        --color-amber-100: #FFF8B8;
+        --color-amber-200: #FFF07A;
+        --color-amber-300: #FFE740;
+        --color-amber-400: #FFDD00;
+        --color-amber-500: #F0C800;
+        --color-amber-600: #8F7200;
+        --color-amber-700: #6B5500;
+        --color-amber-800: #574500;
+        --color-amber-900: #403300;
+        --color-amber-950: #241C00;
     }
 }
 

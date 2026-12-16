@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/components/settings/SiteSkinSection.tsx ---
 // Settings: the colours of the whole site (skins, owner decision 14.12.2026) - "classic wood", the palette before
-// 13.12.2026 and the default, or "calm charcoal", the palette of 13.12.2026. Each option shows a small preview painted by
+// 13.12.2026 and the default, "calm charcoal", the palette of 13.12.2026, and the skins of task 48.21 (forest, slate,
+// midnight, high contrast). Each option shows a small preview painted by
 // the skin itself (the tile carries data-skin, so index.css gives it that skin's tokens). The choice lives in this
 // browser (config/siteSkin.ts, localStorage) and the page changes at once.
 

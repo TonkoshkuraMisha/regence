@@ -13,7 +13,8 @@
 // past the three-second start notice), --arena-over (the game belongs to an arena and ends by resignation once the board is
 // up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end), --path (default "/": another
 // page opened during the live game), --click (a data-testid clicked before the shot), --idle (no live game: the hall as a
-// player sees it between games), --in-arena (the player is in a running arena). The replaced answers are the minimum the game page reads at start
+// player sees it between games), --in-arena (the player is in a running arena), --skin (the site skin saved in the browser, config/siteSkin.ts:
+// classic, calm, forest, ...; task 48.21). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -33,6 +34,7 @@ const {values: opt} = parseArgs({options: {
     click: {type: 'string', default: ''},
     idle: {type: 'boolean', default: false},
     'in-arena': {type: 'boolean', default: false},
+    skin: {type: 'string', default: ''},
 }});
 /** --in-arena: the player has joined a running arena (GET /arenas/mine names it; the pause warning, task 48.24). */
 const MY_ARENA = {id: 41, schedule_key: null, format: 'arena', status: 'running', base_time_ms: 180_000, increment_ms: 2_000,
@@ -58,6 +60,7 @@ const context = await browser.newContext({viewport: {width: Number(opt.width), h
     deviceScaleFactor: Number(opt.scale)});
 const page = await context.newPage();
 await page.addInitScript((lang) => localStorage.setItem('regence_language', lang), opt.lang);
+if (opt.skin) await page.addInitScript((skin) => localStorage.setItem('regence_site_skin', skin), opt.skin);
 await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     const answers = {
