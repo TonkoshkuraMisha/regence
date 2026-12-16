@@ -11,9 +11,10 @@
 // show glyph and label side by side, larger and bolder than before, so an entry is recognised at a glance.
 // A page of a feature the server has switched off (custom tournaments when CUSTOM_EVENTS_ENABLED, on since 15.12.2026, is turned off) stays out of the
 // menu; the switch comes from GET /beta/config (services/beta.ts, useSiteConfig).
-// A group whose items carry sections (Play since 48.24: Play now, Tournaments, Other modes) shows each run under its heading,
-// in the dropdown and in the mobile panel alike.
-import {useEffect, useRef, useState} from 'react';
+// A group whose items carry sections (Play since 48.24; Puzzles, School, Trainers and Community since 16.12.2026) shows each
+// run under its heading, in the dropdown and in the mobile panel alike; a run without a heading after headed ones (the
+// group's "All ..." page) stands below a rule, so it does not read as part of the section above it.
+import {Fragment, useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {Menu, X} from 'lucide-react';
@@ -50,10 +51,18 @@ interface Props {
 /** A heading over a section of a dropdown or the mobile panel. */
 const SECTION_HEADING = 'px-4 pt-2 pb-0.5 text-xs font-bold uppercase tracking-wider text-amber-300/80';
 
+/** The rule above a run without a heading that follows headed sections. */
+const SECTION_RULE = 'mx-4 my-1.5 border-t border-amber-300/25';
+
 /** The items of a group, under their section headings where the group has them. */
 function Sections({sections, renderItem}: { sections: NavSection[]; renderItem: (item: NavItem) => ReactNode }) {
     const {t} = useI18n();
-    return sections.map((section) => section.id === null ? section.items.map(renderItem) : (
+    return sections.map((section, index) => section.id === null ? (
+        <Fragment key={`rest-${index}`}>
+            {index > 0 && <div role="separator" className={SECTION_RULE} data-testid="nav-section-rule"/>}
+            {section.items.map(renderItem)}
+        </Fragment>
+    ) : (
         <div key={section.id} role="group" aria-label={t(NAV_SECTION_LABELS[section.id])}
              data-testid={`nav-section-${section.id}`}>
             <div aria-hidden="true" className={SECTION_HEADING}>{t(NAV_SECTION_LABELS[section.id])}</div>
