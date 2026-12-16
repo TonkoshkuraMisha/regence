@@ -11,7 +11,9 @@
 // Another player signing in (or a sign-out) forgets the old answers and drops replies still in flight - they were made
 // with the other player's view of who may see whom; the silent refresh of the same player's token changes nothing, so
 // the dots do not blink. A reply that comes after a newer one is ignored, so a slow request cannot paint an old status
-// over a fresh one.
+// over a fresh one. A failed request keeps the last answer for a while - one lost poll must not blink the dots - but an
+// answer older than PRESENCE_STALE_ANSWER_MS is dropped when the next request fails too: no dot rather than an "online"
+// that may have ended minutes ago (review 08.12.2026, A-11).
 
 import {useEffect, useSyncExternalStore} from 'react';
 import {getToken, onTokenChange, tokenSubject} from './authToken';
@@ -32,10 +34,13 @@ export const PRESENCE_POLL_MS = 30_000;
 export const PRESENCE_BATCH_DELAY_MS = 50;
 /** The most names in one request - the server's presence_rules.MAX_PRESENCE_BATCH. */
 export const MAX_PRESENCE_BATCH = 100;
+/** A failed request drops the answers older than this, ms: two polls, so a single lost poll changes nothing on screen. */
+export const PRESENCE_STALE_ANSWER_MS = 2 * PRESENCE_POLL_MS;
 
 const watchers = new Map<string, number>();
 const known = new Map<string, Presence | null>();
 const answeredBy = new Map<string, number>();
+const answeredAt = new Map<string, number>();
 const listeners = new Set<() => void>();
 let pending = new Set<string>();
 let batchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -60,14 +65,27 @@ async function ask(names: string[]): Promise<void> {
         const reply = await apiRequest<{players: Record<string, Presence | null>}>(`/social/presence?${query}`)
             .catch(quietFailure('presence'));
         const players = reply?.players;                    // a malformed answer (a proxy page, an old server) is no answer
-        if (!players || typeof players !== 'object' || !getToken() || askedIn !== epoch) continue;
+        if (!getToken() || askedIn !== epoch) continue;
+        if (!players || typeof players !== 'object') {
+            forgetStale(chunk);
+            continue;
+        }
         for (const name of chunk) {
             if ((answeredBy.get(name) ?? 0) > seq) continue;     // a newer reply already answered this name
             answeredBy.set(name, seq);
+            answeredAt.set(name, Date.now());
             known.set(name, players[name] ?? null);
         }
         emit();
     }
+}
+
+/** After a failed request: the names whose last answer is older than PRESENCE_STALE_ANSWER_MS lose their dot. */
+function forgetStale(names: string[]): void {
+    const now = Date.now();
+    const stale = names.filter((name) => known.get(name) != null && now - (answeredAt.get(name) ?? 0) >= PRESENCE_STALE_ANSWER_MS);
+    for (const name of stale) known.delete(name);
+    if (stale.length > 0) emit();
 }
 
 function flush(): void {
@@ -112,6 +130,7 @@ onTokenChange((token) => {
     epoch += 1;
     known.clear();
     answeredBy.clear();
+    answeredAt.clear();
     emit();
     pollAll();
 });
@@ -156,6 +175,7 @@ export function resetPresence(): void {
     watchers.clear();
     known.clear();
     answeredBy.clear();
+    answeredAt.clear();
     pending = new Set();
     requestSeq = 0;
     viewer = tokenSubject(getToken());

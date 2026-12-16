@@ -3196,7 +3196,7 @@ export const en = {
         offline: 'offline',
         watch: 'Watch the game',
         settingTitle: 'Show my online status',
-        settingHint: 'Others see a dot next to your name: online, playing or offline. Off - nobody sees it.',
+        settingHint: 'Others see a dot next to your name: online, playing or offline. Off - nobody sees the dot, but a game you are playing is still listed among the live games and in tournament tables.',
     },
     marks: {
         podium1: 'Today: first place in a tournament',

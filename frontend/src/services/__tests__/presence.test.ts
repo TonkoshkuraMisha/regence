@@ -5,7 +5,8 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {clearToken, setToken} from '../authToken';
 import {
-    MAX_PRESENCE_BATCH, PRESENCE_BATCH_DELAY_MS, PRESENCE_POLL_MS, presenceOf, resetPresence, watchPresence,
+    MAX_PRESENCE_BATCH, PRESENCE_BATCH_DELAY_MS, PRESENCE_POLL_MS, PRESENCE_STALE_ANSWER_MS, presenceOf, resetPresence,
+    watchPresence,
 } from '../presence';
 
 /** A JWT valid for an hour: its refresh timer stays far beyond the test (the client reads only sub and exp). */
@@ -184,5 +185,51 @@ describe('presence store', () => {
         await vi.advanceTimersByTimeAsync(PRESENCE_POLL_MS + PRESENCE_BATCH_DELAY_MS);
         expect(presenceOf('anna')).toEqual(online);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('presence'), expect.anything());
+    });
+});
+
+describe('presence store: failed polls (review A-11)', () => {
+    /** The presence server answers until `down` is set, then every request fails like a dropped network. */
+    function flakyServer(table: Players) {
+        const state = {down: false};
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (state.down) throw new TypeError('Failed to fetch');
+            const names = new URL(url, 'http://x').searchParams.getAll('u');
+            const players = Object.fromEntries(names.filter((n) => n in table).map((n) => [n, table[n]]));
+            return {ok: true, status: 200, json: async () => ({players})} as Response;
+        }));
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        return state;
+    }
+
+    it('one lost poll keeps the dot; a second one drops the stale "online" instead of showing it for ever', async () => {
+        const server = flakyServer({anna: online});
+        watchPresence('anna');
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);
+        expect(presenceOf('anna')).toEqual(online);
+
+        server.down = true;
+        await vi.advanceTimersByTimeAsync(PRESENCE_POLL_MS);           // the first failed poll: no blink
+        expect(presenceOf('anna')).toEqual(online);
+        await vi.advanceTimersByTimeAsync(PRESENCE_POLL_MS);           // the answer is now PRESENCE_STALE_ANSWER_MS old
+        expect(PRESENCE_STALE_ANSWER_MS).toBe(2 * PRESENCE_POLL_MS);
+        expect(presenceOf('anna')).toBeNull();
+
+        server.down = false;
+        await vi.advanceTimersByTimeAsync(PRESENCE_POLL_MS);           // the network is back: the dot comes back
+        expect(presenceOf('anna')).toEqual(online);
+    });
+
+    it('a tab back after a long while drops the old answer when its first request fails', async () => {
+        const server = flakyServer({anna: playing});
+        watchPresence('anna');
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);
+        setVisibility('hidden');
+        await vi.advanceTimersByTimeAsync(5 * PRESENCE_POLL_MS);       // hidden: nothing asked, the answer ages
+        expect(presenceOf('anna')).toEqual(playing);
+        server.down = true;
+        setVisibility('visible');
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);
+        expect(presenceOf('anna')).toBeNull();
     });
 });

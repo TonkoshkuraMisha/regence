@@ -320,7 +320,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   name: a cup for a podium place in the last 24 hours, a wreath for a supporter.
 - **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - on the site, blue -
   playing (a click opens the game to watch), a hollow ring - offline. Only signed-in players see the dots. Settings ->
-  Avatar -> "Show my online status" hides yours from everyone else.
+  Avatar -> "Show my online status" hides yours from everyone else. It hides the dot only: a game you are playing is
+  still listed among the live games and in tournament tables.
 - **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
   conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
   the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
