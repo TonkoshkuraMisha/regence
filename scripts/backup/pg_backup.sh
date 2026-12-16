@@ -225,7 +225,8 @@ base_once() {
     tmp="$target.partial"
     rm -rf "$tmp"
     if pg_basebackup -D "$tmp" -Ft -z -X none -c fast; then
-        ls -1 "$WAL_DIR"/*.backup 2>/dev/null | sort | tail -n 1 | xargs -r basename > "$tmp/wal_start"
+        ls -1 "$WAL_DIR"/*.backup "$WAL_DIR"/*.backup.gz 2>/dev/null | sort | tail -n 1 | xargs -r basename \
+            | sed 's/\.gz$//' > "$tmp/wal_start"
         mv "$tmp" "$target"
         log "base backup $(basename "$target") ($(du -sh "$target" | cut -f1))"
     else
@@ -238,8 +239,16 @@ base_once() {
         | sed 's/^/removed old base backup /'
     oldest="$(ls -1d "$BASE_DIR"/base_* 2>/dev/null | grep -v '\.partial$' | sort | head -n 1)"
     if [ -n "$oldest" ] && [ -s "$oldest/wal_start" ]; then
-        pg_archivecleanup "$WAL_DIR" "$(cat "$oldest/wal_start")"
+        # -x .gz: the archive holds compressed segments (and plain ones archived before them); both are judged by name.
+        pg_archivecleanup -x .gz "$WAL_DIR" "$(cat "$oldest/wal_start")"
     fi
+}
+
+# The restore_command for WAL archive $1 (the path as the restoring server sees it): a compressed segment, as the db
+# service archives them since 16.12.2026, or a plain one archived before. A missing segment fails, which ends recovery
+# at the end of the archive as before.
+restore_command_for() {
+    echo "if test -f $1/%f.gz; then gzip -dc $1/%f.gz > %p; else cp $1/%f %p; fi"
 }
 
 # Unpacks base backup $1 into data directory $2 and sets up recovery: WAL from $3 (the archive path as that server
@@ -258,7 +267,7 @@ prepare_recovery() {
         mv "$data/postgresql.auto.conf.new" "$data/postgresql.auto.conf"
     fi
     {
-        echo "restore_command = 'cp $wal_seen_as/%f %p'"
+        echo "restore_command = '$(restore_command_for "$wal_seen_as")'"
         echo "recovery_target_action = 'promote'"
         [ -z "$target_time" ] || echo "recovery_target_time = '$target_time'"
     } >> "$data/postgresql.auto.conf"
