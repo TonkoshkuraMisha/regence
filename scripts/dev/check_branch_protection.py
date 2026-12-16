@@ -47,6 +47,8 @@ REQUIRED_RULE_TYPES: tuple[str, ...] = ("deletion", "non_fast_forward", "pull_re
 # Exit codes: a branch is missing part of the gate; the rules could not be read at all (both fail the nightly run).
 EXIT_UNPROTECTED = 1
 EXIT_UNREADABLE = 2
+# How long one `gh api` call may take (cold audit 16.12): a hanging network call must not hang the CI step with it.
+GH_TIMEOUT_S = 30
 
 
 class RulesUnreadable(Exception):
@@ -77,11 +79,12 @@ def fetch_rules(repo: str, branch: str) -> list[dict[str, Any]]:
             capture_output=True,
             text=True,
             check=True,
+            timeout=GH_TIMEOUT_S,
         )
         rules = json.loads(result.stdout)
     except subprocess.CalledProcessError as exc:
         raise RulesUnreadable((exc.stderr or "").strip() or f"gh exited with {exc.returncode}") from exc
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
         raise RulesUnreadable(str(exc)) from exc
     if not isinstance(rules, list):
         raise RulesUnreadable(f"unexpected answer: {str(rules)[:200]}")
