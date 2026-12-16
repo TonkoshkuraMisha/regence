@@ -503,17 +503,27 @@ export function TournamentNowCard() {
 export function ArenaPauseNotice() {
     const {t} = useI18n();
     const [arena, setArena] = useState<ArenaInfo | null>(null);
-    // Asked again when the session changes: a page opened directly mounts before the session is restored.
+    // Asked again when the session changes: a page opened directly mounts before the session is restored. Only the
+    // answer to the newest ask counts, and none after unmount: a late answer for a session that has since ended (a
+    // sign-out) must not show the warning (cold audit 16.12).
     useEffect(() => {
+        let latest = 0;
         const ask = (token: string | null) => {
+            const n = ++latest;
             if (!token) {
                 setArena(null);
                 return;
             }
-            arenasApi.mine().then((r) => setArena(r.arena)).catch(quietFailure('arena pause notice'));
+            arenasApi.mine().then((r) => {
+                if (n === latest) setArena(r.arena);
+            }).catch(quietFailure('arena pause notice'));
         };
         ask(getToken());
-        return onTokenChange(ask);
+        const unsubscribe = onTokenChange(ask);
+        return () => {
+            latest += 1;
+            unsubscribe();
+        };
     }, []);
     if (!arena) return null;
     return (

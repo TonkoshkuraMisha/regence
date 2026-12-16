@@ -49,6 +49,18 @@ describe('ArenaPauseNotice', () => {
         expect(screen.queryByTestId('arena-pause-notice')).toBeNull();
     });
 
+    it('an answer that arrives after sign-out shows nothing (cold audit 16.12)', async () => {
+        let answer: (response: Response) => void = () => {};
+        vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+        setToken('jwt');
+        render(<MemoryRouter><ArenaPauseNotice/></MemoryRouter>);
+        act(() => clearToken());
+        await act(async () => answer(new Response(JSON.stringify(RUNNING), {
+            status: 200, headers: {'Content-Type': 'application/json'},
+        })));
+        expect(screen.queryByTestId('arena-pause-notice')).toBeNull();
+    });
+
     it('stands on the bot tournament pages, not on the arena list', async () => {
         setToken('jwt');
         vi.stubGlobal('fetch', mockFetchRouter({'/arenas/mine': () => RUNNING}));

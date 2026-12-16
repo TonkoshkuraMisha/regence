@@ -4,7 +4,7 @@
 // signed-in player; it hides itself on the board screens (BOARD_PATHS), where the game is already in front of the player.
 // The live game comes from services/activeGame.ts (GET /profile/games/my-active): asked on every change of page and every
 // ACTIVE_GAME_POLL_MS while the tab is visible (useTick), so a game that starts or ends elsewhere shows up within that time.
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {Swords} from 'lucide-react';
 import {useI18n} from '../../i18n';
@@ -29,12 +29,21 @@ export function ActiveGameBar() {
     const {pathname} = useLocation();
     const offBoard = !onBoardScreen(pathname);
     const [game, setGame] = useState<ActiveGame | null>(null);
+    // The number of the newest ask: only its answer counts, so a slow older answer that still saw the game cannot bring
+    // the bar back after a newer one learned it has ended (cold audit 16.12). Going to a board voids every ask.
+    const latest = useRef(0);
     const refresh = useCallback(() => {
-        void fetchActiveGame().then(setGame);
+        const ask = ++latest.current;
+        void fetchActiveGame().then((answer) => {
+            if (ask === latest.current) setGame(answer);
+        });
     }, []);
     useEffect(() => {
         if (offBoard) refresh();
-        else setGame(null);
+        else {
+            latest.current += 1;
+            setGame(null);
+        }
     }, [offBoard, pathname, refresh]);
     useTick(refresh, ACTIVE_GAME_POLL_MS, offBoard);
 
