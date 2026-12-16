@@ -305,17 +305,23 @@ class HouseBotRunner:
             arenas = (await db.execute(select(Arena).where(
                 Arena.format == "arena", Arena.conference.is_not(None), Arena.finished_at.is_(None),
                 Arena.starts_at <= moment, Arena.ends_at > moment).order_by(Arena.id))).scalars().all()
-            open_ids = {row.id for row in arenas if arena.pairing_open(row, moment)}
+            open_ids = [row.id for row in arenas if arena.pairing_open(row, moment)]
             for key in [k for k in self._waiting_since if k[0] not in open_ids]:
                 del self._waiting_since[key]
-            for row in arenas:
-                if row.id not in open_ids or not self.leading():
+            # By id, each row read again before its step: a refusal in one arena rolls the shared session back, which
+            # expires every loaded row, and reading the next one's attributes would be a lazy load - MissingGreenlet,
+            # the whole pass lost (production, 16.12.2026). get() refreshes an expired row with an awaited query.
+            for arena_id in open_ids:
+                if not self.leading():
+                    continue
+                row = await db.get(Arena, arena_id)
+                if row is None:
                     continue
                 try:
                     await self._arena_step(db, row, clock)
                 except Exception:
                     await db.rollback()
-                    logger.exception("House bots: arena %s skipped this pass", row.id)
+                    logger.exception("House bots: arena %s skipped this pass", arena_id)
 
     async def _live(self, db: AsyncSession, ids: list[int]) -> list[tuple[int, int]]:
         """(bot id, game id) of these bots' live games (one live game per player - active_game_players)."""

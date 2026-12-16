@@ -1449,11 +1449,18 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+<<<<<<< HEAD
 - 16.12.2026 - A size that grows with time needs a measured rate, not a guess: the WAL archive held 36 GB and grew by
   about 23 GB a day (archive_timeout closes a 16 MB segment every minute while house bots play) for 0.15 GB of real WAL
   a day (`pg_stat_wal.wal_bytes`), with 14 days kept on a 150 GB disk - found only because the disk alert's metric showed
   the free space falling. Compare an archive's growth with the data it stores. (45.20) Guard:
   `tests/test_backup_config.py`.
+=======
+- 16.12.2026 - A rollback expires every row the session loaded, not only the one being worked on: the house bots
+  refreshed the arena of the refused step (task 51.6) but went on to read the next arena's id from the expired list -
+  MissingGreenlet, the whole pairing pass lost after every restart. Loop over plain ids and read each row with an
+  awaited `get`. (41.36) Guard: `tests/test_house_bots.py`.
+>>>>>>> origin/fix/house-bots-expired-arena-rows
 - 16.12.2026 - An alert on `increase()` of a labelled counter never sees the first event: prometheus_client creates the
   series with the first `.labels(...).inc()`, at 1, and `increase()` needs an earlier sample to rise from. A training run
   of the alerts (querying each rule's metrics in Grafana Cloud) found `regence_engine_busy_total` and
