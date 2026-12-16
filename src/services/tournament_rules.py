@@ -119,6 +119,14 @@ def _score(game: GameRecord, seat: int) -> float:
     return 1.0 if (seat == game.white) == won_white else 0.0
 
 
+# How equal points are decided in a table, in order (the sort keys of round_robin_standings and swiss_standings below);
+# the API sends the codes and the client names them under the table (task 46.6: a rule the player is told, not guessed).
+# "seed" is the starting number - the last key, so no two places are ever equal.
+ROUND_ROBIN_TIEBREAKS = ("direct_encounter", "sonneborn_berger", "seed")
+SWISS_TIEBREAKS = ("buchholz", "sonneborn_berger", "seed")
+TIEBREAKS = {"round_robin": ROUND_ROBIN_TIEBREAKS, "swiss": SWISS_TIEBREAKS}
+
+
 def round_robin_standings(seats: list[int], games: list[GameRecord]) -> list[Standing]:
     """Round robin table by played games, places taking the tie-breaks into account."""
     points = {s: 0.0 for s in seats}
