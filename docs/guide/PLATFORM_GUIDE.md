@@ -242,8 +242,10 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 ## 9. Events
 
 - **Arenas** (`/arenas`): play game after game during a set time. A win is 2 points, a draw 1; two wins in a row
-  double your points. A decisive game shorter than 10 half-moves and an agreed draw before move 10 bring no points to
-  either side; until then a note under "Draw" (and in an incoming draw offer) says so. **Berserk** before your first move: half the time, no increment, an extra point for a win.
+  double your points. An agreed draw before move 10 brings no points to either side; until then a note under "Draw"
+  (and in an incoming draw offer) says so. A decisive game shorter than 10 half-moves counts the first time two players
+  have one; a second one between them brings no points to either side (a short game the opponent left or lost for fair
+  play always counts). **Berserk** before your first move: half the time, no increment, an extra point for a win.
   Swiss arenas are played in rounds; a player still in another game when a round starts loses that round, and the
   opponent scores as for a bye. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
