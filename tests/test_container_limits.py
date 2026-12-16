@@ -88,3 +88,17 @@ def test_redis_has_a_memory_cap_below_its_container_and_evicts_nothing():
     default_cap = cap.split(":-")[1].rstrip("}")
     default_limit = SERVICES["redis"]["mem_limit"].split(":-")[1].rstrip("}")
     assert 0 < _bytes(default_cap) <= 0.65 * _bytes(default_limit)
+
+
+def test_the_observability_agent_reads_the_host_without_its_root_or_capabilities():
+    """Task 51.12: the agent runs as root to read Docker's log files, so it must not see the whole host (a mount of "/"
+    let it read every file, /etc/shadow included) nor keep root's capabilities; the disk is measured through its own
+    data volume (rootfs_path in ops/alloy/config.alloy)."""
+    alloy = SERVICES["alloy"]
+    host_paths = [volume.split(":")[0] for volume in alloy["volumes"]]
+    assert "/" not in host_paths
+    assert all(volume.endswith((":ro", ":ro,rslave")) for volume in alloy["volumes"] if volume.startswith("/")), alloy["volumes"]
+    assert alloy["cap_drop"] == ["ALL"] and alloy["cap_add"] == ["DAC_OVERRIDE"]
+    assert "no-new-privileges:true" in alloy["security_opt"] and alloy["read_only"] is True
+    config = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
+    assert 'rootfs_path    = "/var/lib/alloy"' in config and "alloy_data:/var/lib/alloy" in alloy["volumes"]
