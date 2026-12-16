@@ -325,6 +325,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
   conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
   the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
+  A club you have already joined still brings its coach's homework after you block the coach; leave the club to
+  stop it.
   The same "Block" (a crossed circle, with the same question) sits next to the opponent's messages in the game chat and
   next to someone else's post or comment; blocking from the game chat closes that chat for both of you at once.
 - **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.

@@ -71,6 +71,23 @@ async def test_coach_student_homework_and_progress(client, token_user_1, token_u
     assert [c["name"] for c in mine["joined"]] == ["Kyiv juniors"] and mine["coached"] == []
 
 
+async def test_a_member_who_blocked_the_coach_still_gets_the_homework(client, token_user_1, token_user_2, test_user_1,
+                                                                    test_user_2, db_session):
+    """Club membership is a channel a block does not close (owner decision 16.12.2026): leaving the club stops it."""
+    club = _club(client, token_user_1)
+    joined = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    assert joined.status_code == 200, joined.text
+    db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
+    await db_session.commit()
+
+    due = (dt.datetime.now(dt.UTC) + dt.timedelta(days=3)).isoformat()
+    homework = client.post(f"{API}/{club['id']}/assignments", headers=_auth(token_user_1), json={
+        "title": "Forks", "due_at": due, "items": [{"kind": "theme", "id": "fork"}]})
+    assert homework.status_code == 201, homework.text
+    note = (await db_session.execute(select(Notification).where(Notification.kind == "club_assignment"))).scalar_one()
+    assert note.user_id == test_user_2.id and note.payload["title"] == "Forks"
+
+
 async def test_a_student_cannot_act_as_the_coach(client, token_user_1, token_user_2, db_session):
     club = _club(client, token_user_1)
     client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
