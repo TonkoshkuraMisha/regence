@@ -117,10 +117,46 @@ async def test_tournament_games_teach_openings(db_session):
     line = _morphy_line()
     morphy = TournamentPlayer(tournament_id=1, seat=1, kind="bot", bot_key="morphy", rating=2000)
     human = TournamentPlayer(tournament_id=1, seat=2, kind="human", rating=1500)
-    await tournament_simulation._remember_openings(db_session, human, morphy, line, "1/2-1/2")
+    await tournament_simulation._remember_openings(
+        db_session, tournament_simulation.memory_keys(human, morphy), line, "1/2-1/2")
     [stat] = (await db_session.execute(select(BotOpeningStat))).scalars().all()
     assert (stat.bot_id, stat.uci, stat.points) == ("morphy", line[1], 0.5)
     assert await db_session.get(BotRating, "morphy") is None                    # a bot tournament does not affect the rating
+
+
+async def test_a_lost_memory_race_still_answers_the_saved_game(client, token_user_1, db_session, monkeypatch):
+    """A parallel game wrote the same opening line: record_book rolls the request's session back (memory is not the main
+    thing), which expires the saved game the response is built from - its id is a plain value, not a lazy load."""
+    async def lost_race(db, *args, **kwargs):
+        await db.rollback()
+        return 0
+
+    monkeypatch.setattr(memory, "record_book", lost_race)
+    saved = client.post("/api/v1/bots/save-game", headers=auth(token_user_1), json={
+        "bot_id": "morphy", "player_color": "white", "result": "1-0", "moves_uci": _morphy_line(),
+        "termination": "resignation",
+    })
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["game_id"] > 0
+
+
+async def test_one_bots_lost_memory_race_does_not_stop_the_others(db_session, monkeypatch):
+    """Tournament simulation: the first bot's memory race rolls the session back; the second still learns."""
+    calls: list[str] = []
+    real = memory.record_book
+
+    async def first_loses(db, bot_id, *args, **kwargs):
+        calls.append(bot_id)
+        if len(calls) == 1:
+            await db.rollback()
+            return 0
+        return await real(db, bot_id, *args, **kwargs)
+
+    monkeypatch.setattr(memory, "record_book", first_loses)
+    line = _morphy_line()
+    await tournament_simulation._remember_openings(db_session, ("morphy", "morphy"), line, "1/2-1/2")
+    assert calls == ["morphy", "morphy"]
+    assert len((await db_session.execute(select(BotOpeningStat))).scalars().all()) == 1
 
 
 # --- opponent memory (task 32.2) ---------------------------------------------------------------

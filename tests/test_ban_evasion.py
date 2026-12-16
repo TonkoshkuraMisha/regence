@@ -38,3 +38,22 @@ async def test_an_address_of_ordinary_players_opens_no_review(client, db_session
     response = _register(client, "another_face")
     assert response.status_code in (200, 201), response.text
     assert (await db_session.execute(select(Report).where(Report.target_id == response.json()["id"]))).first() is None
+
+
+async def test_a_failed_review_still_returns_the_new_account(client, db_session, monkeypatch):
+    """The review's failure rolls the request's session back, which expires the new account the route returns: it is
+    read again, not lazily loaded (MissingGreenlet - a 500 for an account that was already created)."""
+    from src.services import moderation
+
+    cheater = User(username="old_cheater_2", hashed_password="x", is_cheater=True)
+    db_session.add(cheater)
+    await db_session.commit()
+    await fair_play.remember_player_ip(cheater.id, "testclient")
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("the report table is unreachable")
+
+    monkeypatch.setattr(moderation, "flag_for_review", broken)
+    response = _register(client, "fresh_face_2")
+    assert response.status_code in (200, 201), response.text
+    assert response.json()["username"] == "fresh_face_2"

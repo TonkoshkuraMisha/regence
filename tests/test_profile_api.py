@@ -466,3 +466,20 @@ async def test_the_open_api_still_lists_only_games_with_a_move_record(client, db
 
     assert client.get("/api/v1/public/players/alice").json()["games"] == 1
     assert client.get("/api/v1/public/players/alice/games").json()["total"] == 1
+
+
+async def test_http_accept_lost_to_a_busy_player_answers_409(client, test_user_1, token_user_1, monkeypatch):
+    """players_busy is refused after the matchmaker rolled the request's session back, which expires the current user:
+    the route reads the player's id as a plain value, not a lazy load (MissingGreenlet - a 500)."""
+    from sqlalchemy import text
+
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    async def busy(*, db, **kwargs):
+        await db.execute(text("SELECT 1"))     # the matchmaker's own reads: the rollback below ends a real transaction
+        await db.rollback()
+        raise MatchmakingError("players_busy")
+
+    monkeypatch.setattr(matchmaker, "accept_challenge", busy)
+    response = client.post(f"{API}/matchmaking/accept/987654", headers=_auth(token_user_1))
+    assert response.status_code == 409, response.text
