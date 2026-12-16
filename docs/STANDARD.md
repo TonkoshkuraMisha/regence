@@ -1449,6 +1449,10 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 16.12.2026 - A rollback expires every row the session loaded, not only the one being worked on: the house bots
+  refreshed the arena of the refused step (task 51.6) but went on to read the next arena's id from the expired list -
+  MissingGreenlet, the whole pairing pass lost after every restart. Loop over plain ids and read each row with an
+  awaited `get`. (41.36) Guard: `tests/test_house_bots.py`.
 - 16.12.2026 - An alert on `increase()` of a labelled counter never sees the first event: prometheus_client creates the
   series with the first `.labels(...).inc()`, at 1, and `increase()` needs an earlier sample to rise from. A training run
   of the alerts (querying each rule's metrics in Grafana Cloud) found `regence_engine_busy_total` and
