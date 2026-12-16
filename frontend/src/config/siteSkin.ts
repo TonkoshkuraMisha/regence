@@ -7,7 +7,9 @@
 // A new skin is one entry in SITE_SKINS, one block in index.css and its name in the catalogs (settings.siteSkins).
 
 /** The skins, in the order the settings show them; the first is the default. */
-export const SITE_SKINS = ['classic', 'calm'] as const;
+// Task 48.21 (owner request 15.12.2026): four more - forest, slate, midnight and high contrast; each passes the contrast
+// floor of siteSkin.test.ts (WCAG AA for every text token on every surface, AAA for the high-contrast skin).
+export const SITE_SKINS = ['classic', 'calm', 'forest', 'slate', 'midnight', 'contrast'] as const;
 export type SiteSkin = (typeof SITE_SKINS)[number];
 
 /** "Classic wood" - the palette the site had before 13.12.2026. */
