@@ -365,14 +365,23 @@ services:
   # The observability agent (owner decision 09.12.2026, DEPLOY.md section 6 "Grafana Cloud"): metrics of the API, the
   # workers and the host, and the backend's JSON log lines, sent to Grafana Cloud - they outlive a deploy, which used to
   # erase `docker compose logs`. Only with COMPOSE_PROFILES=observability in .env; the site never depends on it. It reads
-  # Docker's log files and the host's /proc and /sys read-only (no Docker socket); the config is ops/alloy/config.alloy.
+  # Docker's log files and the host's /proc and /sys read-only (no Docker socket, not the host's root: task 51.12); the
+  # config is ops/alloy/config.alloy.
   alloy:
     image: grafana/alloy:v1.9.2@sha256:5039cc7a3cbde07120e757decc40f8f55f82c9bd0db45892a8b0e0c9a3371f4b
     profiles: ["observability"]
     # --disable-reporting: no anonymous usage statistics to Grafana (only what the config sends leaves the server).
     command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy", "--disable-reporting"]
-    # Root inside the container only to read Docker's log files (root-owned 0640); every host path is mounted read-only.
+    # Root inside the container only to read Docker's log files (root-owned 0640, readable by their owner without any
+    # capability); every host path is mounted read-only. Task 51.12: no capability but DAC_OVERRIDE, which lets root write
+    # its data volume (the image creates /var/lib/alloy for its own user), a read-only root filesystem and no new
+    # privileges - checked on the server 16.12.2026 with a throwaway agent: host metrics and log files read as before.
     user: "0:0"
+    cap_drop: ["ALL"]
+    cap_add: ["DAC_OVERRIDE"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp"]
     environment:
       GRAFANA_CLOUD_PROM_URL: ${GRAFANA_CLOUD_PROM_URL:-}
       GRAFANA_CLOUD_PROM_USER: ${GRAFANA_CLOUD_PROM_USER:-}
@@ -386,10 +395,9 @@ services:
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      # The host's root for the disk usage of the filesystem collector (the disk once filled up with WAL, review 2,
-      # C-11). Read-only, no Docker socket and no privileges: the agent can read the host but not change it.
-      - /:/host/root:ro,rslave
       - /run/udev/data:/run/udev/data:ro   # disk names for the diskstats collector
+      # Also the disk the free-space alert watches: the volume lives on the host's root filesystem with the database,
+      # its WAL archive and the backups (rootfs_path in ops/alloy/config.alloy).
       - alloy_data:/var/lib/alloy
     cpus: 0.25
     mem_limit: 256m
