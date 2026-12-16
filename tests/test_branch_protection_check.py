@@ -6,11 +6,16 @@ gate waiting for a check that never runs.
 
 from __future__ import annotations
 
+import json
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
+from scripts.dev import check_branch_protection
 from scripts.dev.check_branch_protection import REQUIRED_CHECKS, REQUIRED_RULE_TYPES, missing_rules
 
 CI_WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
@@ -57,3 +62,30 @@ def test_required_checks_are_ci_job_names() -> None:
     workflow = yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8"))
     job_names = {job.get("name") for job in workflow["jobs"].values()}
     assert job_names >= REQUIRED_CHECKS, REQUIRED_CHECKS - job_names
+
+
+def _gh(answers: dict[str, Any]) -> Callable[..., subprocess.CompletedProcess[str]]:
+    """A stand-in for subprocess.run: per branch, a JSON text to print or an exit code to fail with."""
+    def run(args: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        answer = answers[args[-1].rsplit("/", 1)[-1]]
+        if isinstance(answer, int):
+            raise subprocess.CalledProcessError(answer, args, output="", stderr="HTTP 401: Bad credentials")
+        return subprocess.CompletedProcess(args, 0, stdout=answer, stderr="")
+    return run
+
+
+def test_an_api_error_is_reported_as_unreadable_not_as_unprotected(monkeypatch: pytest.MonkeyPatch,
+                                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    """Review A-12: a failed gh call used to end in a traceback that read like "unprotected"."""
+    complete = json.dumps(_full_rules())
+    monkeypatch.setattr(subprocess, "run", _gh({"dev": complete, "master": 1}))
+    assert check_branch_protection.main(["--repo", "o/r"]) == check_branch_protection.EXIT_UNREADABLE
+    out = capsys.readouterr().out
+    assert "dev: protected" in out and "master: COULD NOT READ" in out and "Bad credentials" in out
+    assert "NOT PROTECTED" not in out
+
+
+def test_a_missing_rule_wins_over_an_unreadable_branch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(subprocess, "run", _gh({"dev": "[]", "master": "{\"message\": \"Not Found\"}"}))
+    assert check_branch_protection.main(["--repo", "o/r"]) == check_branch_protection.EXIT_UNPROTECTED
+
