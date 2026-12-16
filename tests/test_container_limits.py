@@ -97,7 +97,8 @@ def test_the_observability_agent_reads_the_host_without_its_root_or_capabilities
     alloy = SERVICES["alloy"]
     host_paths = [volume.split(":")[0] for volume in alloy["volumes"]]
     assert "/" not in host_paths
-    assert all(volume.endswith((":ro", ":ro,rslave")) for volume in alloy["volumes"] if volume.startswith("/")), alloy["volumes"]
+    host_mounts = [volume for volume in alloy["volumes"] if volume.startswith("/")]
+    assert all(volume.endswith(":ro") for volume in host_mounts), host_mounts
     assert alloy["cap_drop"] == ["ALL"] and alloy["cap_add"] == ["DAC_OVERRIDE"]
     assert "no-new-privileges:true" in alloy["security_opt"] and alloy["read_only"] is True
     config = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
