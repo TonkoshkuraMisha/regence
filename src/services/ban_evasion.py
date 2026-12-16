@@ -45,4 +45,6 @@ async def review_if_linked(db: AsyncSession, user: User, seen_at_address: set[in
     except Exception:
         logger.exception("Ban evasion check failed for new user %s", user.id)
         await db.rollback()
+        # The rollback expires the new account, which the registration route returns: read it again here, awaited.
+        await db.refresh(user)
         return None

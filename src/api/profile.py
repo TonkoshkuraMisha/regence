@@ -434,13 +434,16 @@ async def accept_challenge_http(
     from src.services.game_state import state_manager
     from src.services.matchmaker import MatchmakingError, matchmaker
 
-    if int(target_user_id) == current_user.id:
+    # A plain value: players_busy is refused after the matchmaker rolled this session back, which expires current_user,
+    # and reading it then would be a lazy load (MissingGreenlet).
+    user_id = current_user.id
+    if int(target_user_id) == user_id:
         raise ApiError(400, "own_challenge")
 
     try:
         game_id = await matchmaker.accept_challenge(
             challenger_id=int(target_user_id),
-            acceptor_id=current_user.id,
+            acceptor_id=user_id,
             connection_manager=manager,
             state_manager=state_manager,
             db=db,
@@ -449,7 +452,7 @@ async def accept_challenge_http(
         # The frontend duplicates the action over WS and HTTP: the request that lost the race returns the
         # already started game of the player rather than an error.
         if err.code in ("self_in_game", "challenge_gone", "players_busy"):
-            payload = await _active_game_payload_or_none(db, current_user.id)
+            payload = await _active_game_payload_or_none(db, user_id)
             if payload:
                 return payload
         status_code = 404 if err.code == "challenge_gone" else 409
