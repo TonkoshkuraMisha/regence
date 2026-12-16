@@ -483,3 +483,21 @@ async def test_http_accept_lost_to_a_busy_player_answers_409(client, test_user_1
     monkeypatch.setattr(matchmaker, "accept_challenge", busy)
     response = client.post(f"{API}/matchmaking/accept/987654", headers=_auth(token_user_1))
     assert response.status_code == 409, response.text
+
+
+async def test_http_join_refused_after_a_rollback_answers_409(client, test_user_1, token_user_1, monkeypatch):
+    """Cold audit 16.12, #1: join_queue can refuse self_in_game after it rolled the request's session back (a lost
+    players_busy race), which expires the current user: the route reads the player's id as a plain value."""
+    from sqlalchemy import text
+
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    async def refused(*, db, **kwargs):
+        await db.execute(text("SELECT 1"))     # the matchmaker's own reads: the rollback below ends a real transaction
+        await db.rollback()
+        raise MatchmakingError("self_in_game")
+
+    monkeypatch.setattr(matchmaker, "join_queue", refused)
+    response = client.post(f"{API}/matchmaking/join", headers=_auth(token_user_1),
+                           json={"base_time_ms": 300000, "increment_ms": 0})
+    assert response.status_code == 409, response.text

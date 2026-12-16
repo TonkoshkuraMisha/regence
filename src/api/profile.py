@@ -370,9 +370,12 @@ async def join_matchmaking_http(
     """Publishes a challenge to the lobby over HTTP (or starts a match immediately if an opponent is already waiting)."""
     from src.services.matchmaker import MatchmakingError, matchmaker
 
+    # A plain value: join_queue may refuse after it rolled this session back (a lost players_busy race), which expires
+    # current_user, and reading it then would be a lazy load (MissingGreenlet; cold audit 16.12).
+    user_id = current_user.id
     try:
         matched_gid = await matchmaker.join_queue(
-            user_id=current_user.id,
+            user_id=user_id,
             username=current_user.username,
             rating=current_user.rating_for(classify_time_control(req.base_time_ms, req.increment_ms)),
             base_time_ms=req.base_time_ms,
@@ -384,12 +387,12 @@ async def join_matchmaking_http(
         )
     except MatchmakingError as err:
         # The frontend duplicates the action over WS and HTTP: if WS has already started the game, we return it.
-        payload = await _active_game_payload_or_none(db, current_user.id) if err.code == "self_in_game" else None
+        payload = await _active_game_payload_or_none(db, user_id) if err.code == "self_in_game" else None
         if payload:
             return payload
         raise err.to_http(409) from err
     if matched_gid is not None:
-        payload = await _build_active_game_payload(db, int(matched_gid), current_user.id)
+        payload = await _build_active_game_payload(db, int(matched_gid), user_id)
         if payload:
             return payload
     return {"active": False, "queued": True}
