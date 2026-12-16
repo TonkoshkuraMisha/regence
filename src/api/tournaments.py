@@ -113,6 +113,8 @@ class TournamentOut(BaseModel):
     players: list[PlayerOut]
     games: list[GameOut]
     standings: list[StandingOut]
+    # How equal points are decided, in order (tournament_rules.TIEBREAKS); empty for a knockout (task 46.6).
+    tiebreaks: list[str] = []
 
 
 class TournamentSummary(BaseModel):
@@ -175,6 +177,7 @@ async def view(db: AsyncSession, tournament: Tournament, user: User) -> Tourname
         withdrawn=tournament.withdrawn_at is not None, career_stage=tournament.career_stage,
         event_key=tournament.event_key,
         players=[_player(p) for p in players], games=[_game(g) for g in games], standings=standings,
+        tiebreaks=list(rules.TIEBREAKS.get(tournament.format, ())),
     )
 
 
