@@ -323,6 +323,7 @@ async def simulate(db: AsyncSession, tournament_game_id: int,
         if _historical_bot_key(seat):
             await bot_memory.refresh(db, seat.bot_key or "")
     built = {seat.seat: _built(seat, historic) for seat in (white_seat, black_seat)}
+    keys = memory_keys(white_seat, black_seat)
     white, black = built[white_seat.seat], built[black_seat.seat]
     if white is None or black is None:
         result = forfeit_result(white_ok=white is not None, black_ok=black is not None)
@@ -342,7 +343,7 @@ async def simulate(db: AsyncSession, tournament_game_id: int,
     await db.refresh(tournament)
     logger.info("Tournament %s game %s: %s in %d plies", tournament.id, tgame.id, result, len(moves))
     following = await save_and_record(db, tournament, tgame, moves, result, termination)
-    await _remember_openings(db, white_seat, black_seat, moves, result)
+    await _remember_openings(db, keys, moves, result)
     return following
 
 
@@ -369,13 +370,19 @@ def _historical_bot_key(player: TournamentPlayer) -> str | None:
     return player.bot_key if player.kind == "bot" and player.bot_key in BOT_INSTANCES else None
 
 
-async def _remember_openings(db: AsyncSession, white: TournamentPlayer, black: TournamentPlayer, moves: list[str],
+def memory_keys(white: TournamentPlayer, black: TournamentPlayer) -> tuple[str | None, str | None]:
+    """The historical bot keys of both seats as plain values, read while the rows are fresh: a rollback (end_reads, or a
+    lost memory race) expires the rows, and reading one afterwards would be a lazy load - MissingGreenlet."""
+    return _historical_bot_key(white), _historical_bot_key(black)
+
+
+async def _remember_openings(db: AsyncSession, keys: tuple[str | None, str | None], moves: list[str],
                              result: str) -> None:
-    """Bot tournament experience (task 32.1): the result goes to the historical bots' opening moves; no effect on rating."""
+    """Bot tournament experience (task 32.1): the result goes to the historical bots' opening moves (keys from
+    memory_keys: white, black); no effect on rating."""
     from src.services.bots import BOT_INSTANCES
 
-    for player, color in ((white, chess.WHITE), (black, chess.BLACK)):
-        key = _historical_bot_key(player)
+    for key, color in zip(keys, (chess.WHITE, chess.BLACK), strict=True):
         if key is None:
             continue
         try:

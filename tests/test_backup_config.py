@@ -8,8 +8,11 @@ WAL and base backups but never half-written files, and the script offering every
 """
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,11 +29,75 @@ def test_database_archives_every_wal_segment_atomically():
     command = " ".join(_service("db")["command"])
     assert "wal_level=replica" in command and "archive_mode=on" in command
     assert "archive_timeout=${WAL_ARCHIVE_TIMEOUT_S:-60}" in command
-    # Copied under a temporary name and renamed: the archive never holds half a segment.
-    assert "cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f" in command
-    # A segment archived twice: an identical copy succeeds, a different one fails (review 2, C-11).
-    assert "if test -f /wal/%f; then cmp -s %p /wal/%f; else" in command
+    # Compressed under a temporary name and renamed: the archive never holds half a segment.
+    assert "gzip -c %p > /wal/%f.gz.tmp && mv /wal/%f.gz.tmp /wal/%f.gz" in command
+    # A segment archived twice: an identical copy succeeds, a different one fails (review 2, C-11) - compressed or plain.
+    assert "if test -f /wal/%f.gz; then gzip -dc /wal/%f.gz | cmp -s %p -;" in command
+    assert "elif test -f /wal/%f; then cmp -s %p /wal/%f;" in command
     assert any(volume.endswith(":/wal") for volume in _service("db")["volumes"])
+
+
+def _archive_command(archive: Path) -> str:
+    command = _service("db")["command"]
+    line = next(part for part in command if part.startswith("archive_command=")).split("=", 1)[1]
+    return line.replace("/wal/", f"{archive.as_posix()}/")
+
+
+def _restore_command(archive: str) -> str:
+    match = re.search(r'restore_command_for\(\) \{\n\s+echo "(.+)"\n\}', SCRIPT)
+    assert match, "pg_backup.sh: restore_command_for not found"
+    return match.group(1).replace("$1", archive)
+
+
+def _run(command: str, segment: str, cwd: Path) -> int:
+    """Runs an archive or restore command the way PostgreSQL does: %p relative to the data directory, %f the name."""
+    line = command.replace("%p", f"pg_wal/{segment}").replace("%f", segment)
+    return subprocess.run(["sh", "-c", line], cwd=cwd, check=False).returncode
+
+
+@pytest.mark.skipif(not (shutil.which("sh") and shutil.which("gzip") and shutil.which("cmp")), reason="needs sh, gzip, cmp")
+def test_wal_is_archived_compressed_and_restored_from_either_form(tmp_path: Path):
+    """16.12.2026: the plain archive grew by about 23 GB a day of mostly empty forced segments. A segment is archived as
+    <name>.gz, archiving it again is idempotent (identical) or a failure (different), and the restore command of the
+    recovery reads a compressed segment and a plain one archived before the change."""
+    data, archive = tmp_path / "data", tmp_path / "wal"
+    (data / "pg_wal").mkdir(parents=True)
+    archive.mkdir()
+    segment = "000000010000000800000012"
+    body = b"real WAL records" + bytes(16 * 1024 * 1024 - 16)          # a forced switch: a mostly empty 16 MB segment
+    (data / "pg_wal" / segment).write_bytes(body)
+    archive_command = _archive_command(archive)
+
+    assert _run(archive_command, segment, data) == 0
+    stored = archive / f"{segment}.gz"
+    assert stored.exists() and not (archive / segment).exists() and not (archive / f"{segment}.gz.tmp").exists()
+    assert stored.stat().st_size < 100_000
+    assert _run(archive_command, segment, data) == 0           # archived again, identical: success
+    (data / "pg_wal" / segment).write_bytes(b"other" + body[5:])
+    assert _run(archive_command, segment, data) != 0           # a different segment: a visible failure
+
+    restore_to = tmp_path / "restore"
+    (restore_to / "pg_wal").mkdir(parents=True)
+    restore = _restore_command(archive.as_posix())
+    assert _run(restore, segment, restore_to) == 0
+    assert (restore_to / "pg_wal" / segment).read_bytes() == body
+
+    legacy = "000000010000000800000011"                                         # archived plain, before the change
+    (archive / legacy).write_bytes(b"old" + bytes(64))
+    assert _run(restore, legacy, restore_to) == 0
+    assert (restore_to / "pg_wal" / legacy).read_bytes() == b"old" + bytes(64)
+    assert _run(restore, "000000010000000800000013", restore_to) != 0  # past the end: recovery stops
+
+    # A compressed segment that does not unpack aborts the recovery (exit > 125) instead of ending it quietly (exit 1).
+    broken = "000000010000000800000014"
+    (archive / f"{broken}.gz").write_bytes(stored.read_bytes()[:200])
+    assert _run(restore, broken, restore_to) == 126
+
+
+def test_wal_cleanup_and_base_backups_know_the_compressed_names():
+    assert 'pg_archivecleanup -x .gz "$WAL_DIR"' in SCRIPT
+    assert '"$WAL_DIR"/*.backup "$WAL_DIR"/*.backup.gz' in SCRIPT and "sed 's/\\.gz$//'" in SCRIPT
+    assert "restore_command = '$(restore_command_for \"$wal_seen_as\")'" in SCRIPT
 
 
 def test_only_the_restore_service_can_write_the_database_files():

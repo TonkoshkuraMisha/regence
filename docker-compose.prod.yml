@@ -58,7 +58,11 @@ services:
     # BACKUP_DIR/wal, at least every WAL_ARCHIVE_TIMEOUT_S seconds; a segment is copied under a temporary name and renamed,
     # so the archive never holds half a file. A segment archived again (a crash after the rename, before PostgreSQL noted
     # it) is a success when the copy is identical and a visible failure when it differs - "test ! -f" alone failed
-    # forever on the identical copy, and pg_wal grew until the disk was full (review 2, C-11). The wrapper gives the archive folder to the postgres user first.
+    # forever on the identical copy, and pg_wal grew until the disk was full (review 2, C-11). Segments are stored
+    # gzipped as <segment>.gz (16.12.2026): archive_timeout closes a 16 MB segment every minute while anything is written,
+    # mostly empty, and the plain archive grew by about 23 GB a day for 0.15 GB of real WAL; compressed, a segment is tens
+    # of KB. A plain segment archived before is still compared, and restored (pg_backup.sh, restore_command_for). The
+    # wrapper gives the archive folder to the postgres user first.
     entrypoint: ["sh", "-c", "mkdir -p /wal && chown postgres:postgres /wal && exec docker-entrypoint.sh \"$$@\"", "--"]
     command:
       - postgres
@@ -69,7 +73,7 @@ services:
       - -c
       - archive_timeout=${WAL_ARCHIVE_TIMEOUT_S:-60}
       - -c
-      - archive_command=if test -f /wal/%f; then cmp -s %p /wal/%f; else cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f; fi
+      - archive_command=if test -f /wal/%f.gz; then gzip -dc /wal/%f.gz | cmp -s %p -; elif test -f /wal/%f; then cmp -s %p /wal/%f; else gzip -c %p > /wal/%f.gz.tmp && mv /wal/%f.gz.tmp /wal/%f.gz; fi
       - -c
       - hba_file=/etc/postgresql/pg_hba.conf
       - -c

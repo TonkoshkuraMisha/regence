@@ -314,7 +314,11 @@ The `db` service archives every finished WAL segment (the database's change log)
 every `WAL_ARCHIVE_TIMEOUT_S` seconds (60). After every snapshot the `backup` service also takes a base backup
 (`BACKUP_DIR/base/base_YYYYmmdd_HHMMSS`, `pg_basebackup`); base backups older than `BACKUP_KEEP_DAYS` go, and the WAL
 older than the oldest kept one with them. A base backup plus the WAL after it restore the database to any second
-since that base backup.
+since that base backup. Segments are stored gzipped (`<segment>.gz`): the timeout closes a 16 MB segment every minute
+while anything is written, mostly empty, so a plain archive grew by about 23 GB a day for 0.15 GB of real WAL
+(16.12.2026); compressed, a segment is tens of KB. Plain segments archived before that are still restored and cleaned
+up, and can be compressed in place, one at a time and atomically (`gzip -c f > f.gz.tmp && mv f.gz.tmp f.gz && rm f`;
+`pg_backup.sh` reads both forms).
 
     docker compose run --rm --no-deps backup base     # a base backup right now
 

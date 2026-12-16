@@ -313,3 +313,36 @@ async def test_a_bot_raced_in_by_another_process_fails_the_flush_and_is_read_nex
     db_session.expire_all()
     bots = await house_bots.bot_users(db_session, ["central"])
     assert bots is not None and len(bots) == len(house_bots.roster("central"))
+
+
+async def test_a_refusal_in_one_arena_does_not_skip_the_next_arenas(db_session, runner, running, monkeypatch):
+    """
+    Production 16.12.2026, right after a restart: a refusal in one arena's step rolls the shared session back, which
+    expires every loaded Arena row, and reading the next row's id was a lazy load - MissingGreenlet, so the whole pairing
+    pass failed and every later arena waited for the next pass. Each arena is read again by id before its step.
+    """
+    now = datetime.now(UTC)
+    second = Arena(base_time_ms=60_000, increment_ms=0, starts_at=now - timedelta(minutes=5),
+                   ends_at=now + timedelta(minutes=40), conference="central")
+    db_session.add(second)
+    await db_session.commit()
+    first_id, second_id = running.id, second.id
+    stepped: list[int] = []
+
+    async def refusing_step(db, row, clock):
+        stepped.append(row.id)
+        await db.rollback()                         # what a refusal in _ready does to the shared session
+
+    monkeypatch.setattr(runner, "_arena_step", refusing_step)
+    monkeypatch.setattr(runner, "_play_moves", _nothing)
+    failures: list[str] = []
+    monkeypatch.setattr(house_bots.logger, "exception", lambda msg, *args: failures.append(msg % args))
+
+    await runner.tick(mono=0.0)
+
+    assert stepped == [first_id, second_id]
+    assert failures == []
+
+
+async def _nothing() -> None:
+    return None
