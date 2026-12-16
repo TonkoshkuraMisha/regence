@@ -3080,7 +3080,7 @@ POST (вхід, хід бота, вступ до черги, турнір) — �
   game (task 39.46)», але `db_game.finished_at = func.now()` — час бази; аборт (`:2331`) бере `clock_datetime(self.clock)`.
   Дата PGN і `finished_at` однієї партії можуть розійтися (північ, тест із зсунутим годинником). Зробити: інжектований
   годинник і тут (клас 7/8).
-- `src/services/civility.py:202` `check_quota(..., now=...)` бере інжектований час, а `restricted()` (`:177`
+- **Зроблено 16.12 (#1201):** `restricted` бере `now` від `check_quota`. Було: `src/services/civility.py:202` `check_quota(..., now=...)` бере інжектований час, а `restricted()` (`:177`
   `now = datetime.now(UTC)`) — справжній: межа «новачок / порушник» не перевіряється тестом із годинником (ворота 4).
   Зробити: передавати `now` у `restricted`.
 - Блок не закриває домашні завдання тренера: `src/services/clubs.py:405` `notifications.record(db, student.id,
@@ -3097,10 +3097,10 @@ POST (вхід, хід бота, вступ до черги, турнір) — �
   win)», а `arena._score_unplayed` (`arena.py:1140`) записує неявку зайнятого гравця як `1-0`/`0-1` «as a result for the
   tie-breaks», і `_played_games` її пропускає. Зробити: вирішити (FIDE рахує перемоги за неявкою окремо) і привести
   код і докстрінг до одного.
-- `src/core/observability.py:270` `logger.debug("WAL archive metric failed: ...")`: читання `pg_stat_archiver` падає
+- **Зроблено 16.12 (#1200):** нечитаний статус архіву вважається збоєм, з попередженням. Було: `src/core/observability.py:270` `logger.debug("WAL archive metric failed: ...")`: читання `pg_stat_archiver` падає
   тихо, `regence_wal_archive_failing` лишається старим (або 0) — `RegenceWalArchiveFailing` не спрацює. Зробити:
   `warning` і скидати метрику / правило `absent()` (клас 9).
-- `scripts/dev/check_branch_protection.py:75` `subprocess.run(["gh", "api", ...])` без `timeout=`: завислий `gh` тримає
+- **Зроблено 16.12 (#1201):** тайм-аут `GH_TIMEOUT_S`. Було: `scripts/dev/check_branch_protection.py:75` `subprocess.run(["gh", "api", ...])` без `timeout=`: завислий `gh` тримає
   нічну перевірку до ліміту раннера замість `EXIT_UNREADABLE`.
 - `src/services/pgn_normalize.py:331` обриває партію на неможливому ході, а `:348` `final_result` (`:285`) лишає
   заявлений результат: 19 ходів із «1-0» у бібліотеці. Зробити: `*` (або відкинути партію), коли основну лінію обрізано.
