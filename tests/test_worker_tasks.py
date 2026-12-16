@@ -36,7 +36,7 @@ async def _prepare_db(url: str) -> list[int]:
         db.add_all([white, black])
         await db.commit()
         games = [
-            Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED,
+            Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED, result="1-0",
                  base_time_ms=180000, increment_ms=0, is_rated=True, pgn=PGN)
             for _ in range(2)
         ]

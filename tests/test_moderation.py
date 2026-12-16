@@ -67,7 +67,7 @@ async def test_a_chat_report_is_checked_against_the_servers_copy(client, db_sess
     from src.services import game_chat_log
 
     _, mod_token = moderator
-    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED)
+    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED, result="1-0")
     db_session.add(game)
     await db_session.commit()
     await game_chat_log.remember(game.id, test_user_2.id, "you play like a bot")

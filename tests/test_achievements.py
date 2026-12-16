@@ -30,12 +30,13 @@ async def test_games_wins_and_lessons(client, db_session, test_user_1, test_user
     await db_session.commit()
     now = datetime.now(UTC)
     db_session.add_all([
-        Game(white_player_id=test_user_1.id, black_player_id=bot.id, status=GameStatus.COMPLETED, winner_id=test_user_1.id),
-        Game(white_player_id=test_user_2.id, black_player_id=test_user_1.id, status=GameStatus.COMPLETED,
+        Game(white_player_id=test_user_1.id, black_player_id=bot.id, status=GameStatus.COMPLETED, result="1-0",
+             winner_id=test_user_1.id),
+        Game(white_player_id=test_user_2.id, black_player_id=test_user_1.id, status=GameStatus.COMPLETED, result="0-1",
              winner_id=test_user_1.id),
         # A simulation and an unfinished game do not count.
-        Game(white_player_id=test_user_1.id, black_player_id=bot.id, status=GameStatus.COMPLETED, winner_id=test_user_1.id,
-             is_simulation=True),
+        Game(white_player_id=test_user_1.id, black_player_id=bot.id, status=GameStatus.COMPLETED, result="1-0",
+             winner_id=test_user_1.id, is_simulation=True),
         Game(white_player_id=test_user_1.id, black_player_id=bot.id, status=GameStatus.IN_PROGRESS),
         *[LessonProgress(user_id=test_user_1.id, lesson_id=f"lesson-{i}", completed_at=now) for i in range(10)],
         LessonProgress(user_id=test_user_1.id, lesson_id="basics-pawn", completed_at=now),

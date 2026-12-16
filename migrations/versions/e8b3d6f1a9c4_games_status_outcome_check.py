@@ -3,8 +3,10 @@
 Two CHECK constraints on games (src/models/game.py, STATUS_OUTCOME_SQL and TURNS): a COMPLETED game has a result and was
 not ended as "aborted"; an ABORTED game has no result or "*" and no reason but "aborted"; turn is "w" or "b". Every
 production row already satisfied both on 17.12.2026 (19 202 COMPLETED with a result, 15 ABORTED with "*" and "aborted",
-turn only w/b), so nothing is backfilled. Each constraint is added NOT VALID and validated after: the validation takes
-a lock that does not stop moves and finishes being written. The SQL is frozen here.
+turn only w/b), so nothing is backfilled. Each constraint is added NOT VALID (a short ACCESS EXCLUSIVE lock, no scan)
+and validated in an autocommit block after the migration's transaction committed: VALIDATE scans the table under SHARE
+UPDATE EXCLUSIVE, which does not stop moves and finishes being written (inside the one transaction of env.py the ADD's
+lock would be held through the scan - review of 17.12). The SQL is frozen here.
 
 Revision ID: e8b3d6f1a9c4
 Revises: d4a7c2e9f1b3
@@ -33,7 +35,11 @@ CONSTRAINTS = {
 def upgrade() -> None:
     for name, sql in CONSTRAINTS.items():
         op.execute(f"ALTER TABLE games ADD CONSTRAINT {name} CHECK ({sql}) NOT VALID")
-        op.execute(f"ALTER TABLE games VALIDATE CONSTRAINT {name}")
+    # The autocommit block commits the steps above first (Alembic's documented behaviour), so the scan runs without the
+    # ADD's lock.
+    with op.get_context().autocommit_block():
+        for name in CONSTRAINTS:
+            op.execute(f"ALTER TABLE games VALIDATE CONSTRAINT {name}")
 
 
 def downgrade() -> None:
