@@ -6,6 +6,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import AuthModal from '../AuthModal';
 import {DEFAULT_CONFIG, GUEST_STORAGE_KEY} from '../../services/personalities';
 import {getToken} from '../../services/authToken';
+import {getFailures} from '../../services/failures';
 
 const response = (status: number, body: unknown = {}) =>
     ({ok: status < 400, status, json: async () => body}) as Response;
@@ -188,9 +189,11 @@ describe('AuthModal: transferring guest opponents', () => {
 
         fillAndSubmit('alice', 'secret-pass', /Log in/);
 
-        await vi.waitFor(() => expect(alertMock).toHaveBeenCalledWith(
-            'Not transferred: Overflow — No more than 20 opponents in the workshop — delete some',
+        // A notice at the bottom of the screen (task 46.10), not the browser's blocking alert.
+        await vi.waitFor(() => expect(getFailures().map((notice) => notice.message)).toContainEqual(
+            {text: 'Not transferred: Overflow — No more than 20 opponents in the workshop — delete some'},
         ));
+        expect(alertMock).not.toHaveBeenCalled();
     });
 });
 
