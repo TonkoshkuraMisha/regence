@@ -13,7 +13,8 @@
 // past the three-second start notice), --arena-over (the game belongs to an arena and ends by resignation once the board is
 // up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end), --path (default "/": another
 // page opened during the live game), --click (a data-testid clicked before the shot), --idle (no live game: the hall as a
-// player sees it between games), --in-arena (the player is in a running arena). The replaced answers are the minimum the game page reads at start
+// player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
+// calendar with a quarter of games, open challenges, games in progress with bots and three bot tournaments waiting). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -33,7 +34,19 @@ const {values: opt} = parseArgs({options: {
     click: {type: 'string', default: ''},
     idle: {type: 'boolean', default: false},
     'in-arena': {type: 'boolean', default: false},
+    hall: {type: 'boolean', default: false},
 }});
+/** --hall: a quarter of game days ending today (the hall's activity calendar), a busy lobby and three waiting tournaments. */
+const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+const ACTIVITY = {from: day(364), to: day(0), today_games: 0, streak: 10, best_streak: 10,
+    days: Array.from({length: 12}, (_, i) => ({day: day(i + 1), games: 3 + (i % 5) * 2, visited: true}))};
+const LIVE = ['Queen', 'Rook', 'Knight', 'Pawn'].map((name, i) => ({game_id: 900 + i, white_username: `${name}Bot_E`,
+    white_rating: 1500 + i * 40, black_username: `BishopBot_${'EFGH'[i]}`, black_rating: 1480 + i * 30, base_time_ms: 180_000,
+    increment_ms: 2_000, spectators_count: i, is_rated: true, white_bot: true, black_bot: true, category: 'blitz'}));
+const QUEUE = ['Kosh_from_Vorlon', 'Morphy_fan', 'Tal1960'].map((username, i) => ({user_id: 10 + i, username,
+    rating: 1400 + i * 50, base_time_ms: 180_000, increment_ms: 2_000, rated: true, category: 'blitz'}));
+const READY = [1883, 1911, 1870].map((year, i) => ({id: 50 + i, format: 'round_robin', size: 8, status: 'active',
+    created_at: new Date().toISOString(), my_place: null, event_key: null, current_round: 2 + i, my_game_ready: true}));
 /** --in-arena: the player has joined a running arena (GET /arenas/mine names it; the pause warning, task 48.24). */
 const MY_ARENA = {id: 41, schedule_key: null, format: 'arena', status: 'running', base_time_ms: 180_000, increment_ms: 2_000,
     starts_at: new Date(Date.now() - 600_000).toISOString(), ends_at: new Date(Date.now() + 3_000_000).toISOString(), players: 12};
@@ -63,8 +76,12 @@ await page.route('**/api/v1/**', (route) => {
     const answers = {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
-        '/profile/games/live': [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
+        '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
+        ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY} : {}),
     };
+    if (opt.hall && path.endsWith('/activity')) {
+        return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(ACTIVITY)});
+    }
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(answers[path] ?? {})});
 });
 let socket = null;

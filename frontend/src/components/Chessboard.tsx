@@ -1466,7 +1466,7 @@ export default function Chessboard() {
             {/* LEFT COLUMN: "NEW GAME" (A STEPPED WINDOW: TIME CONTROL, OPPONENT SEARCH, BOTS), SEARCH IN PROGRESS,
                 BOT OPPONENT, TOURNAMENTS, LOBBY AND LIVE */}
             <div
-                className="w-full xl:w-[400px] 2xl:w-[440px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-hidden">
+                className="w-full xl:w-[400px] 2xl:w-[440px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-y-auto">
 
                 <GameHallHeader
                     sessionStats={sessionStats}
@@ -1486,8 +1486,9 @@ export default function Chessboard() {
                     games and the run of days in a row. Hidden while a game is on so the column serves the game; the key
                     refetches it after every finished game of the session. Below xl (a phone, a narrow window) it goes last
                     in the column (visual pass, step 18): there the column stacks under the board, and the open
-                    challenges a player came for sat a whole screen below the calendar. */}
-                {!guest && currentUsername && !gameRunning && (
+                    challenges a player came for sat a whole screen below the calendar. It also steps aside while the
+                    player's own challenge waits (owner bug report 16.12.2026): the card and the lobby need the height. */}
+                {!guest && currentUsername && !gameRunning && !isSearching && !challengeSent && (
                     <div className="order-last xl:order-none" data-testid="hall-activity">
                         <ActivityCalendar key={sessionStats.wins + sessionStats.losses + sessionStats.draws}
                                           username={currentUsername} compact/>
@@ -1537,7 +1538,9 @@ export default function Chessboard() {
                 {/* Tournaments waiting for the player's game: the way back, also after a page reload. */}
                 {!inTournamentGame && !gameId && !(activeBot && !gameOverResult) && <ContinueTournaments/>}
 
-                <div className="flex-1 min-h-0 flex flex-col">
+                {/* The lobby keeps room for its tabs, filters and at least two rows (owner bug report 16.12.2026: the blocks
+                    above squeezed it to one row); if the column cannot hold it all, the column scrolls instead. */}
+                <div className="flex-1 min-h-[250px] flex flex-col">
                     <LobbyPanel
                         lobbyTab={lobbyTab}
                         onLobbyTabChange={setLobbyTab}
