@@ -19,7 +19,7 @@ NOW = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
 
 async def _game(db, white, black, days_ago: int, summary: dict | None = None) -> Game:
     """A finished game days_ago days ago with six moves per side (White has two pre-moves)."""
-    game = Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED,
+    game = Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED, result="1-0",
                 finished_at=NOW - timedelta(days=days_ago), telemetry_summary=summary)
     db.add(game)
     await db.flush()

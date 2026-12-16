@@ -42,6 +42,8 @@ async def _make_game(db_session, status: GameStatus, pgn: str = FOUR_PLY_PGN, an
         white_player_id=white.id,
         black_player_id=black.id,
         status=status,
+        # A finished game has a result (ck_games_status_outcome, task 42.17); the PGN's own is "*".
+        result="*" if status == GameStatus.COMPLETED else None,
         base_time_ms=180000,
         increment_ms=0,
         is_rated=True,
