@@ -66,7 +66,6 @@ from redis.exceptions import WatchError
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql import func
 
 from src.core.config import settings
 from src.core.instance import WORKER_ID
@@ -1756,6 +1755,12 @@ class GameStateManager:
         except Exception as arena_err:
             logger.error("Arena round advance failed after aborted game %s: %s", game_id, arena_err)
 
+    def _finish_time(self) -> datetime.datetime:
+        """games.finished_at by the injected clock, not the machine's or the database's (task 39.46): naive when the
+        column has no time zone (SQLite in tests)."""
+        now_utc = clock_datetime(self.clock)
+        return now_utc if getattr(Game.__table__.c.finished_at.type, "timezone", False) else now_utc.replace(tzinfo=None)
+
     async def _record_finish(self, db: AsyncSession, game_id: int, result: str, termination: str,
                              final_pgn: str | None = None) -> JsonObject:
         """
@@ -1868,11 +1873,11 @@ class GameStateManager:
             if not final_pgn:
                 final_pgn = state.get("pgn")
 
-        # The PGN date by the injected clock, like every other time of a game (task 39.46): a test that moves the clock
-        # sees the date move with it.
+        # The PGN date and the finish time by the injected clock, like every other time of a game (task 39.46; the finish
+        # time was the database's now() until the cold audit of 16.12): a test that moves the clock sees both move.
         today_str = clock_datetime(self.clock).strftime("%Y.%m.%d")
         db_game.status = GameStatus.COMPLETED
-        db_game.finished_at = func.now()
+        db_game.finished_at = self._finish_time()
         db_game.pgn_date = today_str
         db_game.site = "Regence"
 
@@ -2326,9 +2331,7 @@ class GameStateManager:
             db_game.termination = Termination.ABORTED
             db_game.white_rating_delta = 0
             db_game.black_rating_delta = 0
-            is_tz = getattr(Game.__table__.c.finished_at.type, "timezone", False)
-            now_utc = clock_datetime(self.clock)   # the injected clock, not the machine's (task 39.46)
-            db_game.finished_at = now_utc if is_tz else now_utc.replace(tzinfo=None)
+            db_game.finished_at = self._finish_time()
             # Arena: a no-show -- a loss for the one who did not make the first move (abort_game and reconciliation both
             # pass the side to move); no side given -- a game without points.
             from src.services import arena as arena_service

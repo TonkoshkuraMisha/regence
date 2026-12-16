@@ -55,3 +55,5 @@ async def test_a_finished_games_pgn_date_is_the_clocks(db_session, frozen):
     await state_manager._record_finish(db_session, game.id, "1-0", "resignation")
     await db_session.refresh(game)
     assert game.pgn_date == "2031.03.15"
+    # Cold audit 16.12, #2: the finish time too - it was the database's now(), not the clock the comment promised.
+    assert game.finished_at.replace(tzinfo=UTC) == datetime(2031, 3, 15, 10, 0, tzinfo=UTC)
