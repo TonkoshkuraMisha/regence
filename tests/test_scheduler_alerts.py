@@ -82,6 +82,20 @@ async def test_the_metric_shows_a_failing_archive_and_its_recovery(monkeypatch):
     assert observability.WAL_ARCHIVE_FAILING._value.get() == 0.0
 
 
+async def test_an_unreadable_archive_status_counts_as_failing(monkeypatch, caplog):
+    """Cold audit 16.12, #7: a read that kept failing left the gauge at its last value, so a broken archive could never
+    alert. Unknown now counts as failing (the alert's `for: 10m` absorbs a blip) and is logged as a warning."""
+    async def unreadable():
+        raise RuntimeError("permission denied for view pg_stat_archiver")
+
+    observability.WAL_ARCHIVE_FAILING.set(0.0)
+    monkeypatch.setattr(observability, "_archiver_times", unreadable)
+    with caplog.at_level("WARNING", logger=observability.logger.name):
+        await observability.refresh_wal_archive()
+    assert observability.WAL_ARCHIVE_FAILING._value.get() == 1.0
+    assert "WAL archive status unreadable" in caplog.text
+
+
 def test_the_disk_memory_and_archive_alerts_read_collected_metrics():
     rules = {rule["alert"]: rule for group in yaml.safe_load((ROOT / "ops/prometheus/alerts.yml").read_text(
         encoding="utf-8"))["groups"] for rule in group["rules"] if "alert" in rule}

@@ -641,7 +641,9 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Players:** nothing yet; point-in-time recovery cannot go past the last archived segment, and `pg_wal` grows until
   `HostDiskSpaceLow` fires.
 - **Check:** `docker compose logs db | grep -i archive`; `docker compose exec db psql -U "$POSTGRES_USER" -c "SELECT *
-  FROM pg_stat_archiver"`; is `BACKUP_DIR/wal` mounted and writable, is its disk full?
+  FROM pg_stat_archiver"`; is `BACKUP_DIR/wal` mounted and writable, is its disk full? A status the API cannot read
+  counts as failing too: `docker compose logs api | grep "WAL archive status unreadable"` (the database is down or the
+  role cannot read the view).
 - **Mitigate:** fix the cause (permissions, a full disk, a missing mount); PostgreSQL retries the same segment by itself
   and the alert clears at the next success.
 - **Follow-up:** after a long failure take a fresh base backup (section "Point-in-time recovery").
