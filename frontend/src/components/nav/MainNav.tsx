@@ -52,7 +52,7 @@ interface Props {
 const SECTION_HEADING = 'px-4 pt-2 pb-0.5 text-xs font-bold uppercase tracking-wider text-amber-300/80';
 
 /** The rule above a run without a heading that follows headed sections. */
-const SECTION_RULE = 'mx-4 my-1.5 border-t border-amber-900/70';
+const SECTION_RULE = 'mx-4 my-1.5 border-t border-amber-300/25';
 
 /** The items of a group, under their section headings where the group has them. */
 function Sections({sections, renderItem}: { sections: NavSection[]; renderItem: (item: NavItem) => ReactNode }) {
