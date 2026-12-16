@@ -68,6 +68,10 @@ ENGINE_ACQUIRE_WAIT_SECONDS = Histogram(
     buckets=(0.001, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
 )
 ENGINE_BUSY = Counter("regence_engine_busy_total", "Requests refused because every engine was busy", ["kind"])
+# Every kind's series exists at 0 from the start: the alert RegenceEnginePoolBusy is an increase(), and a series born at 1
+# with the first refusal has no earlier sample to rise from, so that refusal would never page (alerts_start_at_zero test).
+for _kind in ENGINE_WORK_KINDS:
+    ENGINE_BUSY.labels(_kind)
 
 
 @contextmanager
