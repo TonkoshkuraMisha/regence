@@ -35,6 +35,7 @@ CODE_FILES_WITH_UKRAINIAN = (
     "frontend/src/i18n/messages/uk.ts",   # the Ukrainian catalog
     "frontend/src/i18n/messages/glossary.ts",  # chess glossary: the Ukrainian terms
     "frontend/src/i18n/messages/languageNames.ts",  # native language name
+    "frontend/src/i18n/messages/datePatterns.ts",  # Ukrainian month names of the date patterns
     "frontend/src/content/",  # lessons and course data (en + uk)
     "src/services/mailer.py",  # Ukrainian e-mail templates
     "tests/",  # fixtures of Ukrainian behaviour (usernames, civility filter)

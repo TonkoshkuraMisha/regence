@@ -432,6 +432,10 @@ For each section: what it does → files → where the data comes from → how i
   points in a season (a UTC calendar month) per time-control category; Swiss arenas are not included, the categories
   are those where the schedule creates arenas (bullet, blitz). Order: points, best arena, fewer arenas. It is computed
   on request and does not affect the rating.
+- **Another game during an arena** (task 48.24, owner decision 16.12.2026: allowed, with a warning): `GET /arenas/mine`
+  (`arena.running_entry`) names the running arena the player joined and has not left; the New game window and the bot
+  tournament pages show `ArenaPauseNotice` ("a game here pauses it", the way back). The arena itself already skips a busy
+  player.
 - **Berserk.** Before one's first move — half the time without an increment; a win brings an extra point.
 - **Schedule.** Each of the five conferences has its own time zone, the plan is set in its local time: 3+2 blitz every
   hour of the day (task 41.36), in the evening also 2+1 bullet and an evening 5+3, plus Swiss arenas. Arenas are created

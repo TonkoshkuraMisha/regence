@@ -11,15 +11,18 @@
 // show glyph and label side by side, larger and bolder than before, so an entry is recognised at a glance.
 // A page of a feature the server has switched off (custom tournaments when CUSTOM_EVENTS_ENABLED, on since 15.12.2026, is turned off) stays out of the
 // menu; the switch comes from GET /beta/config (services/beta.ts, useSiteConfig).
+// A group whose items carry sections (Play since 48.24: Play now, Tournaments, Other modes) shows each run under its heading,
+// in the dropdown and in the mobile panel alike.
 import {useEffect, useRef, useState} from 'react';
+import type {ReactNode} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {Menu, X} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {useMediaQuery} from '../chessboard/hooks/useMediaQuery';
 import {useSiteConfig} from '../../services/beta';
 import {Glyph} from '../ui';
-import {isGroupActive, NAV_GROUPS, visibleItems} from './navGroups';
-import type {NavGroup} from './navGroups';
+import {isGroupActive, NAV_GROUPS, NAV_SECTION_LABELS, sectionsOf, visibleItems} from './navGroups';
+import type {NavGroup, NavItem, NavSection} from './navGroups';
 import {useClickOutside} from '../../hooks/useClickOutside';
 
 /** Header labels: from this width the whole header with labels fits (see the measurements in App.tsx). */
@@ -42,6 +45,21 @@ const BAR_GLYPH = 24;
 interface Props {
     signedIn: boolean;
     kidMode: boolean;
+}
+
+/** A heading over a section of a dropdown or the mobile panel. */
+const SECTION_HEADING = 'px-4 pt-2 pb-0.5 text-xs font-bold uppercase tracking-wider text-amber-300/80';
+
+/** The items of a group, under their section headings where the group has them. */
+function Sections({sections, renderItem}: { sections: NavSection[]; renderItem: (item: NavItem) => ReactNode }) {
+    const {t} = useI18n();
+    return sections.map((section) => section.id === null ? section.items.map(renderItem) : (
+        <div key={section.id} role="group" aria-label={t(NAV_SECTION_LABELS[section.id])}
+             data-testid={`nav-section-${section.id}`}>
+            <div aria-hidden="true" className={SECTION_HEADING}>{t(NAV_SECTION_LABELS[section.id])}</div>
+            {section.items.map(renderItem)}
+        </div>
+    ));
 }
 
 /** Desktop dropdown groups and the mobile menu button with its panel. */
@@ -108,12 +126,12 @@ export function MainNav({signedIn, kidMode}: Props) {
                 </button>
                 {open === group.id && (
                     <div role="menu" aria-label={label} data-testid={`nav-panel-${group.id}`} className={`${PANEL} min-w-64`}>
-                        {items.map((item) => (
+                        <Sections sections={sectionsOf(items)} renderItem={(item) => (
                             <Link key={`${item.to}-${item.label}`} role="menuitem" to={item.to} state={item.state}
                                   onClick={() => setOpen(null)} className={ITEM}>
                                 <Glyph name={item.glyph} size={ITEM_GLYPH}/>{t(item.label)}
                             </Link>
-                        ))}
+                        )}/>
                     </div>
                 )}
             </div>
@@ -145,12 +163,12 @@ export function MainNav({signedIn, kidMode}: Props) {
                             <h2 className="flex items-center gap-2 text-amber-300 font-bold text-sm tracking-wide mb-1">
                                 <Glyph name={group.glyph} size={22}/> {t(group.label)}
                             </h2>
-                            {visibleItems(group, viewer).map((item) => (
+                            <Sections sections={sectionsOf(visibleItems(group, viewer))} renderItem={(item) => (
                                 <Link key={`${item.to}-${item.label}`} to={item.to} state={item.state}
                                       onClick={() => setMobileOpen(false)} className={`${ITEM} px-2`}>
                                     <Glyph name={item.glyph} size={ITEM_GLYPH}/>{t(item.label)}
                                 </Link>
-                            ))}
+                            )}/>
                         </section>
                     ))}
                 </div>

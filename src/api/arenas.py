@@ -7,7 +7,8 @@ Lists and the arena page are open to everyone; joining, "Play" and reminders - o
 and games
 live in the tables arenas, arena_players, arena_games, arena_reminders; who is waiting for a pairing now - in Redis
 (arena:{id}:waiting). The arena games themselves go through the shared game WebSocket (src/api/websockets.py).
-Monthly arena league (GET /arenas/league) - src/services/arena_league.py.
+Monthly arena league (GET /arenas/league) - src/services/arena_league.py. GET /arenas/mine - the running arena the
+player is in, for the warning before another game (task 48.24).
 """
 
 from datetime import datetime, timedelta
@@ -116,6 +117,16 @@ async def current_arena(db: AsyncSession = Depends(get_db)) -> JsonObject:
         return {"arena": max(running, key=lambda v: (v["players"], -v["id"]))}
     upcoming = [v for v in views if v["status"] == "scheduled"]
     return {"arena": upcoming[0] if upcoming else None}
+
+
+@router.get("/mine", response_model=None)
+async def my_running_arena(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """
+    The running arena the player has joined and not left (service.running_entry), as a card, or null: the New game window
+    and the bot tournament pages warn that another game pauses it (task 48.24, owner decision 16.12.2026).
+    """
+    arena = await service.running_entry(db, user.id)
+    return {"arena": None if arena is None else service.view(arena)}
 
 
 @router.get("/{arena_id}", response_model=None)

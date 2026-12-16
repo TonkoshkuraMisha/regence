@@ -27,7 +27,7 @@ import {betaApi} from '../services/beta';
 import {googleStartUrl} from '../services/oauth';
 import {ConsentFields, EMPTY_CONSENT, consentBody} from './auth/ConsentFields';
 import type {ConsentState} from './auth/ConsentFields';
-import {quietFailure} from '../services/failures';
+import {pushFailure, quietFailure, showFailure} from '../services/failures';
 import {SegmentedControl} from './ui/SegmentedControl';
 import {buttonClasses} from './ui/Button';
 
@@ -149,10 +149,10 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                             ),
                         }))
                         .join('; ');
-                    window.alert(t('auth.importSkipped', {list}));
+                    pushFailure({text: t('auth.importSkipped', {list})});
                 }
             })
-            .catch((err) => window.alert(renderUiMessage(errorMessage(err, 'workshop.importFailed'), t)));
+            .catch(showFailure('workshop.importFailed'));
         return accessToken;
     };
 

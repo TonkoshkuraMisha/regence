@@ -1247,6 +1247,14 @@ export default function Chessboard() {
             .catch(showFailure());
     }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
+    // "New game" from the Play menu (48.24, step 2b): the window opens at once, unless a game is already on the board.
+    const newGameAsked = routeIntent.newGame;
+    useEffect(() => {
+        if (!newGameAsked) return;
+        if (!gameRunning) newGameWindow.open();
+        navigate('.', {replace: true, state: null});
+    }, [newGameAsked]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
+
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
     const analyzeFen = routeIntent.analyzeFen;
     useEffect(() => {
@@ -1547,6 +1555,7 @@ export default function Chessboard() {
                 <NewGameDialog
                     open={newGameShown}
                     onClose={newGameWindow.close}
+                    onOpponent={(opponent) => setShowInvitePanel(opponent === 'friend')}
                     options={<BlindfoldLevelPicker/>}
                     timeControl={(
                         <TimeControlPicker

@@ -72,6 +72,19 @@ def test_production_accepts_strong_secret_key(monkeypatch):
     assert _settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=STRONG_KEY).is_production
 
 
+def test_production_refuses_an_insecure_cookie_and_the_example_db_password(monkeypatch):
+    """Task 45.20: a login cookie over plain HTTP and the repository's database password give accounts away."""
+    with pytest.raises(ValidationError, match="COOKIE_SECURE"):
+        _settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=STRONG_KEY, COOKIE_SECURE="false")
+    monkeypatch.delenv("COOKIE_SECURE")
+    with pytest.raises(ValidationError, match="POSTGRES_PASSWORD"):
+        _settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=STRONG_KEY, POSTGRES_PASSWORD="regence_password")
+    # Empty means Secure in production; true is allowed; development keeps both freedoms.
+    assert _settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=STRONG_KEY, COOKIE_SECURE="true").is_production
+    dev = _settings(monkeypatch, ENVIRONMENT="development", COOKIE_SECURE="false", POSTGRES_PASSWORD="regence_password")
+    assert dev.COOKIE_SECURE is False
+
+
 def test_development_allows_simple_secret_key(monkeypatch):
     assert not _settings(monkeypatch, ENVIRONMENT="development", SECRET_KEY="dev").is_production
 

@@ -29,6 +29,9 @@ MIN_SECRET_KEY_LENGTH = 32
 # does not erase itself (src/services/game_chat_log.py TTL_S, 2 days; tests/test_account.py checks the relation).
 ACCOUNT_DELETION_MIN_GRACE_DAYS = 3
 _WEAK_SECRET_KEYS = {"secret", "changeme", "change_me", "your-secret-key", "test", "dev"}
+# The database password of .env.example and the development compose file: anyone who read the repository knows it, so
+# production refuses it (task 45.20).
+EXAMPLE_DATABASE_PASSWORDS = frozenset({"regence_password"})
 
 
 class Settings(BaseSettings):
@@ -40,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.18.0"
+    VERSION: str = "0.19.0"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -361,16 +364,24 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check_production_secrets(self) -> Self:
         """
-        In production a weak SECRET_KEY = the ability to forge the token of any user.
-        It is better not to start at all than to run with the example key or a short key.
+        Production does not start with a setting that gives an account away (task 45.20 adds the last two):
+        * a weak SECRET_KEY - anyone could forge the token of any user;
+        * COOKIE_SECURE=false - the login cookie would travel over plain HTTP, where it can be read off the wire;
+        * the example database password - it is in the repository.
+        It is better not to start at all than to run like that.
         """
-        if self.is_production:
-            key = self.SECRET_KEY
-            if len(key) < MIN_SECRET_KEY_LENGTH or key.lower() in _WEAK_SECRET_KEYS or "change-me" in key.lower():
-                raise ValueError(
-                    f"SECRET_KEY must be a random string of at least {MIN_SECRET_KEY_LENGTH} characters "
-                    "in production (e.g. `python -c \"import secrets; print(secrets.token_urlsafe(48))\"`)"
-                )
+        if not self.is_production:
+            return self
+        key = self.SECRET_KEY
+        if len(key) < MIN_SECRET_KEY_LENGTH or key.lower() in _WEAK_SECRET_KEYS or "change-me" in key.lower():
+            raise ValueError(
+                f"SECRET_KEY must be a random string of at least {MIN_SECRET_KEY_LENGTH} characters "
+                "in production (e.g. `python -c \"import secrets; print(secrets.token_urlsafe(48))\"`)"
+            )
+        if self.COOKIE_SECURE is False:
+            raise ValueError("COOKIE_SECURE=false is refused in production: leave it empty (Secure in production)")
+        if self.POSTGRES_PASSWORD in EXAMPLE_DATABASE_PASSWORDS:
+            raise ValueError("POSTGRES_PASSWORD is the example password of the repository: set a random one in .env")
         return self
 
     @property

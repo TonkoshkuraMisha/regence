@@ -125,10 +125,14 @@ LAG_REFUND_MS = Histogram(
 )
 # A failed attempt to record a game's result with its rating (game_state.finish_game; the transaction rolls back and
 # the reconciliation retries). kind: constraint - a database constraint refused it (for example the rating ledger refusing
-# a second application, UNIQUE(game_id, user_id, kind)); error - anything else.
+# a second application, UNIQUE(game_id, user_id, kind)); error - anything else. Both series exist at 0 from the start, so
+# the increase() of RegenceGameRecordFailing sees the very first failure (a series born at 1 has nothing to rise from).
+GAME_RECORD_FAILURE_KINDS = ("constraint", "error")
 GAME_RECORD_FAILURES = Counter(
     "regence_game_record_failures_total", "Failed records of a game result and its rating", ["kind"],
 )
+for _kind in GAME_RECORD_FAILURE_KINDS:
+    GAME_RECORD_FAILURES.labels(_kind)
 # The scheduler is alive (task 43.7): seconds since the beat_heartbeat task last ran (beat schedules it every minute on
 # the notify queue, it writes BEAT_HEARTBEAT_KEY). A stopped beat means no reminders, rounds or nightly jobs - silently.
 BEAT_HEARTBEAT_KEY = "beat:last_tick"

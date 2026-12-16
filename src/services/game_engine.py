@@ -236,9 +236,10 @@ def restore_board(fen: str, pgn_movetext: str = "", start_fen: str | None = None
     The history is needed for the position repetition rules (threefold / fivefold), which
     cannot be checked from a single FEN. The primary source is the game's UCI move list (task 35.3: the Redis state keeps
     it as moves_uci), replayed from the start position (start_fen, the PGN's FEN header or the ordinary setup). Older
-    states without the list replay the PGN string ("1. e4 e5 2. Nf3 ..."); a full PGN document with a FEN header is
-    parsed whole. If nothing leads to the given FEN, the board from the FEN without history is used and the loss of the
-    history is logged as an error: repetitions can no longer be detected in that game.
+    states without the list replay the PGN string ("1. e4 e5 2. Nf3 ..."); a full PGN document (headers, with or without
+    a FEN header - a finished game's row keeps the whole document) is parsed whole. If nothing leads to the given FEN,
+    the board from the FEN without history is used and the loss of the history is logged as an error: repetitions can no
+    longer be detected in that game.
     """
     safe_fen = fen.strip() if fen and fen.strip() else STARTING_FEN
     movetext = (pgn_movetext or "").strip()
@@ -256,7 +257,7 @@ def restore_board(fen: str, pgn_movetext: str = "", start_fen: str | None = None
             logger.error("The UCI move list does not lead to the stored FEN; trying the PGN")
 
     chess960 = CHESS960_HEADER in movetext or is_chess960_fen(safe_fen)
-    if movetext and "[FEN " in movetext:
+    if movetext.startswith("["):   # a PGN document with headers, not a bare move string
         replayed = _replay_pgn_document(movetext)
         if replayed is not None and fen_of(replayed) == safe_fen:
             return replayed
