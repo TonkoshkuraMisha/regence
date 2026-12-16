@@ -246,9 +246,11 @@ base_once() {
 
 # The restore_command for WAL archive $1 (the path as the restoring server sees it): a compressed segment, as the db
 # service archives them since 16.12.2026, or a plain one archived before. A missing segment fails, which ends recovery
-# at the end of the archive as before.
+# at the end of the archive as before. A compressed segment that does not unpack exits 126: PostgreSQL aborts on an
+# exit code above 125, where exit 1 would read as "the archive ends here" and promote a database missing its last
+# minutes without a word (independent review of #1191).
 restore_command_for() {
-    echo "if test -f $1/%f.gz; then gzip -dc $1/%f.gz > %p; else cp $1/%f %p; fi"
+    echo "if test -f $1/%f.gz; then gzip -dc $1/%f.gz > %p || exit 126; else cp $1/%f %p; fi"
 }
 
 # Unpacks base backup $1 into data directory $2 and sets up recovery: WAL from $3 (the archive path as that server

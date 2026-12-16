@@ -88,6 +88,11 @@ def test_wal_is_archived_compressed_and_restored_from_either_form(tmp_path: Path
     assert (restore_to / "pg_wal" / legacy).read_bytes() == b"old" + bytes(64)
     assert _run(restore, "000000010000000800000013", restore_to) != 0  # past the end: recovery stops
 
+    # A compressed segment that does not unpack aborts the recovery (exit > 125) instead of ending it quietly (exit 1).
+    broken = "000000010000000800000014"
+    (archive / f"{broken}.gz").write_bytes(stored.read_bytes()[:200])
+    assert _run(restore, broken, restore_to) == 126
+
 
 def test_wal_cleanup_and_base_backups_know_the_compressed_names():
     assert 'pg_archivecleanup -x .gz "$WAL_DIR"' in SCRIPT

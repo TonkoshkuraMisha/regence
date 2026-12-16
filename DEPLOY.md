@@ -317,7 +317,8 @@ older than the oldest kept one with them. A base backup plus the WAL after it re
 since that base backup. Segments are stored gzipped (`<segment>.gz`): the timeout closes a 16 MB segment every minute
 while anything is written, mostly empty, so a plain archive grew by about 23 GB a day for 0.15 GB of real WAL
 (16.12.2026); compressed, a segment is tens of KB. Plain segments archived before that are still restored and cleaned
-up, and can be compressed in place (`gzip` each one; `pg_backup.sh` reads both forms).
+up, and can be compressed in place, one at a time and atomically (`gzip -c f > f.gz.tmp && mv f.gz.tmp f.gz && rm f`;
+`pg_backup.sh` reads both forms).
 
     docker compose run --rm --no-deps backup base     # a base backup right now
 
