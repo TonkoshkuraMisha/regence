@@ -12,9 +12,10 @@ import {gzipSync} from 'node:zlib';
 /**
  * The gzip budget of the first load, KB - a ratchet: it only goes down. Measured 02.12.2026 at 326 KB (only English in it
  * since task 36.13); 12.12.2026 at 359 KB after the windows went lazy and the libraries got files of their own (task
- * 48.10), so the budget came down from 400 to 375 KB.
+ * 48.10), so the budget came down from 400 to 375 KB; 16.12.2026 at 365 KB after date-fns left the client (its patterns
+ * are formatted by i18n/format.ts), so 370 KB.
  */
-const FIRST_LOAD_BUDGET_KB = 375;
+const FIRST_LOAD_BUDGET_KB = 370;
 
 const DIST = join(import.meta.dirname, '..', 'dist');
 const html = readFileSync(join(DIST, 'index.html'), 'utf8');

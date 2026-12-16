@@ -5,17 +5,66 @@
 // new entry in the registry, not a pattern at the call site; tests/test_date_format_guard.py keeps the formatting calls
 // here.
 //
-// Two engines, each kept where it was already used, so no screen changes its look: date-fns patterns (fixed order of
-// parts, 24-hour time) and Intl presets (the locale decides the order and the clock). Strings are ISO dates from the
-// server (parseISO: a date without a time is local midnight), numbers are epoch milliseconds. Intl formatters are cached
-// per language and style - building one is the costly part.
+// Two engines, each kept where it was already used, so no screen changes its look: patterns (fixed order of parts,
+// 24-hour time) and Intl presets (the locale decides the order and the clock). The patterns use the token language of
+// date-fns, and the names, ordinals and long formats (messages/datePatterns.ts) are copied from its en-US and uk locales:
+// the library itself is not shipped, so it stays out of the first load (task 48.10, ~10 KB compressed).
+// i18n/__tests__/format.test.ts formats every pattern style for every day of a year and every hour with date-fns and
+// with this module and requires the same text, so a new style with a token this formatter does not know fails there.
+// Strings are ISO dates from the server (a date without a time is local midnight, as date-fns parseISO reads it),
+// numbers are epoch milliseconds. Intl formatters are cached per language and style - building one is the costly part.
 
-import {format, parseISO} from 'date-fns';
-import {enUS, uk as ukDateLocale, type Locale} from 'date-fns/locale';
 import type {Language} from './core';
+import {PATTERN_LOCALES, type PatternLocale} from './messages/datePatterns';
 
-/** The date-fns locale of each site language (month and weekday names, `P` patterns); its code feeds Intl. */
-export const DATE_LOCALES: Record<Language, Locale> = {en: enUS, uk: ukDateLocale};
+/** The Intl locale of each site language: month and weekday names and the order of the Intl presets. */
+const INTL_LOCALES: Record<Language, string> = {en: 'en-US', uk: 'uk'};
+
+const pad = (value: number, width = 2) => String(value).padStart(width, '0');
+
+/** Each pattern token: what it prints of a local date. */
+const TOKENS: Record<string, (date: Date, locale: PatternLocale) => string> = {
+    d: (date) => String(date.getDate()),
+    dd: (date) => pad(date.getDate()),
+    do: (date, locale) => locale.ordinalDay(date.getDate()),
+    MM: (date) => pad(date.getMonth() + 1),
+    MMM: (date, locale) => locale.monthsShort[date.getMonth()],
+    MMMM: (date, locale) => locale.monthsLong[date.getMonth()],
+    y: (date) => String(date.getFullYear()),
+    yyyy: (date) => pad(date.getFullYear(), 4),
+    H: (date) => String(date.getHours()),
+    HH: (date) => pad(date.getHours()),
+    h: (date) => String(date.getHours() % 12 || 12),
+    mm: (date) => pad(date.getMinutes()),
+    a: (date) => (date.getHours() < 12 ? 'AM' : 'PM'),
+};
+
+/** A quoted literal, a run of one letter, or anything else (spaces, commas, colons). */
+const PATTERN_PARTS = /'[^']*'|([A-Za-z])\1*o?|[^A-Za-z']+/g;
+
+/** A local date as text by a date-fns style pattern; a token this module does not know is an error, not a guess. */
+function formatPattern(date: Date, pattern: string, language: Language): string {
+    if (Number.isNaN(date.getTime())) throw new RangeError('Invalid time value');
+    const locale = PATTERN_LOCALES[language];
+    const expanded = pattern.replace('PPp', `${locale.mediumDate}, ${locale.shortTime}`).replace('PPP', locale.longDate);
+    return expanded.replace(PATTERN_PARTS, (part) => {
+        if (part.startsWith("'")) return part.slice(1, -1);
+        if (!/[A-Za-z]/.test(part)) return part;
+        const token = TOKENS[part];
+        if (!token) throw new Error(`unsupported date pattern token: ${part}`);
+        return token(date, locale);
+    });
+}
+
+/** A calendar day with no time ("2026-12-11"): local midnight, as date-fns parseISO reads it, not UTC midnight. */
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** An ISO date or date-time from the server as a Date; fractions past milliseconds (Python's microseconds) are cut. */
+function parseIso(text: string): Date {
+    const day = DATE_ONLY.exec(text);
+    if (day) return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
+    return new Date(text.replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1'));
+}
 
 type DateStyleSpec = { pattern: string } | { intl: Intl.DateTimeFormatOptions };
 
@@ -64,7 +113,7 @@ const intlCache = new Map<string, Intl.DateTimeFormat>();
 const numberCache = new Map<Language, Intl.NumberFormat>();
 
 function toDate(value: DateValue): Date {
-    if (typeof value === 'string') return parseISO(value);
+    if (typeof value === 'string') return parseIso(value);
     return typeof value === 'number' ? new Date(value) : value;
 }
 
@@ -72,11 +121,11 @@ function toDate(value: DateValue): Date {
 export function formatDate(language: Language, value: DateValue, style: DateStyle): string {
     const spec: DateStyleSpec = DATE_STYLES[style];
     const date = toDate(value);
-    if ('pattern' in spec) return format(date, spec.pattern, {locale: DATE_LOCALES[language]});
+    if ('pattern' in spec) return formatPattern(date, spec.pattern, language);
     const key = `${language}:${style}`;
     let formatter = intlCache.get(key);
     if (!formatter) {
-        formatter = new Intl.DateTimeFormat(DATE_LOCALES[language].code, spec.intl);
+        formatter = new Intl.DateTimeFormat(INTL_LOCALES[language], spec.intl);
         intlCache.set(key, formatter);
     }
     return formatter.format(date);
@@ -86,7 +135,7 @@ export function formatDate(language: Language, value: DateValue, style: DateStyl
 export function formatNumber(language: Language, value: number): string {
     let formatter = numberCache.get(language);
     if (!formatter) {
-        formatter = new Intl.NumberFormat(DATE_LOCALES[language].code);
+        formatter = new Intl.NumberFormat(INTL_LOCALES[language]);
         numberCache.set(language, formatter);
     }
     return formatter.format(value);
@@ -94,5 +143,5 @@ export function formatNumber(language: Language, value: number): string {
 
 /** The local calendar day as a key ("2026-12-11") - for grouping, not for display. */
 export function dayKey(value: DateValue): string {
-    return format(toDate(value), 'yyyy-MM-dd');
+    return formatPattern(toDate(value), 'yyyy-MM-dd', 'en');
 }

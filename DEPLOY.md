@@ -230,7 +230,8 @@ attempts and on engine requests are counted by client IP.
    `www` → `regence.club` were added; the Worker itself is kept for a rollback - attach a domain back to it and remove
    the A record to show the waiting page again.
 
-In the server's `.env`: `PUBLIC_BASE_URL=https://regence.club`; `COOKIE_SECURE` turns on by itself when `ENVIRONMENT=production`.
+In the server's `.env`: `PUBLIC_BASE_URL=https://regence.club`; `COOKIE_SECURE` turns on by itself when `ENVIRONMENT=production`. Production refuses to start with `COOKIE_SECURE=false`
+or with the example `POSTGRES_PASSWORD` of `.env.example` (`scripts/deploy/make_env.py` draws a random one).
 
 ## 5. Backups
 
@@ -375,7 +376,9 @@ no Prometheus to run them. The agent `alloy` (Grafana Alloy, `ops/alloy/config.a
 free Grafana Cloud stack: the metrics of `api:8000` and the three workers (`:9101`), the host's CPU, memory and disk
 (job `node`), and the backend's JSON log lines - already masked by `src/core/privacy_scrub.py`; nginx lines with the
 players' IP addresses, PostgreSQL and Redis stay on the server. It reads Docker's log files and the host's `/proc` and
-`/sys` read-only, not the Docker socket, and is limited to 0.25 CPU and 256 MB. Setup, once:
+`/sys` read-only, not the Docker socket and not the host's root (the free space of `/` is measured through its own data
+volume, which lives on that disk); it runs with no capability but `DAC_OVERRIDE`, a read-only root filesystem and is
+limited to 0.25 CPU and 256 MB. Setup, once:
 
 1. Grafana Cloud: create a stack in the **EU** region (players' log lines stay in the EU). On its page note the
    Prometheus "Remote Write Endpoint" and "Username", and Loki's URL (append `/loki/api/v1/push`) and "User".

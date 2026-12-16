@@ -8,7 +8,8 @@
 //   inside the compose network (nginx never exposes them) every SCRAPE_INTERVAL and written to Grafana Cloud's
 //   Prometheus (remote_write). The alert rules of ops/prometheus/alerts.yml are loaded there (DEPLOY.md, section 6).
 // * Host metrics for the CPU, memory and disk alerts (job "node", like node_exporter): a small set of collectors from
-//   the host's /proc and /sys (read-only mounts), so the free tier's series budget is enough.
+//   the host's /proc and /sys (read-only mounts), so the free tier's series budget is enough. The disk is measured
+//   without mounting the host's root (task 51.12), see rootfs_path below.
 // * Logs: the JSON lines of the backend containers (api, workers, beat, migrate), read from Docker's json-file logs
 //   (a read-only mount of /var/lib/docker/containers, not the Docker socket: the socket would let the agent control
 //   every container). Only our own JSON lines leave the server - they are already masked by
@@ -40,7 +41,11 @@ prometheus.scrape "regence" {
 prometheus.exporter.unix "host" {
   procfs_path    = "/host/proc"
   sysfs_path     = "/host/sys"
-  rootfs_path    = "/host/root"
+  // The filesystem collector reads the host's mount table from procfs_path and measures each mount point at
+  // rootfs_path + mount point. The agent's own data volume lives in /var/lib/docker/volumes on the host's root
+  // filesystem - the one disk of the server, holding the database, its WAL archive and the backups - so it stands in for
+  // "/" without a mount of the whole host (task 51.12: that mount let a root process read every host file).
+  rootfs_path    = "/var/lib/alloy"
   set_collectors = ["cpu", "meminfo", "loadavg", "filesystem", "diskstats", "netdev"]
 
   // Docker makes a veth and a bridge per container: they would multiply the series for nothing.
@@ -54,7 +59,8 @@ prometheus.exporter.unix "host" {
 
   filesystem {
     fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$"
-    mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+)($|/)"
+    // Only "/" is measured (see rootfs_path): another mount point would be looked up inside the volume and not found.
+    mount_points_exclude = "^/.+"
   }
 }
 

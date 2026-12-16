@@ -184,8 +184,10 @@ jobs:
       - name: Prepare production .env
         run: |
           cp .env.example .env
-          sed -i '/^SECRET_KEY=/d; /^ENVIRONMENT=/d; /^HTTP_PORT=/d' .env
+          sed -i '/^SECRET_KEY=/d; /^ENVIRONMENT=/d; /^HTTP_PORT=/d; /^POSTGRES_PASSWORD=/d' .env
           echo "SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env
+          # Production refuses the example database password (task 45.20).
+          echo "POSTGRES_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" >> .env
           echo "HTTP_PORT=8080" >> .env
           # E2E registers three players, and when a failed scenario is retried, as many again:
           # the "5 registrations per hour per IP" limit only gets in the way on a throwaway stand.

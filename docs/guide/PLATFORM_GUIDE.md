@@ -60,6 +60,8 @@ summary. During the beta, sign-up may need an invite code.
   of pages. On a phone the menu opens as a panel.
 - **The way back** (under the header, on the left): every page that is not itself in the menu shows "← <the page above
   it>" - an event goes back to the list of player tournaments, its table to the event, a lesson to its course.
+- **Your game is on** (a green bar under the header): if you open another page during a live game, the bar names your
+  opponent and its **Back to the board** button returns you to the game in one click. It goes away when the game ends.
 - **Your avatar** (top right): Profile, Settings, Log out, Log out on all devices.
 - **Notifications** (the bell): challenges, correspondence moves, club homework, moderation decisions.
 - **Report a problem** sends a description and the technical trail of the page to the team.
@@ -74,17 +76,21 @@ Board pages never need scrolling: the board always fits the window.
 
 ## 4. Map of the site
 
+The **Play** menu has three sections: **Play now** (a new game), **Tournaments** (with people first, then with bots) and
+**Other modes**. The four tournament pages share a strip of tabs at the top, **With people** (arenas, tournaments by
+players) and **With bots** (tournaments with bots, the time machine), so you move between them in one click.
+
 | Menu | Page | Address | What you can do there |
 |---|---|---|---|
-| Play | New game | `/` | Play a person (lobby, quick pairing, invitation link) or a bot; the free board |
-| Play | Tournaments | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
-| Play | Arenas | `/arenas` | Timed arenas and Swiss events against people; the monthly league |
-| Play | Tournaments by players | `/events` | Tournaments any player organises: lists, the wizard, the organiser's tools (once the site turns them on) |
-| Play | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
-| Play | Masters of the past | `/masters` | Play individual historical masters |
-| Play | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
-| Play | Correspondence | `/correspondence` | Games with days per move (signed in) |
-| Play | Simultaneous exhibitions | `/simuls` | Host or join a simul (signed in) |
+| Play now | New game | `/` | Play a person (lobby, quick pairing, invitation link) or a bot; the free board |
+| Tournaments, with people | Arenas | `/arenas` | Timed arenas and Swiss events against people; the monthly league |
+| Tournaments, with people | Tournaments by players | `/events` | Tournaments any player organises: lists, the wizard, the organiser's tools (once the site turns them on) |
+| Tournaments, with bots | Tournaments with bots | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
+| Tournaments, with bots | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
+| Other modes | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
+| Other modes | Correspondence | `/correspondence` | Games with days per move (signed in) |
+| Other modes | Simultaneous exhibitions | `/simuls` | Host or join a simul (signed in) |
+| Other modes | Masters of the past | `/masters` | Play individual historical masters |
 | Puzzles | Rated, daily, timed, themes, defence, save the game, own mistakes | `/puzzles` | Puzzle modes (section 6) |
 | School | The big course | `/learn/course` | The full study programme, levels 0-5 |
 | School | Chess basics, mating patterns, endgame trainer, master games explained | `/learn/...` | Lessons and exercises |
@@ -114,6 +120,9 @@ privacy `/privacy`, terms `/terms`, moderation transparency `/transparency`, abo
 
 On **Play → New game** (`/`):
 
+- **The New game window** opens straight from the menu and starts with four choices: **Quick game** (a player of your
+  time control), **With a friend** (the invitation link or challenge), **A bot** and **Tournament now** (the current or
+  nearest arena in one click). Your last choice is remembered, so next time the window opens at its start step.
 - **Your activity.** Signed in, you see your last three months in the left column: one square per day, greener for
   more games, plus today's games, how many days in a row you have played and your best run of the year. A day not yet played does not
   break the run; the day changes at 00:00 UTC. The calendar hides while a game is on; the whole year is in your profile.
@@ -248,7 +257,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   returns you while entry is open (a conference match board cannot be left). The table comes first on the arena page,
   your row is marked and your place is named above it. After an arena game the board takes you back to the table by itself
   in five seconds (the big **Back to the tournament** button under the result counts them down and goes at once), opens it
-  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game. Under the table is the **tournament chat**: the participants write, anyone
+  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game. You may
+  play another game while you are in an arena: the New game window and the pages of tournaments with bots then remind you
+  that a game there pauses the arena (no new opponent comes until you are back) and offer the way back. Under the table is the **tournament chat**: the participants write, anyone
   signed in reads, and a line can be reported with its flag (it is off in kid mode).
 - **Tournaments by players** (`/events`; the menu item and the card on `/tournaments` appear once the site turns the
   feature on): any signed-in player may organise an arena (20-180 minutes) or a Swiss (3-15 rounds) with the wizard at
