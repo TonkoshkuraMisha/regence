@@ -1112,6 +1112,10 @@ async def save_bot_game(
         schedule_tournament_simulations_in_background(
             await tournament_service.mark_for_queue(db, tournament_game.tournament)
         )
+    # Plain values for the answer: a memory failure below rolls the session back, which expires every row loaded so far,
+    # and reading one afterwards would be a lazy load (MissingGreenlet - a 500 for a game that is already saved).
+    game_id = new_game.id
+    tournament_id = tournament_game.tournament.id if tournament_game else None
     # The bot's experience (task 32.1): opening lines - from any game from the initial position; rating - without help,
     # blindfold games and custom positions. A memory failure does not break the game: it is already saved.
     if payload.bot_id in BOT_INSTANCES and not personality_name and start_fen is None:
@@ -1120,14 +1124,14 @@ async def save_bot_game(
                                  current_user.id)
     # Background review: the game result is ready in advance, and personal puzzles are made from the player's mistakes (task
     # 13.5).
-    schedule_game_analysis_in_background(new_game.id)
+    schedule_game_analysis_in_background(game_id)
 
     return BotGameSaveResponse(
-        game_id=new_game.id,
+        game_id=game_id,
         status="finished",
         result=result,
         ladder=ladder_outcome,
-        tournament_id=tournament_game.tournament.id if tournament_game else None,
+        tournament_id=tournament_id,
         tournament_forfeit=tournament_forfeit,
         rating_before=rating_change.before if rating_change else None,
         rating_after=rating_change.after if rating_change else None,
