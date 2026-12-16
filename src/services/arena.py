@@ -22,9 +22,11 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   the status is closing); every game played is counted;
 * no-show: the first move is not made and the game is cancelled by timeout — a loss for the side to move, a
   win for the opponent; voluntary cancellation in an arena is forbidden; an agreed draw before EARLY_DRAW_PLIES half-moves — 0
-  points for both; a decisive game shorter than MIN_DECISIVE_PLIES half-moves (a resignation after 1.e4 e5) — 0 points for
-  both, no berserk bonus, no win and no streak (owner decision 15.12.2026, P2-14: two players cannot farm points); the
-  no-show is not a short game - it stays a win for the opponent; Swiss rounds keep every result;
+  points for both; a decisive game shorter than MIN_DECISIVE_PLIES half-moves (a resignation after 1.e4 e5) counts as usual
+  the first time a pair plays one in an arena, and a repeat brings 0 points to both, no berserk bonus, no win and no
+  streak (owner decisions 15.12 and 16.12.2026, P2-14 and TD-34: two players cannot farm points, one player cannot cost
+  the leader a win); an abandoned game and a fair-play verdict always count; the no-show is not a short game - it stays
+  a win for the opponent; Swiss rounds keep every result;
 * standings tie-break: performance in the arena, then fewer games, then the earlier joiner; a custom Swiss ranks by
   its organiser's tie-breaks first (ranked_with_tiebreaks, src/services/tiebreaks.py);
 * entry is open to everyone (owner decision of 17.11.2026, CLAUDE.md, rule 7): any registered
@@ -94,9 +96,14 @@ DIVISION_SIZE = 500
 SWISS_DIVISION_SIZE = 256
 # A draw by agreement before this number of half-moves (20 is 10 moves) brings no points in an arena.
 EARLY_DRAW_PLIES = 20
-# A decisive arena game shorter than this many half-moves brings no points to either side and no berserk bonus (owner
-# decision 15.12.2026, review finding P2-14): a win and a resignation after 1.e4 e5 must not farm the table.
+# A decisive arena game shorter than this many half-moves is a short game (owner decision 15.12.2026, review finding
+# P2-14): a win and a resignation after 1.e4 e5 must not farm the table. Since the owner decision of 16.12.2026 (TD-34,
+# option "c") only a repeat is voided - the first short game of a pair in an arena counts as usual (a quick mate, or an
+# opponent resigning to cost the leader a win, is a real result); farming needs the same pair again and again.
 MIN_DECISIVE_PLIES = 10
+# Short-game endings the winner did not arrange: the opponent's dropped connection and a fair-play verdict always count
+# (owner decision 16.12.2026, TD-34).
+SHORT_WIN_ALWAYS_COUNTS = frozenset({Termination.ABANDONED, Termination.FAIR_PLAY})
 # How many points a win with "berserk" adds.
 BERSERK_BONUS = 1
 # "Berserk" without increment is available only with a base above this one (a minute): in the 1+0 control it does not exist.
@@ -751,13 +758,37 @@ async def _locked_game(db: AsyncSession, game_id: int) -> ArenaGame | None:
     )).scalar_one_or_none()
 
 
+def short_game_voided(result: str, plies: int | None, termination: str | None, no_show: str | None,
+                      pair_had_short_game: bool) -> bool:
+    """
+    Whether a decisive arena game scores nothing as a repeated short game (P2-14, owner decisions 15.12 and 16.12.2026):
+    shorter than MIN_DECISIVE_PLIES, not a no-show (that win stands), not an ending in SHORT_WIN_ALWAYS_COUNTS, and the
+    same pair already finished a short decisive game in this arena. A checkmate counts as short too: a cooperative mate
+    in four is as easy to farm as a resignation.
+    """
+    short = result != GameResult.DRAW and no_show is None and plies is not None and plies < MIN_DECISIVE_PLIES
+    return short and termination not in SHORT_WIN_ALWAYS_COUNTS and pair_had_short_game
+
+
+async def _pair_had_short_game(db: AsyncSession, game: ArenaGame) -> bool:
+    """Whether the two players of this game already finished a short decisive game in the same arena (either colours)."""
+    pair = or_(and_(ArenaGame.white_id == game.white_id, ArenaGame.black_id == game.black_id),
+               and_(ArenaGame.white_id == game.black_id, ArenaGame.black_id == game.white_id))
+    found = await db.scalar(select(ArenaGame.id).where(
+        ArenaGame.arena_id == game.arena_id, ArenaGame.id != game.id, pair,
+        ArenaGame.result.is_not(None), ArenaGame.result != GameResult.DRAW,
+        ArenaGame.plies.is_not(None), ArenaGame.plies < MIN_DECISIVE_PLIES,
+    ).limit(1))
+    return found is not None
+
+
 async def on_game_finished(db: AsyncSession, game_id: int, result: str, termination: str | None = None,
                            plies: int | None = None, berserk_bonus: bool = True, no_show: str | None = None) -> bool:
     """
     An arena game has finished: points, streaks, counters (without commit). False — this is not an arena game or it is already
     counted.
     result is "1-0", "0-1" or a draw; termination and plies are needed for the early-draw-by-agreement rule and the
-    short-game rule (MIN_DECISIVE_PLIES - a checkmate too: a cooperative mate in four is as easy to farm as a resignation);
+    short-game rule (short_game_voided: a repeated short game of the same pair);
     berserk_bonus=False — a win without the berserk bonus (opponent's no-show). The game and the rows of both participants are
     taken under
     a lock (ordered by user_id so that crossing transactions do not wait for each other in a circle): points are not lost and
@@ -776,9 +807,10 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     # An agreed draw at the very start brings no points (and breaks the streak): the table is for games actually played.
     early_draw = (result == GameResult.DRAW and termination == Termination.DRAW_AGREEMENT
                   and plies is not None and plies < EARLY_DRAW_PLIES)
-    # A decisive game too short to be a game (P2-14), whatever its termination: a mate in four or a flag at ply 9 is as
-    # easy to arrange between two players as a resignation. The no-show path passes no plies, so its win stands.
-    too_short = result != GameResult.DRAW and no_show is None and plies is not None and plies < MIN_DECISIVE_PLIES
+    # A repeated short decisive game of the same pair (P2-14, TD-34): the first one counts, farming needs repeats. The
+    # pair's earlier games are finished rows of this arena; a player has one arena game at a time, so none is in flight.
+    too_short = short_game_voided(result, plies, termination, no_show,
+                                  pair_had_short_game=await _pair_had_short_game(db, game))
     void = early_draw or too_short
     game.result = result
     game.plies = plies
