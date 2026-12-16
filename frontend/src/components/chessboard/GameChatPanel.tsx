@@ -49,6 +49,9 @@ const FILL_TEXT = 'text-xs xl:text-base';
 const FILL_FLAG = 12;
 
 /** Game chat: message feed, quick replies and an input field. Visible only in PvP/spectating. */
+/** No message reported yet in this game (a shared empty set, so the mark does not change identity each render). */
+const NONE_REPORTED: ReadonlySet<number> = new Set();
+
 export function GameChatPanel({
     messages, chatInput, onChatInputChange, onSendMessage, onSendPreset, isSpectator, onLeaveSpectate, myName, gameId,
     fill = false,
@@ -57,15 +60,21 @@ export function GameChatPanel({
     // Kid mode (task 23.1): only quick phrases - free text is neither shown nor typed (the server refuses it in such a game).
     const kidMode = useKidMode();
     const shown = kidMode ? messages.filter((msg) => msg.preset) : messages;
+    // Both marks below belong to the game they were made in: the board keeps this panel mounted when a new game
+    // replaces the old one, and a block or a report must not carry over to it (cold audit 16.12).
     // Numbers of messages that have already been reported: a mark instead of the flag (also when sending failed).
-    const [reported, setReported] = useState<Set<number>>(new Set());
+    const [reportedIn, setReportedIn] = useState<{game: typeof gameId; indices: Set<number>}>({game: gameId, indices: new Set()});
+    const reported = reportedIn.game === gameId ? reportedIn.indices : NONE_REPORTED;
     const report = (index: number, sender: string, text: string) => {
+        const game = gameId;
         moderationApi.report({target: sender, kind: 'message', reason: 'abuse', message_text: text, game_id: gameId ?? null})
             .catch(showFailure())
-            .finally(() => setReported((s) => new Set(s).add(index)));
+            .finally(() => setReportedIn((s) => ({game, indices: new Set(s.game === game ? s.indices : []).add(index)})));
     };
     // The opponent this player blocked from the chat: the chat is closed from then on, so there is nothing to type into.
-    const [blockedName, setBlockedName] = useState<string | null>(null);
+    const [blockedIn, setBlockedIn] = useState<{game: typeof gameId; name: string} | null>(null);
+    const blockedName = blockedIn !== null && blockedIn.game === gameId ? blockedIn.name : null;
+    const setBlockedName = (name: string) => setBlockedIn({game: gameId, name});
     const writer = !isSpectator && blockedName === null;
     const feedRef = useRef<HTMLDivElement>(null);
     const atBottom = useRef(true);
