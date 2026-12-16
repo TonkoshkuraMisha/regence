@@ -214,7 +214,7 @@ export function ContinueTournaments() {
         <div className="shrink-0 flex flex-col gap-1" data-testid="continue-tournaments">
             {ready.slice(0, 3).map((s) => (
                 <Link key={s.id} to={`/tournaments/${s.id}`} data-testid={`continue-tournament-${s.id}`}
-                      className="flex items-center gap-2 rounded-md border border-amber-500/60 bg-amber-900/60 px-2.5 py-1.5 text-xs text-amber-100 hover:bg-amber-800/70">
+                      className="flex items-center gap-2 rounded-md border border-amber-500/60 bg-amber-900/60 px-2.5 py-1 text-xs text-amber-100 hover:bg-amber-800/70">
                     <Trophy size={14} className="text-amber-300 shrink-0"/>
                     <span className="truncate font-bold">{tournamentTitle(s, t)}</span>
                     <span className="ml-auto shrink-0">{t('tournaments.continueReady', {round: s.current_round})}</span>
