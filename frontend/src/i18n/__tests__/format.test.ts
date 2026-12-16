@@ -3,6 +3,8 @@
 // browser's, and each style gives exactly what the screen built by hand before, so moving a screen to it changes nothing
 // a player sees.
 
+import {format as formatWithDateFns, parseISO} from 'date-fns';
+import {enUS, uk as ukLocale} from 'date-fns/locale';
 import {describe, expect, it} from 'vitest';
 import {DATE_STYLES, dayKey, formatDate, formatNumber, type DateStyle} from '../format';
 import {LANGUAGES} from '../core';
@@ -69,5 +71,39 @@ describe('numbers and day keys', () => {
     it('a day key is the local calendar day', () => {
         expect(dayKey(LOCAL)).toBe('2026-12-11');
         expect(dayKey(ISO)).toBe('2026-12-11');
+    });
+});
+
+describe('the pattern styles print exactly what date-fns printed (task 48.10: the library left the first load)', () => {
+    const LOCALES = {en: enUS, uk: ukLocale} as const;
+    const PATTERNS = Object.entries(DATE_STYLES).flatMap(([style, spec]) => ('pattern' in spec ? [[style, spec.pattern]] : []));
+
+    it('covers every pattern style of the registry', () => {
+        expect(PATTERNS.map(([style]) => style)).toEqual(['day', 'dayTime', 'date', 'dateTime', 'long', 'longTime', 'mediumTime', 'time']);
+    });
+
+    it.each(LANGUAGES)('%s: every day of 2026 at every hour, and the first days of other years', (language) => {
+        const dates: Date[] = [];
+        for (let day = 0; day < 366; day += 1) dates.push(new Date(2026, 0, 1 + day, day % 24, (day * 7) % 60, 9));
+        for (let hour = 0; hour < 24; hour += 1) dates.push(new Date(2026, 11, 3, hour, 0), new Date(2026, 11, 23, hour, 59));
+        for (const year of [1900, 1999, 2000, 2025, 2099]) dates.push(new Date(year, 0, 1), new Date(year, 1, 28, 12, 0));
+        for (const date of dates) {
+            for (const [style, pattern] of PATTERNS) {
+                expect(formatDate(language, date, style as DateStyle), `${style} ${date.toString()}`)
+                    .toBe(formatWithDateFns(date, pattern, {locale: LOCALES[language]}));
+            }
+        }
+    });
+
+    it.each([
+        '2026-12-11', '2026-03-01', '2026-12-11T14:05:09', '2026-12-11T14:05:09.123', '2026-12-11T14:05:09.123456+00:00',
+        '2026-12-11T23:59:59.999999Z', '2026-12-11T00:30:00+02:00', '2026-12-11 14:05:09',
+    ])('reads the server string %s as date-fns parseISO does', (text) => {
+        expect(formatDate('en', text, 'dateTime')).toBe(formatWithDateFns(parseISO(text), 'd MMM yyyy, HH:mm'));
+        expect(dayKey(text)).toBe(formatWithDateFns(parseISO(text), 'yyyy-MM-dd'));
+    });
+
+    it('an invalid date is still an error, as it was', () => {
+        expect(() => formatDate('en', 'not a date', 'date')).toThrow(RangeError);
     });
 });
