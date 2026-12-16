@@ -404,6 +404,11 @@ export function TournamentView() {
                                     className={buttonClasses('primary', 'lg')}>
                                 {t('tournaments.playMyGame')}
                             </button>
+                            {/* Said before the game, not only after it (task 46.6): help during a tournament game is a
+                                loss (src/api/bots.py, tournament_forfeit). */}
+                            <p className="basis-full order-last text-xs text-boxwood/80" data-testid="tournament-fair-rule">
+                                {t('tournaments.fairRule')}
+                            </p>
                         </>
                     ) : botGamesRunning(tournament) && <span className="animate-pulse">{t('tournaments.botsPlaying')}</span>}
                     {!tournament.withdrawn && (
