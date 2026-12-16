@@ -3069,7 +3069,7 @@ POST (вхід, хід бота, вступ до черги, турнір) — �
 
 ### - [ ] Таск 39.89. P2: сервер — дрібне з холодного аудиту 16.12
 Холодний аудит 16.12 (зріз середи: турніри й арени, + `dev` `73ef5696`..`a1068335`, потяги 96–105).
-- `POST /profile/matchmaking/join` — 500 замість активної партії: `src/api/profile.py:387`
+- **Зроблено 16.12 (#1198):** ~~`POST /profile/matchmaking/join` — 500 замість активної партії~~ — id гравця береться як просте значення. Було: `src/api/profile.py:387`
   `_active_game_payload_or_none(db, current_user.id)` (і `:392` `_build_active_game_payload(..., current_user.id)`)
   читає `current_user` після того, як `matchmaker._create_game_record` відкотив сесію запиту (`matchmaker.py:639`
   `await session.rollback()` → `players_busy`, `join_queue` іде далі, `:397`/`:407` кидає `self_in_game`). Rollback
@@ -3117,7 +3117,7 @@ POST (вхід, хід бота, вступ до черги, турнір) — �
 - `frontend/src/components/nav/ActiveGameBar.tsx:33` `void fetchActiveGame().then(setGame)` без порядку відповідей:
   старіша відповідь, що прийшла пізніше, показує завершену партію (або ховає щойно почату) до 20 с
   (`ACTIVE_GAME_POLL_MS`).
-- `frontend/src/i18n/messages/uk.ts:3400` `pauseNotice`: «Ви граєте в турнірі «{arena}». Партія тут ставить її на
+- **Зроблено 16.12 (#1198):** «його» замість «її». Було: `frontend/src/i18n/messages/uk.ts:3400` `pauseNotice`: «Ви граєте в турнірі «{arena}». Партія тут ставить її на
   паузу» — «турнір» чоловічого роду: «його».
 - `frontend/src/services/arenas.ts:223-227` `isArenaStanding` не перевіряє `tiebreaks` (оголошено `:91`), а
   `ArenaPages.tsx:419` рендерить `{s.tiebreaks?.[code] ?? '—'}` — об'єкт у значенні валить сторінку арени.
