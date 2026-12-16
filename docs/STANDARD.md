@@ -1449,6 +1449,12 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 16.12.2026 - An alert on `increase()` of a labelled counter never sees the first event: prometheus_client creates the
+  series with the first `.labels(...).inc()`, at 1, and `increase()` needs an earlier sample to rise from. A training run
+  of the alerts (querying each rule's metrics in Grafana Cloud) found `regence_engine_busy_total` and
+  `regence_game_record_failures_total` with no series in production, so `RegenceEnginePoolBusy` and
+  `RegenceGameRecordFailing` would have stayed silent through a one-off failure. Create every label value at import.
+  (43.7) Guard: `tests/test_alert_counters_start_at_zero.py`.
 - 15.12.2026 - A test that sends N requests and expects the N+1-th refused depends on the wall clock when the limiter
   counts fixed windows: train 101's CI failed on the Patreon webhook test (`[200, 200, 200]`) because its requests
   straddled a minute. 17 such tests did not take the existing `freeze_rate_limit_window`. The window clock is now a seam

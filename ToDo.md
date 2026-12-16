@@ -128,7 +128,12 @@ Prometheus/Alertmanager не запущено, правила `alerts.yml` жо�
 Grafana» (імпорт `/api/convert/`, папка `regence`), точка контакту — пошта власника (`regence-email`, типова політика);
 пробний лист дійшов 15.12. `load_alert_rules.sh` пише туди ж (токен сервісного акаунта, `GRAFANA_ALERTING_TOKEN_FILE`).
 Сервісний акаунт `regence-alert-rules` створено, скрипт перевірено на сервері (3 групи, 19 правил, усі здорові).
-**Залишилось:** навчальне спрацювання кожної тривоги; після релізу #1168 — `up -d --force-recreate alloy` (мітка
+**Зроблено 16.12 (навчальний прохід):** у Grafana для кожного з 19 правил перевірено, що його метрики мають ряди.
+Знайдено ваду: лічильники з міткою `kind` (`regence_engine_busy_total`, `regence_game_record_failures_total`) з'являлися
+лише з першим збоєм, одразу зі значенням 1, тож `increase()` того збою не бачив — `RegenceEnginePoolBusy` і
+`RegenceGameRecordFailing` мовчали б; тепер ряди створюються з нулем (`test_alert_counters_start_at_zero.py`).
+`regence_ws_action_seconds` з'явиться з першим ходом людини через сокет (боти ходять без нього).
+**Залишилось:** навчальне спрацювання кожної тривоги з листом; після релізу #1168 — `up -d --force-recreate alloy` (мітка
 `job="node"`), а політику `regence-rules` у Grafana можна видалити.
 
 ### - [x] Таск 43.8. P1: контейнери без меж і без самовідновлення (R-08)
