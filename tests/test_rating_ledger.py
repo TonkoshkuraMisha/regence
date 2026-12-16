@@ -15,7 +15,7 @@ from src.models.game import Game, GameStatus
 from src.models.moderation import Report
 from src.models.rating_history import RatingHistory
 from src.models.user import User
-from src.services import moderation, rating_ledger
+from src.services import moderation, notifications, rating_ledger
 from src.services.game_state import state_manager
 from tests.moderators import ACTING_MODERATOR
 
@@ -92,8 +92,13 @@ async def test_marking_a_cheater_gives_the_victims_their_rating_back_once(db_ses
     (refund,) = await _rows(db_session, game.id, kind="compensation")
     assert (refund.user_id, refund.delta, refund.rating_after) == (victim.id, lost, 1500)
 
-    # A second marking (another report, an appeal decided again) does not pay twice.
-    assert await rating_ledger.compensate_cheater_victims(db_session, cheater.id) == 0
+    # The victim is told (task 46.6): the category, the points and their own name for the link to the chart.
+    notices = (await notifications.latest(db_session, victim.id))["items"]
+    assert [(n["kind"], n["payload"]) for n in notices] == [
+        ("rating_returned", {"category": "blitz", "points": lost, "username": "led_victim"})]
+
+    # A second marking (another report, an appeal decided again) does not pay twice, and so tells no one again.
+    assert await rating_ledger.compensate_cheater_victims(db_session, cheater.id) == []
     await db_session.commit()
     await db_session.refresh(victim)
     assert victim.blitz_rating == 1500

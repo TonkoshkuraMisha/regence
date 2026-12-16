@@ -46,14 +46,15 @@ logger = logging.getLogger(__name__)
 # joined - to the coach, a new homework - to the students), a moderator's decision against the player with its reason
 # (moderation_action, DSA) and the fair-play flag set or removed, with the reason (fair_play_flag, task 36.5), custom
 # tournaments (sprint 47: an invitation, a tournament the organiser cancelled - to its players, a player the organiser
-# removed - to that player, with the reason code). A new
+# removed - to that player, with the reason code), and the rating an opponent found cheating took and that came back
+# (rating_returned, task 46.6). A new
 # kind is added here and to the client catalogues; an unknown kind is a programmer error (assert in ``record``). A kind by
 # which one player reaches another also goes into CONTACT_KINDS (record then requires its actor_id).
 KINDS = ("challenge", "rematch", "tournament_round", "report_answer", "workout_reminder", "post_comment",
          "arena_reminder", "arena_podium", "legends_week", "correspondence_challenge", "correspondence_accepted",
          "correspondence_move", "correspondence_draw", "correspondence_over", "correspondence_reminder", "simul_started",
          "club_joined", "club_assignment", "moderation_action", "fair_play_flag", "event_invite", "event_cancelled",
-         "event_removed")
+         "event_removed", "rating_returned")
 # The payload keys that hold another player's username, per kind (task 51.2, GDPR): when that player's account is
 # anonymised, account_names.scrub rewrites these keys in everyone's notifications to the anonymous name. A guard test
 # (tests/test_account_name_scrub.py) fails when the code fills a payload key from a username that is not listed here.
@@ -62,6 +63,8 @@ NAME_KEYS: dict[str, tuple[str, ...]] = {
     "correspondence_accepted": ("opponent",), "correspondence_move": ("opponent",),
     "correspondence_draw": ("opponent",), "correspondence_reminder": ("opponent",),
     "club_joined": ("username",), "simul_started": ("host",),
+    # The addressee's own name: the link to their rating chart (task 46.6).
+    "rating_returned": ("username",),
 }
 # The kinds by which one player reaches another (an actor is named): a block closes them, so record drops them when one
 # stands between the actor and the addressee. The personal invitations among them also follow kid mode (may_invite).

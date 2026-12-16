@@ -2933,6 +2933,7 @@ export const en = {
             moderatorNote: 'The moderator wrote: “{note}”.',
             fairPlayFlagged: 'A moderator marked your account for unfair play: “{note}”. Rated play, arenas and leaderboards are closed. Open it to appeal.',
             fairPlayCleared: 'The unfair-play mark on your account has been removed. Everything is open again.',
+            ratingReturned: 'A past opponent was found to play unfairly: the rating you lost to them is back, +{points} ({category}).',
             reportAnswer: 'An answer to your report',
             postComment: 'New comment from {from} on your post',
         },

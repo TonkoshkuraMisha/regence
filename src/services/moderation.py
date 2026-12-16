@@ -439,6 +439,7 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     if decision is not None and decision.moderator_id == moderator.id:
         raise DomainError("appeal_same_moderator")  # another person reviews an objection (the Terms, section 8)
     target = await db.get(User, item.target_id)
+    returned: list[tuple[int, JsonObject | None]] = []
     if decision is not None and action == "overturn":
         await _overturn(db, decision, target)
     if target is not None:
@@ -450,7 +451,12 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
             # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows). The ledger
             # locks this player and the victims together in id order first, and only then is the mark written: a
             # write before it would lock this player's row early and could deadlock with a finishing game (review 2).
-            await rating_ledger.compensate_cheater_victims(db, target.id)
+            refunds = await rating_ledger.compensate_cheater_victims(db, target.id)
+            # Each of them is told, in this same transaction (task 46.6); delivered after the commit below.
+            for refund in refunds:
+                returned.append((refund.user_id, await notifications.record(
+                    db, refund.user_id, "rating_returned",
+                    {"category": refund.category, "points": refund.points, "username": refund.username}, commit=False)))
             target.is_cheater = True
             # Their arena places go to the others (task 41.5): the podiums are written again without them.
             await db.flush()
@@ -476,6 +482,8 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     db.add(ModerationLogEntry(moderator_id=moderator.id, report_id=item.id, target_id=item.target_id, action=action,
                               note=note, created_at=item.resolved_at))
     await db.commit()
+    for user_id, notice in returned:
+        await notifications.deliver(user_id, notice)
     if item.reporter_id is not None:
         await notifications.push(db, item.reporter_id, "report_answer", {"report_id": item.id, "action": action})
     if action in PENALTIES and item.kind in CONDUCT_KINDS and target is not None and target.id != item.reporter_id:

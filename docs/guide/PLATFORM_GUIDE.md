@@ -424,7 +424,7 @@ support. The link sets a new code; kid mode stays on.
 - Using outside help (an engine, another person) in a game against a person is forbidden.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
-  back.
+  back: a notification says how much, and the rating chart shows the point.
 - A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
   link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a

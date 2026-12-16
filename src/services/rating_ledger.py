@@ -10,9 +10,13 @@ victims of a cheater.
   who lost rating to that player in a rated game gets the lost points back - a "compensation" row and the same change of
   the current rating. Idempotent: a game already compensated for that opponent is skipped (and the unique key refuses a
   duplicate anyway). History is never rewritten; a later appeal that clears the player does not take compensations back
-  (owner decision 7.5: a false ban must not harm the victims twice).
+  (owner decision 7.5: a false ban must not harm the victims twice). It returns the refunds summed per opponent and
+  rating category, so the caller can tell each opponent (task 46.6: a rating that changes without a word is a silent
+  rule).
 Pure arithmetic only; the caller commits.
 """
+
+from dataclasses import dataclass
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,10 +45,20 @@ def record_game(db: AsyncSession, game: Game, category: RatingCategory,
         record_side(db, game.id, user_id, category, before, delta)
 
 
-async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> int:
+@dataclass(frozen=True)
+class Refund:
+    """The rating points one opponent got back in one category by one compensation run."""
+    user_id: int
+    username: str
+    category: str
+    points: int
+
+
+async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> list[Refund]:
     """
     Gives back the rating every opponent lost in rated games against cheater_id (see the module description).
-    Returns how many compensations were added; the caller commits.
+    Returns the refunds added now, one per opponent and category (empty when there was nothing left to give back);
+    the caller commits.
     """
     games = (await db.execute(select(Game).where(
         Game.status == GameStatus.COMPLETED,
@@ -55,7 +69,7 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> int:
         ),
     ).order_by(Game.id))).scalars().all()
     if not games:
-        return 0
+        return []
     done = set((await db.execute(select(RatingHistory.game_id, RatingHistory.user_id).where(
         RatingHistory.kind == "compensation", RatingHistory.game_id.in_([g.id for g in games]),
     ))).all())
@@ -72,7 +86,7 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> int:
         .execution_options(populate_existing=True))).scalars()}
     victims = {uid: locked[uid] for uid in victim_ids if uid in locked}
 
-    added = 0
+    added: dict[tuple[int, str], int] = {}
     for game in games:
         victim_id = victim_of(game)
         lost = game.black_rating_delta if game.white_player_id == cheater_id else game.white_rating_delta
@@ -87,5 +101,5 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> int:
         setattr(victim, f"{category}_rating", before + refund)
         db.add(RatingHistory(game_id=game.id, user_id=victim_id, kind="compensation", category=category,
                              rating_before=before, rating_after=before + refund, delta=refund))
-        added += 1
-    return added
+        added[victim_id, category] = added.get((victim_id, category), 0) + refund
+    return [Refund(user_id, victims[user_id].username, category, points) for (user_id, category), points in added.items()]
