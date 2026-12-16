@@ -98,7 +98,7 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
                  now: datetime | None = None) -> JsonObject:
     """
     Announce a tournament. Refusals: events_off, event_fair_play (the fair-play flag), writing_banned (a communication
-    ban - the name and description are read by others), text_flagged, invalid_time_control and the codes of
+    ban - the name and description are read by others), text_offensive, invalid_time_control and the codes of
     event_rules.check_new_event (the limits of tournaments ahead and created in a day among them).
     """
     ensure_enabled()
@@ -121,7 +121,7 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
         spec = replace(spec, title=kid_title(base_ms, inc_ms))
     title = club_rules.clean(spec.title)
     description = club_rules.free_text(spec.description, event_rules.DESCRIPTION_MAX)
-    club_rules.free_text(title, event_rules.TITLE_LENGTH[1])  # only the civility check (text_flagged) of the name
+    club_rules.free_text(title, event_rules.TITLE_LENGTH[1])  # only the civility check (text_offensive) of the name
     spec = replace(spec, title=title, description=description, base_time_ms=base_ms, increment_ms=inc_ms)
     games = await _organiser_games(db, organizer, spec)
     event_rules.check_new_event(spec, games, await _upcoming(db, organizer.id, now), now,

@@ -89,3 +89,17 @@ def test_a_missing_rule_wins_over_an_unreadable_branch(monkeypatch: pytest.Monke
     monkeypatch.setattr(subprocess, "run", _gh({"dev": "[]", "master": "{\"message\": \"Not Found\"}"}))
     assert check_branch_protection.main(["--repo", "o/r"]) == check_branch_protection.EXIT_UNPROTECTED
 
+
+
+def test_a_hanging_gh_is_cut_off(monkeypatch) -> None:
+    """Cold audit 16.12, #8: `gh api` runs with a timeout; one that hangs is reported as unreadable rules."""
+    seen: dict[str, Any] = {}
+
+    def hangs(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.update(kwargs)
+        raise subprocess.TimeoutExpired(args, kwargs.get("timeout") or 0)
+
+    monkeypatch.setattr(subprocess, "run", hangs)
+    with pytest.raises(check_branch_protection.RulesUnreadable):
+        check_branch_protection.fetch_rules("owner/repo", "dev")
+    assert seen.get("timeout") == check_branch_protection.GH_TIMEOUT_S

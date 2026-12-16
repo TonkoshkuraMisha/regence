@@ -165,6 +165,12 @@ describe('arena answers', () => {
         expect(isArenaDetail({...card, standings: [], me: {joined: 'yes', waiting: false}})).toBe(false);
         expect(isArenaDetail(card)).toBe(false);
     });
+
+    it("a custom Swiss's tie-breaks are numbers by code (cold audit 16.12: the page renders them as they come)", () => {
+        expect(isArenaDetail({...card, standings: [{...row, tiebreaks: {buchholz: 7.5, wins: 3}}], me})).toBe(true);
+        expect(isArenaDetail({...card, standings: [{...row, tiebreaks: {buchholz: {x: 1}}}], me})).toBe(false);
+        expect(isArenaDetail({...card, standings: [{...row, tiebreaks: [1, 2]}], me})).toBe(false);
+    });
 });
 
 describe('simul answers', () => {

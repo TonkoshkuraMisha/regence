@@ -18,7 +18,9 @@ game. Byes - the odd field's bye and a round the player asked to sit out - are r
   contribution leaves 0;
 - sonneborn_berger: for every game, the opponent's final points times the player's result (a win - all, a draw - half);
   a bye has no opponent to weigh and adds nothing;
-- wins: games won over the board (a bye is not a win);
+- wins: games won - over the board or by an opponent's forfeit for being busy in another game (recorded as 1-0 / 0-1,
+  owner decision 15.12.2026, arena._score_unplayed; cold audit 16.12 found the old "over the board only" wording); a bye
+  is not a win;
 - direct_encounter: within a group of players in the standings with the same points, the points each scored against
   the others of the group - only when every two of them have met; otherwise nobody in the group gets it (0), as in the
   regulations. The group is formed by points alone, not by the tie-breaks before this one (simplified); a player left

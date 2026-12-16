@@ -25,7 +25,8 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   points for both; a decisive game shorter than MIN_DECISIVE_PLIES half-moves (a resignation after 1.e4 e5) — 0 points for
   both, no berserk bonus, no win and no streak (owner decision 15.12.2026, P2-14: two players cannot farm points); the
   no-show is not a short game - it stays a win for the opponent; Swiss rounds keep every result;
-* standings tie-break: performance in the arena, then fewer games, then the earlier joiner;
+* standings tie-break: performance in the arena, then fewer games, then the earlier joiner; a custom Swiss ranks by
+  its organiser's tie-breaks first (ranked_with_tiebreaks, src/services/tiebreaks.py);
 * entry is open to everyone (owner decision of 17.11.2026, CLAUDE.md, rule 7): any registered
   player joins any arena — without a threshold of games played and without arenas "only up to such-and-such rating". Entry is
   closed
@@ -544,8 +545,9 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     block between them are never paired, and a pair whose start is refused for the moment (RETRY_PAIRING_CODES) leaves
     both waiting, the busy opponent excepted (task 42.7); when the opponent is the one who cannot start, the next nearest
     waiting one is tried, up to MAX_PAIRING_ATTEMPTS (task 51.6). A presser in a live game outside this arena is refused
-    with SELF_BUSY and not put on the line. Swiss and match rounds (advance_swiss) pair by the standings and do not look
-    at blocks: a round is not a choice of opponent, and skipping a pairing would break it.
+    with SELF_BUSY and not put on the line. Swiss and match rounds (advance_swiss) pair by the standings: a site round
+    does not look at blocks (a round is not a choice of opponent), a custom Swiss keeps blocked and forbidden pairs apart
+    while another complete pairing exists (task 47.3c, _pairs_to_avoid).
     """
     from src.services.connection_manager import manager
     from src.services.game_state import state_manager

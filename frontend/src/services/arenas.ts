@@ -4,7 +4,7 @@
 // (src/services/arena.py), the per-conference schedule — src/services/arena_schedule.py. The client only displays.
 
 import {apiChecked, apiRequest} from './http';
-import {arrayOf, isBoolean, isNumber, isString, nullable, shape} from './responseShape';
+import {arrayOf, isBoolean, isNumber, isString, nullable, recordOf, shape} from './responseShape';
 import type {Guard} from './responseShape';
 
 /** closing (33.1): no more pairings — the last games are finishing or time until the end is running; results — in finished. */
@@ -223,7 +223,9 @@ export const isArenaInfo: Guard<ArenaInfo> = shape<ArenaInfo>(ARENA_CARD, ARENA_
 const isArenaStanding: Guard<ArenaStanding> = shape<ArenaStanding>(
     {place: nullable(isNumber), score: isNumber},
     {username: nullable(isString), bot: isBoolean, games: isNumber, wins: isNumber, fire: isBoolean, rating: isNumber,
-        performance: nullable(isNumber), sheet: arrayOf(isNumber), fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber)},
+        performance: nullable(isNumber), sheet: arrayOf(isNumber), fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber),
+        // A custom Swiss's tie-breaks by code: the page renders the values as they come (cold audit 16.12).
+        tiebreaks: recordOf(isNumber)},
 );
 /** The arena page (GET /arenas/{id}): the card, the standings and the player's state. */
 export const isArenaDetail: Guard<ArenaDetail> = shape<ArenaDetail>(
