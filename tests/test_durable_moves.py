@@ -135,7 +135,7 @@ async def test_the_queue_entry_stays_when_a_newer_move_arrives_during_the_copy(r
 async def test_a_finished_game_is_left_as_finish_game_wrote_it(real_redis, session_factory, db_session):
     game, white, _ = await _make_game(db_session)
     await state_manager.process_atomic_move(game.id, white.id, "cmd-1", "e2e4")
-    game.status, game.pgn = GameStatus.COMPLETED, "final record"
+    game.status, game.result, game.pgn = GameStatus.COMPLETED, "1-0", "final record"
     await db_session.commit()
     await state_manager.mark_db_sync_pending(game.id)
 
