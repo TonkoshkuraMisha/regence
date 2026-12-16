@@ -1206,7 +1206,7 @@ export const en = {
     ladder: {
         loadFailed: 'Could not load the ladder',
         startFailed: 'Could not start the game',
-        intro: 'A separate rating for games against bots — no engine hints and no take-backs. Beating the current opponent unlocks the next one.',
+        intro: 'A separate rating for games against bots — no engine hints, no position analysis and no take-backs: a game with one of them stays in your archive but does not count. Beating the current opponent unlocks the next one.',
         rating: 'Ladder rating',
         next: 'Next: {name}',
         beaten: 'beaten',
@@ -4704,6 +4704,7 @@ export const en = {
         buchholz: 'Buchholz',
         player: 'Player',
         playMyGame: 'Play my game',
+        fairRule: 'During a tournament game the engine, position analysis, the coach and take-backs are closed: using one counts the game as a loss.',
         botsPlaying: 'The other games of the round are being played…',
         waitingForYou: 'Your game decides the round.',
         viewGame: 'Game',

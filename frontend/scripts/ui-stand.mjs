@@ -14,7 +14,8 @@
 // up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end), --path (default "/": another
 // page opened during the live game), --click (a data-testid clicked before the shot), --idle (no live game: the hall as a
 // player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
-// calendar with a quarter of games, open challenges, games in progress with bots and three bot tournaments waiting). The replaced answers are the minimum the game page reads at start
+// calendar with a quarter of games, open challenges, games in progress with bots and three bot tournaments waiting), --tournament (a tournament with bots where the player's game waits, at
+// --path /tournaments/7; task 46.6). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -35,6 +36,7 @@ const {values: opt} = parseArgs({options: {
     idle: {type: 'boolean', default: false},
     'in-arena': {type: 'boolean', default: false},
     hall: {type: 'boolean', default: false},
+    tournament: {type: 'boolean', default: false},
 }});
 /** --hall: a quarter of game days ending today (the hall's activity calendar), a busy lobby and three waiting tournaments. */
 const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
@@ -47,6 +49,18 @@ const QUEUE = ['Kosh_from_Vorlon', 'Morphy_fan', 'Tal1960'].map((username, i) =>
     rating: 1400 + i * 50, base_time_ms: 180_000, increment_ms: 2_000, rated: true, category: 'blitz'}));
 const READY = [1883, 1911, 1870].map((year, i) => ({id: 50 + i, format: 'round_robin', size: 8, status: 'active',
     created_at: new Date().toISOString(), my_place: null, event_key: null, current_round: 2 + i, my_game_ready: true}));
+/** --tournament: GET /tournaments/7 - a round robin with the player's game of round 1 waiting (open --path /tournaments/7). */
+const seat = (n, kind, botKey, rating) => ({seat: n, kind, bot_key: botKey, user_id: kind === 'user' ? 1 : null,
+    personality_name: null, rating, place: null, eliminated_round: null, config: null});
+const tgame = (id, round, board, white, black, result = null) => ({id, round, board, stage: 'main', white_seat: white,
+    black_seat: black, base_time_ms: 300_000, increment_ms: 2_000, result, game_id: result ? id + 100 : null});
+const TOURNAMENT = {id: 7, format: 'round_robin', size: 4, status: 'active', base_time_ms: 300_000, increment_ms: 2_000,
+    current_round: 1, created_at: new Date().toISOString(), finished_at: null, my_seat: 4, withdrawn: false,
+    players: [seat(1, 'bot', 'morphy', 2150), seat(2, 'bot', 'anderssen', 2100), seat(3, 'bot', 'philidor', 1850),
+        seat(4, 'user', null, 1379)],
+    games: [tgame(1, 1, 1, 1, 4), tgame(2, 1, 2, 2, 3, '1-0'), tgame(3, 2, 1, 4, 3), tgame(4, 2, 2, 1, 2)],
+    standings: [2, 1, 4, 3].map((n, i) => ({seat: n, points: i === 0 ? 1 : 0, head_to_head: 0, sonneborn_berger: 0,
+        place: i + 1}))};
 /** --in-arena: the player has joined a running arena (GET /arenas/mine names it; the pause warning, task 48.24). */
 const MY_ARENA = {id: 41, schedule_key: null, format: 'arena', status: 'running', base_time_ms: 180_000, increment_ms: 2_000,
     starts_at: new Date(Date.now() - 600_000).toISOString(), ends_at: new Date(Date.now() + 3_000_000).toISOString(), players: 12};
@@ -78,6 +92,7 @@ await page.route('**/api/v1/**', (route) => {
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY} : {}),
+        ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
     };
     if (opt.hall && path.endsWith('/activity')) {
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(ACTIVITY)});
