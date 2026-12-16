@@ -30,7 +30,7 @@ from src.models.game_outcome import GameResult
 from src.models.personality import BotPersonality
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.models.user import User
-from src.services import product_metrics
+from src.services import product_metrics, rating_ledger
 from src.services import tournament_rules as rules
 from src.services.bots.archetypes import ARCHETYPE_PREFIX, ARCHETYPES_BY_KEY
 from src.services.bots.calibration import strength_of
@@ -448,6 +448,15 @@ class RatingChange:
     delta: int
 
 
+def forfeit_rating(db: AsyncSession, user_id: int, played: PlayerGame, change: RatingChange | None) -> None:
+    """
+    Writes a forfeit's rating change to the ledger (cold audit 16.12.2026, item 5): the forfeit has no game row, so the
+    ledger row names the tournament game. Nothing for an unrated forfeit (change is None - the fair-play flag).
+    """
+    if change is not None:
+        rating_ledger.record_forfeit(db, played.game.id, user_id, change.category, change.before, change.delta)
+
+
 async def locked_rated_user(db: AsyncSession, user_id: int) -> User:
     """
     The player's row read fresh under its lock before a rating change (task 43.14, P2-15): a tournament result, a forfeit
@@ -634,7 +643,8 @@ async def start_player_game(
             return StartResult(played, already_started=True, forfeited=False)
         await ladder.clear_session(user.id, "tournament")
         # An abandoned game is a rated loss (the user comes from this same session, otherwise the change will not be written).
-        apply_rating(await locked_rated_user(db, user.id), played, loss_for(played.color))
+        forfeit_rating(db, user.id, played, apply_rating(await locked_rated_user(db, user.id), played,
+                                                         loss_for(played.color)))
         await record_result(db, played.tournament, played.game, loss_for(played.color))
         return StartResult(played, already_started=True, forfeited=True)
     # The start claims the game with one conditional UPDATE (task 45.17, B-7): two devices at once both found
@@ -712,5 +722,6 @@ async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None
             seats = {p.seat: p for p in await players_of(db, tournament.id)}
             opponent = seats[game.black_seat if color == "white" else game.white_seat]
             fresh = await locked_rated_user(db, user.id)
-            apply_rating(fresh, PlayerGame(tournament, game, color, opponent), loss_for(color))  # type: ignore[arg-type]
+            played = PlayerGame(tournament, game, color, opponent)  # type: ignore[arg-type]
+            forfeit_rating(db, user.id, played, apply_rating(fresh, played, loss_for(color)))
         await record_result(db, tournament, game, loss_for(color))

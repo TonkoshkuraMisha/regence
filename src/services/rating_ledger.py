@@ -3,6 +3,9 @@ The rating ledger service (task 35.4): records every rating change as a row of r
 victims of a cheater.
 
 - record_side: one player's row - a tournament game against a bot (src/api/bots.py), which has no bot side (task 46.7).
+- record_forfeit: one player's row for a tournament game with bots lost without a game record - a confirmed restart of
+  a started game or a withdrawal with one (src/services/tournaments.py; cold audit 16.12.2026, item 5): kind "forfeit",
+  the tournament game instead of a game.
 - record_game: the two rows of a finished rated game, added to the session of finish_game (src/services/game_state.py)
   so they commit in the same transaction as the result and the new ratings; UNIQUE(game_id, user_id, kind) refuses a
   second application.
@@ -30,6 +33,16 @@ def record_side(db: AsyncSession, game_id: int, user_id: int, category: str, bef
     has only the player's side (task 46.7: the rating chart reads its games and this ledger).
     """
     db.add(RatingHistory(game_id=game_id, user_id=user_id, kind="game", category=category,
+                         rating_before=before, rating_after=before + delta, delta=delta))
+
+
+def record_forfeit(db: AsyncSession, tournament_game_id: int, user_id: int, category: str, before: int,
+                   delta: int) -> None:
+    """
+    Adds the ledger row of a forfeit in a tournament with bots: no game row exists, so the row names the tournament
+    game; UNIQUE(tournament_game_id, user_id, kind) refuses a second one.
+    """
+    db.add(RatingHistory(tournament_game_id=tournament_game_id, user_id=user_id, kind="forfeit", category=category,
                          rating_before=before, rating_after=before + delta, delta=delta))
 
 

@@ -58,6 +58,24 @@ async def test_abandoned_game_is_a_rated_loss(client, token_user_1, test_user_1,
     assert start(client, token_user_1, t, game, "forfeit").json()["forfeited"] is True
     after, games_after = await _rating(db_session, test_user_1.id)
     assert after < before and games_after == games + 1
+    # Cold audit 16.12.2026, item 5: the forfeit has no game row, and its change is in the ledger all the same.
+    assert await _forfeit_rows(db_session, test_user_1.id) == [(game["id"], before, after)]
+    # The rating chart shows it: a point without a game that leads to the tournament.
+    history = client.get(f"/api/v1/profile/{test_user_1.username}/rating-history", params={"category": CATEGORY},
+                         headers=auth(token_user_1)).json()
+    forfeit = [p for p in history["points"] if p["kind"] == "forfeit"]
+    assert forfeit == [{"game_id": None, "finished_at": forfeit[0]["finished_at"], "rating": after,
+                        "delta": after - before, "color": None, "result": None, "kind": "forfeit",
+                        "tournament_id": t["id"]}]
+
+
+async def _forfeit_rows(db, user_id: int) -> list[tuple[int, int, int]]:
+    """The player's forfeit rows of the ledger: (tournament game, rating before, rating after)."""
+    from src.models.rating_history import RatingHistory
+    rows = (await db.execute(select(RatingHistory).where(RatingHistory.user_id == user_id,
+                                                         RatingHistory.kind == "forfeit"))).scalars().all()
+    assert all(row.game_id is None and row.category == CATEGORY for row in rows)
+    return [(row.tournament_game_id, row.rating_before, row.rating_after) for row in rows]
 
 
 async def test_withdrawal_rates_only_the_started_game(client, token_user_1, test_user_1, db_session):
@@ -73,6 +91,7 @@ async def test_withdrawal_rates_only_the_started_game(client, token_user_1, test
     client.post(f"/api/v1/tournaments/{t2['id']}/withdraw", headers=auth(token_user_1))
     after, games_after = await _rating(db_session, test_user_1.id)
     assert after < before and games_after == games + 1          # only the started game counts
+    assert await _forfeit_rows(db_session, test_user_1.id) == [(game["id"], before, after)]
 
 
 async def test_a_flagged_players_bot_tournament_games_are_unrated(client, token_user_1, test_user_1, db_session,
