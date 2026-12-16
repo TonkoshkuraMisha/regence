@@ -3066,6 +3066,63 @@ POST (вхід, хід бота, вступ до черги, турнір) — �
 (`populate_existing`), частка черги рахується з того, що закомітив інший воркер.
 **Зроблено 15.12 (експорт):** JSON експорту кодується в потоці (`asyncio.to_thread`), з'єднання пулу звільнене.
 
+### - [ ] Таск 39.89. P2: сервер — дрібне з холодного аудиту 16.12
+Холодний аудит 16.12 (зріз середи: турніри й арени, + `dev` `73ef5696`..`a1068335`, потяги 96–105).
+- `POST /profile/matchmaking/join` — 500 замість активної партії: `src/api/profile.py:387`
+  `_active_game_payload_or_none(db, current_user.id)` (і `:392` `_build_active_game_payload(..., current_user.id)`)
+  читає `current_user` після того, як `matchmaker._create_game_record` відкотив сесію запиту (`matchmaker.py:639`
+  `await session.rollback()` → `players_busy`, `join_queue` іде далі, `:397`/`:407` кидає `self_in_game`). Rollback
+  гасить рядок — лінивий запит, `MissingGreenlet`. Це той самий подвійний вхід WS+HTTP (39.85); 486f8f69 виправив
+  сусідній `accept_challenge_http`, а цей — ні. Партія доходить через `match_found`, але HTTP відповідає 500.
+  Зробити: `user_id = current_user.id` до `join_queue`; тест, що спершу ловить `MissingGreenlet`.
+- `src/services/game_state.py:1871-1875`: коментар «The PGN date by the injected clock, like every other time of a
+  game (task 39.46)», але `db_game.finished_at = func.now()` — час бази; аборт (`:2331`) бере `clock_datetime(self.clock)`.
+  Дата PGN і `finished_at` однієї партії можуть розійтися (північ, тест із зсунутим годинником). Зробити: інжектований
+  годинник і тут (клас 7/8).
+- `src/services/civility.py:202` `check_quota(..., now=...)` бере інжектований час, а `restricted()` (`:177`
+  `now = datetime.now(UTC)`) — справжній: межа «новачок / порушник» не перевіряється тестом із годинником (ворота 4).
+  Зробити: передавати `now` у `restricted`.
+- Блок не закриває домашні завдання тренера: `src/services/clubs.py:405` `notifications.record(db, student.id,
+  "club_assignment", payload, commit=False)` без `actor_id`, а `notifications.CONTACT_KINDS` (`:68`) не має
+  `club_assignment`. Дитина, що заблокувала тренера, далі отримує дзвіночок і Web Push із текстом тренера (назва
+  завдання). Рішення власника: членство в клубі — канал, який блок не закриває (тоді записати в докстрінг
+  `contact_rules`), чи додати `club_assignment` з `actor_id=coach.id`.
+- Рейтинг за неявку / вихід із турніру з ботами не потрапляє в журнал рейтингу: `src/services/tournaments.py:637`
+  і `:715` `apply_rating(...)` відкидають `RatingChange`, рядка `rating_history` немає (його й нема куди писати —
+  `RatingHistory.game_id` не NULL, партії в `games` тут немає), а `rating_ledger.py:2` каже «records every rating
+  change». Графік рейтингу (46.7) розходиться з `users.*_rating`. Зробити: рядок журналу (або виправити докстрінг і
+  записати межу).
+- Тай-брейк `wins` рахує неіграні перемоги: `src/services/tiebreaks.py:21` «games won over the board (a bye is not a
+  win)», а `arena._score_unplayed` (`arena.py:1140`) записує неявку зайнятого гравця як `1-0`/`0-1` «as a result for the
+  tie-breaks», і `_played_games` її пропускає. Зробити: вирішити (FIDE рахує перемоги за неявкою окремо) і привести
+  код і докстрінг до одного.
+- `src/core/observability.py:270` `logger.debug("WAL archive metric failed: ...")`: читання `pg_stat_archiver` падає
+  тихо, `regence_wal_archive_failing` лишається старим (або 0) — `RegenceWalArchiveFailing` не спрацює. Зробити:
+  `warning` і скидати метрику / правило `absent()` (клас 9).
+- `scripts/dev/check_branch_protection.py:75` `subprocess.run(["gh", "api", ...])` без `timeout=`: завислий `gh` тримає
+  нічну перевірку до ліміту раннера замість `EXIT_UNREADABLE`.
+- `src/services/pgn_normalize.py:331` обриває партію на неможливому ході, а `:348` `final_result` (`:285`) лишає
+  заявлений результат: 19 ходів із «1-0» у бібліотеці. Зробити: `*` (або відкинути партію), коли основну лінію обрізано.
+
+### - [ ] Таск 39.90. P2: клієнт — дрібне з холодного аудиту 16.12
+- Блок у чаті закриває чат і в наступних партіях: `frontend/src/components/chessboard/GameChatPanel.tsx:68`
+  `useState<string | null>(null)` для `blockedName`, а `<GameChatPanel` (`Chessboard.tsx:2104`) без `key` і не
+  розмонтовується, коли `gameId` переходить A → B без `null` (`applyMatchFoundSnapshot`, `useGameSocket.ts:484`;
+  `null` ставлять лише `:714`, `:1120`). Після прийняття виклику іншого гравця поле вводу сховане й «Ви заблокували X».
+  Зробити: `key={gameId || spectatingGameId}` або скидання при зміні партії; тест.
+- Пізня відповідь після виходу: `frontend/src/components/arena/ArenaPages.tsx:513`
+  `arenasApi.mine().then((r) => setArena(r.arena))` без перевірки, що сесія та сама — попередження про паузу арени
+  гравця A лишається після виходу A.
+- `frontend/src/components/nav/ActiveGameBar.tsx:33` `void fetchActiveGame().then(setGame)` без порядку відповідей:
+  старіша відповідь, що прийшла пізніше, показує завершену партію (або ховає щойно почату) до 20 с
+  (`ACTIVE_GAME_POLL_MS`).
+- `frontend/src/i18n/messages/uk.ts:3400` `pauseNotice`: «Ви граєте в турнірі «{arena}». Партія тут ставить її на
+  паузу» — «турнір» чоловічого роду: «його».
+- `frontend/src/services/arenas.ts:223-227` `isArenaStanding` не перевіряє `tiebreaks` (оголошено `:91`), а
+  `ArenaPages.tsx:419` рендерить `{s.tiebreaks?.[code] ?? '—'}` — об'єкт у значенні валить сторінку арени.
+- `frontend/src/hooks/useTick.ts:6-7` «Not for ... a countdown that counts by decrementing», а
+  `ArenaReturnButton.tsx:35` саме так і робить (пауза в схованій вкладці там навмисна) — виправити один із описів.
+
 ## СПРИНТ 40. Готовність до запуску (рішення власника 03.12; `docs/STANDARD.md`, «Launch readiness gate»)
 
 Нові функції заморожено (підтверджено власником 03.12), доки не закрито дефекти й не доведено надійність зробленого.
