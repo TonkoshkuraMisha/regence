@@ -56,7 +56,7 @@ def clean(text: str | None) -> str:
 def club_name(text: str) -> str:
     """
     A cleaned club name; club_name_invalid if its length is out of range, name_reserved if it starts with the prefix of
-    a name a moderator hid (task 46.2), text_flagged if it is offensive.
+    a name a moderator hid (task 46.2), text_offensive if it is offensive.
     """
     name = clean(text)
     if not NAME_MIN <= len(name) <= NAME_MAX:
@@ -68,7 +68,7 @@ def club_name(text: str) -> str:
 
 
 def free_text(text: str | None, limit: int) -> str:
-    """A cleaned optional text (a description, a note) cut to the limit; text_flagged if it is offensive."""
+    """A cleaned optional text (a description, a note) cut to the limit; text_offensive if it is offensive."""
     value = (text or "").strip()[:limit]
     _civil(value)
     return value
