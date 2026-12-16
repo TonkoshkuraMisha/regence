@@ -1319,6 +1319,16 @@ async def ranked(db: AsyncSession, arena_id: int,
     return rows
 
 
+# After points (and a custom Swiss's own tie-breaks) every arena orders equal points by these, in order - the tail of
+# the sort key in ranked_with_tiebreaks; tiebreak_codes sends them so the page can name the rule (task 46.6).
+ARENA_TIEBREAKS = ("performance", "fewer_games", "joined_first")
+
+
+async def tiebreak_codes(db: AsyncSession, arena_id: int) -> list[str]:
+    """How equal points are decided in this arena's table, in order: a custom Swiss's own tie-breaks, then ARENA_TIEBREAKS."""
+    return [*await _tiebreak_order(db, arena_id), *ARENA_TIEBREAKS]
+
+
 async def _tiebreak_order(db: AsyncSession, arena_id: int) -> tuple[str, ...]:
     """The tie-breaks of a custom Swiss run in this arena, in its organiser's order; none for any other arena."""
     found = (await db.execute(select(Event.tiebreaks, Arena.format).join(Arena, Arena.id == Event.arena_id)

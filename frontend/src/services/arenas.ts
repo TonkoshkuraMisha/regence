@@ -140,6 +140,11 @@ export interface MatchDetail {
 /** Arena page (GET /arenas/{id}): card, standings, conference standings and the joined player's state. */
 export interface ArenaDetail extends ArenaInfo {
     standings: ArenaStanding[];
+    /**
+     * How equal points are decided, in order (src/services/arena.tiebreak_codes, task 46.6): a custom Swiss's own
+     * tie-breaks, then performance, fewer games, the earlier entry.
+     */
+    tiebreaks?: string[];
     /** The tournament's numbers: only for a finished arena (null while it runs, task 39.13). */
     summary?: ArenaSummary | null;
     conferences?: ArenaConferenceRow[];
@@ -230,7 +235,7 @@ const isArenaStanding: Guard<ArenaStanding> = shape<ArenaStanding>(
 /** The arena page (GET /arenas/{id}): the card, the standings and the player's state. */
 export const isArenaDetail: Guard<ArenaDetail> = shape<ArenaDetail>(
     {...ARENA_CARD, standings: arrayOf(isArenaStanding)},
-    {...ARENA_CARD_OPTIONAL, event_id: nullable(isNumber),
+    {...ARENA_CARD_OPTIONAL, event_id: nullable(isNumber), tiebreaks: arrayOf(isString),
         me: nullable(shape<NonNullable<ArenaDetail['me']>>({joined: isBoolean, waiting: isBoolean},
             {current_game_id: nullable(isNumber)}))},
 );

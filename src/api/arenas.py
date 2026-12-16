@@ -170,6 +170,8 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
     read_results = service.results if user_id is not None else service.guest_results
     table, numbers = await read_results(db, arena.id, with_summary=card["status"] == "finished")
     page = {**card, "standings": table, "summary": numbers,
+            # How equal points are decided, in order (task 46.6): named under the table.
+            "tiebreaks": await service.tiebreak_codes(db, arena.id),
             # Conference standings of the arena (33.6): the sum of points of the best participants of each conference.
             "conferences": await conferences.arena_table(db, arena.id), "me": me,
             # Conference match: the score of the sides and boards (src/services/conference_match_rules.py).
