@@ -51,6 +51,21 @@ describe('GameChatPanel: block the opponent (task 46.8)', () => {
         expect(screen.getByPlaceholderText('Write a message…')).toBeInTheDocument();
     });
 
+    it('a block in one game does not close the chat of the next game (cold audit 16.12)', async () => {
+        // The board keeps the panel mounted when a new game replaces the old one (a match found, a challenge accepted).
+        confirmAction.mockResolvedValue(true);
+        const panel = (gameId: number) => (
+            <GameChatPanel messages={messages} chatInput="" onChatInputChange={vi.fn()} onSendMessage={vi.fn()}
+                           onSendPreset={vi.fn()} isSpectator={false} onLeaveSpectate={vi.fn()} myName="alice"
+                           gameId={gameId}/>);
+        const {rerender} = render(panel(1));
+        await act(async () => fireEvent.click(screen.getByTestId('block-player')));
+        expect(screen.getByTestId('chat-blocked')).toBeInTheDocument();
+        rerender(panel(2));
+        expect(screen.queryByTestId('chat-blocked')).toBeNull();
+        expect(screen.getByPlaceholderText('Write a message…')).toBeInTheDocument();
+    });
+
     it('a spectator gets no block icon', () => {
         renderPanel(true);
         expect(screen.queryByTestId('block-player')).toBeNull();
