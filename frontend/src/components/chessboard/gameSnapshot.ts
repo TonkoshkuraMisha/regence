@@ -32,11 +32,14 @@ export interface SnapshotFields {
     white_sponsor?: boolean;
     white_podium?: number | null;
     white_bot?: boolean;
+    /** The rating in this game's category is still provisional (task 46.6): the bar shows "?" after it. */
+    white_provisional?: boolean;
     black_username?: string;
     black_rating?: number | string;
     black_sponsor?: boolean;
     black_podium?: number | null;
     black_bot?: boolean;
+    black_provisional?: boolean;
     draw_offer_from?: number | string | null;
     opponent_id?: number | string;
     arena_id?: number | string | null;
@@ -64,6 +67,8 @@ function player(side: 'white' | 'black', data: SnapshotFields): GamePlayer | nul
     return {
         username, rating: String(data[`${side}_rating`] || FALLBACK_RATING), sponsor: Boolean(data[`${side}_sponsor`]),
         podium: data[`${side}_podium`] ?? null, bot: Boolean(data[`${side}_bot`]),
+        // Only a provisional rating is marked: a settled player's bar keeps the shape it had (task 46.6).
+        ...(data[`${side}_provisional`] ? {provisional: true} : {}),
     };
 }
 
