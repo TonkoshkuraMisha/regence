@@ -1242,7 +1242,7 @@ async def provisional_ids(db: AsyncSession, arena_id: int, user_ids: list[int]) 
     Which of these participants still have a provisional rating in the arena's category (task 46.6): the table shows "?"
     after their rating. The rule is rating.provisional_after on users.<category>_games_played, read now in one query (the
     row's rating is the one of joining, the mark says whether the player's rating is settled yet). A house bot has no
-    rated games to count and is never marked.
+    rated games to count and is never marked. A guest's table is cached for GUEST_TABLE_TTL_S, the mark with it.
     """
     arena = await db.get(Arena, arena_id)
     if arena is None or not user_ids:
