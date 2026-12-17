@@ -174,7 +174,8 @@ export function LobbyPanel({
                                     <span className="text-amber-300 font-bold text-sm">{p.hidden ? t('common.hiddenPlayer') : (p.username || t('lobby.unknownPlayer'))}</span>
                                     <div className="text-xs text-boxwood/75 font-mono">
                                         {t('lobby.challengeLine', {
-                                            rating: p.rating ?? '?',
+                                            // A hidden child's rating is "?" alone; a provisional one is the number and "?" (46.6).
+                                            rating: p.rating == null ? '?' : `${p.rating}${p.provisional ? '?' : ''}`,
                                             base: Math.round(p.base_time_ms / 60000),
                                             inc: (p.increment_ms || 0) / 1000,
                                         })}

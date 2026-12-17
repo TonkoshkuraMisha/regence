@@ -135,7 +135,7 @@ def visible_clause(viewer_id: int | None) -> ColumnElement[bool]:
 # A rating, a stable id, a region or anything a rating can be worked out from (an arena performance, a lobby
 # challenge's rating bounds) would let a stranger recognise the child across tables. "id" is the player's id in a
 # row named by "username" (a correspondence game's white or black); a game's or team's own id sits in a row without it.
-_MASKED_FIELDS = ("rating", "user_id", "id", "conference", "performance", "min_rating", "max_rating")
+_MASKED_FIELDS = ("rating", "user_id", "id", "conference", "performance", "min_rating", "max_rating", "provisional")
 
 
 # The key a player's name usually has in a payload; its row's hidden mark is "hidden", other keys get "<key>_hidden".

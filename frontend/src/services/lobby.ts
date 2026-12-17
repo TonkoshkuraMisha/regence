@@ -16,4 +16,4 @@ export const QUEUE_PATH = '/profile/matchmaking/queue';
  */
 export const isQueuePlayerList: Guard<QueuePlayer[]> = arrayOf(shape<QueuePlayer>({
     user_id: isNumber, username: nullable(isString), rating: nullable(isNumber), base_time_ms: isNumber, increment_ms: isNumber,
-}, {hidden: isBoolean, rated: isBoolean, category: isString}));
+}, {hidden: isBoolean, rated: isBoolean, category: isString, provisional: nullable(isBoolean)}));

@@ -57,8 +57,11 @@ def provisional_categories(user: User) -> list[str]:
 
 
 def is_provisional(user: User, category: RatingCategory) -> bool:
-    """Whether the player's rating in this category is still provisional (fewer than PROVISIONAL_GAMES rated games)."""
-    return user.games_played_for(category) < PROVISIONAL_GAMES
+    """
+    Whether the player's rating in this category is still provisional (fewer than PROVISIONAL_GAMES rated games). A count
+    not yet set (a user row not flushed, where the column default has not applied) means no games.
+    """
+    return (user.games_played_for(category) or 0) < PROVISIONAL_GAMES
 
 
 def classify_time_control(base_time_ms: int, increment_ms: int) -> RatingCategory:
