@@ -151,6 +151,16 @@ describe('Profile', () => {
         expect(screen.getByText(/Not enough rated games in this category/)).toBeInTheDocument();
     });
 
+    it('a provisional rating carries "?" with its explanation; a settled one does not (task 46.6)', async () => {
+        stubFetch({profile: {ok: true, body: {...PROFILE, provisional: ['bullet']}}});
+        renderProfile();
+        const bullet = await screen.findByTestId('profile-rating-bullet');
+        expect(bullet.textContent).toBe('1401?');
+        expect(bullet).toHaveAttribute('title', 'Provisional rating: it settles after the first 30 games.');
+        expect(screen.getByTestId('profile-rating-blitz').textContent).toBe('1502');
+        expect(screen.getByTestId('profile-rating-blitz')).not.toHaveAttribute('title');
+    });
+
     it('the club ladder is visible when games have been played in it', async () => {
         stubFetch({profile: {ok: true, body: {...PROFILE, ladder: {rating: 1088, games: 4, step: 3, total: 17}}}});
         renderProfile();

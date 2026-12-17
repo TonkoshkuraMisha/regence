@@ -34,6 +34,8 @@ export interface UserProfile {
     blitz_rating: number;
     rapid_rating: number;
     classical_rating: number;
+    /** The categories still provisional, fewer than 30 rated games (src/services/rating.provisional_categories, task 46.6). */
+    provisional?: string[];
     created_at: string;
     /** Club ladder: a separate rating of games against bots without hints and takebacks. */
     ladder?: { rating: number; games: number; step: number; total: number };
@@ -118,6 +120,7 @@ export const isUserProfile: Guard<UserProfile> = shape<UserProfile>(
     {id: isNumber, username: isString, bullet_rating: isNumber, blitz_rating: isNumber, rapid_rating: isNumber,
         classical_rating: isNumber},
     {avatar: nullable(isString), sponsor: isBoolean, podium: nullable(isNumber), kid_mode: isBoolean, created_at: isString,
+        provisional: arrayOf(isString),
         ladder: shape({rating: isNumber, games: isNumber, step: isNumber, total: isNumber}),
         arena_trophies: shape({gold: isNumber, silver: isNumber, bronze: isNumber})},
 );
