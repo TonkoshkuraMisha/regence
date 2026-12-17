@@ -57,8 +57,12 @@ def provisional_categories(user: User) -> list[str]:
 
 
 def is_provisional(user: User, category: RatingCategory) -> bool:
-    """Whether the player's rating in this category is still provisional (fewer than PROVISIONAL_GAMES rated games)."""
-    return user.games_played_for(category) < PROVISIONAL_GAMES
+    """
+    Whether the player's rating in this category is still provisional (fewer than PROVISIONAL_GAMES rated games). A bot's
+    rating is set by its strength, not earned in rated games, so it is never provisional: a house bot would otherwise
+    carry "?" for ever (review of 17.12).
+    """
+    return not user.is_bot and user.games_played_for(category) < PROVISIONAL_GAMES
 
 
 def classify_time_control(base_time_ms: int, increment_ms: int) -> RatingCategory:
