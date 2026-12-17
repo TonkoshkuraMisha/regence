@@ -110,6 +110,8 @@ export interface LeaderboardEntry {
     podium?: number | null;
     username: string;
     rating: number;
+    /** The rating is still provisional in this category: "?" after it (task 46.6). */
+    provisional?: boolean;
 }
 
 /**
@@ -147,7 +149,7 @@ export const isRatingHistory: Guard<{ points: RatingPoint[] }> = shape<{ points:
 /** The leaderboard (GET /profile/leaderboard): rank, name and rating of each row. */
 export const isLeaderboard: Guard<LeaderboardEntry[]> = arrayOf(shape<LeaderboardEntry>(
     {rank: isNumber, username: isString, rating: isNumber},
-    {avatar: nullable(isString), sponsor: isBoolean, podium: nullable(isNumber)},
+    {avatar: nullable(isString), sponsor: isBoolean, podium: nullable(isNumber), provisional: isBoolean},
 ));
 
 /** Player profile path: the name is encoded (master names may contain spaces and commas). */

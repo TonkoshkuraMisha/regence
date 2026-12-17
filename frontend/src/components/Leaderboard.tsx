@@ -176,7 +176,9 @@ export default function Leaderboard() {
                                         <td className="px-2 sm:px-5 py-3.5 text-right">
                                             <span
                                                 className="font-mono font-extrabold text-base text-amber-400 px-2.5 py-1 rounded bg-black/40 border border-amber-800/40">
-                                                {player.rating}
+                                                {player.rating}{player.provisional && (
+                                                    <span title={t('nav.provisional')}>?</span>
+                                                )}
                                             </span>
                                         </td>
                                     </tr>

@@ -307,7 +307,7 @@ async def get_leaderboard(
     current rating of the category (users.<category>_rating); equal ratings - more games played in the category first,
     then the earlier account (task 46.6, R-11: without a second key the order of equal ratings changed from one request
     to the next). Players with a provisional rating and those who have not yet played in the category are not excluded
-    from the table.
+    from the table: their row says ``provisional`` and the table shows "?" after the rating (task 46.6).
     """
     rating_column = _LEADERBOARD_RATING_COLUMN[category]
     games_column = getattr(User, f"{category}_games_played")
@@ -324,7 +324,7 @@ async def get_leaderboard(
     marks = await player_marks.of_users(db, top_users)
     return [
         {"rank": index + 1, "username": user.username, "avatar": user.avatar, **marks[user.id],
-         "rating": user.rating_for(category)}
+         "rating": user.rating_for(category), "provisional": is_provisional(user, category)}
         for index, user in enumerate(top_users)
     ]
 
