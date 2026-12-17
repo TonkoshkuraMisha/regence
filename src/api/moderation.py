@@ -16,7 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import enforce_rate_limit, rate_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.moderation import Report
@@ -113,7 +115,7 @@ async def _report_limit(user: User) -> None:
 
 
 @router.get("/transparency", response_model=None)
-async def transparency_report(days: int = Query(moderation_report.TRANSPARENCY_PERIODS[0]),
+async def transparency_report(days: int = Query(moderation_report.TRANSPARENCY_PERIODS[0], le=MAX_NUMERIC_ID),
                               db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     The anonymous moderation report (DSA arts. 15, 24) for one of moderation_report.TRANSPARENCY_PERIODS (30 or 365
@@ -187,7 +189,8 @@ async def create_decision_appeal(payload: DecisionAppealIn, db: AsyncSession = D
 @router.get("/queue", response_model=None)
 async def review_queue(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     _moderator(user)
-    return {"reports": await moderation.queue(db)}
+    reports, total = await moderation.queue(db)
+    return {"reports": reports, "total": total}
 
 
 @router.get("/log", response_model=None)
@@ -221,7 +224,7 @@ async def product_report(days: int = Query(30, ge=1, le=METRICS_MAX_DAYS), db: A
 
 
 @router.post("/reports/{report_id}/resolve", response_model=None)
-async def resolve_report(report_id: int, payload: ResolveIn, db: AsyncSession = Depends(get_db),
+async def resolve_report(report_id: RowId, payload: ResolveIn, db: AsyncSession = Depends(get_db),
                          user: User = Depends(get_current_user)) -> JsonObject:
     try:
         item = await moderation.resolve(db, user, report_id, payload.action, payload.note)

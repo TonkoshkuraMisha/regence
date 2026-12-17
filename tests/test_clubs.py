@@ -192,3 +192,22 @@ def test_an_offensive_club_text_is_refused_without_a_review_offer(client, token_
     assert refused.status_code == 400 and refused.json()["detail"]["code"] == "text_offensive"
     about = client.post(API, json={"name": "Kyiv juniors", "about": "for idiots"}, headers=_auth(token_user_1))
     assert about.json()["detail"]["code"] == "text_offensive"
+
+
+async def test_a_child_in_the_student_list_is_hidden_from_classmates(client, token_user_1, token_user_2, db_session):
+    """
+    Task 39.91: an adult who joins a listed club without the code reads the student list - a child in it (joined with the
+    guardian's consent) is "Hidden player" there, as in arenas and leagues; the coach and the child still see the name.
+    """
+    club = _club(client, token_user_1, "Open school")
+    client.patch(f"{API}/{club['id']}", headers=_auth(token_user_1), json={"name": "Open school", "listed": True})
+    child, child_token = await _third(db_session)
+    child.kid_mode = True
+    db_session.add(ClubMember(club_id=club["id"], user_id=child.id))
+    await db_session.commit()
+
+    joined = client.post(f"{API}/{club['id']}/join", headers=_auth(token_user_2)).json()
+    assert sorted(joined["members"], key=str) == [None, "player2"]
+    assert "player3" not in client.get(f"{API}/{club['id']}", headers=_auth(token_user_2)).text
+    assert sorted(client.get(f"{API}/{club['id']}", headers=_auth(token_user_1)).json()["members"]) == ["player2", "player3"]
+    assert "player3" in client.get(f"{API}/{club['id']}", headers=_auth(child_token)).json()["members"]

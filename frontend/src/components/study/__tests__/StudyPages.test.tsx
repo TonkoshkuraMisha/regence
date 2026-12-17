@@ -69,6 +69,28 @@ describe('joint review', () => {
         expect(screen.getByTestId('study-lesson')).toHaveTextContent('1 steps');
     });
 
+    it('a room closed by a block stops polling and shows the refusal instead of the stale room (task 39.92)', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        let closed = false;
+        const fetchMock = vi.fn(async () => (closed
+            ? {ok: false, status: 404, json: async () => ({detail: {code: 'study_room_not_found'}})}
+            : {ok: true, status: 200, json: async () => room({is_host: false})}) as Response);
+        vi.stubGlobal('fetch', fetchMock);
+        try {
+            open();
+            await screen.findByTestId('study-chat');
+            closed = true;
+            await act(async () => vi.advanceTimersByTimeAsync(1000));
+            expect(await screen.findByRole('alert')).toHaveTextContent('Study room not found');
+            expect(screen.queryByTestId('study-chat')).not.toBeInTheDocument();
+            const polls = fetchMock.mock.calls.length;
+            await act(async () => vi.advanceTimersByTimeAsync(5000));
+            expect(fetchMock.mock.calls.length).toBe(polls);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('a child sees a question without its text as numbered options and a masked host as a hidden player (task 43.2)', async () => {
         stub(room({is_host: false, host: null, host_hidden: true, participants: [null, 'kid'],
             question: {id: 'q', kind: 'choice', prompt: '', options: ['', ''], text_hidden: true, deadline: Date.now() / 1000 + 60, revealed: false}}));

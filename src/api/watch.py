@@ -18,6 +18,7 @@ from sqlalchemy.orm import aliased
 
 from src.api.deps import optional_user
 from src.api.rate_limit import rate_limit
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.collection import CollectionEntry
@@ -59,7 +60,7 @@ async def archive(
         eco: str | None = Query(None, pattern=r"^[A-Ea-e](\d{1,2})?$", description="Code or its start: C, C6, C60"),
         result: str | None = Query(None, pattern=r"^(1-0|0-1|1/2-1/2)$"),
         limit: int = Query(20, ge=1, le=100),
-        offset: int = Query(0, ge=0),
+        offset: int = Query(0, ge=0, le=MAX_NUMERIC_ID),
         db: AsyncSession = Depends(get_db),
 ) -> JsonObject:
     """The archive of masters' games with filters: part of the player name, years, opening code and result; paginated."""

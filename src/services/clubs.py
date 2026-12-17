@@ -47,6 +47,7 @@ from src.services import (
     contact_rules,
     course_progress,
     email_links,
+    kid_mode,
     moderation,
     notifications,
 )
@@ -199,11 +200,17 @@ async def catalog(db: AsyncSession, viewer: User | None) -> list[JsonObject]:
     return [await _card(db, club, viewer) for club in rows]
 
 
+# The key of the students' names on the club page; a child the viewer may not see is None there (task 39.91).
+MEMBERS_KEY = "members"
+
+
 async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObject:
     """
     The club page: the card, the students' names and the latest homework. The coach also gets the invite code; a student
-    sees their classmates' names, not their progress. Anyone else (a guest too) gets the public page of a listed club -
-    the card only, with public=True - and club_not_found for an unlisted one.
+    sees their classmates' names, not their progress - except a child they may not see (kid_mode.visible_clause), whose
+    name is None, as in arenas and leagues (task 39.91: a listed club lets any adult in without the code). The coach sees
+    every student, the child too: the guardian agreed to that coach. Anyone else (a guest too) gets the public page of a
+    listed club - the card only, with public=True - and club_not_found for an unlisted one.
     """
     club = await _club(db, club_id)
     if not await _inside(db, club, viewer):
@@ -213,11 +220,13 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObjec
     homework = (await db.execute(select(ClubAssignment).where(ClubAssignment.club_id == club.id)
                                  .order_by(ClubAssignment.id.desc()).limit(club_rules.ASSIGNMENTS_SHOWN))).scalars()
     payload = {**await _card(db, club, viewer), "public": False,
-               "members": [u.username for u in await _students(db, club.id)],
+               MEMBERS_KEY: [u.username for u in await _students(db, club.id)],
                "assignments": [_assignment(row) for row in homework], "max_students": club_rules.MAX_STUDENTS,
                "max_items": club_rules.MAX_ITEMS}
     if viewer is not None and club.coach_id == viewer.id:
         payload["invite_code"] = club.invite_code
+    else:
+        await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, payload, name_keys=(MEMBERS_KEY,))
     return payload
 
 
@@ -292,6 +301,13 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
     if existing is not None and not existing.pending_guardian:
         return await view(db, club_id, user)
     await _lock_club(db, club_id)
+    if existing is not None:
+        # Read again under the lock (review of 39.93): the guardian may have confirmed it, a parallel join may have, or the
+        # child may have left meanwhile - the row read above would be stale.
+        existing = await db.scalar(select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id)
+                                   .execution_options(populate_existing=True))
+        if existing is not None and not existing.pending_guardian:
+            return await view(db, club_id, user)
     if len(await _students(db, club_id)) >= club_rules.MAX_STUDENTS:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     refusal = await contact_rules.block_refusal(db, user.id, club.coach_id, "club_join_closed")
@@ -303,13 +319,18 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
         if coach is None or coach.coach_verified_at is None:
             raise DomainError("club_coach_not_verified")
         return await _ask_guardian(db, club, user, existing)
-    db.add(ClubMember(club_id=club_id, user_id=user_id))
-    try:
-        await db.flush()
-    except IntegrityError:
-        # The same player joined in a parallel request: the result is the same.
-        await db.rollback()
-        return await view(db, club_id, await db.get(User, user_id))
+    if existing is not None:
+        # A request that waited for the guardian while kid mode was on, which is now off (the guardian's code): the
+        # adult's own join confirms it. Inserting a second row hit uq_club_member and left it pending (task 39.93).
+        existing.pending_guardian = False
+    else:
+        db.add(ClubMember(club_id=club_id, user_id=user_id))
+        try:
+            await db.flush()
+        except IntegrityError:
+            # The same player joined in a parallel request: the result is the same.
+            await db.rollback()
+            return await view(db, club_id, await db.get(User, user_id))
     sent = await notifications.record(db, club.coach_id, "club_joined",
                                       {"club_id": club.id, "club": club.name, "username": user.username}, commit=False,
                                       actor_id=user.id)

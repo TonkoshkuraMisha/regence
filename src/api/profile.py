@@ -40,6 +40,7 @@ from sqlalchemy.orm import aliased
 from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit, section_limit
+from src.api.route_params import RowId
 from src.api.ws_protocol import BaseTimeMs, IncrementMs, LobbyRating
 from src.core.config import settings
 from src.core.errors import ApiError
@@ -428,7 +429,7 @@ async def cancel_invite_http(code: str = Path(..., min_length=4, max_length=16),
 
 @router.post("/matchmaking/accept/{target_user_id}", response_model=None)
 async def accept_challenge_http(
-        target_user_id: int,
+        target_user_id: RowId,
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
 ) -> JsonObject:
@@ -773,7 +774,7 @@ async def get_rating_history(
 async def get_user_games(
         username: str,
         limit: int = Query(25, ge=1, le=2000),
-        offset: int = Query(0, ge=0),
+        offset: int = Query(0, ge=0, le=MAX_NUMERIC_ID),
         sort: str = Query("desc"),
         db: AsyncSession = Depends(get_db),
         viewer: User | None = Depends(optional_user),
@@ -945,7 +946,7 @@ class BlindfoldIn(BaseModel):
 
 
 @router.post("/games/{game_id}/blindfold", response_model=None)
-async def mark_blindfold(game_id: int, payload: BlindfoldIn, db: AsyncSession = Depends(get_db),
+async def mark_blindfold(game_id: RowId, payload: BlindfoldIn, db: AsyncSession = Depends(get_db),
                          current_user: User = Depends(get_current_user)) -> JsonObject:
     """The "blindfold" mark for a casual game with a human (task 19.5): a participant, the game is finished and unrated."""
     game = await db.get(Game, game_id)
@@ -988,7 +989,7 @@ async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-
 
 
 @router.get("/games/{game_id}/summary", response_model=None)
-async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db),
+async def get_game_summary(game_id: RowId, db: AsyncSession = Depends(get_db),
                            viewer: User | None = Depends(optional_user)) -> JsonObject:
     """
     The status and result of a game. Needed by a client that missed game_over (a WebSocket drop at the moment
@@ -1009,7 +1010,7 @@ async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/games/{game_id}/pgn", response_model=None)
-async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db),
+async def download_pgn(game_id: RowId, db: AsyncSession = Depends(get_db),
                        viewer: User | None = Depends(optional_user)) -> PlainTextResponse:
     """
     The game record as a PGN file (games.pgn as is). Open to everyone; for a game in progress what is already written to
