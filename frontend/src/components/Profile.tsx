@@ -297,7 +297,11 @@ export default function Profile() {
                                 <div className="text-boxwood/60 text-[12px] mb-0.5 flex items-center gap-1">
                                     <Trophy size={11}/> {t(`ratingCategory.${category}`)}
                                 </div>
-                                <div className="text-2xl font-mono font-bold text-amber-400">{profile[key]}</div>
+                                {/* "?" while the rating is provisional (task 46.6), as in the header. */}
+                                <div className="text-2xl font-mono font-bold text-amber-400" data-testid={`profile-rating-${category}`}
+                                     title={profile.provisional?.includes(category) ? t('nav.provisional') : undefined}>
+                                    {profile[key]}{profile.provisional?.includes(category) ? '?' : ''}
+                                </div>
                             </div>
                         ))}
                     </div>

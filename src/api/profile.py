@@ -52,7 +52,7 @@ from src.models.arena import ArenaGame
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
 from src.models.rating_history import RatingHistory
-from src.models.user import RATING_CATEGORIES, RatingCategory, User
+from src.models.user import RatingCategory, User
 from src.schemas.user import username_key
 from src.services import account_state, activity, arena_awards, kid_mode, legal, player_kinds, player_marks, sponsors
 from src.services.conferences import conference_of
@@ -61,9 +61,9 @@ from src.services.ladder import rungs as ladder_rungs
 from src.services.played_games import finished_games
 from src.services.rating import (
     ESTIMATED_MOVES,
-    PROVISIONAL_GAMES,
     category_duration_bounds_ms,
     classify_time_control,
+    provisional_categories,
     rated_game,
 )
 
@@ -229,7 +229,7 @@ async def get_my_profile(current_user: User = Depends(get_current_user), db: Asy
         "consent_outdated": legal.consent_outdated(current_user, settings.REQUIRE_TERMS_CONSENT),
         "terms_version": legal.TERMS_VERSION,
         # Provisional rating (task 17.8): categories where fewer than PROVISIONAL_GAMES games were played (K = 40).
-        "provisional": [c for c in RATING_CATEGORIES if current_user.games_played_for(c) < PROVISIONAL_GAMES],
+        "provisional": provisional_categories(current_user),
         # Languages (task 17.7): the interface language from the profile and the "translation helper" mode.
         "language": current_user.language,
         "translation_helper": current_user.translation_helper,
@@ -588,6 +588,8 @@ async def get_user_profile(username: str, db: AsyncSession = Depends(get_db),
         "blitz_rating": user.blitz_rating,
         "rapid_rating": user.rapid_rating,
         "classical_rating": user.classical_rating,
+        # The categories still provisional (task 46.6): the page marks their rating with "?".
+        "provisional": provisional_categories(user),
         "created_at": user.created_at,
         # The club ladder - separate from the rating of games between people (src/services/ladder.py).
         "ladder": {
