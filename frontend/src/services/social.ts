@@ -46,7 +46,7 @@ export type NotificationKind = 'challenge' | 'rematch' | 'tournament_round' | 'r
     | 'correspondence_move' | 'correspondence_draw' | 'correspondence_over' | 'correspondence_reminder' | 'simul_started'
     | 'club_joined'
     | 'club_assignment' | 'moderation_action' | 'fair_play_flag' | 'event_invite' | 'event_cancelled'
-    | 'event_removed';
+    | 'event_removed' | 'rating_returned';
 
 /** A notification-center notification (notifications table). The payload fields depend on the kind — see notificationLink. */
 export interface AppNotification {
@@ -132,6 +132,8 @@ export function notificationLink(n: AppNotification): string {
     if (n.kind === 'moderation_action') return `/moderation?appeal=${n.payload.report_id}`;
     // The fair-play flag (task 36.5): the moderation page shows a flagged player the appeal form.
     if (n.kind === 'fair_play_flag') return '/moderation';
+    // Rating given back after an opponent was found cheating (task 46.6): the player's own chart shows the point.
+    if (n.kind === 'rating_returned') return `/profile/${encodeURIComponent(String(n.payload.username))}`;
     if (n.kind === 'tournament_round') return `/tournaments/${n.payload.tournament_id}`;
     if (n.kind === 'arena_reminder' || n.kind === 'arena_podium') return `/arenas/${n.payload.arena_id}`;
     if (n.kind === 'legends_week') return '/time-machine';
