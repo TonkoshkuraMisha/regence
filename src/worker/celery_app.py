@@ -9,6 +9,12 @@ production each is listened to by its own worker (docker-compose.prod.yml), in d
 (beat_schedule) is run by a separate celery beat process - there must be only one for the whole installation. The tasks
 themselves are in src/worker/tasks.py; the list with the schedule is DEPLOY.md, 8c.
 
+A task missed while beat was down is caught up (review 2, F-15): beat keeps the last run of every entry in its schedule
+file, which lives on a volume (docker-compose.prod.yml, beat_state) instead of the container's /tmp, so a recreated beat
+still knows them; a cron entry whose time passed meanwhile runs once at the start (beat_cron_starting_deadline None).
+The file is written after every task sent (beat_sync_every 1), so a beat stopped right after a nightly task does not run
+it a second time.
+
 Publishing tasks from the API must not delay a game, so the broker connection timeouts are short and there are no publish
 retries (see src/services/task_dispatch.py).
 
@@ -163,6 +169,10 @@ celery_app.conf.update(
     result_serializer="json",
     timezone="UTC",
     enable_utc=True,
+    # Catch-up of missed scheduled tasks (F-15, the module docstring): no look-back limit, and the schedule file is
+    # written after every task beat sends, not every 3 minutes.
+    beat_cron_starting_deadline=None,
+    beat_sync_every=1,
     # Publishing from the API process must not hang long on an unavailable broker
     # (by default kombu waits for the connection for ~4 s and retries).
     broker_connection_timeout=settings.CELERY_BROKER_CONNECT_TIMEOUT_S,
