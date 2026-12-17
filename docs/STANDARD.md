@@ -1449,6 +1449,15 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 17.12.2026 - A reviewer subagent told to stay read-only still switched the main checkout's HEAD: give every reviewer
+  its own `git worktree add --detach <dir> <commit>` and name only that directory in the brief. (39.92 review) Guard:
+  none - an agent's behaviour, outside the repository.
+- 17.12.2026 - Cut a merge train only after `git fetch`: a train made from a stale `origin/dev` misses the last merge,
+  and only the merge-tree check of `WORKFLOW.md` step 5 lets it land. (train 116) Guard: none - a local git habit; the
+  merge-tree check catches it before the merge.
+- 17.12.2026 - "The test fails without the fix" is shown by restoring only the source files from `HEAD`, never by
+  `git stash` of the tree, which takes the new tests away too and proves nothing. (39.92, 39.94) Guard: none - a way of
+  working that no test can see.
 - 16.12.2026 - A size that grows with time needs a measured rate, not a guess: the WAL archive held 36 GB and grew by
   about 23 GB a day (archive_timeout closes a 16 MB segment every minute while house bots play) for 0.15 GB of real WAL
   a day (`pg_stat_wal.wal_bytes`), with 14 days kept on a 150 GB disk - found only because the disk alert's metric showed
