@@ -56,8 +56,10 @@ export function PlayerInfoBar({
     const compact = boardWidthPx !== undefined && boardWidthPx < COMPACT_BAR_PX;
     const ratingBadge = showGameInfo && (
         <span
-            className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono shrink-0">
-            {playerInfo.rating}
+            className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono shrink-0"
+            title={playerInfo.provisional ? t('nav.provisional') : undefined}>
+            {/* "?" while the rating is provisional (task 46.6), as in the header and on the profile. */}
+            {playerInfo.rating}{playerInfo.provisional ? '?' : ''}
             {hasRatingInfo && typeof ratingDelta === 'number' && (
                 <span className={Number(ratingDelta) >= 0 ? 'text-emerald-400' : 'text-red-400'}>
                     ({Number(ratingDelta) >= 0 ? `+${ratingDelta}` : ratingDelta})

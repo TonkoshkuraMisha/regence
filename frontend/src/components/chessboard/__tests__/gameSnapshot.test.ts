@@ -43,6 +43,8 @@ describe('snapshotPlayers', () => {
             .toEqual({username: 'house', rating: '1200', sponsor: false, podium: null, bot: true});
         expect(snapshotPlayers({white_username: '', black_username: 'bo', black_rating: 0}))
             .toEqual({white: null, black: {username: 'bo', rating: '1200', sponsor: false, podium: null, bot: false}});
+        // Task 46.6: a provisional rating is marked, so the bar can show "?".
+        expect(snapshotPlayers({white_username: 'new', white_rating: 1200, white_provisional: true}).white?.provisional).toBe(true);
     });
 });
 

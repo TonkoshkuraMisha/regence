@@ -67,10 +67,12 @@ async def test_both_players_marks_for_the_game_payloads(db_session):
     white.sponsor_since = datetime.now(UTC)
     await _arena_place(db_session, black, 2, timedelta(minutes=30), now=datetime.now(UTC))  # pair reads the real clock
     await db_session.commit()
-    assert await player_marks.pair(db_session, white, black) == {
-        "white_sponsor": True, "white_podium": None, "white_bot": False,
-        "black_sponsor": False, "black_podium": 2, "black_bot": False}
-    assert (await player_marks.pair(db_session, None, white))["white_podium"] is None
+    black.blitz_games_played = 30                                  # black's blitz rating has settled (task 46.6)
+    assert await player_marks.pair(db_session, white, black, "blitz") == {
+        "white_sponsor": True, "white_podium": None, "white_bot": False, "white_provisional": True,
+        "black_sponsor": False, "black_podium": 2, "black_bot": False, "black_provisional": False}
+    assert (await player_marks.pair(db_session, None, white, "blitz"))["white_podium"] is None
+    assert (await player_marks.pair(db_session, white, black, "rapid"))["black_provisional"] is True
 
 
 async def test_the_leaderboard_and_the_profile_carry_the_marks(client, db_session):

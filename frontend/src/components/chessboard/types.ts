@@ -90,4 +90,6 @@ export interface GamePlayer {
     podium?: number | null;
     /** The player is a bot (house bots in arenas, task 41.36). */
     bot?: boolean;
+    /** The rating in this game's category is still provisional (fewer than 30 rated games, task 46.6). */
+    provisional?: boolean;
 }

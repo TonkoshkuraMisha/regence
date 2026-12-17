@@ -218,6 +218,8 @@ async def test_my_active_game_snapshot(client, test_user_1, test_user_2, token_u
     assert white["base_time_ms"] == 300000 and white["increment_ms"] == 3000
     assert 0 < white["white_time_ms"] <= 300000 and white["black_time_ms"] == 300000
     assert "opponent_gone_ms" not in white       # both are here: no claim panel
+    # Task 46.6: 5+3 is blitz; neither test account has 30 blitz games, so both bars show "?".
+    assert (white["white_provisional"], white["black_provisional"]) == (True, True)
 
 
 async def test_my_active_game_tells_that_the_opponent_is_gone(client, test_user_1, test_user_2, token_user_1):
