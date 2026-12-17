@@ -20,7 +20,7 @@ import random
 import re
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import chess
 from redis.exceptions import WatchError
@@ -211,13 +211,22 @@ def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObjec
     return data
 
 
-async def poll(code: str, user_id: int, username: str, since: int) -> JsonObject | None:
+async def poll(code: str, user_id: int, username: str, since: int,
+               admit: Callable[[int], Awaitable[None]] | None = None) -> JsonObject | None:
     """
     Room state if the version is newer than since (otherwise None); marks the participant as present. A newcomer to a
-    room of MAX_PARTICIPANTS present players is refused (study_room_full); the host always gets in.
+    room of MAX_PARTICIPANTS present players is refused (study_room_full); the host always gets in. admit(host_id) is
+    the API's rule for a participant (a block with the host, task 39.92), run on the room loaded here - one read per
+    poll - before the participant is marked present; its refusal also drops them from those present at once.
     """
     room = await _load(code)
     seen = _seen_key(code)
+    if admit is not None and user_id != room["host_id"]:
+        try:
+            await admit(room["host_id"])
+        except DomainError:
+            await redis_module.redis_client.hdel(seen, username)
+            raise
     if user_id != room["host_id"]:
         polled = await redis_module.redis_client.hgetall(seen)
         if username not in polled and len(_recent(polled)) >= MAX_PARTICIPANTS:

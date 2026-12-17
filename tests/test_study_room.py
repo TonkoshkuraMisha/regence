@@ -231,13 +231,20 @@ async def test_a_host_s_block_closes_the_room_to_the_blocked_player(client, db_s
     code = client.post(API, headers=auth(token_user_1)).json()["code"]
     client.post(f"{API}/{code}/question", json={"kind": "choice", "options": ["a", "b"], "correct": 0, "seconds": 60},
                 headers=auth(token_user_1))
+    client.post(f"{API}/{code}/chat", json={"text": "before the block"}, headers=auth(token_user_2))
+    client.post(f"{API}/{code}/answer", json={"answer": 1}, headers=auth(token_user_2))
+    client.get(f"{API}/{code}", headers=auth(token_user_2))
+    assert "player2" in client.get(f"{API}/{code}", headers=auth(token_user_1)).json()["participants"]
     await _block(db_session, test_user_1.id, test_user_2.id)
     refusals = [client.get(f"{API}/{code}", headers=auth(token_user_2)),
                 client.post(f"{API}/{code}/chat", json={"text": "hello"}, headers=auth(token_user_2)),
                 client.post(f"{API}/{code}/answer", json={"answer": 0}, headers=auth(token_user_2))]
     assert [(r.status_code, r.json()["detail"]["code"]) for r in refusals] == [(404, "study_room_not_found")] * 3
+    # The refused poll dropped the player from those present at once; their stored line and answer are not shown.
     host = client.get(f"{API}/{code}", headers=auth(token_user_1)).json()
     assert "player2" not in host["participants"] and host["chat"] == [] and host["answers"] == {}
+    # The host-only actions are not touched by the rule.
+    assert client.post(f"{API}/{code}/reveal", headers=auth(token_user_1)).status_code == 200
 
 
 async def test_a_participant_who_blocked_the_host_is_told_so(client, db_session, test_user_1, test_user_2, token_user_1,

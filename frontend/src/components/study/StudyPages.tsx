@@ -7,6 +7,7 @@
 // Routes /study and /study/:code (App.tsx). Lessons are validated by content/lessons/validate.ts before download and saving.
 // StudyLobby - entry (create a room, enter a code, own materials); StudyRoomPage - the host's and student's room;
 // lessonProblems - lesson format errors (empty - the lesson can be downloaded or saved).
+// A room that is gone or closed by a block with the host (task 39.92) stops the polling and shows the refusal.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate, useParams} from 'react-router-dom';
@@ -14,7 +15,7 @@ import {Chess} from 'chess.js';
 import {Download, Eraser, Presentation, Send} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
-import {errorMessage} from '../../services/apiErrors';
+import {errorMessage, UiError} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {MessageReportButton} from '../social/Civility';
 import {playerLabel} from '../PlayerNameLink';
@@ -32,6 +33,14 @@ import {GuestNotice} from '../GuestNotice';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;
+// Refusals the next poll would only repeat (task 39.92): the room is gone, or a block with the host closed it. The page
+// stops polling and shows the refusal instead of the stale room.
+const ROOM_CLOSED_KEYS: ReadonlySet<string> = new Set(['serverErrors.study_room_not_found', 'serverErrors.contact_you_blocked']);
+
+/** Whether a failed poll means the room is closed to this player for good, not a passing network error. */
+function closesRoom(err: unknown): boolean {
+    return err instanceof UiError && 'key' in err.ui && ROOM_CLOSED_KEYS.has(err.ui.key);
+}
 /** Host arrow colours; order is the order of the colour picker buttons. */
 const COLORS: ArrowColor[] = ['green', 'red', 'blue', 'yellow'];
 /** Host tool: moving a piece, an arrow, or a light/dark square highlight. */
@@ -134,10 +143,16 @@ export function StudyRoomPage() {
     }, []);
 
     useEffect(() => {
-        const tick = () => studyApi.poll(code, version.current).then(apply)
-            .catch((err) => setError(errorMessage(err, 'common.networkError')));
+        let timer = 0;
+        const tick = () => studyApi.poll(code, version.current).then(apply).catch((err) => {
+            setError(errorMessage(err, 'common.networkError'));
+            if (closesRoom(err)) {
+                window.clearInterval(timer);
+                setRoom(null);
+            }
+        });
         void tick();
-        const timer = window.setInterval(() => {
+        timer = window.setInterval(() => {
             void tick();
             setNow(Date.now());
         }, POLL_MS);
