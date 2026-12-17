@@ -11,7 +11,7 @@ Data: the Redis key study:<code> (room JSON) and the hash study:<code>:seen (who
 database. Every change is one WATCH/MULTI on the room (_mutate, task 39.15): a participant's write no longer wipes the
 chat line, answer or board change another wrote a moment before, and the once-a-second polls touch only the presence
 hash. Errors are study_* codes (src/core/errors.py). Called by src/api/study.py, which also applies kid mode, the
-moderator's chat ban and the insult filter to the room chat.
+moderator's chat ban, the insult filter and blocks (task 39.92) to the room.
 """
 
 import asyncio
@@ -170,9 +170,18 @@ async def create(host_id: int, username: str) -> JsonObject:
     return view(room, host_id, [])
 
 
+async def host_of(code: str) -> int:
+    """The host's id of a live room (study_room_not_found otherwise) - for the API's block rule before a participant acts."""
+    host_id: int = (await _load(code))["host_id"]
+    return host_id
+
+
 def _chat_line(line: JsonObject, user_id: int | None) -> JsonObject:
-    """A stored chat line as the client sees it: the name, the text, the time and whether the viewer wrote it."""
-    return {"from": line["from"], "text": line["text"], "at": line["at"],
+    """
+    A stored chat line as the client sees it: the name, the text, the time and whether the viewer wrote it. from_id is
+    for the API's block filter only (src/api/study.py drops it before answering, like host_id).
+    """
+    return {"from": line["from"], "from_id": line.get("from_id"), "text": line["text"], "at": line["at"],
             "mine": user_id is not None and line.get("from_id") == user_id}
 
 
@@ -180,7 +189,8 @@ def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObjec
     """
     Room state for a participant: board, chat, those present and the question without the correct answer (the answer is
     visible after it is revealed). The host additionally sees the participants' answers. A chat line carries mine
-    (the viewer wrote it) instead of the author's id, so the client offers a report only on the others' lines (task 46.2).
+    (the viewer wrote it), so the client offers a report only on the others' lines (task 46.2); its author's id is for
+    the API's block filter and never reaches the client.
     """
     question = room.get("question")
     public_question = None

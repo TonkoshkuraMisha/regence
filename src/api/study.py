@@ -9,6 +9,11 @@ site's one rule of trust for a child (owner decision 9.1); from anyone else the 
 (text_hidden: the client shows "Find the move" / numbered options) and the kid still answers it (task 43.2). The names in
 the room (host, present players, answers, chat authors) of a child the viewer may not see are masked as in the site's
 tables (kid_mode.mask_hidden_players).
+Blocks (task 39.92, as every other channel): a block between a participant and the host closes the room to that
+participant - a poll, a chat line or an answer is study_room_not_found, which does not reveal the block, or
+contact_you_blocked to the one who blocked the host - checked before the room marks them present; the host has no other
+way to remove a participant. Two participants with a block between them stay in the room but do not read each other's
+chat lines (contact_rules.blocked_among, as the arena chat).
 """
 
 import json
@@ -36,17 +41,21 @@ _ROOM_NAME_KEYS = ("host", "participants", "name", "from")
 MAX_LESSON_BYTES = 200_000
 MAX_STEPS = 60
 _CODES = {"study_room_not_found": status.HTTP_404_NOT_FOUND, "study_host_only": status.HTTP_403_FORBIDDEN,
-          "chat_kid_mode": status.HTTP_403_FORBIDDEN,
+          "chat_kid_mode": status.HTTP_403_FORBIDDEN, "contact_you_blocked": status.HTTP_403_FORBIDDEN,
           "writing_banned": status.HTTP_403_FORBIDDEN, "study_room_full": status.HTTP_409_CONFLICT}
 
 
 async def _shown(db: AsyncSession, user: User, data: JsonObject) -> JsonObject:
     """
-    The room as this player may see it (every answer carries the whole room, not only the poll - task 39.15): a child
+    The room as this player may see it (every answer carries the whole room, not only the poll - task 39.15): no chat
+    line of a player with a block between them and the viewer (task 39.92; the author's id never leaves); a child
     gets no chat and, from a host the child does not follow, the question without its text (task 43.2); the name of a
     child the viewer may not see is masked wherever the room shows one. host_id never leaves the server.
     """
     host_id = data.pop("host_id", None)
+    chat = data.get("chat", [])
+    blocked = await contact_rules.blocked_among(db, user.id, {line["from_id"] for line in chat} - {user.id, None})
+    data["chat"] = [{k: v for k, v in line.items() if k != "from_id"} for line in chat if line["from_id"] not in blocked]
     if kid_mode.is_kid(user):
         data = {**data, "chat": []}
         question = data.get("question")
@@ -64,6 +73,20 @@ async def _shown(db: AsyncSession, user: User, data: JsonObject) -> JsonObject:
     if names.get("host_hidden"):
         data["host_hidden"] = True
     return data
+
+
+async def _admit(db: AsyncSession, user: User, code: str) -> None:
+    """
+    Task 39.92: a block between a participant and the host closes the room to the participant - study_room_not_found
+    (the block stays unsaid) or contact_you_blocked to the one who blocked the host. Before the room is touched, so a
+    refused player is not marked present.
+    """
+    host_id = await room.host_of(code)
+    if host_id == user.id:
+        return
+    refusal = await contact_rules.block_refusal(db, user.id, host_id, "study_room_not_found")
+    if refusal is not None:
+        raise DomainError(refusal)
 
 
 def _http(exc: DomainError) -> HTTPException:
@@ -143,6 +166,7 @@ async def poll_room(code: str, response: Response, since: int = Query(0, ge=0),
                     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject | None:
     """The room state; version unchanged - 204 without a body (participants poll once a second)."""
     try:
+        await _admit(db, user, code)
         data = await room.poll(code, user.id, user.username, since)
     except DomainError as exc:
         raise _http(exc) from None
@@ -170,6 +194,7 @@ async def chat(code: str, payload: ChatIn, user: User = Depends(get_current_user
         # chat is not stored, so an insulting line is refused with text_offensive and can be rewritten).
         moderation.ensure_may_write(user)
         civility.refuse_offensive(payload.text)
+        await _admit(db, user, code)
         return await _shown(db, user, await room.say(code, user.id, user.username, payload.text))
     except DomainError as exc:
         raise _http(exc) from None
@@ -194,6 +219,7 @@ async def ask(code: str, payload: QuestionIn, user: User = Depends(get_current_u
 async def answer(code: str, payload: AnswerIn, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
+        await _admit(db, user, code)
         return await _shown(db, user, await room.answer(code, user.id, user.username, payload.answer))
     except DomainError as exc:
         raise _http(exc) from None
