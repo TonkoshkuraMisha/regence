@@ -311,7 +311,7 @@ def _set_question(room: JsonObject, user_id: int, question: JsonObject) -> None:
     if kind == "choice":
         options = [" ".join(str(o).split())[:80] for o in (question.get("options") or [])][:MAX_OPTIONS]
         correct = question.get("correct")
-        if len(options) < 2 or not isinstance(correct, int) or not 0 <= correct < len(options):
+        if len(options) < 2 or not isinstance(correct, int) or isinstance(correct, bool) or not 0 <= correct < len(options):
             raise DomainError("study_bad_question")
         clean = {"kind": "choice", "options": options, "correct": correct}
     elif kind == "move":

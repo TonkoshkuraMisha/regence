@@ -96,3 +96,39 @@ async def test_two_clubs_opened_at_once_keep_the_coachs_limit(pg, real_redis, mo
     assert sorted(await asyncio.gather(open_club("First club"), open_club("Second club"))) == ["club_limit", "opened"]
     async with pg() as db:
         assert await db.scalar(select(func.count(Club.id))) == 1
+
+
+async def test_a_former_childs_pending_request_joined_twice_at_once_tells_the_coach_once(pg, real_redis, monkeypatch):
+    """
+    Review of 39.93: a child's request waits for the guardian, kid mode is switched off, and the player joins in two tabs.
+    Both read the pending row before the club lock; without the second read under the lock each confirmed it and the
+    coach was told twice. A gate after the first read makes the race certain.
+    """
+    from src.models.social import Notification
+    code, (player,) = await _setup(pg, 1)
+    async with pg() as db:
+        club_id = (await db.scalar(select(Club.id).where(Club.invite_code == code)))
+        db.add(ClubMember(club_id=club_id, user_id=player, pending_guardian=True))
+        await db.commit()
+
+    arrived: list[int] = []
+    both = asyncio.Event()
+    real = clubs._member
+
+    async def gated(db, club_id, user_id):
+        found = await real(db, club_id, user_id)
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+        return found
+
+    monkeypatch.setattr(clubs, "_member", gated)
+    assert await asyncio.gather(_join(pg, player, code), _join(pg, player, code)) == ["joined", "joined"]
+    async with pg() as db:
+        member = await db.scalar(select(ClubMember).where(ClubMember.user_id == player))
+        told = await db.scalar(select(func.count(Notification.id)).where(Notification.kind == "club_joined"))
+    assert member is not None and member.pending_guardian is False and told == 1

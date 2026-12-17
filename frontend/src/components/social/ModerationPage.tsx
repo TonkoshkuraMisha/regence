@@ -182,6 +182,9 @@ export function ModerationPage() {
             {me?.is_moderator && (
                 <section className="flex flex-col gap-2" data-testid="mod-queue">
                     <h2 className="font-bold text-amber-200">{t('moderation.queue', {n: queueTotal})}</h2>
+                    {queueTotal > queue.length && (
+                        <p className="text-xs text-boxwood/70" data-testid="mod-queue-shown">{t('moderation.queueShown', {n: queue.length})}</p>
+                    )}
                     {queue.length === 0 && <p className="text-sm text-boxwood/70">{t('moderation.queueEmpty')}</p>}
                     {queue.map((item) => (
                         <article key={item.id} className="bg-black/30 rounded p-3 flex flex-col gap-1.5 text-sm" data-testid={`mod-item-${item.id}`}>

@@ -301,6 +301,13 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
     if existing is not None and not existing.pending_guardian:
         return await view(db, club_id, user)
     await _lock_club(db, club_id)
+    if existing is not None:
+        # Read again under the lock (review of 39.93): the guardian may have confirmed it, a parallel join may have, or the
+        # child may have left meanwhile - the row read above would be stale.
+        existing = await db.scalar(select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id)
+                                   .execution_options(populate_existing=True))
+        if existing is not None and not existing.pending_guardian:
+            return await view(db, club_id, user)
     if len(await _students(db, club_id)) >= club_rules.MAX_STUDENTS:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     refusal = await contact_rules.block_refusal(db, user.id, club.coach_id, "club_join_closed")

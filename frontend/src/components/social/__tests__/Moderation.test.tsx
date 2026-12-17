@@ -67,6 +67,7 @@ describe('moderation', () => {
             : url.endsWith('/queue') ? {reports: [item], total: 250} : url.endsWith('/summary') ? SUMMARY : {}));
         render(<MemoryRouter><ModerationPage/></MemoryRouter>);
         expect(await screen.findByText('Queue: 250')).toBeInTheDocument();
+        expect(screen.getByTestId('mod-queue-shown')).toHaveTextContent('Showing the oldest 1');
     });
 
     it('the moderator queue and the decision', async () => {
