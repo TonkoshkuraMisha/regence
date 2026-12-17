@@ -60,6 +60,15 @@ describe('moderation', () => {
         expect(await screen.findByTestId('mod-unverified-6')).toHaveTextContent('Not verified');
     });
 
+    it('the queue heading counts every open request, not only the page listed (task 39.93)', async () => {
+        const item = {id: 6, kind: 'player', reason: 'abuse', comment: null, message_text: null, message_verified: null,
+            game_id: null, created_at: null, reporter: 'me', target: 'troll', target_is_cheater: false, target_trust: 100, reports_on_target: 1};
+        stub((url) => (url.endsWith('/me') ? {is_moderator: true, is_cheater: false, open_appeal: false, chat_banned_until: null}
+            : url.endsWith('/queue') ? {reports: [item], total: 250} : url.endsWith('/summary') ? SUMMARY : {}));
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        expect(await screen.findByText('Queue: 250')).toBeInTheDocument();
+    });
+
     it('the moderator queue and the decision', async () => {
         const item = {id: 5, kind: 'message', reason: 'abuse', comment: null, message_text: 'you are weak', game_id: 77, created_at: null,
             reporter: 'me', target: 'troll', target_is_cheater: false, target_trust: 100, reports_on_target: 3};

@@ -118,6 +118,8 @@ export function ModerationPage() {
     const {t} = useI18n();
     const [me, setMe] = useState<ModerationMe | null>(null);
     const [queue, setQueue] = useState<QueueItem[]>([]);
+    // All open requests: the queue lists the oldest page of them (task 39.93), the heading counts every one.
+    const [queueTotal, setQueueTotal] = useState(0);
     const [appealText, setAppealText] = useState('');
     // The moderator's reason per queue item (by its id) and a counter that reloads the audit log after a decision.
     const [notes, setNotes] = useState<Record<number, string>>({});
@@ -128,7 +130,10 @@ export function ModerationPage() {
     const load = useCallback(() => {
         moderationApi.me().then((status) => {
             setMe(status);
-            if (status.is_moderator) moderationApi.queue().then((r) => setQueue(r.reports)).catch(showFailure('common.networkError'));
+            if (status.is_moderator) moderationApi.queue().then((r) => {
+                setQueue(r.reports);
+                setQueueTotal(r.total ?? r.reports.length);
+            }).catch(showFailure('common.networkError'));
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     }, []);
     useEffect(load, [load]);
@@ -176,7 +181,7 @@ export function ModerationPage() {
             )}
             {me?.is_moderator && (
                 <section className="flex flex-col gap-2" data-testid="mod-queue">
-                    <h2 className="font-bold text-amber-200">{t('moderation.queue', {n: queue.length})}</h2>
+                    <h2 className="font-bold text-amber-200">{t('moderation.queue', {n: queueTotal})}</h2>
                     {queue.length === 0 && <p className="text-sm text-boxwood/70">{t('moderation.queueEmpty')}</p>}
                     {queue.map((item) => (
                         <article key={item.id} className="bg-black/30 rounded p-3 flex flex-col gap-1.5 text-sm" data-testid={`mod-item-${item.id}`}>

@@ -22,6 +22,7 @@ from src.api.conferences import SEASON
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import rate_limit, section_limit
+from src.api.route_params import RowId
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -130,7 +131,7 @@ async def my_running_arena(user: User = Depends(get_current_user), db: AsyncSess
 
 
 @router.get("/{arena_id}", response_model=None)
-async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_arena(arena_id: RowId, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Arena page: card, table, conference standings and - for a logged-in player - their state (participating or not, left
     after the start, waiting for a pairing, game in progress, reminder, prize place after the results). It also advances
@@ -183,7 +184,8 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
 
 
 @router.post("/{arena_id}/join", response_model=None, dependencies=[Depends(switch_guard("arenas"))])
-async def join_arena(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
+async def join_arena(arena_id: RowId, db: AsyncSession = Depends(get_db),
+                     user: User = Depends(get_current_user)) -> JsonObject:
     """
     Joining an arena - any registered player without the unfair-play flag; on overflow the player goes into
     another division - its id is in the response. One who left after the start comes back the same way, while entry is
@@ -199,7 +201,7 @@ async def join_arena(arena_id: int, db: AsyncSession = Depends(get_db), user: Us
 
 
 @router.post("/{arena_id}/leave", response_model=None)
-async def leave_arena(arena_id: int, db: AsyncSession = Depends(get_db),
+async def leave_arena(arena_id: RowId, db: AsyncSession = Depends(get_db),
                       user: User = Depends(get_current_user)) -> JsonObject:
     """
     Leave an arena (owner report 13.12.2026: a player can always get out): before the start the entry is gone, after it the
@@ -223,7 +225,7 @@ async def leave_arena(arena_id: int, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/{arena_id}/remind", response_model=None)
-async def remind(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
+async def remind(arena_id: RowId, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """"Remind me": shortly before the arena starts the player gets a notification (33.4). Only before it starts."""
     try:
         return {"reminder": await service.set_reminder(db, await service.get(db, arena_id), user.id, True)}
@@ -232,7 +234,7 @@ async def remind(arena_id: int, db: AsyncSession = Depends(get_db), user: User =
 
 
 @router.delete("/{arena_id}/remind", response_model=None)
-async def forget_reminder(arena_id: int, db: AsyncSession = Depends(get_db),
+async def forget_reminder(arena_id: RowId, db: AsyncSession = Depends(get_db),
                           user: User = Depends(get_current_user)) -> JsonObject:
     """Cancel one's own reminder about the arena start."""
     try:
@@ -242,7 +244,7 @@ async def forget_reminder(arena_id: int, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/{arena_id}/ready", response_model=None, dependencies=[Depends(switch_guard("arenas"))])
-async def ready(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
+async def ready(arena_id: RowId, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """
     "Play": a pairing with another waiting player or waiting (the client repeats the request). The waiting mark in Redis is
     considered
@@ -257,7 +259,7 @@ async def ready(arena_id: int, db: AsyncSession = Depends(get_db), user: User = 
 
 
 @router.post("/{arena_id}/leave-waiting", response_model=None)
-async def leave_waiting(arena_id: int, user: User = Depends(get_current_user)) -> JsonObject:
+async def leave_waiting(arena_id: RowId, user: User = Depends(get_current_user)) -> JsonObject:
     """Stop waiting for a pairing: removes the player from the arena waiting list in Redis."""
     await service.leave_waiting(arena_id, user.id)
     return {"waiting": False}
@@ -291,7 +293,7 @@ async def _may_write(db: AsyncSession, arena: Arena, user: User) -> None:
 
 
 @router.get("/{arena_id}/chat", response_model=None)
-async def get_chat(arena_id: int, since: str | None = Query(None, pattern=arena_chat.LINE_ID_PATTERN),
+async def get_chat(arena_id: RowId, since: str | None = Query(None, pattern=arena_chat.LINE_ID_PATTERN),
                    db: AsyncSession = Depends(get_db),
                    user: User = Depends(get_current_user)) -> JsonObject:
     """
@@ -319,7 +321,7 @@ async def get_chat(arena_id: int, since: str | None = Query(None, pattern=arena_
 
 @router.post("/{arena_id}/chat", response_model=None,
              dependencies=[Depends(rate_limit("arena_chat", "RATE_LIMIT_ARENA_CHAT", code="rate_limited"))])
-async def post_chat(arena_id: int, payload: ChatIn, db: AsyncSession = Depends(get_db),
+async def post_chat(arena_id: RowId, payload: ChatIn, db: AsyncSession = Depends(get_db),
                     user: User = Depends(get_current_user)) -> JsonObject:
     """
     A line in the tournament chat - the same rules as every other chat (task 39.15): a moderator's chat ban, no insult

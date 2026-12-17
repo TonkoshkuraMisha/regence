@@ -312,13 +312,18 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
         if coach is None or coach.coach_verified_at is None:
             raise DomainError("club_coach_not_verified")
         return await _ask_guardian(db, club, user, existing)
-    db.add(ClubMember(club_id=club_id, user_id=user_id))
-    try:
-        await db.flush()
-    except IntegrityError:
-        # The same player joined in a parallel request: the result is the same.
-        await db.rollback()
-        return await view(db, club_id, await db.get(User, user_id))
+    if existing is not None:
+        # A request that waited for the guardian while kid mode was on, which is now off (the guardian's code): the
+        # adult's own join confirms it. Inserting a second row hit uq_club_member and left it pending (task 39.93).
+        existing.pending_guardian = False
+    else:
+        db.add(ClubMember(club_id=club_id, user_id=user_id))
+        try:
+            await db.flush()
+        except IntegrityError:
+            # The same player joined in a parallel request: the result is the same.
+            await db.rollback()
+            return await view(db, club_id, await db.get(User, user_id))
     sent = await notifications.record(db, club.coach_id, "club_joined",
                                       {"club_id": club.id, "club": club.name, "username": user.username}, commit=False,
                                       actor_id=user.id)

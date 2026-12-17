@@ -3156,31 +3156,15 @@ POST (вхід, хід бота, вступ до черги, турнір) — �
 
 ### - [x] Таск 39.92. P1: блок не діє в кімнаті розбору
 
-### - [ ] Таск 39.93. P2: сервер — дрібне з холодного аудиту 17.12
-- `src/services/study_room.py:290` `moves = [m for m in (question.get("correct") or []) if isinstance(m, str)]`:
-  схема `QuestionIn.correct: int | list[str]` (`src/api/study.py:90`) пропускає `kind="move"` з `correct=1` — ітерація
-  числа, `TypeError`, 500 (`_mutate` ловить лише `WatchError` і `DomainError`). Список без `max_length` — дублікати
-  ходів зберігаються в Redis. Зробити: `study_bad_question` для не-списку, межа довжини.
-- Скарга — «перевір, потім запиши»: `src/services/moderation.py:168-171` (`exists = await db.scalar(...)`, потім
-  `db.add`), унікального ключа на відкриту скаргу немає (лише `uq_reports_open_cheat_review`, `src/models/moderation.py:50`).
-  Подвійний клік / дві вкладки — дві відкриті скарги в черзі модератора. Зробити: частковий унікальний індекс або
-  `ON CONFLICT`, як `_open_review`.
-- Черга модератора без межі: `moderation.py:353-354` `select(Report).where(Report.status == "open")` без `LIMIT`, а
-  кожен утриманий текст з `send_anyway` (`direct_messages.py:135`, `civility.hold`, `civility.py:213-220`) додає скаргу.
-  Зробити: сторінки в `queue` (клас 9).
-- Номер понад int32 — 500: `src/api/feed.py:53`, `:59`, `src/api/messages.py:71` `before_id: int | None = Query(None,
-  ge=1)` без `le`, шляхові `post_id`/`club_id` теж; asyncpg відмовляє `DataError`, `src/main.py:233-238` перетворює на
-  503 лише «база зайнята». Для партій межа вже є (`public_ids.MAX_NUMERIC_ID`). Зробити: `le=MAX_NUMERIC_ID` (або
-  спільний тип id) і guard-тест.
-- Час кімнати розбору поза вбудованим годинником (клас 7, ворота 4): `study_room.py:119`, `:166`, `:215`, `:247`, `:297`,
-  `:306`, `:313` — `time.time()`; строк питання (`:306` `time.time() > question["deadline"]`) не перевіряється тестом
-  «за межею» без підміни модуля.
-- Застрягла заявка в клуб: дитина з `pending_guardian`, яка потім вимкнула дитячий режим, у `_admit`
-  (`clubs.py:292-312`) доходить до `db.add(ClubMember(...))`, `uq_club_member` → `IntegrityError` → відкат і публічна
-  сторінка без помилки; запис лишається «чекає опікуна» назавжди. Зробити: підтвердити наявний запис замість вставки; тест.
-- «?» біля рейтингу домашнього бота: `src/services/player_marks.py:102` і `rating.provisional_categories` не виключають
-  `is_bot`, а бот створюється з нулем партій (`src/services/house_bots.py:197`); його рейтинг виміряний і не рухається
-  (`game_state.py:1836-1841`), проте перші 30 партій у категорії смуга й профіль показують його як попередній.
+### - [x] Таск 39.93. P2: сервер — дрібне з холодного аудиту 17.12
+
+### - [ ] Таск 39.95. P2: цілі поля в тілах запитів без межі — номер понад int32 дає 500
+Знайдено в 39.93: шлях і query тепер обмежені (`RowId`, охоронець `tests/test_route_int_bounds.py`), а поля тіл запитів —
+ні: `ReportIn.game_id`/`arena_id`, `DecisionAppealIn.report_id`, `ReadIn.ids`, `ClientErrorIn.game_id`,
+`BotGameSaveRequest.personality_id`/`tournament_game_id`, `CustomBotMoveRequest`/`DrawOfferRequest.personality_id`,
+`ParticipantIn.id`, `PairIn`, `EventIn.*`, `ChallengeRequest.days`, `VacationRequest.days`, `SimulRequest.boards` та інші
+(перелік — схеми запитів в OpenAPI). Зробити: межу `le` на кожне ціле поле моделі запиту (або спільний тип) і розширити
+охоронець на схеми тіл запитів.
 
 ### - [ ] Таск 39.94. P2: клієнт — дрібне з холодного аудиту 17.12
 - `frontend/src/components/tournaments/TournamentsPage.tsx:275` `code in TIEBREAK_NAMES` і

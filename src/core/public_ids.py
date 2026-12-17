@@ -18,6 +18,8 @@ PUBLIC_ID_RE = re.compile(rf"^[{_LETTERS}][{_ALPHABET}]{{{PUBLIC_ID_LENGTH - 1}}
 # The largest id of an INTEGER primary key in PostgreSQL: a longer number in a link or an attachment is no record, and
 # looking it up would be a database error (cold audit, task 39.18; attachments, task 45.1).
 MAX_NUMERIC_ID = 2**31 - 1
+# The smallest INTEGER in PostgreSQL: a number below it in a route is refused before the database (task 39.93).
+MIN_NUMERIC_ID = -(2**31)
 
 
 def new_public_id() -> str:

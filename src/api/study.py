@@ -28,7 +28,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.study import StudyMaterial
@@ -119,7 +121,8 @@ class QuestionIn(BaseModel):
     kind: str = Field(..., pattern="^(move|choice)$")
     prompt: str = Field("", max_length=room.MAX_TEXT)
     options: list[str] = Field(default_factory=list, max_length=room.MAX_OPTIONS)
-    correct: int | list[str]
+    # A choice's index, or the right moves in UCI - as many as a position can have legal moves (task 39.93).
+    correct: StrictInt | Annotated[list[Annotated[str, Field(max_length=5)]], Field(max_length=room.MAX_CORRECT_MOVES)]
     seconds: int = Field(60, ge=10, le=600)
 
 
@@ -162,7 +165,7 @@ async def save_material(payload: MaterialIn, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/materials/{material_id}", response_model=None)
-async def get_material(material_id: int, db: AsyncSession = Depends(get_db),
+async def get_material(material_id: RowId, db: AsyncSession = Depends(get_db),
                        user: User = Depends(get_current_user)) -> JsonObject:
     material = await db.get(StudyMaterial, material_id)
     if material is None or material.owner_id != user.id:
@@ -171,7 +174,7 @@ async def get_material(material_id: int, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/{code}", response_model=None)
-async def poll_room(code: str, response: Response, since: int = Query(0, ge=0),
+async def poll_room(code: str, response: Response, since: int = Query(0, ge=0, le=MAX_NUMERIC_ID),
                     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject | None:
     """The room state; version unchanged - 204 without a body (participants poll once a second)."""
     try:

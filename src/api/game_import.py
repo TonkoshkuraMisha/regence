@@ -22,8 +22,10 @@ from src.api.analysis import GAME_ANALYSIS_QUOTA, _engine_busy, _game_analysis_l
 from src.api.deps import get_current_user
 from src.api.fair_play import forbid_engine_help_during_game
 from src.api.rate_limit import enforce_rate_limit, rate_limit, section_limit
+from src.api.route_params import RowId
 from src.core.config import settings
 from src.core.errors import DomainValueError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.imported_game import ImportedGame
@@ -100,7 +102,7 @@ async def import_pgn(payload: PgnImportRequest, user: User = Depends(get_current
 
 
 @router.get("/games", response_model=None)
-async def list_games(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
+async def list_games(offset: int = Query(0, ge=0, le=MAX_NUMERIC_ID), limit: int = Query(20, ge=1, le=100),
                      user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     return await game_import.list_games(db, user, offset, limit)
 
@@ -113,18 +115,19 @@ async def _own(db: AsyncSession, user: User, imported_id: int) -> ImportedGame:
 
 
 @router.get("/games/{imported_id}", response_model=None)
-async def get_game(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_game(imported_id: RowId, user: User = Depends(get_current_user),
+                   db: AsyncSession = Depends(get_db)) -> JsonObject:
     game = await _own(db, user, imported_id)
     return {**game_import.view(game), "puzzle_plies": await personal_puzzles.plies_for_imported(db, game.id, user)}
 
 
 @router.get("/games/{imported_id}/pgn", response_model=None, response_class=PlainTextResponse)
-async def get_pgn(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> str:
+async def get_pgn(imported_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> str:
     return (await _own(db, user, imported_id)).pgn
 
 
 @router.get("/games/{imported_id}/chess960", response_model=None)
-async def get_chess960(imported_id: int, user: User = Depends(get_current_user),
+async def get_chess960(imported_id: RowId, user: User = Depends(get_current_user),
                        db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     An imported Fischer game step by step: the position after every ply (Shredder-FEN, castling replayed by the 960 rules),
@@ -138,7 +141,7 @@ async def get_chess960(imported_id: int, user: User = Depends(get_current_user),
 
 
 @router.delete("/games/{imported_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_game(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
+async def delete_game(imported_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     await _own(db, user, imported_id)
     await game_import.remove(db, user, imported_id)
 
@@ -149,7 +152,7 @@ def _report(game: ImportedGame, data: JsonObject) -> JsonObject:
 
 @router.get("/games/{imported_id}/analysis", response_model=FullGameAnalysisResponse | None,
             dependencies=[Depends(forbid_engine_help_during_game)])
-async def get_analysis(imported_id: int, user: User = Depends(get_current_user),
+async def get_analysis(imported_id: RowId, user: User = Depends(get_current_user),
                        db: AsyncSession = Depends(get_db)) -> JsonObject | None:
     """The finished review (after the background task) or null."""
     game = await _own(db, user, imported_id)
@@ -162,7 +165,7 @@ async def get_analysis(imported_id: int, user: User = Depends(get_current_user),
     dependencies=[Depends(switch_guard("game_analysis")), Depends(forbid_engine_help_during_game),
                   Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check)],
 )
-async def run_analysis(imported_id: int, http: Request, force: bool = Query(default=False),
+async def run_analysis(imported_id: RowId, http: Request, force: bool = Query(default=False),
                        user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A review on request - if the background task has not reached it yet or the broker is unavailable; then puzzles from
     mistakes."""

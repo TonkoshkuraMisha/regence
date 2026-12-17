@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
+from src.api.route_params import RowId
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -129,7 +130,8 @@ async def table_consent_confirm(payload: GuardianIn, db: AsyncSession = Depends(
 
 
 @router.get("/{club_id}", response_model=None)
-async def get_club(club_id: int, user: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_club(club_id: RowId, user: User | None = Depends(optional_user),
+                   db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.view(db, club_id, user)
     except DomainError as exc:
@@ -137,7 +139,8 @@ async def get_club(club_id: int, user: User | None = Depends(optional_user), db:
 
 
 @router.post("/{club_id}/join", response_model=None)
-async def join_listed(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def join_listed(club_id: RowId, user: User = Depends(get_current_user),
+                      db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.join_listed(db, user, club_id)
     except DomainError as exc:
@@ -145,7 +148,7 @@ async def join_listed(club_id: int, user: User = Depends(get_current_user), db: 
 
 
 @router.patch("/{club_id}", response_model=None)
-async def update(club_id: int, payload: ClubIn, user: User = Depends(get_current_user),
+async def update(club_id: RowId, payload: ClubIn, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.update(db, user, club_id, name=payload.name, about=payload.about, listed=payload.listed)
@@ -154,7 +157,7 @@ async def update(club_id: int, payload: ClubIn, user: User = Depends(get_current
 
 
 @router.delete("/{club_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def disband(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
+async def disband(club_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     try:
         await service.disband(db, user, club_id)
     except DomainError as exc:
@@ -162,7 +165,7 @@ async def disband(club_id: int, user: User = Depends(get_current_user), db: Asyn
 
 
 @router.post("/{club_id}/code", response_model=None)
-async def new_code(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def new_code(club_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.new_code(db, user, club_id)
     except DomainError as exc:
@@ -170,7 +173,7 @@ async def new_code(club_id: int, user: User = Depends(get_current_user), db: Asy
 
 
 @router.delete("/{club_id}/membership", status_code=status.HTTP_204_NO_CONTENT)
-async def leave(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
+async def leave(club_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     try:
         await service.leave(db, user, club_id)
     except DomainError as exc:
@@ -178,7 +181,7 @@ async def leave(club_id: int, user: User = Depends(get_current_user), db: AsyncS
 
 
 @router.delete("/{club_id}/members/{username}", response_model=None)
-async def remove(club_id: int, username: str = Path(..., max_length=40), user: User = Depends(get_current_user),
+async def remove(club_id: RowId, username: str = Path(..., max_length=40), user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.remove(db, user, club_id, username)
@@ -187,7 +190,7 @@ async def remove(club_id: int, username: str = Path(..., max_length=40), user: U
 
 
 @router.post("/{club_id}/assignments", response_model=None, status_code=status.HTTP_201_CREATED)
-async def assign(club_id: int, payload: AssignmentIn, user: User = Depends(get_current_user),
+async def assign(club_id: RowId, payload: AssignmentIn, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.assign(db, user, club_id, title=payload.title, note=payload.note, due_at=payload.due_at,
@@ -197,7 +200,7 @@ async def assign(club_id: int, payload: AssignmentIn, user: User = Depends(get_c
 
 
 @router.delete("/{club_id}/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def unassign(club_id: int, assignment_id: int, user: User = Depends(get_current_user),
+async def unassign(club_id: RowId, assignment_id: RowId, user: User = Depends(get_current_user),
                    db: AsyncSession = Depends(get_db)) -> None:
     try:
         await service.unassign(db, user, club_id, assignment_id)
@@ -206,7 +209,7 @@ async def unassign(club_id: int, assignment_id: int, user: User = Depends(get_cu
 
 
 @router.get("/{club_id}/progress", response_model=None)
-async def progress(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def progress(club_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.progress(db, user, club_id)
     except DomainError as exc:
@@ -214,7 +217,7 @@ async def progress(club_id: int, user: User = Depends(get_current_user), db: Asy
 
 
 @router.get("/{club_id}/table", response_model=None)
-async def table_status(club_id: int, user: User = Depends(get_current_user),
+async def table_status(club_id: RowId, user: User = Depends(get_current_user),
                        db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The coach: whether the outside-site table has a key and how many children it may show (task 41.34)."""
     try:
@@ -224,7 +227,7 @@ async def table_status(club_id: int, user: User = Depends(get_current_user),
 
 
 @router.post("/{club_id}/table/key", response_model=None)
-async def table_key(club_id: int, response: Response, user: User = Depends(get_current_user),
+async def table_key(club_id: RowId, response: Response, user: User = Depends(get_current_user),
                     db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The coach makes a new key for the table (the old one stops working); the key is shown only in this answer."""
     response.headers["Cache-Control"] = "no-store"  # the key must not stay in any cache on the way
@@ -235,7 +238,7 @@ async def table_key(club_id: int, response: Response, user: User = Depends(get_c
 
 
 @router.delete("/{club_id}/table/key", status_code=status.HTTP_204_NO_CONTENT)
-async def table_key_revoke(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
+async def table_key_revoke(club_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     """The coach stops the table: the key no longer works."""
     try:
         await club_table.revoke_key(db, user, club_id)
@@ -244,7 +247,7 @@ async def table_key_revoke(club_id: int, user: User = Depends(get_current_user),
 
 
 @router.post("/{club_id}/table/consents", response_model=None)
-async def table_consents(club_id: int, user: User = Depends(get_current_user),
+async def table_consents(club_id: RowId, user: User = Depends(get_current_user),
                          db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The coach asks the guardians of the children not yet allowed in the table (one letter each, within the limits)."""
     try:
@@ -254,7 +257,7 @@ async def table_consents(club_id: int, user: User = Depends(get_current_user),
 
 
 @router.delete("/{club_id}/table/consents/{username}", status_code=status.HTTP_204_NO_CONTENT)
-async def table_consent_withdraw(club_id: int, username: str, user: User = Depends(get_current_user),
+async def table_consent_withdraw(club_id: RowId, username: str, user: User = Depends(get_current_user),
                                  db: AsyncSession = Depends(get_db)) -> None:
     """The coach takes a child out of the table (e.g. at the guardian's request); a new consent needs a new letter."""
     try:

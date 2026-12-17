@@ -48,6 +48,8 @@ MAX_OPTIONS = 6
 # get in (presence is a hash the poll writes, not a transaction), and it guards the poll only - a refused player who knows
 # the code can still post one answer or a chat line, which CHAT_KEEP and one-answer-per-player bound.
 MAX_PARTICIPANTS = 100
+# The most legal moves any chess position has: a move question's list of right answers is never longer (task 39.93).
+MAX_CORRECT_MOVES = 218
 # Allowed arrow colours and highlight tones; an unknown value is replaced by the first.
 COLORS = ("green", "red", "blue", "yellow")
 TONES = ("light", "dark")
@@ -58,6 +60,14 @@ MUTATE_RETRIES = 40
 # A pause before a retry grows with the attempt and is random, so writers that collided do not collide again in lock-step
 # (20 participants writing at the same moment all get through - tests/integration/test_study_room_races.py), seconds.
 MUTATE_BACKOFF_S = 0.002
+
+
+def _now() -> float:
+    """
+    The room's clock in seconds (presence, chat times, the question's deadline): one function, so a test moves time past
+    a deadline without waiting (task 39.93, gate 4).
+    """
+    return time.time()
 
 
 def _key(code: str) -> str:
@@ -116,7 +126,7 @@ async def _mutate(code: str, change: Callable[[JsonObject], None]) -> JsonObject
 
 def _recent(seen: dict[str, str]) -> list[str]:
     """The names of the presence hash that polled within PRESENCE_S."""
-    now = time.time()
+    now = _now()
     return sorted(name for name, at in seen.items() if now - float(at) < PRESENCE_S)
 
 
@@ -163,7 +173,7 @@ def _clean_board(state: JsonObject) -> JsonObject:
 async def create(host_id: int, username: str) -> JsonObject:
     """New room with the starting position; the code is 8 URL-safe characters. Returns the view for the host."""
     code = secrets.token_urlsafe(6).replace("-", "a").replace("_", "b")[:8]
-    room = {"code": code, "host_id": host_id, "host": username, "version": 1, "created_at": time.time(),
+    room = {"code": code, "host_id": host_id, "host": username, "version": 1, "created_at": _now(),
             "board": {"fen": chess.STARTING_FEN, "last_move": None, "arrows": [], "highlights": [], "ghost": None},
             "chat": [], "question": None, "answers": {}}
     await _save(code, room)
@@ -231,7 +241,7 @@ async def poll(code: str, user_id: int, username: str, since: int,
         polled = await redis_module.redis_client.hgetall(seen)
         if username not in polled and len(_recent(polled)) >= MAX_PARTICIPANTS:
             raise DomainError("study_room_full", max=MAX_PARTICIPANTS)
-    await redis_module.redis_client.hset(seen, mapping={username: str(time.time())})
+    await redis_module.redis_client.hset(seen, mapping={username: str(_now())})
     await redis_module.redis_client.expire(seen, ROOM_TTL_S)
     if room["version"] <= since and user_id != room["host_id"]:
         return None
@@ -263,7 +273,7 @@ async def say(code: str, user_id: int, username: str, text: str) -> JsonObject:
         raise DomainError("study_empty_message")
 
     def change(room: JsonObject) -> None:
-        line = {"from": username, "from_id": user_id, "text": message, "at": time.time()}
+        line = {"from": username, "from_id": user_id, "text": message, "at": _now()}
         room["chat"] = (room["chat"] + [line])[-CHAT_KEEP:]
     return await _changed(code, user_id, change)
 
@@ -306,14 +316,18 @@ def _set_question(room: JsonObject, user_id: int, question: JsonObject) -> None:
         clean = {"kind": "choice", "options": options, "correct": correct}
     elif kind == "move":
         board = chess.Board(room["board"]["fen"])
-        moves = [m for m in (question.get("correct") or []) if isinstance(m, str)]
+        correct = question.get("correct")
+        # A list of UCI moves only: a number here used to be iterated and gave a 500 (task 39.93); repeats are kept once.
+        if not isinstance(correct, list) or not all(isinstance(m, str) for m in correct):
+            raise DomainError("study_bad_question")
+        moves = list(dict.fromkeys(correct))
         legal = {m.uci() for m in board.legal_moves}
         if not moves or any(m not in legal for m in moves):
             raise DomainError("study_bad_question")
         clean = {"kind": "move", "correct": moves}
     else:
         raise DomainError("study_bad_question")
-    room["question"] = {**clean, "id": secrets.token_hex(4), "prompt": prompt, "deadline": time.time() + seconds,
+    room["question"] = {**clean, "id": secrets.token_hex(4), "prompt": prompt, "deadline": _now() + seconds,
                         "revealed": False}
     room["answers"] = {}
 
@@ -322,14 +336,14 @@ async def answer(code: str, user_id: int, username: str, value: str | int) -> Js
     """A participant's answer to the host's question: once, while time remains and the answer is not revealed."""
     def change(room: JsonObject) -> None:
         question = room.get("question")
-        if not question or question.get("revealed") or time.time() > question["deadline"]:
+        if not question or question.get("revealed") or _now() > question["deadline"]:
             raise DomainError("study_question_closed")
         if str(user_id) in room["answers"] or user_id == room["host_id"]:
             raise DomainError("study_question_closed")
         if not _answer_fits(room, question, value):
             raise DomainError("study_bad_answer")
         correct = (value in question["correct"]) if question["kind"] == "move" else (value == question["correct"])
-        room["answers"][str(user_id)] = {"name": username, "answer": value, "correct": bool(correct), "at": time.time()}
+        room["answers"][str(user_id)] = {"name": username, "answer": value, "correct": bool(correct), "at": _now()}
     return await _changed(code, user_id, change)
 
 

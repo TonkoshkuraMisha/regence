@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
+from src.api.route_params import RowId
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -66,7 +67,7 @@ async def create(payload: SimulRequest, user: User = Depends(get_current_user),
 
 
 @router.get("/{simul_id}", response_model=None)
-async def get_simul(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_simul(simul_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         page = await service.get(db, simul_id, user)
     except DomainError as exc:
@@ -75,7 +76,7 @@ async def get_simul(simul_id: int, user: User = Depends(get_current_user), db: A
 
 
 @router.post("/{simul_id}/join", response_model=None)
-async def join(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def join(simul_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await _shown(db, user, await service.join(db, user, simul_id))
     except DomainError as exc:
@@ -83,7 +84,7 @@ async def join(simul_id: int, user: User = Depends(get_current_user), db: AsyncS
 
 
 @router.delete("/{simul_id}/join", response_model=None)
-async def leave(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def leave(simul_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await _shown(db, user, await service.leave(db, user, simul_id))
     except DomainError as exc:
@@ -91,7 +92,7 @@ async def leave(simul_id: int, user: User = Depends(get_current_user), db: Async
 
 
 @router.post("/{simul_id}/start", response_model=None)
-async def start(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def start(simul_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await _shown(db, user, await service.start(db, user, simul_id))
     except DomainError as exc:
@@ -99,7 +100,7 @@ async def start(simul_id: int, user: User = Depends(get_current_user), db: Async
 
 
 @router.post("/{simul_id}/finish", response_model=None)
-async def finish(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def finish(simul_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The host ends a running simul: the boards still being played are drawn (task 45.17 B-6)."""
     try:
         return await _shown(db, user, await service.finish(db, user, simul_id))
@@ -108,7 +109,7 @@ async def finish(simul_id: int, user: User = Depends(get_current_user), db: Asyn
 
 
 @router.delete("/{simul_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def cancel(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
+async def cancel(simul_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     try:
         await service.cancel(db, user, simul_id)
     except DomainError as exc:

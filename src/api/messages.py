@@ -17,6 +17,7 @@ from src.api.deps import get_current_user, refuse_kid_mode
 from src.api.rate_limit import rate_limit
 from src.api.social import _player
 from src.core.errors import ApiError, DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
@@ -68,7 +69,8 @@ async def unread(db: AsyncSession = Depends(get_db), user: User = Depends(get_cu
 
 
 @router.get("/with/{username}", response_model=None)
-async def conversation(username: str, before_id: int | None = Query(None, ge=1), db: AsyncSession = Depends(get_db),
+async def conversation(username: str, before_id: int | None = Query(None, ge=1, le=MAX_NUMERIC_ID),
+                       db: AsyncSession = Depends(get_db),
                        user: User = Depends(get_current_user)) -> JsonObject:
     """A conversation (older messages first) and whether one can write now (otherwise - the reason code and its params)."""
     other = await _player(db, username, user)

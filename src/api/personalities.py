@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import section_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError, validation_error
 from src.db.session import get_db
 from src.models.personality import BotPersonality
@@ -197,7 +198,7 @@ async def import_personalities(
 
 @router.put("/{personality_id}", response_model=PersonalityOut)
 async def update_personality(
-        personality_id: int,
+        personality_id: RowId,
         payload: PersonalityUpdate,
         db: AsyncSession = Depends(get_db),
         user: User = Depends(get_current_user),
@@ -222,7 +223,7 @@ async def update_personality(
 
 @router.delete("/{personality_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_personality(
-        personality_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+        personality_id: RowId, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> Response:
     personality = await get_owned_personality(db, user.id, personality_id)
     await db.delete(personality)
