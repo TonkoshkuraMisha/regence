@@ -265,7 +265,6 @@ function knockoutRoundName(t: ReturnType<typeof useI18n>['t'], size: number, rou
     return t(`tournaments.knockoutRounds.${fromEnd === 0 ? 'final' : fromEnd === 1 ? 'semifinal' : 'quarterfinal'}`);
 }
 
-/** Single tournament page: table (round robin, Swiss) or bracket, round schedule, player actions, diploma and celebration. */
 /**
  * Under a table: how equal points are decided, in the server's order (task 46.6). A code the catalog does not know is left
  * out rather than shown raw.
@@ -286,6 +285,7 @@ const TIEBREAK_NAMES: Record<string, MessageKey> = {
     buchholz: 'tournaments.tiebreaks.buchholz', seed: 'tournaments.tiebreaks.seed',
 };
 
+/** Single tournament page: table (round robin, Swiss) or bracket, round schedule, player actions, diploma and celebration. */
 export function TournamentView() {
     const {t, date} = useI18n();
     const navigate = useNavigate();

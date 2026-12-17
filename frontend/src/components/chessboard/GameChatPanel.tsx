@@ -48,10 +48,10 @@ const FILL_TEXT = 'text-xs xl:text-base';
 /** The report flag next to a message of the wide chat, px (it follows the larger text). */
 const FILL_FLAG = 12;
 
-/** Game chat: message feed, quick replies and an input field. Visible only in PvP/spectating. */
 /** No message reported yet in this game (a shared empty set, so the mark does not change identity each render). */
 const NONE_REPORTED: ReadonlySet<number> = new Set();
 
+/** Game chat: message feed, quick replies and an input field. Visible only in PvP/spectating. */
 export function GameChatPanel({
     messages, chatInput, onChatInputChange, onSendMessage, onSendPreset, isSpectator, onLeaveSpectate, myName, gameId,
     fill = false,
