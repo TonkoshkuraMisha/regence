@@ -225,8 +225,9 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObjec
                "max_items": club_rules.MAX_ITEMS}
     if viewer is not None and club.coach_id == viewer.id:
         payload["invite_code"] = club.invite_code
-        return payload
-    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, payload, name_keys=(MEMBERS_KEY,))
+    else:
+        await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, payload, name_keys=(MEMBERS_KEY,))
+    return payload
 
 
 async def update(db: AsyncSession, coach: User, club_id: int, *, name: str, about: str | None,
