@@ -479,7 +479,8 @@ async def get_live_games(db: AsyncSession = Depends(get_db),
     child's game is listed only for the players the child follows (kid_mode.hidden_kids, task 44.4): a guest or a
     stranger does not learn that the child is playing.
     The source is the Redis set active_games and the state of each game; names and ratings - from users, the number of
-    spectators - from connection_manager; ``category`` (bullet/blitz/rapid/classical) feeds the lobby filter. New games first.
+    spectators - from connection_manager; ``category`` (bullet/blitz/rapid/classical) feeds the lobby filter, and a side's
+    ``<color>_provisional`` says its rating in that category is still provisional (task 46.6). New games first.
     """
     from src.services.connection_manager import manager
     from src.services.game_state import is_rated_state, state_manager
@@ -532,6 +533,9 @@ async def get_live_games(db: AsyncSession = Depends(get_db),
             "white_rating": white_user.rating_for(category) if white_user else 1200,
             "black_username": black_user.username if black_user else "",
             "black_rating": black_user.rating_for(category) if black_user else 1200,
+            # A side whose rating in the game's category is still provisional: "?" after it (task 46.6).
+            "white_provisional": bool(white_user and is_provisional(white_user, category)),
+            "black_provisional": bool(black_user and is_provisional(black_user, category)),
             # A bot side is marked (house bots in arenas, task 41.36), so a game of bots is not taken for people's.
             "white_bot": bool(white_user and white_user.is_bot),
             "black_bot": bool(black_user and black_user.is_bot),
