@@ -90,27 +90,44 @@ async def test_early_agreed_draw_scores_nothing(db_session, test_user_1, test_us
     assert rows[by_rule] == (1, 1)          # a draw by the rules — as usual
 
 
-async def test_a_decisive_game_under_ten_plies_scores_nothing_for_either_side(db_session, test_user_1, test_user_2):
-    # P2-14 (owner decision 15.12.2026): 1.e4 e5 and a resignation must not farm points - nor a berserk bonus, nor the
-    # streak that lights the fire. Ten plies is a game; a Swiss round keeps every result.
+async def test_only_a_repeated_short_game_of_a_pair_scores_nothing(db_session, test_user_1, test_user_2):
+    # P2-14 and TD-34 (owner decisions 15.12 and 16.12.2026, option "c"): the first short decisive game of a pair counts
+    # as usual (a quick mate, an opponent resigning to cost the leader a win), a repeat scores nothing for either side -
+    # no berserk bonus, no win, no streak - and an abandoned game always counts. A Swiss round keeps every result.
     now = datetime.now(UTC)
     item = blitz(now, started=timedelta(minutes=5), left=timedelta(minutes=50))
     db_session.add(item)
     await db_session.commit()
     for user in (test_user_1, test_user_2):
         await arena.join(db_session, item, user)
-    short = await _game(db_session, item, test_user_1, test_user_2)
-    (await db_session.scalar(select(ArenaGame).where(ArenaGame.game_id == short))).white_berserk = True
-    await arena.on_game_finished(db_session, short, "1-0", termination="resignation", plies=arena.MIN_DECISIVE_PLIES - 1)
-    full = await _game(db_session, item, test_user_2, test_user_1)
-    await arena.on_game_finished(db_session, full, "0-1", termination="checkmate", plies=arena.MIN_DECISIVE_PLIES)
+    first = await _game(db_session, item, test_user_1, test_user_2)
+    (await db_session.scalar(select(ArenaGame).where(ArenaGame.game_id == first))).white_berserk = True
+    await arena.on_game_finished(db_session, first, "1-0", termination="resignation", plies=arena.MIN_DECISIVE_PLIES - 1)
+    repeat = await _game(db_session, item, test_user_2, test_user_1)
+    (await db_session.scalar(select(ArenaGame).where(ArenaGame.game_id == repeat))).black_berserk = True
+    await arena.on_game_finished(db_session, repeat, "0-1", termination="checkmate", plies=7)
+    dropped = await _game(db_session, item, test_user_1, test_user_2)
+    await arena.on_game_finished(db_session, dropped, "1-0", termination="abandoned", plies=4)
     await db_session.commit()
     rows = {g.game_id: (g.white_points, g.black_points)
             for g in (await db_session.execute(select(ArenaGame))).scalars()}
-    assert rows[short] == (0, 0)
-    assert rows[full] == (0, 2)
+    assert rows[first] == (arena.points(1.0, 0) + arena.BERSERK_BONUS, 0)
+    assert rows[repeat] == (0, 0)
+    assert rows[dropped] == (arena.points(1.0, 0), 0)
     winner = await arena._player(db_session, item.id, test_user_1.id)
-    assert (winner.score, winner.wins, winner.streak, winner.games) == (2, 1, 1, 2)
+    assert (winner.wins, winner.streak, winner.games) == (2, 1, 3)
+
+
+def test_the_short_game_rule():
+    short = arena.MIN_DECISIVE_PLIES - 1
+    assert not arena.short_game_voided("1-0", short, "resignation", None, pair_had_short_game=False)
+    assert arena.short_game_voided("1-0", short, "resignation", None, pair_had_short_game=True)
+    assert arena.short_game_voided("0-1", short, "checkmate", None, pair_had_short_game=True)
+    assert not arena.short_game_voided("1-0", short, "fair_play", None, pair_had_short_game=True)
+    assert not arena.short_game_voided("1-0", short, "abandoned", None, pair_had_short_game=True)
+    assert not arena.short_game_voided("1-0", arena.MIN_DECISIVE_PLIES, "resignation", None, pair_had_short_game=True)
+    assert not arena.short_game_voided("1/2-1/2", short, "draw_agreement", None, pair_had_short_game=True)
+    assert not arena.short_game_voided("1-0", None, "timeout", "black", pair_had_short_game=True)
 
 
 async def test_a_voided_short_win_moves_no_performance(db_session, test_user_1, test_user_2):
@@ -121,15 +138,17 @@ async def test_a_voided_short_win_moves_no_performance(db_session, test_user_1, 
     await db_session.commit()
     for user in (test_user_1, test_user_2):
         await arena.join(db_session, item, user)
-    short = await _game(db_session, item, test_user_1, test_user_2)
-    await arena.on_game_finished(db_session, short, "1-0", termination="resignation", plies=4)
+    counted = await _game(db_session, item, test_user_1, test_user_2)
+    await arena.on_game_finished(db_session, counted, "1-0", termination="resignation", plies=4)
+    voided = await _game(db_session, item, test_user_1, test_user_2)
+    await arena.on_game_finished(db_session, voided, "1-0", termination="resignation", plies=4)
     full = await _game(db_session, item, test_user_2, test_user_1)
     await arena.on_game_finished(db_session, full, "1-0", termination="checkmate", plies=40)
     await db_session.commit()
     table, _ = await arena.results(db_session, item.id, with_summary=False)
     row = {r["username"]: r for r in table}
-    # Only the forty-ply loss counts: the opponent's rating minus 400, not the average of a win and a loss.
-    assert row[test_user_1.username]["performance"] == row[test_user_2.username]["rating"] - 400
+    # The first short win and the forty-ply loss count (+400 and -400 around the opponent's rating); the repeat does not.
+    assert row[test_user_1.username]["performance"] == row[test_user_2.username]["rating"]
 
 
 async def test_no_show_loses_and_unknown_abort_closes_without_points(client, db_session, test_user_1, test_user_2,

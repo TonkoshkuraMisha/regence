@@ -856,6 +856,12 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 
 There must be exactly one beat process per stack: two processes will send every task twice.
 
+**Missed tasks are caught up (review 2, F-15).** beat keeps the last run of every task in its schedule file on the
+`beat_state` volume (`/var/lib/regence-beat`), written after every task it sends. A task whose time passed while beat
+was down - a deploy, a crash, a stopped stack - runs once when beat starts again; a task that already ran is not
+repeated. Removing the volume (`docker volume rm regence_beat_state`) only loses this memory: the next start begins a
+fresh schedule and skips what was missed before it.
+
 **Time limits (task 43.9).** Every task has a soft and a hard time limit (`CELERY_TASK_SOFT_TIME_LIMIT_S` 600 s,
 `CELERY_TASK_TIME_LIMIT_S` 900 s; the long ones - self-play 55/60 min, a tournament game of two bots and the daily
 batches 25/30 min, `LONG_TASK_LIMITS`): a hung task is stopped and its worker child replaced instead of holding the

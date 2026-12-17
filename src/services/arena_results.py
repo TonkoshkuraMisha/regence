@@ -37,8 +37,8 @@ class PlayedGame:
     @property
     def voided(self) -> bool:
         """
-        A decisive game the table scored 0 for both sides - an arena game shorter than arena.MIN_DECISIVE_PLIES (P2-14):
-        it moves no performance either, so resignations after 1.e4 e5 cannot win the first tie-break.
+        A decisive game the table scored 0 for both sides - a repeated short arena game of a pair (arena.short_game_voided,
+        P2-14): it moves no performance either, so resignations after 1.e4 e5 cannot win the first tie-break.
         """
         return self.result != GameResult.DRAW and self.white_points == 0 and self.black_points == 0
 

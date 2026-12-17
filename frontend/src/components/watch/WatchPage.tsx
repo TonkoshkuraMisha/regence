@@ -128,7 +128,9 @@ function PeopleGames({noBots}: { noBots: boolean }) {
         <ul className="flex flex-col gap-1" data-testid="watch-live">
             {games.map((g) => (
                 <li key={g.game_id} className="flex flex-wrap items-center justify-between gap-2 bg-black/30 rounded px-3 py-2 text-sm">
-                    <span>{g.white_username} ({g.white_rating}) — {g.black_username} ({g.black_rating})</span>
+                    <span>
+                        {g.white_username} ({g.white_rating}{g.white_provisional ? '?' : ''}) — {g.black_username} ({g.black_rating}{g.black_provisional ? '?' : ''})
+                    </span>
                     <span className="flex items-center gap-3">
                         <span className="text-xs text-boxwood/70">{Math.round(g.base_time_ms / 60000)}+{Math.round(g.increment_ms / 1000)} · <Eye size={12} className="inline"/> {g.spectators_count}</span>
                         <button type="button" onClick={() => navigate('/', {state: {spectate: g.game_id}})}

@@ -402,6 +402,8 @@ async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, not
     db.add(row)
     await db.flush()
     payload = {"club_id": club.id, "club": club.name, "title": row.title}
+    # No actor_id on purpose: a block does not stop the homework of a club the member joined (owner decision
+    # 16.12.2026, contact_rules docstring); leaving the club does.
     sent = [(student.id, await notifications.record(db, student.id, "club_assignment", payload, commit=False))
             for student in await _students(db, club.id)]
     await db.commit()

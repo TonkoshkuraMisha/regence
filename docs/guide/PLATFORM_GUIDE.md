@@ -44,7 +44,9 @@ summary. During the beta, sign-up may need an invite code.
   automatically.
 - **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered.
 - Two optional questions (how long you play, how strong you are) only set your starting point. Your starting rating
-  is provisional for the first 30 games in each time control.
+  is provisional for the first 30 games in each time control; until then it carries a "?" in the header, on the
+  profile (yours and anyone's) beside each player's name in a game, on a lobby
+  challenge, in the list of games being played now, in the leaderboard and in an arena's table.
 
 ### First steps
 
@@ -79,6 +81,9 @@ Board pages never need scrolling: the board always fits the window.
 The **Play** menu has three sections: **Play now** (a new game), **Tournaments** (with people first, then with bots) and
 **Other modes**. The four tournament pages share a strip of tabs at the top, **With people** (arenas, tournaments by
 players) and **With bots** (tournaments with bots, the time machine), so you move between them in one click.
+The other long menus have headings too: **Puzzles** - Practice, Every day, Defense; **School** - Courses, Masters;
+**Trainers** - Every day, Your level; **Community** - Rankings, Together. A menu's overview page stands last, below a
+line: **All lessons**, **All trainers**, **Support the project**. **Watch** and **Tools** are short lists without headings.
 
 | Menu | Page | Address | What you can do there |
 |---|---|---|---|
@@ -125,7 +130,7 @@ On **Play → New game** (`/`):
   nearest arena in one click). Your last choice is remembered, so next time the window opens at its start step.
 - **Your activity.** Signed in, you see your last three months in the left column: one square per day, greener for
   more games, plus today's games, how many days in a row you have played and your best run of the year. A day not yet played does not
-  break the run; the day changes at 00:00 UTC. The calendar hides while a game is on; the whole year is in your profile.
+  break the run; the day changes at 00:00 UTC. The calendar hides while a game is on and while your own challenge waits; the whole year is in your profile.
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
   rated or casual. Click a challenge to accept it.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
@@ -175,9 +180,14 @@ arena game against a house bot do change them, like any rated game.
 
 Equal places are decided the same way every time, in each table:
 - the rating leaderboard: more games in the category, then the earlier account;
-- arena places: performance in the arena, then fewer games, then the earlier joiner;
+- arena places: performance in the arena, then fewer games, then the earlier joiner; a custom Swiss first applies the
+  tie-breaks its organiser chose;
+- a bot tournament: in a round robin the games between the tied players, then Sonneborn–Berger, then the starting number;
+  in a Swiss, Buchholz, then Sonneborn–Berger, then the starting number;
 - the season league: the best single arena, then fewer arenas, then the name;
 - the timed puzzle tables: equal results share a place.
+
+The tournament and arena pages name this order in a line under their table.
 
 ### 5.3 Bots
 
@@ -242,8 +252,10 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 ## 9. Events
 
 - **Arenas** (`/arenas`): play game after game during a set time. A win is 2 points, a draw 1; two wins in a row
-  double your points. A decisive game shorter than 10 half-moves and an agreed draw before move 10 bring no points to
-  either side; until then a note under "Draw" (and in an incoming draw offer) says so. **Berserk** before your first move: half the time, no increment, an extra point for a win.
+  double your points. An agreed draw before move 10 brings no points to either side; until then a note under "Draw"
+  (and in an incoming draw offer) says so. A decisive game shorter than 10 half-moves counts the first time two players
+  have one; a second one between them brings no points to either side (a short game the opponent left or lost for fair
+  play always counts). **Berserk** before your first move: half the time, no increment, an extra point for a win.
   Swiss arenas are played in rounds; a player still in another game when a round starts loses that round, and the
   opponent scores as for a bye. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
@@ -325,6 +337,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
   conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
   the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
+  A club you have already joined still brings its coach's homework after you block the coach; leave the club to
+  stop it.
   The same "Block" (a crossed circle, with the same question) sits next to the opponent's messages in the game chat and
   next to someone else's post or comment; blocking from the game chat closes that chat for both of you at once.
 - **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.
@@ -417,7 +431,7 @@ support. The link sets a new code; kid mode stays on.
 - Using outside help (an engine, another person) in a game against a person is forbidden.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
-  back.
+  back: a notification says how much, and the rating chart shows the point.
 - A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
   link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a

@@ -15,7 +15,7 @@ import {CalendarDays, Hourglass, Swords, Trophy} from 'lucide-react';
 import {Badge, ButtonLink, Card, CardGrid, EmptyState, Page, PageHeader, Section} from '../ui';
 import {useLoadedSiteConfig} from '../../services/beta';
 import {renderUiMessage, useI18n} from '../../i18n';
-import type {UiMessage} from '../../i18n';
+import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {HISTORICAL_BOTS_LIST} from '../../config/champions';
 import {ALL_TIME_CONTROLS} from '../../config/timeControls';
@@ -266,6 +266,26 @@ function knockoutRoundName(t: ReturnType<typeof useI18n>['t'], size: number, rou
 }
 
 /** Single tournament page: table (round robin, Swiss) or bracket, round schedule, player actions, diploma and celebration. */
+/**
+ * Under a table: how equal points are decided, in the server's order (task 46.6). A code the catalog does not know is left
+ * out rather than shown raw.
+ */
+function TiebreakNote({codes}: {codes?: string[]}) {
+    const {t} = useI18n();
+    const known = (codes ?? []).filter((code) => code in TIEBREAK_NAMES);
+    if (!known.length) return null;
+    return (
+        <p className="mt-2 text-xs text-boxwood/80" data-testid="tournament-tiebreaks">
+            {t('tournaments.tiebreakNote', {list: known.map((code) => t(TIEBREAK_NAMES[code])).join(', ')})}
+        </p>
+    );
+}
+
+const TIEBREAK_NAMES: Record<string, MessageKey> = {
+    direct_encounter: 'tournaments.tiebreaks.direct_encounter', sonneborn_berger: 'tournaments.tiebreaks.sonneborn_berger',
+    buchholz: 'tournaments.tiebreaks.buchholz', seed: 'tournaments.tiebreaks.seed',
+};
+
 export function TournamentView() {
     const {t, date} = useI18n();
     const navigate = useNavigate();
@@ -404,6 +424,11 @@ export function TournamentView() {
                                     className={buttonClasses('primary', 'lg')}>
                                 {t('tournaments.playMyGame')}
                             </button>
+                            {/* Said before the game, not only after it (task 46.6): help during a tournament game is a
+                                loss (src/api/bots.py, tournament_forfeit). */}
+                            <p className="basis-full order-last text-xs text-boxwood/80" data-testid="tournament-fair-rule">
+                                {t('tournaments.fairRule')}
+                            </p>
                         </>
                     ) : botGamesRunning(tournament) && <span className="animate-pulse">{t('tournaments.botsPlaying')}</span>}
                     {!tournament.withdrawn && (
@@ -476,6 +501,7 @@ export function TournamentView() {
                             ))}
                         </tbody>
                     </table>
+                    <TiebreakNote codes={tournament.tiebreaks}/>
                 </section>
             ) : tournament.format === 'swiss' ? (
                 <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
@@ -502,6 +528,7 @@ export function TournamentView() {
                             ))}
                         </tbody>
                     </table>
+                    <TiebreakNote codes={tournament.tiebreaks}/>
                 </section>
             ) : (
                 <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto" data-testid="bracket">

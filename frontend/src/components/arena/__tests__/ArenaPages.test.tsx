@@ -187,6 +187,20 @@ describe('fair end of the arena (33.1)', () => {
 });
 
 describe('a custom Swiss\'s tie-breaks (47.3)', () => {
+    it('a provisional rating in the table carries "?" (task 46.6)', async () => {
+        const standings = [
+            {place: 1, username: 'anna', score: 4, games: 2, wins: 2, fire: false, rating: 1500, provisional: true},
+            {place: 2, username: 'bob', score: 2, games: 2, wins: 1, fire: false, rating: 1700, provisional: false},
+        ];
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
+            json: async () => ({...RUNNING, standings, me: null})} as Response)));
+        routes('/arenas/3');
+        const table = await screen.findByTestId('arena-standings');
+        expect(table).toHaveTextContent('1500?');
+        expect(table).not.toHaveTextContent('1700?');
+        expect(screen.getAllByTitle('Provisional rating: it settles after the first 30 games.')).toHaveLength(1);
+    });
+
     it('the table shows a column per tie-break in the organiser\'s order; a site arena none', async () => {
         const standings = [
             {place: 1, username: 'anna', score: 3, games: 2, wins: 1, fire: false, rating: 1500, tiebreaks: {sonneborn_berger: 1.75, wins: 1}},
@@ -206,6 +220,25 @@ describe('a custom Swiss\'s tie-breaks (47.3)', () => {
         routes('/arenas/3');
         expect(await screen.findByTestId('arena-standings')).toBeInTheDocument();
         expect(screen.queryByTestId('arena-tb-sonneborn_berger-anna')).toBeNull();
+    });
+});
+
+describe('equal points (46.6)', () => {
+    it('under the table the order that decides equal points is named; an unknown code is left out', async () => {
+        const standings = [{place: 1, username: 'anna', score: 3, games: 2, wins: 1, fire: false, rating: 1500}];
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({...RUNNING, standings, me: null,
+            tiebreaks: ['sonneborn_berger', 'performance', 'fewer_games', 'joined_first', 'unknown']})} as Response)));
+        routes('/arenas/3');
+        expect((await screen.findByTestId('arena-tiebreaks')).textContent).toBe(
+            'Equal points are decided by: Sonneborn–Berger, performance in this arena, fewer games, the earlier entry.');
+    });
+
+    it('an empty table says nothing about equal points', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({...RUNNING, standings: [], me: null,
+            tiebreaks: ['performance']})} as Response)));
+        routes('/arenas/3');
+        expect(await screen.findByText('Nobody has joined yet.')).toBeInTheDocument();
+        expect(screen.queryByTestId('arena-tiebreaks')).toBeNull();
     });
 });
 

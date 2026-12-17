@@ -79,7 +79,7 @@ from src.services.game_state import (
 )
 from src.services.matchmaker import MatchmakingError, chess960_start, matchmaker
 from src.services.odds import HOURGLASS, odds_fen, odds_times
-from src.services.rating import classify_time_control, rated_game
+from src.services.rating import classify_time_control, is_provisional, rated_game
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ async def _active_game_snapshot(db: AsyncSession, user: User) -> JsonObject | No
         "white_rating": white_user.rating_for(category) if white_user else 1200,
         "black_username": black_user.username if black_user else "",
         "black_rating": black_user.rating_for(category) if black_user else 1200,
-        **await player_marks.pair(db, white_user, black_user),
+        **await player_marks.pair(db, white_user, black_user, category),
         "is_rated": is_rated_state(state),
         "base_time_ms": int(state.get("base_time_ms", 180000)),
         "increment_ms": int(state.get("increment_ms", 0)),
@@ -390,6 +390,7 @@ async def _join_queue(ctx: ActionContext, data: JsonObject) -> None:
         db=ctx.db,
         # A flagged player's challenge is published as casual (task 39.83): the opponent sees it in the lobby.
         rated=rated_game(data["rated"], fresh_user),
+        provisional=is_provisional(fresh_user, category),
     )
     if matched_game_id is None:
         await ctx.send({"event": "queue_joined"})
@@ -534,7 +535,7 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
         "white_rating": white_user.rating_for(category) if white_user else 1200,
         "black_username": black_user.username if black_user else "",
         "black_rating": black_user.rating_for(category) if black_user else 1200,
-        **await player_marks.pair(ctx.db, white_user, black_user),
+        **await player_marks.pair(ctx.db, white_user, black_user, category),
         "is_rated": is_rated_state(game.state),
         "base_time_ms": int(game.state.get("base_time_ms", 180000)),
         "increment_ms": int(game.state.get("increment_ms", 0)),

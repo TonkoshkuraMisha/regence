@@ -356,11 +356,13 @@ class Matchmaker:
             max_rating: int | None = None,
             db: AsyncSession | None = None,
             rated: bool = True,
+            provisional: bool = False,
     ) -> int | None:
         """
         Immediately pairs with a suitable challenge from the lobby (the nearest by rating, with mutually
         suitable ranges) or publishes its own challenge. Returns game_id or None.
-        rating must be fresh (the calling code re-reads the user from the DB).
+        rating must be fresh (the calling code re-reads the user from the DB); provisional - that rating is still
+        provisional (rating.is_provisional), shown as "?" beside it in the lobby (task 46.6).
 
         Candidates are taken only from the queue of the same time control and the same type (rated / friendly).
         A candidate's rating is the one with which they published the challenge. Publishing a new challenge removes the
@@ -420,6 +422,7 @@ class Matchmaker:
             "base_time_ms": str(base_ms),
             "increment_ms": str(inc_ms),
             "rated": "1" if rated else "0",
+            "provisional": "1" if provisional else "0",
             # When the challenge was published: its rating window widens with the wait (task 35.14).
             "published_at": str(self.clock()),
         })
@@ -544,6 +547,8 @@ class Matchmaker:
                         # The lobby filter groups challenges by it; the server classifies, the client only shows.
                         "category": classify_time_control(base_time_ms, increment_ms),
                         "rated": _prefs_rated(prefs),
+                        # The challenger's rating is still provisional: the lobby shows "?" after it (task 46.6).
+                        "provisional": prefs.get("provisional") == "1",
                     })
         return players
 
@@ -623,7 +628,7 @@ class Matchmaker:
             record(session, new_game.id)
             await session.flush()
         # Read before the live slots are claimed: a query must not autoflush them outside the busy-player handling below.
-        marks = await player_marks.pair(session, white_user, black_user)
+        marks = await player_marks.pair(session, white_user, black_user, category)
         # The database's own guard against two live games per player (task 35.6): the primary key of
         # active_game_players refuses a second row; a leftover row of a game no longer in progress is cleared first.
         if not commit:
@@ -692,6 +697,8 @@ class Matchmaker:
             "black_sponsor": created.get("black_sponsor", False),
             "white_podium": created.get("white_podium"),
             "black_podium": created.get("black_podium"),
+            "white_provisional": created.get("white_provisional", False),
+            "black_provisional": created.get("black_provisional", False),
             "is_rated": created.get("is_rated", True),
             "base_time_ms": base_time,
             "increment_ms": inc_time,

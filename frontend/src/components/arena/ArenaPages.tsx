@@ -18,7 +18,7 @@ import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Bell, Flame, Swords, Trophy, Users} from 'lucide-react';
 import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
-import type {UiMessage} from '../../i18n';
+import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken, onTokenChange} from '../../services/authToken';
 import {arenasApi, clock, conferenceKey, controlLabel, secondsUntil} from '../../services/arenas';
@@ -168,6 +168,27 @@ export function ArenasPage() {
 function canSearch(arena: ArenaDetail): boolean {
     return Boolean(arena.me?.joined && !arena.me.withdrawn && arena.status === 'running'
         && (arena.format ?? 'arena') === 'arena');
+}
+
+/** The names of every arena's own tie-breaks (src/services/arena.ARENA_TIEBREAKS). */
+const ARENA_TIEBREAK_NAMES = {
+    performance: 'arenas.tiebreakOrder.performance', fewer_games: 'arenas.tiebreakOrder.fewer_games',
+    joined_first: 'arenas.tiebreakOrder.joined_first',
+} as const satisfies Record<string, MessageKey>;
+
+/**
+ * Under the table: how equal points are decided, in the server's order (task 46.6) - a custom Swiss's own tie-breaks
+ * (named as on its card), then the arena's. A code the catalog does not know is left out rather than shown raw.
+ */
+function ArenaTiebreakNote({codes}: {codes?: string[]}) {
+    const {t} = useI18n();
+    const names = (codes ?? []).flatMap((code) => {
+        if (code in ARENA_TIEBREAK_NAMES) return [t(ARENA_TIEBREAK_NAMES[code as keyof typeof ARENA_TIEBREAK_NAMES])];
+        if ((TIEBREAKS as readonly string[]).includes(code)) return [t(`events.tiebreaks.${code as Tiebreak}`)];
+        return [];
+    });
+    if (!names.length) return null;
+    return <p className="mt-2 text-xs text-boxwood/80" data-testid="arena-tiebreaks">{t('arenas.tiebreakNote', {list: names.join(', ')})}</p>;
 }
 
 /** Single arena page: joining, "Play" (pair search by polling), a reminder, the table or a match, conference standings, the prize winner's celebration. */
@@ -404,7 +425,7 @@ export function ArenaPage() {
                                     <td>{s.place ?? ''}</td>
                                     <td><div className="flex items-center gap-2">
                                         {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-16 shrink-0"/>}
-                                        {playerLabel(s.username, t)}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}</span>
+                                        {playerLabel(s.username, t)}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}{s.provisional && <span title={t('nav.provisional')}>?</span>}</span>
                                         {conferenceKey(s.conference) && (
                                             <span className="text-xs text-amber-300/80" data-testid={`arena-conf-${s.username}`}
                                                   title={t(`arenas.conferences.${conferenceKey(s.conference)!}`)}>
@@ -429,6 +450,7 @@ export function ArenaPage() {
                         </tbody>
                     </table>
                 )}
+                {arena.standings.length > 0 && <ArenaTiebreakNote codes={arena.tiebreaks}/>}
             </section>}
             {/* The participants' chat comes right after the standings (owner request 13.12.2026). */}
             {getToken() && !arena.match && <ArenaChat arenaId={id} live={arena.status !== 'finished'}/>}

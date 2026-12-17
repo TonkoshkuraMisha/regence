@@ -88,6 +88,13 @@ describe('Watch', () => {
         expect(screen.getByTestId('probe')).toHaveTextContent('{"spectate":9}');
     });
 
+    it('a provisional rating in a live game carries "?" (task 46.6)', async () => {
+        stub([{game_id: 9, white_username: 'a', white_rating: 1500, black_username: 'b', black_rating: 1490,
+            base_time_ms: 180000, increment_ms: 2000, spectators_count: 3, white_provisional: false, black_provisional: true}]);
+        renderPage();
+        expect(await screen.findByTestId('watch-live')).toHaveTextContent('a (1500) — b (1490?)');
+    });
+
     it('the archive: filters go into the request, paging', async () => {
         const fetchMock = stub();
         renderPage();

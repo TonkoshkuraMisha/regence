@@ -67,6 +67,13 @@ describe('LobbyPanel', () => {
         expect(props.onAcceptChallenge).toHaveBeenCalledWith(5);
     });
 
+    it('a provisional rating carries "?"; a hidden child\'s rating is "?" alone (task 46.6)', () => {
+        setup({queuePlayers: [{...CHALLENGE, rating: 1200, provisional: true},
+            {...CHALLENGE, user_id: 7, username: null, hidden: true, rating: null, provisional: null}]});
+        expect(screen.getByText(/Rating: 1200\? •/)).toBeInTheDocument();
+        expect(screen.getByText(/Rating: \? •/)).toBeInTheDocument();
+    });
+
     it('an own game in progress blocks accepting a challenge', () => {
         setup({queuePlayers: [CHALLENGE], gameId: 3});
         expect(screen.getByRole('button', {name: new RegExp(t('lobby.accept'))})).toBeDisabled();

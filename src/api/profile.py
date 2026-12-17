@@ -52,7 +52,8 @@ from src.models.arena import ArenaGame
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
 from src.models.rating_history import RatingHistory
-from src.models.user import RATING_CATEGORIES, RatingCategory, User
+from src.models.tournament import TournamentGame
+from src.models.user import RatingCategory, User
 from src.schemas.user import username_key
 from src.services import account_state, activity, arena_awards, kid_mode, legal, player_kinds, player_marks, sponsors
 from src.services.conferences import conference_of
@@ -61,9 +62,10 @@ from src.services.ladder import rungs as ladder_rungs
 from src.services.played_games import finished_games
 from src.services.rating import (
     ESTIMATED_MOVES,
-    PROVISIONAL_GAMES,
     category_duration_bounds_ms,
     classify_time_control,
+    is_provisional,
+    provisional_categories,
     rated_game,
 )
 
@@ -187,7 +189,7 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
         "white_rating": white_user.rating_for(category) if white_user else 1200,
         "black_username": black_user.username if black_user else "",
         "black_rating": black_user.rating_for(category) if black_user else 1200,
-        **await player_marks.pair(db, white_user, black_user),
+        **await player_marks.pair(db, white_user, black_user, category),
         "is_rated": is_rated_state(state),
         "base_time_ms": int(state.get("base_time_ms", 180000)),
         "increment_ms": int(state.get("increment_ms", 0)),
@@ -229,7 +231,7 @@ async def get_my_profile(current_user: User = Depends(get_current_user), db: Asy
         "consent_outdated": legal.consent_outdated(current_user, settings.REQUIRE_TERMS_CONSENT),
         "terms_version": legal.TERMS_VERSION,
         # Provisional rating (task 17.8): categories where fewer than PROVISIONAL_GAMES games were played (K = 40).
-        "provisional": [c for c in RATING_CATEGORIES if current_user.games_played_for(c) < PROVISIONAL_GAMES],
+        "provisional": provisional_categories(current_user),
         # Languages (task 17.7): the interface language from the profile and the "translation helper" mode.
         "language": current_user.language,
         "translation_helper": current_user.translation_helper,
@@ -305,7 +307,7 @@ async def get_leaderboard(
     current rating of the category (users.<category>_rating); equal ratings - more games played in the category first,
     then the earlier account (task 46.6, R-11: without a second key the order of equal ratings changed from one request
     to the next). Players with a provisional rating and those who have not yet played in the category are not excluded
-    from the table.
+    from the table: their row says ``provisional`` and the table shows "?" after the rating (task 46.6).
     """
     rating_column = _LEADERBOARD_RATING_COLUMN[category]
     games_column = getattr(User, f"{category}_games_played")
@@ -322,7 +324,7 @@ async def get_leaderboard(
     marks = await player_marks.of_users(db, top_users)
     return [
         {"rank": index + 1, "username": user.username, "avatar": user.avatar, **marks[user.id],
-         "rating": user.rating_for(category)}
+         "rating": user.rating_for(category), "provisional": is_provisional(user, category)}
         for index, user in enumerate(top_users)
     ]
 
@@ -384,6 +386,7 @@ async def join_matchmaking_http(
             max_rating=req.max_rating,
             db=db,
             rated=rated_game(req.rated, current_user),
+            provisional=is_provisional(current_user, classify_time_control(req.base_time_ms, req.increment_ms)),
         )
     except MatchmakingError as err:
         # The frontend duplicates the action over WS and HTTP: if WS has already started the game, we return it.
@@ -476,7 +479,8 @@ async def get_live_games(db: AsyncSession = Depends(get_db),
     child's game is listed only for the players the child follows (kid_mode.hidden_kids, task 44.4): a guest or a
     stranger does not learn that the child is playing.
     The source is the Redis set active_games and the state of each game; names and ratings - from users, the number of
-    spectators - from connection_manager; ``category`` (bullet/blitz/rapid/classical) feeds the lobby filter. New games first.
+    spectators - from connection_manager; ``category`` (bullet/blitz/rapid/classical) feeds the lobby filter, and a side's
+    ``<color>_provisional`` says its rating in that category is still provisional (task 46.6). New games first.
     """
     from src.services.connection_manager import manager
     from src.services.game_state import is_rated_state, state_manager
@@ -529,6 +533,9 @@ async def get_live_games(db: AsyncSession = Depends(get_db),
             "white_rating": white_user.rating_for(category) if white_user else 1200,
             "black_username": black_user.username if black_user else "",
             "black_rating": black_user.rating_for(category) if black_user else 1200,
+            # A side whose rating in the game's category is still provisional: "?" after it (task 46.6).
+            "white_provisional": bool(white_user and is_provisional(white_user, category)),
+            "black_provisional": bool(black_user and is_provisional(black_user, category)),
             # A bot side is marked (house bots in arenas, task 41.36), so a game of bots is not taken for people's.
             "white_bot": bool(white_user and white_user.is_bot),
             "black_bot": bool(black_user and black_user.is_bot),
@@ -588,6 +595,8 @@ async def get_user_profile(username: str, db: AsyncSession = Depends(get_db),
         "blitz_rating": user.blitz_rating,
         "rapid_rating": user.rapid_rating,
         "classical_rating": user.classical_rating,
+        # The categories still provisional (task 46.6): the page marks their rating with "?".
+        "provisional": provisional_categories(user),
         "created_at": user.created_at,
         # The club ladder - separate from the rating of games between people (src/services/ladder.py).
         "ladder": {
@@ -690,8 +699,10 @@ async def get_rating_history(
     Taken from the values saved when the game finished (rating before the game + change),
     rather than approximately reconstructed on the client. A game counts when the player's own side is stored - a
     tournament game against a bot stores only the player's side (task 46.7, R-4); the refunds after a cheater (the
-    "compensation" rows of the rating ledger, src/services/rating_ledger.py) are points too, so the line ends at the
-    current rating. Each point says its kind: "game" or "compensation".
+    "compensation" rows of the rating ledger, src/services/rating_ledger.py) are points too, and so are the forfeits in
+    tournaments with bots (kind "forfeit": no game row, game_id null, tournament_id names the tournament; cold audit
+    16.12.2026, item 5), so the line ends at the current rating. Each point says its kind: "game", "compensation" or
+    "forfeit".
     """
     user = await _resolve_user(db, username, viewer)
     if not user:
@@ -738,16 +749,22 @@ async def get_rating_history(
             "result": result,
             "kind": "game",
         })
-    # The refunds of the ledger within the span of the games shown (all of them when no game is shown).
-    refunds = select(RatingHistory).where(RatingHistory.user_id == user.id, RatingHistory.kind == "compensation",
-                                          RatingHistory.category == category)
+    # The refunds and the forfeits of the ledger within the span of the games shown (all of them when no game is shown).
+    entries = (select(RatingHistory, TournamentGame.tournament_id)
+               .outerjoin(TournamentGame, TournamentGame.id == RatingHistory.tournament_game_id)
+               .where(RatingHistory.user_id == user.id, RatingHistory.kind.in_(("compensation", "forfeit")),
+                      RatingHistory.category == category))
     if rows:
-        refunds = refunds.where(RatingHistory.created_at >= rows[-1][1])
-    for refund in (await db.execute(refunds.order_by(RatingHistory.created_at, RatingHistory.id).limit(limit))).scalars():
-        points.append({"game_id": refund.game_id, "finished_at": refund.created_at.isoformat(),
-                       "rating": refund.rating_after, "delta": refund.delta, "color": None, "result": None,
-                       "kind": "compensation"})
+        entries = entries.where(RatingHistory.created_at >= rows[-1][1])
+    # The newest entries (review of 17.12: oldest-first with the limit dropped the latest ones, and the line no longer
+    # ended at the current rating); then the newest `limit` points of both kinds together.
+    for entry, tournament_id in (await db.execute(
+            entries.order_by(desc(RatingHistory.created_at), desc(RatingHistory.id)).limit(limit))).all():
+        points.append({"game_id": entry.game_id, "finished_at": entry.created_at.isoformat(),
+                       "rating": entry.rating_after, "delta": entry.delta, "color": None, "result": None,
+                       "kind": entry.kind, **({"tournament_id": tournament_id} if entry.kind == "forfeit" else {})})
     points.sort(key=lambda point: as_utc(datetime.fromisoformat(point["finished_at"])))
+    points = points[-limit:]
 
     return {"category": category, "current_rating": user.rating_for(category), "points": points}
 

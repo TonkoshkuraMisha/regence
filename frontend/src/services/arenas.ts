@@ -75,6 +75,8 @@ export interface ArenaStanding {
     fire: boolean;
     /** The player's rating in the arena's time control at the moment of joining. */
     rating: number;
+    /** The player's rating in this category is still provisional: "?" after it (task 46.6). */
+    provisional?: boolean | null;
     /** Performance in the arena — the first tiebreak on equal points. */
     performance?: number | null;
     /** The player's conference at the moment of joining the arena (33.6); null — no country in the profile. */
@@ -140,6 +142,11 @@ export interface MatchDetail {
 /** Arena page (GET /arenas/{id}): card, standings, conference standings and the joined player's state. */
 export interface ArenaDetail extends ArenaInfo {
     standings: ArenaStanding[];
+    /**
+     * How equal points are decided, in order (src/services/arena.tiebreak_codes, task 46.6): a custom Swiss's own
+     * tie-breaks, then performance, fewer games, the earlier entry.
+     */
+    tiebreaks?: string[];
     /** The tournament's numbers: only for a finished arena (null while it runs, task 39.13). */
     summary?: ArenaSummary | null;
     conferences?: ArenaConferenceRow[];
@@ -223,14 +230,15 @@ export const isArenaInfo: Guard<ArenaInfo> = shape<ArenaInfo>(ARENA_CARD, ARENA_
 const isArenaStanding: Guard<ArenaStanding> = shape<ArenaStanding>(
     {place: nullable(isNumber), score: isNumber},
     {username: nullable(isString), bot: isBoolean, games: isNumber, wins: isNumber, fire: isBoolean, rating: isNumber,
-        performance: nullable(isNumber), sheet: arrayOf(isNumber), fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber),
+        provisional: nullable(isBoolean), performance: nullable(isNumber), sheet: arrayOf(isNumber),
+        fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber),
         // A custom Swiss's tie-breaks by code: the page renders the values as they come (cold audit 16.12).
         tiebreaks: recordOf(isNumber)},
 );
 /** The arena page (GET /arenas/{id}): the card, the standings and the player's state. */
 export const isArenaDetail: Guard<ArenaDetail> = shape<ArenaDetail>(
     {...ARENA_CARD, standings: arrayOf(isArenaStanding)},
-    {...ARENA_CARD_OPTIONAL, event_id: nullable(isNumber),
+    {...ARENA_CARD_OPTIONAL, event_id: nullable(isNumber), tiebreaks: arrayOf(isString),
         me: nullable(shape<NonNullable<ArenaDetail['me']>>({joined: isBoolean, waiting: isBoolean},
             {current_game_id: nullable(isNumber)}))},
 );

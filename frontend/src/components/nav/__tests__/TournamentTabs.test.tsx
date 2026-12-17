@@ -1,5 +1,6 @@
 // --- FILE: frontend/src/components/nav/__tests__/TournamentTabs.test.tsx ---
-// The Play menu in three sections and the tournament tab strip (task 48.24, step 2; owner decision 16.12.2026): the pure
+// The menu sections (Play since task 48.24, every group of six pages or more since the owner decision of 16.12.2026) and
+// the tournament tab strip (task 48.24, step 2; owner decision 16.12.2026): the pure
 // split of the menu (sectionsOf, tournamentTabs) and what a player sees - headings in the Play dropdown, the strip on the
 // four tournament pages with the current one marked, no strip on other pages.
 import {fireEvent, render, screen, within} from '@testing-library/react';
@@ -20,9 +21,34 @@ describe('the Play menu sections', () => {
         expect(sections[2].items.map((item) => item.to)).toEqual(['/play/960', '/correspondence', '/simuls', '/masters']);
     });
 
-    it('a group without sections is one run without a heading', () => {
-        const puzzles = NAV_GROUPS.find((group) => group.id === 'puzzles')!;
-        expect(sectionsOf(puzzles.items).map((section) => section.id)).toEqual([null]);
+    it('a short group (watch, tools) is one run without a heading', () => {
+        for (const id of ['watch', 'tools']) {
+            const group = NAV_GROUPS.find((item) => item.id === id)!;
+            expect(sectionsOf(group.items).map((section) => section.id)).toEqual([null]);
+        }
+    });
+
+    it('every group of six pages or more has headings; its overview page stands last without one (owner, 16.12)', () => {
+        const ids = (groupId: string) => sectionsOf(NAV_GROUPS.find((group) => group.id === groupId)!.items)
+            .map((section) => section.id);
+        expect(ids('puzzles')).toEqual(['practice', 'puzzlesDaily', 'defence']);
+        expect(ids('learn')).toEqual(['courses', 'masters', null]);
+        expect(ids('train')).toEqual(['trainDaily', 'level', null]);
+        expect(ids('community')).toEqual(['rankings', 'together', null]);
+        for (const group of NAV_GROUPS.filter((item) => item.items.length >= 6)) {
+            expect(group.items[0].section, group.id).toBeDefined();
+        }
+    });
+
+    it('the School overview is "All lessons" below a rule, not a second "School"', () => {
+        render(<MemoryRouter><MainNav signedIn kidMode={false}/></MemoryRouter>);
+        fireEvent.click(screen.getByTestId('nav-group-learn'));
+        const panel = screen.getByTestId('nav-panel-learn');
+        expect(within(panel).getByTestId('nav-section-courses')).toBeTruthy();
+        expect(within(panel).getByTestId('nav-section-rule')).toBeTruthy();
+        const items = within(panel).getAllByRole('menuitem').map((item) => item.textContent);
+        expect(items.at(-1)).toBe('All lessons');
+        expect(items).not.toContain('School');
     });
 
     it('the tab sides: arenas and player tournaments with people, bot tournaments and the time machine with bots', () => {

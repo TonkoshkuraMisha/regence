@@ -99,7 +99,7 @@ async def test_fire_doubles_after_two_wins(db_session, running, test_user_1, tes
         await arena.join(db_session, running, user)
     from src.models.game import Game, GameStatus
     for _ in range(3):
-        game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED)
+        game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED, result="1-0")
         db_session.add(game)
         await db_session.flush()
         db_session.add(ArenaGame(arena_id=running.id, game_id=game.id, white_id=test_user_1.id, black_id=test_user_2.id))
@@ -109,6 +109,20 @@ async def test_fire_doubles_after_two_wins(db_session, running, test_user_1, tes
     table, _ = await arena.results(db_session, running.id, with_summary=False)
     assert (table[0]["score"], table[0]["wins"], table[0]["fire"]) == (2 + 2 + 4, 3, True)
     assert await arena.on_game_finished(db_session, 999_999, "1-0") is False
+
+
+async def test_the_table_says_whose_rating_is_provisional(db_session, running, test_user_1, test_user_2):
+    # Task 46.6: in the arena's category (3+2 is blitz); a house bot is never marked.
+    test_user_1.blitz_games_played = 30
+    for user in (test_user_1, test_user_2):
+        await arena.join(db_session, running, user)
+    await db_session.commit()
+    table, _ = await arena.results(db_session, running.id, with_summary=False)
+    assert {row["username"]: row["provisional"] for row in table} == {test_user_1.username: False,
+                                                                      test_user_2.username: True}
+    test_user_2.is_bot = True
+    await db_session.commit()
+    assert await arena.provisional_ids(db_session, running.id, [test_user_1.id, test_user_2.id]) == set()
 
 
 async def test_finished_arena_rejects_join_and_play(client, db_session, token_user_1):
@@ -331,3 +345,9 @@ async def test_one_press_tries_a_bounded_number_of_opponents(client, db_session,
     monkeypatch.setattr(matchmaker, "is_engaged", engaged)
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
     assert len(tried) == len(set(tried)) == attempts
+
+
+async def test_the_page_says_how_equal_points_are_decided(client, running):
+    # Task 46.6: after points every arena orders by performance, fewer games, the earlier entry (arena.ARENA_TIEBREAKS);
+    # the page sends that order so the table can name it.
+    assert client.get(f"{API}/{running.id}").json()["tiebreaks"] == ["performance", "fewer_games", "joined_first"]

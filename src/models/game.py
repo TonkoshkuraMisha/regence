@@ -42,6 +42,17 @@ from src.models.game_outcome import ALL_RESULTS, check_sql
 # The game result (CHECK ck_games_result; the same set - game_engine.GAME_RESULTS, checked by tests/test_db_integrity.py).
 # NULL - the game has not finished yet.
 GAME_RESULTS = ALL_RESULTS
+# Whose move it is in a game in progress (CHECK ck_games_turn, task 42.17).
+TURNS = ("w", "b")
+# The status and the outcome agree (CHECK ck_games_status_outcome, task 42.17): a COMPLETED game has a result and was not
+# ended as "aborted"; an ABORTED game has no result or "*" and no reason but "aborted". A game in progress is not limited:
+# the finish writes the result before the status with a query in between (game_state._record_finish autoflushes after
+# setting the result), and the abort writes the status before the result - both pass through these half states in one
+# transaction. An imported game whose source has no result keeps "*" as COMPLETED with no reason (src/db/seed.py).
+STATUS_OUTCOME_SQL = (
+    "(status <> 'COMPLETED' OR (result IS NOT NULL AND (termination IS NULL OR termination <> 'aborted')))"
+    " AND (status <> 'ABORTED' OR ((result IS NULL OR result = '*') AND (termination IS NULL OR termination = 'aborted')))"
+)
 
 
 class GameStatus(str, enum.Enum):
@@ -65,6 +76,8 @@ class Game(Base):
     __table_args__ = (
         one_of("games", "result", GAME_RESULTS),
         CheckConstraint(check_sql(), name="ck_games_result_termination"),
+        CheckConstraint(STATUS_OUTCOME_SQL, name="ck_games_status_outcome"),
+        one_of("games", "turn", TURNS),
         # A player's archive and statistics: games of one side, newest first (profile._archive_conditions) - the
         # planner walks these instead of sorting every game of the player (review 03.12.2026).
         Index("ix_games_white_finished", "white_player_id", "finished_at"),

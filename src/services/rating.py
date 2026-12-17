@@ -20,7 +20,7 @@ the floor are the GAMES system of src/services/elo.py, next to the puzzle and la
 """
 
 from src.models.game_outcome import GameResult
-from src.models.user import RatingCategory, User
+from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.services.elo import GAMES, expected_score
 
 
@@ -46,6 +46,31 @@ ESTIMATED_MOVES = 40
 RATING_FLOOR = GAMES.floor
 # For the first games in a category the rating is provisional: K = 40 and a mark in the interface (task 17.8).
 PROVISIONAL_GAMES = GAMES.provisional_games
+
+
+def provisional_categories(user: User) -> list[str]:
+    """
+    The categories whose rating is still provisional: fewer than PROVISIONAL_GAMES rated games. One rule for one's own
+    profile and anyone's (task 46.6: the "?" mark wherever the rating is shown).
+    """
+    return [c for c in RATING_CATEGORIES if is_provisional(user, c)]
+
+
+def is_provisional(user: User, category: RatingCategory) -> bool:
+    """
+    Whether the player's rating in this category is still provisional (provisional_after). A bot's rating is set by its
+    strength, not earned in rated games, so it is never provisional: a house bot would otherwise carry "?" for ever
+    (review of 17.12).
+    """
+    return not user.is_bot and provisional_after(user.games_played_for(category))
+
+
+def provisional_after(games_played: int | None) -> bool:
+    """
+    The provisional rule on a game count: fewer than PROVISIONAL_GAMES rated games in the category. A count not yet set
+    (a user row not flushed, where the column default has not applied) means no games.
+    """
+    return (games_played or 0) < PROVISIONAL_GAMES
 
 
 def classify_time_control(base_time_ms: int, increment_ms: int) -> RatingCategory:

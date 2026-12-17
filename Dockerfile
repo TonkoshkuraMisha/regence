@@ -40,9 +40,11 @@ COPY data/security ./data/security
 COPY src ./src
 
 # Not root: if the app is compromised, the process has no rights over the container system.
+# /var/lib/regence-beat holds beat's schedule file on a volume (docker-compose.prod.yml, beat_state): a new named volume
+# takes this directory's owner, so the unprivileged process can write it.
 RUN useradd --create-home --uid 10001 regence \
-    && mkdir -p /app/src/db/data/pgns \
-    && chown -R regence:regence /app/src/db/data
+    && mkdir -p /app/src/db/data/pgns /var/lib/regence-beat \
+    && chown -R regence:regence /app/src/db/data /var/lib/regence-beat
 USER regence
 
 EXPOSE 8000

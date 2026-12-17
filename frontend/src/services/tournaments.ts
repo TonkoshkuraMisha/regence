@@ -92,6 +92,8 @@ export interface Tournament {
     players: TournamentPlayer[];
     games: TournamentGame[];
     standings: Standing[];
+    /** How equal points are decided, in order (src/services/tournament_rules.TIEBREAKS); empty for a knockout. */
+    tiebreaks?: string[];
 }
 
 /** Tournament in the player's list (GET /tournaments, newest first). */
@@ -157,7 +159,7 @@ export const isTournament: Guard<Tournament> = shape<Tournament>(
     {id: isNumber, format: isString, status: isString, players: arrayOf(isTournamentPlayer), games: arrayOf(isTournamentGame),
         standings: arrayOf(isStanding)},
     {size: isNumber, base_time_ms: isNumber, increment_ms: isNumber, current_round: isNumber, my_seat: nullable(isNumber),
-        withdrawn: isBoolean, event_key: nullable(isString)},
+        withdrawn: isBoolean, event_key: nullable(isString), tiebreaks: arrayOf(isString)},
 );
 /** The player's tournament list (GET /tournaments). */
 export const isTournamentList: Guard<TournamentSummary[]> = arrayOf(shape<TournamentSummary>(

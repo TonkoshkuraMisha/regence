@@ -11,6 +11,9 @@ kind of invitation applies the same ones (they used to be four copies of the blo
   mode (owner decision 9.1 of 02.12.2026): a child (src/services/kid_mode.py) is invited only by players the child
   follows - friends and coaches the child chose - and invites only them (may_invite). Public events (open challenges,
   arenas, simuls) stay open to everyone, as rule 7 of CLAUDE.md requires; only blocks close them.
+* Club membership is a channel a block does not close (owner decision 16.12.2026): a coach's homework
+  (club_assignment, clubs.assign) reaches every member of the club, a member who blocked the coach too. The
+  member chose the club; leaving it is how the homework stops.
 
 Data: the blocks and follows tables (src/models/social.py). Callers: direct_challenge.py, correspondence.py,
 simuls.py, clubs.py, the rematch offer and accept and the game chat in src/api/websockets.py (task 39.9), the
