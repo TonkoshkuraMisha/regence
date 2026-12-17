@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import optional_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError
+from src.core.public_ids import MAX_NUMERIC_ID, MIN_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game_outcome import FINISHED_RESULTS
@@ -70,7 +71,8 @@ async def collections(db: AsyncSession = Depends(get_db), user: User | None = De
 
 
 @router.get("/collections/{collection_id}/games", response_model=None)
-async def collection_games(collection_id: int = Path(..., ge=1), offset: int = Query(0, ge=0),
+async def collection_games(collection_id: int = Path(..., ge=1, le=MAX_NUMERIC_ID), offset: int = Query(0, ge=0,
+                           le=MAX_NUMERIC_ID),
                            limit: int = Query(PAGE, ge=1, le=200), db: AsyncSession = Depends(get_db),
                            user: User | None = Depends(optional_user)) -> JsonObject:
     """
@@ -98,7 +100,7 @@ async def search(player: str = Query("", max_length=60), eco: str = Query("", ma
                  structure: str = Query("", max_length=20), miniature: bool = Query(False), beautiful: bool = Query(False),
                  theme: str = Query("", max_length=24),
                  moves: str = Query("", max_length=400, pattern=r"^[a-h1-8qrbn ]*$"),
-                 offset: int = Query(0, ge=0), limit: int = Query(PAGE, ge=1, le=200),
+                 offset: int = Query(0, ge=0, le=MAX_NUMERIC_ID), limit: int = Query(PAGE, ge=1, le=200),
                  db: AsyncSession = Depends(get_db), user: User | None = Depends(optional_user)) -> JsonObject:
     """
     Search over visible games: player (part of the name), opening code (prefix), years, result, length, structure; moves -
@@ -143,7 +145,8 @@ async def search(player: str = Query("", max_length=60), eco: str = Query("", ma
 
 
 @router.get("/structure-quiz", response_model=None)
-async def structure_quiz(count: int = Query(10, ge=1, le=20), seed: int | None = Query(None),
+async def structure_quiz(count: int = Query(10, ge=1, le=20), seed: int | None = Query(None, ge=MIN_NUMERIC_ID,
+                         le=MAX_NUMERIC_ID),
                          db: AsyncSession = Depends(get_db)) -> JsonObject:
     """"Recognise the structure" (27.9): positions from public tagged games, the missing ones - training skeletons."""
     rng = random.Random(seed)
@@ -158,7 +161,7 @@ async def structure_quiz(count: int = Query(10, ge=1, le=20), seed: int | None =
 
 
 @router.get("/miniatures", response_model=None)
-async def miniatures(count: int = Query(10, ge=1, le=20), seed: int | None = Query(None),
+async def miniatures(count: int = Query(10, ge=1, le=20), seed: int | None = Query(None, ge=MIN_NUMERIC_ID, le=MAX_NUMERIC_ID),
                      db: AsyncSession = Depends(get_db)) -> JsonObject:
     """"Miniatures" (27.9): short public games that ended in mate - find the last move."""
     rows = (await db.execute(
@@ -174,7 +177,7 @@ async def miniatures(count: int = Query(10, ge=1, le=20), seed: int | None = Que
 
 
 @router.get("/games/{game_id}", response_model=None)
-async def game(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db),
+async def game(game_id: int = Path(..., ge=1, le=MAX_NUMERIC_ID), db: AsyncSession = Depends(get_db),
                user: User | None = Depends(optional_user)) -> JsonObject:
     """
     A library game for viewing: headers, moves, the collections it lies in (only those visible to the visitor), and
@@ -194,7 +197,7 @@ async def game(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db
 
 
 @router.get("/games/{game_id}/pgn", response_model=None)
-async def game_pgn(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db),
+async def game_pgn(game_id: int = Path(..., ge=1, le=MAX_NUMERIC_ID), db: AsyncSession = Depends(get_db),
                    user: User | None = Depends(optional_user)) -> PlainTextResponse:
     found = await _visible_game_or_404(db, game_id, user)
     return PlainTextResponse(library.to_pgn(found), media_type="application/x-chess-pgn", headers={

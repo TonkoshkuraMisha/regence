@@ -193,3 +193,22 @@ async def test_the_guardian_cannot_fill_a_club_past_its_limit(client, db_session
     client.delete(f"{API}/{club['id']}/membership", headers=_auth(token_user_3))
     assert client.post(f"{API}/guardian-confirm", json={"token": token}).status_code == 200
 
+
+
+async def test_a_pending_child_who_leaves_kid_mode_joins_on_their_own(
+        client, db_session, letters, token_user_1, token_user_2, test_user_2):
+    """
+    Task 39.93: a child's request waits for the guardian; kid mode is then switched off (the guardian's code). Joining
+    again used to insert a second row, hit uq_club_member, roll back silently and leave the request pending for ever;
+    the pending row is now confirmed, and the coach is told.
+    """
+    await _kid(db_session, test_user_2)
+    club = _club(client, token_user_1)
+    asked = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    assert asked.json()["pending_guardian"] is True
+    test_user_2.kid_mode = False
+    await db_session.commit()
+    joined = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    assert joined.status_code == 200 and joined.json()["public"] is False and joined.json()["members"] == ["player2"]
+    assert client.get(f"{API}/{club['id']}", headers=_auth(token_user_1)).json()["members"] == ["player2"]
+    assert await _coach_told(db_session)

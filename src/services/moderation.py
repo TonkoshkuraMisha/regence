@@ -55,7 +55,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db.dialect import dialect_insert
+from src.db.dialect import dialect_insert, xact_lock
 from src.models.arena import Arena
 from src.models.base import Base
 from src.models.club import Club, ClubAssignment, ClubMember
@@ -105,6 +105,11 @@ RESTORED_TRUST = 100  # trust after the flag is removed: not lower than the star
 # takes back the rating of the player's victims, so it is never set without a written "why" (task 35.5).
 NOTE_REQUIRED = ("mark_cheater",)
 NOTE_MAX = 300  # the longest moderator note (moderation_actions.note)
+# How many open requests one queue answer lists, the oldest first (task 39.93: every held text adds one, so the list
+# had no bound); the moderator sees the total and the next ones once these are decided.
+QUEUE_PAGE = 100
+# The advisory-lock namespace of moderation.report (src/db/dialect.xact_lock): one reporter's reports one at a time.
+REPORT_LOCK_NAMESPACE = 3993
 # Decisions on the fair-play flag: the player is told either way, with the moderator's note (task 36.5).
 FLAG_ACTIONS = ("mark_cheater", "clear_cheater")
 FAIR_PLAY_NOTICE = "fair_play_flag"
@@ -152,7 +157,8 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
                  arena_id: int | None = None) -> Report:
     """
     A report against a player or a chat message. One cannot report oneself; from one player against another there is one open
-    report (an open request of any kind counts, including a report on their text). The comment and the copy of the message
+    report (an open request of any kind counts, including a report on their text; two reports from one reporter at once
+    are serialized by an advisory lock, so they do not both pass the check). The comment and the copy of the message
     are truncated to 300 characters. A message report is checked against the server's copy of the game chat
     (game_chat_log, task 39.14): message_verified is true only when the reported player wrote exactly this text in that
     game; a text the server never relayed is kept but marked unverified, so it cannot pass for the player's words.
@@ -165,10 +171,6 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
         raise DomainError("report_invalid")
     if target.id == reporter.id:
         raise DomainError("report_self")
-    exists = await db.scalar(select(Report.id).where(
-        Report.reporter_id == reporter.id, Report.target_id == target.id, Report.status == "open"))
-    if exists is not None:
-        raise DomainError("report_duplicate")
     text = (message_text or "")[:300] or None
     if arena_id is not None:
         # One chat per tournament: a division's page reports into its root's chat.
@@ -184,6 +186,15 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
             verified = await arena_chat.said(arena_id, target.id, message_text or "")
         else:
             verified = game_id is not None and await game_chat_log.said(game_id, target.id, message_text or "")
+    # One reporter's reports one at a time until the commit (task 39.93): a double click or two tabs each found no open
+    # report and both added one. An advisory lock, not the reporter's row: a row lock could deadlock against a moderator's
+    # decision that locks the same players by id (rating_ledger), and it is taken after the Redis checks above, so it is
+    # held only for the check and the insert.
+    await xact_lock(db, REPORT_LOCK_NAMESPACE, reporter.id)
+    exists = await db.scalar(select(Report.id).where(
+        Report.reporter_id == reporter.id, Report.target_id == target.id, Report.status == "open"))
+    if exists is not None:
+        raise DomainError("report_duplicate")
     item = Report(kind=kind, reporter_id=reporter.id, target_id=target.id, reason=reason,
                   comment=" ".join((comment or "").split())[:300] or None,
                   message_text=text, message_verified=verified, game_id=game_id,
@@ -344,19 +355,21 @@ async def _overturn(db: AsyncSession, decision: Report, target: User | None) -> 
     decision.action = "overturn"
 
 
-async def queue(db: AsyncSession) -> list[JsonObject]:
+async def queue(db: AsyncSession) -> tuple[list[JsonObject], int]:
     """
-    Open requests, oldest first; each with the names and the total number of reports against that player: reports against
-    the player, against a message and against a text over all time, open and closed (automation requests about unfair play,
-    appeals and translation suggestions are not counted).
+    The oldest QUEUE_PAGE open requests and the number of all open ones; each request with the names and the total number
+    of reports against that player: reports against the player, against a message and against a text over all time, open
+    and closed (automation requests about unfair play, appeals and translation suggestions are not counted).
     """
-    open_reports = select(Report).where(Report.status == "open").order_by(Report.created_at, Report.id)
+    open_reports = select(Report).where(Report.status == "open").order_by(Report.created_at, Report.id).limit(QUEUE_PAGE)
     rows = (await db.execute(open_reports)).scalars().all()
+    total = await db.scalar(select(func.count()).select_from(Report).where(Report.status == "open")) or 0
     names = {u.id: u for u in (await db.execute(
         select(User).where(User.id.in_({r.target_id for r in rows} | {r.reporter_id for r in rows if r.reporter_id}))
     )).scalars()}
     counts: dict[int, int] = {target: count for target, count in (await db.execute(
-        select(Report.target_id, func.count()).where(Report.kind.in_(("player", "message", *TEXT_KINDS)))
+        select(Report.target_id, func.count()).where(Report.kind.in_(("player", "message", *TEXT_KINDS)),
+                                                     Report.target_id.in_({r.target_id for r in rows}))
         .group_by(Report.target_id)
     )).all()}
     result = []
@@ -373,7 +386,7 @@ async def queue(db: AsyncSession) -> list[JsonObject]:
             "target_trust": target.trust_factor if target else None,
             "reports_on_target": counts.get(r.target_id, 0),
         })
-    return result
+    return result, total
 
 
 def _closed_with(item: Report, action: str) -> list[ColumnElement[bool]]:

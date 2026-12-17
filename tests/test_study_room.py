@@ -277,3 +277,29 @@ async def test_participants_with_a_block_do_not_read_each_other_in_the_chat(clie
     host = client.get(f"{API}/{code}", headers=auth(token_user_1))
     assert [line["text"] for line in host.json()["chat"]] == ["from two", "from three"]
     assert "from_id" not in host.text and "from_id" not in client.get(f"{API}/{code}", headers=auth(token_3)).text
+
+
+def test_a_move_question_needs_a_list_of_moves_kept_once(client, token_user_1):
+    """Task 39.93: a move question with a number for its answer is study_bad_question (it was a 500); repeats are kept once."""
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    bad = client.post(f"{API}/{code}/question", json={"kind": "move", "correct": 1}, headers=auth(token_user_1))
+    assert (bad.status_code, bad.json()["detail"]["code"]) == (400, "study_bad_question")
+    long = client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["e2e4"] * 219}, headers=auth(token_user_1))
+    assert long.status_code == 422
+    asked = client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["e2e4", "e2e4", "d2d4"]},
+                        headers=auth(token_user_1)).json()
+    assert asked["question"]["correct"] == ["e2e4", "d2d4"]
+
+
+def test_an_answer_after_the_deadline_is_refused(client, monkeypatch, token_user_1, token_user_2):
+    """Task 39.93 (gate 4): the question's deadline by the room's clock - one second past it, the answer is closed."""
+    from src.services import study_room
+    now = [1_000_000.0]
+    monkeypatch.setattr(study_room, "_now", lambda: now[0])
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    client.post(f"{API}/{code}/question", json={"kind": "choice", "options": ["a", "b"], "correct": 0, "seconds": 30},
+                headers=auth(token_user_1))
+    client.get(f"{API}/{code}", headers=auth(token_user_2))
+    now[0] += 31
+    late = client.post(f"{API}/{code}/answer", json={"answer": 0}, headers=auth(token_user_2))
+    assert late.json()["detail"]["code"] == "study_question_closed"

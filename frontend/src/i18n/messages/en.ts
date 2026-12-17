@@ -4187,6 +4187,7 @@ export const en = {
         unverified: 'Not verified: the server has no such message from this player in the game chat - this is the reporter’s quote',
         openGame: 'Open the game',
         queue: 'Queue: {n}',
+        queueShown: 'Showing the oldest {n}; the next appear as these are decided',
         queueEmpty: 'The queue is empty.',
         flagged: 'After a review, a moderator has flagged your account for unfair play: rated games are unavailable to you. If this is a mistake, file an appeal and a moderator will review it again.',
         note: 'Reason for the decision (the player sees it; it goes to the log)',

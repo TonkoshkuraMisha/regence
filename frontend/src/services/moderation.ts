@@ -143,7 +143,8 @@ export const moderationApi = {
     /** Disagree with a moderator's decision against oneself (DSA: the moderation_action notification links here). */
     appealDecision: (reportId: number, comment: string) =>
         call<{ id: number }>('/decision-appeal', {method: 'POST', body: JSON.stringify({report_id: reportId, comment})}),
-    queue: () => call<{ reports: QueueItem[] }>('/queue'),
+    /** The oldest open requests (a page, src/services/moderation.QUEUE_PAGE) and how many are open in all (task 39.93). */
+    queue: () => call<{ reports: QueueItem[]; total: number }>('/queue'),
     summary: () => call<ViolationsSummary>('/summary'),
     metrics: (days: number) => call<ProductMetrics>(`/metrics?days=${days}`),
     /** Report on a text (tasks 30.3, 46.2): subject — "dm:12", "post:5", "comment:7", "club:3", "homework:8", "team:4". */

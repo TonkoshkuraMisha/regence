@@ -120,3 +120,50 @@ async def test_two_requests_about_one_player_decided_at_once_do_not_deadlock(pg,
     async with pg() as db:
         assert await db.scalar(select(func.count()).select_from(ModerationLogEntry)
                                .where(ModerationLogEntry.target_id == suspect_id)) == 1
+
+
+async def test_two_reports_at_once_from_one_player_open_one(pg, monkeypatch):
+    """
+    Task 39.93: a double click or two tabs - moderation.report checked "no open report" and then added one, so both
+    passed and the moderator got two. The reporter's row is locked first now; a gate holds each caller after the check
+    until the other has passed it too (up to GATE_S): without the lock both insert.
+    """
+    async with pg() as db:
+        reporter = User(username="reporter", hashed_password="x")
+        target = User(username="rude_one", hashed_password="x")
+        db.add_all([reporter, target])
+        await db.commit()
+        ids = (reporter.id, target.id)
+
+    arrived: list[int] = []
+    both = asyncio.Event()
+
+    async def report_once() -> str:
+        async with pg() as db:
+            plain = db.scalar
+
+            async def gated(statement, *args, **kwargs):
+                found = await plain(statement, *args, **kwargs)
+                if "reports" in str(statement) and found is None:
+                    arrived.append(1)
+                    if len(arrived) >= 2:
+                        both.set()
+                    try:
+                        await asyncio.wait_for(both.wait(), GATE_S)
+                    except TimeoutError:
+                        pass
+                return found
+
+            monkeypatch.setattr(db, "scalar", gated)
+            try:
+                await moderation.report(db, await db.get(User, ids[0]), await db.get(User, ids[1]), "player", "abuse", None)
+                return "ok"
+            except DomainError as refused:
+                return refused.code
+
+    outcomes = await asyncio.gather(report_once(), report_once())
+    assert sorted(outcomes) == ["ok", "report_duplicate"]
+    async with pg() as db:
+        opened = await db.scalar(select(func.count()).select_from(Report).where(
+            Report.reporter_id == ids[0], Report.status == "open"))
+    assert opened == 1

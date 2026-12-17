@@ -34,6 +34,7 @@ from src.api.deps import optional_user
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.ladder import note_ladder_analysis
 from src.api.rate_limit import DailyQuota, rate_limit, section_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError, DomainValueError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -315,7 +316,7 @@ async def check_player_move(request: MoveCheckRequest, http: Request) -> JsonObj
 @router.get("/game/{game_id}", response_model=FullGameAnalysisResponse | None,
             dependencies=[Depends(section_limit("analysis_read"))])
 async def get_cached_game_analysis(
-        game_id: int,
+        game_id: RowId,
         db: AsyncSession = Depends(get_db),
 ) -> JsonObject | None:
     """
@@ -352,7 +353,7 @@ async def get_cached_game_analysis(
                   Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check)],
 )
 async def analyze_full_game_endpoint(
-        game_id: int,
+        game_id: RowId,
         http: Request,
         force: bool = Query(default=False, description="Force recomputing the analysis"),
         db: AsyncSession = Depends(get_db),

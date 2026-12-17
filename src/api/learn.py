@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit, section_limit
 from src.core.errors import ApiError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
@@ -137,7 +138,7 @@ async def save_progress(
 
 @router.get("/after-game/{game_id}", response_model=None,
             dependencies=[Depends(rate_limit("after_game", "RATE_LIMIT_PUZZLES"))])
-async def after_game(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db),
+async def after_game(game_id: int = Path(..., ge=1, le=MAX_NUMERIC_ID), db: AsyncSession = Depends(get_db),
                      user: User = Depends(get_current_user)) -> JsonObject:
     """
     "Club Coach" cards after a game: a personal puzzle from the costliest mistake, a deviation from the repertoire and the

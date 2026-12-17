@@ -301,6 +301,13 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
     if existing is not None and not existing.pending_guardian:
         return await view(db, club_id, user)
     await _lock_club(db, club_id)
+    if existing is not None:
+        # Read again under the lock (review of 39.93): the guardian may have confirmed it, a parallel join may have, or the
+        # child may have left meanwhile - the row read above would be stale.
+        existing = await db.scalar(select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id)
+                                   .execution_options(populate_existing=True))
+        if existing is not None and not existing.pending_guardian:
+            return await view(db, club_id, user)
     if len(await _students(db, club_id)) >= club_rules.MAX_STUDENTS:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     refusal = await contact_rules.block_refusal(db, user.id, club.coach_id, "club_join_closed")
@@ -312,13 +319,18 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
         if coach is None or coach.coach_verified_at is None:
             raise DomainError("club_coach_not_verified")
         return await _ask_guardian(db, club, user, existing)
-    db.add(ClubMember(club_id=club_id, user_id=user_id))
-    try:
-        await db.flush()
-    except IntegrityError:
-        # The same player joined in a parallel request: the result is the same.
-        await db.rollback()
-        return await view(db, club_id, await db.get(User, user_id))
+    if existing is not None:
+        # A request that waited for the guardian while kid mode was on, which is now off (the guardian's code): the
+        # adult's own join confirms it. Inserting a second row hit uq_club_member and left it pending (task 39.93).
+        existing.pending_guardian = False
+    else:
+        db.add(ClubMember(club_id=club_id, user_id=user_id))
+        try:
+            await db.flush()
+        except IntegrityError:
+            # The same player joined in a parallel request: the result is the same.
+            await db.rollback()
+            return await view(db, club_id, await db.get(User, user_id))
     sent = await notifications.record(db, club.coach_id, "club_joined",
                                       {"club_id": club.id, "club": club.name, "username": user.username}, commit=False,
                                       actor_id=user.id)
