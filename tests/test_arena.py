@@ -111,6 +111,20 @@ async def test_fire_doubles_after_two_wins(db_session, running, test_user_1, tes
     assert await arena.on_game_finished(db_session, 999_999, "1-0") is False
 
 
+async def test_the_table_says_whose_rating_is_provisional(db_session, running, test_user_1, test_user_2):
+    # Task 46.6: in the arena's category (3+2 is blitz); a house bot is never marked.
+    test_user_1.blitz_games_played = 30
+    for user in (test_user_1, test_user_2):
+        await arena.join(db_session, running, user)
+    await db_session.commit()
+    table, _ = await arena.results(db_session, running.id, with_summary=False)
+    assert {row["username"]: row["provisional"] for row in table} == {test_user_1.username: False,
+                                                                      test_user_2.username: True}
+    test_user_2.is_bot = True
+    await db_session.commit()
+    assert await arena.provisional_ids(db_session, running.id, [test_user_1.id, test_user_2.id]) == set()
+
+
 async def test_finished_arena_rejects_join_and_play(client, db_session, token_user_1):
     now = datetime.now(UTC)
     over = Arena(base_time_ms=60_000, increment_ms=0, starts_at=now - timedelta(hours=2), ends_at=now - timedelta(hours=1))

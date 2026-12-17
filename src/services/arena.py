@@ -80,7 +80,7 @@ from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
 from src.services import arena_results, arena_schedule, contact_rules, event_rules, player_kinds, tiebreaks
 from src.services import conference_match_rules as match_rules
-from src.services.rating import classify_time_control
+from src.services.rating import classify_time_control, provisional_after
 from src.services.tournament_rules import GameRecord
 
 logger = logging.getLogger(__name__)
@@ -1237,6 +1237,21 @@ async def bot_ids(db: AsyncSession, user_ids: list[int]) -> set[int]:
     return set((await db.execute(select(User.id).where(User.id.in_(user_ids), User.is_bot.is_(True)))).scalars().all())
 
 
+async def provisional_ids(db: AsyncSession, arena_id: int, user_ids: list[int]) -> set[int]:
+    """
+    Which of these participants still have a provisional rating in the arena's category (task 46.6): the table shows "?"
+    after their rating. The rule is rating.provisional_after on users.<category>_games_played, read now in one query (the
+    row's rating is the one of joining, the mark says whether the player's rating is settled yet). A house bot has no
+    rated games to count and is never marked. A guest's table is cached for GUEST_TABLE_TTL_S, the mark with it.
+    """
+    arena = await db.get(Arena, arena_id)
+    if arena is None or not user_ids:
+        return set()
+    played = getattr(User, f"{classify_time_control(arena.base_time_ms, arena.increment_ms)}_games_played")
+    rows = (await db.execute(select(User.id, played).where(User.id.in_(user_ids), User.is_bot.is_(False)))).all()
+    return {user_id for user_id, games in rows if provisional_after(games)}
+
+
 def human_places(ranked_ids: list[int], bots: set[int]) -> dict[int, int | None]:
     """
     Places in ranked order counted among people only (task 39.48): 1, 2, ... skipping the house bots, which get None.
@@ -1298,10 +1313,12 @@ async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tup
     # counts, not the rounds, so the byes follow the games instead of standing in their round's place (task 51.6).
     full_bye, requested_bye = points(1.0, 0), points(0.5, 0)
     bots = await bot_ids(db, [p.user_id for p, _, _ in rows])
+    provisional = await provisional_ids(db, arena_id, [p.user_id for p, _, _ in rows])
     places = human_places([p.user_id for p, _, _ in rows], bots)
     table = [{"place": places[p.user_id], "username": name, "bot": p.user_id in bots, "score": p.score, "games": p.games,
               "wins": p.wins,
-              "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
+              "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "provisional": p.user_id in provisional,
+              "performance": perf, "conference": p.conference,
               "sheet": sheets.get(p.user_id, []), "fire_sheet": fire_marks.get(p.user_id, []),
               "bye_points": [full_bye] * (p.byes or 0) + [requested_bye] * (p.requested_byes or 0),
               "berserks": berserk_counts.get(p.user_id, 0),

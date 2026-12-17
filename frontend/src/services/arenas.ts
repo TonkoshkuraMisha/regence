@@ -75,6 +75,8 @@ export interface ArenaStanding {
     fire: boolean;
     /** The player's rating in the arena's time control at the moment of joining. */
     rating: number;
+    /** The player's rating in this category is still provisional: "?" after it (task 46.6). */
+    provisional?: boolean | null;
     /** Performance in the arena — the first tiebreak on equal points. */
     performance?: number | null;
     /** The player's conference at the moment of joining the arena (33.6); null — no country in the profile. */
@@ -228,7 +230,8 @@ export const isArenaInfo: Guard<ArenaInfo> = shape<ArenaInfo>(ARENA_CARD, ARENA_
 const isArenaStanding: Guard<ArenaStanding> = shape<ArenaStanding>(
     {place: nullable(isNumber), score: isNumber},
     {username: nullable(isString), bot: isBoolean, games: isNumber, wins: isNumber, fire: isBoolean, rating: isNumber,
-        performance: nullable(isNumber), sheet: arrayOf(isNumber), fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber),
+        provisional: nullable(isBoolean), performance: nullable(isNumber), sheet: arrayOf(isNumber),
+        fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber),
         // A custom Swiss's tie-breaks by code: the page renders the values as they come (cold audit 16.12).
         tiebreaks: recordOf(isNumber)},
 );

@@ -46,7 +46,7 @@ summary. During the beta, sign-up may need an invite code.
 - Two optional questions (how long you play, how strong you are) only set your starting point. Your starting rating
   is provisional for the first 30 games in each time control; until then it carries a "?" in the header, on the
   profile (yours and anyone's) beside each player's name in a game, on a lobby
-  challenge, in the list of games being played now and in the leaderboard.
+  challenge, in the list of games being played now, in the leaderboard and in an arena's table.
 
 ### First steps
 
