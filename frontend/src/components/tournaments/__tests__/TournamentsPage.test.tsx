@@ -255,7 +255,7 @@ describe('tournament', () => {
     });
 
     it('under the table the order that decides equal points is named (task 46.6)', async () => {
-        stub({'/tournaments/7': () => roundRobin({tiebreaks: ['direct_encounter', 'sonneborn_berger', 'seed', 'unknown']}),
+        stub({'/tournaments/7': () => roundRobin({tiebreaks: ['direct_encounter', 'sonneborn_berger', 'seed', 'unknown', 'constructor', 'toString']}),
             '/profile/me': () => ({username: 'Alice'})});
         renderView();
         expect((await screen.findByTestId('tournament-tiebreaks')).textContent).toBe(

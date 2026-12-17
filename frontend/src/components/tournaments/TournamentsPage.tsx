@@ -271,7 +271,8 @@ function knockoutRoundName(t: ReturnType<typeof useI18n>['t'], size: number, rou
  */
 function TiebreakNote({codes}: {codes?: string[]}) {
     const {t} = useI18n();
-    const known = (codes ?? []).filter((code) => code in TIEBREAK_NAMES);
+    // Own keys only: `in` also sees the prototype's ("constructor"), which would reach t() as undefined (task 39.94).
+    const known = (codes ?? []).filter((code) => Object.hasOwn(TIEBREAK_NAMES, code));
     if (!known.length) return null;
     return (
         <p className="mt-2 text-xs text-boxwood/80" data-testid="tournament-tiebreaks">
