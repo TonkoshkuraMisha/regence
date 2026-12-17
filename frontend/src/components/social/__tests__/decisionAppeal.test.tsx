@@ -64,3 +64,14 @@ describe('the moderator’s explanation and the fair-play mark (task 36.5)', () 
         expect(notificationLink(flagged)).toBe('/moderation');
     });
 });
+
+describe('rating given back (task 46.6)', () => {
+    it('tells the victim of a cheater how much came back and links to their own chart', () => {
+        const returned = {id: 7, kind: 'rating_returned', read: false, created_at: '',
+            payload: {category: 'blitz', points: 14, username: 'anna k'}} as AppNotification;
+        expect(notificationText(returned, makeI18n('en').t)).toBe(
+            'A past opponent was found to play unfairly: the rating you lost to them is back, +14 (blitz).');
+        expect(notificationText(returned, makeI18n('uk').t)).toContain('+14 (бліц)');
+        expect(notificationLink(returned)).toBe('/profile/anna%20k');
+    });
+});

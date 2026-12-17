@@ -623,7 +623,7 @@ class Matchmaker:
             record(session, new_game.id)
             await session.flush()
         # Read before the live slots are claimed: a query must not autoflush them outside the busy-player handling below.
-        marks = await player_marks.pair(session, white_user, black_user)
+        marks = await player_marks.pair(session, white_user, black_user, category)
         # The database's own guard against two live games per player (task 35.6): the primary key of
         # active_game_players refuses a second row; a leftover row of a game no longer in progress is cleared first.
         if not commit:
@@ -692,6 +692,8 @@ class Matchmaker:
             "black_sponsor": created.get("black_sponsor", False),
             "white_podium": created.get("white_podium"),
             "black_podium": created.get("black_podium"),
+            "white_provisional": created.get("white_provisional", False),
+            "black_provisional": created.get("black_provisional", False),
             "is_rated": created.get("is_rated", True),
             "base_time_ms": base_time,
             "increment_ms": inc_time,

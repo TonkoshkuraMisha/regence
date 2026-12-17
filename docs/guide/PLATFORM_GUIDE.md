@@ -44,7 +44,8 @@ summary. During the beta, sign-up may need an invite code.
   automatically.
 - **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered.
 - Two optional questions (how long you play, how strong you are) only set your starting point. Your starting rating
-  is provisional for the first 30 games in each time control.
+  is provisional for the first 30 games in each time control; until then it carries a "?" in the header, on the
+  profile (yours and anyone's) and beside each player's name in a game.
 
 ### First steps
 
@@ -178,9 +179,14 @@ arena game against a house bot do change them, like any rated game.
 
 Equal places are decided the same way every time, in each table:
 - the rating leaderboard: more games in the category, then the earlier account;
-- arena places: performance in the arena, then fewer games, then the earlier joiner;
+- arena places: performance in the arena, then fewer games, then the earlier joiner; a custom Swiss first applies the
+  tie-breaks its organiser chose;
+- a bot tournament: in a round robin the games between the tied players, then Sonneborn–Berger, then the starting number;
+  in a Swiss, Buchholz, then Sonneborn–Berger, then the starting number;
 - the season league: the best single arena, then fewer arenas, then the name;
 - the timed puzzle tables: equal results share a place.
+
+The tournament and arena pages name this order in a line under their table.
 
 ### 5.3 Bots
 
@@ -424,7 +430,7 @@ support. The link sets a new code; kid mode stays on.
 - Using outside help (an engine, another person) in a game against a person is forbidden.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
-  back.
+  back: a notification says how much, and the rating chart shows the point.
 - A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
   link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a

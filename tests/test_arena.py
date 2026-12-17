@@ -331,3 +331,9 @@ async def test_one_press_tries_a_bounded_number_of_opponents(client, db_session,
     monkeypatch.setattr(matchmaker, "is_engaged", engaged)
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
     assert len(tried) == len(set(tried)) == attempts
+
+
+async def test_the_page_says_how_equal_points_are_decided(client, running):
+    # Task 46.6: after points every arena orders by performance, fewer games, the earlier entry (arena.ARENA_TIEBREAKS);
+    # the page sends that order so the table can name it.
+    assert client.get(f"{API}/{running.id}").json()["tiebreaks"] == ["performance", "fewer_games", "joined_first"]

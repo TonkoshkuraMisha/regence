@@ -15,7 +15,8 @@ Default decisions (owner's instruction of 29.11: where a choice is needed, take 
 counts, live or against the masters.
 
 One batch of queries serves a whole list of players (a leaderboard, a feed page, search results): of_users. The game
-payloads (match_found, spectating, my-active) carry the marks of both players: pair.
+payloads (match_found, spectating, my-active) carry the marks of both players: pair - with, for the game's category,
+whether each rating is still provisional (rating.is_provisional; the bar shows "?" after it, task 46.6).
 """
 
 from __future__ import annotations
@@ -28,8 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.arena import ArenaAward
 from src.models.tournament import Tournament, TournamentPlayer
-from src.models.user import User
+from src.models.user import RatingCategory, User
 from src.services import sponsors
+from src.services.rating import is_provisional
 
 # How long a tournament cup stays next to the name after the tournament ended: "today" (see the module description).
 PODIUM_WINDOW = timedelta(hours=24)
@@ -87,8 +89,9 @@ async def of_user(db: AsyncSession, user: User | None) -> dict[str, bool | int |
     return (await of_users(db, [user]))[user.id]
 
 
-async def pair(db: AsyncSession, white: User | None, black: User | None) -> dict[str, bool | int | None]:
-    """The marks of both players of a game: white_/black_ sponsor, podium and bot."""
+async def pair(db: AsyncSession, white: User | None, black: User | None,
+               category: RatingCategory) -> dict[str, bool | int | None]:
+    """The marks of both players of a game: white_/black_ sponsor, podium, bot and provisional (in the game's category)."""
     found = await of_users(db, [white, black])
     out: dict[str, bool | int | None] = {}
     for color, user in (("white", white), ("black", black)):
@@ -96,4 +99,5 @@ async def pair(db: AsyncSession, white: User | None, black: User | None) -> dict
         out[f"{color}_sponsor"] = bool(mark and mark["sponsor"])
         out[f"{color}_podium"] = mark["podium"] if mark else None
         out[f"{color}_bot"] = bool(mark and mark["bot"])
+        out[f"{color}_provisional"] = user is not None and is_provisional(user, category)
     return out
