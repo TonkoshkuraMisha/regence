@@ -108,6 +108,15 @@ describe('ClubPage', () => {
         expect(post?.body).toEqual({title: 'Forks', note: '', due_at: null, items: [{kind: 'theme', id: 'fork'}]});
     });
 
+    it('shows a classmate the server hid as "Hidden player", without a profile link (task 39.91)', async () => {
+        stub(() => ({...CLUB, is_coach: false, invite_code: undefined, members: ['ann', null]}));
+        renderAt('/clubs/7');
+        const members = await screen.findByTestId('club-members');
+        expect(members).toHaveTextContent('ann');
+        expect(members.querySelector('[data-testid="hidden-player"]')).toHaveTextContent('Hidden player');
+        expect(members.querySelectorAll('a')).toHaveLength(1);
+    });
+
     it('shows an outsider the public page of a listed club and joins without the code', async () => {
         const outside = {id: 7, name: 'Open school', about: 'Everyone welcome', coach: 'coach', students: 3, is_coach: false,
             listed: true, public: true};
