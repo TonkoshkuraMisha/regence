@@ -335,7 +335,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   Avatar -> "Show my online status" hides yours from everyone else. It hides the dot only: a game you are playing is
   still listed among the live games and in tournament tables.
 - **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
-  conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
+  conversation's header). A block in either direction closes challenges, simuls and clubs between you, and the host's joint review room to
+  the other player; two players in one room with a block between them do not see each other's chat lines. If you blocked
   the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
   A club you have already joined still brings its coach's homework after you block the coach; leave the club to
   stop it.

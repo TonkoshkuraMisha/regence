@@ -213,3 +213,67 @@ def test_masking_leaves_the_board_alone_and_answers_carry_no_player_id(client, t
     host = client.get(f"{API}/{code}", headers=auth(token_user_1)).json()
     assert host["board"]["arrows"][0]["from"] == "e2"
     assert list(host["answers"]) == ["0"] and host["answers"]["0"]["name"] == "player2"
+
+
+async def _block(db_session, blocker_id: int, blocked_id: int) -> None:
+    from src.models.social import Block
+    db_session.add(Block(blocker_id=blocker_id, blocked_id=blocked_id))
+    await db_session.commit()
+
+
+async def test_a_host_s_block_closes_the_room_to_the_blocked_player(client, db_session, test_user_1, test_user_2,
+                                                                     token_user_1, token_user_2):
+    """
+    Task 39.92: a host who blocked a participant is not read by them and cannot be read by them - every participant
+    action of the blocked player (poll, chat, answer) is study_room_not_found, which does not tell them about the block,
+    and they are not marked present; the host cannot remove a participant any other way.
+    """
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    client.post(f"{API}/{code}/question", json={"kind": "choice", "options": ["a", "b"], "correct": 0, "seconds": 60},
+                headers=auth(token_user_1))
+    client.post(f"{API}/{code}/chat", json={"text": "before the block"}, headers=auth(token_user_2))
+    client.post(f"{API}/{code}/answer", json={"answer": 1}, headers=auth(token_user_2))
+    client.get(f"{API}/{code}", headers=auth(token_user_2))
+    assert "player2" in client.get(f"{API}/{code}", headers=auth(token_user_1)).json()["participants"]
+    await _block(db_session, test_user_1.id, test_user_2.id)
+    refusals = [client.get(f"{API}/{code}", headers=auth(token_user_2)),
+                client.post(f"{API}/{code}/chat", json={"text": "hello"}, headers=auth(token_user_2)),
+                client.post(f"{API}/{code}/answer", json={"answer": 0}, headers=auth(token_user_2))]
+    assert [(r.status_code, r.json()["detail"]["code"]) for r in refusals] == [(404, "study_room_not_found")] * 3
+    # The refused poll dropped the player from those present at once; their stored line and answer are not shown.
+    host = client.get(f"{API}/{code}", headers=auth(token_user_1)).json()
+    assert "player2" not in host["participants"] and host["chat"] == [] and host["answers"] == {}
+    # The host-only actions are not touched by the rule.
+    assert client.post(f"{API}/{code}/reveal", headers=auth(token_user_1)).status_code == 200
+
+
+async def test_a_participant_who_blocked_the_host_is_told_so(client, db_session, test_user_1, test_user_2, token_user_1,
+                                                              token_user_2):
+    """Task 39.92: the player who blocked the host gets contact_you_blocked, like every other channel."""
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    await _block(db_session, test_user_2.id, test_user_1.id)
+    refused = client.get(f"{API}/{code}", headers=auth(token_user_2))
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (403, "contact_you_blocked")
+
+
+async def test_participants_with_a_block_do_not_read_each_other_in_the_chat(client, db_session, test_user_1, test_user_2,
+                                                                             token_user_1, token_user_2):
+    """
+    Task 39.92: two participants with a block between them stay in the host's room, but neither reads the other's chat
+    lines, in any reply (as the arena chat, blocked_among); the host reads both. The author's id never leaves the server.
+    """
+    from src.core.security import create_user_token
+    from src.models.user import User
+    third = User(username="player3", hashed_password="x")
+    db_session.add(third)
+    await db_session.commit()
+    token_3 = create_user_token(third)
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    client.post(f"{API}/{code}/chat", json={"text": "from two"}, headers=auth(token_user_2))
+    await _block(db_session, third.id, test_user_2.id)
+    said = client.post(f"{API}/{code}/chat", json={"text": "from three"}, headers=auth(token_3)).json()
+    assert [line["text"] for line in said["chat"]] == ["from three"]
+    assert [line["text"] for line in client.get(f"{API}/{code}", headers=auth(token_user_2)).json()["chat"]] == ["from two"]
+    host = client.get(f"{API}/{code}", headers=auth(token_user_1))
+    assert [line["text"] for line in host.json()["chat"]] == ["from two", "from three"]
+    assert "from_id" not in host.text and "from_id" not in client.get(f"{API}/{code}", headers=auth(token_3)).text
