@@ -356,11 +356,13 @@ class Matchmaker:
             max_rating: int | None = None,
             db: AsyncSession | None = None,
             rated: bool = True,
+            provisional: bool = False,
     ) -> int | None:
         """
         Immediately pairs with a suitable challenge from the lobby (the nearest by rating, with mutually
         suitable ranges) or publishes its own challenge. Returns game_id or None.
-        rating must be fresh (the calling code re-reads the user from the DB).
+        rating must be fresh (the calling code re-reads the user from the DB); provisional - that rating is still
+        provisional (rating.is_provisional), shown as "?" beside it in the lobby (task 46.6).
 
         Candidates are taken only from the queue of the same time control and the same type (rated / friendly).
         A candidate's rating is the one with which they published the challenge. Publishing a new challenge removes the
@@ -420,6 +422,7 @@ class Matchmaker:
             "base_time_ms": str(base_ms),
             "increment_ms": str(inc_ms),
             "rated": "1" if rated else "0",
+            "provisional": "1" if provisional else "0",
             # When the challenge was published: its rating window widens with the wait (task 35.14).
             "published_at": str(self.clock()),
         })
@@ -544,6 +547,8 @@ class Matchmaker:
                         # The lobby filter groups challenges by it; the server classifies, the client only shows.
                         "category": classify_time_control(base_time_ms, increment_ms),
                         "rated": _prefs_rated(prefs),
+                        # The challenger's rating is still provisional: the lobby shows "?" after it (task 46.6).
+                        "provisional": prefs.get("provisional") == "1",
                     })
         return players
 

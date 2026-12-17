@@ -64,6 +64,7 @@ from src.services.rating import (
     ESTIMATED_MOVES,
     category_duration_bounds_ms,
     classify_time_control,
+    is_provisional,
     provisional_categories,
     rated_game,
 )
@@ -385,6 +386,7 @@ async def join_matchmaking_http(
             max_rating=req.max_rating,
             db=db,
             rated=rated_game(req.rated, current_user),
+            provisional=is_provisional(current_user, classify_time_control(req.base_time_ms, req.increment_ms)),
         )
     except MatchmakingError as err:
         # The frontend duplicates the action over WS and HTTP: if WS has already started the game, we return it.

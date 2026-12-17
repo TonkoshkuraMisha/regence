@@ -60,9 +60,10 @@ def is_provisional(user: User, category: RatingCategory) -> bool:
     """
     Whether the player's rating in this category is still provisional (fewer than PROVISIONAL_GAMES rated games). A bot's
     rating is set by its strength, not earned in rated games, so it is never provisional: a house bot would otherwise
-    carry "?" for ever (review of 17.12).
+    carry "?" for ever (review of 17.12). A count not yet set (a user row not flushed, where the column default has not
+    applied) means no games.
     """
-    return not user.is_bot and user.games_played_for(category) < PROVISIONAL_GAMES
+    return not user.is_bot and (user.games_played_for(category) or 0) < PROVISIONAL_GAMES
 
 
 def classify_time_control(base_time_ms: int, increment_ms: int) -> RatingCategory:

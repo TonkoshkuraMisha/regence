@@ -64,6 +64,8 @@ export interface QueuePlayer {
     rated?: boolean;
     /** Time-control category computed by the server (the lobby filter). */
     category?: RatingCategory;
+    /** The challenger's rating is still provisional: "?" after it (task 46.6); null for a hidden child, like the rating. */
+    provisional?: boolean | null;
 }
 
 /**
