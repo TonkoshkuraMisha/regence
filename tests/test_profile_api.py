@@ -101,6 +101,19 @@ async def test_leaderboard_ranks_by_category_and_hides_bots_and_cheaters(client,
     assert [p["username"] for p in blitz] == ["solid", "fast"]
 
 
+async def test_leaderboard_says_whose_rating_is_provisional(client, db_session):
+    # Task 46.6: per category - 30 bullet games settle the bullet rating only.
+    veteran = _user("veteran", bullet=2000, blitz=2000)
+    veteran.bullet_games_played = 30
+    await _add(db_session, veteran, _user("newcomer", bullet=1500, blitz=1500))
+
+    bullet = client.get(f"{API}/leaderboard", params={"category": "bullet"}).json()
+    blitz = client.get(f"{API}/leaderboard").json()
+
+    assert [(p["username"], p["provisional"]) for p in bullet] == [("veteran", False), ("newcomer", True)]
+    assert [p["provisional"] for p in blitz] == [True, True]
+
+
 async def test_leaderboard_respects_limit_and_validates_params(client, db_session):
     await _add(db_session, *[_user(f"p{i}", blitz=1500 + i) for i in range(5)])
 

@@ -64,6 +64,7 @@ from src.services.rating import (
     ESTIMATED_MOVES,
     category_duration_bounds_ms,
     classify_time_control,
+    is_provisional,
     provisional_categories,
     rated_game,
 )
@@ -306,7 +307,7 @@ async def get_leaderboard(
     current rating of the category (users.<category>_rating); equal ratings - more games played in the category first,
     then the earlier account (task 46.6, R-11: without a second key the order of equal ratings changed from one request
     to the next). Players with a provisional rating and those who have not yet played in the category are not excluded
-    from the table.
+    from the table: their row says ``provisional`` and the table shows "?" after the rating (task 46.6).
     """
     rating_column = _LEADERBOARD_RATING_COLUMN[category]
     games_column = getattr(User, f"{category}_games_played")
@@ -323,7 +324,7 @@ async def get_leaderboard(
     marks = await player_marks.of_users(db, top_users)
     return [
         {"rank": index + 1, "username": user.username, "avatar": user.avatar, **marks[user.id],
-         "rating": user.rating_for(category)}
+         "rating": user.rating_for(category), "provisional": is_provisional(user, category)}
         for index, user in enumerate(top_users)
     ]
 
@@ -385,6 +386,7 @@ async def join_matchmaking_http(
             max_rating=req.max_rating,
             db=db,
             rated=rated_game(req.rated, current_user),
+            provisional=is_provisional(current_user, classify_time_control(req.base_time_ms, req.increment_ms)),
         )
     except MatchmakingError as err:
         # The frontend duplicates the action over WS and HTTP: if WS has already started the game, we return it.
@@ -477,7 +479,8 @@ async def get_live_games(db: AsyncSession = Depends(get_db),
     child's game is listed only for the players the child follows (kid_mode.hidden_kids, task 44.4): a guest or a
     stranger does not learn that the child is playing.
     The source is the Redis set active_games and the state of each game; names and ratings - from users, the number of
-    spectators - from connection_manager; ``category`` (bullet/blitz/rapid/classical) feeds the lobby filter. New games first.
+    spectators - from connection_manager; ``category`` (bullet/blitz/rapid/classical) feeds the lobby filter, and a side's
+    ``<color>_provisional`` says its rating in that category is still provisional (task 46.6). New games first.
     """
     from src.services.connection_manager import manager
     from src.services.game_state import is_rated_state, state_manager
@@ -530,6 +533,9 @@ async def get_live_games(db: AsyncSession = Depends(get_db),
             "white_rating": white_user.rating_for(category) if white_user else 1200,
             "black_username": black_user.username if black_user else "",
             "black_rating": black_user.rating_for(category) if black_user else 1200,
+            # A side whose rating in the game's category is still provisional: "?" after it (task 46.6).
+            "white_provisional": bool(white_user and is_provisional(white_user, category)),
+            "black_provisional": bool(black_user and is_provisional(black_user, category)),
             # A bot side is marked (house bots in arenas, task 41.36), so a game of bots is not taken for people's.
             "white_bot": bool(white_user and white_user.is_bot),
             "black_bot": bool(black_user and black_user.is_bot),

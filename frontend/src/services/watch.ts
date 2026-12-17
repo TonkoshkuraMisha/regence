@@ -59,7 +59,8 @@ export const LIVE_PATH = '/profile/games/live';
 export const isLiveGameList: Guard<LiveGameItem[]> = arrayOf(shape<LiveGameItem>({
     game_id: isNumber, white_username: isString, white_rating: isNumber, black_username: isString, black_rating: isNumber,
     base_time_ms: isNumber, increment_ms: isNumber, spectators_count: isNumber,
-}, {is_rated: isBoolean, white_bot: isBoolean, black_bot: isBoolean, category: isString}));
+}, {is_rated: isBoolean, white_bot: isBoolean, black_bot: isBoolean, white_provisional: isBoolean,
+    black_provisional: isBoolean, category: isString}));
 
 /** A game of a player against a bot (src/api/watch.py bot_games): the player, the bot, the position and the last move. */
 export const isBotGameList: Guard<BotGameItem[]> = arrayOf(shape<BotGameItem>({
