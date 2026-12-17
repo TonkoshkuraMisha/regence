@@ -73,6 +73,9 @@ async def test_both_players_marks_for_the_game_payloads(db_session):
         "black_sponsor": False, "black_podium": 2, "black_bot": False, "black_provisional": False}
     assert (await player_marks.pair(db_session, None, white, "blitz"))["white_podium"] is None
     assert (await player_marks.pair(db_session, white, black, "rapid"))["black_provisional"] is True
+    black.is_bot = True                                            # a house bot never carries "?" (review of 17.12)
+    marks = await player_marks.pair(db_session, white, black, "rapid")
+    assert (marks["black_bot"], marks["black_provisional"]) == (True, False)
 
 
 async def test_the_leaderboard_and_the_profile_carry_the_marks(client, db_session):
