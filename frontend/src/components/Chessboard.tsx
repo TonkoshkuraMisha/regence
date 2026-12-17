@@ -107,6 +107,7 @@ import {TimeControlPicker} from './chessboard/TimeControlPicker';
 import {OwnChallengeCard, type OwnChallenge} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
+import {BotsChooser, type BotsView} from './chessboard/BotsChooser';
 import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
 import {ladderApi} from '../services/ladder';
@@ -235,7 +236,7 @@ export default function Chessboard() {
     const [aborting, setAborting] = useState(false);
     const abortingRef = useRef(false);
     // Bot tab: historical masters, the opponent workshop or the club ladder.
-    const [botsView, setBotsView] = useState<'historical' | 'workshop' | 'ladder'>('historical');
+    const [botsView, setBotsView] = useState<BotsView>('historical');
 
     const [selectedTimeControl, setSelectedTimeControl] = useState<TimeControlOption>(DEFAULT_TIME_CONTROL);
     const [manualBaseMinutes, setManualBaseMinutes] = useState<number>(5);
@@ -1613,29 +1614,19 @@ export default function Chessboard() {
                         />
                     )}
                     bots={(
-                        <div className="flex-1 min-h-0 flex flex-col gap-1.5">
-                        <div className={`grid ${guest ? 'grid-cols-2' : 'grid-cols-3'} gap-1 text-xs font-bold`} role="tablist">
-                            {/* The ladder keeps its progress on the server: not for a guest. */}
-                            {(guest ? ['historical', 'workshop'] as const : ['historical', 'workshop', 'ladder'] as const).map((view) => (
-                                <button key={view} type="button" role="tab" aria-selected={botsView === view}
-                                        onClick={() => setBotsView(view)}
-                                        className={`py-1 rounded border cursor-pointer ${botsView === view
-                                            ? 'bg-amber-800 text-white border-amber-400'
-                                            : 'bg-black/35 text-boxwood/85 border-amber-900/40 hover:border-amber-600/50'}`}>
-                                    {t(view === 'historical' ? 'hall.viewHistorical' : view === 'workshop' ? 'hall.viewWorkshop' : 'hall.viewLadder')}
-                                </button>
-                            ))}
-                        </div>
-                        {botsView !== 'historical' ? (
-                            <div className="flex-1 min-h-0 bg-acacia-dark p-2.5 rounded-md border border-amber-700/40 overflow-y-auto flex flex-col gap-2">
-                                {botsView === 'ladder' ? (
-                                    <LadderPanel
-                                        playDisabled={(!!gameId || !!activeBot) && !gameOverResult}
-                                        onStart={handleLadderStart}
-                                        lastOutcome={ladderOutcome}
-                                    />
-                                ) : (
-                                    <Suspense fallback={null}>
+                        <BotsChooser
+                            view={botsView}
+                            onViewChange={setBotsView}
+                            guest={guest}
+                            ladder={(
+                                <LadderPanel
+                                    playDisabled={(!!gameId || !!activeBot) && !gameOverResult}
+                                    onStart={handleLadderStart}
+                                    lastOutcome={ladderOutcome}
+                                />
+                            )}
+                            workshop={(
+                                <Suspense fallback={null}>
                                     <PersonalityWorkshop
                                         token={getToken()}
                                         playDisabled={!!gameId && !gameOverResult}
@@ -1644,32 +1635,31 @@ export default function Chessboard() {
                                         startFromPosition={startFromPosition}
                                         onStartFromPositionChange={setStartFromPosition}
                                     />
-                                    </Suspense>
-                                )}
-                            </div>
-                        ) : (
-                        <HistoricalBotsPanel
-                            selectedBotId={selectedBotId}
-                            onSelectBot={setSelectedBotId}
-                            selectedBotProfile={selectedBotProfile}
-                            activeBot={activeBot}
-                            activeBotProfile={activeBotProfile}
-                            gameId={gameId}
-                            gameOverResult={gameOverResult}
-                            isBotThinking={isBotThinking}
-                            botComment={botComment ? renderStatus(botComment, t) : null}
-                            onStartBotGame={handleStartBotGame}
-                            canStartFromPosition={canStartFromPosition}
-                            startFromPosition={startFromPosition}
-                            onStartFromPositionChange={setStartFromPosition}
-                            measured={measuredBotRatings}
-                            live={liveBotStrength}
-                            rivals={botRivals}
-                            odds={oddsChoice}
-                            onOddsChange={setOddsChoice}
+                                </Suspense>
+                            )}
+                            historical={(
+                                <HistoricalBotsPanel
+                                    selectedBotId={selectedBotId}
+                                    onSelectBot={setSelectedBotId}
+                                    selectedBotProfile={selectedBotProfile}
+                                    activeBot={activeBot}
+                                    activeBotProfile={activeBotProfile}
+                                    gameId={gameId}
+                                    gameOverResult={gameOverResult}
+                                    isBotThinking={isBotThinking}
+                                    botComment={botComment ? renderStatus(botComment, t) : null}
+                                    onStartBotGame={handleStartBotGame}
+                                    canStartFromPosition={canStartFromPosition}
+                                    startFromPosition={startFromPosition}
+                                    onStartFromPositionChange={setStartFromPosition}
+                                    measured={measuredBotRatings}
+                                    live={liveBotStrength}
+                                    rivals={botRivals}
+                                    odds={oddsChoice}
+                                    onOddsChange={setOddsChoice}
+                                />
+                            )}
                         />
-                        )}
-                        </div>
                     )}
                 />
             </div>

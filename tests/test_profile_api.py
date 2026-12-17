@@ -303,7 +303,7 @@ async def test_stats_count_all_games_from_the_owner_side(client, db_session):
         _game(bob, alice, result="0-1"),          # win as Black
         _game(bob, alice, result="1-0"),          # loss
         _game(alice, bob, result="1/2-1/2"),      # draw
-        _game(alice, bob, result="1-0", status=GameStatus.ABORTED),   # not in the history
+        _game(alice, bob, result="*", status=GameStatus.ABORTED),     # not in the history
         _game(alice, bob, result="1-0", pgn=None),                     # no move record
     )
 
@@ -412,6 +412,25 @@ async def test_rating_history_shows_tournament_bot_games_and_refunds(client, db_
     assert [(p["game_id"], p["rating"], p["delta"], p.get("kind")) for p in points] == [
         (cheat_game.id, 1488, -6, "game"), (bot_game.id, 1509, 9, "game"), (cheat_game.id, 1515, 6, "compensation"),
     ]
+
+
+async def test_the_rating_chart_keeps_the_newest_points_within_the_limit(client, db_session):
+    """
+    Review of 17.12: the ledger points were read oldest first under the limit, so past the limit the newest were dropped
+    and the line no longer ended at the current rating; games and ledger points together also reached twice the limit.
+    """
+    from src.models.rating_history import RatingHistory
+
+    alice, bob = await _add(db_session, _user("Alice"), _user("Bob"))
+    games = await _add(db_session, *(_rated(bob, alice, "1-0", day=1, deltas=(6, -6)) for _ in range(3)))
+    for game, (day, rating) in zip(games, ((3, 1512), (4, 1518), (5, 1524)), strict=True):
+        db_session.add(RatingHistory(game_id=game.id, user_id=alice.id, kind="compensation", category="blitz",
+                                     rating_before=rating - 6, rating_after=rating, delta=6,
+                                     created_at=datetime(2026, 11, day, tzinfo=UTC)))
+    await db_session.commit()
+
+    points = client.get(f"{API}/Alice/rating-history?category=blitz&limit=2").json()["points"]
+    assert [p["rating"] for p in points] == [1518, 1524]
 
 
 async def test_equal_ratings_are_ordered_by_games_then_by_the_earlier_account(client, db_session):

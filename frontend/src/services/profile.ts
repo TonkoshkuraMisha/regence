@@ -87,10 +87,15 @@ export interface ProfileGamesPage {
 
 /** Rating after a game and its change from that game (GET /rating-history). */
 export interface RatingPoint {
-    game_id: number;
+    /** null - a forfeit in a tournament with bots: no game exists (kind "forfeit", cold audit 16.12.2026, item 5). */
+    game_id: number | null;
     finished_at: string;
     rating: number;
     delta: number;
+    /** What changed the rating: a game, a compensation after a cheater, a tournament forfeit. */
+    kind?: 'game' | 'compensation' | 'forfeit';
+    /** The tournament of a forfeit (kind "forfeit"). */
+    tournament_id?: number;
 }
 
 /** Leaderboard row. */
@@ -132,7 +137,8 @@ export const isProfileGamesPage: Guard<ProfileGamesPage> = shape<ProfileGamesPag
 
 /** The rating chart's points (GET /profile/{username}/rating-history). */
 export const isRatingHistory: Guard<{ points: RatingPoint[] }> = shape<{ points: RatingPoint[] }>({
-    points: arrayOf(shape<RatingPoint>({game_id: isNumber, rating: isNumber, delta: isNumber}, {finished_at: isString})),
+    points: arrayOf(shape<RatingPoint>({game_id: nullable(isNumber), rating: isNumber, delta: isNumber},
+        {finished_at: isString, tournament_id: isNumber})),
 });
 
 /** The leaderboard (GET /profile/leaderboard): rank, name and rating of each row. */

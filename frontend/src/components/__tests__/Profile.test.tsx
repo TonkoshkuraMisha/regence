@@ -421,6 +421,21 @@ describe('Profile: rating chart', () => {
         expect(onSelect).toHaveBeenCalledWith(42);
     });
 
+    it('a forfeit point (no game) says so and opens its tournament (cold audit 16.12.2026, item 5)', () => {
+        const point = toRatingChartPoint({game_id: null, finished_at: '2026-11-01T12:30:00Z', rating: 1488, delta: -12,
+            kind: 'forfeit', tournament_id: 7});
+        expect(point).toMatchObject({game_id: null, tournament_id: 7});
+        render(<RatingTooltip active payload={[{payload: point}]}/>);
+        expect(screen.getByTestId('chart-forfeit').textContent).toBe('A loss by forfeit in a tournament with bots');
+        expect(screen.getByText('Click to open the tournament')).toBeInTheDocument();
+        const onSelect = vi.fn();
+        const onSelectTournament = vi.fn();
+        render(<svg><RatingDot cx={10} cy={20} payload={point} onSelect={onSelect} onSelectTournament={onSelectTournament}/></svg>);
+        fireEvent.click(screen.getByRole('link', {name: /Tournament forfeit .*rating 1488/}));
+        expect(onSelectTournament).toHaveBeenCalledWith(7);
+        expect(onSelect).not.toHaveBeenCalled();
+    });
+
     it('a click on a point on the profile page opens the review of that game', async () => {
         stubFetch({
             profile: {ok: true, body: PROFILE},
