@@ -3363,6 +3363,8 @@ export const en = {
         closingGames: 'final games being played: {n}',
         closingTime: 'no new pairings · ends in {time}',
         performance: 'Perf.',
+        tiebreakNote: 'Equal points are decided by: {list}.',
+        tiebreakOrder: {performance: 'performance in this arena', fewer_games: 'fewer games', joined_first: 'the earlier entry'},
         pairingClosed: 'The last start has passed: no new games, the final ones are being finished.',
         berserkRule: 'Berserk: before your first move you may give up half of your time and the increment — a win then brings 1 extra point.',
         finished: 'finished',

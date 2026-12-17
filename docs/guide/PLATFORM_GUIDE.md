@@ -178,9 +178,14 @@ arena game against a house bot do change them, like any rated game.
 
 Equal places are decided the same way every time, in each table:
 - the rating leaderboard: more games in the category, then the earlier account;
-- arena places: performance in the arena, then fewer games, then the earlier joiner;
+- arena places: performance in the arena, then fewer games, then the earlier joiner; a custom Swiss first applies the
+  tie-breaks its organiser chose;
+- a bot tournament: in a round robin the games between the tied players, then Sonneborn–Berger, then the starting number;
+  in a Swiss, Buchholz, then Sonneborn–Berger, then the starting number;
 - the season league: the best single arena, then fewer arenas, then the name;
 - the timed puzzle tables: equal results share a place.
+
+The tournament and arena pages name this order in a line under their table.
 
 ### 5.3 Bots
 
