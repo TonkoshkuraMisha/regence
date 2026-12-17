@@ -47,6 +47,7 @@ from src.services import (
     contact_rules,
     course_progress,
     email_links,
+    kid_mode,
     moderation,
     notifications,
 )
@@ -199,11 +200,17 @@ async def catalog(db: AsyncSession, viewer: User | None) -> list[JsonObject]:
     return [await _card(db, club, viewer) for club in rows]
 
 
+# The key of the students' names on the club page; a child the viewer may not see is None there (task 39.91).
+MEMBERS_KEY = "members"
+
+
 async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObject:
     """
     The club page: the card, the students' names and the latest homework. The coach also gets the invite code; a student
-    sees their classmates' names, not their progress. Anyone else (a guest too) gets the public page of a listed club -
-    the card only, with public=True - and club_not_found for an unlisted one.
+    sees their classmates' names, not their progress - except a child they may not see (kid_mode.visible_clause), whose
+    name is None, as in arenas and leagues (task 39.91: a listed club lets any adult in without the code). The coach sees
+    every student, the child too: the guardian agreed to that coach. Anyone else (a guest too) gets the public page of a
+    listed club - the card only, with public=True - and club_not_found for an unlisted one.
     """
     club = await _club(db, club_id)
     if not await _inside(db, club, viewer):
@@ -213,12 +220,13 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObjec
     homework = (await db.execute(select(ClubAssignment).where(ClubAssignment.club_id == club.id)
                                  .order_by(ClubAssignment.id.desc()).limit(club_rules.ASSIGNMENTS_SHOWN))).scalars()
     payload = {**await _card(db, club, viewer), "public": False,
-               "members": [u.username for u in await _students(db, club.id)],
+               MEMBERS_KEY: [u.username for u in await _students(db, club.id)],
                "assignments": [_assignment(row) for row in homework], "max_students": club_rules.MAX_STUDENTS,
                "max_items": club_rules.MAX_ITEMS}
     if viewer is not None and club.coach_id == viewer.id:
         payload["invite_code"] = club.invite_code
-    return payload
+        return payload
+    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, payload, name_keys=(MEMBERS_KEY,))
 
 
 async def update(db: AsyncSession, coach: User, club_id: int, *, name: str, about: str | None,
