@@ -62,6 +62,17 @@ describe('Leaderboard', () => {
         expect(screen.getByText(/by Elo rating — blitz/)).toBeInTheDocument();
     });
 
+    it('a provisional rating carries "?" with its explanation (task 46.6)', async () => {
+        stubLeaderboardFetch(() => okJson([{rank: 1, username: 'Magnus', rating: 2100},
+            {rank: 2, username: 'Newcomer', rating: 1600, provisional: true}]));
+        renderLeaderboard();
+
+        expect(await screen.findByText('2100')).toBeInTheDocument();
+        const mark = screen.getByTitle('Provisional rating: it settles after the first 30 games.');
+        expect(mark.parentElement).toHaveTextContent(/^1600\?$/);
+        expect(screen.getAllByText('?')).toHaveLength(1);
+    });
+
     it('a category tab reloads the list', async () => {
         const fetchMock = stubLeaderboardFetch((category) => okJson(TOP_BY_CATEGORY[category] ?? []));
         renderLeaderboard();
