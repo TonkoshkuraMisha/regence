@@ -20,6 +20,9 @@ export interface LiveGameItem {
     /** A side played by a bot (house bots in arenas, task 41.36). */
     white_bot?: boolean;
     black_bot?: boolean;
+    /** A side's rating is still provisional: "?" after it (task 46.6). */
+    white_provisional?: boolean;
+    black_provisional?: boolean;
     /** Time-control category computed by the server (the lobby filter). */
     category?: RatingCategory;
 }

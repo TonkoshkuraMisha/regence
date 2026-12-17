@@ -45,8 +45,8 @@ summary. During the beta, sign-up may need an invite code.
 - **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered.
 - Two optional questions (how long you play, how strong you are) only set your starting point. Your starting rating
   is provisional for the first 30 games in each time control; until then it carries a "?" in the header, on the
-  profile (yours and anyone's) beside each player's name in a game and on a lobby
-  challenge.
+  profile (yours and anyone's) beside each player's name in a game, on a lobby
+  challenge and in the list of games being played now.
 
 ### First steps
 
