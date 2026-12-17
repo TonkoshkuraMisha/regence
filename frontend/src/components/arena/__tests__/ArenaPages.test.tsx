@@ -187,6 +187,20 @@ describe('fair end of the arena (33.1)', () => {
 });
 
 describe('a custom Swiss\'s tie-breaks (47.3)', () => {
+    it('a provisional rating in the table carries "?" (task 46.6)', async () => {
+        const standings = [
+            {place: 1, username: 'anna', score: 4, games: 2, wins: 2, fire: false, rating: 1500, provisional: true},
+            {place: 2, username: 'bob', score: 2, games: 2, wins: 1, fire: false, rating: 1700, provisional: false},
+        ];
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
+            json: async () => ({...RUNNING, standings, me: null})} as Response)));
+        routes('/arenas/3');
+        const table = await screen.findByTestId('arena-standings');
+        expect(table).toHaveTextContent('1500?');
+        expect(table).not.toHaveTextContent('1700?');
+        expect(screen.getAllByTitle('Provisional rating: it settles after the first 30 games.')).toHaveLength(1);
+    });
+
     it('the table shows a column per tie-break in the organiser\'s order; a site arena none', async () => {
         const standings = [
             {place: 1, username: 'anna', score: 3, games: 2, wins: 1, fire: false, rating: 1500, tiebreaks: {sonneborn_berger: 1.75, wins: 1}},
