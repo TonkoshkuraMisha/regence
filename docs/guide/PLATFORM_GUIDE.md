@@ -335,7 +335,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   Avatar -> "Show my online status" hides yours from everyone else. It hides the dot only: a game you are playing is
   still listed among the live games and in tournament tables.
 - **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
-  conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
+  conversation's header). A block in either direction closes challenges, simuls and clubs between you, and the host's joint review room to
+  the other player; two players in one room with a block between them do not see each other's chat lines. If you blocked
   the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
   A club you have already joined still brings its coach's homework after you block the coach; leave the club to
   stop it.
@@ -408,7 +409,7 @@ follow the other player first. A child can still block a player, and unblock the
 they may watch the child's live games or see them in the list of games in progress. To everyone else the child's
 profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, and in
 the games of others, in the game cards of messages and posts, and in the tables of arenas, leagues, legends weeks,
-timed puzzles, teams, the lobby and a joint review room the child appears as "Hidden player" in their own place; a
+timed puzzles, teams, the lobby, a joint review room and a club's student list (the coach sees the name) the child appears as "Hidden player" in their own place; a
 stranger cannot attach the child's game in progress. In a joint review room the child sees no chat and reads the host's
 question text only from a host the child follows - from anyone else the question shows as "Choose an answer" with
 numbered options, and the child can still answer it. A room holds at most 100 players at once. Only the guardian code turns kid mode off. A child joins only the club of a coach the

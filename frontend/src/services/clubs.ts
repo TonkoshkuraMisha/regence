@@ -32,7 +32,8 @@ export interface Assignment {
 /** The club page (clubs.view) for its coach and students: the coach also gets the invite code. */
 export interface ClubView extends ClubCard {
     public: false;
-    members: string[];
+    /** The students' names; null for a child this viewer may not see - "Hidden player" (task 39.91). */
+    members: (string | null)[];
     assignments: Assignment[];
     max_students: number;
     max_items: number;
