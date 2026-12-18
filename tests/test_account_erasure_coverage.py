@@ -39,6 +39,31 @@ def test_every_table_referring_to_a_player_is_erased_or_kept_with_a_reason():
     assert all(reason.strip() for reason in account.KEPT_TABLES.values())
 
 
+
+def test_no_restrict_under_the_erasure_cascade_is_left_unhandled():
+    """
+    Task 39.96: anonymise deletes the PERSONAL_TABLES and SOCIAL_TABLES rows; ON DELETE CASCADE takes more tables with
+    them. A foreign key with RESTRICT (or NO ACTION) into any of those, from a table the erasure leaves, makes the delete
+    fail - the erasure is then retried every day and never completes. Every such key must be named, with how anonymise
+    avoids it, in account.ERASURE_CASCADE_RESTRICTS.
+    """
+    erased = {model.__table__.name for model, _ in account.PERSONAL_TABLES} | {
+        model.__table__.name for model, _ in account.SOCIAL_TABLES}
+    reached = set(erased)
+    grew = True
+    while grew:
+        grew = False
+        for table in Base.metadata.sorted_tables:
+            if table.name not in reached and any(fk.column.table.name in reached and (fk.ondelete or "").upper() == "CASCADE"
+                                                 for fk in table.foreign_keys):
+                reached.add(table.name)
+                grew = True
+    blocking = {(table.name, fk.column.table.name) for table in Base.metadata.sorted_tables if table.name not in reached
+                for fk in table.foreign_keys
+                if fk.column.table.name in reached and (fk.ondelete or "NO ACTION").upper() in ("RESTRICT", "NO ACTION")}
+    assert blocking == set(account.ERASURE_CASCADE_RESTRICTS)
+    assert all(reason.strip() for reason in account.ERASURE_CASCADE_RESTRICTS.values())
+
 async def _count(db, model, *where) -> int:
     return int(await db.scalar(select(func.count()).select_from(model).where(*where)) or 0)
 
