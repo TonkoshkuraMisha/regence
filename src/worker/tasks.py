@@ -135,9 +135,6 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
         await engine.dispose()
 
 
-# ignore_result: the result is written to the DB (Game.analysis_json), while the result backend, when publishing,
-# subscribes to the reply - with Redis unavailable that is ~64 s of reconnections, after which
-# the backend breaks until the process restarts ("The Celery application must be restarted").
 def analysis_queue_is_long() -> bool:
     """
     The fuse (task 41.13): more than ENGINE_FUSE_QUEUE reviews wait in the analysis queue, so this one runs lighter and
@@ -156,6 +153,9 @@ def analysis_queue_is_long() -> bool:
 # TASK_SELF: the bound task's self is annotated as a string - celery's Task is generic only in its stubs, Task[...]
 # raises TypeError at run time, and Celery reads the signature when it calls the task (tests/test_celery_signatures.py).
 
+# ignore_result: the result is written to the DB (Game.analysis_json), while the result backend, when publishing,
+# subscribes to the reply - with Redis unavailable that is ~64 s of reconnections, after which
+# the backend breaks until the process restarts ("The Celery application must be restarted").
 @celery_app.task(name="analyze_game", bind=True, max_retries=5, ignore_result=True)
 def analyze_game_task(self: "Task[Any, Any]", game_id: int) -> JsonObject:  # noqa: UP037 - see TASK_SELF
     """

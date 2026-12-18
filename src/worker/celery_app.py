@@ -3,7 +3,8 @@ The Celery application: queues and the schedule of background tasks. The broker 
 1).
 
 There are three queues, so that nothing a player waits for waits behind optional work: analysis (the default - game review,
-the position index, reminders), simulation (bot-vs-bot games, self-play) and notify (letters and Web Push, task 39.22: a
+the position index, workout reminders), simulation (bot-vs-bot games, self-play) and notify (letters and Web Push, arena
+rounds and reminders, correspondence deadlines, task 39.22: a
 password-reset link or a guardian's consent must not wait behind hundreds of Stockfish reviews after a big arena). In
 production each is listened to by its own worker (docker-compose.prod.yml), in development by one. The schedule
 (beat_schedule) is run by a separate celery beat process - there must be only one for the whole installation. The tasks
