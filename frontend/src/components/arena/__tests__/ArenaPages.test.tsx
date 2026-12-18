@@ -227,7 +227,7 @@ describe('equal points (46.6)', () => {
     it('under the table the order that decides equal points is named; an unknown code is left out', async () => {
         const standings = [{place: 1, username: 'anna', score: 3, games: 2, wins: 1, fire: false, rating: 1500}];
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({...RUNNING, standings, me: null,
-            tiebreaks: ['sonneborn_berger', 'performance', 'fewer_games', 'joined_first', 'unknown']})} as Response)));
+            tiebreaks: ['sonneborn_berger', 'performance', 'fewer_games', 'joined_first', 'unknown', 'constructor', 'toString']})} as Response)));
         routes('/arenas/3');
         expect((await screen.findByTestId('arena-tiebreaks')).textContent).toBe(
             'Equal points are decided by: Sonneborn–Berger, performance in this arena, fewer games, the earlier entry.');

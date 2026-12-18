@@ -24,4 +24,11 @@ describe('BotsChooser', () => {
         expect(screen.getAllByRole('tab')).toHaveLength(2);
         expect(screen.getByText('masters')).toBeInTheDocument();
     });
+
+    it('a session that ended on the ladder tab shows the masters with their tab pressed, not an empty panel (task 39.94)', () => {
+        render(<BotsChooser view="ladder" onViewChange={vi.fn()} guest {...slots}/>);
+        expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+        expect(screen.getByText('masters')).toBeInTheDocument();
+        expect(screen.queryByText('ladder')).not.toBeInTheDocument();
+    });
 });

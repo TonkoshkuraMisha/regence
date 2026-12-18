@@ -183,7 +183,8 @@ const ARENA_TIEBREAK_NAMES = {
 function ArenaTiebreakNote({codes}: {codes?: string[]}) {
     const {t} = useI18n();
     const names = (codes ?? []).flatMap((code) => {
-        if (code in ARENA_TIEBREAK_NAMES) return [t(ARENA_TIEBREAK_NAMES[code as keyof typeof ARENA_TIEBREAK_NAMES])];
+        // Own keys only: `in` also sees the prototype's ("constructor"), task 39.94.
+        if (Object.hasOwn(ARENA_TIEBREAK_NAMES, code)) return [t(ARENA_TIEBREAK_NAMES[code as keyof typeof ARENA_TIEBREAK_NAMES])];
         if ((TIEBREAKS as readonly string[]).includes(code)) return [t(`events.tiebreaks.${code as Tiebreak}`)];
         return [];
     });

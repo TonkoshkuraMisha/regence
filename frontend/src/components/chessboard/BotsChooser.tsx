@@ -26,22 +26,25 @@ interface Props {
 export function BotsChooser({view, onViewChange, guest, historical, workshop, ladder}: Props) {
     const {t} = useI18n();
     const views = guest ? BOT_VIEWS.filter((option) => option !== 'ladder') : BOT_VIEWS;
+    // A tab this player does not have (a session that ended on the ladder tab) shows the masters, not an empty panel with
+    // no tab selected (task 39.94).
+    const shown: BotsView = (views as readonly BotsView[]).includes(view) ? view : 'historical';
     return (
         <div className="flex-1 min-h-0 flex flex-col gap-1.5">
             <div className={`grid ${guest ? 'grid-cols-2' : 'grid-cols-3'} gap-1 text-xs font-bold`} role="tablist">
                 {views.map((option) => (
-                    <button key={option} type="button" role="tab" aria-selected={view === option}
+                    <button key={option} type="button" role="tab" aria-selected={shown === option}
                             onClick={() => onViewChange(option)}
-                            className={`py-1 rounded border cursor-pointer ${view === option
+                            className={`py-1 rounded border cursor-pointer ${shown === option
                                 ? 'bg-amber-800 text-white border-amber-400'
                                 : 'bg-black/35 text-boxwood/85 border-amber-900/40 hover:border-amber-600/50'}`}>
                         {t(VIEW_LABEL[option])}
                     </button>
                 ))}
             </div>
-            {view !== 'historical' ? (
+            {shown !== 'historical' ? (
                 <div className="flex-1 min-h-0 bg-acacia-dark p-2.5 rounded-md border border-amber-700/40 overflow-y-auto flex flex-col gap-2">
-                    {view === 'ladder' ? ladder : workshop}
+                    {shown === 'ladder' ? ladder : workshop}
                 </div>
             ) : historical}
         </div>
