@@ -87,7 +87,7 @@ from src.models.repertoire import Repertoire, RepertoireCard
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation, Notification, Post, PostComment, PostLike
 from src.models.study import StudyMaterial
 from src.models.team import Team, TeamMember
-from src.models.tournament import Tournament, TournamentGame
+from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
 from src.services import (
@@ -376,7 +376,8 @@ PERSONAL_TABLES = (
 # Rows of a PERSONAL_TABLES model that anonymise keeps, by model: a condition on the row (task 39.96). A tournament whose
 # game a forfeit row of the rating ledger refers to (rating_history.tournament_game_id, RESTRICT) stays with the
 # anonymised owner: deleting it cascades to that game and the erasure failed, retried every day for ever. It holds
-# nothing personal (no name, no text), and the rating history stays complete, like the games kept in KEPT_TABLES.
+# nothing personal (no name, no text), and the rating history stays complete, like the games kept in KEPT_TABLES;
+# an unfinished one is closed as a withdrawal.
 KEPT_ROWS: dict[type[Any], ColumnElement[bool]] = {
     Tournament: Tournament.id.in_(select(TournamentGame.tournament_id).join(
         RatingHistory, RatingHistory.tournament_game_id == TournamentGame.id)),
@@ -416,7 +417,9 @@ KEPT_TABLES: dict[str, str] = {
     "arena_games": "the pairings of those standings",
     "arena_awards": "the podium of a finished arena belongs to its other players too",
     "tournament_players": "only the player's own tournaments with bots hold them; those go (ON DELETE CASCADE), except a "
-                          "tournament with a forfeit in the rating ledger (KEPT_ROWS), which keeps its seats",
+                          "tournament with a forfeit in the rating ledger (KEPT_ROWS), which keeps its seats: user_id "
+                          "points to the anonymised row; a seat of the player's own personality loses its name and setup; the "
+                          "rest is ratings and places",
     "reports": "moderation records concern other players too; the reported words stay as evidence (moderation and legal "
                "claims), while the player's own comments as a reporter are emptied (_leave_shared)",
     "moderation_actions": "the moderation audit log, the moderator's note included (the record of a decision)",
@@ -544,6 +547,15 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     for model, column in PERSONAL_TABLES:
         kept = KEPT_ROWS.get(model)
         await db.execute(delete(model).where(column == user.id, *(() if kept is None else (~kept,))))
+    # A tournament kept for its forfeit (KEPT_ROWS) may be unfinished: it is closed as a withdrawal, so nothing plays its
+    # bot games on and no rating moves for the erased account (review of 39.96).
+    moment = now or datetime.now(UTC)
+    await db.execute(update(Tournament).where(Tournament.owner_id == user.id, Tournament.status == "active")
+                     .values(status="finished", finished_at=moment, withdrawn_at=moment))
+    # Its seats of the player's own bot personalities keep no name or setup the player wrote (the personalities go).
+    await db.execute(update(TournamentPlayer).where(
+        TournamentPlayer.tournament_id.in_(select(Tournament.id).where(Tournament.owner_id == user.id)),
+        TournamentPlayer.kind == "personality").values(personality_name=None, config_json=None))
     for social_model, columns in SOCIAL_TABLES:
         await db.execute(delete(social_model).where(or_(*(column == user.id for column in columns))))
 
