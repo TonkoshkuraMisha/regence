@@ -29,7 +29,7 @@ import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -66,6 +66,15 @@ def normalize(email: str) -> str:
     return email.strip().lower()
 
 
+def address_is(email: str) -> ColumnElement[bool]:
+    """
+    The filter "this player's confirmed address is email" (a normalize()d one), case-insensitively: lower(users.email)
+    is what the index ix_users_email_lower holds (task 39.98), so a reset request or an address check reads one row,
+    not the whole table.
+    """
+    return func.lower(User.email) == email
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -88,7 +97,7 @@ async def _issue(db: AsyncSession, user: User, purpose: str, email: str, ttl_s: 
 
 async def _taken(db: AsyncSession, email: str, user_id: int) -> bool:
     """Whether this address is recorded (case-insensitively) in another player's profile."""
-    other = await db.scalar(select(User.id).where(func.lower(User.email) == email, User.id != user_id))
+    other = await db.scalar(select(User.id).where(address_is(email), User.id != user_id))
     return other is not None
 
 
@@ -185,7 +194,7 @@ async def request_reset_detached(email: str, language: str) -> None:
 async def request_reset(db: AsyncSession, email: str, language: str) -> None:
     """An e-mail with a reset link if the address is confirmed on a live account; otherwise nothing (and the same response)."""
     email = normalize(email)
-    user = await db.scalar(select(User).where(func.lower(User.email) == email, User.deleted_at.is_(None)))
+    user = await db.scalar(select(User).where(address_is(email), User.deleted_at.is_(None)))
     if user is None:
         return
     token = await _issue(db, user, RESET, email, settings.PASSWORD_RESET_TTL_S)

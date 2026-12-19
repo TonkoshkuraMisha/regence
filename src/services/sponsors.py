@@ -28,7 +28,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.models.moderation import Report
+from src.db.dialect import xact_lock
+from src.models.moderation import REQUEST_LOCK_NAMESPACE, Report
 from src.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -82,11 +83,13 @@ def badge(user: User | None) -> bool:
 async def claim(db: AsyncSession, user: User, method: str, reference: str) -> Report:
     """
     "I have supported the project": a claim for the moderators with the way (a key of methods()) and the reference.
-    One open claim per player.
+    One open claim per player: the player's request lock (REQUEST_LOCK_NAMESPACE, task 39.98) orders a double click,
+    so the second call sees the first claim.
     """
     reference = " ".join(reference.split())[:REFERENCE_MAX]
     if method not in {item["key"] for item in methods()} or not reference:
         raise DomainError("sponsor_claim_invalid")
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, user.id)
     exists = await db.scalar(select(Report.id).where(
         Report.reporter_id == user.id, Report.kind == CLAIM_KIND, Report.status == "open"))
     if exists is not None:
