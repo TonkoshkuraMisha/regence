@@ -78,7 +78,8 @@ async function emitAct(event: string, data: any) {
     });
 }
 
-function renderBoard(fetchHandlers: Record<string, () => unknown> = {}) {
+// Spectating starts as the board's own request (the "Viewing" page's route state): only the asking tab takes spectate_started (39.99).
+function renderBoard(fetchHandlers: Record<string, () => unknown> = {}, routeState: unknown = null) {
     vi.stubGlobal('fetch', mockFetchRouter({
         '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
         '/profile/matchmaking/queue': () => [],
@@ -87,7 +88,7 @@ function renderBoard(fetchHandlers: Record<string, () => unknown> = {}) {
         ...fetchHandlers,
     }));
     return render(
-        <MemoryRouter initialEntries={['/']}>
+        <MemoryRouter initialEntries={[{pathname: '/', state: routeState}]}>
             <Chessboard/>
         </MemoryRouter>,
     );
@@ -551,7 +552,7 @@ describe('spectator', () => {
     };
 
     it('cannot write in the chat, move pieces and does not see the sandbox buttons', async () => {
-        renderBoard();
+        renderBoard({}, {spectate: SPECTATE.game_id});
         await emitAct('spectate_started', SPECTATE);
 
         expect(screen.getByText('Spectators can only read the chat.')).toBeInTheDocument();
@@ -566,7 +567,7 @@ describe('spectator', () => {
     });
 
     it('the start of one\'s own game ends spectating on the server', async () => {
-        renderBoard();
+        renderBoard({}, {spectate: SPECTATE.game_id});
         await emitAct('spectate_started', SPECTATE);
         await emitAct('match_found', MATCH);
 

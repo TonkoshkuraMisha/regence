@@ -409,29 +409,62 @@ describe('useGameSocket: game events', () => {
     });
 
     it('spectate_started: the board switches to another game; during one\'s own — a refusal', async () => {
-        const {opts} = mount();
+        const {opts, result} = mount();
         await flush();
-        opts.gameIdRef.current = 5;
+        act(() => result.current.handleSpectateGame(8));
+        opts.gameIdRef.current = 5;                          // one's own game started while the answer was pending
         await emit('spectate_started', {game_id: 8});
         expect(socket.send).toHaveBeenCalledWith('leave_spectate', {game_id: 8});
         expect(opts.setSpectatingGameId).not.toHaveBeenCalled();
 
         opts.gameIdRef.current = null;
+        act(() => result.current.handleSpectateGame(8));
         await emit('spectate_started', {game_id: 8, white_username: 'W', black_username: '', pgn: '1. e4 e5', is_rated: false});
         expect(opts.setSpectatingGameId).toHaveBeenCalledWith(8);
         expect(opts.setMyColor).toHaveBeenCalledWith('white');
         expect(opts.setBlackPlayer).toHaveBeenCalledWith({username: '', rating: '1200', sponsor: false, podium: null, bot: false});
+        act(() => result.current.handleSpectateGame(9));
         await emit('spectate_started', {game_id: 9, pgn: '1. zz9', fen: START_FEN});
+        act(() => result.current.handleSpectateGame(9));
         await emit('spectate_started', {game_id: 9, fen: START_FEN});
         expect(opts.playAudio).toHaveBeenCalledWith('start');
+    });
+
+    it('spectate_started asked for by another tab of the player leaves this tab alone (task 39.99)', async () => {
+        // The server sends spectate_started to every tab of the player. A tab that did not ask used to drop its bot
+        // game and become the spectator, or - in its own live game - send leave_spectate, which the server applies by
+        // user_id, so the asking tab kept showing "watching" without receiving a move.
+        const {opts, result} = mount();
+        await flush();
+        await emit('spectate_started', {game_id: 7, white_username: 'W', black_username: 'B', fen: START_FEN});
+        expect(opts.exitBotGame).not.toHaveBeenCalled();
+        expect(opts.setSpectatingGameId).not.toHaveBeenCalled();
+        expect(opts.setGame).not.toHaveBeenCalled();
+
+        opts.gameIdRef.current = 5;                          // this tab plays its own game
+        await emit('spectate_started', {game_id: 7});
+        expect(socket.send).not.toHaveBeenCalledWith('leave_spectate', {game_id: 7});
+
+        opts.gameIdRef.current = null;                       // this tab asks for game 8: an answer about 7 passes it by
+        act(() => result.current.handleSpectateGame(8));
+        await emit('spectate_started', {game_id: 7});
+        expect(opts.setSpectatingGameId).not.toHaveBeenCalled();
+        await emit('spectate_started', {game_id: 8, white_username: 'W', black_username: 'B', fen: START_FEN});
+        expect(opts.exitBotGame).toHaveBeenCalledTimes(1);
+        expect(opts.setSpectatingGameId).toHaveBeenCalledWith(8);
+
+        opts.setSpectatingGameId.mockClear();                // the answer is taken once: a repeat is another tab's
+        await emit('spectate_started', {game_id: 8, white_username: 'W', black_username: 'B', fen: START_FEN});
+        expect(opts.setSpectatingGameId).not.toHaveBeenCalled();
     });
 
     it('spectate_started of a Chess960 game: the position is shown and followed, the handler does not crash (task 42.16)', async () => {
         // The server sends the position in Shredder-FEN ("GEge"), which chess.js refuses: the spectator's board used to
         // throw and keep a half-set state. Now it shows the pieces without castling rights, like the 960 page does.
-        const {opts} = mount();
+        const {opts, result} = mount();
         await flush();
         const start = 'bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1';
+        act(() => result.current.handleSpectateGame(12));
         await emit('spectate_started', {game_id: 12, variant: 'chess960', fen: start, state_version: 0,
             pgn: `[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${start}"]\n\n*`});
         expect(opts.setSpectatingGameId).toHaveBeenCalledWith(12);
@@ -447,8 +480,9 @@ describe('useGameSocket: game events', () => {
     it('spectate_unavailable while watching: the board leaves the watched game instead of freezing (task 45.19, A-6)', async () => {
         // The server ends watching (the game is gone, or a child the viewer may not see joined - kid_watchers.py): the
         // client used to keep the frozen board under the error text, still "watching".
-        const {opts} = mount();
+        const {opts, result} = mount();
         await flush();
+        act(() => result.current.handleSpectateGame(12));
         await emit('spectate_started', {game_id: 12, white_username: 'W', black_username: 'B', fen: START_FEN});
         opts.setSpectatingGameId.mockClear();
         opts.setGame.mockClear();
@@ -463,6 +497,7 @@ describe('useGameSocket: game events', () => {
         // id, and the client took "no id" for "about my watch" and reset the board.
         const {opts, result} = mount();
         await flush();
+        act(() => result.current.handleSpectateGame(12));
         await emit('spectate_started', {game_id: 12, white_username: 'W', black_username: 'B', fen: START_FEN});
         act(() => result.current.handleSpectateGame(14));
         opts.setSpectatingGameId.mockClear();
