@@ -402,16 +402,22 @@ def is_berserk(state: GameState, color: str) -> bool:
 
 def berserk_fields(state: GameState) -> JsonObject:
     """
-    Arena rule fields of the game snapshot for the client: whether berserk is available and who has already played it,
-    and early_draw_plies - below how many half-moves an agreed draw brings no arena points (0 - no such rule; set from
-    arena.early_draw_plies when the game starts, task 46.6).
+    Arena fields of the game snapshot for the client, the same on every path it takes the game by (the pairing, the
+    WebSocket snapshot, the HTTP poll): whether berserk is available and who has already played it, early_draw_plies -
+    below how many half-moves an agreed draw brings no arena points (0 - no such rule; set from arena.early_draw_plies
+    when the game starts, task 46.6) - and arena_id for an arena game, by which the board leads back to the tournament
+    after the game (owner bug report 19.12.2026: the poll lacked it, and a player the arena page sent to the board was
+    offered a rematch and the lobby instead).
     """
-    return {
+    fields: JsonObject = {
         "berserk_allowed": state.get("berserk_allowed") == "1",
         "white_berserk": is_berserk(state, "white"),
         "black_berserk": is_berserk(state, "black"),
         "early_draw_plies": int(state.get("early_draw_plies") or 0),
     }
+    if state.get("arena_id"):
+        fields["arena_id"] = int(state["arena_id"])
+    return fields
 
 
 def abandon_timeout_ms(state: GameState) -> int:
