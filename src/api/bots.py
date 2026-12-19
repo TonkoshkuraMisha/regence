@@ -44,6 +44,7 @@ from src.api import deps
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.personalities import get_owned_personality, personality_config, validate_personality_name
 from src.api.rate_limit import rate_limit, section_limit
+from src.api.route_params import BodyInt
 from src.core.errors import ApiError, DomainError, DomainValueError, validation_error
 from src.core.types import JsonObject
 from src.db import session as db_session
@@ -227,7 +228,7 @@ class CustomBotMoveRequest(BaseModel):
     config: BotPersonalityConfig | None = Field(
         default=None, description="Opponent character (sliders, piece weights, strength); balanced by default",
     )
-    personality_id: int | None = Field(
+    personality_id: BodyInt | None = Field(
         default=None, description="A saved personality of the player (login required) - instead of config",
     )
     fen: str = Field(..., max_length=100, description="Current position on the board in FEN format")
@@ -252,13 +253,13 @@ class BotGameSaveRequest(BaseModel):
     itself.
     """
     bot_id: str = Field(..., description="ID of the historical bot or 'custom' - a personality from the workshop")
-    personality_id: int | None = Field(default=None, description="For bot_id='custom': a saved personality")
+    personality_id: BodyInt | None = Field(default=None, description="For bot_id='custom': a saved personality")
     personality_name: str | None = Field(
         default=None, min_length=3, max_length=30,
         description="For bot_id='custom' without saving: the opponent name from the constructor",
     )
     ladder: bool = Field(default=False, description="A club ladder game (opened by POST /bots/ladder/start)")
-    tournament_game_id: int | None = Field(default=None, description="The player's tournament game (task 15.3)")
+    tournament_game_id: BodyInt | None = Field(default=None, description="The player's tournament game (task 15.3)")
     assisted: bool = Field(default=False, description="The player used the mentor: a training game")
     blindfold: int | None = Field(default=None, ge=1, le=4, description="Blindfold play (task 19.5): tier 1-4")
     peeks: int = Field(default=0, ge=0, le=10_000, description="How many times the player peeked at the position")
@@ -645,7 +646,7 @@ class DrawOfferRequest(BaseModel):
     bot_id: str = Field(..., max_length=40)
     bot_color: Literal["white", "black"]
     config: BotPersonalityConfig | None = None
-    personality_id: int | None = None
+    personality_id: BodyInt | None = None
 
 
 # The attitude of historical masters to a draw (task 21.4): attacking romantics agree reluctantly.

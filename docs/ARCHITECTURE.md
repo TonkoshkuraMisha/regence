@@ -42,8 +42,9 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    other `fetch` is in `services/authToken.ts` (the refresh and logout requests carry the cookie, and `http.ts` reads the
    token from that module).
 2. The route in `src/api/<section>.py` checks the input (`src/api/deps.py`; a record's number in a path is
-   `src/api/route_params.RowId`, within PostgreSQL's INTEGER, and `tests/test_route_int_bounds.py` fails on an integer
-   path or query parameter without an upper bound, task 39.93), the request rate limit
+   `src/api/route_params.RowId`, a number in a request body `BodyInt` / `BodyCount`, all within PostgreSQL's INTEGER, and
+   `tests/test_route_int_bounds.py` fails on an integer path or query parameter or request-body field without an upper
+   bound, tasks 39.93 and 39.95), the request rate limit
    (`src/api/rate_limit.py`; every route has one - a section's default `section_limit` sits on its router, and
    `tests/test_route_limits.py` fails on a route without a limit or a named reason, task 43.12) and, if the endpoint returns an evaluation or an engine move, the fair play rule
    (`src/api/fair_play.py`).

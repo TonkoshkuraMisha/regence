@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import enforce_rate_limit, rate_limit
-from src.api.route_params import RowId
+from src.api.route_params import BodyInt, RowId
 from src.core.errors import ApiError, DomainError
 from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
@@ -44,11 +44,11 @@ class ReportIn(BaseModel):
     reason: str = Field(..., pattern="^(cheating|abuse|spam|other)$")
     comment: str | None = Field(None, max_length=300)
     message_text: str | None = Field(None, max_length=300)
-    game_id: int | None = None
+    game_id: BodyInt | None = None
     # A message in a study room (task 46.2): the room code (study_room.create) instead of a game id.
     study_code: str | None = Field(None, pattern=r"^[A-Za-z0-9]{8}$")
     # A line of a tournament chat (13.12.2026): the arena whose chat it is (src/services/arena_chat.py).
-    arena_id: int | None = Field(None, ge=1)
+    arena_id: int | None = Field(None, ge=1, le=MAX_NUMERIC_ID)
 
 
 class TranslationIn(BaseModel):
@@ -64,7 +64,7 @@ class AppealIn(BaseModel):
 
 
 class DecisionAppealIn(BaseModel):
-    report_id: int
+    report_id: BodyInt
     comment: str | None = Field(None, max_length=300)
 
 
