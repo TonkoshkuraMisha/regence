@@ -132,3 +132,46 @@ async def test_a_former_childs_pending_request_joined_twice_at_once_tells_the_co
         member = await db.scalar(select(ClubMember).where(ClubMember.user_id == player))
         told = await db.scalar(select(func.count(Notification.id)).where(Notification.kind == "club_joined"))
     assert member is not None and member.pending_guardian is False and told == 1
+
+
+async def test_a_child_withdrawing_while_the_guardian_confirms_gets_club_not_found(pg, real_redis, monkeypatch):
+    """
+    Task 39.98: confirm_guardian read the pending membership before the club lock and never again. The child withdrew
+    the request (leave, no club lock) in between, so the confirmation updated a deleted row: StaleDataError, a 500 for
+    the guardian. The membership is now read again under the lock, FOR UPDATE: a withdrawal that came first is seen as
+    club_not_found, the link is spent and the coach is told nothing.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from src.models.email_token import EmailToken
+    from src.models.social import Notification
+    from src.services import email_links
+
+    code, (child,) = await _setup(pg, 1)
+    async with pg() as db:
+        club_id = await db.scalar(select(Club.id).where(Club.invite_code == code))
+        db.add(ClubMember(club_id=club_id, user_id=child, pending_guardian=True))
+        db.add(EmailToken(user_id=child, purpose=email_links.CLUB, token_hash=email_links._hash("guardian-link"),
+                          email="guardian@example.com", subject_id=club_id,
+                          expires_at=datetime.now(UTC) + timedelta(days=1)))
+        await db.commit()
+
+    real_lock = clubs._lock_club
+    withdrew: list[int] = []
+
+    async def child_withdraws_first(db, locked_club_id):
+        if not withdrew:                      # the child's tab, while the guardian's request is between read and lock
+            withdrew.append(1)
+            async with pg() as other:
+                await clubs.leave(other, await other.get(User, child), locked_club_id)
+        await real_lock(db, locked_club_id)
+
+    monkeypatch.setattr(clubs, "_lock_club", child_withdraws_first)
+    async with pg() as db:
+        with pytest.raises(DomainError) as refused:
+            await clubs.confirm_guardian(db, "guardian-link")
+    assert refused.value.code == "club_not_found"
+    async with pg() as db:
+        assert await db.scalar(select(ClubMember.id).where(ClubMember.user_id == child)) is None
+        assert await db.scalar(select(EmailToken.used_at).where(EmailToken.user_id == child)) is not None
+        assert await db.scalar(select(func.count(Notification.id)).where(Notification.kind == "club_joined")) == 0

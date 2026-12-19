@@ -33,6 +33,11 @@ LOG_ACTIONS = REPORT_ACTIONS + OWNER_ACTIONS
 # The rows of uq_reports_open_cheat_review: the open automatic review requests.
 OPEN_CHEAT_REVIEW_WHERE = "kind = 'cheat_review' AND status = 'open'"
 
+# The advisory-lock namespace (src/db/dialect.xact_lock) that serializes one player's own requests - reports, appeals,
+# translation suggestions, sponsor claims - so each "no such request open yet" check sees the one before it (tasks
+# 39.93, 39.98). Kept with the table so that both moderation and sponsors (which moderation imports) can name it.
+REQUEST_LOCK_NAMESPACE = 3993
+
 
 class Report(Base):
     """

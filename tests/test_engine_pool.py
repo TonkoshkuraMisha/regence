@@ -237,6 +237,24 @@ def test_any_failure_kills_the_engine_and_frees_the_slot(pool, failure):
         assert fresh is not engine
 
 
+def _deaths(kind: str) -> float:
+    return engine_pool.ENGINE_DEATHS.labels(kind)._value.get()
+
+
+def test_an_engine_that_dies_in_use_is_counted_by_kind_but_a_cancelled_caller_is_not(pool):
+    """Tasks 39.97 and 39.98: a dying engine answers 503 engine_busy, so only this counter tells it from a busy pool."""
+    import chess.engine
+
+    before = _deaths("coach")
+    with pytest.raises(chess.engine.EngineTerminatedError), engine_pool.engine_work("coach"), pool.acquire():
+        raise chess.engine.EngineTerminatedError("engine process died unexpectedly (exit code: -9)")
+    with pytest.raises(engine_pool.EngineFailedError), engine_pool.engine_work("coach"), pool.acquire():
+        raise engine_pool.EngineFailedError("Engine failed during a position check")
+    with pytest.raises(KeyboardInterrupt), engine_pool.engine_work("coach"), pool.acquire():
+        raise KeyboardInterrupt()
+    assert _deaths("coach") == before + 2
+
+
 def test_a_healthy_engine_goes_back_to_the_pool(pool):
     with pool.acquire() as engine:
         pass
@@ -287,21 +305,25 @@ async def test_the_review_runs_lighter_inside_the_fuse(monkeypatch):
 
 @pytest.mark.parametrize(("waiting", "fuse", "long"), [(10, 50, False), (51, 50, True), (500, 0, False)])
 def test_the_fuse_reads_the_analysis_queue(monkeypatch, waiting, fuse, long):
-    import redis
-
     from src.core.config import settings
     from src.worker import tasks
 
+    closed: list[bool] = []
+
     class Client:
-        def __init__(self, **kwargs):
-            pass
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            closed.append(True)
 
         def llen(self, name):
             return waiting
 
-    monkeypatch.setattr(redis, "Redis", Client)
+    monkeypatch.setattr(tasks, "create_sync_redis_client", Client)
     monkeypatch.setattr(settings, "ENGINE_FUSE_QUEUE", fuse)
     assert tasks.analysis_queue_is_long() is long
+    assert closed == ([] if fuse <= 0 else [True])   # the client is closed after the call (task 39.98)
 
 
 def test_an_unreachable_broker_never_trips_the_fuse(monkeypatch):
@@ -310,13 +332,16 @@ def test_an_unreachable_broker_never_trips_the_fuse(monkeypatch):
     from src.worker import tasks
 
     class Down:
-        def __init__(self, **kwargs):
-            pass
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
 
         def llen(self, name):
             raise redis.ConnectionError("down")
 
-    monkeypatch.setattr(redis, "Redis", Down)
+    monkeypatch.setattr(tasks, "create_sync_redis_client", Down)
     assert tasks.analysis_queue_is_long() is False
 
 
@@ -333,3 +358,16 @@ def test_an_idle_engine_that_died_is_not_handed_out(pool):
         assert second is not first
     assert first.close_called or first.quit_called
     assert len(pool.spawned) == 2
+
+
+def test_the_fuse_client_has_the_shared_redis_settings():
+    """Task 39.98: the fuse built its own client (fixed 1 s timeouts, no retry policy) instead of the shared settings."""
+    from src.core.config import settings
+    from src.db.redis import create_redis_client, create_sync_redis_client
+
+    with create_sync_redis_client() as client:
+        options = client.connection_pool.connection_kwargs
+    shared = create_redis_client().connection_pool.connection_kwargs
+    for key in ("host", "port", "socket_connect_timeout", "socket_timeout"):
+        assert options[key] == shared[key]
+    assert options["socket_timeout"] == settings.REDIS_SOCKET_TIMEOUT_S

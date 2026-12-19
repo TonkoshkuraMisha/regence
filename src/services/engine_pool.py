@@ -70,8 +70,13 @@ ENGINE_ACQUIRE_WAIT_SECONDS = Histogram(
 ENGINE_BUSY = Counter("regence_engine_busy_total", "Requests refused because every engine was busy", ["kind"])
 # Every kind's series exists at 0 from the start: the alert RegenceEnginePoolBusy is an increase(), and a series born at 1
 # with the first refusal has no earlier sample to rise from, so that refusal would never page (alerts_start_at_zero test).
+# Engines that died, hung past a timeout or broke the protocol while handed out (tasks 39.97, 39.98): the request gets
+# 503 engine_busy, so without a count a pool whose engines keep crashing (out of memory, a bad binary) would look only
+# busy. Growth means the engine process, not the load, needs attention.
+ENGINE_DEATHS = Counter("regence_engine_failures_total", "Engines that failed while handed out from the pool", ["kind"])
 for _kind in ENGINE_WORK_KINDS:
     ENGINE_BUSY.labels(_kind)
+    ENGINE_DEATHS.labels(_kind)
 
 
 @contextmanager
@@ -127,6 +132,12 @@ ENGINE_BUSY_RETRY_AFTER_S = 5
 
 class EngineBusyError(RuntimeError):
     """All the pool's engines have been busy longer than the allowed wait time."""
+
+
+# What an engine raises when it dies, hangs past a timeout or breaks the protocol in the middle of a command
+# (EngineTerminatedError is an EngineError). A request path turns these into EngineFailedError inside acquire()'s with
+# block (task 39.98), so the pool drops the process and the player gets 503 engine_busy instead of a 500.
+ENGINE_FAILURES: tuple[type[Exception], ...] = (chess.engine.EngineError, TimeoutError)
 
 
 class EngineFailedError(EngineBusyError):
@@ -278,10 +289,13 @@ class EnginePool:
             if "Clear Hash" in engine.options:
                 engine.configure({"Clear Hash": None})
             yield engine
-        except BaseException:
+        except BaseException as exc:
             # Any failure while the engine was out - not only an engine error: a broken pipe, a cancelled caller, a
             # reply that could not be read - may leave it mid-command. It never goes back to the pool (review 03.12.2026).
             healthy = False
+            if isinstance(exc, (EngineFailedError, *ENGINE_FAILURES)):
+                ENGINE_DEATHS.labels(_work_kind.get()).inc()
+                logger.warning("A Stockfish engine failed while handed out (%s): %r", _work_kind.get(), exc)
             raise
         finally:
             if engine is not None:

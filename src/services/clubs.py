@@ -374,6 +374,14 @@ async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
         raise DomainError("club_not_found")
     # The limit counts at the guardian's answer too: the club may have filled up while the letter waited (task 39.20).
     await _lock_club(db, club.id)
+    # Read again under the lock, the row itself locked (task 39.98): the child may have withdrawn the request (leave
+    # takes no club lock) since the read above - updating that row failed with StaleDataError, a 500 for the guardian.
+    # A withdrawal still running is waited for; one that came first leaves no row.
+    member = await db.scalar(select(ClubMember).where(ClubMember.club_id == club.id, ClubMember.user_id == child.id)
+                             .with_for_update().execution_options(populate_existing=True))
+    if member is None:
+        await db.commit()  # the link is spent anyway
+        raise DomainError("club_not_found")
     if len(await _students(db, club.id)) >= club_rules.MAX_STUDENTS:
         await db.rollback()  # the link stays usable once a place frees up
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)

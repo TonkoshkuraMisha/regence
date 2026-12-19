@@ -90,6 +90,11 @@ export function monthStarts(weeks: ActivityCell[][]): { column: number; month: n
     return out;
 }
 
+/** The newest `count` days of the grid, oldest first (the hall's one-line strip, owner bug report 19.12.2026). */
+export function recentDays(weeks: ActivityCell[][], count: number): ActivityCell[] {
+    return weeks.flat().filter((cell) => cell.day !== null).slice(-count);
+}
+
 /** The newest `count` week columns and the games inside them (the quarter shown on the main page). */
 export function recentWeeks(weeks: ActivityCell[][], count: number): { weeks: ActivityCell[][]; total: number } {
     const recent = weeks.slice(-count);

@@ -11,9 +11,10 @@ Here the publishing:
   and is not awaited by the caller - the game result is broadcast at once;
 * has no publish retries and uses a short connection timeout (see celery_app) so that the thread
   does not hang for long;
-* after a broker failure is skipped for CELERY_BROKER_COOLDOWN_S: otherwise every finished
-  game would spawn another hung thread. The game analysis is optional - it can still
-  be computed on request on the game page.
+* after a broker failure (a refused or lost connection, a timeout - BROKER_DOWN_ERRORS) is skipped for
+  CELERY_BROKER_COOLDOWN_S: otherwise every finished game would spawn another hung thread. A failure of one task's
+  own publish (a payload that cannot be encoded) does not pause the others (task 39.98). The game analysis is
+  optional - it can still be computed on request on the game page.
 
 Called by: src/services/game_state.py and src/api/bots.py (game analysis), src/api/bots.py and src/api/tournaments.py
 (tournament bot games), src/api/game_import.py (review of imported games), src/services/notifications.py (Web Push,
@@ -25,6 +26,9 @@ import asyncio
 import logging
 import time
 from typing import Any
+
+import redis
+from kombu.exceptions import OperationalError
 
 from src.core.config import settings
 from src.core.executors import run_network
@@ -41,8 +45,27 @@ logger = logging.getLogger(__name__)
 
 # Moment (time.monotonic) until which publishing is skipped after a broker failure; shared by all kinds of tasks.
 _broker_down_until = 0.0
+# What a publish raises when the broker itself is unreachable or too slow (task 39.98): kombu wraps a refused or lost
+# connection in OperationalError, the publish timeout is a TimeoutError, a socket failure an OSError. Only these pause
+# publishing; any other failure (a payload that cannot be encoded, a bug) concerns one task, and pausing for it stopped
+# every review, simulation and import for CELERY_BROKER_COOLDOWN_S.
+# A replica promoted during a failover answers writes with ReadOnlyError until it is a primary: the broker is down too.
+BROKER_DOWN_ERRORS: tuple[type[Exception], ...] = (
+    OperationalError, OSError, redis.ConnectionError, redis.TimeoutError, redis.ReadOnlyError,
+)
 # Strong references to background tasks: without them the event loop may collect a task before it finishes.
 _background_tasks: set[asyncio.Task[Any]] = set()
+
+
+def _pause_if_broker_down(exc: Exception) -> None:
+    """After a failed publish: skip publishing for CELERY_BROKER_COOLDOWN_S if the broker is down (BROKER_DOWN_ERRORS)."""
+    global _broker_down_until
+    if isinstance(exc, BROKER_DOWN_ERRORS):
+        _broker_down_until = time.monotonic() + settings.CELERY_BROKER_COOLDOWN_S
+        logger.error("The broker is down (%s); skipping publishes for %s s", exc.__class__.__name__,
+                     settings.CELERY_BROKER_COOLDOWN_S)
+    else:
+        logger.error("A task publish failed for a reason other than the broker; publishing goes on", exc_info=exc)
 
 
 def _publish_analysis(game_id: int) -> None:
@@ -52,8 +75,6 @@ def _publish_analysis(game_id: int) -> None:
 
 async def schedule_game_analysis(game_id: int) -> bool:
     """Queues a game's background analysis. Returns True if the task was published."""
-    global _broker_down_until
-
     if time.monotonic() < _broker_down_until:
         logger.debug("Broker cooldown: skipping analysis task for game %s", game_id)
         return False
@@ -65,10 +86,9 @@ async def schedule_game_analysis(game_id: int) -> bool:
         )
         return True
     except Exception as exc:  # including asyncio.TimeoutError
-        _broker_down_until = time.monotonic() + settings.CELERY_BROKER_COOLDOWN_S
+        _pause_if_broker_down(exc)
         logger.error(
-            "Could not schedule analysis task for game %s (%s); skipping publishes for %s s",
-            game_id, exc.__class__.__name__, settings.CELERY_BROKER_COOLDOWN_S,
+            "Could not schedule analysis task for game %s (%s)", game_id, exc.__class__.__name__,
         )
         return False
 
@@ -91,8 +111,6 @@ async def schedule_web_push(user_id: int, notification: JsonObject) -> bool:
     Queues a Web Push of a delivered notification (task 24.2). Awaited by the caller (it is one quick publish), so it also
     works at the end of a Celery task, whose event loop would drop an unfinished background task. True - published.
     """
-    global _broker_down_until
-
     if time.monotonic() < _broker_down_until:
         return False
     try:
@@ -100,7 +118,7 @@ async def schedule_web_push(user_id: int, notification: JsonObject) -> bool:
                                timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
         return True
     except Exception as exc:  # including asyncio.TimeoutError
-        _broker_down_until = time.monotonic() + settings.CELERY_BROKER_COOLDOWN_S
+        _pause_if_broker_down(exc)
         logger.error("Could not schedule a web push for user %s (%s)", user_id, exc.__class__.__name__)
         return False
 
@@ -121,8 +139,6 @@ async def schedule_tournament_simulations(tournament_game_ids: list[int]) -> int
     Queues bot-vs-bot games (task 15.2). Returns the number published. With an unavailable broker
     the games are not lost: they stay without a result, and the next tournament state request will queue them again.
     """
-    global _broker_down_until
-
     published = 0
     for game_id in tournament_game_ids:
         if time.monotonic() < _broker_down_until:
@@ -133,7 +149,7 @@ async def schedule_tournament_simulations(tournament_game_ids: list[int]) -> int
             )
             published += 1
         except Exception as exc:
-            _broker_down_until = time.monotonic() + settings.CELERY_BROKER_COOLDOWN_S
+            _pause_if_broker_down(exc)
             logger.error("Could not schedule tournament game %s (%s)", game_id, exc.__class__.__name__)
     return published
 
@@ -158,8 +174,6 @@ async def schedule_imported_analyses(imported_ids: list[int]) -> int:
     Review of games from other sites (task 24.1). Returns the number published. With an unavailable broker games are not
     lost: the review can be started from the game page, and the import list will show "not reviewed".
     """
-    global _broker_down_until
-
     published = 0
     for imported_id in imported_ids:
         if time.monotonic() < _broker_down_until:
@@ -170,7 +184,7 @@ async def schedule_imported_analyses(imported_ids: list[int]) -> int:
             )
             published += 1
         except Exception as exc:
-            _broker_down_until = time.monotonic() + settings.CELERY_BROKER_COOLDOWN_S
+            _pause_if_broker_down(exc)
             logger.error("Could not schedule imported game %s (%s)", imported_id, exc.__class__.__name__)
     return published
 
@@ -197,8 +211,6 @@ def _publish_mail(to: str, subject: str, body: str) -> None:
 
 async def schedule_mail(to: str, subject: str, body: str) -> bool:
     """Queues a letter for the worker (task 41.1). Awaited by the caller; False - not published (send it directly)."""
-    global _broker_down_until
-
     if time.monotonic() < _broker_down_until:
         return False
     try:
@@ -206,6 +218,6 @@ async def schedule_mail(to: str, subject: str, body: str) -> bool:
                                timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
         return True
     except Exception as exc:  # including asyncio.TimeoutError
-        _broker_down_until = time.monotonic() + settings.CELERY_BROKER_COOLDOWN_S
+        _pause_if_broker_down(exc)
         logger.error("Could not queue a letter (%s); it goes directly", exc.__class__.__name__)
         return False

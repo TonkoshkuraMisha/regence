@@ -2,9 +2,9 @@
 // from Monday, empty slots outside the period, shade levels and month starts - and the real path through the component:
 // the data of GET /profile/{username}/activity become shaded days with tooltips and a total.
 
-import {render, screen} from '@testing-library/react';
+import {fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {activityLevel, buildActivityWeeks, monthStarts, recentWeeks} from '../activityGrid';
+import {activityLevel, buildActivityWeeks, monthStarts, recentDays, recentWeeks} from '../activityGrid';
 import {ActivityCalendar} from '../ActivityCalendar';
 import {profileApi} from '../../../services/profile';
 
@@ -49,7 +49,10 @@ describe('recentWeeks', () => {
 });
 
 describe('ActivityCalendar', () => {
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+    });
 
     it('shows the total and every day with its shade and a tooltip saying how many games', async () => {
         vi.spyOn(profileApi, 'activity').mockResolvedValue({
@@ -68,22 +71,49 @@ describe('ActivityCalendar', () => {
         expect(screen.queryByTestId('activity-stats')).toBeNull();
     });
 
-    it('the compact form on the main page shows the last quarter, today, the run of days and the best run', async () => {
-        vi.spyOn(profileApi, 'activity').mockResolvedValue({
-            from: '2025-11-26', to: '2026-12-01',
-            days: [{day: '2026-01-15', games: 9, visited: true}, {day: '2026-11-30', games: 2, visited: true},
-                {day: '2026-12-01', games: 3, visited: true}],
-            today_games: 3, streak: 2, best_streak: 5,
-        });
+    const quarter = () => vi.spyOn(profileApi, 'activity').mockResolvedValue({
+        from: '2025-11-26', to: '2026-12-01',
+        days: [{day: '2026-01-15', games: 9, visited: true}, {day: '2026-11-30', games: 2, visited: true},
+            {day: '2026-12-01', games: 3, visited: true}],
+        today_games: 3, streak: 2, best_streak: 5,
+    });
+
+    it('the hall starts with a two-line strip: the quarter, today, two weeks of days and the runs (owner 19.12)', async () => {
+        quarter();
         render(<ActivityCalendar username="ps1" compact/>);
         const stats = await screen.findByTestId('activity-stats');
-        expect(stats).toHaveTextContent('3 games today');
         expect(stats).toHaveTextContent('2 days in a row');
         expect(stats).toHaveTextContent('best: 5 days');
-        // Thirteen weeks: January is outside, so neither its cell nor its games are shown.
+        expect(screen.getByTestId('activity-calendar')).toHaveTextContent('3 games today');
         expect(screen.getByTestId('activity-total')).toHaveTextContent('5 games in the last 3 months');
+        // Fourteen days ending today, not the 13-week grid.
+        const days = Array.from(document.querySelectorAll('[data-day]')).map((cell) => cell.getAttribute('data-day'));
+        expect(days).toHaveLength(14);
+        expect(days.at(-1)).toBe('2026-12-01');
+        expect(screen.getByRole('img', {name: 'December 1, 2026: 3 games'})).toHaveAttribute('data-level', '3');
+        expect(screen.getByTestId('activity-toggle')).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('a click opens the last quarter, and the choice is remembered for the next visit', async () => {
+        quarter();
+        const {unmount} = render(<ActivityCalendar username="ps1" compact/>);
+        fireEvent.click(await screen.findByTestId('activity-toggle'));
+        expect(screen.getByTestId('activity-toggle')).toHaveAttribute('aria-expanded', 'true');
+        // Thirteen weeks: January is outside, so neither its cell nor its games are shown.
+        expect(document.querySelectorAll('[data-day]').length).toBeGreaterThan(14);
         expect(document.querySelectorAll('[data-day]').length).toBeLessThanOrEqual(13 * 7);
         expect(screen.queryByRole('img', {name: /January 15, 2026/})).toBeNull();
-        expect(screen.getByRole('img', {name: 'December 1, 2026: 3 games'})).toHaveAttribute('data-level', '3');
+        expect(screen.getByTestId('activity-stats')).toHaveTextContent('3 games today');
+        unmount();
+        render(<ActivityCalendar username="ps1" compact/>);
+        expect(await screen.findByTestId('activity-toggle')).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(screen.getByTestId('activity-toggle'));
+        expect(localStorage.getItem('regence_hall_calendar_open')).toBe('0');
+    });
+
+    it('recentDays: the newest days of the grid, oldest first, without the empty slots', () => {
+        const {weeks} = buildActivityWeeks('2026-11-25', '2026-12-01', []);
+        expect(recentDays(weeks, 3).map((c) => c.day)).toEqual(['2026-11-29', '2026-11-30', '2026-12-01']);
+        expect(recentDays(weeks, 30)).toHaveLength(7);
     });
 });

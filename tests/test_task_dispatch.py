@@ -72,6 +72,35 @@ async def test_broker_failure_starts_cooldown(monkeypatch):
     assert calls == [1, 3]
 
 
+async def test_one_task_that_cannot_be_published_does_not_pause_the_others(monkeypatch):
+    """
+    Task 39.98: any publish failure paused every kind of task for CELERY_BROKER_COOLDOWN_S - a payload kombu cannot
+    encode stopped reviews, simulations and imports for 30 s. Only a broker that is down (BROKER_DOWN_ERRORS) pauses.
+    """
+    from kombu.exceptions import EncodeError, OperationalError
+
+    task_dispatch.reset_broker_cooldown()
+    simulated: list[int] = []
+    monkeypatch.setattr(task_dispatch, "_publish_simulation", simulated.append)
+
+    def unencodable(game_id):
+        raise EncodeError("Object of type bytes is not JSON serializable")
+
+    monkeypatch.setattr(task_dispatch, "_publish_analysis", unencodable)
+    assert await task_dispatch.schedule_game_analysis(1) is False
+    assert await task_dispatch.schedule_tournament_simulations([5, 6]) == 2      # not paused
+    assert simulated == [5, 6]
+
+    def broker_gone(game_id):
+        raise OperationalError("Error 111 connecting to redis:6379. Connection refused.")
+
+    monkeypatch.setattr(task_dispatch, "_publish_analysis", broker_gone)
+    assert await task_dispatch.schedule_game_analysis(2) is False
+    assert await task_dispatch.schedule_tournament_simulations([7]) == 0         # paused: the broker is down
+    assert simulated == [5, 6]
+    task_dispatch.reset_broker_cooldown()
+
+
 async def test_background_scheduling_returns_immediately(monkeypatch):
     release = threading.Event()
     monkeypatch.setattr(task_dispatch, "_publish_analysis", lambda game_id: release.wait(5))

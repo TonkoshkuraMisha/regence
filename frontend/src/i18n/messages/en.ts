@@ -650,7 +650,7 @@ export const en = {
     },
     lobby: {
         challenges: 'Lobby challenges',
-        live: 'Playing now (Live)',
+        live: 'Playing now',
         waiting: 'You are in the queue. Waiting for opponents…',
         empty: 'There are no open challenges in the lobby yet. Create one: “New game” → “A person”.',
         challengeLine: 'Rating: {rating} • {base}+{inc}',
@@ -1448,6 +1448,8 @@ export const en = {
             streak: plural({one: '{count} day in a row', other: '{count} days in a row'}),
             bestStreak: plural({one: 'best: {count} day', other: 'best: {count} days'}),
             dayChanges: 'A new day starts at 00:00 UTC',
+            showQuarter: 'Show the last 3 months',
+            hideQuarter: 'Fold the calendar into one line',
         },
         ladder: 'Club ladder',
         ladderStep: 'Step {step} of {total}',

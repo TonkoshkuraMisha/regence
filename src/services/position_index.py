@@ -31,6 +31,7 @@ from datetime import UTC, datetime, timedelta
 import chess
 import chess.pgn
 import chess.polyglot
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -182,6 +183,8 @@ async def index_missed(db: AsyncSession, now: datetime | None = None, limit: int
     for game_id in ids:
         try:
             indexed += await index_by_id(db, game_id)
+        except SoftTimeLimitExceeded:
+            raise  # the task's time is up (task 39.98): not one game's failure to carry on past until the hard kill
         except Exception:
             await db.rollback()
             failed += 1

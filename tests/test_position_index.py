@@ -161,3 +161,21 @@ def test_only_the_locked_path_indexes_a_game():
         if re.search(r"\bindex_game\(", path.read_text(encoding="utf-8"))
     )
     assert callers == [str(Path("src/services/position_index.py"))]
+
+
+async def test_the_soft_time_limit_ends_the_sweep_instead_of_counting_a_failure(db_session, make_game, monkeypatch):
+    """Task 39.98: the sweep's per-game except swallowed the Celery soft limit and ran on to the hard kill."""
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    for moves in ("1. e4 e5", "1. d4 d5"):
+        await make_game(moves, finished_at=NOW - timedelta(hours=2))
+    seen: list[int] = []
+
+    async def over_the_limit(db, game_id):
+        seen.append(game_id)
+        raise SoftTimeLimitExceeded()
+
+    monkeypatch.setattr(position_index, "index_by_id", over_the_limit)
+    with pytest.raises(SoftTimeLimitExceeded):
+        await position_index.index_missed(db_session, now=NOW)
+    assert len(seen) == 1

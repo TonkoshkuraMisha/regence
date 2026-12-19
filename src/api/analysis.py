@@ -37,7 +37,7 @@ from src.api.rate_limit import DailyQuota, rate_limit, section_limit
 from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError, DomainValueError
 from src.core.types import JsonObject
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.game import Game
 from src.schemas.analysis import (
     AdviceRequest,
@@ -372,6 +372,9 @@ async def analyze_full_game_endpoint(
         game = await db.get(Game, game_id)
         if game is not None and not may_recompute(await optional_user(http, db), game):
             raise DomainError("not_a_player").to_http(status.HTTP_403_FORBIDDEN)
+    # The wait for the lock can last as long as another request's whole review: the reads above (the game, the player)
+    # must not keep a pool connection meanwhile (task 39.98).
+    await end_reads(db)
     async with _game_analysis_lock(game_id):
         try:
             with engine_work("analysis"):
