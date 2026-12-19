@@ -144,8 +144,6 @@ async def _active_game_snapshot(db: AsyncSession, user: User) -> JsonObject | No
         # The opponent dropped out before this reconnect: the claim panel comes back (task 41.4).
         **opponent_gone_fields(state, "white" if user.id == white_id else "black", state_manager.clock.now_ms()),
     }
-    if state.get("arena_id"):
-        payload["arena_id"] = int(state["arena_id"])
     return payload
 
 
@@ -545,9 +543,9 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
         "pgn": game.state.get("pgn", ""),
         "state_version": int(game.state.get("state_version", 0)),
         "hourglass": is_hourglass(game.state),
-        # The board a spectator needs: a Fischer game is drawn on a 960 board; an arena game links to its arena (N-08).
+        # The board a spectator needs: a Fischer game is drawn on a 960 board; an arena game links to its arena (N-08,
+        # arena_id among berserk_fields).
         "variant": game_variant(game.state.get("board_fen"), game.state.get("pgn", "")),
-        **({"arena_id": int(game.state["arena_id"])} if game.state.get("arena_id") else {}),
         **berserk_fields(game.state),
     })
 
