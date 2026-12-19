@@ -70,6 +70,7 @@ const DRAW_DECLINED = status('status.drawDeclined');
  */
 export interface OpponentGone {
     gameId: number;
+    /** performance.now() of this page, not an epoch time: never stored, sent or compared with Date.now(). */
     since: number;
     claimAfterMs: number;
     maxWaitMs: number;

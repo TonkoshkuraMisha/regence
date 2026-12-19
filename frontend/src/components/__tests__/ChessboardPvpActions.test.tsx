@@ -75,6 +75,7 @@ beforeEach(() => {
 afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();       // a Date.now spy of a failed clock-jump test does not leak into the next one
     localStorage.clear();
 });
 

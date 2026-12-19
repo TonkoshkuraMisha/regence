@@ -23,6 +23,7 @@ function stubFetch(response: Partial<Response> | Error) {
 afterEach(() => {
     setToken(null);
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();       // a Date.now spy of a failed clock-jump test does not leak into the next one
 });
 
 describe('apiRequest', () => {
