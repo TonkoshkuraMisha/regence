@@ -49,7 +49,10 @@ _broker_down_until = 0.0
 # connection in OperationalError, the publish timeout is a TimeoutError, a socket failure an OSError. Only these pause
 # publishing; any other failure (a payload that cannot be encoded, a bug) concerns one task, and pausing for it stopped
 # every review, simulation and import for CELERY_BROKER_COOLDOWN_S.
-BROKER_DOWN_ERRORS: tuple[type[Exception], ...] = (OperationalError, OSError, redis.ConnectionError, redis.TimeoutError)
+# A replica promoted during a failover answers writes with ReadOnlyError until it is a primary: the broker is down too.
+BROKER_DOWN_ERRORS: tuple[type[Exception], ...] = (
+    OperationalError, OSError, redis.ConnectionError, redis.TimeoutError, redis.ReadOnlyError,
+)
 # Strong references to background tasks: without them the event loop may collect a task before it finishes.
 _background_tasks: set[asyncio.Task[Any]] = set()
 
@@ -59,6 +62,8 @@ def _pause_if_broker_down(exc: Exception) -> None:
     global _broker_down_until
     if isinstance(exc, BROKER_DOWN_ERRORS):
         _broker_down_until = time.monotonic() + settings.CELERY_BROKER_COOLDOWN_S
+        logger.error("The broker is down (%s); skipping publishes for %s s", exc.__class__.__name__,
+                     settings.CELERY_BROKER_COOLDOWN_S)
     else:
         logger.error("A task publish failed for a reason other than the broker; publishing goes on", exc_info=exc)
 
