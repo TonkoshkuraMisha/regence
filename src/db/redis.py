@@ -8,10 +8,12 @@ login, moves and WebSocket for fifteen seconds. What exactly is stored in Redis 
 
 from typing import Any
 
+import redis as sync_redis
 import redis.asyncio as redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import WatchError
+from redis.retry import Retry as SyncRetry
 
 from src.core.config import settings
 
@@ -24,16 +26,28 @@ def create_redis_client(**overrides: Any) -> redis.Redis:
     every call hung for ~15 s, and login, moves and WebSocket froze instead of a quick fail-open.
     One immediate retry survives a connection broken after a Redis restart.
     """
-    options: dict[str, Any] = {
+    return redis.Redis(**_options(Retry(NoBackoff(), settings.REDIS_RETRIES), overrides))
+
+
+def create_sync_redis_client(**overrides: Any) -> sync_redis.Redis:
+    """
+    The same client for code with no event loop (a Celery task before its own loop starts, task 39.98): the same
+    address, timeouts and retries. The caller closes it (a with block): it is not shared between processes.
+    """
+    return sync_redis.Redis(**_options(SyncRetry(NoBackoff(), settings.REDIS_RETRIES), overrides))
+
+
+def _options(retry: Any, overrides: dict[str, Any]) -> dict[str, Any]:
+    """The connection settings both clients share, with the caller's overrides on top."""
+    return {
         "host": settings.REDIS_HOST,
         "port": settings.REDIS_PORT,
         "decode_responses": True,
         "socket_connect_timeout": settings.REDIS_CONNECT_TIMEOUT_S,
         "socket_timeout": settings.REDIS_SOCKET_TIMEOUT_S,
-        "retry": Retry(NoBackoff(), settings.REDIS_RETRIES),
+        "retry": retry,
+        **overrides,
     }
-    options.update(overrides)
-    return redis.Redis(**options)
 
 
 # The global asynchronous Redis client.

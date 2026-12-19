@@ -46,7 +46,13 @@ from src.models.user import User
 from src.services import move_check
 from src.services.bots.base import resolve_stockfish_path, static_board_eval_cp
 from src.services.coach import comment_for_move
-from src.services.engine_pool import EngineFailedError, EngineUnavailableError, get_engine_pool, is_light_analysis
+from src.services.engine_pool import (
+    ENGINE_FAILURES,
+    EngineFailedError,
+    EngineUnavailableError,
+    get_engine_pool,
+    is_light_analysis,
+)
 from src.services.game_engine import board_from_start_fen, read_pgn_game
 
 logger = logging.getLogger(__name__)
@@ -423,8 +429,8 @@ class AnalysisService:
         White and
         the best move. The first unreadable or impossible move ends the list — the position before it is evaluated. Computed by
         Stockfish from the pool (depth 10, up to 0.1 s); without the engine — a static evaluation without a best move. A busy
-        pool
-        (EngineBusyError) is not caught — the route responds with a refusal. The db parameter is not used.
+        pool (EngineBusyError) or an engine failing on this position (EngineFailedError) is not caught — the route
+        responds with 503 engine_busy. The db parameter is not used.
         """
         board = board_from_start_fen(start_fen)  # InvalidStartPositionError for an impossible position
         # Up to a thousand moves are replayed: CPU work in a worker thread, not on the event loop (task 45.18, D-9).
@@ -437,7 +443,10 @@ class AnalysisService:
         if sf_path and not board.is_game_over():  # resolve_stockfish_path has already checked the file
             def _run_pos() -> tuple[int, str | None]:
                 with get_engine_pool(sf_path).acquire() as eng:
-                    info = eng.analyse(board, chess.engine.Limit(depth=10, time=0.1))
+                    try:
+                        info = eng.analyse(board, chess.engine.Limit(depth=10, time=0.1))
+                    except ENGINE_FAILURES as exc:  # 503 engine_busy, the engine dropped (39.97 follow-up, 39.98)
+                        raise EngineFailedError("Engine failed during a position evaluation") from exc
                     if isinstance(info, list):
                         info = info[0]
                     cp = info["score"].white().score(mate_score=10000) or 0

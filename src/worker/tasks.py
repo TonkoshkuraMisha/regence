@@ -39,6 +39,7 @@ from sqlalchemy.pool import NullPool
 
 from src.core.config import settings
 from src.core.types import JsonObject
+from src.db.redis import create_sync_redis_client
 from src.services import game_import, mailer, personal_puzzles, position_index, tournament_simulation
 from src.services.analysis_service import analysis_service
 from src.services.bots import memory as bot_memory
@@ -107,6 +108,8 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
             # it.
             try:
                 await position_index.index_by_id(db, game_id)
+            except SoftTimeLimitExceeded:
+                raise  # the task's own handler answers "timed_out" (task 39.98): not a step failure to carry on past
             except Exception:
                 await db.rollback()
                 # Not lost: the hourly sweep (index_missed_positions) indexes it again (task 45.20, F-1).
@@ -116,7 +119,7 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
             # review.
             try:
                 await personal_puzzles.extract_for_game(db, game_id)
-            except EngineBusyError:
+            except (EngineBusyError, SoftTimeLimitExceeded):
                 raise
             except Exception:
                 # The session is undone before the next step (cold review 08.12, D-15, task 45.18): a failed flush or
@@ -127,6 +130,8 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
             # the review.
             try:
                 await bot_memory.record_rival_errors(db, game_id)
+            except SoftTimeLimitExceeded:
+                raise
             except Exception:
                 await db.rollback()
                 logger.exception("Bot rival errors update failed for game %s", game_id)
@@ -138,14 +143,14 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
 def analysis_queue_is_long() -> bool:
     """
     The fuse (task 41.13): more than ENGINE_FUSE_QUEUE reviews wait in the analysis queue, so this one runs lighter and
-    the queue drains. Read by a short synchronous Redis call (the task has no event loop yet); unknown - not long.
+    the queue drains. Read by a short synchronous Redis call (the task has no event loop yet) on the shared client
+    settings, closed after the call (task 39.98: it was a new client per task, never closed); unknown - not long.
     """
     if settings.ENGINE_FUSE_QUEUE <= 0:
         return False
     try:
-        client = redis.Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, socket_timeout=1,
-                             socket_connect_timeout=1)
-        return int(client.llen(ANALYSIS_QUEUE)) > settings.ENGINE_FUSE_QUEUE
+        with create_sync_redis_client() as client:
+            return int(client.llen(ANALYSIS_QUEUE)) > settings.ENGINE_FUSE_QUEUE
     except redis.RedisError:
         return False
 
