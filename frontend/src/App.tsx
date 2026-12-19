@@ -621,11 +621,12 @@ export default function App() {
             {/* The four tournament pages share one tab strip: with people, with bots (task 48.24). */}
             <TournamentTabs signedIn={Boolean(token && userProfile)} kidMode={kidMode}/>
 
+            {/* Below the back bar the page starts close under it (owner request 19.12: no blank strips above lists). */}
             <main
                 className={`flex-1 flex justify-center w-full ${
                     isSingleScreenRoute
                         ? 'items-stretch p-2 sm:p-3 xl:py-1.5 xl:overflow-hidden'
-                        : 'items-start p-4 sm:p-6 overflow-y-auto'
+                        : 'items-start p-4 sm:p-6 sm:pt-3 overflow-y-auto'
                 }`}
             >
                 <PageErrorBoundary resetKey={location.pathname}>

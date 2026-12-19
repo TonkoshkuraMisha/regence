@@ -213,6 +213,11 @@ describe('a custom Swiss\'s tie-breaks (47.3)', () => {
         expect(screen.getByTestId('arena-tb-sonneborn_berger-bob')).toHaveTextContent('0.75');
         const headers = Array.from(screen.getByTestId('arena-standings').querySelectorAll('th')).map((th) => th.textContent);
         expect(headers.indexOf('SB')).toBeLessThan(headers.indexOf('W'));
+        // A wide window: the standings beside a side column that stays in view, rows a third lower (owner request 19.12).
+        expect(screen.getByTestId('arena-body').className).toContain('xl:grid-cols-');
+        expect(screen.getByTestId('arena-body')).toContainElement(screen.getByTestId('arena-standings'));
+        expect(screen.getByTestId('arena-side')).toHaveClass('xl:sticky');
+        expect(screen.getByTestId('arena-standings')).toHaveClass('data-table-compact');
         view.unmount();
 
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,

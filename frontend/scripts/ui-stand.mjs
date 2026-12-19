@@ -12,10 +12,10 @@
 // --scale (device pixel ratio, default 1.25), --lang (uk|en, default uk), --wait (ms after opening the tab, default 4000:
 // past the three-second start notice), --arena-over (the game belongs to an arena and ends by resignation once the board is
 // up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end), --path (default "/": another
-// page opened during the live game), --click (a data-testid clicked before the shot), --idle (no live game: the hall as a
+// page opened during the live game), --click (data-testids clicked in order before the shot, comma-separated), --idle (no live game: the hall as a
 // player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
-// running arena), --tournament (a tournament with bots where the player's game waits, at
+// running arena, whose page is --path /arenas/42), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -55,6 +55,24 @@ const HALL_ARENA = {id: 42, schedule_key: null, format: 'arena', status: 'runnin
     increment_ms: 2_000, starts_at: new Date(Date.now() - 3_000_000).toISOString(),
     ends_at: new Date(Date.now() + 330_000).toISOString(), last_start_at: new Date(Date.now() + 30_000).toISOString(),
     players: 18};
+/** --hall: the same arena's page (GET /arenas/42, open --path /arenas/42) with the player in it, and its chat. */
+const ARENA_NAMES = ['Kosh_from_Vorlon', 'Morphy_fan', 'Tal1960', 'KarpovMisha356', 'Rubinstein_rook', 'Nimzo_lover',
+    'Capa_endgame', 'Petrosian_wall', 'Botvinnik_plan', 'Alekhine_storm', 'Lasker_psych', 'Steinitz_old', 'Chigorin_fan',
+    'Zukertort_1886', 'Andersen_gambit', 'Philidor_pawns', 'Paulsen_def', 'Reti_hyper'];
+const HALL_ARENA_DETAIL = {...HALL_ARENA, berserk: true, tiebreaks: ['performance'],
+    standings: ARENA_NAMES.map((username, i) => ({place: i + 1, username, score: 24 - i, games: 9 - (i % 4), wins: 7 - (i % 5),
+        fire: i < 3, rating: 1720 - i * 18, performance: 1800 - i * 20, sheet: [2, 2, 0, 4, 2].slice(0, 5 - (i % 3)),
+        fire_sheet: [false, true, false, true, false]})),
+    summary: {players: 18, average_rating: 1560, games: 74, moves: 3120, white_wins: 31, black_wins: 28, draws: 15,
+        berserk_rate: 0.12},
+    me: {username: 'KarpovMisha356', joined: true, waiting: false, current_game_id: null}};
+const HALL_ARENA_CHAT = {can_write: true, lines: ARENA_NAMES.slice(0, 9).map((from, i) => ({id: String(i), from,
+    text: ['gl all', 'берсерк!', 'nice game', 'ще одна', 'gg', 'хто на 3+2?', 'ok', 'дякую', 'вперед'][i],
+    at: Math.floor(Date.now() / 1000) - (9 - i) * 60, mine: from === 'KarpovMisha356'}))};
+/** --hall: games of players against bots for the Watch page (GET /watch/bot-games, open --path /watch). */
+const BOT_GAMES = ARENA_NAMES.slice(0, 9).map((username, i) => ({username, bot_id: ['morphy', 'tal', 'capablanca'][i % 3],
+    player_color: i % 2 ? 'black' : 'white', fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
+    last_move: 'g8f6', move_number: 4 + i}));
 /** --tournament: GET /tournaments/7 - a round robin with the player's game of round 1 waiting (open --path /tournaments/7). */
 const seat = (n, kind, botKey, rating) => ({seat: n, kind, bot_key: botKey, user_id: kind === 'user' ? 1 : null,
     personality_name: null, rating, place: null, eliminated_round: null, config: null});
@@ -97,7 +115,8 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
-        ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA}} : {}),
+        ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
+            '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES, '/arenas/42/chat': HALL_ARENA_CHAT} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
     };
     if (opt.hall && path.endsWith('/activity')) {
@@ -127,8 +146,11 @@ if (opt['arena-over']) {
     socket?.send(JSON.stringify({event: 'game_over', game_id: GAME.game_id, result: '1-0', reason: 'resignation',
         white_delta: 0, black_delta: 0}));
 }
-// --click <data-testid>: one click before the shot (an open menu, a dialog).
-if (opt.click) await page.getByTestId(opt.click).click();
+// --click <data-testid>[,<data-testid>...]: clicks before the shot, in order (an open menu, a dialog and its steps).
+for (const testId of opt.click.split(',').filter(Boolean)) {
+    await page.getByTestId(testId).click();
+    await page.waitForTimeout(300);
+}
 await page.waitForTimeout(Number(opt.wait));
 
 mkdirSync(opt.out, {recursive: true});

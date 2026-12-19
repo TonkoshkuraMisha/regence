@@ -531,10 +531,10 @@ describe('game chat height (task 44.3)', () => {
         expect(screen.getByPlaceholderText('Write a message…')).toBeInTheDocument();
     });
 
-    it('no blank strip above the chat: the empty premove bar keeps its place on the Moves tab only (owner request 09.12)', async () => {
+    it('no blank strip above the moves or the chat while no premove is set (owner requests 09.12 and 19.12)', async () => {
         renderBoard();
         await emitAct('match_found', MATCH);
-        expect(screen.getByTestId('premove-bar')).toHaveClass('invisible');     // Moves: the place is kept
+        expect(screen.queryByTestId('premove-bar')).toBeNull();                 // Moves: the list takes the place
         fireEvent.click(screen.getByTestId('side-tab-chat'));
         expect(screen.queryByTestId('premove-bar')).toBeNull();
         // The wide chat reads at 16 px (owner request 09.12); the feed and the input both.
