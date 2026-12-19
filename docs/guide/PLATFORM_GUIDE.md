@@ -128,9 +128,11 @@ On **Play → New game** (`/`):
 - **The New game window** opens straight from the menu and starts with four choices: **Quick game** (a player of your
   time control), **With a friend** (the invitation link or challenge), **A bot** and **Tournament now** (the current or
   nearest arena in one click). Your last choice is remembered, so next time the window opens at its start step.
-- **Your activity.** Signed in, you see your last three months in the left column: one square per day, greener for
-  more games, plus today's games, how many days in a row you have played and your best run of the year. A day not yet played does not
-  break the run; the day changes at 00:00 UTC. The calendar hides while a game is on and while your own challenge waits; the whole year is in your profile.
+- **Your activity.** Signed in, you see a two-line strip at the top of the left column: your games of the last three
+  months and of today, one square for each day of the last two weeks (greener for more games), how many days in a row you
+  have played and your best run of the year. The arrow on the right opens the whole quarter, one square per day; the
+  strip or the quarter is remembered for your next visit. A day not yet played does not break the run; the day changes
+  at 00:00 UTC. The calendar hides while a game is on and while your own challenge waits; the whole year is in your profile.
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
   rated or casual. Click a challenge to accept it.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the

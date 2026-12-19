@@ -654,7 +654,7 @@ export const uk: Messages = {
     },
     lobby: {
         challenges: 'Виклики в лобі',
-        live: 'Тривають зараз (Live)',
+        live: 'Тривають зараз',
         waiting: 'Ви в черзі. Очікування суперників…',
         empty: 'У лобі поки немає відкритих викликів. Створіть свій: «Нова партія» → «Людина».',
         challengeLine: 'Рейтинг: {rating} • {base}+{inc}',
@@ -1482,6 +1482,8 @@ export const uk: Messages = {
                 other: 'рекорд: {count} дня',
             }),
             dayChanges: 'Новий день починається о 00:00 UTC',
+            showQuarter: 'Показати останні 3 місяці',
+            hideQuarter: 'Згорнути календар в один рядок',
         },
         ladder: 'Клубна драбина',
         ladderStep: 'Сходинка {step} з {total}',
