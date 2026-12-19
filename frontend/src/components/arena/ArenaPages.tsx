@@ -45,8 +45,8 @@ export const WAIT_POLL_MS = 2000;
 // Refresh period of the arena page (ms): the table, the clock and the status.
 const REFRESH_MS = 5000;
 
-/** Current time in ms, refreshed every intervalMs, for countdowns. */
-function useNow(intervalMs = 1000): number {
+/** Current time in ms, refreshed every intervalMs, for countdowns (here and in ArenaGamePanel). */
+export function useNow(intervalMs = 1000): number {
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
         return everyWhileVisible(() => setNow(Date.now()), intervalMs);   // a countdown to look at (task 48.18)
@@ -55,7 +55,7 @@ function useNow(intervalMs = 1000): number {
 }
 
 /** Arena name; withConference: false is the short one, for a narrow announcement in the lobby. */
-function arenaName(a: ArenaInfo, t: ReturnType<typeof useI18n>['t'], withConference = true): string {
+export function arenaName(a: ArenaInfo, t: ReturnType<typeof useI18n>['t'], withConference = true): string {
     if (a.format === 'match') {
         return t('arenas.matchName', {home: conferenceName(a.conference, t), guest: conferenceName(a.opponent_conference, t)});
     }
@@ -71,7 +71,7 @@ function arenaName(a: ArenaInfo, t: ReturnType<typeof useI18n>['t'], withConfere
 }
 
 /** Arena time line by status: the start, a round, the last start and the end, finishing games. */
-function timing(a: ArenaInfo, now: number, t: ReturnType<typeof useI18n>['t']): string {
+export function timing(a: ArenaInfo, now: number, t: ReturnType<typeof useI18n>['t']): string {
     if (a.status === 'scheduled') return t('arenas.startsIn', {time: clock(secondsUntil(a.starts_at, now))});
     if (a.status === 'running' && (a.format === 'swiss' || a.format === 'match')) return t('arenas.round', {round: a.current_round ?? 0, total: a.rounds ?? 0});
     if (a.status === 'running' && a.last_start_at) {

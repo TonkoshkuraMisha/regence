@@ -36,6 +36,8 @@ export interface PlayerInfoBarProps {
     timeMs: number;
     /** This side's clock is running now (task 36.9): low time then pulses, unless the player asked for less motion. */
     running?: boolean;
+    /** The player's place in the tournament of an arena game, shown as "#N" (owner request 19.12.2026); null - none. */
+    arenaPlace?: number | null;
 }
 
 /**
@@ -47,7 +49,7 @@ export const COMPACT_BAR_PX = 420;
 
 export function PlayerInfoBar({
     boardWidthPx, isResizing, botProfile, isWhiteSide, idleLabel, showGameInfo, playerInfo,
-    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, running = false, berserk = false,
+    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, running = false, berserk = false, arenaPlace = null,
 }: PlayerInfoBarProps) {
     const {t} = useI18n();
     const low = showGameInfo && isLowTime(timeMs);
@@ -115,6 +117,11 @@ export function PlayerInfoBar({
                     </div>
                     <div className="flex items-center gap-1.5 text-xs text-amber-200/90 min-h-[14px] leading-none">
                         {compact && ratingBadge}
+                        {/* On the second line, so the name keeps its room next to the rating and its change. */}
+                        {showGameInfo && arenaPlace !== null && (
+                            <span title={t('arenas.placeTitle')} data-testid="player-bar-place"
+                                  className="font-mono font-bold text-amber-300 shrink-0">#{arenaPlace}</span>
+                        )}
                         <span className="tracking-tight truncate">{capturedSymbols.join('')}</span>
                         {advantage > 0 && (
                             <span className="text-[12px] font-mono font-bold px-1.5 rounded bg-amber-900/60 text-amber-300">

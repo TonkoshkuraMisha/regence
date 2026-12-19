@@ -167,6 +167,11 @@ export interface ArenaDetail extends ArenaInfo {
         /** Left a player tournament after its start: the entry stays for the results, the arena pairs them no more. */
         withdrawn?: boolean;
         reminder?: boolean; podium_place?: number | null;
+        /**
+         * The score against the opponent of the player's latest game here, in game points (a win 1, a draw ½; owner
+         * request 19.12.2026, beside the board); null - no game yet. username null - a child this viewer may not see.
+         */
+        versus?: {username: string | null; mine: number; theirs: number} | null;
     } | null;
 }
 

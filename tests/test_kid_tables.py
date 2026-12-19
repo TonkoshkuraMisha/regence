@@ -10,7 +10,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from src.core.security import create_user_token
-from src.models.arena import Arena, ArenaPlayer
+from src.models.arena import Arena, ArenaGame, ArenaPlayer
+from src.models.game import Game, GameStatus
 from src.models.social import Follow
 from src.models.user import User
 from src.services import kid_mode
@@ -76,6 +77,28 @@ async def test_the_arena_page_shows_a_child_as_an_anonymous_row(client, db_sessi
         assert (first["place"], first["username"], first["rating"], first["hidden"]) == (1, None, None, True)
         assert first["score"] == 9 and second["username"] == "adult_t"
     assert standings(friend)[0]["username"] == "kid_t"
+
+
+async def test_the_score_against_a_hidden_child_beside_the_board_keeps_the_child_anonymous(client, db_session, people):
+    # The arena page's me.versus (owner request 19.12.2026, the tournament beside an arena game) names the latest
+    # opponent: a child the viewer may not see stays anonymous there too; the score itself stays.
+    kid, adult, stranger, friend = people
+    now = datetime.now(UTC)
+    arena = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=10),
+                  ends_at=now + timedelta(minutes=40), format="arena", rounds=0)
+    db_session.add(arena)
+    await db_session.flush()
+    game = Game(white_player_id=adult.id, black_player_id=kid.id, status=GameStatus.COMPLETED, result="0-1")
+    db_session.add(game)
+    await db_session.flush()
+    db_session.add_all([ArenaPlayer(arena_id=arena.id, user_id=kid.id, score=2, games=1, wins=1, rating=1500),
+                        ArenaPlayer(arena_id=arena.id, user_id=adult.id, score=0, games=1, wins=0, rating=1500),
+                        ArenaGame(arena_id=arena.id, game_id=game.id, white_id=adult.id, black_id=kid.id, result="0-1",
+                                  white_points=0, black_points=2)])
+    await db_session.commit()
+    answer = client.get(f"/api/v1/arenas/{arena.id}", headers=auth(adult))
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["me"]["versus"] == {"username": None, "mine": 0.0, "theirs": 1.0, "hidden": True}
 
 
 async def test_a_childs_lobby_challenge_stays_open_but_anonymous(client, people):
