@@ -8,7 +8,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {MatingTechniquePage, MatingTrainerPage} from '../MatingTechnique';
 import {EndgamePlay} from '../../learn/EndgameTrainer';
-import {exerciseOf, MATING_CLASSES, MATING_GROUPS, moveLimit, pickPosition, RECENT, remember} from '../../../content/matingTechnique';
+import {exerciseOf, MATING_CLASS_NAMES, MATING_CLASSES, MATING_GROUPS, moveLimit, pickPosition, RECENT, remember} from '../../../content/matingTechnique';
 import type {MatingClass} from '../../../content/matingTechnique';
 import {playMove} from '../../../test/boardMoves';
 
@@ -54,6 +54,14 @@ describe('the pools', () => {
         for (const id of ['knnkp', 'kbbkn']) {
             const cls = MATING_CLASSES.find((c) => c.id === id)!;
             expect(Math.max(...cls.positions.map(([, optimum]) => optimum)), id).toBeGreaterThan(50);
+        }
+    });
+
+    it('every class, and no other, has a name in both languages', () => {
+        expect(Object.keys(MATING_CLASS_NAMES).sort()).toEqual(MATING_CLASSES.map((cls) => cls.id).sort());
+        for (const [id, name] of Object.entries(MATING_CLASS_NAMES)) {
+            expect(name.en.trim(), id).not.toBe('');
+            expect(name.uk.trim(), id).not.toBe('');
         }
     });
 });
@@ -128,7 +136,7 @@ describe('the computer level and the 50-move rule', () => {
         expect(screen.getByTestId('endgame-fifty')).toHaveTextContent('49 of 50');
         expect(screen.queryByTestId('endgame-fifty-note')).toBeNull();
         await playMove('b1', 'f1');
-        expect(await screen.findByTestId('endgame-fifty-note')).toHaveTextContent('50-move rule');
+        expect(await screen.findByTestId('endgame-fifty-note')).toHaveTextContent('Past 50 moves');
         expect(screen.queryByTestId('endgame-result')).toBeNull();
     });
 });
