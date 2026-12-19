@@ -64,7 +64,8 @@ const DRAW_OFFER_OUTGOING = status('status.drawOfferSent');
 const DRAW_DECLINED = status('status.drawDeclined');
 
 /**
- * The opponent dropped out of one's own game (task 41.4): when it was seen (Date.now()), after how long a claim opens and
+ * The opponent dropped out of one's own game (task 41.4): when it was seen (performance.now(), the monotonic clock - a
+ * jump of the device clock neither opens a claim early nor delays it, task 39.100), after how long a claim opens and
  * how long until the automatic win - both from the opponent_disconnected event (game_state.claim_after_ms, abandon_wait_ms).
  */
 export interface OpponentGone {
@@ -241,7 +242,7 @@ export function opponentGoneFrom(data: OpponentGoneFields | null | undefined): O
     const goneMs = Number(data?.opponent_gone_ms);
     if (data?.game_id == null || data.opponent_gone_ms == null || !Number.isFinite(goneMs)) return null;
     return {
-        gameId: Number(data.game_id), since: Date.now() - goneMs,
+        gameId: Number(data.game_id), since: performance.now() - goneMs,
         claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: goneMs + Number(data.max_wait_ms ?? 0),
     };
 }
@@ -382,8 +383,8 @@ export function useGameSocket({
     // Parameters of the current search, to put the challenge back in the lobby after a WebSocket reconnect.
     const searchParamsRef = useRef<{ base_time_ms: number; increment_ms: number; rated: boolean } | null>(null);
     // When the player last ended a search themselves: a lobby poll already in flight may still list the withdrawn
-    // challenge, and resumeSearch must not bring it back.
-    const searchEndedAtRef = useRef(0);
+    // challenge, and resumeSearch must not bring it back. Monotonic (performance.now()), never ended before.
+    const searchEndedAtRef = useRef(Number.NEGATIVE_INFINITY);
     // How many polls in a row the server found no active game although one is running on screen (see MISSING_GAME_POLLS).
     const missingActivePollsRef = useRef(0);
 
@@ -528,7 +529,7 @@ export function useGameSocket({
             setHistory(restoredGame.history({verbose: true}));
             setViewIndex(-1);
         }
-        moveStartTime.current = Date.now();
+        moveStartTime.current = performance.now();
 
         // A draw offer made before a page reload or a connection drop is still in force.
         const hasIncomingDrawOffer = incomingDrawOffer(data);
@@ -561,7 +562,7 @@ export function useGameSocket({
         stateVersionRef.current = step.version;
         if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
         if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
-        moveStartTime.current = Date.now();
+        moveStartTime.current = performance.now();
 
         // One's own Chess960 game runs on its own page, so a 960 position here is a watched game (task 42.16).
         const nextGame = loadSnapshot(data, spectatingRef.current !== null && spectatingChess960Ref.current);
@@ -607,7 +608,7 @@ export function useGameSocket({
         const handleOpponentDisconnected = (data: GameEvent) => {
             if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
             setOpponentGone({
-                gameId: Number(data.game_id), since: Date.now(),
+                gameId: Number(data.game_id), since: performance.now(),
                 claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: Number(data.max_wait_ms ?? 0),
             });
         };
@@ -961,13 +962,15 @@ export function useGameSocket({
     useEffect(() => {
         let polling = false;
         // When each part was last asked for (IDLE_POLL_EVERY_MS outside a live game and a search).
-        let lastActiveAt = 0;
-        let lastLobbyAt = 0;
+        // performance.now() of each (task 39.100: a device clock set back used to stop the idle polls for as long);
+        // -Infinity - never asked, so the first tick asks at once.
+        let lastActiveAt = Number.NEGATIVE_INFINITY;
+        let lastLobbyAt = Number.NEGATIVE_INFINITY;
         // Cleaned up (a bot game or spectating started, the board left): the poll in flight is abandoned, not applied.
         const stopped = new AbortController();
         const syncLobbyAndActiveGame = async () => {
             if (polling || pageHidden()) return;
-            const now = Date.now();
+            const now = performance.now();
             const inGame = Boolean(gameIdRef.current) && !gameOverResultRef.current;
             // A search waits on a game that may start any moment: a lost match_found is caught within a tick (39.52).
             const activeDue = inGame || isSearchingRef.current || now - lastActiveAt >= IDLE_POLL_EVERY_MS;
@@ -1054,8 +1057,8 @@ export function useGameSocket({
         // A tab shown again asks for everything at once: it may have missed a game start or a finished game.
         const onVisible = () => {
             if (pageHidden()) return;
-            lastActiveAt = 0;
-            lastLobbyAt = 0;
+            lastActiveAt = Number.NEGATIVE_INFINITY;
+            lastLobbyAt = Number.NEGATIVE_INFINITY;
             void syncLobbyAndActiveGame();
         };
         document.addEventListener('visibilitychange', onVisible);
@@ -1172,7 +1175,7 @@ export function useGameSocket({
 
     const cancelMatchmaking = useCallback(async () => {
         searchParamsRef.current = null;
-        searchEndedAtRef.current = Date.now();
+        searchEndedAtRef.current = performance.now();
         isSearchingRef.current = false;
         setIsSearching(false);
         setDrawOfferStatus(null);
@@ -1188,7 +1191,7 @@ export function useGameSocket({
 
     const resumeSearch = useCallback((params: { base_time_ms: number; increment_ms: number; rated: boolean }) => {
         if (isSearchingRef.current || gameIdRef.current) return;
-        if (Date.now() - searchEndedAtRef.current < RESUME_AFTER_CANCEL_MS) return;
+        if (performance.now() - searchEndedAtRef.current < RESUME_AFTER_CANCEL_MS) return;
         // The reconnect re-join (on "connected") uses these, so the challenge keeps its terms.
         searchParamsRef.current = params;
         isSearchingRef.current = true;
@@ -1227,11 +1230,14 @@ export function useGameSocket({
 
         if (gameSocket.isOnline()) {  // one channel at a time, with the same delayed HTTP fallback as startMatchmaking
             gameSocket.send('accept_challenge', {target_user_id: targetUserId});
-            fallbackLater('accept_challenge', () => !gameIdRef.current, () => acceptOverHttp(targetUserId));
+            // "No game started yet": gameIdRef keeps a finished game's id, so a finished game counts as none (task 39.100,
+            // as in the poll) - otherwise the fallback never ran after any game.
+            fallbackLater('accept_challenge', () => !gameIdRef.current || !!gameOverResultRef.current,
+                () => acceptOverHttp(targetUserId));
             return;
         }
         await acceptOverHttp(targetUserId);
-    }, [exitBotGame, setPendingPromotion, clearPremove, fallbackLater, acceptOverHttp, gameIdRef]);
+    }, [exitBotGame, setPendingPromotion, clearPremove, fallbackLater, acceptOverHttp, gameIdRef, gameOverResultRef]);
 
     const handleCreatePrivateInvite = useCallback(() => {
         gameSocket.send('create_invite', {

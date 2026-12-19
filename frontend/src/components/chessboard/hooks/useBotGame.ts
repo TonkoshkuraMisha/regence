@@ -465,7 +465,7 @@ export function useBotGame({
         setRematchStatus('none');
         setWhiteTimeMs(whiteStartMs);
         setBlackTimeMs(blackStartMs);
-        moveStartTime.current = Date.now();
+        moveStartTime.current = performance.now();
 
         if (chosenColor === 'white') {
             setWhitePlayer({username: currentUsername, rating: String(currentUserRating)});
@@ -642,7 +642,7 @@ export function useBotGame({
                         setHistory(newHistory);
                         setViewIndex(-1);
                         setBotComment(botCommentMessage(data.comment));
-                        moveStartTime.current = Date.now();
+                        moveStartTime.current = performance.now();
 
                         // On the final move only the outcome (win/loss/draw) is played:
                         // the sound of the move itself ("check" etc.) would be a redundant duplicate before it.

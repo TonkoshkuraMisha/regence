@@ -274,8 +274,9 @@ export default function Chessboard() {
         ? {rating: myNewRating, delta: myRatingDelta} : null;
 
     // The moment from which the thinking time of one's own move is counted: it goes to the server with the move (time_taken_ms)
-    // and is needed for the lag quota and anti-cheat. The game clock is kept by the server, not by this value.
-    const moveStartTime = useRef<number>(Date.now());
+    // and is needed for the lag quota and anti-cheat. The game clock is kept by the server, not by this value. Monotonic
+    // (performance.now()): a jump of the device clock used to send an hour of thinking or none at all (task 39.100).
+    const moveStartTime = useRef<number>(performance.now());
 
     // Board settings (task 18.4, config/boardPrefs.ts, localStorage regence_board_prefs): last-move display,
     // move input method, "quick move", opponent move animation, order of captured pieces.
@@ -525,7 +526,7 @@ export default function Chessboard() {
             });
 
             if (move) {
-                const timeTaken = isPremoveMove ? 0 : Math.max(0, Date.now() - moveStartTime.current);
+                const timeTaken = isPremoveMove ? 0 : Math.max(0, performance.now() - moveStartTime.current);
                 const uciMove = `${move.from}${move.to}${move.promotion || ''}`;
                 const newHistory = nextGame.history({verbose: true});
 
@@ -544,7 +545,7 @@ export default function Chessboard() {
                     // only the outcome is played: the sound of the move itself would be a redundant duplicate.
                     playAudio(resolveMoveSound(move.san));
                 }
-                moveStartTime.current = Date.now();
+                moveStartTime.current = performance.now();
                 if (!gameId && !isRatedBotGame && !nextGame.isGameOver()) {
                     coachOnPlayerMove(game, game.fen(), uciMove, nextGame.fen());
                 }
@@ -831,7 +832,7 @@ export default function Chessboard() {
         setSelectedSquare(null);
         setPendingPromotion(null);
         setPremove(null);
-        moveStartTime.current = Date.now();
+        moveStartTime.current = performance.now();
         playAudio('move');
     };
 
@@ -1821,7 +1822,7 @@ export default function Chessboard() {
 
                                                     e.stopPropagation();
                                                     if ((currentGame.turn() === 'w' ? 'white' : 'black') === myColor) {
-                                                        moveStartTime.current = Date.now();
+                                                        moveStartTime.current = performance.now();
                                                     }
                                                     pressOnSelectedRef.current = selectedSquare === squareId;
                                                     setSelectedSquare(squareId);
