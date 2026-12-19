@@ -4,10 +4,12 @@
 // hall: its name (a link to its page) and its time, the player's place, the score against this opponent in the
 // tournament (me.versus of the server), the standings around the player - the top rows, the rows next to the player and
 // the opponent's row - and, in a second tab, the tournament chat (ArenaChat).
-// Data: GET /arenas/{id} (arenasApi.get), at once and then while the tab is visible - every POLL_MS during the game,
-// every AFTER_GAME_POLL_MS after it, when the result moves the places. The places go up to the board (onPlaces) for the
-// "#N" beside the players' names (PlayerInfoBar). Loaded lazily by Chessboard: the board's first load does not carry it.
-import {useCallback, useEffect, useState} from 'react';
+// Data: GET /arenas/{id} (arenasApi.get), at once and then while the tab is visible - every POLL_MS, and every
+// AFTER_GAME_POLL_MS for AFTER_GAME_FAST_MS after the game's end, when the result moves the places (a player who stays on
+// the finished board then drops back to POLL_MS). The places go up to the board (onPlaces) only when they change, for the
+// "#N" beside the players' names (PlayerInfoBar). Chessboard loads it lazily (the board's first load does not carry it)
+// and mounts it anew for every game, so no place of an earlier game shows.
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Flame, MessageSquare, Trophy} from 'lucide-react';
 import {useI18n} from '../../i18n';
@@ -27,8 +29,10 @@ export {ArenaReturnButton} from './ArenaReturnButton';
 
 /** How often the panel asks for the tournament during the game, ms: the places move only with other games' results. */
 export const POLL_MS = 10_000;
-/** How often after the game, ms: the player's own result is about to move their place. */
+/** How often right after the game, ms: the player's own result is about to move their place. */
 export const AFTER_GAME_POLL_MS = 3_000;
+/** How long after the game the panel asks that often, ms; then back to POLL_MS. */
+export const AFTER_GAME_FAST_MS = 12_000;
 /** The leading rows always shown. */
 const TOP_ROWS = 3;
 /** Rows shown on each side of the player's own row. */
@@ -80,12 +84,24 @@ export default function ArenaGamePanel({arenaId, opponent, finished, onPlaces}: 
     const load = useCallback(() => {
         arenasApi.get(arenaId).then(setArena).catch(quietFailure('arena-game-panel'));
     }, [arenaId]);
+    const [settled, setSettled] = useState(false);
+    useEffect(() => {
+        setSettled(false);
+        if (!finished) return;
+        const timer = window.setTimeout(() => setSettled(true), AFTER_GAME_FAST_MS);
+        return () => window.clearTimeout(timer);
+    }, [finished]);
     useEffect(load, [load, finished]);
-    useEffect(() => everyWhileVisible(load, finished ? AFTER_GAME_POLL_MS : POLL_MS), [load, finished]);
+    useEffect(() => everyWhileVisible(load, finished && !settled ? AFTER_GAME_POLL_MS : POLL_MS), [load, finished, settled]);
+    // The board re-renders on new places only: a poll that changed nothing leaves it alone.
+    const sentPlaces = useRef('');
     useEffect(() => {
         if (!arena) return;
         const places: ArenaPlaces = {};
         for (const row of arena.standings) if (row.username) places[row.username] = row.place;
+        const key = JSON.stringify(places);
+        if (key === sentPlaces.current) return;
+        sentPlaces.current = key;
         onPlaces(places);
     }, [arena, onPlaces]);
 

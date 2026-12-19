@@ -1036,6 +1036,8 @@ export default function Chessboard() {
     // (ArenaGamePanel) instead of the hall, and the player bars the places it reads.
     const arenaPanelShown = Boolean(arenaId && gameId && !spectatingGameId);
     const [arenaPlaces, setArenaPlaces] = useState<ArenaPlaces>({});
+    // A new game (or arena) starts without the places of the last one; its panel, mounted anew, sends its own.
+    useEffect(() => setArenaPlaces({}), [arenaId, gameId]);
     const placeOf = (name: string) => (arenaPanelShown ? arenaPlaces[name] ?? null : null);
     // A new release does not reload the page mid-game (services/releaseCheck.ts); it is taken once the game is over.
     useEffect(() => {
@@ -1555,7 +1557,7 @@ export default function Chessboard() {
                 {/* An arena game shows its tournament here instead of the lobby (owner request 19.12.2026). */}
                 {arenaPanelShown && arenaId && (
                     <Suspense fallback={null}>
-                        <ArenaGamePanel arenaId={arenaId} opponent={myColor === 'white' ? blackPlayer.username : whitePlayer.username}
+                        <ArenaGamePanel key={`${arenaId}-${gameId}`} arenaId={arenaId} opponent={myColor === 'white' ? blackPlayer.username : whitePlayer.username}
                                         finished={Boolean(gameOverResult)} onPlaces={setArenaPlaces}/>
                     </Suspense>
                 )}
