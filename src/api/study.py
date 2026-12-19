@@ -22,13 +22,13 @@ import json
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, Strict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
-from src.api.route_params import RowId
+from src.api.route_params import BodyInt, RowId
 from src.core.errors import ApiError, DomainError
 from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
@@ -117,18 +117,22 @@ class ChatIn(BaseModel):
     text: str = Field(..., max_length=room.MAX_TEXT)
 
 
+# A choice's index or an answer as a whole JSON number (not "1" or 1.0), within PostgreSQL's INTEGER (task 39.95).
+StrictBodyInt = Annotated[BodyInt, Strict()]
+
+
 class QuestionIn(BaseModel):
     kind: str = Field(..., pattern="^(move|choice)$")
     prompt: str = Field("", max_length=room.MAX_TEXT)
     options: list[str] = Field(default_factory=list, max_length=room.MAX_OPTIONS)
     # A choice's index, or the right moves in UCI - as many as a position can have legal moves (task 39.93).
-    correct: StrictInt | Annotated[list[Annotated[str, Field(max_length=5)]], Field(max_length=room.MAX_CORRECT_MOVES)]
+    correct: StrictBodyInt | Annotated[list[Annotated[str, Field(max_length=5)]], Field(max_length=room.MAX_CORRECT_MOVES)]
     seconds: int = Field(60, ge=10, le=600)
 
 
 class AnswerIn(BaseModel):
     # A choice's index or a UCI move - the service checks it against the question and the board (task 39.62).
-    answer: StrictInt | Annotated[str, Field(max_length=5)]
+    answer: StrictBodyInt | Annotated[str, Field(max_length=5)]
 
 
 class MaterialIn(BaseModel):

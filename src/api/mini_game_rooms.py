@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import rate_limit, section_limit
+from src.api.route_params import BodyCount
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -42,7 +43,7 @@ class CreateIn(BaseModel):
 class MoveIn(BaseModel):
     move: str = Field(..., min_length=4, max_length=5)
     # The room version on which the player saw the position: a stale move is not applied.
-    version: int = Field(..., ge=0)
+    version: BodyCount
 
 
 @router.post("", response_model=None, dependencies=[_LIMIT])

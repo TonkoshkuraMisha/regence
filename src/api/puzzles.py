@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_user_or_guest_id
 from src.api.rate_limit import rate_limit
-from src.api.route_params import RowId
+from src.api.route_params import BodyInt, RowId
 from src.core.errors import DomainValueError
 from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
@@ -31,7 +31,7 @@ router = APIRouter(dependencies=[Depends(rate_limit("puzzles", "RATE_LIMIT_PUZZL
 
 
 class TimedStartRequest(BaseModel):
-    minutes: int = Field(..., description="3 or 5")
+    minutes: BodyInt = Field(..., description="3 or 5")
 
 
 class MoveRequest(BaseModel):

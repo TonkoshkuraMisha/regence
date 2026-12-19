@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import enforce_rate_limit, rate_limit
+from src.api.route_params import BodyInt
 from src.core.errors import ApiError
 from src.core.types import JsonObject
 from src.db.dialect import dialect_insert
@@ -194,7 +195,7 @@ async def list_notifications(db: AsyncSession = Depends(get_db), user: User = De
 
 
 class ReadIn(BaseModel):
-    ids: list[int] | None = Field(None, max_length=100, description="Empty - read all")
+    ids: list[BodyInt] | None = Field(None, max_length=100, description="Empty - read all")
 
 
 @router.post("/notifications/read", response_model=None)

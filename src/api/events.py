@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
-from src.api.route_params import RowId
+from src.api.route_params import BodyCount, BodyInt, RowId
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -58,31 +58,31 @@ class EventIn(BaseModel):
     format: event_rules.EventFormat
     title: str = Field(..., max_length=event_rules.TITLE_LENGTH[1] * 2)
     description: str = Field("", max_length=event_rules.DESCRIPTION_MAX * 2)
-    base_time_ms: int = Field(..., ge=0)
-    increment_ms: int = Field(0, ge=0)
+    base_time_ms: BodyCount
+    increment_ms: BodyCount = 0
     starts_at: datetime
-    max_players: int = Field(..., ge=0)
-    minutes: int = Field(0, ge=0)
-    rounds: int = Field(0, ge=0)
+    max_players: BodyCount
+    minutes: BodyCount = 0
+    rounds: BodyCount = 0
     audience: Literal["open", "club", "team", "invited", "code"] = "open"
-    audience_ref: int | None = None
+    audience_ref: BodyInt | None = None
     invites: list[Annotated[str, Field(max_length=64)]] = Field([], max_length=max(event_rules.FORMAT_MAX_PLAYERS.values()))
-    checkin_minutes: int = Field(0, ge=0)
-    late_rounds: int | None = Field(None, ge=0)
-    round_gap_s: int = Field(0, ge=0)
+    checkin_minutes: BodyCount = 0
+    late_rounds: BodyCount | None = None
+    round_gap_s: BodyCount = 0
     tiebreaks: list[Annotated[str, Field(max_length=32)]] = Field([], max_length=8)
 
 
 class RemoveIn(BaseModel):
     """The organiser removes a player: their entry (from GET /players) and the reason code (events.REMOVE_REASONS)."""
-    entry: int
+    entry: BodyInt
     reason: str = Field(..., max_length=16)
 
 
 class PairIn(BaseModel):
     """Two entries (from GET /players) the organiser keeps apart or lets meet again (task 47.3c)."""
-    first: int
-    second: int
+    first: BodyInt
+    second: BodyInt
 
 
 class JoinIn(BaseModel):

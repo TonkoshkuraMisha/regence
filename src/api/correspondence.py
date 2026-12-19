@@ -14,8 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
-from src.api.route_params import RowId
+from src.api.route_params import BodyCount, BodyInt, RowId
 from src.core.errors import ApiError, DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
@@ -41,17 +42,17 @@ def _http(exc: DomainError) -> HTTPException:
 class ChallengeRequest(BaseModel):
     opponent: str | None = Field(default=None, min_length=1, max_length=50,
                                  description="The player's name; none - an open challenge for anyone")
-    days: int = Field(..., description="Days per move, one of correspondence_rules.DAYS_PER_MOVE")
+    days: BodyInt = Field(..., description="Days per move, one of correspondence_rules.DAYS_PER_MOVE")
     color: Literal["white", "black", "random"] = "random"
 
 
 class VacationRequest(BaseModel):
-    days: int = Field(..., ge=1, description="Whole days of vacation, at most the days left this year")
+    days: int = Field(..., ge=1, le=MAX_NUMERIC_ID, description="Whole days of vacation, at most the days left this year")
 
 
 class MoveRequest(BaseModel):
     move: str = Field(..., min_length=4, max_length=5, description="The move in UCI")
-    ply: int = Field(..., ge=0, description="How many moves the player's page had (a move from an old page is refused)")
+    ply: BodyCount = Field(..., description="How many moves the player's page had (a move from an old page is refused)")
 
 
 @router.get("", response_model=None)

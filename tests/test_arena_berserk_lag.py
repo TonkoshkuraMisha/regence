@@ -226,6 +226,9 @@ async def test_berserk_through_the_real_client_path(client, db_session, test_use
     tokens = {test_user_1.id: token_user_1, test_user_2.id: token_user_2}
     polled = client.get("/api/v1/profile/games/my-active", headers=auth(tokens[black.id])).json()
     assert (polled["berserk_allowed"], polled["white_berserk"], polled["black_berserk"]) == (True, True, False)
+    # The poll names the arena too (owner bug report 19.12.2026): a player whom the arena page sends to the board takes the
+    # game by this poll, and without the arena the board offered a rematch and the lobby instead of the way back.
+    assert polled["arena_id"] == item.id
 
     # The berserker plays without the bonus, the opponent with it.
     moved = await _ws(white, [{"action": "make_move", "game_id": game_id, "move": "e2e4", "state_version": 0}])

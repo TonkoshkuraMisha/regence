@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import rate_limit, section_limit
-from src.api.route_params import RowId
+from src.api.route_params import BodyInt, RowId
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -40,7 +40,7 @@ _CONFLICTS = {"tournament_active_exists", "tournament_game_closed"}
 
 class ParticipantIn(BaseModel):
     kind: Literal["bot", "archetype", "personality"]
-    id: str | int = Field(..., description="Bot id, archetype id or the player's personality id")
+    id: str | BodyInt = Field(..., description="Bot id, archetype id or the player's personality id")
 
 
 class TournamentCreate(BaseModel):

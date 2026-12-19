@@ -142,11 +142,9 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
     """
     Builds a full snapshot of the active game for the player (colour, clocks, FEN, PGN, state version) from the game state in
     Redis; None - the game is not in progress or the player does not take part in it. The clock of the side that is thinking is
-    reduced by the time
-    that has passed since the last move. Built as the WebSocket match_found event (the event field is set), but without the
-    fields
-    variant and arena_id, which are in the snapshot at WebSocket connection
-    (src/api/websockets._active_game_snapshot).
+    reduced by the time that has passed since the last move. Built as the WebSocket match_found event (the event field is
+    set), but without the field variant, which is in the snapshot at WebSocket connection
+    (src/api/websockets._active_game_snapshot); the arena fields, arena_id among them, are the same (berserk_fields).
     """
     from src.services.game_state import (
         berserk_fields,
@@ -200,8 +198,8 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
         "pgn": state.get("pgn", ""),
         "state_version": int(state.get("state_version", 0)),
         "draw_offer_from": pending_draw_offer(state),
-        # An arena game (33.3): the berserk button and marks for a client that took the game by polling rather than from
-        # WebSocket.
+        # An arena game (33.3): the berserk button and marks, and the arena the board leads back to, for a client that took
+        # the game by polling rather than from WebSocket.
         **berserk_fields(state),
         # The opponent dropped out (task 41.4): a client that took the game by polling gets the claim panel too (51.3).
         **opponent_gone_fields(state, "white" if int(user_id) == white_id else "black", now_ms),
