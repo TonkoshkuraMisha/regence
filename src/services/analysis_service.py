@@ -148,7 +148,7 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
     """
     Synchronous pass over all positions of the game with Stockfish or the static fallback evaluator; called in a separate
     thread (evaluate_pgn). The engine is taken from the pool once for the whole game and returned to the pool when the pass
-    ends.
+    ends; one that failed on a position is terminated by the pool instead, and the pass raises EngineFailedError.
     Returns a report: format version, engine name, side totals ("white", "black") and a list of moves ("moves") with the
     evaluation
     after the move, loss, class, phase and coach comment. An unreadable PGN — DomainValueError pgn_parse_failed.
