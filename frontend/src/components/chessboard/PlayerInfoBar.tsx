@@ -36,6 +36,8 @@ export interface PlayerInfoBarProps {
     timeMs: number;
     /** This side's clock is running now (task 36.9): low time then pulses, unless the player asked for less motion. */
     running?: boolean;
+    /** The player's place in the tournament of an arena game, shown as "#N" (owner request 19.12.2026); null - none. */
+    arenaPlace?: number | null;
 }
 
 /**
@@ -47,7 +49,7 @@ export const COMPACT_BAR_PX = 420;
 
 export function PlayerInfoBar({
     boardWidthPx, isResizing, botProfile, isWhiteSide, idleLabel, showGameInfo, playerInfo,
-    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, running = false, berserk = false,
+    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, running = false, berserk = false, arenaPlace = null,
 }: PlayerInfoBarProps) {
     const {t} = useI18n();
     const low = showGameInfo && isLowTime(timeMs);
@@ -106,6 +108,10 @@ export function PlayerInfoBar({
                         {/* Not a link during a game: a click must not take the player away from the board. */}
                         {showGameInfo && <PlayerMarks sponsor={playerInfo.sponsor} podium={playerInfo.podium} bot={playerInfo.bot} link={false}/>}
                         {!compact && ratingBadge}
+                        {showGameInfo && arenaPlace !== null && (
+                            <span title={t('arenas.placeTitle')} data-testid="player-bar-place"
+                                  className="text-xs font-mono font-bold text-amber-300/90 shrink-0">#{arenaPlace}</span>
+                        )}
                         {showGameInfo && berserk && (
                             <span role="img" aria-label={t('board.berserk')} title={t('board.berserk')}
                                   data-testid="berserk-mark" className="shrink-0 text-orange-400">
