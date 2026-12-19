@@ -50,7 +50,7 @@ from src.schemas.analysis import (
     MoveCheckResponse,
     PositionAnalysisRequest,
 )
-from src.services import mate_finder, move_check, opening_explorer, tablebase
+from src.services import endgame_opponent, mate_finder, move_check, opening_explorer, tablebase
 from src.services.analysis_service import (
     GameDataNotFoundError,
     GameNotFinishedError,
@@ -69,6 +69,10 @@ router = APIRouter(prefix="/analysis", tags=["Game Analysis"])
 
 class TablebaseRequest(BaseModel):
     fen: str = Field(..., max_length=120)
+    # The trainers' computer side (task 48.26): its strength, then "best" is its reply; none - the tablebase's best move.
+    level: endgame_opponent.Level | None = None
+    # Leave the 50-move rule out (the mating-technique trainer plays on past it).
+    ignore_fifty: bool = False
 
 
 class FindMateRequest(BaseModel):
@@ -161,11 +165,12 @@ async def probe_tablebase(request: TablebaseRequest) -> JsonObject:
     answers with it). This is an exact evaluation - under the fair-play rule, like analysis. If the tablebase server is
     unavailable -
     Stockfish from the pool answers (source="engine", see src/services/tablebase.py); all engines busy - 503 engine_busy.
+    With a level (task 48.26) "best" is the computer side's reply at that strength (src/services/endgame_opponent.py).
     """
     try:
         board = board_from_start_fen(request.fen)
         with engine_work("analysis"):
-            return await tablebase.probe(board)
+            return await tablebase.probe(board, request.level, request.ignore_fifty)
     except InvalidStartPositionError as exc:
         raise exc.to_http(400) from exc
     except EngineBusyError:

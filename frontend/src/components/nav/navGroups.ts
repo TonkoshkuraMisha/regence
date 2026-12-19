@@ -146,6 +146,7 @@ export const NAV_GROUPS: NavGroup[] = [
             {to: '/exam', label: 'nav.items.exam', glyph: 'exam', section: 'level'},
             {to: '/repertoire', label: 'nav.items.repertoire', glyph: 'tree', section: 'level'},
             {to: '/train/games', label: 'nav.items.coachGames', glyph: 'whistle', section: 'level'},
+            {to: '/train/mating', label: 'nav.items.matingTechnique', glyph: 'finish', section: 'level'},
             {to: '/train', label: 'nav.items.allTrainers', glyph: 'stairs'},
         ],
     },

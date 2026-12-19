@@ -104,6 +104,7 @@ line: **All lessons**, **All trainers**, **Support the project**. **Watch** and 
 | Trainers | Daily workout, programmes, diagnostic exam | `/workout`, `/programs`, `/exam` | Your personal training plan |
 | Trainers | Opening repertoire | `/repertoire` | Build and drill your openings |
 | Trainers | Coaches' games, all trainers | `/train/games`, `/train` | Vision, memory and calculation trainers, mini-games |
+| Trainers | Mating technique in the endgame | `/train/mating` | Won endings to mate and draws to hold, a new setup each time |
 | Watch | Live games, game library | `/watch`, `/library` | Watch games in progress; the archive and the library |
 | Community | Leaderboard, conferences, teams | `/leaderboard`, `/conferences`, `/teams` | Rankings and team competitions |
 | Community | Clubs and coaches | `/clubs` | Coaching clubs with homework |
@@ -232,6 +233,14 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
 - **All trainers** (`/train`) - board vision, memory, calculation, "plan in this position", "recognise the
   structure", mini-games; some can be played with a friend by link.
+- **Mating technique in the endgame** (`/train/mating`) - two dozen endings to mate against the computer: king and
+  pawn, queen, rook, two rooks, two bishops, bishop and knight against a king; the queen against a rook, minor pieces
+  and a pawn; rook and bishop against rook; exotic wins longer than 50 moves (two knights against a pawn, two bishops
+  against a knight). The "Hold the draw" section turns it round: you are the weaker side (knight or bishop against a
+  rook, a lone king against a pawn...). Every opening and **New setup** deals another position of the same pieces,
+  checked by the endgame tables. Pick the computer's level - novice, club player, strong or perfect; the 50-move rule
+  is counted on screen but does not stop the game. The endgame trainer of the School has the same level choice
+  (perfect until you pick another).
 
 ---
 

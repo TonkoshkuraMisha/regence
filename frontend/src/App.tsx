@@ -148,6 +148,8 @@ const LibraryPage = lazy(() => import('./components/library/LibraryPage').then((
 const RepertoireDrillPage = lazy(() => import('./components/repertoire/RepertoireDrill').then((m) => ({default: m.RepertoireDrillPage})));
 const TrainerPage = lazy(() => import('./components/trainers/TrainersPage').then((m) => ({default: m.TrainerPage})));
 const TrainersPage = lazy(() => import('./components/trainers/TrainersPage').then((m) => ({default: m.TrainersPage})));
+const MatingTechniquePage = lazy(() => import('./components/trainers/MatingTechnique').then((m) => ({default: m.MatingTechniquePage})));
+const MatingTrainerPage = lazy(() => import('./components/trainers/MatingTechnique').then((m) => ({default: m.MatingTrainerPage})));
 const TournamentView = lazy(() => import('./components/tournaments/TournamentsPage').then((m) => ({default: m.TournamentView})));
 const TournamentsPage = lazy(() => import('./components/tournaments/TournamentsPage').then((m) => ({default: m.TournamentsPage})));
 const TimeMachinePage = lazy(() => import('./components/tournaments/TimeMachine').then((m) => ({default: m.TimeMachinePage})));
@@ -686,6 +688,8 @@ export default function App() {
                         <Route path="/design" element={<DesignGallery/>}/>
                         <Route path="/train" element={<TrainersPage/>}/>
                         <Route path="/train/games" element={<MiniGamesPage/>}/>
+                        <Route path="/train/mating" element={<MatingTechniquePage/>}/>
+                        <Route path="/train/mating/:classId" element={<MatingTrainerPage/>}/>
                         <Route path="/play/960" element={<Chess960Page/>}/>
                         <Route path="/play/960/live" element={<Chess960LiveGame/>}/>
                         <Route path="/play/960/game/:gameId" element={<Chess960Archive/>}/>
