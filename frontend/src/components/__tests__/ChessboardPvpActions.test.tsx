@@ -49,7 +49,8 @@ async function emitAct(event: string, data: unknown) {
     });
 }
 
-function renderBoard() {
+// Spectating starts as the board's own request (the "Viewing" page's route state): only the asking tab takes spectate_started (39.99).
+function renderBoard(routeState: unknown = null) {
     vi.stubGlobal('fetch', mockFetchRouter({
         '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
         '/profile/matchmaking/queue': () => [],
@@ -57,7 +58,7 @@ function renderBoard() {
         '/profile/games/my-active': () => ({active: false}),
     }));
     render(
-        <MemoryRouter initialEntries={['/']}>
+        <MemoryRouter initialEntries={[{pathname: '/', state: routeState}]}>
             <Chessboard/>
         </MemoryRouter>,
     );
@@ -87,7 +88,7 @@ describe('actions in a game with a person', () => {
     });
 
     it('a spectator leaves the view: leave_spectate, the board becomes free again', async () => {
-        renderBoard();
+        renderBoard({spectate: SPECTATE.game_id});
         await emitAct('spectate_started', SPECTATE);
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Stop watching/}));

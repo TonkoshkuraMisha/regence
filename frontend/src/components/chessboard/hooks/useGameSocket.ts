@@ -10,10 +10,12 @@
 // and rating change), berserk, draw_offered / draw_declined, rematch_offered / rematch_declined, invite_created,
 // spectate_started, chat_message, opponent_disconnected / opponent_reconnected (task 41.4: when a claim opens), error (a
 // refusal with a code from src/core/errors.py, or a refused move with its position), move_ack (a resent move answered
-// with the current position), clock_sync (the clocks after the server compensated an outage, task 42.17). An error or move_ack reaches every tab of the player: one naming a game touches only the
-// tab with that game, and a position goes only onto that tab's own live game, never older than it shows (task 51.3,
-// isOwnGamePosition). A snapshot of the version shown does not take back one's own move that gameSocket still waits an
-// answer for and sends again on the new socket (task 39.67, gameSocket.hasUnansweredMove). Actions the hook sends:
+// with the current position), clock_sync (the clocks after the server compensated an outage, task 42.17). An error or
+// move_ack reaches every tab of the player: one naming a game touches only the tab with that game, and a position goes
+// only onto that tab's own live game, never older than it shows (task 51.3, isOwnGamePosition); spectate_started is
+// applied only by the tab that asked for that game (task 39.99). A snapshot of the version shown does not take back
+// one's own move that gameSocket still waits an answer for and sends again on the new socket (task 39.67,
+// gameSocket.hasUnansweredMove). Actions the hook sends:
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
 // chat_message, offer_draw, accept_draw, decline_draw, claim_abandoned, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
 // and a rematch offer are sent by Chessboard itself). HTTP is a safety net in case an event is lost and the source of
@@ -703,7 +705,11 @@ export function useGameSocket({
 
         // The server made the player a spectator and sent a snapshot of someone else's game: players, clocks, position.
         const handleSpectateStarted = (data: GameEvent) => {
-            if (Number(data.game_id) === spectateAskedRef.current) spectateAskedRef.current = null;
+            // The server sends the answer to every tab of the player (task 39.99). Only the tab that asked for this game
+            // applies it: another one would drop its bot game, or send leave_spectate, which the server applies by user
+            // and so stops the asking tab's moves. The request is answered once.
+            if (Number(data.game_id) !== spectateAskedRef.current) return;
+            spectateAskedRef.current = null;
             if (gameIdRef.current && !gameOverResultRef.current) {
                 // While the response was pending, one's own game started: we do not become a spectator.
                 gameSocket.send('leave_spectate', {game_id: data.game_id});
