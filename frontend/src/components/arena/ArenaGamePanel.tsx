@@ -17,7 +17,7 @@ import {arenasApi} from '../../services/arenas';
 import type {ArenaDetail, ArenaStanding} from '../../services/arenas';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {quietFailure} from '../../services/failures';
-import {playerLabel} from '../PlayerNameLink';
+import {NAME_WRAP, playerLabel} from '../PlayerNameLink';
 import {BotMark} from '../PlayerMarks';
 import {SegmentedControl} from '../ui';
 import {arenaName, timing, useNow} from './ArenaPages';
@@ -145,7 +145,7 @@ export default function ArenaGamePanel({arenaId, opponent, finished, onPlaces}: 
                                         className: 'shadow-[inset_3px_0_0_var(--color-boxwood)]'} : {})}>
                                 <td className="w-8 font-mono">{s.place ?? ''}</td>
                                 <td><span className="flex items-center gap-1.5 min-w-0">
-                                    <span className="truncate">{playerLabel(s.username, t)}</span>
+                                    <span className={`min-w-0 ${NAME_WRAP}`}>{playerLabel(s.username, t)}</span>
                                     {s.bot && <BotMark size={13} label={t('common.botMark')}/>}
                                     {s.fire && <Flame size={13} className="text-orange-400 shrink-0" aria-label={t('arenas.fire')}/>}
                                 </span></td>
