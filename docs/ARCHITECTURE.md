@@ -431,6 +431,13 @@ For each section: what it does → files → where the data comes from → how i
   rating, games, moves from `arena_games.plies`, white and black wins, draws, berserk share). For every visitor of a
   finished arena the client shows the podium (`arena/ArenaPodium.tsx`: three trophies of `tournaments/Trophy.tsx`, the
   winner in the middle, each prize winner's performance, games, win and berserk shares) beside the summary.
+- **The tournament beside an arena game** (owner request 19.12.2026): while the board shows the player's own arena game,
+  running or just over, its left column holds `arena/ArenaGamePanel.tsx` (a lazy chunk, with `ArenaReturnButton`)
+  instead of the hall: the arena's name and time, the place, `me.versus` of `GET /arenas/{id}` (the score against the
+  latest opponent in game points, `arena.versus` / pure `arena.versus_score`), the rows around the player and the
+  opponent, and the tournament chat; the player bars show the places as "#N". It polls the arena page every 10 s, every
+  3 s after the game. Every game snapshot names its arena (`game_state.berserk_fields`, the HTTP poll included), which
+  the board's way back depends on.
 - **Monthly league** (`arena_league.py`, `GET /arenas/league`, the block under the list on `/arenas`): the sum of arena
   points in a season (a UTC calendar month) per time-control category; Swiss arenas are not included, the categories
   are those where the schedule creates arenas (bullet, blitz). Order: points, best arena, fewer arenas. It is computed

@@ -1500,8 +1500,9 @@ export default function Chessboard() {
                     refetches it after every finished game of the session. Below xl (a phone, a narrow window) it goes last
                     in the column (visual pass, step 18): there the column stacks under the board, and the open
                     challenges a player came for sat a whole screen below the calendar. It also steps aside while the
-                    player's own challenge waits (owner bug report 16.12.2026): the card and the lobby need the height. */}
-                {!guest && currentUsername && !gameRunning && !isSearching && !challengeSent && (
+                    player's own challenge waits (owner bug report 16.12.2026): the card and the lobby need the height - and after an
+                    arena game, when the column serves the tournament (owner request 19.12.2026). */}
+                {!guest && currentUsername && !gameRunning && !isSearching && !challengeSent && !arenaPanelShown && (
                     <div className="order-last xl:order-none" data-testid="hall-activity">
                         <ActivityCalendar key={sessionStats.wins + sessionStats.losses + sessionStats.draws}
                                           username={currentUsername} compact/>

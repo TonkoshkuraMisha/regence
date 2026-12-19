@@ -271,7 +271,12 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   returns you while entry is open (a conference match board cannot be left). The table comes first on the arena page,
   your row is marked and your place is named above it. After an arena game the board takes you back to the table by itself
   in five seconds (the big **Back to the tournament** button under the result counts them down and goes at once), opens it
-  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game. You may
+  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game.
+  **Pause** under that button takes you to the table without looking for an opponent: you play on when you press **Play**.
+  During an arena game and after it the column beside the board shows the tournament instead of the hall: its name and
+  time, your place, your score against this opponent in the tournament, the table around you (the leaders, your
+  neighbours and your opponent's row) and, in a second tab, the tournament chat; each player's place stands under their
+  name as "#N". You may
   play another game while you are in an arena: the New game window and the pages of tournaments with bots then remind you
   that a game there pauses the arena (no new opponent comes until you are back) and offer the way back. Under the table (beside it on a wide screen, where it stays in view while the table scrolls) is the **tournament chat**: the participants write, anyone
   signed in reads, and a line can be reported with its flag (it is off in kid mode).

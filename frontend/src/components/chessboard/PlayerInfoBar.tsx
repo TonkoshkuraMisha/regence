@@ -108,10 +108,6 @@ export function PlayerInfoBar({
                         {/* Not a link during a game: a click must not take the player away from the board. */}
                         {showGameInfo && <PlayerMarks sponsor={playerInfo.sponsor} podium={playerInfo.podium} bot={playerInfo.bot} link={false}/>}
                         {!compact && ratingBadge}
-                        {showGameInfo && arenaPlace !== null && (
-                            <span title={t('arenas.placeTitle')} data-testid="player-bar-place"
-                                  className="text-xs font-mono font-bold text-amber-300/90 shrink-0">#{arenaPlace}</span>
-                        )}
                         {showGameInfo && berserk && (
                             <span role="img" aria-label={t('board.berserk')} title={t('board.berserk')}
                                   data-testid="berserk-mark" className="shrink-0 text-orange-400">
@@ -121,6 +117,11 @@ export function PlayerInfoBar({
                     </div>
                     <div className="flex items-center gap-1.5 text-xs text-amber-200/90 min-h-[14px] leading-none">
                         {compact && ratingBadge}
+                        {/* On the second line, so the name keeps its room next to the rating and its change. */}
+                        {showGameInfo && arenaPlace !== null && (
+                            <span title={t('arenas.placeTitle')} data-testid="player-bar-place"
+                                  className="font-mono font-bold text-amber-300 shrink-0">#{arenaPlace}</span>
+                        )}
                         <span className="tracking-tight truncate">{capturedSymbols.join('')}</span>
                         {advantage > 0 && (
                             <span className="text-[12px] font-mono font-bold px-1.5 rounded bg-amber-900/60 text-amber-300">

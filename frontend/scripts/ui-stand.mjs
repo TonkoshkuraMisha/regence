@@ -11,7 +11,9 @@
 // Options: --base (default http://127.0.0.1:4173), --width/--height (CSS px, default the owner's window 1536x704),
 // --scale (device pixel ratio, default 1.25), --lang (uk|en, default uk), --wait (ms after opening the tab, default 4000:
 // past the three-second start notice), --arena-over (the game belongs to an arena and ends by resignation once the board is
-// up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end), --path (default "/": another
+// up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end), --arena (the game belongs to a
+// running arena and goes on: the tournament beside the board, owner request 19.12.2026; with --arena-over too the arena
+// page GET /arenas/3 answers with a table, the player's score against the opponent and a chat), --path (default "/": another
 // page opened during the live game), --click (data-testids clicked in order before the shot, comma-separated), --idle (no live game: the hall as a
 // player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
@@ -32,6 +34,7 @@ const {values: opt} = parseArgs({options: {
     lang: {type: 'string', default: 'uk'},
     wait: {type: 'string', default: '4000'},
     'arena-over': {type: 'boolean', default: false},
+    arena: {type: 'boolean', default: false},
     path: {type: 'string', default: '/'},
     click: {type: 'string', default: ''},
     idle: {type: 'boolean', default: false},
@@ -69,6 +72,10 @@ const HALL_ARENA_DETAIL = {...HALL_ARENA, berserk: true, tiebreaks: ['performanc
 const HALL_ARENA_CHAT = {can_write: true, lines: ARENA_NAMES.slice(0, 9).map((from, i) => ({id: String(i), from,
     text: ['gl all', 'берсерк!', 'nice game', 'ще одна', 'gg', 'хто на 3+2?', 'ok', 'дякую', 'вперед'][i],
     at: Math.floor(Date.now() / 1000) - (9 - i) * 60, mine: from === 'KarpovMisha356'}))};
+/** --arena, --arena-over: the arena of the game on the board (GET /arenas/3) - the hall's table, the player fourth, the
+ *  opponent leading, a won and a drawn game between them. */
+const GAME_ARENA_DETAIL = {...HALL_ARENA_DETAIL, id: 3, me: {username: 'KarpovMisha356', joined: true, waiting: false,
+    current_game_id: 77, versus: {username: 'Kosh_from_Vorlon', mine: 1.5, theirs: 0.5}}};
 /** --hall: games of players against bots for the Watch page (GET /watch/bot-games, open --path /watch). */
 const BOT_GAMES = ARENA_NAMES.slice(0, 9).map((username, i) => ({username, bot_id: ['morphy', 'tal', 'capablanca'][i % 3],
     player_color: i % 2 ? 'black' : 'white', fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
@@ -122,7 +129,7 @@ const GAME = {active: true, game_id: 77, color: 'white', state_version: 10, is_r
     pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7',
     white_username: 'KarpovMisha356', white_rating: 1379, black_username: 'Kosh_from_Vorlon', black_rating: 1345,
     white_time_ms: 162000, black_time_ms: 137000, base_time_ms: 180000, increment_ms: 2000, opponent_id: 2,
-    ...(opt['arena-over'] ? {arena_id: 3, berserk_allowed: true} : {})};
+    ...(opt['arena-over'] || opt.arena ? {arena_id: 3, berserk_allowed: true} : {})};
 const LINES = ['Привіт', 'Як твої справи?', 'в мене все нормально а у вас', 'Теж добре, дякую', 'Цікаве відкриття',
     'Так, іспанка', 'Давно її граю', 'А я вчуся', 'Гарний хід', 'Дякую!', 'Скільки в тебе часу?', 'Майже три хвилини',
     'У мене менше', 'Удачі!'];
@@ -145,6 +152,7 @@ await page.route('**/api/v1/**', (route) => {
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
             '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
+        ...(opt['arena-over'] || opt.arena ? {'/arenas/3': GAME_ARENA_DETAIL, '/arenas/3/chat': HALL_ARENA_CHAT} : {}),
     };
     if (opt.hall && path.endsWith('/activity')) {
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(ACTIVITY)});
