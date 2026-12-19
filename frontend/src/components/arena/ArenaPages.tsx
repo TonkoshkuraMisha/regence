@@ -132,7 +132,7 @@ export function ArenasPage() {
         arenasApi.list().then((r) => setArenas(r.arenas)).catch(showFailure('common.networkError'));
     }, []);
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arenas-page">
+        <div className="w-full max-w-4xl xl:max-w-7xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arenas-page">
             <header className="flex items-center gap-2">
                 <Swords className="text-amber-400"/>
                 <h1 className="text-2xl font-bold text-amber-200">{t('arenas.title')}</h1>
@@ -146,7 +146,8 @@ export function ArenasPage() {
                 return (
                     <section key={group.key} className="flex flex-col gap-2" data-testid={`arenas-group-${group.key}`}>
                         <h2 className="font-bold text-amber-200">{t(`arenas.groups.${group.key}`)}</h2>
-                        <ul className="flex flex-col gap-2">
+                        {/* Two columns on a wide window, so a whole group is seen at once (owner request 19.12). */}
+                        <ul className="grid gap-2 xl:grid-cols-2" data-testid={`arenas-group-${group.key}-list`}>
                             {shown.map((a) => <ArenaListRow key={a.id} arena={a} now={now}/>)}
                         </ul>
                         {(hidden > 0 || expanded.has(group.key)) && (

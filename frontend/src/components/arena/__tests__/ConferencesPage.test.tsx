@@ -54,6 +54,9 @@ describe('conferences page', () => {
         expect(rows[0]).toHaveTextContent('Central conference');
         expect(rows[0]).toHaveTextContent('42');
         expect(rows[1].className).toContain('font-bold');
+        // A wide window puts the country choice beside the Cup (owner request 19.12).
+        expect(screen.getByTestId('conferences-body').className).toContain('xl:grid-cols-');
+        expect(screen.getByTestId('conferences-body')).toContainElement(screen.getByTestId('my-country'));
         expect(screen.getByTestId('my-conference')).toHaveTextContent('Your conference: Eastern conference');
         expect(screen.getByTestId('country-select')).toHaveValue('IN');
     });
