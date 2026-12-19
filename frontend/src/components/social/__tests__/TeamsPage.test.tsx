@@ -30,6 +30,9 @@ describe('teams', () => {
         expect(await screen.findByTestId('league-table')).toHaveTextContent('Pawn Storm');
         expect(screen.getByText('League, season 2026-11')).toBeInTheDocument();
         expect(screen.getByTestId('join-1')).toBeInTheDocument();
+        // A wide window: the league table beside one's own team, its rows compact (owner request 19.12).
+        expect(screen.getByTestId('teams-body').className).toContain('xl:grid-cols-');
+        expect(screen.getByTestId('league-table')).toHaveClass('data-table-compact');
         fireEvent.change(screen.getByTestId('team-name'), {target: {value: 'Kings of Rook'}});
         await act(async () => fireEvent.submit(screen.getByTestId('team-create')));
         const post = (fetchMock.mock.calls as unknown as [string, RequestInit][]).find(([, i]) => i?.method === 'POST')!;

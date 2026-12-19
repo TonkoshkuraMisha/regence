@@ -4,7 +4,7 @@
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useParams} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import Leaderboard from '../Leaderboard';
+import Leaderboard, {leaderboardColumns} from '../Leaderboard';
 
 const TOP_BY_CATEGORY: Record<string, Array<{ rank: number; username: string; rating: number }>> = {
     blitz: [
@@ -46,6 +46,16 @@ function renderLeaderboard() {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+});
+
+describe('leaderboardColumns (owner request 19.12: two tables side by side on a wide window)', () => {
+    it('a long list splits in two halves, the first one longer; a short one stays one column', () => {
+        const fifty = Array.from({length: 50}, (_, i) => i + 1);
+        expect(leaderboardColumns(fifty).map((column) => [column[0], column.at(-1)])).toEqual([[1, 25], [26, 50]]);
+        expect(leaderboardColumns([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]).map((column) => column.length)).toEqual([7, 6]);
+        expect(leaderboardColumns([1, 2, 3])).toEqual([[1, 2, 3]]);
+        expect(leaderboardColumns([])).toEqual([[]]);
+    });
 });
 
 describe('Leaderboard', () => {

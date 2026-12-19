@@ -1,6 +1,6 @@
 // --- FILE: frontend/src/components/social/TeamsPage.tsx ---
 // Teams and the seasonal league (task 17.2): the current month's league table, one's own team (roster, points, leave), team
-// creation and joining someone else's.
+// creation and joining someone else's. A wide window puts the league table beside one's own team (owner request 19.12).
 // Data: services/teams.ts - teamsApi (/api/v1/teams: league, mine, create, join, leave); points and places are computed by the server
 // (src/services/league.py), team name is 3 to 30 characters. Route - App.tsx. Any player can join a team.
 
@@ -40,7 +40,7 @@ export function TeamsPage() {
     };
 
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="teams-page">
+        <div className="w-full max-w-4xl xl:max-w-7xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="teams-page">
             <header className="flex items-center gap-2">
                 <Shield className="text-amber-400"/>
                 <h1 className="text-2xl font-bold text-amber-200">{t('teams.title')}</h1>
@@ -48,6 +48,8 @@ export function TeamsPage() {
             <p className="text-boxwood/85">{t('teams.intro')}</p>
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
 
+            <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start" data-testid="teams-body">
+            <div className="flex flex-col gap-4 min-w-0 xl:order-2 xl:sticky xl:top-2">
             {loggedIn && mine && (
                 <section className="bg-acacia p-3 rounded-lg border-2 border-amber-700 flex flex-col gap-2" data-testid="my-team">
                     <div className="flex items-baseline justify-between gap-2">
@@ -80,11 +82,13 @@ export function TeamsPage() {
                 </form>
             )}
 
+            </div>
+
             {league && (
-                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 min-w-0 xl:order-1">
                     <h2 className="font-bold text-amber-200 mb-2">{t('teams.league', {season: league.season})}</h2>
                     {league.teams.length === 0 ? <p className="text-sm text-boxwood/70">{t('teams.noTeams')}</p> : (
-                        <table className="data-table w-full text-sm" data-testid="league-table">
+                        <table className="data-table data-table-compact w-full text-sm" data-testid="league-table">
                             <thead>
                                 <tr className="text-left text-boxwood/70"><th>#</th><th>{t('teams.team')}</th><th className="text-right">{t('teams.members')}</th><th className="text-right">{t('teams.score')}</th><th/></tr>
                             </thead>
@@ -111,6 +115,7 @@ export function TeamsPage() {
                     <p className="text-xs text-boxwood/70 mt-2">{t('teams.rules')}</p>
                 </section>
             )}
+            </div>
         </div>
     );
 }
