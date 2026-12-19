@@ -912,6 +912,31 @@ describe('useGameSocket: player actions', () => {
         socket.isOnline.mockReturnValue(true);
     });
 
+    it('accepting a challenge after a finished game: a lost WebSocket message falls back to HTTP (task 39.100)', async () => {
+        // gameIdRef keeps the finished game's id: the fallback used to ask "no game?" and so never ran after any game,
+        // while the half-open socket watchdog is off (setLiveGame(false)) - "Accept" was lost on a dead socket.
+        vi.useFakeTimers();
+        const fetchMock = stubFetch();
+        const {opts, result} = mount({gameIdRef: {current: 5}, gameOverResultRef: {current: '1-0'}});
+        await flush();
+        await act(async () => result.current.acceptChallenge(9));
+        expect(socket.send).toHaveBeenCalledWith('accept_challenge', {target_user_id: 9});
+        fetchMock.mockClear();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(5100);                     // SOCKET_FALLBACK_MS: no match_found came
+        });
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/accept/9'))).toBe(true);
+
+        fetchMock.mockClear();                                         // the new game did start: no HTTP repeat
+        await act(async () => result.current.acceptChallenge(9));
+        opts.gameIdRef.current = 6;
+        opts.gameOverResultRef.current = null;
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(5100);
+        });
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/accept/'))).toBe(false);
+    });
+
     it('accepting a challenge online sends only the WebSocket message (review 2, C-15)', async () => {
         const fetchMock = stubFetch();
         const {result} = mount();
@@ -1042,7 +1067,8 @@ describe('useGameSocket: the opponent left (task 41.4)', () => {
     it('a reconnect snapshot of a game whose opponent is gone brings the panel back; a plain one clears it', async () => {
         const {result} = mount({gameId: 5, gameIdRef: {current: 5}} as Partial<UseGameSocketOptions>);
         await flush();
-        const before = Date.now();
+        const before = performance.now();                              // the monotonic clock (task 39.100)
+        vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000);  // a device clock an hour ahead changes nothing
         await emit('match_found', {...MATCH, opponent_gone_ms: 40000, claim_after_ms: 30000, max_wait_ms: 140000});
         expect(result.current.opponentGone).toMatchObject({gameId: 5, claimAfterMs: 30000, maxWaitMs: 180000});
         expect(result.current.opponentGone!.since).toBeLessThanOrEqual(before - 40000 + 50);

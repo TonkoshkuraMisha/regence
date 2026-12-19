@@ -3205,21 +3205,7 @@ POST (вхід, хід бота, вступ до черги, турнір) — �
 
 ### - [x] Таск 39.99. P1: `spectate_started` застосовує кожна вкладка гравця, не лише та, що просила
 
-### - [ ] Таск 39.100. P2: клієнт — дрібне з холодного аудиту 19.12
-- `useGameSocket.ts:1224` `fallbackLater('accept_challenge', () => !gameIdRef.current, ...)`: `gameIdRef` після кінця
-  партії не скидається (лише `:713` і `startMatchmaking`, `:1119`), тож після завершеної партії HTTP-запасний шлях
-  прийняття виклику не спрацьовує ніколи. Після партії сторожовий таймер напіввідкритого сокета вимкнено
-  (`setLiveGame(false)`), тож на мертвому сокеті (ноутбук після сну) «Прийняти» мовчки губиться. Зробити:
-  `!gameIdRef.current || !!gameOverResultRef.current`, як в опитуванні; тест з fake timers.
-- Час на системному годиннику (клас 7) на основній дошці: `frontend/src/components/Chessboard.tsx:278`, `:528`, `:547`
-  і `useGameSocket.ts:529` рахують `time_taken_ms` через `Date.now()`; він іде в `lag_credit_ms`
-  (`src/services/game_state.py:356-368`) і в телеметрію ходу. Стрибок годинника вперед забирає в чесного гравця
-  компенсацію лагу, назад — дає `0` (хід «миттєвий» для античиту, хоча не премув). 39.73 перевів на `performance.now()`
-  лише годинник, а 39.85 — Chess960 (`Chess960LiveGame.tsx:251` уже на `performance.now()`), основна дошка лишилась. Те саме: `useGameSocket.ts:242` (`since` панелі «суперник вийшов») і
-  `frontend/src/services/http.ts:118-125` `pingServer` (до того ж без тайм-ауту). Зробити: `performance.now()`.
-- **Зроблено 19.12 (у PR аудиту):** три коментарі `useGameSocket.ts` повернуто на свої місця — опис
-  `handleSpectateStarted` стояв над `handleQueueJoined`, JSDoc `chatMessages` — над `arenaId`, опис полів берсерку —
-  над `loadSnapshot` замість `berserkFrom`.
+### - [x] Таск 39.100. P2: клієнт — дрібне з холодного аудиту 19.12
 
 ## СПРИНТ 40. Готовність до запуску (рішення власника 03.12; `docs/STANDARD.md`, «Launch readiness gate»)
 
