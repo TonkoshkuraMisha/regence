@@ -16,7 +16,6 @@
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
-import {ArenaReturnButton} from './arena/ArenaReturnButton';
 import type {ArenaPlaces} from './arena/ArenaGamePanel';
 import type {OddsChoice} from './chessboard/odds';
 import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
@@ -145,8 +144,10 @@ import {confirmAction} from '../services/confirm';
 const OUTCOME_SOUNDS: Record<GameOutcome | 'none', SoundEventType> = {none: 'decline', draw: 'draw', win: 'victory', loss: 'defeat'};
 
 const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
-// The tournament beside an arena game (owner request 19.12.2026): its own chunk, loaded only for an arena game.
+// The tournament beside an arena game (owner request 19.12.2026) and the way back to it after the game: one chunk of their
+// own, loaded only for an arena game - with the panel shown from the game's start, the button is there by its end.
 const ArenaGamePanel = lazy(() => import('./arena/ArenaGamePanel'));
+const ArenaReturnButton = lazy(() => import('./arena/ArenaGamePanel').then((m) => ({default: m.ArenaReturnButton})));
 
 // Re-export for modules that historically import these names from Chessboard (GameViewer, tests).
 export {MIN_BOARD_SIZE, MAX_BOARD_SIZE, getMaxViewportBoardSize, getDefaultBoardSize, TIME_CONTROLS};
@@ -2088,7 +2089,9 @@ export default function Chessboard() {
                     )}
 
                     {gameOverResult && gameId && arenaId && !spectatingGameId && (
-                        <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
+                        <Suspense fallback={null}>
+                            <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
+                        </Suspense>
                     )}
                     {gameOverResult && tournamentBar}
                     {!spectatingGameId && gameOverResult && controlsPanel}

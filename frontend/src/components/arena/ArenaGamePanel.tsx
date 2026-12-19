@@ -22,6 +22,9 @@ import {arenaName, timing, useNow} from './ArenaPages';
 import {ArenaChat} from './ArenaChat';
 import {matchScore} from './ConferenceMatches';
 
+// The board's way back to the tournament travels in this chunk too (Chessboard loads both lazily).
+export {ArenaReturnButton} from './ArenaReturnButton';
+
 /** How often the panel asks for the tournament during the game, ms: the places move only with other games' results. */
 export const POLL_MS = 10_000;
 /** How often after the game, ms: the player's own result is about to move their place. */
