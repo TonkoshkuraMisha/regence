@@ -188,8 +188,6 @@ export interface BerserkState {
 
 const NO_BERSERK: BerserkState = {allowed: false, white: false, black: false};
 
-// Berserk fields from a server event (match_found, spectate_started, berserk): berserk_allowed, white_berserk,
-// black_berserk; an absent field means "no".
 /**
  * The position of a server snapshot (spectate_started, move_made, a refused move) in chess.js: the PGN with its move
  * history, else the FEN. A Chess960 game gives only its pieces (displayFen) - chess.js refuses Shredder-FEN castling,
@@ -210,6 +208,8 @@ export function loadSnapshot(data: {pgn?: string; fen?: string | null}, chess960
     return fromPgn ?? (data.fen ? attempt((game) => game.load(data.fen as string)) : null);
 }
 
+// Berserk fields from a server event (match_found, spectate_started, berserk): berserk_allowed, white_berserk,
+// black_berserk; an absent field means "no".
 function berserkFrom(data: GameEvent): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }
@@ -265,11 +265,11 @@ export interface UseGameSocketResult {
     berserk: BerserkState;
     /** Play "berserk": half of one's own time without increment for an extra point for a win. */
     handleBerserk: () => void;
-    /** Chat of the game on the board (the last 50 messages); cleared on a new game and when spectating starts. */
     /** The arena of the player's game, null for any other game (snapshotArena). */
     arenaId: number | null;
     /** Below how many half-moves an agreed draw brings no arena points; 0 - no such rule (earlyDraw.ts). */
     earlyDrawPlies: number;
+    /** Chat of the game on the board (the last 50 messages); cleared on a new game and when spectating starts. */
     chatMessages: ChatMessageItem[];
     chatInput: string;
     setChatInput: (v: string) => void;
@@ -697,11 +697,11 @@ export function useGameSocket({
             }
         };
 
-        // The server made the player a spectator and sent a snapshot of someone else's game: players, clocks, position.
         const handleQueueJoined = () => {
             queueAckRef.current = true;  // the socket delivered the join: no HTTP fallback (startMatchmaking)
         };
 
+        // The server made the player a spectator and sent a snapshot of someone else's game: players, clocks, position.
         const handleSpectateStarted = (data: GameEvent) => {
             if (Number(data.game_id) === spectateAskedRef.current) spectateAskedRef.current = null;
             if (gameIdRef.current && !gameOverResultRef.current) {
