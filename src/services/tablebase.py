@@ -16,12 +16,18 @@ fail. The answer is then marked source="engine": dtm and dtz are unknown (null),
 maybe-win / maybe-loss (the client does not end the game in this corridor). The engine answer is not cached: the tablebases
 may become available again. No engine either - the former refusal tablebase_unavailable.
 
+The trainers' computer side at a chosen strength (task 48.26): with a level, "best" is not the tablebase's first move but
+the reply src/services/endgame_opponent.choose picks from the whole move list for that level. With ignore_fifty the
+50-move rule is left out: the half-move clock is set to zero before the lookup and the "cursed" categories become plain
+wins and losses (the mating-technique trainer plays on past 50 moves, to show where the rule would stop a game).
+
 Called by probe from POST /analysis/tablebase (src/api/analysis.py). The Redis key is "tablebase:<FEN>".
 """
 
 import asyncio
 import json
 import logging
+import random
 
 import chess
 import chess.engine
@@ -31,6 +37,7 @@ from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.services import endgame_opponent
 from src.services.bots.base import resolve_stockfish_path
 from src.services.engine_pool import EngineUnavailableError, get_engine_pool
 
@@ -101,13 +108,19 @@ def _engine_probe(board: chess.Board) -> JsonObject:
             "source": "engine"}
 
 
-async def probe(board: chess.Board) -> JsonObject:
+async def probe(board: chess.Board, level: str | None = None, ignore_fifty: bool = False,
+                rng: random.Random | None = None) -> JsonObject:
     """
     {category, dtm, dtz, best: {uci, san, category, dtm, dtz} | None, source} for the side to move. source is
     "tablebase" (an exact tablebase answer) or "engine" (the tablebase server is unavailable, see the module description).
+    level - the computer side's strength (endgame_opponent.LEVELS): "best" is its reply; None - the tablebase's best move.
+    ignore_fifty - the 50-move rule is left out (see the module description). rng - the random source of the level.
     """
     if len(board.piece_map()) > MAX_PIECES:
         raise DomainError("tablebase_too_many_pieces", max=MAX_PIECES)
+    if ignore_fifty:
+        board = board.copy(stack=False)
+        board.halfmove_clock = 0
     fen = board.fen()
     # The full-move number does not change a tablebase answer; the half-move clock does (the 50-move rule decides
     # "cursed" and "maybe" wins), so only the number is left out of the key (task 45.18: every move number was its own
@@ -127,12 +140,16 @@ async def probe(board: chess.Board) -> JsonObject:
                 raise DomainError("tablebase_unavailable") from engine_exc
         await redis_module.redis_client.set(key, json.dumps(data), ex=CACHE_TTL_S)
     moves = data.get("moves") or []
+    if level is None:
+        chosen = moves[0] if moves else None
+    else:
+        chosen = endgame_opponent.choose(board, moves, level, rng or random.Random(), ignore_fifty)
     best = None
-    if moves:
-        first = moves[0]
-        move = chess.Move.from_uci(first["uci"])
+    if chosen:
+        move = chess.Move.from_uci(chosen["uci"])
         if move in board.legal_moves:
-            best = {"uci": first["uci"], "san": board.san(move), "category": first.get("category"),
-                    "dtm": first.get("dtm"), "dtz": first.get("dtz")}
-    return {"category": data.get("category"), "dtm": data.get("dtm"), "dtz": data.get("dtz"), "best": best,
-            "source": "tablebase"}
+            best = {"uci": chosen["uci"], "san": board.san(move),
+                    "category": endgame_opponent.plain_category(chosen.get("category"), ignore_fifty),
+                    "dtm": chosen.get("dtm"), "dtz": chosen.get("dtz")}
+    return {"category": endgame_opponent.plain_category(data.get("category"), ignore_fifty), "dtm": data.get("dtm"),
+            "dtz": data.get("dtz"), "best": best, "source": "tablebase"}

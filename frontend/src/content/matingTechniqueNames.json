@@ -1,0 +1,98 @@
+{
+ "kp": {
+  "en": "King and pawn against king",
+  "uk": "Король і пішак проти короля"
+ },
+ "kq": {
+  "en": "Queen against king",
+  "uk": "Ферзь проти короля"
+ },
+ "kr": {
+  "en": "Rook against king",
+  "uk": "Тура проти короля"
+ },
+ "krr": {
+  "en": "Two rooks against king",
+  "uk": "Дві тури проти короля"
+ },
+ "kbb": {
+  "en": "Two bishops against king",
+  "uk": "Два слони проти короля"
+ },
+ "kbn": {
+  "en": "Bishop and knight against king",
+  "uk": "Слон і кінь проти короля"
+ },
+ "kqkr": {
+  "en": "Queen against rook",
+  "uk": "Ферзь проти тури"
+ },
+ "kqkb": {
+  "en": "Queen against bishop",
+  "uk": "Ферзь проти слона"
+ },
+ "kqkn": {
+  "en": "Queen against knight",
+  "uk": "Ферзь проти коня"
+ },
+ "kqkp": {
+  "en": "Queen against an advanced pawn",
+  "uk": "Ферзь проти просунутого пішака"
+ },
+ "kqkbb": {
+  "en": "Queen against two bishops",
+  "uk": "Ферзь проти двох слонів"
+ },
+ "kqknn": {
+  "en": "Queen against two knights",
+  "uk": "Ферзь проти двох коней"
+ },
+ "krkp": {
+  "en": "Rook against pawn",
+  "uk": "Тура проти пішака"
+ },
+ "krbkr": {
+  "en": "Rook and bishop against rook",
+  "uk": "Тура і слон проти тури"
+ },
+ "knnkp": {
+  "en": "Two knights against a pawn",
+  "uk": "Два коні проти пішака"
+ },
+ "kbbkn": {
+  "en": "Two bishops against a knight",
+  "uk": "Два слони проти коня"
+ },
+ "hold_krkn": {
+  "en": "Knight against rook",
+  "uk": "Кінь проти тури"
+ },
+ "hold_krkb": {
+  "en": "Bishop against rook",
+  "uk": "Слон проти тури"
+ },
+ "hold_krbkr": {
+  "en": "Rook against rook and bishop",
+  "uk": "Тура проти тури і слона"
+ },
+ "hold_krnkr": {
+  "en": "Rook against rook and knight",
+  "uk": "Тура проти тури і коня"
+ },
+ "hold_kpk": {
+  "en": "King against king and pawn",
+  "uk": "Король проти короля і пішака"
+ },
+ "hold_kqkp": {
+  "en": "Pawn on the seventh against a queen",
+  "uk": "Пішак на сьомій проти ферзя"
+ },
+ "hold_kbpk": {
+  "en": "Against the wrong bishop",
+  "uk": "Проти «неправильного» слона"
+ },
+ "hold_krpkr": {
+  "en": "Rook against rook and pawn",
+  "uk": "Тура проти тури і пішака"
+ }
+}

@@ -166,6 +166,7 @@ export const en = {
             exam: 'Diagnostic exam',
             repertoire: 'Opening repertoire',
             coachGames: "Coaches' games",
+            matingTechnique: 'Mating technique',
             liveGames: 'Live games',
             library: 'Game library',
             leaderboard: 'Leaderboard',
@@ -2959,6 +2960,21 @@ export const en = {
         thinking: 'The opponent is thinking…',
         engineFallback: 'The endgame tablebases are unavailable right now: the opponent moves by the engine\'s evaluation, without the distance to mate.',
         again: 'Start again',
+        level: {
+            label: 'Computer level',
+            novice: 'Novice',
+            club: 'Club player',
+            strong: 'Strong',
+            perfect: 'Perfect',
+            noviceInfo: 'The best move one time in five; it never spoils its result.',
+            clubInfo: 'The best move half the time; it never spoils its result.',
+            strongInfo: 'The best move four times in five.',
+            perfectInfo: 'Always the best move by the endgame tables.',
+        },
+        fifty: {
+            counter: 'Moves without a capture or a pawn move: {moves} of 50',
+            note: 'Past 50 moves: a game could be drawn here. The trainer plays on.',
+        },
         goals: {
             mate: {section: 'Mates', task: 'Playing {side}, deliver mate within {limit} moves.'},
             promote: {section: 'Promote a pawn', task: 'Playing {side}, queen a pawn without letting the win slip (within {limit} moves).'},
@@ -3615,6 +3631,25 @@ export const en = {
             threefold_repetition: 'threefold repetition', fifty_moves: 'fifty moves without captures and pawn moves',
             fivefold_repetition: 'fivefold repetition', seventyfive_moves: 'seventy-five moves without captures and pawn moves'},
         castlingHint: 'Castling: click your king, then the rook you castle with. As in ordinary chess, the king ends up on the g- or c-file and the rook next to it.',
+    },
+    mating: {
+        title: 'Mating technique in the endgame',
+        intro: 'Won endings to mate and hard ones to hold against the computer: each time a new setup, checked by the endgame tables. The 50-move rule does not stop the play.',
+        setups: 'Setups: {count}',
+        setup: 'Setup {n} of {total}',
+        newSetup: 'New setup',
+        groups: {
+            basic: 'Basic mates',
+            queen: 'Queen against pieces',
+            rook: 'Rook and minor pieces',
+            beyondFifty: 'Longer than 50 moves',
+            hold: 'Hold the draw',
+        },
+        // Only the sections whose idea the card names do not tell (the others listed their cards again).
+        groupIntros: {
+            beyondFifty: 'Wins where the mate takes over 50 moves: in a game the 50-move rule would draw them.',
+            hold: 'You are the weaker side: do not let the computer win.',
+        },
     },
     miniGames: {
         title: 'Coaches\' games',
