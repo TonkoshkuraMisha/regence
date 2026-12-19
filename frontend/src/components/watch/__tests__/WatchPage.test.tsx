@@ -93,6 +93,8 @@ describe('Watch', () => {
             base_time_ms: 180000, increment_ms: 2000, spectators_count: 3, white_provisional: false, black_provisional: true}]);
         renderPage();
         expect(await screen.findByTestId('watch-live')).toHaveTextContent('a (1500) — b (1490?)');
+        // Two columns on a wide window, so more games are seen at once (owner request 19.12).
+        expect(screen.getByTestId('watch-live')).toHaveClass('xl:grid-cols-2');
     });
 
     it('the archive: filters go into the request, paging', async () => {
