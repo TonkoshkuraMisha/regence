@@ -343,6 +343,11 @@ describe('a tournament in a historical field', () => {
         expect(screen.getByTestId('tournament-status')).toHaveTextContent('2');
         expect(screen.getByTestId('tournament-status')).toHaveTextContent('6');
         const rows = screen.getByTestId('crosstable').querySelectorAll('tbody tr');
+        // A wide window puts the table and the games side by side (owner request 19.12).
+        const body = screen.getByTestId('tournament-body');
+        expect(body.className).toContain('xl:grid-cols-');
+        expect(body).toContainElement(screen.getByTestId('crosstable'));
+        expect(body).toContainElement(screen.getByTestId('round-1'));
         // Keres against Botvinnik: a win and a draw — both in one cell.
         expect(rows[0]).toHaveTextContent('Keres');
         expect(rows[0].querySelectorAll('td')[3]).toHaveTextContent('1 ½');

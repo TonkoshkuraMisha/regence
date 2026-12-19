@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/components/arena/ArenaChat.tsx ---
-// The tournament chat (owner request 13.12.2026): one conversation of an arena's participants, under the standings on the
+// The tournament chat (owner request 13.12.2026): one conversation of an arena's participants, under the standings (beside them on a wide window, owner request 19.12) on the
 // arena page. Data: GET /arenas/{id}/chat (lines newer than the last id this page has, every CHAT_POLL_MS while the tab
 // is visible and the arena runs - a finished arena is read once, like its table, task 39.13) and POST /arenas/{id}/chat (src/api/arenas.py, src/services/arena_chat.py). The server decides everything:
 // who may write (can_write - a participant, not a child, not chat-banned), what a child sees (nothing: kid_mode), whose
@@ -96,7 +96,7 @@ export function ArenaChat({arenaId, live}: { arenaId: number; live: boolean }) {
             ) : (
                 <>
                     {lines.length === 0 ? <p className="text-sm text-boxwood/70" data-testid="arena-chat-empty">{t('arenas.chat.empty')}</p> : (
-                        <ol ref={listRef} className="max-h-64 overflow-y-auto flex flex-col gap-1 text-sm" data-testid="arena-chat-lines"
+                        <ol ref={listRef} className="max-h-64 xl:max-h-[50dvh] overflow-y-auto flex flex-col gap-1 text-sm" data-testid="arena-chat-lines"
                             onScroll={(e) => {
                                 const list = e.currentTarget;
                                 atBottomRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < SCROLL_SLACK_PX;

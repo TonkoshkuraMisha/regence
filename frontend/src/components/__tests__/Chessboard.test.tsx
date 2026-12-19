@@ -307,6 +307,9 @@ describe('premove', () => {
         clickSquare('e5');
 
         expect(screen.getByText(/Premove: e7 → e5/)).toBeInTheDocument();
+        // The bar lies over the move list from a zero-height holder: setting it moves nothing (owner request 19.12).
+        expect(screen.getByTestId('premove-holder')).toHaveClass('h-0');
+        expect(screen.getByTestId('premove-bar')).toHaveClass('absolute');
 
         // The bot replies, the premove must be executed automatically.
         await act(async () => {
@@ -317,8 +320,8 @@ describe('premove', () => {
             expect(screen.queryByText(/Premove:/)).not.toBeInTheDocument();
         });
         expect(screen.getByText('e5')).toBeInTheDocument();
-        // The bar keeps its place while the game goes on, so the column does not jump on every premove.
-        expect(screen.getByTestId('premove-bar')).toHaveClass('invisible');
+        // Played, the bar is gone and leaves no blank strip: the move list keeps the whole height.
+        expect(screen.queryByTestId('premove-holder')).toBeNull();
     });
 
     it('a chain: the second premove — with the piece from the first one\'s square, executed one by one', async () => {
