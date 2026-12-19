@@ -12,7 +12,7 @@ from sqlalchemy import func, select, text
 
 from src.models.social import DirectMessage, Notification
 from src.models.user import User
-from src.services import direct_messages, notifications
+from src.services import direct_messages, email_links, notifications
 
 pytestmark = [
     pytest.mark.integration,
@@ -51,3 +51,17 @@ async def test_the_unread_counts_read_only_the_unread_rows(pg):
         badge = select(func.count()).select_from(DirectMessage).where(*direct_messages._unread_for(me.id))
         assert await db.scalar(badge) == UNREAD_ROWS
         assert "ix_direct_messages_unread" in await _plan(db, badge)
+
+
+async def test_an_address_lookup_reads_the_lower_email_index(pg):
+    """
+    Task 39.98: password reset (without login) and the address check filter on lower(email) (email_links.address_is);
+    the plain index on email cannot serve that expression, so each request read the whole users table.
+    """
+    async with pg() as db:
+        db.add_all([User(username=f"addr_{i}", hashed_password="pw", email=f"player{i}@example.com") for i in range(200)])
+        await db.commit()
+        await db.execute(text("ANALYZE users"))
+        lookup = select(User.id).where(email_links.address_is("player7@example.com"))
+        assert await db.scalar(lookup) is not None
+        assert "ix_users_email_lower" in await _plan(db, lookup)

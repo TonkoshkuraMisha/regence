@@ -198,6 +198,10 @@ class User(Base):
 # this
 # expression every such query read the whole table (database audit 29.1).
 Index("ix_users_username_lower", func.lower(User.username))
+# Password reset (without login) and the address check look a confirmed e-mail up case-insensitively
+# (email_links.address_is): the plain index on email cannot serve lower(email), so each request read the whole table
+# (task 39.98).
+Index("ix_users_email_lower", func.lower(User.email))
 
 # Leaderboards (task 29.2): the top of a rating category among ranked players (player_kinds.ranked_players). The
 # condition is the same as the query's, so the database reads the index from the top instead of sorting every row of

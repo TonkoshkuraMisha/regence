@@ -3,7 +3,9 @@
 Moderation (task 17.4).
 
 * Report: against a player (reason: unfair play, abuse, spam, other) or against a chat message (a copy of the text).
-  One open report from one player against another; against oneself - not allowed.
+  One open report from one player against another; against oneself - not allowed. Every request a player files
+  (reports, appeals, translation suggestions; sponsors.claim too) takes the player's advisory lock
+  (REQUEST_LOCK_NAMESPACE) before its "already open?" check, so a double click or two tabs open one (39.93, 39.98).
 * The unfair-play flag is set ONLY by a moderator (task 35.5, owner decision 7.5: a false ban is worse than a missed
   cheater). The automation (src/services/anticheat.py) only files a review request (cheat_review) into the queue; a
   flagged player can file an appeal (one open at a time).
@@ -59,7 +61,13 @@ from src.db.dialect import dialect_insert, xact_lock
 from src.models.arena import Arena
 from src.models.base import Base
 from src.models.club import Club, ClubAssignment, ClubMember
-from src.models.moderation import OPEN_CHEAT_REVIEW_WHERE, OWNER_ACTIONS, ModerationLogEntry, Report
+from src.models.moderation import (
+    OPEN_CHEAT_REVIEW_WHERE,
+    OWNER_ACTIONS,
+    REQUEST_LOCK_NAMESPACE,
+    ModerationLogEntry,
+    Report,
+)
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.team import Team
 from src.models.user import User
@@ -108,8 +116,6 @@ NOTE_MAX = 300  # the longest moderator note (moderation_actions.note)
 # How many open requests one queue answer lists, the oldest first (task 39.93: every held text adds one, so the list
 # had no bound); the moderator sees the total and the next ones once these are decided.
 QUEUE_PAGE = 100
-# The advisory-lock namespace of moderation.report (src/db/dialect.xact_lock): one reporter's reports one at a time.
-REPORT_LOCK_NAMESPACE = 3993
 # Decisions on the fair-play flag: the player is told either way, with the moderator's note (task 36.5).
 FLAG_ACTIONS = ("mark_cheater", "clear_cheater")
 FAIR_PLAY_NOTICE = "fair_play_flag"
@@ -190,7 +196,7 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
     # report and both added one. An advisory lock, not the reporter's row: a row lock could deadlock against a moderator's
     # decision that locks the same players by id (rating_ledger), and it is taken after the Redis checks above, so it is
     # held only for the check and the insert.
-    await xact_lock(db, REPORT_LOCK_NAMESPACE, reporter.id)
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, reporter.id)
     exists = await db.scalar(select(Report.id).where(
         Report.reporter_id == reporter.id, Report.target_id == target.id, Report.status == "open"))
     if exists is not None:
@@ -271,6 +277,7 @@ async def suggest_translation(db: AsyncSession, user: User, language: str, key: 
     if language not in LANGUAGES or not key or not suggestion:
         raise DomainError("report_invalid")
     subject = f"{language}:{key}"[:200]
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, user.id)  # a double click opens one request (task 39.98)
     exists = await db.scalar(select(Report.id).where(
         Report.reporter_id == user.id, Report.kind == "translation", Report.subject == subject, Report.status == "open"))
     if exists is not None:
@@ -287,6 +294,7 @@ async def appeal(db: AsyncSession, user: User, comment: str | None) -> Report:
     """Appeal of a player flagged for unfair play; one can be open at a time."""
     if not user.is_cheater:
         raise DomainError("appeal_not_flagged")
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, user.id)  # a double click opens one appeal (task 39.98)
     exists = await db.scalar(select(Report.id).where(
         Report.target_id == user.id, Report.kind == "appeal", Report.status == "open"))
     if exists is not None:
@@ -318,6 +326,7 @@ async def decision_appeal(db: AsyncSession, user: User, report_id: int, comment:
             or decision.resolved_at is None or _aware(decision.resolved_at) + window < (now or _now()):
         raise DomainError("decision_appeal_invalid")
     subject = f"report:{decision.id}"
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, user.id)  # only the target appeals: one lock per player (task 39.98)
     exists = await db.scalar(select(Report.id).where(Report.kind == DECISION_APPEAL, Report.subject == subject))
     if exists is not None:
         raise DomainError("report_duplicate")
@@ -639,6 +648,9 @@ async def report_text(db: AsyncSession, reporter: User, subject: str, reason: st
         raise DomainError("report_not_found")
     kind, key = _parse_subject(subject)
     normalized = f"{kind}:{key}"
+    # The same lock as report (task 39.98): a double click opens one request, and a report on the player and one on
+    # their text are ordered, so whichever comes second sees the first.
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, reporter.id)
     exists = await db.scalar(select(Report.id).where(
         Report.reporter_id == reporter.id, Report.subject == normalized, Report.status == "open"))
     if exists is not None:
