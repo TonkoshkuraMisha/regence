@@ -568,9 +568,10 @@ export function ArenaBanner() {
     if (!arena) return null;
     return (
         <Link to={`/arenas/${arena.id}`} data-testid="arena-banner"
-              className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 pb-2 text-xs text-boxwood/75 hover:text-amber-200 transition">
-            <span className="flex items-center gap-1 min-w-32 font-semibold text-amber-200/90 truncate"><Swords size={13} className="shrink-0"/> {arenaName(arena, t, false)}</span>
-            <span className="ml-auto">{timing(arena, now, t)}</span>
+              // One line (owner bug report 19.12.2026: the hall's lobby needs the height); a long name or time gives way.
+              className="flex items-center gap-2 px-1 pb-1.5 text-xs text-boxwood/75 hover:text-amber-200 transition min-w-0">
+            <span className="flex items-center gap-1 font-semibold text-amber-200/90 truncate"><Swords size={13} className="shrink-0"/> {arenaName(arena, t, false)}</span>
+            <span className="ml-auto truncate text-right" title={timing(arena, now, t)}>{timing(arena, now, t)}</span>
         </Link>
     );
 }

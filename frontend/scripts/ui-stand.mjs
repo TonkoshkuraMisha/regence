@@ -14,7 +14,8 @@
 // up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end), --path (default "/": another
 // page opened during the live game), --click (a data-testid clicked before the shot), --idle (no live game: the hall as a
 // player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
-// calendar with a quarter of games, open challenges, games in progress with bots and three bot tournaments waiting), --tournament (a tournament with bots where the player's game waits, at
+// calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
+// running arena), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -49,6 +50,11 @@ const QUEUE = ['Kosh_from_Vorlon', 'Morphy_fan', 'Tal1960'].map((username, i) =>
     rating: 1400 + i * 50, base_time_ms: 180_000, increment_ms: 2_000, rated: true, category: 'blitz'}));
 const READY = [1883, 1911, 1870].map((year, i) => ({id: 50 + i, format: 'round_robin', size: 8, status: 'active',
     created_at: new Date().toISOString(), my_place: null, event_key: null, current_round: 2 + i, my_game_ready: true}));
+/** --hall: the running arena the lobby announces (GET /arenas/current), as in the owner's report of 19.12. */
+const HALL_ARENA = {id: 42, schedule_key: null, format: 'arena', status: 'running', base_time_ms: 180_000,
+    increment_ms: 2_000, starts_at: new Date(Date.now() - 3_000_000).toISOString(),
+    ends_at: new Date(Date.now() + 330_000).toISOString(), last_start_at: new Date(Date.now() + 30_000).toISOString(),
+    players: 18};
 /** --tournament: GET /tournaments/7 - a round robin with the player's game of round 1 waiting (open --path /tournaments/7). */
 const seat = (n, kind, botKey, rating) => ({seat: n, kind, bot_key: botKey, user_id: kind === 'user' ? 1 : null,
     personality_name: null, rating, place: null, eliminated_round: null, config: null});
@@ -91,7 +97,7 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
-        ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY} : {}),
+        ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA}} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
     };
     if (opt.hall && path.endsWith('/activity')) {
