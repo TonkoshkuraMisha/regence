@@ -315,7 +315,7 @@ export function ArenaPage() {
     const mine = myName ? arena.standings.find((s) => s.username === myName) : undefined;
 
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arena-page">
+        <div className="w-full max-w-4xl xl:max-w-7xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arena-page">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h1 className="text-2xl font-bold text-amber-200">{arenaName(arena, t)}</h1>
                 <span className="font-mono text-amber-300" data-testid="arena-timing">{timing(arena, now, t)}</span>
@@ -386,6 +386,11 @@ export function ArenaPage() {
             {!arena.match && arena.status === 'finished' && arena.summary && arena.standings.some((s) => s.games > 0) && (
                 <ArenaPodium standings={arena.standings} summary={arena.summary}/>
             )}
+            {/* A wide window puts the standings beside the chat, the rules and the conferences, so the whole arena is
+                seen without scrolling the page (owner request 19.12); a narrow one keeps the chat right after the
+                standings (owner request 13.12). */}
+            <div className={arena.match ? 'contents' : 'flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start'}
+                 data-testid="arena-body">
             {!arena.match && <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                 <h2 className="font-bold text-amber-200 mb-2 flex flex-wrap items-baseline justify-between gap-2">
                     <span className="flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</span>
@@ -396,7 +401,7 @@ export function ArenaPage() {
                     )}
                 </h2>
                 {arena.standings.length === 0 ? <p className="text-sm text-boxwood/70">{t('arenas.empty')}</p> : (
-                    <table className="data-table w-full text-sm" data-testid="arena-standings">
+                    <table className="data-table data-table-compact w-full text-sm" data-testid="arena-standings">
                         <thead>
                             <tr className="text-boxwood/70 text-left">
                                 <th>#</th><th>{t('arenas.player')}</th><th className="text-right">{t('arenas.score')}</th>
@@ -454,6 +459,7 @@ export function ArenaPage() {
                 {arena.standings.length > 0 && <ArenaTiebreakNote codes={arena.tiebreaks}/>}
             </section>}
             {/* The participants' chat comes right after the standings (owner request 13.12.2026). */}
+            <div className={arena.match ? 'contents' : 'flex flex-col gap-4 min-w-0 xl:sticky xl:top-2'} data-testid="arena-side">
             {getToken() && !arena.match && <ArenaChat arenaId={id} live={arena.status !== 'finished'}/>}
             <p className="text-sm text-boxwood/80" data-testid="arena-rules">{t(arena.format === 'match' ? 'arenas.matchRules' : arena.format === 'swiss' ? 'arenas.swissRules' : 'arenas.rules')}</p>
             {arena.berserk && <p className="text-sm text-boxwood/80" data-testid="arena-berserk-rule">{t('arenas.berserkRule')}</p>}
@@ -484,6 +490,8 @@ export function ArenaPage() {
                     </table>
                 </section>
             )}
+            </div>
+            </div>
             {celebrating && podium !== null && (
                 <TournamentCelebration place={podium} title={arenaName(arena, t)}
                                        size={arena.standings.filter((s) => s.games > 0 && !s.bot).length} onClose={closeCelebration}
