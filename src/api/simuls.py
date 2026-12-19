@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
-from src.api.route_params import RowId
+from src.api.route_params import BodyInt, RowId
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -46,7 +46,7 @@ async def _shown(db: AsyncSession, viewer: User, payload: JsonObject) -> JsonObj
 
 
 class SimulRequest(BaseModel):
-    boards: int = Field(..., description="How many players the host takes on (simuls.MIN_BOARDS..MAX_BOARDS)")
+    boards: BodyInt = Field(..., description="How many players the host takes on (simuls.MIN_BOARDS..MAX_BOARDS)")
     color: Literal["white", "black"] = "white"
 
 

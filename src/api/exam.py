@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
@@ -24,7 +25,7 @@ MAX_LINE = 20
 
 class Answer(BaseModel):
     """The answer to a position: the player's moves in order (moves); move is the former "single move" format."""
-    id: int = Field(..., ge=1)
+    id: int = Field(..., ge=1, le=MAX_NUMERIC_ID)
     move: UciMove | None = None
     moves: list[UciMove] | None = Field(None, max_length=MAX_LINE)
 
@@ -33,7 +34,7 @@ class Answer(BaseModel):
 
 
 class MoveIn(BaseModel):
-    id: int = Field(..., ge=1)
+    id: int = Field(..., ge=1, le=MAX_NUMERIC_ID)
     moves: list[UciMove] = Field(..., min_length=1, max_length=MAX_LINE)
 
 
