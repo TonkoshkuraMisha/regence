@@ -1,16 +1,22 @@
 """
 Engine and content defects of the second cold pass (task 45.18):
 - a full review is recomputed on request (force) only for the game's players and moderators - it occupies a pool engine
-  for up to a minute, anyone else gets the stored review (403 not_a_player);
+  for up to a minute, anyone else gets the stored review (403 not_a_player); while it waits for the game's lock it
+  holds no pool connection (task 39.98);
 - the tablebase cache key leaves out the full-move number (the same position at another move number was a new request
   to the external server), but keeps the half-move clock, which decides "cursed" and "maybe" results;
 - en passant takes a pawn that is not on the target square: game_engine.captured_piece reports it, so the mentor's
   "the capture pays off" check and the drill generator no longer count it as taking nothing.
 """
 
+from contextlib import asynccontextmanager
+
 import chess
 import pytest
 
+from src.api import analysis as analysis_api
+from src.db.session import get_db
+from src.main import app
 from src.models.game import Game, GameStatus
 from src.services import analysis_service, tablebase
 from src.services.drill_generator import _capture_moves
@@ -69,6 +75,35 @@ async def test_only_a_player_or_a_moderator_may_force_a_recomputation(client, db
     for token in (token_user_1, create_user_token(moderator)):
         assert client.post(f"{API}/{finished.id}?force=true", headers=auth(token)).status_code == 200
     assert len(review) == 3
+
+
+async def test_a_forced_review_waits_for_the_game_lock_without_holding_a_connection(client, monkeypatch, finished,
+                                                                                    review, token_user_1):
+    """
+    Task 39.98: the force branch read the game and the player and then waited for the game's lock - as long as another
+    request's whole review - with that read transaction, and so a pool connection, still open.
+    """
+    sessions: list = []
+    test_db = app.dependency_overrides[get_db]                       # the test session (tests/conftest.py)
+
+    async def recording_db():
+        async for session in test_db():
+            sessions.append(session)
+            yield session
+
+    held_while_waiting: list[bool] = []
+    real_lock = analysis_api._game_analysis_lock
+
+    @asynccontextmanager
+    async def observed_lock(game_id):
+        held_while_waiting.append(sessions[-1].in_transaction())
+        async with real_lock(game_id):
+            yield
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, recording_db)
+    monkeypatch.setattr(analysis_api, "_game_analysis_lock", observed_lock)
+    assert client.post(f"{API}/{finished.id}?force=true", headers=auth(token_user_1)).status_code == 200
+    assert held_while_waiting == [False]
 
 
 def test_the_tablebase_cache_ignores_the_move_number_but_not_the_half_move_clock(client, monkeypatch):

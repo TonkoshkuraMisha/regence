@@ -6,6 +6,7 @@ is a refusal the caller can act on, never a silently weaker answer.
 - a draw offer to a bot with every engine busy answers 503 engine_busy, not a server error (500);
 - a tournament game whose simulation meets a busy pool is released, so the task's retry plays it at once instead of
   waiting out the claim timeout;
+- an engine that dies on a draw offer or a position evaluation is 503 engine_busy too, and the pool drops it (39.98);
 - every engine search in src/ carries a time limit (python-chess applies its timeout only to a Limit with time);
 - an engine that starts but cannot be configured is closed, not leaked.
 CI has no Stockfish binary: the engine and the pool are replaced by doubles that raise the pool's own errors.
@@ -14,16 +15,19 @@ CI has no Stockfish binary: the engine and the pool are replaced by doubles that
 import ast
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import chess
+import chess.engine
 import pytest
 
 from src.models.tournament import TournamentGame
+from src.services import analysis_service as analysis_service_module
 from src.services import move_check
 from src.services import tournament_simulation as sim
 from src.services.bots import BOT_INSTANCES
 from src.services.bots import base as bots_base
-from src.services.engine_pool import EngineBusyError, EnginePool, EngineUnavailableError
+from src.services.engine_pool import EngineBusyError, EngineFailedError, EnginePool, EngineUnavailableError
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 # A middlegame no opening book knows, so the bot has to ask the engine.
@@ -60,6 +64,49 @@ def test_a_draw_offer_with_every_engine_busy_is_a_503_not_a_server_error(client,
     monkeypatch.setattr(move_check, "engine_evaluate", busy)
     answer = client.post(f"{API}/draw-offer", json={"bot_id": BOT_ID, "fen": MIDDLEGAME, "bot_color": "black"})
     assert answer.status_code == 503 and answer.json()["detail"]["code"] == "engine_busy"
+
+
+class _DyingEngine:
+    """An engine whose process dies on the first command, the way an OOM-killed Stockfish does."""
+
+    id = {"name": "Stockfish 17"}
+
+    def analyse(self, *_args, **_kwargs):
+        raise chess.engine.EngineTerminatedError("engine process died unexpectedly (exit code: -9)")
+
+
+def _dying_pool(dropped: list[type[BaseException]]):
+    """A pool double that hands out _DyingEngine and records what its with block ended with, like EnginePool.acquire."""
+    @contextmanager
+    def acquire(*_args, **_kwargs):
+        try:
+            yield _DyingEngine()
+        except BaseException as exc:
+            dropped.append(type(exc))
+            raise
+
+    return SimpleNamespace(acquire=acquire)
+
+
+def test_a_draw_offer_whose_engine_dies_is_a_503_not_a_server_error(client, monkeypatch):
+    """Task 39.98: move_check caught only EngineUnavailableError, so a dead engine was a 500 here and in the mentor."""
+    dropped: list[type[BaseException]] = []
+    monkeypatch.setattr(move_check, "resolve_stockfish_path", lambda *a, **k: __file__)
+    monkeypatch.setattr(move_check, "get_engine_pool", lambda _path: _dying_pool(dropped))
+    monkeypatch.setattr(move_check, "_ENGINE_VERSIONS", {})          # no cached evaluation answers for the engine
+    answer = client.post(f"{API}/draw-offer", json={"bot_id": BOT_ID, "fen": MIDDLEGAME, "bot_color": "black"})
+    assert answer.status_code == 503 and answer.json()["detail"]["code"] == "engine_busy"
+    assert dropped == [EngineFailedError]                             # the pool sees the failure and drops the engine
+
+
+def test_a_position_evaluation_whose_engine_dies_is_a_503_not_a_server_error(client, monkeypatch):
+    """The follow-up of task 39.97: analyze_position caught only EngineUnavailableError as well."""
+    dropped: list[type[BaseException]] = []
+    monkeypatch.setattr(analysis_service_module, "resolve_stockfish_path", lambda *a, **k: __file__)
+    monkeypatch.setattr(analysis_service_module, "get_engine_pool", lambda _path: _dying_pool(dropped))
+    answer = client.post("/api/v1/analysis/position", json={"moves": ["e4"]})
+    assert answer.status_code == 503 and answer.json()["detail"]["code"] == "engine_busy"
+    assert dropped == [EngineFailedError]
 
 
 @pytest.mark.asyncio
