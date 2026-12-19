@@ -15,7 +15,7 @@
 // page opened during the live game), --click (data-testids clicked in order before the shot, comma-separated), --idle (no live game: the hall as a
 // player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
-// running arena, whose page is --path /arenas/42), --tournament (a tournament with bots where the player's game waits, at
+// running arena, whose page is --path /arenas/42, and the data of /arenas, /conferences, /teams, /leaderboard and /watch), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -73,6 +73,31 @@ const HALL_ARENA_CHAT = {can_write: true, lines: ARENA_NAMES.slice(0, 9).map((fr
 const BOT_GAMES = ARENA_NAMES.slice(0, 9).map((username, i) => ({username, bot_id: ['morphy', 'tal', 'capablanca'][i % 3],
     player_color: i % 2 ? 'black' : 'white', fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
     last_move: 'g8f6', move_number: 4 + i}));
+/** --hall: the list pages (owner request 19.12, scroll review): arenas, the arena league, conferences, teams, leaders. */
+const at = (minutes) => new Date(Date.now() + minutes * 60_000).toISOString();
+const CONTROLS = [[60_000, 0], [180_000, 2_000], [300_000, 0], [600_000, 0], [180_000, 0], [900_000, 10_000]];
+const ARENA_LIST = Array.from({length: 14}, (_, i) => {
+    const [base, inc] = CONTROLS[i % CONTROLS.length];
+    const running = i < 4;
+    return {id: 60 + i, schedule_key: `stand-${i}`, format: 'arena', status: running ? 'running' : 'scheduled',
+        base_time_ms: base, increment_ms: inc, starts_at: at(running ? -20 : 15 * i), ends_at: at(running ? 25 : 15 * i + 45),
+        players: running ? 12 + i * 3 : i, conference: ['central', 'western', 'northern', 'southern', 'eastern'][i % 5]};
+});
+const LEADER_NAMES = [...ARENA_NAMES, ...ARENA_NAMES.map((n) => `${n}_2`), ...ARENA_NAMES.map((n) => `${n}_3`)];
+const ARENA_LEAGUE = {season: '2026-12', category: 'blitz', categories: ['bullet', 'blitz', 'rapid', 'classical'], players: 40,
+    table: ARENA_NAMES.slice(0, 10).map((username, i) => ({place: i + 1, username, score: 90 - i * 7, best: 30 - i, arenas: 6 - (i % 3)})),
+    me: null};
+const CONFERENCES = {season: '2026-12', top_players: 10, min_players: 5, suggested_country: 'UA',
+    table: ['eastern', 'central', 'western', 'northern', 'southern'].map((conference, i) => ({conference, score: 420 - i * 55, arenas: 18 - i})),
+    matches: [], conferences: ['central', 'western', 'northern', 'southern', 'eastern'].map((key, i) => ({key,
+        timezone: 'Europe/Kyiv', players: 40 - i * 5, open: true})),
+    countries: {UA: 'eastern', PL: 'central', DE: 'central', ES: 'western', NO: 'northern', IT: 'southern'},
+    me: {country: 'UA', conference: 'eastern', can_change: true}};
+const TEAM_LEAGUE = {season: '2026-12', teams: ARENA_NAMES.map((name, i) => ({id: 80 + i, name: `${name.split('_')[0]} club`,
+    members: 3 + (i % 4), points: 240 - i * 11, place: i + 1}))};
+const MY_TEAM = {team: {id: 83, name: 'KarpovMisha club', season: '2026-12', points: 207,
+    members: ARENA_NAMES.slice(0, 4).map((username, i) => ({username, points: 80 - i * 15, owner: i === 0}))}};
+const LEADERS = LEADER_NAMES.slice(0, 50).map((username, i) => ({rank: i + 1, username, rating: 2350 - i * 14, avatar: null}));
 /** --tournament: GET /tournaments/7 - a round robin with the player's game of round 1 waiting (open --path /tournaments/7). */
 const seat = (n, kind, botKey, rating) => ({seat: n, kind, bot_key: botKey, user_id: kind === 'user' ? 1 : null,
     personality_name: null, rating, place: null, eliminated_round: null, config: null});
@@ -116,7 +141,9 @@ await page.route('**/api/v1/**', (route) => {
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
-            '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES, '/arenas/42/chat': HALL_ARENA_CHAT} : {}),
+            '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
+            '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
+            '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
     };
     if (opt.hall && path.endsWith('/activity')) {
@@ -155,7 +182,7 @@ await page.waitForTimeout(Number(opt.wait));
 
 mkdirSync(opt.out, {recursive: true});
 await page.screenshot({path: `${opt.out}/page.png`});
-const box = (selector) => page.locator(selector).first().boundingBox().catch(() => null);
+const box = (selector) => page.locator(selector).first().boundingBox({timeout: 2000}).catch(() => null);
 const report = {
     window: {width: Number(opt.width), height: Number(opt.height), scale: Number(opt.scale)},
     sideColumn: await box('[data-testid="side-column"]'),
