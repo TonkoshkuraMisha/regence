@@ -140,6 +140,7 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
+        '/learn/progress': [],
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
