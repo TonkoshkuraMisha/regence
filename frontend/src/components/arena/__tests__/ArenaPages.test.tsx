@@ -281,6 +281,8 @@ describe('conference schedule and reminders (33.4)', () => {
         expect(screen.queryByTestId('arena-5-place')).toBeNull();
         // Grouped by status: running ones under "Now", the scheduled one under "Next".
         expect(screen.getByTestId('arenas-group-now')).toContainElement(screen.getByTestId('arena-3'));
+        // Two columns of arenas on a wide window (owner request 19.12).
+        expect(screen.getByTestId('arenas-group-now-list')).toHaveClass('xl:grid-cols-2');
         expect(screen.getByTestId('arenas-group-next')).toContainElement(screen.getByTestId('arena-4'));
         expect(screen.getByTestId('arenas-conference-note')).toHaveTextContent('five world conferences');
     });

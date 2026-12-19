@@ -2,7 +2,8 @@
 // Conferences (task 33.6): /conferences shows the Conference Cup of the current season (month) and the choice of one's country. The country
 // determines the conference; the player's points in any arena count for their conference. The player specifies the country themselves:
 // the hint (a country from the server or from the browser language) is only offered and is sent nowhere without a click.
-// Under the Cup are the season's conference matches and the nearest ones (ConferenceMatches.tsx).
+// Under the Cup are the season's conference matches and the nearest ones (ConferenceMatches.tsx); a wide window puts the
+// choice of one's country beside them (owner request 19.12: seen without scrolling).
 // Data: services/conferences.ts, conferencesApi.page (GET /api/v1/conferences: the Cup, the country table, one's own profile,
 // matches) and setCountry (PUT /api/v1/conferences/me); the country name comes from the browser (Intl.DisplayNames). Route is App.tsx.
 // The conference is determined only by the country; changing the conference is available no more than once per season (the rule and the can_change flag
@@ -58,7 +59,7 @@ export function ConferencesPage() {
     const myConference = data.conferences.find((c) => c.key === me?.conference);
 
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="conferences-page">
+        <div className="w-full max-w-4xl xl:max-w-7xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="conferences-page">
             <Link to="/arenas" className="text-sm text-amber-400 hover:underline">{t('arenas.title')}</Link>
             <header className="flex items-center gap-2">
                 <Globe className="text-amber-400 shrink-0"/>
@@ -81,6 +82,8 @@ export function ConferencesPage() {
                 </p>
             )}
 
+            <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start" data-testid="conferences-body">
+            <div className="flex flex-col gap-4 min-w-0">
             <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto" hidden={data.table.length === 0}>
                 <h2 className="font-bold text-amber-200 mb-2">{t('conferences.cup', {season: data.season})}</h2>
                 <table className="data-table w-full text-sm" data-testid="conference-cup">
@@ -106,8 +109,9 @@ export function ConferencesPage() {
             </section>
 
             <MatchList matches={data.matches ?? []}/>
+            </div>
 
-            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-col gap-2" data-testid="my-country">
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-col gap-2 min-w-0 xl:sticky xl:top-2" data-testid="my-country">
                 <h2 className="font-bold text-amber-200">{t('conferences.myCountry')}</h2>
                 {!loggedIn || !me ? <GuestNotice text="conferences.loginToChoose" compact/> : (
                     <>
@@ -152,6 +156,7 @@ export function ConferencesPage() {
                     </>
                 )}
             </section>
+            </div>
         </div>
     );
 }
