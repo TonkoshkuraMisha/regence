@@ -157,7 +157,7 @@ test.describe.serial('PvP in two browsers', () => {
         await move(alice, bob, 'e2', 'e4');
         await move(bob, alice, 'e7', 'e5');
 
-        await spectator.getByRole('button', {name: /Playing now \(Live\)/}).click();
+        await spectator.getByRole('button', {name: /Playing now/}).click();
         // The game row is the innermost block that has both the player names and the button.
         const watchButton = spectator.getByRole('button', {name: 'Watch'});
         const liveGame = spectator.locator('div')

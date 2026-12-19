@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import client_identity, client_ip, enforce_rate_limit, section_limit
+from src.api.route_params import RowId
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
@@ -118,7 +119,7 @@ async def create_invite(payload: InviteIn, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/invites/{invite_id}/revoke", response_model=None)
-async def revoke_invite(invite_id: int, db: AsyncSession = Depends(get_db),
+async def revoke_invite(invite_id: RowId, db: AsyncSession = Depends(get_db),
                         user: User = Depends(get_current_user)) -> JsonObject:
     """For the moderator: revoke a code - nobody can register with it any more."""
     try:
@@ -138,7 +139,7 @@ async def feedback_queue(status_filter: str | None = Query(None, alias="status",
 
 
 @router.post("/feedback/{feedback_id}/status", response_model=None)
-async def set_feedback_status(feedback_id: int, payload: FeedbackStatusIn, db: AsyncSession = Depends(get_db),
+async def set_feedback_status(feedback_id: RowId, payload: FeedbackStatusIn, db: AsyncSession = Depends(get_db),
                               user: User = Depends(get_current_user)) -> JsonObject:
     """For the moderator: change the status of a problem report (new, in_progress, done, rejected)."""
     try:

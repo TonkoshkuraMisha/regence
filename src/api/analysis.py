@@ -34,9 +34,10 @@ from src.api.deps import optional_user
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.ladder import note_ladder_analysis
 from src.api.rate_limit import DailyQuota, rate_limit, section_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError, DomainValueError
 from src.core.types import JsonObject
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.game import Game
 from src.schemas.analysis import (
     AdviceRequest,
@@ -315,7 +316,7 @@ async def check_player_move(request: MoveCheckRequest, http: Request) -> JsonObj
 @router.get("/game/{game_id}", response_model=FullGameAnalysisResponse | None,
             dependencies=[Depends(section_limit("analysis_read"))])
 async def get_cached_game_analysis(
-        game_id: int,
+        game_id: RowId,
         db: AsyncSession = Depends(get_db),
 ) -> JsonObject | None:
     """
@@ -352,7 +353,7 @@ async def get_cached_game_analysis(
                   Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check)],
 )
 async def analyze_full_game_endpoint(
-        game_id: int,
+        game_id: RowId,
         http: Request,
         force: bool = Query(default=False, description="Force recomputing the analysis"),
         db: AsyncSession = Depends(get_db),
@@ -371,6 +372,9 @@ async def analyze_full_game_endpoint(
         game = await db.get(Game, game_id)
         if game is not None and not may_recompute(await optional_user(http, db), game):
             raise DomainError("not_a_player").to_http(status.HTTP_403_FORBIDDEN)
+    # The wait for the lock can last as long as another request's whole review: the reads above (the game, the player)
+    # must not keep a pool connection meanwhile (task 39.98).
+    await end_reads(db)
     async with _game_analysis_lock(game_id):
         try:
             with engine_work("analysis"):

@@ -34,6 +34,7 @@ from src.api.rate_limit import (
 )
 from src.core.config import settings
 from src.core.errors import ApiError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.security import check_password, hash_password
 from src.core.types import JsonObject
 from src.db.session import end_reads, get_db
@@ -177,7 +178,7 @@ async def export_my_data(user: User = Depends(get_current_user), db: AsyncSessio
 
 
 @router.get("/games.pgn", response_model=None, response_class=PlainTextResponse)
-async def export_my_games_pgn(offset: int = Query(0, ge=0), user: User = Depends(get_current_user),
+async def export_my_games_pgn(offset: int = Query(0, ge=0, le=MAX_NUMERIC_ID), user: User = Depends(get_current_user),
                               db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
     """
     One's own finished games as a single PGN file (task 24.3) - to open in any chess program. Per request

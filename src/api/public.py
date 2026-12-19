@@ -32,8 +32,10 @@ from sqlalchemy.orm import aliased
 from src.api import bots as bots_api
 from src.api import profile
 from src.api.rate_limit import rate_limit
+from src.api.route_params import RowId
 from src.core.config import settings
 from src.core.errors import ApiError, DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
@@ -177,7 +179,8 @@ async def _games(db: AsyncSession, user: User, limit: int, offset: int, rated: b
 
 
 @router.get("/players/{username}/games", response_model=None)
-async def player_games(username: str, limit: int = Query(20, ge=1, le=MAX_GAMES), offset: int = Query(0, ge=0),
+async def player_games(username: str, limit: int = Query(20, ge=1, le=MAX_GAMES), offset: int = Query(0, ge=0,
+                       le=MAX_NUMERIC_ID),
                        rated: bool | None = Query(None, description="Only rated (true) or only casual"),
                        db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The player's finished games, from newest to oldest."""
@@ -189,7 +192,8 @@ async def player_games(username: str, limit: int = Query(20, ge=1, le=MAX_GAMES)
 
 
 @router.get("/players/{username}/games.pgn", response_model=None, response_class=PlainTextResponse)
-async def player_games_pgn(username: str, limit: int = Query(50, ge=1, le=MAX_PGN_GAMES), offset: int = Query(0, ge=0),
+async def player_games_pgn(username: str, limit: int = Query(50, ge=1, le=MAX_PGN_GAMES), offset: int = Query(0, ge=0,
+                           le=MAX_NUMERIC_ID),
                            rated: bool | None = Query(None), db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
     """The same games as a single PGN file."""
     user = await _player(db, username)
@@ -218,7 +222,7 @@ async def _finished_game(db: AsyncSession, game_id: int) -> Game:
 
 
 @router.get("/games/{game_id}.pgn", response_model=None, response_class=PlainTextResponse)
-async def game_pgn(game_id: int, db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
+async def game_pgn(game_id: RowId, db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
     game = await _finished_game(db, game_id)
     white, black = await db.get(User, game.white_player_id), await db.get(User, game.black_player_id)
     sides = _kid_sides(bool(white and white.kid_mode), bool(black and black.kid_mode))
@@ -227,7 +231,7 @@ async def game_pgn(game_id: int, db: AsyncSession = Depends(get_db)) -> PlainTex
 
 
 @router.get("/games/{game_id}", response_model=None)
-async def game(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def game(game_id: RowId, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A finished game: who played, the result, the time control. Games in progress are not served."""
     record = await _finished_game(db, game_id)
     white = await db.get(User, record.white_player_id)
@@ -247,7 +251,7 @@ async def leaderboard(category: RatingCategory = Query("blitz"), limit: int = Qu
 
 
 @router.get("/clubs/{club_id}/table", response_model=None)
-async def club_table(club_id: int, x_club_key: str | None = Header(None, max_length=200),
+async def club_table(club_id: RowId, x_club_key: str | None = Header(None, max_length=200),
                      db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     A club's table for the club's own website (task 41.34): per student the name, the four ratings and the games, wins,

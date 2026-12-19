@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -87,7 +88,7 @@ async def create_challenge(payload: ChallengeRequest, user: User = Depends(get_c
 
 
 @router.post("/challenges/{challenge_id}/accept", response_model=None)
-async def accept_challenge(challenge_id: int, user: User = Depends(get_current_user),
+async def accept_challenge(challenge_id: RowId, user: User = Depends(get_current_user),
                            db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.accept(db, user, challenge_id)
@@ -96,7 +97,7 @@ async def accept_challenge(challenge_id: int, user: User = Depends(get_current_u
 
 
 @router.delete("/challenges/{challenge_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def withdraw_challenge(challenge_id: int, user: User = Depends(get_current_user),
+async def withdraw_challenge(challenge_id: RowId, user: User = Depends(get_current_user),
                              db: AsyncSession = Depends(get_db)) -> None:
     """The author cancels a challenge, or the addressee declines it."""
     try:
@@ -106,7 +107,7 @@ async def withdraw_challenge(challenge_id: int, user: User = Depends(get_current
 
 
 @router.get("/games/{game_id}", response_model=None)
-async def get_game(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_game(game_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     One correspondence game for any signed-in player - but a child's game is the child's business (task 44.5): to a
     viewer the child does not follow, a game in progress is unknown (game_not_found, as in task 44.4 for live games)
@@ -125,7 +126,7 @@ async def get_game(game_id: int, user: User = Depends(get_current_user), db: Asy
 
 
 @router.post("/games/{game_id}/move", response_model=None)
-async def move(game_id: int, payload: MoveRequest, user: User = Depends(get_current_user),
+async def move(game_id: RowId, payload: MoveRequest, user: User = Depends(get_current_user),
                db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.move(db, user, game_id, payload.move, payload.ply)
@@ -134,7 +135,7 @@ async def move(game_id: int, payload: MoveRequest, user: User = Depends(get_curr
 
 
 @router.post("/games/{game_id}/resign", response_model=None)
-async def resign(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def resign(game_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.resign(db, user, game_id)
     except DomainError as exc:
@@ -142,7 +143,7 @@ async def resign(game_id: int, user: User = Depends(get_current_user), db: Async
 
 
 @router.post("/games/{game_id}/draw", response_model=None)
-async def offer_draw(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def offer_draw(game_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Offer a draw, or accept the opponent's offer."""
     try:
         return await service.offer_draw(db, user, game_id)
@@ -151,7 +152,8 @@ async def offer_draw(game_id: int, user: User = Depends(get_current_user), db: A
 
 
 @router.post("/games/{game_id}/draw/decline", response_model=None)
-async def decline_draw(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def decline_draw(game_id: RowId, user: User = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.decline_draw(db, user, game_id)
     except DomainError as exc:

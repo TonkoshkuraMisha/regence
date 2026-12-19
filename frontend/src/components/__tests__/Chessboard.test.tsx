@@ -125,8 +125,10 @@ describe('The activity calendar on the main page (owner request 03.12)', () => {
         }));
         renderChessboard();
         const stats = await screen.findByTestId('activity-stats');
-        expect(stats).toHaveTextContent('2 games today');
+        // The hall shows the folded strip (owner bug report 19.12.2026): today stands on its first line, the runs below.
+        expect(screen.getByTestId('activity-calendar')).toHaveTextContent('2 games today');
         expect(stats).toHaveTextContent('4 days in a row');
+        expect(stats).toHaveTextContent('best: 9 days');
         // Below xl the calendar goes after the lobby (visual pass, step 18); on a wide screen it keeps its place on top.
         expect(screen.getByTestId('hall-activity')).toHaveClass('order-last', 'xl:order-none');
 

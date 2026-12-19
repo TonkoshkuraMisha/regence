@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import rate_limit, section_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -325,7 +326,7 @@ async def start_time_machine(event_key: str, payload: TimeMachineStart, db: Asyn
 
 
 @router.get("/{tournament_id}", response_model=TournamentOut)
-async def get_tournament(tournament_id: int, db: AsyncSession = Depends(get_db),
+async def get_tournament(tournament_id: RowId, db: AsyncSession = Depends(get_db),
                          user: User = Depends(get_current_user)) -> TournamentOut:
     tournament = await owned(db, tournament_id, user)
     # Bot games that nobody is counting (the broker was unavailable, the worker crashed) are queued again.
@@ -348,7 +349,7 @@ class StartGameOut(BaseModel):
 
 @router.post("/{tournament_id}/games/{game_id}/start", response_model=StartGameOut)
 async def start_my_game(
-        tournament_id: int, game_id: int, if_started: Literal["report", "forfeit"] = "forfeit",
+        tournament_id: RowId, game_id: RowId, if_started: Literal["report", "forfeit"] = "forfeit",
         db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> StartGameOut:
     """
@@ -374,7 +375,7 @@ async def start_my_game(
 
 
 @router.post("/{tournament_id}/games/{game_id}/abort", response_model=None)
-async def abort_my_game(tournament_id: int, game_id: int, db: AsyncSession = Depends(get_db),
+async def abort_my_game(tournament_id: RowId, game_id: RowId, db: AsyncSession = Depends(get_db),
                         user: User = Depends(get_current_user)) -> JsonObject:
     """
     Cancel one's own tournament game before one's first move (task 44.7): it becomes unstarted again - no result, no
@@ -389,7 +390,7 @@ async def abort_my_game(tournament_id: int, game_id: int, db: AsyncSession = Dep
 
 @router.post("/{tournament_id}/withdraw", response_model=TournamentOut)
 async def withdraw_from_tournament(
-        tournament_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+        tournament_id: RowId, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> TournamentOut:
     """Withdraw from the tournament (task A.3): the player's unplayed games are losses, bots finish their games."""
     tournament = await owned(db, tournament_id, user)

@@ -17,7 +17,7 @@ from src.services.analysis_service import (
     classify_move_by_cp_loss,
     ensure_game_finished,
 )
-from src.services.engine_pool import EngineUnavailableError
+from src.services.engine_pool import EngineBusyError, EngineFailedError, EngineUnavailableError
 
 
 def test_classify_move_by_cp_loss_thresholds():
@@ -91,21 +91,20 @@ SHORT_PGN = '[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0\n'
 
 
 class _FakeEngine:
-    """Stub engine: evaluation +30 and best move e2e4; fail mode — every evaluation fails; multipv — a list answer."""
+    """Stub engine: evaluation +30 and best move e2e4; multipv — a list answer."""
 
-    def __init__(self, fail: bool = False, as_list: bool = False):
+    def __init__(self, as_list: bool = False):
         self.id = {"name": "FakeFish"}
-        self.fail = fail
         self.as_list = as_list
 
     def analyse(self, board, limit):
-        if self.fail:
-            raise chess.engine.EngineError("failure")
         info = {"score": chess.engine.PovScore(chess.engine.Cp(30), chess.WHITE), "pv": [chess.Move.from_uci("e2e4")]}
         return [info] if self.as_list else info
 
 
-def _use_engine(monkeypatch, engine=None, acquire_error: Exception | None = None):
+def _use_engine(monkeypatch, engine=None, acquire_error: Exception | None = None,
+                exits: list[type[BaseException] | None] | None = None):
+    """Puts a stub pool in place; `exits` collects the exception type each hand-out ended with (None - a clean end)."""
     class Pool:
         def acquire(self):
             class Ctx:
@@ -114,7 +113,9 @@ def _use_engine(monkeypatch, engine=None, acquire_error: Exception | None = None
                         raise acquire_error
                     return engine
 
-                def __exit__(self_inner, *exc):
+                def __exit__(self_inner, exc_type, *exc):
+                    if exits is not None:
+                        exits.append(exc_type)
                     return False
 
             return Ctx()
@@ -143,11 +144,36 @@ def test_full_game_with_engine_uses_its_scores(monkeypatch, as_list):
     assert len(report["moves"]) == 7 and report["moves"][-1]["uci"] == "h5f7"
 
 
-def test_engine_failure_on_a_position_falls_back_to_static_evaluation(monkeypatch, caplog):
-    _use_engine(monkeypatch, _FakeEngine(fail=True))
-    report = _evaluate_board_sequence_sync(SHORT_PGN, 5)
-    assert len(report["moves"]) == 7
-    assert "Engine evaluation failed, static fallback" in caplog.text
+class _DyingEngine(_FakeEngine):
+    """Answers like _FakeEngine for the first `alive` positions, then dies the way an OOM-killed process does."""
+
+    def __init__(self, alive: int):
+        super().__init__()
+        self.alive = alive
+        self.calls = 0
+
+    def analyse(self, board, limit):
+        self.calls += 1
+        if self.calls > self.alive:
+            raise chess.engine.EngineTerminatedError("engine process died unexpectedly (exit code: -9)")
+        return super().analyse(board, limit)
+
+
+@pytest.mark.parametrize("alive", [0, 3])
+def test_engine_dying_mid_review_fails_the_review_and_discards_the_engine(monkeypatch, alive):
+    """
+    Task 39.97: a failed engine evaluation used to be replaced by the static evaluator for that position and, once the
+    engine was dead, for every later one; the report still said "FakeFish", carried coach comments built on the static
+    "best moves" and was saved. Now the pass fails as a retryable EngineFailedError, and the exception leaves the
+    pool's with block, so the broken process is terminated instead of being handed out again.
+    """
+    exits: list[type[BaseException] | None] = []
+    _use_engine(monkeypatch, _DyingEngine(alive), exits=exits)
+    with pytest.raises(EngineFailedError) as caught:
+        _evaluate_board_sequence_sync(SHORT_PGN, 5)
+    assert isinstance(caught.value, EngineBusyError)               # every caller already retries or answers 503
+    assert isinstance(caught.value.__cause__, chess.engine.EngineTerminatedError)
+    assert exits == [EngineFailedError]                            # the pool saw the failure: the process is dropped
 
 
 def test_engine_unavailable_at_start_uses_static_fallback(monkeypatch):

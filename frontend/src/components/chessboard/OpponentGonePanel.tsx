@@ -3,6 +3,7 @@
 // and blitz, 60 s in rapid and classical - the server sends claim_after_ms in opponent_disconnected), then the buttons
 // "Claim the win" / "Call it a draw" and the time left until the automatic win. The data comes from useGameSocket
 // (opponentGone); the server rechecks the claim (claim_abandoned, refusal claim_too_early). Rendered by Chessboard.tsx.
+// The countdown runs on performance.now(), like opponentGone.since: the device clock does not move it (task 39.100).
 
 import {useEffect, useState} from 'react';
 import {UserX} from 'lucide-react';
@@ -17,12 +18,12 @@ const CLAIM_RETRY_MS = 3000;
 
 export function OpponentGonePanel({gone, onClaim}: { gone: OpponentGone; onClaim: (claim: 'win' | 'draw') => void }) {
     const {t} = useI18n();
-    const [now, setNow] = useState(() => Date.now());
+    const [now, setNow] = useState(() => performance.now());
     const [sent, setSent] = useState(false);
 
     useEffect(() => {
         setSent(false);
-        return everyWhileVisible(() => setNow(Date.now()), TICK_MS);   // a countdown to look at (task 48.18)
+        return everyWhileVisible(() => setNow(performance.now()), TICK_MS);   // a countdown to look at (task 48.18)
     }, [gone]);
 
     const away = now - gone.since;

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
+from src.api.route_params import RowId
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -48,7 +49,7 @@ async def my_team(db: AsyncSession = Depends(get_db), user: User = Depends(get_c
 
 
 @router.get("/{team_id}", response_model=None)
-async def get_team(team_id: int, season: str | None = Query(None, pattern=SEASON),
+async def get_team(team_id: RowId, season: str | None = Query(None, pattern=SEASON),
                    db: AsyncSession = Depends(get_db), viewer: User | None = Depends(optional_user)) -> JsonObject:
     """A team's card and roster; a child the viewer may not see is anonymous in the roster (task 44.5)."""
     try:
@@ -70,7 +71,7 @@ async def create_team(payload: TeamCreate, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/{team_id}/join", response_model=None)
-async def join_team(team_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
+async def join_team(team_id: RowId, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """Join a team; the answer is its roster as GET /teams/{id} shows it to the newcomer."""
     try:
         await league.join_team(db, user, team_id)

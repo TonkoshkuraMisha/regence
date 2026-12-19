@@ -2,11 +2,12 @@
 Statements that depend on the database dialect: PostgreSQL in production and in the integration tests, SQLite in the
 fast tests. dialect_insert gives the INSERT that supports ON CONFLICT for the session's dialect - the one way to write
 "insert unless it is already there" atomically instead of "check, then write" (used by mail suppression, the position
-index and arena reminders).
+index and arena reminders) - and xact_lock, a lock on a number for the rest of the transaction.
 """
 
 from typing import Any
 
+from sqlalchemy import text
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,3 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 def dialect_insert(db: AsyncSession, model: type[Any]) -> postgresql.Insert | sqlite.Insert:
     """INSERT with ON CONFLICT support for the session's dialect."""
     return postgresql.insert(model) if db.bind.dialect.name == "postgresql" else sqlite.insert(model)
+
+
+async def xact_lock(db: AsyncSession, namespace: int, key: int) -> None:
+    """
+    Serialize one kind of write per key (a player's id) until the transaction ends: pg_advisory_xact_lock(namespace, key).
+    Unlike a row lock it conflicts with nothing else, so it cannot deadlock against code that locks the same rows in
+    another order (review of 39.93). The namespace tells the kinds apart (each caller names its constant). SQLite, one
+    writer at a time, needs none.
+    """
+    if db.bind.dialect.name == "postgresql":
+        await db.execute(text("SELECT pg_advisory_xact_lock(:namespace, :key)"), {"namespace": namespace, "key": key})

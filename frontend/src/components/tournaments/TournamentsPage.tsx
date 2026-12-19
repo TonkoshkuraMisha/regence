@@ -265,14 +265,14 @@ function knockoutRoundName(t: ReturnType<typeof useI18n>['t'], size: number, rou
     return t(`tournaments.knockoutRounds.${fromEnd === 0 ? 'final' : fromEnd === 1 ? 'semifinal' : 'quarterfinal'}`);
 }
 
-/** Single tournament page: table (round robin, Swiss) or bracket, round schedule, player actions, diploma and celebration. */
 /**
  * Under a table: how equal points are decided, in the server's order (task 46.6). A code the catalog does not know is left
  * out rather than shown raw.
  */
 function TiebreakNote({codes}: {codes?: string[]}) {
     const {t} = useI18n();
-    const known = (codes ?? []).filter((code) => code in TIEBREAK_NAMES);
+    // Own keys only: `in` also sees the prototype's ("constructor"), which would reach t() as undefined (task 39.94).
+    const known = (codes ?? []).filter((code) => Object.hasOwn(TIEBREAK_NAMES, code));
     if (!known.length) return null;
     return (
         <p className="mt-2 text-xs text-boxwood/80" data-testid="tournament-tiebreaks">
@@ -286,6 +286,7 @@ const TIEBREAK_NAMES: Record<string, MessageKey> = {
     buchholz: 'tournaments.tiebreaks.buchholz', seed: 'tournaments.tiebreaks.seed',
 };
 
+/** Single tournament page: table (round robin, Swiss) or bracket, round schedule, player actions, diploma and celebration. */
 export function TournamentView() {
     const {t, date} = useI18n();
     const navigate = useNavigate();

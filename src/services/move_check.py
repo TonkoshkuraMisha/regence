@@ -37,7 +37,7 @@ from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.services.bots.base import resolve_stockfish_path
 from src.services.coach import HINT_STEPS, advice_for_position, comment_for_move, hint_for_position
-from src.services.engine_pool import EngineUnavailableError, get_engine_pool
+from src.services.engine_pool import ENGINE_FAILURES, EngineFailedError, EngineUnavailableError, get_engine_pool
 from src.services.game_engine import board_from_start_fen, legal_move
 
 logger = logging.getLogger(__name__)
@@ -103,7 +103,12 @@ def engine_evaluate(board: chess.Board) -> PositionEval | None:
         return None
     with get_engine_pool(sf_path).acquire() as engine:
         _ENGINE_VERSIONS[sf_path] = str(engine.id.get("name") or "unknown")
-        info = engine.analyse(board, chess.engine.Limit(depth=ENGINE_DEPTH, time=ENGINE_TIME_S))
+        try:
+            info = engine.analyse(board, chess.engine.Limit(depth=ENGINE_DEPTH, time=ENGINE_TIME_S))
+        except ENGINE_FAILURES as exc:
+            # A dead or hung engine (task 39.98): raised inside the with block, so the pool drops it, and as a kind of
+            # EngineBusyError, so the mentor and /bots/draw-offer answer 503 engine_busy instead of a 500.
+            raise EngineFailedError("Engine failed during a position check") from exc
     if isinstance(info, list):
         info = info[0]
     score = info["score"].white()
@@ -119,7 +124,8 @@ async def evaluate_cached(board: chess.Board) -> PositionEval | None:
     """
     Evaluation from the cache or from the engine (written to the cache). Redis unavailable - just compute. None - no engine
     (EngineUnavailableError); a refusal is not written to the cache. A pool that stays busy raises EngineBusyError to the
-    caller (503 engine_busy at the API, src/main.py). The calculation runs in a separate thread.
+    caller, an engine that dies or hangs on this position its kind EngineFailedError (task 39.98) - 503 engine_busy at
+    the API (src/main.py) either way. The calculation runs in a separate thread.
     """
     version = engine_version()
     if version is not None:

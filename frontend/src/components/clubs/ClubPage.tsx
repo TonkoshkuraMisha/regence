@@ -1,13 +1,13 @@
 // A coaching club page (task 25.3), route /clubs/:id. The coach sees the invite link (copy, replace the code), the
 // homework form and list, the progress table of the students, the student list with a remove button and the club
 // settings (rename, disband). A student sees the homework with checks on what is done (their own course facts), the
-// classmates and a leave button. Anyone else - a guest too - sees the public page of a listed club (task 26.2): the
+// classmates (a child the server hid from this viewer as "Hidden player", task 39.91) and a leave button. Anyone else - a guest too - sees the public page of a listed club (task 26.2): the
 // description, the coach, the number of students and the join button. Data: services/clubs.ts and
 // services/courseProgress.ts.
 
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
-import {Link, useNavigate, useParams} from 'react-router-dom';
+import {useNavigate, useParams} from 'react-router-dom';
 import {Copy, RefreshCw, School, UserMinus} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
@@ -24,6 +24,7 @@ import {HomeworkList} from './HomeworkList';
 import {TextReportButton} from '../social/Civility';
 import {ProgressTable} from './ProgressTable';
 import {ClubTableSection} from './ClubTableSection';
+import {PlayerNameLink} from '../PlayerNameLink';
 import {confirmAction} from '../../services/confirm';
 
 const FIELD = 'field';
@@ -234,10 +235,10 @@ export function ClubPage() {
             <Section title={t('clubs.members')}>
                 {view.members.length === 0 ? <p className="text-sm text-boxwood/75">{t('clubs.noStudents')}</p> : (
                     <ul className="flex flex-wrap gap-2 text-sm" data-testid="club-members">
-                        {view.members.map((name) => (
-                            <li key={name} className="flex items-center gap-1 rounded bg-black/30 px-2 py-1">
-                                <Link to={`/profile/${name}`} className="text-amber-200 hover:underline">{name}</Link>
-                                {view.is_coach && (
+                        {view.members.map((name, index) => (
+                            <li key={name ?? `hidden-${index}`} className="flex items-center gap-1 rounded bg-black/30 px-2 py-1">
+                                <PlayerNameLink name={name} className="text-amber-200 hover:underline"/>
+                                {view.is_coach && name && (
                                     <Button size="sm" variant="ghost" icon={<UserMinus size={13}/>}
                                             aria-label={t('clubs.removeStudent', {name})}
                                             onClick={() => void confirmAction(t('clubs.removeStudentConfirm', {name}))

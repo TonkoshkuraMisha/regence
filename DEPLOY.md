@@ -469,6 +469,7 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_db_sync_pending_games`, `regence_db_sync_failures_total` | games whose `games` row lags behind Redis after a failed write, and such failures (task 35.1; should be zero) |
 | `regence_engine_seconds_total{kind}`       | time the Stockfish engines are busy: `bot_move`, `analysis`, `coach`, `simulation`, `puzzles`, `other` |
 | `regence_engine_acquire_wait_seconds{kind}`, `regence_engine_busy_total{kind}` | waiting for a free engine and "pool busy" refusals |
+| `regence_engine_failures_total{kind}`      | engines that died, hung or broke the protocol while in use (the request got 503 `engine_busy`; should be about zero) |
 | `regence_active_players_today`             | players who logged in during the UTC day (HyperLogLog in Redis) |
 | `regence_celery_queue_length{queue}`       | messages in the Celery queue (`analysis`, `simulation`, `notify`) not yet taken by a worker |
 | `regence_moves_rejected_total{reason}`     | moves refused by the game state: `version_mismatch`, `ply_mismatch`, `not_your_turn`, `illegal_move`, `game_inactive` (task 35.17) |
