@@ -9,6 +9,7 @@ import {afterEach, beforeEach, describe, expect, it, vi, type Mock} from 'vitest
 import Chessboard from '../Chessboard';
 import {gameSocket} from '../../services/gameSocket';
 import {emitSocketEvent, mockFetchRouter} from '../../test/mocks';
+import {playMove} from '../../test/boardMoves';
 import {setToken} from '../../services/authToken';
 
 vi.mock('../../services/gameSocket', () => ({
@@ -74,6 +75,7 @@ beforeEach(() => {
 afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();       // a Date.now spy of a failed clock-jump test does not leak into the next one
     localStorage.clear();
 });
 
@@ -85,6 +87,26 @@ describe('actions in a game with a person', () => {
             fireEvent.click(screen.getByRole('button', {name: /Abort game/}));
         });
         expect(sendMock).toHaveBeenCalledWith('abort_game', {game_id: 5});
+    });
+
+    it('the think time sent with a move ignores a jump of the device clock (task 39.100)', async () => {
+        // time_taken_ms feeds the server's lag credit and the move telemetry: a clock an hour ahead used to send an hour
+        // (no lag credit for a fair player), one behind - 0 (an "instant" non-premove move for the anticheat).
+        renderBoard();
+        await emitAct('match_found', MATCH);
+        const wall = Date.now();
+        for (const [jump, from, to] of [[3_600_000, 'e2', 'e4'], [-3_600_000, 'd2', 'd4']] as const) {
+            vi.spyOn(Date, 'now').mockReturnValue(wall + jump);
+            await act(async () => { vi.advanceTimersByTime(2_000); });   // two seconds of thinking
+            await playMove(from, to);
+            const sent = sendMock.mock.calls.filter(([action]: [string]) => action === 'make_move').at(-1)![1];
+            expect(sent.time_taken_ms).toBeGreaterThanOrEqual(2_000);
+            expect(sent.time_taken_ms).toBeLessThan(60_000);
+            vi.mocked(Date.now).mockRestore();
+            await emitAct('move_made', {game_id: 5, state_version: jump > 0 ? 2 : 4, san: jump > 0 ? 'e5' : 'd5',
+                fen: jump > 0 ? 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
+                    : 'rnbqkbnr/ppp2ppp/8/3pp3/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3'});
+        }
     });
 
     it('a spectator leaves the view: leave_spectate, the board becomes free again', async () => {
