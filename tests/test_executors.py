@@ -85,3 +85,26 @@ def test_an_analysis_over_its_time_limit_says_so_and_is_not_retried(monkeypatch)
 
     monkeypatch.setattr(tasks, "_run", over_the_limit)
     assert tasks.analyze_game_task.apply(args=(7,)).get() == {"game_id": 7, "status": "timed_out"}
+
+
+def test_an_analysis_whose_engine_died_is_retried_like_a_busy_one(monkeypatch):
+    """Task 39.97: an engine dying mid-review is retried with a fresh one, not logged as failed and left unreviewed."""
+    from celery.exceptions import Retry
+
+    from src.services.engine_pool import EngineFailedError
+    from src.worker import tasks
+
+    def engine_died(coroutine):
+        coroutine.close()
+        raise EngineFailedError("Engine failed during the review")
+
+    retried: list[tuple[type[BaseException], int]] = []
+
+    def retry(exc, countdown):
+        retried.append((type(exc), countdown))
+        raise Retry(exc=exc, when=countdown)       # what Task.retry raises once the retry is scheduled
+
+    monkeypatch.setattr(tasks, "_run", engine_died)
+    monkeypatch.setattr(tasks.analyze_game_task, "retry", retry)
+    assert tasks.analyze_game_task.apply(args=(7,)).state == "RETRY"
+    assert retried == [(EngineFailedError, tasks.ENGINE_BUSY_RETRY_S)]

@@ -129,6 +129,16 @@ class EngineBusyError(RuntimeError):
     """All the pool's engines have been busy longer than the allowed wait time."""
 
 
+class EngineFailedError(EngineBusyError):
+    """
+    An engine failed in the middle of a piece of work: its process died (OOM, a crash), timed out or answered nonsense
+    (task 39.97). Raised inside the with block of acquire(), so the process is terminated, not handed out again. It is a
+    kind of EngineBusyError on purpose: for the caller nothing differs from a busy pool - no engine can finish this now,
+    a fresh one will on a retry - so every route already answers 503 engine_busy with Retry-After and every Celery task
+    retries. A result half computed by another evaluator is never returned in its place.
+    """
+
+
 class EnginePool:
     """
     A pool of Stockfish processes of one binary: at most size processes, idle ones are reused. acquire hands out
