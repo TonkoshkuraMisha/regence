@@ -9,7 +9,9 @@
 // components/trainers/MatingTechnique.tsx; the game itself - EndgamePlay (components/learn/EndgameTrainer.tsx).
 
 import data from './matingTechnique.json';
+import names from './matingTechniqueNames.json';
 import type {EndgameExercise} from '../components/learn/EndgameTrainer';
+import type {LocalizedText} from './lessons/format';
 
 /** Sections of the trainer's page, in their order. */
 export const MATING_GROUPS = ['basic', 'queen', 'rook', 'beyondFifty', 'hold'] as const;
@@ -23,6 +25,12 @@ export interface MatingClass {
     side: 'white' | 'black';
     positions: [string, number][];
 }
+
+/**
+ * The name of each class in both languages (matingTechniqueNames.json). Content of this lazily loaded section, not the
+ * shared catalog, which every page loads first (the first-load budget, task 36.6) - as the classics keep their texts.
+ */
+export const MATING_CLASS_NAMES = names as Record<string, LocalizedText>;
 
 /** The classes of matingTechnique.json, in the page's order. */
 export const MATING_CLASSES = data.classes as MatingClass[];

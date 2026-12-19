@@ -144,6 +144,7 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `src/services/username_lexicon.txt` | Nickname dictionary: strong roots, refused words, allowed harmless words, staff words | by hand |
 | `frontend/src/content/endgames.json` | Exercises of the endgame trainer, checked against tablebases | `scripts/build_endgames.py` |
 | `frontend/src/content/matingTechnique.json` | Position pools of the mating-technique trainer, checked against tablebases | `scripts/dev/build_mating_pool.py` |
+| `frontend/src/content/matingTechniqueNames.json` | The names of the mating-technique classes in English and Ukrainian (lazy content, out of the first load) | by hand |
 | `frontend/src/content/lessons/*.json` | School lessons in two languages (en, uk) | by hand; checked by `validate.ts` and `scripts/verify_lessons.py` |
 | `frontend/src/i18n/messages/{en,uk}.ts` | All interface texts in two languages (en, uk); English is in the first bundle, every other catalog is a chunk loaded for its language (`CATALOG_LOADERS`, task 36.13) | by hand; keys are checked by a test |
 

@@ -12,13 +12,12 @@ import {useEffect, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
 import {ArrowLeft, Check, Shuffle} from 'lucide-react';
 import {useI18n} from '../../i18n';
-import type {MessageKey} from '../../i18n';
 import {getToken} from '../../services/authToken';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
 import {readStored, writeStored} from '../../services/storage';
 import {showFailure} from '../../services/failures';
 import {EndgamePlay, progressId} from '../learn/EndgameTrainer';
-import {exerciseOf, MATING_CLASSES, MATING_GROUPS, pickPosition, remember} from '../../content/matingTechnique';
+import {exerciseOf, MATING_CLASS_NAMES, MATING_CLASSES, MATING_GROUPS, pickPosition, remember} from '../../content/matingTechnique';
 import type {MatingClass} from '../../content/matingTechnique';
 import {buttonClasses} from '../ui/Button';
 
@@ -52,7 +51,7 @@ function nextPosition(cls: MatingClass): number {
 
 /** The section list: every class with its pool size and a check when solved (signed-in players). */
 export function MatingTechniquePage() {
-    const {t} = useI18n();
+    const {t, language} = useI18n();
     const [done, setDone] = useState<Set<string>>(new Set());
     useEffect(() => {
         const token = getToken();
@@ -68,13 +67,15 @@ export function MatingTechniquePage() {
             <p className="text-boxwood/85">{t('mating.intro')}</p>
             {MATING_GROUPS.map((group) => (
                 <section key={group} className="flex flex-col gap-2" data-testid={`mating-group-${group}`}>
-                    <h2 className="font-bold text-amber-200">{t(`mating.groups.${group}.title`)}</h2>
-                    <p className="text-sm text-boxwood/80">{t(`mating.groups.${group}.intro`)}</p>
+                    <h2 className="font-bold text-amber-200">{t(`mating.groups.${group}`)}</h2>
+                    {(group === 'beyondFifty' || group === 'hold') && (
+                        <p className="text-sm text-boxwood/80">{t(`mating.groupIntros.${group}`)}</p>
+                    )}
                     <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2">
                         {MATING_CLASSES.filter((cls) => cls.group === group).map((cls) => (
                             <Link key={cls.id} to={`/train/mating/${cls.id}`} data-testid={`mating-${cls.id}`}
                                   className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
-                                <span>{t(`mating.classes.${cls.id}` as MessageKey)}</span>
+                                <span>{MATING_CLASS_NAMES[cls.id][language]}</span>
                                 <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-boxwood/70">
                                     {t('mating.setups', {count: cls.positions.length})}
                                     {done.has(classProgressId(cls)) && <Check size={16} className="text-emerald-400"/>}
@@ -90,7 +91,7 @@ export function MatingTechniquePage() {
 
 /** One class: a fresh position of its pool on EndgamePlay; "New setup" deals another. */
 export function MatingTrainerPage() {
-    const {t} = useI18n();
+    const {t, language} = useI18n();
     const {classId = ''} = useParams<{ classId: string }>();
     const cls = MATING_CLASSES.find((c) => c.id === classId);
     const [index, setIndex] = useState<number | null>(() => (cls ? nextPosition(cls) : null));
@@ -109,7 +110,7 @@ export function MatingTrainerPage() {
     return (
         <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="mating-trainer">
             <div>
-                <h1 className="text-2xl font-bold text-amber-200">{t(`mating.classes.${cls.id}` as MessageKey)}</h1>
+                <h1 className="text-2xl font-bold text-amber-200">{MATING_CLASS_NAMES[cls.id][language]}</h1>
                 <p className="text-boxwood/85" data-testid="endgame-goal">
                     {t(`endgames.goals.${exercise.goal}.task`, {limit: exercise.limit, side: t(exercise.side === 'white' ? 'endgames.white' : 'endgames.black')})}
                 </p>
