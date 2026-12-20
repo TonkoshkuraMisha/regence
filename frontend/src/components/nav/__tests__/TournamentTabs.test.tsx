@@ -2,13 +2,14 @@
 // The menu sections (Play since task 48.24, every group of six pages or more since the owner decision of 16.12.2026) and
 // the tournament tab strip (task 48.24, step 2; owner decision 16.12.2026): the pure
 // split of the menu (sectionsOf, tournamentTabs) and what a player sees - headings in the Play dropdown, the strip on the
-// four tournament pages with the current one marked, no strip on other pages.
+// four tournament pages with the current one marked and the width of the page under it, no strip on other pages.
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {describe, expect, it} from 'vitest';
 import {MainNav} from '../MainNav';
 import {TournamentTabs} from '../TournamentTabs';
 import {NAV_GROUPS, sectionsOf, tournamentTabs, visibleItems} from '../navGroups';
+import {TOURNAMENT_PAGE_WIDTH} from '../pageWidths';
 
 const play = NAV_GROUPS.find((group) => group.id === 'play')!;
 const SIGNED_IN = {signedIn: true, kidMode: false, features: {customEvents: true}};
@@ -82,6 +83,19 @@ describe('TournamentTabs', () => {
         const bots = screen.getByTestId('tournament-tabs-bots');
         expect(within(bots).getByRole('link', {name: 'Time machine'})).toHaveAttribute('aria-current', 'page');
         expect(within(bots).getByRole('link', {name: 'Tournaments with bots'})).not.toHaveAttribute('aria-current');
+    });
+
+    it('the strip takes the width of the page under it, so it lines up with that page on a wide screen', () => {
+        // /events joins the strip only when the site turns player tournaments on (not in this render)
+        for (const path of ['/arenas', '/tournaments', '/time-machine']) {
+            const {unmount} = renderAt(path);
+            const strip = screen.getByTestId('tournament-tabs');
+            for (const cls of TOURNAMENT_PAGE_WIDTH[path].split(' ')) expect(strip, path).toHaveClass(cls);
+            unmount();
+        }
+        // every page of the strip has its width (a new tab page without one would fall back to the narrow strip)
+        const pages = [...tournamentTabs(SIGNED_IN).people, ...tournamentTabs(SIGNED_IN).bots].map((item) => item.to);
+        expect(pages.filter((path) => !TOURNAMENT_PAGE_WIDTH[path])).toEqual([]);
     });
 
     it('no strip on other pages, an arena\'s own page included', () => {
