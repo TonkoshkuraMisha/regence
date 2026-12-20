@@ -5,7 +5,8 @@ import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {clock, controlLabel, secondsUntil} from '../../../services/arenas';
-import {ArenaBanner, ArenaPage, ArenasPage, WAIT_POLL_MS} from '../ArenaPages';
+import {ArenaPage, ArenasPage, WAIT_POLL_MS} from '../ArenaPages';
+import {ArenaBanner} from '../ArenaNow';
 import {notificationText} from '../../social/SocialHeader';
 import {notificationLink} from '../../../services/social';
 import type {AppNotification} from '../../../services/social';
@@ -635,10 +636,33 @@ describe('the standings are the main content (owner request 13.12.2026)', () => 
         expect(ready.length).toBeGreaterThanOrEqual(2);
     });
 
+    it('the search is a "be ready" banner whose Pause leaves the line until Play', async () => {
+        const ready = serveCountingReady({});
+        openFromGame({fromGame: true, autoSearch: true});
+        const banner = await screen.findByTestId('arena-ready-banner');
+        expect(banner).toHaveTextContent('Pairing — be ready!');
+        expect(banner).toHaveTextContent('The game opens by itself as soon as an opponent is found.');
+        expect(screen.queryByTestId('arena-paused')).toBeNull();
+        fireEvent.click(screen.getByTestId('arena-pause-search'));
+        expect(screen.queryByTestId('arena-ready-banner')).toBeNull();
+        expect(screen.getByTestId('arena-paused')).toHaveTextContent('Paused: no new opponent until you press Play.');
+        const leaves = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/leave-waiting'));
+        expect(leaves.length).toBeGreaterThanOrEqual(1);
+        const asked = ready.length;
+        await act(async () => { await vi.advanceTimersByTimeAsync(3 * WAIT_POLL_MS); });
+        expect(ready.length).toBe(asked);                     // paused: no more asking
+        fireEvent.click(screen.getByTestId('arena-play'));
+        expect(await screen.findByTestId('arena-ready-banner')).toBeInTheDocument();
+        expect(screen.queryByTestId('arena-paused')).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(ready.length).toBeGreaterThan(asked);
+    });
+
     it('back from a game by the button alone (no autoSearch), the page only shows the place', async () => {
         const ready = serveCountingReady({});
         openFromGame({fromGame: true});
         expect(await screen.findByTestId('arena-play')).toBeInTheDocument();
+        expect(screen.getByTestId('arena-paused')).toBeInTheDocument();
         await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
         expect(ready).toEqual([]);
     });

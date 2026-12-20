@@ -16,7 +16,7 @@ import type {ReactNode} from 'react';
 import {Bot, Clock, Link2, Swords, Users} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {Button, Card, CardGrid, Modal} from '../ui';
-import {ArenaPauseNotice, TournamentNowCard} from '../arena/ArenaPages';
+import {ArenaPauseNotice, TournamentNowCard} from '../arena/ArenaNow';
 
 /** Who the next game is with: a person found by matchmaking, a friend by invitation, or a bot. */
 export type Opponent = 'human' | 'friend' | 'bot';

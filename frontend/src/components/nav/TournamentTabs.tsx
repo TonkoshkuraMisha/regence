@@ -8,7 +8,7 @@ import {Link, useLocation} from 'react-router-dom';
 import {useI18n} from '../../i18n';
 import {useSiteConfig} from '../../services/beta';
 import {Glyph} from '../ui';
-import {ArenaPauseNotice} from '../arena/ArenaPages';
+import {ArenaPauseNotice} from '../arena/ArenaNow';
 import {tournamentTabs} from './navGroups';
 import type {NavViewer, TournamentSide} from './navGroups';
 

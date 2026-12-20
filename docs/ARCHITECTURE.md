@@ -440,6 +440,11 @@ For each section: what it does → files → where the data comes from → how i
   opponent, and the tournament chat; the player bars show the places as "#N". It polls the arena page every 10 s, every
   3 s after the game. Every game snapshot names its arena (`game_state.berserk_fields`, the HTTP poll included), which
   the board's way back depends on.
+- **"Pairing - be ready" and the pause on the arena page** (owner request 19.12.2026): while the page asks `ready`, a
+  banner above the table says so with its "Pause" (it leaves the line, `leave-waiting`); a paused player - that
+  "Pause" or the game's own - sees a note until "Play". The pieces other pages show (`ArenaBanner`, `TournamentNowCard`,
+  `ArenaPauseNotice`, `arenaName` / `timing` / `useNow`) are `arena/ArenaNow.tsx`, the board's first load; the pages
+  themselves (`ArenaPages.tsx`) load with their routes.
 - **Monthly league** (`arena_league.py`, `GET /arenas/league`, the block under the list on `/arenas`): the sum of arena
   points in a season (a UTC calendar month) per time-control category; Swiss arenas are not included, the categories
   are those where the schedule creates arenas (bullet, blitz). Order: points, best arena, fewer arenas. It is computed

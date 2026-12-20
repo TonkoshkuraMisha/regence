@@ -15,7 +15,7 @@ import {gzipSync} from 'node:zlib';
  * 48.10), so the budget came down from 400 to 375 KB; 16.12.2026 at 365 KB after date-fns left the client (its patterns
  * are formatted by i18n/format.ts), so 370 KB.
  */
-const FIRST_LOAD_BUDGET_KB = 370;
+const FIRST_LOAD_BUDGET_KB = 366;
 
 const DIST = join(import.meta.dirname, '..', 'dist');
 const html = readFileSync(join(DIST, 'index.html'), 'utf8');
