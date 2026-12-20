@@ -29,7 +29,7 @@ import logging
 from datetime import UTC, datetime
 from typing import overload
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
@@ -148,6 +148,21 @@ async def push(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *
     notification = await record(db, user_id, kind, payload, actor_id=actor_id)
     await deliver(user_id, notification)
     return notification
+
+
+async def retract(db: AsyncSession, user_ids: list[int], kind: str, code: str) -> int:
+    """
+    Removes the invitation notification ``kind`` that carries ``code`` from these players' lists (48.6: a withdrawn
+    challenge must not stay in the bell with a link that answers "invalid or expired"). Scoped by user_id, so it walks
+    only those players' rows; a Web Push already shown on a device is not recalled. Returns the number removed.
+    """
+    if not user_ids:
+        return 0
+    result = await db.execute(delete(Notification).where(
+        Notification.user_id.in_(user_ids), Notification.kind == kind,
+        Notification.payload["code"].as_string() == code))
+    await db.commit()
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 async def latest(db: AsyncSession, user_id: int) -> JsonObject:

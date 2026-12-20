@@ -73,3 +73,37 @@ async def test_only_the_authors_withdrawal_stops_a_put_back(test_user_1, test_us
     await matchmaker._put_back_invite(invite["code"], held["_raw"])
 
     assert await matchmaker.get_private_invite(invite["code"]) is not None
+
+
+async def test_a_withdrawn_challenge_leaves_the_addressees_bell(client, db_session, test_user_1, test_user_2,
+                                                                token_user_1, token_user_2):
+    """48.6: the challenge notification goes with the link; another notification of the addressee stays."""
+    from src.services import notifications
+
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+    sent = client.post(f"/api/v1/social/challenge/{test_user_2.username}", headers=_auth(token_user_1),
+                       json={"code": invite["code"]})
+    assert sent.status_code == 200, sent.text
+    await notifications.record(db_session, test_user_2.id, "challenge", {"from": "someone", "code": "OTHER123"},
+                               actor_id=test_user_1.id)
+
+    def challenge_codes() -> list[str]:
+        bell = client.get("/api/v1/social/notifications", headers=_auth(token_user_2)).json()
+        return [n["payload"].get("code") for n in bell["items"] if n["kind"] == "challenge"]
+
+    assert set(challenge_codes()) == {invite["code"], "OTHER123"}
+    assert client.post(f"{API}/matchmaking/invite/{invite['code']}/cancel",
+                       headers=_auth(token_user_1)).status_code == 200
+    assert challenge_codes() == ["OTHER123"]
+
+
+async def test_someone_elses_withdrawal_removes_nothing(client, db_session, test_user_1, test_user_2, token_user_2):
+    from src.services import direct_challenge, notifications
+
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+    await matchmaker.address_invite(invite["code"], test_user_1.id, test_user_2.id)
+    await notifications.record(db_session, test_user_2.id, "challenge", {"from": "x", "code": invite["code"]},
+                               actor_id=test_user_1.id)
+
+    assert await direct_challenge.withdraw(db_session, test_user_2.id, invite["code"]) is False
+    assert (await notifications.latest(db_session, test_user_2.id))["unread"] == 1

@@ -141,7 +141,8 @@ On **Play → New game** (`/`):
   withdrawn).
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
   **Cancel** next to the link withdraws it: nobody can accept it any more.
-- **Challenge a player** from their profile. The card of your challenge has **Cancel** until the player answers.
+- **Challenge a player** from their profile. The card of your challenge has **Cancel** until the player answers;
+  a cancelled challenge also disappears from the player's notifications.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
   does not change ratings; its rematch keeps the same odds for the same player, who then plays the other colour.
 
