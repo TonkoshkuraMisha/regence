@@ -1,7 +1,8 @@
 """
 Containers have limits and the API heals itself (task 43.8, cold review 08.12, R-08): every long-running service has a
 memory and process limit, the database and Redis are the last the host's OOM killer picks, the backend containers drop
-Linux capabilities, and the API's health check restarts a hung API (scripts/api_healthcheck.py).
+Linux capabilities, and the API's health check restarts a hung API (scripts/api_healthcheck.py). Every service's console
+is rotated (cold audit 20.12.2026, task 39.101): Docker's default keeps one unlimited file on the data disk.
 """
 
 import signal
@@ -23,6 +24,13 @@ def test_every_long_running_service_has_memory_and_process_limits():
         spec = SERVICES[name]
         assert spec.get("mem_limit"), f"{name} has no memory limit"
         assert spec.get("pids_limit"), f"{name} has no process limit"
+
+
+def test_every_service_rotates_its_console():
+    for name, spec in SERVICES.items():
+        logging = spec.get("logging") or {}
+        assert logging.get("driver") == "json-file", f"{name} has no rotated console"
+        assert logging["options"].get("max-size") and int(logging["options"].get("max-file", 0)) >= 1, name
 
 
 def test_the_data_stores_are_the_last_to_be_killed_and_the_backend_drops_capabilities():
