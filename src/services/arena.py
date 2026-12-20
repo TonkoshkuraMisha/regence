@@ -1456,6 +1456,40 @@ async def current_game(db: AsyncSession, arena_id: int, user_id: int) -> int | N
     return row
 
 
+def versus_score(games: Iterable[tuple[int, int, str | None]], me: int, them: int) -> tuple[float, float]:
+    """
+    The score of two players against each other in one arena, in game points: a win 1, a draw a half (the arena points,
+    with their "fire", are the table's). A game without a result - running, or voided as "*" - counts for nobody, and
+    a game of other players is skipped. games: (white id, black id, result).
+    """
+    mine = theirs = 0.0
+    for white, black, result in games:
+        if result is None or result == GameResult.UNFINISHED or {white, black} != {me, them}:
+            continue
+        white_part = game_outcome.white_score(result)
+        my_part = white_part if white == me else 1 - white_part
+        mine += my_part
+        theirs += 1 - my_part
+    return mine, theirs
+
+
+async def versus(db: AsyncSession, arena_id: int, user_id: int) -> JsonObject | None:
+    """
+    The player against the opponent of their latest game in this arena (owner request 19.12.2026: shown beside the board
+    during and after an arena game, as the reference sites do): the opponent's name and the score of their games here
+    (versus_score); None - no game yet. The name is under "username", so the kid mode mask of the page covers it.
+    """
+    rows = (await db.execute(select(ArenaGame.white_id, ArenaGame.black_id, ArenaGame.result).where(
+        ArenaGame.arena_id == arena_id, or_(ArenaGame.white_id == user_id, ArenaGame.black_id == user_id),
+    ).order_by(ArenaGame.id))).tuples().all()
+    if not rows:
+        return None
+    white, black, _ = rows[-1]
+    opponent = black if white == user_id else white
+    mine, theirs = versus_score(rows, user_id, opponent)
+    return {"username": await db.scalar(select(User.username).where(User.id == opponent)), "mine": mine, "theirs": theirs}
+
+
 async def counts(db: AsyncSession, arena_ids: list[int]) -> tuple[dict[int, int], dict[int, int]]:
     """Number of participants and games in progress per arena — with two queries for the whole list."""
     if not arena_ids:

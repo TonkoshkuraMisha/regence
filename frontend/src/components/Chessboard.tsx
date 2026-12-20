@@ -16,7 +16,7 @@
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
-import {ArenaReturnButton} from './arena/ArenaReturnButton';
+import type {ArenaPlaces} from './arena/ArenaGamePanel';
 import type {OddsChoice} from './chessboard/odds';
 import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {setGameInProgress} from '../services/releaseCheck';
@@ -144,6 +144,10 @@ import {confirmAction} from '../services/confirm';
 const OUTCOME_SOUNDS: Record<GameOutcome | 'none', SoundEventType> = {none: 'decline', draw: 'draw', win: 'victory', loss: 'defeat'};
 
 const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
+// The tournament beside an arena game (owner request 19.12.2026) and the way back to it after the game: one chunk of their
+// own, loaded only for an arena game - with the panel shown from the game's start, the button is there by its end.
+const ArenaGamePanel = lazy(() => import('./arena/ArenaGamePanel'));
+const ArenaReturnButton = lazy(() => import('./arena/ArenaGamePanel').then((m) => ({default: m.ArenaReturnButton})));
 
 // Re-export for modules that historically import these names from Chessboard (GameViewer, tests).
 export {MIN_BOARD_SIZE, MAX_BOARD_SIZE, getMaxViewportBoardSize, getDefaultBoardSize, TIME_CONTROLS};
@@ -1028,6 +1032,13 @@ export default function Chessboard() {
     useEffect(() => {
         if (arenaGameLive) setLiveArenaGameId(gameId);
     }, [arenaGameLive, gameId]);
+    // The player's own arena game, running or just over (owner request 19.12.2026): the left column shows the tournament
+    // (ArenaGamePanel) instead of the hall, and the player bars the places it reads.
+    const arenaPanelShown = Boolean(arenaId && gameId && !spectatingGameId);
+    const [arenaPlaces, setArenaPlaces] = useState<ArenaPlaces>({});
+    // A new game (or arena) starts without the places of the last one; its panel, mounted anew, sends its own.
+    useEffect(() => setArenaPlaces({}), [arenaId, gameId]);
+    const placeOf = (name: string) => (arenaPanelShown ? arenaPlaces[name] ?? null : null);
     // A new release does not reload the page mid-game (services/releaseCheck.ts); it is taken once the game is over.
     useEffect(() => {
         setGameInProgress(gameRunning);
@@ -1417,6 +1428,7 @@ export default function Chessboard() {
             idleLabel={t(topIsWhite ? 'board.idleWhite' : 'board.idleBlack')}
             showGameInfo={showGameInfo}
             playerInfo={topPlayerInfo}
+            arenaPlace={placeOf(topPlayerInfo.username)}
             berserk={isLivePvp && (topIsWhite ? berserk.white : berserk.black)}
             hasRatingInfo={!!ratingInfo && isRatedGame}
             ratingDelta={ratingInfo ? (topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
@@ -1435,6 +1447,7 @@ export default function Chessboard() {
             idleLabel={t(!topIsWhite ? 'board.youWhite' : 'board.youBlack')}
             showGameInfo={showGameInfo}
             playerInfo={bottomPlayerInfo}
+            arenaPlace={placeOf(bottomPlayerInfo.username)}
             berserk={isLivePvp && (topIsWhite ? berserk.black : berserk.white)}
             hasRatingInfo={!!ratingInfo && isRatedGame}
             ratingDelta={ratingInfo ? (!topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
@@ -1489,8 +1502,9 @@ export default function Chessboard() {
                     refetches it after every finished game of the session. Below xl (a phone, a narrow window) it goes last
                     in the column (visual pass, step 18): there the column stacks under the board, and the open
                     challenges a player came for sat a whole screen below the calendar. It also steps aside while the
-                    player's own challenge waits (owner bug report 16.12.2026): the card and the lobby need the height. */}
-                {!guest && currentUsername && !gameRunning && !isSearching && !challengeSent && (
+                    player's own challenge waits (owner bug report 16.12.2026): the card and the lobby need the height - and after an
+                    arena game, when the column serves the tournament (owner request 19.12.2026). */}
+                {!guest && currentUsername && !gameRunning && !isSearching && !challengeSent && !arenaPanelShown && (
                     <div className="order-last xl:order-none" data-testid="hall-activity">
                         <ActivityCalendar key={sessionStats.wins + sessionStats.losses + sessionStats.draws}
                                           username={currentUsername} compact/>
@@ -1540,9 +1554,17 @@ export default function Chessboard() {
                 {/* Tournaments waiting for the player's game: the way back, also after a page reload. */}
                 {!inTournamentGame && !gameId && !(activeBot && !gameOverResult) && <ContinueTournaments/>}
 
+                {/* An arena game shows its tournament here instead of the lobby (owner request 19.12.2026). */}
+                {arenaPanelShown && arenaId && (
+                    <Suspense fallback={null}>
+                        <ArenaGamePanel key={`${arenaId}-${gameId}`} arenaId={arenaId} opponent={myColor === 'white' ? blackPlayer.username : whitePlayer.username}
+                                        finished={Boolean(gameOverResult)} onPlaces={setArenaPlaces}/>
+                    </Suspense>
+                )}
+
                 {/* The lobby keeps room for its tabs, filters and at least two rows (owner bug report 16.12.2026: the blocks
                     above squeezed it to one row); if the column cannot hold it all, the column scrolls instead. */}
-                <div className="flex-1 min-h-[250px] flex flex-col">
+                {!arenaPanelShown && <div className="flex-1 min-h-[250px] flex flex-col">
                     <LobbyPanel
                         lobbyTab={lobbyTab}
                         onLobbyTabChange={setLobbyTab}
@@ -1555,7 +1577,7 @@ export default function Chessboard() {
                         onAcceptChallenge={guest ? requestSignIn : acceptChallenge}
                         onSpectateGame={guest ? requestSignIn : handleSpectateGame}
                     />
-                </div>
+                </div>}
 
                 <NewGameDialog
                     open={newGameShown}
@@ -2070,7 +2092,9 @@ export default function Chessboard() {
                     )}
 
                     {gameOverResult && gameId && arenaId && !spectatingGameId && (
-                        <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
+                        <Suspense fallback={null}>
+                            <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
+                        </Suspense>
                     )}
                     {gameOverResult && tournamentBar}
                     {!spectatingGameId && gameOverResult && controlsPanel}
