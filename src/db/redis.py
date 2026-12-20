@@ -78,6 +78,28 @@ async def delete_if_equal(client: Any, key: str, value: str) -> bool:
                 continue
 
 
+async def hset_if_absent(client: Any, key: str, mapping: dict[str, str]) -> bool:
+    """
+    Writes the whole hash only while the key does not exist - the check and every field in one WATCH/MULTI, so nobody
+    ever reads the row half written (an HSETNX on one field then an HSET left a moment with that field alone, task 52.2)
+    and a row someone else wrote meanwhile is never overwritten. Returns whether it wrote. Used to put a lobby challenge
+    back (matchmaker._restore_challenge).
+    """
+    async with client.pipeline(transaction=True) as pipe:
+        while True:
+            try:
+                await pipe.watch(key)
+                if await pipe.exists(key):
+                    await pipe.unwatch()
+                    return False
+                pipe.multi()
+                pipe.hset(key, mapping=mapping)
+                await pipe.execute()
+                return True
+            except WatchError:
+                continue
+
+
 async def pexpire_if_equal(client: Any, key: str, value: str, ttl_ms: int) -> bool:
     """
     Renews the key's lifetime only while it still holds this value - compare and PEXPIRE in one WATCH/MULTI, so an owner
