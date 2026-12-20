@@ -22,6 +22,7 @@ import type {FieldEntry, HistoricEvent} from '../../services/timeMachine';
 import {LegendsSeason, LegendsWeek} from './LegendsWeek';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {TOURNAMENT_PAGE_WIDTH} from '../nav/pageWidths';
 
 // Shared look of a page section card.
 const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70';
@@ -192,7 +193,7 @@ export function TimeMachinePage() {
         on ? 'bg-amber-700 text-white' : 'bg-black/30 text-boxwood-light hover:bg-black/50'}`;
 
     return (
-        <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="time-machine">
+        <div className={`w-full ${TOURNAMENT_PAGE_WIDTH['/time-machine']} mx-auto p-3 flex flex-col gap-4 text-boxwood-light`} data-testid="time-machine">
             <header className="flex flex-col gap-2">
                 <h1 className="text-2xl font-bold text-amber-200 flex items-center gap-2">
                     <Hourglass className="text-amber-400"/> {t('timeMachine.title')}
