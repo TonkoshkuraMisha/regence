@@ -51,7 +51,8 @@ async def test_pairing_and_scores(client, db_session, running, test_user_1, test
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
     view = client.get(f"{API}/{running.id}", headers=auth(token_user_1)).json()
     assert view["me"] == {"username": test_user_1.username, "joined": True, "withdrawn": False, "waiting": True,
-                          "current_game_id": None, "division_arena_id": None, "reminder": False, "podium_place": None}
+                          "current_game_id": None, "versus": None, "division_arena_id": None, "reminder": False,
+                          "podium_place": None}
 
     started = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()
     game_id = started["game_id"]
@@ -72,6 +73,10 @@ async def test_pairing_and_scores(client, db_session, running, test_user_1, test
     table = client.get(f"{API}/{running.id}").json()["standings"]
     winner = "player1" if record.white_id == test_user_1.id else "player2"
     assert table[0]["username"] == winner and table[0]["score"] == 2 and table[1]["score"] == 0
+    # Beside the board, each player sees the score against this opponent in the arena (owner request 19.12.2026).
+    won = record.white_id == test_user_1.id
+    versus = client.get(f"{API}/{running.id}", headers=auth(token_user_1)).json()["me"]["versus"]
+    assert versus == {"username": "player2", "mine": 1.0 if won else 0.0, "theirs": 0.0 if won else 1.0}
 
 
 async def test_a_long_draw_counts_its_half_moves_from_the_game_not_the_telemetry(client, db_session, running,
@@ -351,3 +356,13 @@ async def test_the_page_says_how_equal_points_are_decided(client, running):
     # Task 46.6: after points every arena orders by performance, fewer games, the earlier entry (arena.ARENA_TIEBREAKS);
     # the page sends that order so the table can name it.
     assert client.get(f"{API}/{running.id}").json()["tiebreaks"] == ["performance", "fewer_games", "joined_first"]
+
+
+def test_versus_score_counts_only_the_pair_s_finished_games():
+    # Game points, not arena points: a win 1, a draw a half; a running or voided game and another pair's game count for
+    # nobody (owner request 19.12.2026, the score beside the board).
+    games = [(1, 2, "1-0"), (2, 1, "1/2-1/2"), (1, 2, None), (2, 1, "*"), (1, 3, "0-1"), (2, 1, "1-0")]
+    assert arena.versus_score(games, 1, 2) == (1.5, 1.5)
+    assert arena.versus_score(games, 2, 1) == (1.5, 1.5)
+    assert arena.versus_score(games, 1, 3) == (0.0, 1.0)
+    assert arena.versus_score([], 1, 2) == (0.0, 0.0)

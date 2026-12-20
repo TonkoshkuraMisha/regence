@@ -134,8 +134,9 @@ async def my_running_arena(user: User = Depends(get_current_user), db: AsyncSess
 async def get_arena(arena_id: RowId, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Arena page: card, table, conference standings and - for a logged-in player - their state (participating or not, left
-    after the start, waiting for a pairing, game in progress, reminder, prize place after the results). It also advances
-    the Swiss: a round may have finished.
+    after the start, waiting for a pairing, game in progress, the score against the latest opponent, reminder, prize place
+    after the results). The board polls it too during and after an arena game (its arena panel). It also advances the
+    Swiss: a round may have finished.
     """
     user_id = await optional_user_id(request, db)
     try:
@@ -160,6 +161,8 @@ async def get_arena(arena_id: RowId, request: Request, db: AsyncSession = Depend
               # Left the tournament after its start (the entry stays for the results): no new pairing, no "Leave" button.
               "withdrawn": entry is not None and entry.withdrawn_at is not None,
               "current_game_id": await service.current_game(db, arena.id, user_id) if joined else None,
+              # The score against the opponent of the latest game here (owner request 19.12.2026), beside the board.
+              "versus": await service.versus(db, arena.id, user_id) if joined else None,
               "division_arena_id": division_id,
               "reminder": await service.has_reminder(db, arena.id, user_id),
               # Prize place (33.5) - only when awards are handed out, i.e. the results are final.
