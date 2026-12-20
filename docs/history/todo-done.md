@@ -4339,7 +4339,8 @@ PR #1250, поїзд 118.
 entrypoint образу робить від root перед переходом на свого користувача: postgres (`db`, `backup`, `backup-restore`,
 спільний якір `x-postgres-privileges`) — `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`; Redis — `CHOWN`,
 `DAC_READ_SEARCH`, `SETUID`, `SETGID` (без обходу теки AOF з правами 700 Redis не піднімався на власних даних); nginx —
-`CHOWN`, `NET_BIND_SERVICE`, `SETUID`, `SETGID`; rclone — жодної. Перевірено на сервері тимчасовими контейнерами з тими
+`CHOWN`, `NET_BIND_SERVICE`, `SETUID`, `SETGID`; rclone — лише `DAC_OVERRIDE` (теки базових копій postgres з правами 700 і
+чужа тека-сховище в CI; без неї обидва відмовляли — знайшло незалежне рев'ю, перевірено на сервері). Перевірено на сервері тимчасовими контейнерами з тими
 самими образами: перший старт postgres з initdb і архівом WAL, перезапуск на даних, кроки тренувального відновлення
 (chown, `su-exec initdb`, бічний сервер, прибирання), Redis із перезапуском на AOF, `web` (воркери від `nginx`), копія
 rclone. `backup-offsite` більше не отримує весь `.env` (`SECRET_KEY`, паролі бази): лише `BACKUP_OFFSITE_*` і
