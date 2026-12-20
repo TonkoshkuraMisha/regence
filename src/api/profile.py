@@ -414,13 +414,15 @@ async def leave_matchmaking_http(current_user: User = Depends(get_current_user))
     dependencies=[Depends(rate_limit("invite_cancel", "RATE_LIMIT_MATCHMAKING_JOIN", code="rate_limited"))],
 )
 async def cancel_invite_http(code: str = Path(..., min_length=4, max_length=16),
-                             current_user: User = Depends(get_current_user)) -> JsonObject:
+                             current_user: User = Depends(get_current_user),
+                             db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
-    The author withdraws their invitation by link or direct challenge (matchmaker.cancel_private_invite). A code that is
-    gone, already accepted or someone else's - 404 challenge_gone: the client drops its card either way.
+    The author withdraws their invitation by link or direct challenge (direct_challenge.withdraw: the link goes, and so
+    does the challenge notification of its addressees). A code that is gone, already accepted or someone else's - 404
+    challenge_gone: the client drops its card either way.
     """
-    from src.services.matchmaker import matchmaker
-    if not await matchmaker.cancel_private_invite(code, current_user.id):
+    from src.services import direct_challenge
+    if not await direct_challenge.withdraw(db, current_user.id, code):
         raise ApiError(404, "challenge_gone")
     return {"status": "cancelled"}
 
