@@ -45,8 +45,8 @@ def test_the_data_stores_are_the_last_to_be_killed_and_the_backend_drops_capabil
 
 # The capabilities a service may add back after `cap_drop: ALL` (task 39.104), each checked on the server with the
 # production image in a throwaway container: the postgres image's entrypoint and the backup drill chown, chmod and
-# su-exec to postgres; Redis walks its 700 AOF folder, chowns /data and su-execs; nginx binds port 80, owns its cache and starts its workers as
-# nginx; Alloy writes its data volume as root. Everything else adds nothing.
+# su-exec to postgres; Redis walks its 700 AOF folder, chowns /data and su-execs; nginx binds port 80, owns its cache
+# and starts its workers as nginx; Alloy writes its data volume as root. Everything else adds nothing.
 ALLOWED_CAPABILITIES = {
     "db": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"},
     "backup": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"},
