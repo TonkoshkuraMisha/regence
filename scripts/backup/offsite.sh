@@ -7,7 +7,7 @@
 #   offsite.sh check  - one retention check
 #
 # The copy: the snapshots, the base backups and the archived WAL of BACKUP_DIR go to BACKUP_OFFSITE_PATH (an rclone
-# remote described by RCLONE_CONFIG_OFFSITE_* in .env); rclone sends only new files, never a half-written one
+# remote described by RCLONE_CONFIG_OFFSITE_* in .env.offsite); rclone sends only new files, never a half-written one
 # (`.partial`, `.tmp`).
 #
 # The retention (task 45.20, cold review 08.12, F-8): old files are deleted by the storage's own lifecycle rule, set to
