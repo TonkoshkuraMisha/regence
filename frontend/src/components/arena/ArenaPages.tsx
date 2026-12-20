@@ -41,6 +41,7 @@ import {ArenaChat} from './ArenaChat';
 import {groupArenas, shownArenas} from './arenaList';
 import type {ArenaGroupKey} from './arenaList';
 import {buttonClasses} from '../ui/Button';
+import {TOURNAMENT_PAGE_WIDTH} from '../nav/pageWidths';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -95,7 +96,7 @@ export function ArenasPage() {
         arenasApi.list().then((r) => setArenas(r.arenas)).catch(showFailure('common.networkError'));
     }, []);
     return (
-        <div className="w-full max-w-4xl xl:max-w-7xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arenas-page">
+        <div className={`w-full ${TOURNAMENT_PAGE_WIDTH['/arenas']} mx-auto p-3 flex flex-col gap-4 text-boxwood-light`} data-testid="arenas-page">
             <header className="flex items-center gap-2">
                 <Swords className="text-amber-400"/>
                 <h1 className="text-2xl font-bold text-amber-200">{t('arenas.title')}</h1>

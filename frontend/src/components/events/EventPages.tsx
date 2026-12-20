@@ -24,6 +24,7 @@ import {everyWhileVisible} from '../../hooks/useTick';
 import {Button, ButtonLink, buttonClasses} from '../ui/Button';
 import {EmptyState} from '../ui/Indicators';
 import {requestSignIn} from '../../services/signInRequest';
+import {TOURNAMENT_PAGE_WIDTH} from '../nav/pageWidths';
 
 const SCOPES: readonly EventScope[] = ['open', 'for_me', 'mine'];
 // How often an open tournament page refreshes (ms): entries, the round and the status change while it is open.
@@ -56,7 +57,7 @@ export function EventsPage() {
         };
     }, [scope]);
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="events-page">
+        <div className={`w-full ${TOURNAMENT_PAGE_WIDTH['/events']} mx-auto p-3 flex flex-col gap-4 text-boxwood-light`} data-testid="events-page">
             <header className="flex flex-wrap items-center justify-between gap-2">
                 <h1 className="text-2xl font-bold text-amber-200 flex items-center gap-2"><Swords className="text-amber-400"/> {t('events.title')}</h1>
                 {signedIn && (

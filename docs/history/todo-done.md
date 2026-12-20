@@ -5614,6 +5614,11 @@ TypeScript): текст JSX і рядкові `title`/`placeholder`/`aria-label`
 ставить арену на паузу, і ведуть назад (`GET /arenas/mine`, `arena.running_entry`). Тести: `ActiveGameBar.test.tsx`,
 `TournamentTabs.test.tsx`, `ArenaPauseNotice.test.tsx`, `Chessboard.test.tsx`, `tests/test_arena_mine.py`.
 
+Доповнення 20.12: смуга вкладок турнірів бере ширину сторінки під нею (`components/nav/pageWidths.ts`, спільно зі
+сторінками `/arenas`, `/events`, `/time-machine`; `/tournaments` — рамка `Page`), тож на широкому екрані вона стоїть над
+заголовком сторінки, а не посередині вужчої колонки. Тест у `TournamentTabs.test.tsx`; знімки «до/після» — гілка
+`screens/tournament-tabs-width`.
+
 ### Таск 48.28. «Будьте готові» і пауза на сторінці арени (20.12.2026)
 Власник 19.12 (знімки еталонного сайту): поки сторінка арени шукає суперника, над таблицею стоїть банер «Підбираємо
 пару — будьте готові!» з поясненням, що партія відкриється сама, і кнопкою «Пауза» (виходить із черги, `leave-waiting`);
