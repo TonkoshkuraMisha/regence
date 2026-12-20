@@ -212,7 +212,8 @@ attempts and on engine requests are counted by client IP.
    rule. This rule is the origin's only guard: nginx itself serves any address that reaches it (TD-25), so never widen
    it to "any".
 6. **Cache.** Rules → Cache Rules: a rule "`/api/*` — Bypass cache" (and everything with authorization); cache only
-   the frontend static files (`/assets/*` is already served with `immutable`). Cloudflare itself prepends its own lines to
+   the frontend static files (the build's hashed files directly in `/assets/` are served with `immutable`, the unhashed
+   pieces and textures in its subfolders for an hour - `frontend/nginx_locations.inc`). Cloudflare itself prepends its own lines to
    `robots.txt` (AI bots: search and agents allowed, training blocked); our own `frontend/public/robots.txt` blocks `/api/`.
 7. **Do not enable** without agreement Bot Fight Mode (on Free it breaks API clients and webhooks), Under Attack and Development
    Mode. To protect login and registration, use Rate Limiting rules on `/api/v1/auth/*` instead of Bot Fight Mode; DNSSEC —

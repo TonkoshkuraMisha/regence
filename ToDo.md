@@ -3196,7 +3196,7 @@ files of 20 MB)») каже, що ротується вся консоль (кл
 (або `log-opts` у `daemon.json` з кроком у `DEPLOY.md`), тест-охоронець у CI: кожен сервіс `docker-compose.prod.yml`
 має `logging` з `max-size`.
 
-### - [ ] Таск 39.102. P2: `/assets/` без хешу в імені віддаються як `immutable` на рік
+### - [x] Таск 39.102. P2: `/assets/` без хешу в імені віддаються як `immutable` на рік
 `frontend/nginx_locations.inc:49-52`: `location /assets/` — `Cache-Control "public, max-age=31536000, immutable"` з
 коментарем «Vite build files with a hash in the name». Але `frontend/public/assets/` (`pieces/`, `textures/`,
 `patterns/`, `champions/`) Vite копіює в `dist/assets/` без хешу, і їх адреси сталі (`PlayerAvatar.tsx:44`
