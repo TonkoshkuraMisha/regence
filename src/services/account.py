@@ -44,6 +44,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -615,6 +616,8 @@ async def purge_due(db: AsyncSession, now: datetime | None = None) -> int:
             continue
         try:
             await anonymise(db, user, moment)
+        except SoftTimeLimitExceeded:
+            raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
         except Exception:
             # One account that cannot be erased (a constraint, a missing row) must not stop the erasure of the others:
             # it is undone, logged with its id and retried by the next daily run (review 2, C-14).

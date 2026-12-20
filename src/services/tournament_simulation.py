@@ -35,6 +35,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 import chess
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -387,6 +388,8 @@ async def _remember_openings(db: AsyncSession, keys: tuple[str | None, str | Non
             continue
         try:
             await bot_memory.record_book(db, key, BOT_INSTANCES[key].opening_book, moves, color, result)
+        except SoftTimeLimitExceeded:
+            raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
         except Exception as exc:  # the game is already recorded in the tournament - the experience is not critical
             await db.rollback()
             logger.warning("Bot memory update failed for %s: %s", key, exc)

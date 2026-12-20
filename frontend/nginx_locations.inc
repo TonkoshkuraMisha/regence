@@ -46,20 +46,38 @@ location ~ ^/health(/live|/ready)?$ {
 }
 
 # --- Static files ---------------------------------------------------------------------------
-# Vite build files with a hash in the name do not change, so we cache them for a long time.
-location /assets/ {
+# Vite build files: a hash in the name, and Vite writes them straight into /assets/ (no subfolder), so a file at an
+# address never changes - cached for a year. Only files directly in /assets/ match (task 39.102): the subfolders are below.
+location ~ "^/assets/[^/]+$" {
     include /etc/nginx/conf.d/security_headers.inc;
     add_header Cache-Control "public, max-age=31536000, immutable";
     try_files $uri @previous_release;
 }
 
+# The subfolders of /assets/ are frontend/public/assets/ (pieces, textures, patterns, champions): Vite copies them as they
+# are, without a hash, at fixed addresses (`/assets/pieces/lewis/wK.svg`), and they are replaced in place when a set is
+# redrawn. A year of `immutable` kept the old file in browsers and at Cloudflare next to new ones - a mixed piece set
+# (cold audit 20.12, task 39.102). An hour, then the browser asks again (ETag: 304 when nothing changed).
+location /assets/ {
+    include /etc/nginx/conf.d/security_headers.inc;
+    add_header Cache-Control "public, max-age=3600";
+    try_files $uri @previous_release_unhashed;
+}
+
 # A file of an earlier release (task 44.9): a page opened before a deploy still finds the lazily loaded parts it was
 # built with, instead of reloading in the middle of a game. Kept by docker-entrypoint.d/40-keep-previous-assets.sh in the
-# volume web_previous_assets.
+# volume web_previous_assets. Each kind keeps its own cache time.
 location @previous_release {
     root /usr/share/nginx/previous;
     include /etc/nginx/conf.d/security_headers.inc;
     add_header Cache-Control "public, max-age=31536000, immutable";
+    try_files $uri =404;
+}
+
+location @previous_release_unhashed {
+    root /usr/share/nginx/previous;
+    include /etc/nginx/conf.d/security_headers.inc;
+    add_header Cache-Control "public, max-age=3600";
     try_files $uri =404;
 }
 
