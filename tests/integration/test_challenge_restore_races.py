@@ -67,19 +67,24 @@ async def test_a_reader_never_sees_a_restored_challenge_half_written(real_redis)
     done = asyncio.Event()
 
     async def read_until_done():
-        while not done.is_set():
+        while True:                                 # one read after the restore at least: `seen` never stays empty
+            finished = done.is_set()
             row = await real_redis.hgetall(f"queue:prefs:{PLAYER}")
             if row:
                 seen.append(row)
+            if finished:
+                return
             await asyncio.sleep(0)
 
     for _ in range(ROUNDS):
         await real_redis.delete(f"queue:prefs:{PLAYER}")
         done.clear()
         reader = asyncio.create_task(read_until_done())
-        await matchmaker._restore_challenge(PLAYER, _prefs())
-        done.set()
-        await reader
+        try:
+            await matchmaker._restore_challenge(PLAYER, _prefs())
+        finally:                                    # a failed restore stops the reader too, never a hung test
+            done.set()
+            await reader
     assert seen
     assert all(row == _prefs() for row in seen)
 
