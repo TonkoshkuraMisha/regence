@@ -4334,6 +4334,19 @@ PR #1250, поїзд 118.
 дві вкладки впав до виправлення; старі тести глядача (хук і `Chessboard`) тепер ідуть справжнім шляхом «попросив →
 отримав» (сторінка «Перегляд», `state.spectate`).
 
+### Таск 39.104. Кожен контейнер без зайвих можливостей; rclone без секретів сайту (холодний аудит 20.12)
+`cap_drop: ALL` і `no-new-privileges` тепер мають усі сервіси, не лише бекенд і `alloy`. Назад додано лише те, що
+entrypoint образу робить від root перед переходом на свого користувача: postgres (`db`, `backup`, `backup-restore`,
+спільний якір `x-postgres-privileges`) — `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`; Redis — `CHOWN`,
+`DAC_READ_SEARCH`, `SETUID`, `SETGID` (без обходу теки AOF з правами 700 Redis не піднімався на власних даних); nginx —
+`CHOWN`, `NET_BIND_SERVICE`, `SETUID`, `SETGID`; rclone — жодної. Перевірено на сервері тимчасовими контейнерами з тими
+самими образами: перший старт postgres з initdb і архівом WAL, перезапуск на даних, кроки тренувального відновлення
+(chown, `su-exec initdb`, бічний сервер, прибирання), Redis із перезапуском на AOF, `web` (воркери від `nginx`), копія
+rclone. `backup-offsite` більше не отримує весь `.env` (`SECRET_KEY`, паролі бази): лише `BACKUP_OFFSITE_*` і
+`BACKUP_ALERT_WEBHOOK_URL`, а `RCLONE_CONFIG_OFFSITE_*` — з окремого `.env.offsite` (необов'язковий; `DEPLOY.md`, розділ 5).
+Охоронці — `test_every_service_drops_the_capabilities_it_does_not_use` і
+`test_the_offsite_copy_gets_only_its_own_settings_not_the_secrets` (`tests/test_container_limits.py`).
+
 ### Таск 39.101. Консоль кожного контейнера ротується (холодний аудит 20.12)
 Ротація консолі Docker (`json-file`, 5 файлів по 20 MB) була лише в якорі `x-backend`; `db`, `redis`, `web` (nginx пише
 рядок на кожен запит), копії й `alloy` писали один файл без межі на диск із даними PostgreSQL, архівом WAL і копіями.
