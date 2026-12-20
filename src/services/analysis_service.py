@@ -35,6 +35,7 @@ from typing import Any, TypeGuard
 import chess
 import chess.engine
 import chess.pgn
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -515,6 +516,8 @@ class AnalysisService:
             try:
                 game.analysis_json = json.dumps(report, ensure_ascii=False)
                 await db.commit()
+            except SoftTimeLimitExceeded:
+                raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
             except Exception as exc:
                 await db.rollback()
                 logger.warning("Failed to save the analysis cache to the DB: %s", exc)
