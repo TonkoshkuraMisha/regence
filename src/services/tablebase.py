@@ -14,12 +14,16 @@ the position is evaluated by Stockfish from the pool (engine_pool, depth FALLBAC
 fail. The answer is then marked source="engine": dtm and dtz are unknown (null), the category is by evaluation
 (engine_category): mate or an advantage from ENGINE_WIN_CP - win / loss, no more than ENGINE_DRAW_CP - draw, between them -
 maybe-win / maybe-loss (the client does not end the game in this corridor). The engine answer is not cached: the tablebases
-may become available again. No engine either - the former refusal tablebase_unavailable.
+may become available again. No engine either - the former refusal tablebase_unavailable. An engine that dies or hangs is
+EngineFailedError (task 39.103): 503 engine_busy, as for a busy pool, not a 500.
 
 The trainers' computer side at a chosen strength (task 48.26): with a level, "best" is not the tablebase's first move but
 the reply src/services/endgame_opponent.choose picks from the whole move list for that level. With ignore_fifty the
 50-move rule is left out: the half-move clock is set to zero before the lookup and the "cursed" categories become plain
 wins and losses (the mating-technique trainer plays on past 50 moves, to show where the rule would stop a game).
+The level holds on the fallback path too (task 39.103): the engine then evaluates every legal move (MultiPV), each gets a
+tablebase-style category and distance to mate from its evaluation (fallback_moves), and the same choose picks the reply -
+a weak level never turns into the engine's best play because the tablebase server is down.
 
 Called by probe from POST /analysis/tablebase (src/api/analysis.py). The Redis key is "tablebase:<FEN>".
 """
@@ -39,7 +43,7 @@ from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.services import endgame_opponent
 from src.services.bots.base import resolve_stockfish_path
-from src.services.engine_pool import EngineUnavailableError, get_engine_pool
+from src.services.engine_pool import EngineUnavailableError, engine_failure_is_busy, get_engine_pool
 
 logger = logging.getLogger(__name__)
 
@@ -91,20 +95,49 @@ def engine_category(score: chess.engine.Score) -> str:
     return "maybe-win" if cp > 0 else "maybe-loss"
 
 
-def _engine_probe(board: chess.Board) -> JsonObject:
-    """Fallback engine answer in the probe format (synchronous - called in a thread). No binary - EngineUnavailableError."""
+def fallback_moves(infos: list[chess.engine.InfoDict]) -> list[JsonObject]:
+    """
+    The engine's MultiPV lines as a tablebase move list (pure; the order of the lines is kept): uci, the category for the
+    opponent after the move (engine_category of the evaluation from the opponent's side) and dtm - the plies to mate
+    counted from the position before the move, signed for the opponent as the tablebase signs it (negative - the
+    opponent gets mated), None without a mate in sight. Only its order matters (endgame_opponent's longest resistance and
+    fastest win); dtz stays None: the engine does not count it.
+    """
+    moves: list[JsonObject] = []
+    for info in infos:
+        pv = info.get("pv")
+        if not pv:
+            continue
+        mover = info["score"].relative
+        mate = mover.mate()
+        dtm = None if mate is None else (-(2 * mate - 1) if mate > 0 else -2 * mate)
+        moves.append({"uci": pv[0].uci(), "category": engine_category(-mover), "dtm": dtm, "dtz": None})
+    return moves
+
+
+def _engine_probe(board: chess.Board, level: str | None, rng: random.Random) -> JsonObject:
+    """
+    Fallback engine answer in the probe format (synchronous - called in a thread). With a level every legal move is
+    evaluated and endgame_opponent.choose picks the reply; without one the engine's best line is the answer. No binary -
+    EngineUnavailableError; an engine that fails - EngineFailedError.
+    """
     path = resolve_stockfish_path()
     if not path:
         raise EngineUnavailableError("stockfish not found")
-    with get_engine_pool(path).acquire() as engine:
-        info = engine.analyse(board, chess.engine.Limit(depth=FALLBACK_DEPTH, time=FALLBACK_TIME_S))
-    if isinstance(info, list):
-        info = info[0]
-    pv = info.get("pv") or []
+    limit = chess.engine.Limit(depth=FALLBACK_DEPTH, time=FALLBACK_TIME_S)
+    with get_engine_pool(path).acquire() as engine, engine_failure_is_busy("a tablebase fallback"):
+        if level is None:
+            infos = [engine.analyse(board, limit)]
+        else:
+            infos = engine.analyse(board, limit, multipv=max(1, board.legal_moves.count()))
+    moves = fallback_moves(infos)
+    chosen = moves[0] if level is None or not moves else endgame_opponent.choose(board, moves, level, rng)
     best = None
-    if pv and pv[0] in board.legal_moves:
-        best = {"uci": pv[0].uci(), "san": board.san(pv[0]), "category": None, "dtm": None, "dtz": None}
-    return {"category": engine_category(info["score"].relative), "dtm": None, "dtz": None, "best": best,
+    if chosen:
+        move = chess.Move.from_uci(str(chosen["uci"]))
+        if move in board.legal_moves:
+            best = {"uci": chosen["uci"], "san": board.san(move), "category": None, "dtm": None, "dtz": None}
+    return {"category": engine_category(infos[0]["score"].relative), "dtm": None, "dtz": None, "best": best,
             "source": "engine"}
 
 
@@ -135,7 +168,7 @@ async def probe(board: chess.Board, level: str | None = None, ignore_fifty: bool
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Tablebase request failed, falling back to the engine: %s", exc)
             try:
-                return await asyncio.to_thread(_engine_probe, board.copy(stack=False))
+                return await asyncio.to_thread(_engine_probe, board.copy(stack=False), level, rng or random.Random())
             except EngineUnavailableError as engine_exc:
                 raise DomainError("tablebase_unavailable") from engine_exc
         await redis_module.redis_client.set(key, json.dumps(data), ex=CACHE_TTL_S)

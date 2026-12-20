@@ -42,7 +42,7 @@ from src.core.types import JsonObject
 from src.services.bots import memory
 from src.services.bots.repetition import avoid_repetition, substitute_reference
 from src.services.bots.style import CENTER_SQUARES, EXTENDED_CENTER, Style
-from src.services.engine_pool import EngineBusyError, EngineLease, get_engine_pool
+from src.services.engine_pool import EngineBusyError, EngineLease, engine_failure_is_busy, get_engine_pool
 
 logger = logging.getLogger(__name__)
 
@@ -219,7 +219,8 @@ def analyse_with_stockfish(
     empty dict —
     no engine or it returned an error. lease is the engine leased for the whole bot move. A pool that stays busy is not "no
     engine": EngineBusyError goes to the caller (503 at the API, a retry in the worker), never a silently weaker move
-    from fallback_scores (task 45.8).
+    from fallback_scores (task 45.8); nor is an engine that dies or hangs during the analysis - its EngineFailedError,
+    a kind of EngineBusyError, goes the same way (task 39.103).
     """
     if not engine_path or not os.path.exists(engine_path):
         return {}
@@ -231,7 +232,7 @@ def analyse_with_stockfish(
     # strength_reference_move, so the analysis has no strength options.
 
     try:
-        with _engine(engine_path, lease, {}) as engine:
+        with _engine(engine_path, lease, {}) as engine, engine_failure_is_busy("a bot's candidate analysis"):
             infos = engine.analyse(
                 board,
                 chess.engine.Limit(depth=depth, time=time_limit),
@@ -267,7 +268,8 @@ def strength_reference_move(
         return None
     try:
         # The pool itself brings UCI_Elo into the engine's valid range (for Stockfish — from 1320).
-        with _engine(engine_path, lease, {"UCI_LimitStrength": True, "UCI_Elo": uci_elo}) as engine:
+        with _engine(engine_path, lease, {"UCI_LimitStrength": True, "UCI_Elo": uci_elo}) as engine, \
+                engine_failure_is_busy("a bot's reference move"):
             move: chess.Move | None = engine.play(board, chess.engine.Limit(time=time_limit)).move
             return move
     except EngineBusyError:
@@ -283,7 +285,7 @@ def score_move(
 ) -> float | None:
     """Evaluation of one move at full strength, cp for the mover (for a reference move not in MultiPV); None — failed."""
     try:
-        with _engine(engine_path, lease, {}) as engine:
+        with _engine(engine_path, lease, {}) as engine, engine_failure_is_busy("a bot's move scoring"):
             info = engine.analyse(board, chess.engine.Limit(depth=depth, time=time_limit), root_moves=[move])
             cp = info["score"].pov(board.turn).score(mate_score=100000)
             return float(cp) if cp is not None else None

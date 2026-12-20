@@ -150,6 +150,20 @@ class EngineFailedError(EngineBusyError):
     """
 
 
+@contextmanager
+def engine_failure_is_busy(what: str) -> Iterator[None]:
+    """
+    Turns an engine failure (ENGINE_FAILURES) into EngineFailedError (task 39.103). Entered inside acquire()'s with
+    block - `with pool.acquire() as engine, engine_failure_is_busy("..."):` - so the pool still sees the failure and
+    terminates the process, and the caller gets the busy refusal (503 engine_busy, a Celery retry) instead of a 500 or
+    a silent fallback. what names the work for the log.
+    """
+    try:
+        yield
+    except ENGINE_FAILURES as exc:
+        raise EngineFailedError(f"Engine failed during {what}") from exc
+
+
 class EnginePool:
     """
     A pool of Stockfish processes of one binary: at most size processes, idle ones are reused. acquire hands out
