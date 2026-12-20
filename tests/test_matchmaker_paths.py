@@ -329,17 +329,17 @@ async def test_a_cancel_landing_inside_the_restore_is_not_undone(db_session, mon
 
     a, b = await _users(db_session, 1500, 1500)
     await matchmaker.join_queue(a.id, "a", 1500, 180000, 2000, db=db_session)
-    original_hsetnx = matchmaker.redis.hsetnx
+    original_write = mm_module.hset_if_absent
     cancelled = []
 
-    async def cancel_first(key, field, value):
+    async def cancel_first(client, key, mapping):
         if not cancelled:
             cancelled.append(True)
             await matchmaker.withdraw(a.id)             # "Cancel" between the restore's check and its write
-        return await original_hsetnx(key, field, value)
+        return await original_write(client, key, mapping)
 
     async def refused(*args, **kwargs):
-        monkeypatch.setattr(matchmaker.redis, "hsetnx", cancel_first)
+        monkeypatch.setattr(mm_module, "hset_if_absent", cancel_first)
         raise MatchmakingError("players_busy")
 
     monkeypatch.setattr(matchmaker, "_create_match_record", refused)
@@ -377,6 +377,33 @@ async def test_a_challenge_published_after_the_cancel_survives_the_put_back(db_s
     monkeypatch.setattr(matchmaker.redis, "exists", scripted_exists)
     await matchmaker._restore_challenge(a.id, prefs)
     assert await matchmaker.redis.hget(key, "published_at") == "2000"
+
+
+async def test_a_restored_challenge_is_written_whole_or_not_at_all(db_session):
+    """
+    Task 52.2, what was left: the put-back claimed the row with its user id alone (HSETNX) and wrote the settings after,
+    so an acceptor reading in between saw the default settings. The row is now one write: all of it, or nothing when the
+    player has published another challenge meanwhile - that one stays as it is.
+    """
+    from src.db.redis import hset_if_absent
+    from tests.test_casual_games import _users
+
+    a, = await _users(db_session, 1500)
+    key = f"queue:prefs:{a.id}"
+    prefs = {"user_id": str(a.id), "username": "a", "rating": "1500", "min_rating": "1300", "max_rating": "1700",
+             "base_time_ms": "600000", "increment_ms": "5000", "rated": "0", "published_at": "1000"}
+    await matchmaker._restore_challenge(a.id, prefs)
+    assert await matchmaker.redis.hgetall(key) == prefs
+
+    newer = {**prefs, "base_time_ms": "60000", "increment_ms": "0", "published_at": "2000"}
+    await matchmaker.leave_queue(a.id)
+    await matchmaker.redis.hset(key, mapping=newer)                 # the player published another challenge
+    await matchmaker._restore_challenge(a.id, prefs)
+    assert await matchmaker.redis.hgetall(key) == newer
+
+    matchmaker.redis.conflict_next_watched(1)                        # another client touched the key: try again
+    assert await hset_if_absent(matchmaker.redis, "queue:prefs:0", {"user_id": "0", "rated": "1"})
+    assert await matchmaker.redis.hgetall("queue:prefs:0") == {"user_id": "0", "rated": "1"}
 
 
 async def test_challenges_of_absent_players_are_pruned_and_present_ones_kept(db_session):
