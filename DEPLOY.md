@@ -417,7 +417,8 @@ duration), player actions over WebSocket as `ws_action`, connection and closing 
 code distinguishes a page reload from a network drop), worker tasks as `task_started` / `task_finished` /
 `task_failed`. The page sends error reports (`client_error`: a render error, an unhandled exception,
 a page reload with the trail of events before it) — `src/api/client_errors.py`. There are no passwords, tokens or request bodies in the log.
-The container console is rotated by the Docker driver (5 files of 20 MB). Analysis by a key:
+The console of every container (the backend, `db`, `redis`, `web`, the backups and `alloy`) is rotated by the Docker driver (5 files of
+20 MB, the `x-logging` anchor of `docker-compose.prod.yml`). Analysis by a key:
 
     docker compose logs --no-log-prefix api worker \
       | python scripts/trace_logs.py game_id=20767          # or request_id=…, user_id=…, tournament_id=…

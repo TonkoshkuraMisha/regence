@@ -28,6 +28,16 @@ x-job-db: &job-db
   DB_STATEMENT_TIMEOUT_MS: "0"
   DB_IDLE_TX_TIMEOUT_MS: "0"
 
+# Container console of every service (cold audit 20.12.2026, task 39.101): the json-file driver keeps 5 files of 20 MB and
+# rotates them itself. Docker's default keeps one file without a limit, on the disk that also holds PostgreSQL, its WAL
+# archive and the backups - nginx's access log alone (a line per request) would fill it. Every service below takes this
+# anchor (tests/test_container_limits.py checks it); the backend's lines are the json of src/core/logging_setup.py.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
 x-backend: &backend
   build: .
   image: regence-backend:latest
@@ -44,15 +54,11 @@ x-backend: &backend
   cap_drop: ["ALL"]
   security_opt: ["no-new-privileges:true"]
   pids_limit: 512
-  # Container console - json lines from src/core/logging_setup.py; the driver keeps 5 files of 20 MB and rotates them itself.
-  logging:
-    driver: json-file
-    options:
-      max-size: 20m
-      max-file: "5"
+  logging: *logging
 
 services:
   db:
+    logging: *logging
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     # Point-in-time recovery (task 35.11, DEPLOY.md section 5): every finished WAL segment is archived into
     # BACKUP_DIR/wal, at least every WAL_ARCHIVE_TIMEOUT_S seconds; a segment is copied under a temporary name and renamed,
@@ -100,6 +106,7 @@ services:
     restart: unless-stopped
 
   redis:
+    logging: *logging
     image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     # AOF: the state of running games and the Celery queue survive a Redis restart.
     # Every write reaches the disk before Redis replies (appendfsync always): an acknowledged move survives a crash
@@ -282,6 +289,7 @@ services:
   # host folder BACKUP_DIR; copies older than BACKUP_KEEP_DAYS days are deleted; the restore drill every
   # BACKUP_DRILL_EVERY_DAYS days (DEPLOY.md, section 5). The db volume is mounted only for pitr-restore.
   backup:
+    logging: *logging
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
     command: ["loop"]
@@ -312,6 +320,7 @@ services:
   # under the `restore` profile; the everyday `backup` service no longer mounts them, so a mistake in a routine backup
   # step cannot touch the live database (review 2, C-11).
   backup-restore:
+    logging: *logging
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     profiles: ["restore"]
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
@@ -334,6 +343,7 @@ services:
   # minutes (5): rclone sends only new files, and the WAL makes the off-server copy at most that old (RPO, DEPLOY.md);
   # `.partial`/`.tmp` and service files are skipped.
   backup-offsite:
+    logging: *logging
     image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
     profiles: ["offsite"]
     # The copy and the daily retention check: scripts/backup/offsite.sh (old files are deleted by the storage's
@@ -351,6 +361,7 @@ services:
     restart: unless-stopped
 
   web:
+    logging: *logging
     build:
       context: ./frontend
       args:
@@ -376,6 +387,7 @@ services:
   # Docker's log files and the host's /proc and /sys read-only (no Docker socket, not the host's root: task 51.12); the
   # config is ops/alloy/config.alloy.
   alloy:
+    logging: *logging
     image: grafana/alloy:v1.9.2@sha256:5039cc7a3cbde07120e757decc40f8f55f82c9bd0db45892a8b0e0c9a3371f4b
     profiles: ["observability"]
     # --disable-reporting: no anonymous usage statistics to Grafana (only what the config sends leaves the server).
