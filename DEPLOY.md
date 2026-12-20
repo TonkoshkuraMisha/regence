@@ -714,6 +714,12 @@ CI prints the same report after its small load test (`--report-only`: a CI runne
 - **Monitoring:** `GET /health/ready` (old name `/health`) returns 503 if the DB or Redis is unavailable; `GET /health/live`
   only says the process answers.
 - **API documentation** (`/docs`) is disabled in production.
+- **nginx connection limits** (TD-38): `frontend/nginx-main.conf` (the image's `/etc/nginx/nginx.conf`) gives each
+  worker 16 384 connections (`worker_connections`; a live game holds two - the WebSocket and its upstream) and 40 000
+  open files (`worker_rlimit_nofile`), one worker per CPU. The master raises the workers' file limit up to the
+  container's hard limit (`ulimit -Hn` inside `web`; Docker's default is 524 288 - if a host sets it lower than 40 000,
+  workers log `setrlimit(RLIMIT_NOFILE...) failed` and keep the lower limit). Past the ceiling nginx refuses every new
+  connection, sign-in and `/health` included: raise both numbers together before a load far above a few thousand players.
 - **Recreating the API does not require restarting nginx:** the `api` address is re-read from Docker DNS
   every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`).
 - **The Celery worker** is required for background game analysis; without it the analysis is still
