@@ -64,6 +64,7 @@ import time
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -720,6 +721,8 @@ async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | 
     # Redis and this write has already copied the clock after the move, which includes the berserk.
     try:
         await state_manager.copy_clock_to_db(db, game_id, res["state"])
+    except SoftTimeLimitExceeded:
+        raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
     except Exception:
         logger.exception("Could not copy the berserk clock of game %s to the database; queued for catch-up", game_id)
         await db.rollback()
@@ -899,6 +902,8 @@ async def advance_running_rounds(db: AsyncSession, now: datetime | None = None) 
             if item is not None:
                 await advance_swiss(db, item, now)
                 await db.commit()
+        except SoftTimeLimitExceeded:
+            raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
         except Exception:
             await db.rollback()
             logger.exception("arena %s: the round could not be advanced, the next tick retries", arena_id)
@@ -1142,6 +1147,8 @@ async def _launch_round(db: AsyncSession, arena: Arena, prepared: list[JsonObjec
             continue
         try:
             await matchmaker.launch_prepared_game(created, manager, _game_marker(arena))
+        except SoftTimeLimitExceeded:
+            raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
         except Exception:
             # The game is recorded and its players hold live slots; the reconciliation of unfinished games settles a game
             # that never got its Redis state.

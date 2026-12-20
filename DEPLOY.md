@@ -113,7 +113,9 @@ You must change in `.env`:
 
 **Limits and self-healing (task 43.8).** Every long-running service has a memory cap (`*_MEM_LIMIT` in `.env`; a
 container over it is restarted) and a process cap; PostgreSQL and Redis are the last the host's OOM killer picks
-(`oom_score_adj`); the backend containers run without Linux capabilities (`cap_drop: ALL`, `no-new-privileges`). The
+(`oom_score_adj`); every container drops all Linux capabilities and cannot gain new privileges (`cap_drop: ALL`,
+`no-new-privileges`) - the backend keeps none, the postgres, Redis and nginx images only the few their entrypoints use
+as root before they drop to their own user (task 39.104, `tests/test_container_limits.py`). The
 API's health check (`scripts/api_healthcheck.py`) restarts an API that has not answered `/health/live` for a minute -
 Docker alone never restarts a merely "unhealthy" container; a database or Redis outage only marks it unhealthy. A
 restart shows in `docker compose ps` (the uptime resets) and in the API log as
@@ -212,7 +214,8 @@ attempts and on engine requests are counted by client IP.
    rule. This rule is the origin's only guard: nginx itself serves any address that reaches it (TD-25), so never widen
    it to "any".
 6. **Cache.** Rules → Cache Rules: a rule "`/api/*` — Bypass cache" (and everything with authorization); cache only
-   the frontend static files (`/assets/*` is already served with `immutable`). Cloudflare itself prepends its own lines to
+   the frontend static files (the build's hashed files directly in `/assets/` are served with `immutable`, the unhashed
+   pieces and textures in its subfolders for an hour - `frontend/nginx_locations.inc`). Cloudflare itself prepends its own lines to
    `robots.txt` (AI bots: search and agents allowed, training blocked); our own `frontend/public/robots.txt` blocks `/api/`.
 7. **Do not enable** without agreement Bot Fight Mode (on Free it breaks API clients and webhooks), Under Attack and Development
    Mode. To protect login and registration, use Rate Limiting rules on `/api/v1/auth/*` instead of Bot Fight Mode; DNSSEC —
@@ -289,8 +292,12 @@ on the live server with the same oid.
 
     docker compose --profile offsite up -d
 
-The storage is described in `.env`: `BACKUP_OFFSITE_PATH=offsite:<bucket>` and the `RCLONE_CONFIG_OFFSITE_*` variables (an example
-for an S3-compatible one is in `.env.example`; the list of storage types is in the rclone documentation). Every `BACKUP_OFFSITE_INTERVAL_MIN`
+The storage is described by `BACKUP_OFFSITE_PATH=offsite:<bucket>` in `.env` and by the `RCLONE_CONFIG_OFFSITE_*`
+variables in their own file **`.env.offsite`** next to it (an example for an S3-compatible one is in `.env.example`; the list
+of storage types is in the rclone documentation). The rclone container gets only that file and its `BACKUP_*` settings,
+never the whole `.env` with `SECRET_KEY` and the database passwords (task 39.104); `.env.offsite` is ignored by git like `.env`.
+**Upgrading from 0.19.10 or older:** move the `RCLONE_CONFIG_OFFSITE_*` lines from `.env` into `.env.offsite` before
+`up -d`, or the copy fails (and alerts). The optional `env_file` entry needs Docker Compose 2.24 or newer. Every `BACKUP_OFFSITE_INTERVAL_MIN`
 minutes (5) the new snapshots, base backups and archived WAL are copied (rclone sends only new files;
 `scripts/backup/offsite.sh`). Old files are deleted by the storage's own **lifecycle rule**, set to
 `BACKUP_OFFSITE_KEEP_DAYS` days (30; at least `BACKUP_KEEP_DAYS`, so `base/` and its `wal/` age out together) - not by the
@@ -714,6 +721,12 @@ CI prints the same report after its small load test (`--report-only`: a CI runne
 - **Monitoring:** `GET /health/ready` (old name `/health`) returns 503 if the DB or Redis is unavailable; `GET /health/live`
   only says the process answers.
 - **API documentation** (`/docs`) is disabled in production.
+- **nginx connection limits** (TD-38): `frontend/nginx-main.conf` (the image's `/etc/nginx/nginx.conf`) gives each
+  worker 16 384 connections (`worker_connections`; a live game holds two - the WebSocket and its upstream) and 40 000
+  open files (`worker_rlimit_nofile`), one worker per CPU. The master raises the workers' file limit up to the
+  container's hard limit (`ulimit -Hn` inside `web`; Docker's default is 524 288 - if a host sets it lower than 40 000,
+  workers log `setrlimit(RLIMIT_NOFILE...) failed` and keep the lower limit). Past the ceiling nginx refuses every new
+  connection, sign-in and `/health` included: raise both numbers together before a load far above a few thousand players.
 - **Recreating the API does not require restarting nginx:** the `api` address is re-read from Docker DNS
   every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`).
 - **The Celery worker** is required for background game analysis; without it the analysis is still
@@ -935,7 +948,7 @@ section 3). Revoke the old value at its issuer only after the new one works.
 | `TURNSTILE_SECRET_KEY` | "Rotate secret key" in the Cloudflare dashboard (the old one keeps working for a grace period), `.env`, `up -d` | nothing |
 | `SENTRY_DSN` | a new client key in the Sentry project, `.env`, `up -d`, then disable the old key | nothing |
 | `PATREON_WEBHOOK_SECRET` | regenerate it in the Patreon webhook settings, `.env`, `up -d` | nothing |
-| `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env`, `up -d backup-offsite`, then delete the old key | nothing |
+| `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env.offsite`, `up -d backup-offsite`, then delete the old key | nothing |
 | `WEB_PUSH_PRIVATE_KEY` | only if it leaked: `scripts/dev/make_vapid_keys.py`, `.env`, `up -d` | every push subscription ends; players turn notifications on again |
 | `BREVO_WEBHOOK_TOKEN` | a new random value in `.env`, `up -d`, then the same value in the Brevo webhook address | nothing (bounces sent meanwhile are refused and retried by Brevo) |
 | Grafana Cloud tokens (`GRAFANA_CLOUD_TOKEN_FILE`; `GRAFANA_ALERTING_TOKEN_FILE` is a service account token) | a new access policy token in Grafana Cloud, write it to the file, `up -d alloy`, then delete the old token | nothing (metrics and logs pause for a minute) |

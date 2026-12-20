@@ -5,7 +5,8 @@ limit and returns
 the line. The engine is used only through the pool (src/services/engine_pool.py); the search runs in a thread so as not to
 hold the event loop.
 
-The route is src/api/analysis.py (closed by the fair-play rule: unavailable during one's own game). Stores nothing.
+The route is src/api/analysis.py (closed by the fair-play rule: unavailable during one's own game). Stores nothing. An
+engine that dies or hangs during the search is EngineFailedError (task 39.103): 503 engine_busy, not a 500.
 """
 
 import asyncio
@@ -15,7 +16,7 @@ import chess.engine
 
 from src.core.types import JsonObject
 from src.services.bots.base import resolve_stockfish_path
-from src.services.engine_pool import EngineUnavailableError, get_engine_pool
+from src.services.engine_pool import EngineUnavailableError, engine_failure_is_busy, get_engine_pool
 from src.services.game_engine import board_from_start_fen
 
 MAX_MOVES = 5  # the greatest depth that can be requested (checked by the request schema in src/api/analysis.py)
@@ -27,7 +28,7 @@ def _search(board: chess.Board, moves: int) -> tuple[int | None, list[chess.Move
     path = resolve_stockfish_path()
     if not path:
         raise EngineUnavailableError("stockfish not found")
-    with get_engine_pool(path).acquire() as engine:
+    with get_engine_pool(path).acquire() as engine, engine_failure_is_busy("a mate search"):
         info = engine.analyse(board, chess.engine.Limit(mate=moves, time=TIME_LIMIT_S))
     if isinstance(info, list):
         info = info[0]

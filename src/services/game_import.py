@@ -40,6 +40,7 @@ from typing import Any
 import chess
 import chess.pgn
 import httpx
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -227,6 +228,8 @@ async def _ensure_source_available(source: str) -> None:
     """The site is paused after a 429: the key holds until when (unix), to tell the player how long to wait."""
     try:
         until = float(await redis_module.redis_client.get(_cooldown_key(source)) or 0)
+    except SoftTimeLimitExceeded:
+        raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
     except Exception as exc:
         logger.warning("Redis unavailable for import cooldown: %s", exc)
         return
@@ -240,6 +243,8 @@ async def _pause_source(source: str) -> None:
     try:
         await redis_module.redis_client.set(_cooldown_key(source), str(time.time() + SOURCE_COOLDOWN_S),
                                             ex=SOURCE_COOLDOWN_S)
+    except SoftTimeLimitExceeded:
+        raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
     except Exception as exc:
         logger.warning("Redis unavailable for import cooldown: %s", exc)
 

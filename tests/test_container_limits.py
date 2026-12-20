@@ -2,7 +2,9 @@
 Containers have limits and the API heals itself (task 43.8, cold review 08.12, R-08): every long-running service has a
 memory and process limit, the database and Redis are the last the host's OOM killer picks, the backend containers drop
 Linux capabilities, and the API's health check restarts a hung API (scripts/api_healthcheck.py). Every service's console
-is rotated (cold audit 20.12.2026, task 39.101): Docker's default keeps one unlimited file on the data disk.
+is rotated (cold audit 20.12.2026, task 39.101): Docker's default keeps one unlimited file on the data disk. Every
+service drops every Linux capability it does not use and cannot gain new privileges, and the third-party rclone image
+gets only its own settings, not the whole .env (cold audit 20.12.2026, task 39.104).
 """
 
 import signal
@@ -39,6 +41,38 @@ def test_the_data_stores_are_the_last_to_be_killed_and_the_backend_drops_capabil
     for name in BACKEND:
         assert SERVICES[name]["cap_drop"] == ["ALL"], name
         assert "no-new-privileges:true" in SERVICES[name]["security_opt"], name
+
+
+# The capabilities a service may add back after `cap_drop: ALL` (task 39.104), each checked on the server with the
+# production image in a throwaway container: the postgres image's entrypoint and the backup drill chown, chmod and
+# su-exec to postgres; Redis walks its 700 AOF folder, chowns /data and su-execs; nginx binds port 80, owns its cache
+# and starts its workers as nginx; Alloy writes its data volume as root; rclone reads postgres's 700 base backup
+# folders and writes a remote folder of another user. Everything else adds nothing.
+ALLOWED_CAPABILITIES = {
+    "db": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"},
+    "backup": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"},
+    "backup-restore": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"},
+    "redis": {"CHOWN", "DAC_READ_SEARCH", "SETUID", "SETGID"},
+    "web": {"CHOWN", "NET_BIND_SERVICE", "SETUID", "SETGID"},
+    "alloy": {"DAC_OVERRIDE"},
+    "backup-offsite": {"DAC_OVERRIDE"},
+}
+
+
+def test_every_service_drops_the_capabilities_it_does_not_use():
+    for name, spec in SERVICES.items():
+        assert spec.get("cap_drop") == ["ALL"], f"{name} keeps Docker's default capabilities"
+        assert "no-new-privileges:true" in spec.get("security_opt", []), name
+        assert set(spec.get("cap_add", [])) <= ALLOWED_CAPABILITIES.get(name, set()), name
+
+
+def test_the_offsite_copy_gets_only_its_own_settings_not_the_secrets():
+    offsite = SERVICES["backup-offsite"]
+    files = [entry["path"] if isinstance(entry, dict) else entry for entry in offsite.get("env_file", [])]
+    assert ".env" not in files and files == [".env.offsite"]
+    assert all(entry.get("required") is False for entry in offsite["env_file"])  # the profile works without the file
+    assert set(offsite["environment"]) == {"BACKUP_OFFSITE_PATH", "BACKUP_OFFSITE_INTERVAL_MIN",
+                                           "BACKUP_OFFSITE_KEEP_DAYS", "BACKUP_ALERT_WEBHOOK_URL"}
 
 
 def test_the_api_health_check_is_the_self_healing_script():

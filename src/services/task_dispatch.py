@@ -28,6 +28,7 @@ import time
 from typing import Any
 
 import redis
+from celery.exceptions import SoftTimeLimitExceeded
 from kombu.exceptions import OperationalError
 
 from src.core.config import settings
@@ -85,6 +86,8 @@ async def schedule_game_analysis(game_id: int) -> bool:
             timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
         )
         return True
+    except SoftTimeLimitExceeded:
+        raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
     except Exception as exc:  # including asyncio.TimeoutError
         _pause_if_broker_down(exc)
         logger.error(
@@ -117,6 +120,8 @@ async def schedule_web_push(user_id: int, notification: JsonObject) -> bool:
         await asyncio.wait_for(run_network(_publish_web_push, user_id, notification),
                                timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
         return True
+    except SoftTimeLimitExceeded:
+        raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
     except Exception as exc:  # including asyncio.TimeoutError
         _pause_if_broker_down(exc)
         logger.error("Could not schedule a web push for user %s (%s)", user_id, exc.__class__.__name__)
@@ -148,6 +153,8 @@ async def schedule_tournament_simulations(tournament_game_ids: list[int]) -> int
                 run_network(_publish_simulation, game_id), timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
             )
             published += 1
+        except SoftTimeLimitExceeded:
+            raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
         except Exception as exc:
             _pause_if_broker_down(exc)
             logger.error("Could not schedule tournament game %s (%s)", game_id, exc.__class__.__name__)
@@ -183,6 +190,8 @@ async def schedule_imported_analyses(imported_ids: list[int]) -> int:
                 run_network(_publish_imported_analysis, imported_id), timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
             )
             published += 1
+        except SoftTimeLimitExceeded:
+            raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
         except Exception as exc:
             _pause_if_broker_down(exc)
             logger.error("Could not schedule imported game %s (%s)", imported_id, exc.__class__.__name__)
@@ -217,6 +226,8 @@ async def schedule_mail(to: str, subject: str, body: str) -> bool:
         await asyncio.wait_for(run_network(_publish_mail, to, subject, body),
                                timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
         return True
+    except SoftTimeLimitExceeded:
+        raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
     except Exception as exc:  # including asyncio.TimeoutError
         _pause_if_broker_down(exc)
         logger.error("Could not queue a letter (%s); it goes directly", exc.__class__.__name__)

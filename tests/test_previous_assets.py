@@ -34,10 +34,12 @@ def test_the_pieces_point_at_the_same_archive():
     assert f"web_previous_assets:{ARCHIVE}" in compose
     assert re.search(r"^volumes:\n(?:  .+\n)*  web_previous_assets:", compose, re.MULTILINE)
     locations = (ROOT / "frontend" / "nginx_locations.inc").read_text(encoding="utf-8")
-    assets = locations[locations.index("location /assets/ {"):]
-    assert "try_files $uri @previous_release;" in assets[:assets.index("}")]
-    previous = locations[locations.index("location @previous_release {"):]
-    assert "root /usr/share/nginx/previous;" in previous[:previous.index("}")]
+    for location, fallback in (('location ~ "^/assets/[^/]+$" {', "@previous_release"),
+                               ("location /assets/ {", "@previous_release_unhashed")):
+        assets = locations[locations.index(location):]
+        assert f"try_files $uri {fallback};" in assets[:assets.index("}")]
+        previous = locations[locations.index(f"location {fallback} {{"):]
+        assert "root /usr/share/nginx/previous;" in previous[:previous.index("}")]
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")

@@ -4,8 +4,11 @@ SoftTimeLimitExceeded at its top and answers "timed_out", but the optional steps
 puzzles, a bot's rival errors) caught every Exception - and SoftTimeLimitExceeded is one - so the limit was logged as a
 step failure, the task went on with the engine in hand and ran into the hard limit (SIGKILL).
 
-Two checks: the task's real path with each step hitting the limit, and a guard over src/worker/tasks.py - every
-`except Exception` in an async helper is preceded by a handler that lets SoftTimeLimitExceeded through.
+Two checks: the task's real path with each step hitting the limit, and a guard over src/worker/tasks.py and every
+service module it imports (the remainder of 39.98: a periodic task's loop over arenas, accounts or correspondence games
+swallowed the limit the same way and ran on to the hard kill) - every `except Exception` in an async function is
+preceded by a handler that lets SoftTimeLimitExceeded through. The guard reads the task module's imports, so a service a
+new task calls is checked without being listed here; a module it reaches only through another is not.
 """
 
 import ast
@@ -90,10 +93,28 @@ def _catches(handler: ast.ExceptHandler, name: str) -> bool:
     return any(isinstance(kind, ast.Name) and kind.id == name for kind in kinds)
 
 
-def test_every_broad_except_in_a_worker_helper_lets_the_soft_limit_through():
-    """A guard for the class: a new optional step written with a bare `except Exception` fails here."""
-    tree = ast.parse(Path(inspect.getfile(tasks)).read_text(encoding="utf-8"))
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _task_modules() -> list[Path]:
+    """src/worker/tasks.py and every src.services module it imports (at the top or inside a task)."""
+    tasks_file = Path(inspect.getfile(tasks))
+    found = {tasks_file}
+    for node in ast.walk(ast.parse(tasks_file.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.ImportFrom) or not (node.module or "").startswith("src.services"):
+            continue
+        for alias in node.names:
+            for candidate in (f"{node.module}.{alias.name}", node.module):
+                path = ROOT / (candidate.replace(".", "/") + ".py")
+                if path.is_file():
+                    found.add(path)
+                    break
+    return sorted(found)
+
+
+def _swallowing(path: Path) -> list[str]:
     swallowing: list[str] = []
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     for function in (node for node in ast.walk(tree) if isinstance(node, ast.AsyncFunctionDef)):
         for block in (node for node in ast.walk(function) if isinstance(node, ast.Try)):
             for position, handler in enumerate(block.handlers):
@@ -102,5 +123,39 @@ def test_every_broad_except_in_a_worker_helper_lets_the_soft_limit_through():
                     and _catches(handler, "Exception")
                     and not any(_catches(earlier, "SoftTimeLimitExceeded") for earlier in block.handlers[:position])
                 ):
-                    swallowing.append(f"{function.name}:{handler.lineno}")
+                    swallowing.append(f"{path.relative_to(ROOT).as_posix()}:{handler.lineno} ({function.name})")
+    return swallowing
+
+
+def test_the_guard_reads_the_services_the_tasks_call():
+    names = {path.relative_to(ROOT).as_posix() for path in _task_modules()}
+    assert {"src/worker/tasks.py", "src/services/arena.py", "src/services/account.py",
+            "src/services/correspondence.py", "src/services/bots/memory.py"} <= names
+
+
+def test_every_broad_except_in_a_worker_helper_lets_the_soft_limit_through():
+    """A guard for the class: a new optional step written with a bare `except Exception` fails here."""
+    swallowing = [site for path in _task_modules() for site in _swallowing(path)]
     assert swallowing == [], f"except Exception swallows SoftTimeLimitExceeded in: {swallowing}"
+
+
+async def test_a_periodic_loop_stops_at_the_soft_limit_instead_of_running_to_the_hard_kill(db_session, test_user_1,
+                                                                                          test_user_2, monkeypatch):
+    """The daily erasure skips one broken account and goes on; the time limit is not a broken account (39.98)."""
+    from datetime import UTC, datetime, timedelta
+
+    from src.services import account
+
+    for user in (test_user_1, test_user_2):
+        user.deletion_requested_at = datetime.now(UTC) - timedelta(days=365)
+    await db_session.commit()
+    erased: list[int] = []
+
+    async def anonymise(db, user, now=None):
+        erased.append(user.id)
+        raise SoftTimeLimitExceeded()
+
+    monkeypatch.setattr(account, "anonymise", anonymise)
+    with pytest.raises(SoftTimeLimitExceeded):
+        await account.purge_due(db_session)
+    assert len(erased) == 1  # the loop stopped at the first account, it did not carry on to the next
