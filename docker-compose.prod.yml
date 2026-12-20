@@ -357,7 +357,7 @@ services:
 
   # Off-server copy of snapshots (rclone: S3, Backblaze B2, Google Drive, SFTP, etc.). Enabled by a profile:
   #   docker compose -f docker-compose.prod.yml --profile offsite up -d
-  # The `offsite` remote is described by RCLONE_CONFIG_OFFSITE_* variables in .env (DEPLOY, section 5); until they exist,
+  # The `offsite` remote is described by RCLONE_CONFIG_OFFSITE_* variables in .env.offsite (DEPLOY, section 5); until they exist,
   # the service is not needed. Snapshots, base backups and archived WAL are copied every BACKUP_OFFSITE_INTERVAL_MIN
   # minutes (5): rclone sends only new files, and the WAL makes the off-server copy at most that old (RPO, DEPLOY.md);
   # `.partial`/`.tmp` and service files are skipped.
@@ -387,8 +387,11 @@ services:
       - backup
     mem_limit: 256m
     pids_limit: 64
-    # rclone runs as root and only reads /backups and writes to the network: no capability at all.
+    # rclone runs as root and reads /backups, whose base backups are postgres's folders of mode 700, and may write a local
+    # or mounted remote owned by another user (CI's folder): DAC_OVERRIDE, nothing else (task 39.104; without it both
+    # were refused - checked on the server with a throwaway container).
     cap_drop: ["ALL"]
+    cap_add: ["DAC_OVERRIDE"]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 

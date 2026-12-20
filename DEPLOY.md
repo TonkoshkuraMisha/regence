@@ -294,7 +294,9 @@ on the live server with the same oid.
 The storage is described by `BACKUP_OFFSITE_PATH=offsite:<bucket>` in `.env` and by the `RCLONE_CONFIG_OFFSITE_*`
 variables in their own file **`.env.offsite`** next to it (an example for an S3-compatible one is in `.env.example`; the list
 of storage types is in the rclone documentation). The rclone container gets only that file and its `BACKUP_*` settings,
-never the whole `.env` with `SECRET_KEY` and the database passwords (task 39.104); `.env.offsite` is ignored by git like `.env`. Every `BACKUP_OFFSITE_INTERVAL_MIN`
+never the whole `.env` with `SECRET_KEY` and the database passwords (task 39.104); `.env.offsite` is ignored by git like `.env`.
+**Upgrading from 0.19.10 or older:** move the `RCLONE_CONFIG_OFFSITE_*` lines from `.env` into `.env.offsite` before
+`up -d`, or the copy fails (and alerts). The optional `env_file` entry needs Docker Compose 2.24 or newer. Every `BACKUP_OFFSITE_INTERVAL_MIN`
 minutes (5) the new snapshots, base backups and archived WAL are copied (rclone sends only new files;
 `scripts/backup/offsite.sh`). Old files are deleted by the storage's own **lifecycle rule**, set to
 `BACKUP_OFFSITE_KEEP_DAYS` days (30; at least `BACKUP_KEEP_DAYS`, so `base/` and its `wal/` age out together) - not by the
