@@ -3,13 +3,15 @@
 // players) and "With bots" (bot tournaments, the time machine), so a player moves between the four kinds in one click and
 // sees at once which are against people. On a bot tournament page a player in a running arena also reads that a game here
 // pauses it (ArenaPauseNotice, task 48.24 step 3). Each page keeps its own address; App.tsx shows the strip on those four pages
-// (the place where other pages have the back link - a menu page has none). Pages and sides come from navGroups.ts (`tab`).
+// (the place where other pages have the back link - a menu page has none). Pages and sides come from navGroups.ts (`tab`);
+// the strip takes the width of the page under it (pageWidths.ts), so it lines up with that page on a wide screen too.
 import {Link, useLocation} from 'react-router-dom';
 import {useI18n} from '../../i18n';
 import {useSiteConfig} from '../../services/beta';
 import {Glyph} from '../ui';
 import {ArenaPauseNotice} from '../arena/ArenaNow';
 import {tournamentTabs} from './navGroups';
+import {TOURNAMENT_PAGE_WIDTH} from './pageWidths';
 import type {NavViewer, TournamentSide} from './navGroups';
 
 const SIDES: TournamentSide[] = ['people', 'bots'];
@@ -23,10 +25,11 @@ export function TournamentTabs({signedIn, kidMode}: { signedIn: boolean; kidMode
     const tabs = tournamentTabs(viewer);
     const side = SIDES.find((each) => tabs[each].some((item) => item.to === pathname));
     if (!side) return null;
+    const width = TOURNAMENT_PAGE_WIDTH[pathname] ?? 'max-w-4xl';
     return (
         <>
         <nav aria-label={t('nav.tournamentTabs.label')} data-testid="tournament-tabs"
-             className="w-full max-w-4xl mx-auto px-3 pt-3 flex flex-wrap gap-x-6 gap-y-2">
+             className={`w-full ${width} mx-auto px-3 pt-3 flex flex-wrap gap-x-6 gap-y-2`}>
             {SIDES.map((side) => (
                 <div key={side} className="flex flex-wrap items-center gap-2" data-testid={`tournament-tabs-${side}`}>
                     <span className="text-xs font-bold uppercase tracking-wider text-amber-300/80">
@@ -47,7 +50,7 @@ export function TournamentTabs({signedIn, kidMode}: { signedIn: boolean; kidMode
             ))}
         </nav>
         {side === 'bots' && (
-            <div className="w-full max-w-4xl mx-auto px-3 pt-2"><ArenaPauseNotice/></div>
+            <div className={`w-full ${width} mx-auto px-3 pt-2`}><ArenaPauseNotice/></div>
         )}
         </>
     );
