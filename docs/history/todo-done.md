@@ -4366,6 +4366,11 @@ rclone. `backup-offsite` більше не отримує весь `.env` (`SECR
 `BACKUP_ALERT_WEBHOOK_URL`, а `RCLONE_CONFIG_OFFSITE_*` — з окремого `.env.offsite` (необов'язковий; `DEPLOY.md`, розділ 5).
 Охоронці — `test_every_service_drops_the_capabilities_it_does_not_use` і
 `test_the_offsite_copy_gets_only_its_own_settings_not_the_secrets` (`tests/test_container_limits.py`).
+### TD-37. Неглибока оцінка рушія не потрапляє в спільний кеш
+`move_check.engine_evaluate` рахує з межею «глибина 12 або 0,15 с»; на завантаженому процесорі перемагав час, і неглибоку
+оцінку кешували на 10 хвилин під ключем, що називає глибину 12, — для кожного наставника й пропозиції нічиї боту. Тепер
+така оцінка (без мату) позначена `shallow`: її отримує лише запит, що її порахував, у кеш вона не йде; формат кешу не
+змінився. Тести — `tests/test_move_check_eval.py` (позначка, некешування, формат запису). Рядок TD-37 у реєстрі закрито.
 
 ### Таск 39.101. Консоль кожного контейнера ротується (холодний аудит 20.12)
 Ротація консолі Docker (`json-file`, 5 файлів по 20 MB) була лише в якорі `x-backend`; `db`, `redis`, `web` (nginx пише

@@ -1,5 +1,7 @@
 """Position evaluation and the dispute queue in move_check: finished games, mocked engine pool, Redis cache, its failures."""
 
+import json
+
 import chess
 import chess.engine
 import pytest
@@ -148,3 +150,37 @@ async def test_unknown_engine_version_skips_the_cache_but_still_evaluates(monkey
     monkeypatch.setattr(redis_module.redis_client, "get", no_cache)
     monkeypatch.setattr(redis_module.redis_client, "set", no_cache)
     assert await move_check.evaluate_cached(START) == PositionEval(5, None, None)
+
+
+def test_an_evaluation_cut_short_by_the_time_limit_is_marked_shallow(monkeypatch):
+    """TD-37: depth 12 or 0.15 s - on a starved CPU the time wins; a mate found earlier is still a full answer."""
+    score = chess.engine.PovScore(chess.engine.Cp(35), chess.WHITE)
+    _use_pool(monkeypatch, {"score": score, "pv": [chess.Move.from_uci("e2e4")], "depth": 7})
+    assert move_check.engine_evaluate(START).shallow is True
+    _use_pool(monkeypatch, {"score": score, "pv": [chess.Move.from_uci("e2e4")], "depth": move_check.ENGINE_DEPTH})
+    assert move_check.engine_evaluate(START).shallow is False
+    mate = chess.engine.PovScore(chess.engine.Mate(3), chess.WHITE)
+    _use_pool(monkeypatch, {"score": mate, "pv": [chess.Move.from_uci("e2e4")], "depth": 5})
+    assert move_check.engine_evaluate(START).shallow is False
+
+
+async def test_a_shallow_evaluation_is_used_but_never_cached(monkeypatch, known_engine):
+    """TD-37: it was cached for CACHE_TTL_S under a key naming ENGINE_DEPTH and served to every caller."""
+    calls = []
+
+    def shallow(board):
+        calls.append(1)
+        return PositionEval(10, None, "e2e4", shallow=True)
+
+    monkeypatch.setattr(move_check, "engine_evaluate", shallow)
+    assert await move_check.evaluate_cached(START) == PositionEval(10, None, "e2e4")
+    assert await redis_module.redis_client.get(move_check._cache_key(START, FAKE_VERSION)) is None
+    await move_check.evaluate_cached(START)
+    assert len(calls) == 2  # computed again: nothing shallow was kept
+
+
+async def test_a_cached_evaluation_carries_no_shallow_flag(monkeypatch, known_engine):
+    monkeypatch.setattr(move_check, "engine_evaluate", lambda board: PositionEval(10, None, "e2e4"))
+    await move_check.evaluate_cached(START)
+    stored = json.loads(await redis_module.redis_client.get(move_check._cache_key(START, FAKE_VERSION)))
+    assert stored == {"cp_white": 10, "mate": None, "best_uci": "e2e4"}  # the format entries already in Redis have
