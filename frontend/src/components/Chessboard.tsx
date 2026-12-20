@@ -16,7 +16,6 @@
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
-import type {ArenaPlaces} from './arena/ArenaGamePanel';
 import type {OddsChoice} from './chessboard/odds';
 import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {setGameInProgress} from '../services/releaseCheck';
@@ -93,6 +92,7 @@ import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
+import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {boardRouteIntent, startsBotGame} from './chessboard/routeIntent';
@@ -1025,20 +1025,11 @@ export default function Chessboard() {
         ...(xrayAvailable ? ['xray' as const] : []),
     ];
     const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
-    // The arena game this board showed while it ran (task 48.23): only its end takes the player back to the arena by
-    // itself. A finished game the board opens on later (the server keeps a finished game's state for a while) does not.
-    const [liveArenaGameId, setLiveArenaGameId] = useState<number | null>(null);
-    const arenaGameLive = Boolean(arenaId && gameId && !gameOverResult && !spectatingGameId);
-    useEffect(() => {
-        if (arenaGameLive) setLiveArenaGameId(gameId);
-    }, [arenaGameLive, gameId]);
-    // The player's own arena game, running or just over (owner request 19.12.2026): the left column shows the tournament
-    // (ArenaGamePanel) instead of the hall, and the player bars the places it reads.
-    const arenaPanelShown = Boolean(arenaId && gameId && !spectatingGameId);
-    const [arenaPlaces, setArenaPlaces] = useState<ArenaPlaces>({});
-    // A new game (or arena) starts without the places of the last one; its panel, mounted anew, sends its own.
-    useEffect(() => setArenaPlaces({}), [arenaId, gameId]);
-    const placeOf = (name: string) => (arenaPanelShown ? arenaPlaces[name] ?? null : null);
+    // The arena around the player's own arena game (hooks/useArenaGameView.ts): the tournament panel instead of the hall,
+    // the places on the player bars, and whether this game's end takes the player back to the arena by itself.
+    const arenaView = useArenaGameView({arenaId, gameId, finished: Boolean(gameOverResult), spectating: Boolean(spectatingGameId)});
+    const arenaPanelShown = arenaView.panelShown;
+    const placeOf = arenaView.placeOf;
     // A new release does not reload the page mid-game (services/releaseCheck.ts); it is taken once the game is over.
     useEffect(() => {
         setGameInProgress(gameRunning);
@@ -1558,7 +1549,7 @@ export default function Chessboard() {
                 {arenaPanelShown && arenaId && (
                     <Suspense fallback={null}>
                         <ArenaGamePanel key={`${arenaId}-${gameId}`} arenaId={arenaId} opponent={myColor === 'white' ? blackPlayer.username : whitePlayer.username}
-                                        finished={Boolean(gameOverResult)} onPlaces={setArenaPlaces}/>
+                                        finished={Boolean(gameOverResult)} onPlaces={arenaView.onPlaces}/>
                     </Suspense>
                 )}
 
@@ -2093,7 +2084,7 @@ export default function Chessboard() {
 
                     {gameOverResult && gameId && arenaId && !spectatingGameId && (
                         <Suspense fallback={null}>
-                            <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={liveArenaGameId === gameId}/>
+                            <ArenaReturnButton key={gameId} arenaId={arenaId} autoReturn={arenaView.autoReturn}/>
                         </Suspense>
                     )}
                     {gameOverResult && tournamentBar}
