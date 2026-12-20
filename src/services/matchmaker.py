@@ -57,7 +57,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db.redis import delete_if_equal
+from src.db.redis import delete_if_equal, hset_if_absent
 from src.db.session import AsyncSessionLocal, end_reads
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -987,12 +987,13 @@ class Matchmaker:
                 return
             if await self.redis.exists(_withdrawn_key(c_id)):
                 return                       # the challenger cancelled meanwhile (review of #840): never resurrected
-            # Claim the row first (HSETNX on one field): a challenge the player published meanwhile is never overwritten.
-            if not await self.redis.hsetnx(f"queue:prefs:{c_id}", "user_id", str(c_id)):
+            # The whole row in one write, only if there is none (task 52.2): a challenge the player published meanwhile is
+            # never overwritten, and an acceptor never reads the row with its user id alone (the default settings).
+            row = {"user_id": str(c_id), **{k: str(v) for k, v in prefs.items()}}
+            if not await hset_if_absent(self.redis, f"queue:prefs:{c_id}", row):
                 return
             base_ms, inc_ms = int(prefs.get("base_time_ms", 180000)), int(prefs.get("increment_ms", 0))
             queue_name = _queue_name(base_ms, inc_ms, _prefs_rated(prefs))
-            await self.redis.hset(f"queue:prefs:{c_id}", mapping={k: str(v) for k, v in prefs.items()})
             await self.redis.zadd(queue_name, {str(c_id): int(prefs.get("rating", 0))})
             await self.redis.sadd("active_queues", queue_name)
             # Write, then read (task 52.2): a cancel that landed after the check above found no row to remove, but its
