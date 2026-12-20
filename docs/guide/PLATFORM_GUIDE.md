@@ -282,6 +282,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   in five seconds (the big **Back to the tournament** button under the result counts them down and goes at once), opens it
   at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game.
   **Pause** under that button takes you to the table without looking for an opponent: you play on when you press **Play**.
+  While the arena page looks for your opponent, a banner above the table says **Pairing — be ready!**: the game opens by
+  itself as soon as an opponent is found; its **Pause** stops the search, and the page says you are paused until **Play**.
   During an arena game and after it the column beside the board shows the tournament instead of the hall: its name and
   time, your place, your score against this opponent in the tournament, the table around you (the leaders, your
   neighbours and your opponent's row) and, in a second tab, the tournament chat; each player's place stands under their

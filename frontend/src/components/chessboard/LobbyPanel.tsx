@@ -15,7 +15,7 @@
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Radio, Play, Eye, Swords} from 'lucide-react';
-import {ArenaBanner} from '../arena/ArenaPages';
+import {ArenaBanner} from '../arena/ArenaNow';
 import {BotMark} from '../PlayerMarks';
 import type {LiveGameItem, QueuePlayer} from './types';
 import {useI18n} from '../../i18n';
