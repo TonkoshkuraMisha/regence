@@ -5,8 +5,8 @@
   `cap_drop: ALL` — на сервері звірено права, копію бази й архів WAL, TD-37, 39.98 м'який ліміт, TD-38 nginx 16384
   з'єднань) і 0.19.12 (поїзд 131: 48.6 відкликаний виклик зникає зі сповіщень, 48.13 крок 18, закрито 39.89/39.90).
   **Поїзд 132 (0.19.13):** #1301 — vite 6.4.6, jsdom 31.3, user-event 14.6.15, TypeScript 5.9.3; #1302 — httpx 0.29,
-  pydantic-settings 2.16.4, watchfiles 1.3, python-dotenv 1.2.4, annotated-doc 0.0.7. Playwright 1.66 (#691) — окремо
-  (нові браузери для e2e і стенда знімків).
+  pydantic-settings 2.16.4, watchfiles 1.3, python-dotenv 1.2.4, annotated-doc 0.0.7; Playwright 1.66 (e2e у CI ставить
+  свій Chromium; для стенда знімків у новій робочій копії — `npx playwright install chromium`).
 - **Далі:** TD-36 (лише коли команд стане багато); TD-38 — метрика `stub_status` (потрібен новіший Alloy: у v1.9.2 немає приймача nginx); 52.2 — `HSETNX`+`HSET` одним записом
   (WATCH; інтеграційний тест гонки переписати); на сервері `vm.overcommit_memory=0`
   (Redis попереджає; пам'яті вдосталь, змінювати — спільно з PostgreSQL).
