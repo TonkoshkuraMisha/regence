@@ -7,6 +7,9 @@ the start of the game: the server replays them, so it also sees position repetit
 
 Castling in moves is "the king takes its own rook" (960-mode UCI, e.g. e1h1), which specifies it unambiguously for any
 setup.
+
+An engine that dies or hangs during a bot move or the archive analysis is EngineFailedError (task 39.103): the routes
+answer 503 engine_busy, as for a busy pool, instead of a 500.
 """
 
 import random
@@ -18,7 +21,7 @@ import chess.engine
 from src.core.errors import DomainValueError
 from src.core.types import JsonObject
 from src.services.bots.base import resolve_stockfish_path
-from src.services.engine_pool import EngineUnavailableError, get_engine_pool
+from src.services.engine_pool import EngineUnavailableError, engine_failure_is_busy, get_engine_pool
 from src.services.game_engine import CHESS960_VARIANT, is_chess960_fen, read_pgn_game, terminal_outcome
 
 # Number of the ordinary starting setup in Fischer chess numbering (0-959).
@@ -107,7 +110,8 @@ def bot_move(board: chess.Board, level: int) -> chess.Move:
     path = resolve_stockfish_path()
     if path is None:
         raise EngineUnavailableError("Stockfish path is not configured")
-    with get_engine_pool(path).acquire({"UCI_LimitStrength": True, "UCI_Elo": elo}) as engine:
+    with get_engine_pool(path).acquire({"UCI_LimitStrength": True, "UCI_Elo": elo}) as engine, \
+            engine_failure_is_busy("a Fischer bot move"):
         played = engine.play(board, chess.engine.Limit(time=seconds))
     if played.move is None or played.move not in board.legal_moves:
         raise EngineUnavailableError("engine returned no legal move")
@@ -160,7 +164,7 @@ def evaluate_positions(fens: list[str]) -> list[int]:
     if path is None:
         raise EngineUnavailableError("Stockfish path is not configured")
     scores: list[int] = []
-    with get_engine_pool(path).acquire({}) as engine:
+    with get_engine_pool(path).acquire({}) as engine, engine_failure_is_busy("a Fischer game analysis"):
         for fen in fens[:MAX_ANALYSIS_POSITIONS]:
             board = chess.Board(fen, chess960=True)
             if board.is_game_over():

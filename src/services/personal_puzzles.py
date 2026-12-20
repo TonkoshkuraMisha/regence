@@ -20,7 +20,8 @@ with SOLVES_TO_MASTER = 2 a puzzle never reaches them: after the second correct 
 Data: the game review is games.analysis_json (written by analysis_service.py) and imported_games.analysis_json (written by
 game_import.py), puzzles are the personal_puzzles table. Extraction is run by the background task after the review
 (src/worker/tasks.py) and by game import (src/api/game_import.py). The engine is used only to check the margin of the best move
-(two best moves, depth ENGINE_DEPTH), via the pool; without the engine no puzzles are created from a game.
+(two best moves, depth ENGINE_DEPTH), via the pool; without the engine no puzzles are created from a game. An engine that
+dies or hangs on a position is EngineFailedError (task 39.103), which the background task retries like a busy pool.
 """
 
 import asyncio
@@ -42,7 +43,7 @@ from src.models.puzzle import PersonalPuzzle
 from src.models.user import User
 from src.services import game_record
 from src.services.bots.base import resolve_stockfish_path
-from src.services.engine_pool import EngineUnavailableError, engine_work, get_engine_pool
+from src.services.engine_pool import EngineUnavailableError, engine_failure_is_busy, engine_work, get_engine_pool
 from src.services.game_engine import legal_move
 from src.services.mentor_service import analyze_move
 from src.services.themes import themes_for_motif
@@ -83,7 +84,7 @@ def top_two(board: chess.Board) -> list[tuple[str, int]] | None:
     path = resolve_stockfish_path()
     if not path:
         return None
-    with get_engine_pool(path).acquire() as engine:
+    with get_engine_pool(path).acquire() as engine, engine_failure_is_busy("a puzzle margin check"):
         infos = engine.analyse(board, chess.engine.Limit(depth=ENGINE_DEPTH, time=ENGINE_TIME_S), multipv=2)
     if not isinstance(infos, list):
         infos = [infos]
