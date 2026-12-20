@@ -20,7 +20,7 @@ import {quietFailure} from '../../services/failures';
 import {NAME_WRAP, playerLabel} from '../PlayerNameLink';
 import {BotMark} from '../PlayerMarks';
 import {SegmentedControl} from '../ui';
-import {arenaName, timing, useNow} from './ArenaPages';
+import {arenaName, timing, useNow} from './ArenaNow';
 import {ArenaChat} from './ArenaChat';
 import {matchScore} from './ConferenceMatches';
 

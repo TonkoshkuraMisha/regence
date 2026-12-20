@@ -1,7 +1,8 @@
 // --- FILE: frontend/src/components/arena/ArenaPages.tsx ---
 // Arenas (task 17.2): /arenas shows current and upcoming arenas; /arenas/:id shows the table, joining and "Play". While the player waits for
-// a pair, the page repeats "Play" every WAIT_POLL_MS; as soon as a game is created, a jump to the main board (it
-// picks up the game in progress by itself). ArenaBanner is an announcement in the main board lobby. Arenas run on the conference
+// a pair, the page shows the "Pairing - be ready" banner with its "Pause" and repeats "Play" every WAIT_POLL_MS; a paused player
+// (that "Pause" or the game's own) sees a note until "Play"; as soon as a game is created, a jump to the main board (it
+// picks up the game in progress by itself). Arenas run on the conference
 // schedule (33.4): the name includes the conference; for an arena that has not started, "remind before the start". Conference standings
 // (33.6): the player's conference is in the table, under the table are the conference points in this arena. Under the arena list is the
 // monthly arena league (33.5, ArenaLeague.tsx). To an arena prize winner (the place from the server awards, me.podium_place) the page shows once
@@ -9,22 +10,24 @@
 // 'match', ConferenceMatches.tsx): instead of a table, the score and boards; there is no "Play": the round games start by themselves.
 // Data: services/arenas.ts, arenasApi (GET /api/v1/arenas, /arenas/current, /arenas/{id}; POST join, ready, remind,
 // leave-waiting); the whole arena state is computed by the server (src/services/arena.py), the client only shows and polls.
-// Routes are App.tsx; ArenaBanner is rendered by LobbyPanel.tsx, TournamentNowCard by the New game window (NewGameDialog.tsx), ArenaPauseNotice by that window and the tournament tab strip. Entry is open to any registered player, with no strength thresholds.
+// Routes are App.tsx (loaded with them); the pieces other pages show (ArenaBanner, TournamentNowCard, ArenaPauseNotice, the name and
+// time line) are ArenaNow.tsx, in the board's first load. Entry is open to any registered player, with no strength thresholds.
 
 import {BotMark} from '../PlayerMarks';
 import {PresenceDot} from '../PresenceDot';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
-import {Bell, Flame, Swords, Trophy, Users} from 'lucide-react';
+import {Bell, Flame, Pause, Swords, Trophy, Users} from 'lucide-react';
 import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
-import {getToken, onTokenChange} from '../../services/authToken';
-import {arenasApi, clock, conferenceKey, controlLabel, secondsUntil} from '../../services/arenas';
+import {getToken} from '../../services/authToken';
+import {arenasApi, conferenceKey, controlLabel} from '../../services/arenas';
+import {arenaName, timing, useNow} from './ArenaNow';
 import type {ArenaDetail, ArenaInfo} from '../../services/arenas';
 import {ArenaLeague} from './ArenaLeague';
-import {conferenceName, MatchBoards} from './ConferenceMatches';
+import {MatchBoards} from './ConferenceMatches';
 import {arenaRows} from '../../services/tournamentResults';
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../tournaments/TournamentCelebration';
 import {ArenaPodium, ScoreLine} from './ArenaPodium';
@@ -38,51 +41,11 @@ import {ArenaChat} from './ArenaChat';
 import {groupArenas, shownArenas} from './arenaList';
 import type {ArenaGroupKey} from './arenaList';
 import {buttonClasses} from '../ui/Button';
-import {Card} from '../ui';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
 // Refresh period of the arena page (ms): the table, the clock and the status.
 const REFRESH_MS = 5000;
-
-/** Current time in ms, refreshed every intervalMs, for countdowns (here and in ArenaGamePanel). */
-export function useNow(intervalMs = 1000): number {
-    const [now, setNow] = useState(() => Date.now());
-    useEffect(() => {
-        return everyWhileVisible(() => setNow(Date.now()), intervalMs);   // a countdown to look at (task 48.18)
-    }, [intervalMs]);
-    return now;
-}
-
-/** Arena name; withConference: false is the short one, for a narrow announcement in the lobby. */
-export function arenaName(a: ArenaInfo, t: ReturnType<typeof useI18n>['t'], withConference = true): string {
-    if (a.format === 'match') {
-        return t('arenas.matchName', {home: conferenceName(a.conference, t), guest: conferenceName(a.opponent_conference, t)});
-    }
-    const base = a.format === 'swiss'
-        ? t('arenas.swissName', {control: controlLabel(a), rounds: a.rounds ?? 0})
-        : t(a.evening ? 'arenas.eveningName' : 'arenas.name', {control: controlLabel(a)});
-    // The conference whose schedule the arena runs on (33.4).
-    const key = withConference ? conferenceKey(a.conference) : null;
-    const conference = key ? ` · ${t(`arenas.conferences.${key}`)}` : '';
-    // Splitting an overfull arena (33.2).
-    const division = (a.division ?? 1) > 1 ? ` · ${t('arenas.division', {n: a.division ?? 1})}` : '';
-    return `${base}${conference}${division}`;
-}
-
-/** Arena time line by status: the start, a round, the last start and the end, finishing games. */
-export function timing(a: ArenaInfo, now: number, t: ReturnType<typeof useI18n>['t']): string {
-    if (a.status === 'scheduled') return t('arenas.startsIn', {time: clock(secondsUntil(a.starts_at, now))});
-    if (a.status === 'running' && (a.format === 'swiss' || a.format === 'match')) return t('arenas.round', {round: a.current_round ?? 0, total: a.rounds ?? 0});
-    if (a.status === 'running' && a.last_start_at) {
-        return t('arenas.lastStartIn', {time: clock(secondsUntil(a.last_start_at, now)), end: clock(secondsUntil(a.ends_at, now))});
-    }
-    if (a.status === 'running') return t('arenas.endsIn', {time: clock(secondsUntil(a.ends_at, now))});
-    // Fair end (33.1): after the last start, games are finished; the results are final when all games are played.
-    if (a.status === 'closing' && (a.open_games ?? 0) > 0) return t('arenas.closingGames', {n: a.open_games ?? 0});
-    if (a.status === 'closing') return t('arenas.closingTime', {time: clock(secondsUntil(a.ends_at, now))});
-    return t('arenas.finished');
-}
 
 /** One row of the arenas list: the time control large on the left, the name with its conference under it, the time
  *  line and the player count on the right; a running arena has a brass edge. */
@@ -202,6 +165,8 @@ export function ArenaPage() {
     const id = Number(arenaId);
     const [arena, setArena] = useState<ArenaDetail | null>(null);
     const [searching, setSearching] = useState(false);
+    // The player paused the search on this page ("Pause" in the banner); arriving by the game's own "Pause" is fromGame.
+    const [pausedHere, setPausedHere] = useState(false);
     const [error, setError] = useState<UiMessage | null>(null);
     const searchingRef = useRef(false);
     const [celebrating, setCelebrating] = useState(false);
@@ -298,8 +263,14 @@ export function ArenaPage() {
         if (r.arena_id && r.arena_id !== id) navigate(`/arenas/${r.arena_id}`);
         else load();
     }).catch((err) => setError(errorMessage(err, 'common.networkError')));
-    // Ending the search leaves the line (the search effect's cleanup sends leave-waiting).
-    const stop = () => setSearching(false);
+    // Pausing leaves the line (the search effect's cleanup sends leave-waiting); "Play" goes on.
+    const pause = () => {
+        setSearching(false);
+        setPausedHere(true);
+    };
+    // Paused (owner request 19.12.2026, after the reference site): in the arena and free to play, but not looking - by
+    // the banner's "Pause" or the game's own "Pause" link (fromGame without autoSearch).
+    const paused = canSearch(arena) && !searching && (pausedHere || fromGame);
     // Leaving the arena (owner report 13.12.2026): a player tournament is left on its own page's terms (eventsApi).
     const leave = () => {
         setSearching(false);
@@ -322,6 +293,21 @@ export function ArenaPage() {
                 <span className="font-mono text-amber-300" data-testid="arena-timing">{timing(arena, now, t)}</span>
             </div>
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
+            {searching && (
+                // "Pairing - be ready" (owner request 19.12.2026, after the reference site): the search is the page's
+                // loudest line while it lasts, with its "Pause" at hand.
+                <div role="status" data-testid="arena-ready-banner"
+                     className="flex flex-wrap items-center gap-3 rounded-lg border-2 border-amber-500 bg-amber-950/70 px-4 py-3">
+                    <Swords size={26} className="shrink-0 animate-pulse text-amber-300"/>
+                    <div className="flex-1 min-w-48">
+                        <p className="text-lg font-bold text-amber-200" data-testid="arena-searching">{t('arenas.searching')}</p>
+                        <p className="text-sm text-boxwood/85">{t('arenas.searchingHint')}</p>
+                    </div>
+                    <button type="button" onClick={pause} data-testid="arena-pause-search" className={buttonClasses('secondary', 'lg')}>
+                        <Pause size={16}/> {t('arenas.pause')}
+                    </button>
+                </div>
+            )}
             {getToken() && arena.status !== 'finished' && (
                 <div className="flex flex-wrap items-center gap-3">
                     {!arena.me?.joined && arena.event_id && (
@@ -342,15 +328,11 @@ export function ArenaPage() {
                     {canSearch(arena) && !searching && (
                         <button type="button" onClick={() => {
                             setError(null);
+                            setPausedHere(false);
                             setSearching(true);
                         }} data-testid="arena-play" className={buttonClasses('primary', 'lg')}>{t('arenas.play')}</button>
                     )}
-                    {searching && (
-                        <>
-                            <span className="animate-pulse" data-testid="arena-searching">{t('arenas.searching')}</span>
-                            <button type="button" onClick={stop} className="text-sm text-amber-400 hover:underline">{t('arenas.stop')}</button>
-                        </>
-                    )}
+                    {paused && <span className="text-sm text-boxwood/85" data-testid="arena-paused">{t('arenas.pausedNote')}</span>}
                     {arena.me?.joined && !arena.me.withdrawn && arena.status === 'scheduled' && <span className="text-sm">{t('arenas.joinedWait')}</span>}
                     {arena.me?.joined && !arena.me.withdrawn && arena.format !== 'match' && (
                         <button type="button" data-testid={arena.event_id ? 'arena-event-leave' : 'arena-leave'} onClick={leave}
@@ -499,88 +481,5 @@ export function ArenaPage() {
                                        rows={arenaRows(arena.standings, myName)} detailLabel={t('celebration.perfShort')}/>
             )}
         </div>
-    );
-}
-
-/** The current (or nearest) arena of the schedule, null until the server answers or when there is none. */
-function useCurrentArena(onError: (err: unknown) => unknown): ArenaInfo | null {
-    const [arena, setArena] = useState<ArenaInfo | null>(null);
-    useEffect(() => {
-        arenasApi.current().then((r) => setArena(r.arena)).catch(onError);
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps -- asked once per mount
-    return arena;
-}
-
-/**
- * "Tournament now" in the New game window (task 48.24, step 2b): the current or nearest arena in one click, or the arena
- * list while the server names none. A failed request only leaves the list link: the card is a shortcut, not a page.
- */
-export function TournamentNowCard() {
-    const {t} = useI18n();
-    const now = useNow();
-    const arena = useCurrentArena(quietFailure('tournament now card'));
-    return (
-        <Card to={arena ? `/arenas/${arena.id}` : '/arenas'} testId="new-game-who-tournament" icon={<Trophy size={22}/>}
-              title={t('newGame.tournament')}
-              description={arena ? `${arenaName(arena, t, false)} - ${timing(arena, now, t)}` : t('newGame.tournamentText')}/>
-    );
-}
-
-/**
- * "You are in the arena X: another game pauses it" (task 48.24, step 3; owner decision 16.12.2026 - allowed, with a
- * warning). Shown where another game starts: the New game window and the bot tournament pages. The player's running
- * arena comes from GET /arenas/mine, asked at mount and on every change of the session; a guest asks nothing, a failed
- * request shows nothing (the warning is a hint).
- */
-export function ArenaPauseNotice() {
-    const {t} = useI18n();
-    const [arena, setArena] = useState<ArenaInfo | null>(null);
-    // Asked again when the session changes: a page opened directly mounts before the session is restored. Only the
-    // answer to the newest ask counts, and none after unmount: a late answer for a session that has since ended (a
-    // sign-out) must not show the warning (cold audit 16.12).
-    useEffect(() => {
-        let latest = 0;
-        const ask = (token: string | null) => {
-            const n = ++latest;
-            if (!token) {
-                setArena(null);
-                return;
-            }
-            arenasApi.mine().then((r) => {
-                if (n === latest) setArena(r.arena);
-            }).catch(quietFailure('arena pause notice'));
-        };
-        ask(getToken());
-        const unsubscribe = onTokenChange(ask);
-        return () => {
-            latest += 1;
-            unsubscribe();
-        };
-    }, []);
-    if (!arena) return null;
-    return (
-        <div role="note" data-testid="arena-pause-notice"
-             className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-amber-600/60 bg-amber-950/60 px-3 py-2 text-sm text-amber-100">
-            <span className="flex-1 min-w-48">{t('arenas.pauseNotice', {arena: arenaName(arena, t, false)})}</span>
-            <Link to={`/arenas/${arena.id}`} data-testid="arena-pause-back" className={buttonClasses('secondary', 'sm')}>
-                <Swords size={14}/> {t('arenas.backToArena')}
-            </Link>
-        </div>
-    );
-}
-
-/** Lobby announcement: the current (or nearest) arena. */
-export function ArenaBanner() {
-    const {t} = useI18n();
-    const now = useNow();
-    const arena = useCurrentArena(showFailure('common.networkError'));
-    if (!arena) return null;
-    return (
-        <Link to={`/arenas/${arena.id}`} data-testid="arena-banner"
-              // One line (owner bug report 19.12.2026: the hall's lobby needs the height); a long name or time gives way.
-              className="flex items-center gap-2 px-1 pb-1.5 text-xs text-boxwood/75 hover:text-amber-200 transition min-w-0">
-            <span className="flex items-center gap-1 font-semibold text-amber-200/90 truncate"><Swords size={13} className="shrink-0"/> {arenaName(arena, t, false)}</span>
-            <span className="ml-auto truncate text-right">{timing(arena, now, t)}</span>
-        </Link>
     );
 }
