@@ -25,6 +25,7 @@ import {MUST_KNOW} from '../../content/mustKnow';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /**
  * Exercise goal: mate means deliver mate; promote means advance a pawn to promotion; convert means convert an advantage (the opponent is left with only a
@@ -196,14 +197,14 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
         if (status !== 'playing' || busy.current) return;
         const game = new Chess(fen);
         try {
-            game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] ?? 'q'});
+            game.move(uciMove(uci, 'q'));
         } catch {
             return;
         }
         const made = moves + 1;
         setFen(game.fen());
         setMoves(made);
-        setLastMove({from: uci.slice(0, 2), to: uci.slice(2, 4)});
+        setLastMove(uciSquares(uci));
         if (game.isCheckmate()) return finish(true, exercise.goal === 'mate' && exercise.optimum && made <= exercise.optimum
             ? 'endgames.result.perfectMate' : 'endgames.result.mate');
         if (boardDraw(game, ignoreFifty)) return finish(!winning, winning ? 'endgames.result.drawnWin' : 'endgames.result.held');
@@ -220,9 +221,9 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
             if (exercise.goal === 'promote' && promoted) return finish(true, 'endgames.result.promoted');
             if (exercise.goal === 'convert' && loneKing(game, them)) return finish(true, 'endgames.result.converted');
             if (!probe.best) return finish(!winning, 'endgames.result.held');
-            game.move({from: probe.best.uci.slice(0, 2), to: probe.best.uci.slice(2, 4), promotion: probe.best.uci[4]});
+            game.move(uciMove(probe.best.uci));
             setFen(game.fen());
-            setLastMove({from: probe.best.uci.slice(0, 2), to: probe.best.uci.slice(2, 4)});
+            setLastMove(uciSquares(probe.best.uci));
             if (game.isCheckmate()) return finish(false, 'endgames.result.mated');
             if (boardDraw(game, ignoreFifty)) return finish(!winning, winning ? 'endgames.result.drawnWin' : 'endgames.result.held');
             if (made >= exercise.limit) return finish(!winning, winning ? 'endgames.result.outOfMoves' : 'endgames.result.held');

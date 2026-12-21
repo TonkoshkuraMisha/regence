@@ -19,6 +19,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {numberedMoves} from '../../services/moveNumbers';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 // Page mode; card phase (show is showing the answer in "Learn new", ask is waiting for a move, right/wrong is the review);
 // a card in the session queue with a repeat-after-mistake flag (retry does not affect the schedule).
@@ -37,7 +38,7 @@ function replay(line: string[]): { fen: string; sans: string[]; last: { from: st
     const sans: string[] = [];
     let last: { from: string; to: string } | null = null;
     for (const uci of line) {
-        const move = game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+        const move = game.move(uciMove(uci));
         sans.push(move.san);
         last = {from: move.from, to: move.to};
     }
@@ -46,7 +47,7 @@ function replay(line: string[]): { fen: string; sans: string[]; last: { from: st
 
 /** Board arrows for a list of UCI moves of one colour (correct answers are green, a mistake is red). */
 const arrowsOf = (ucis: string[], color: BoardArrow['color']): BoardArrow[] =>
-    ucis.map((uci) => ({from: uci.slice(0, 2), to: uci.slice(2, 4), color}));
+    ucis.map((uci) => ({...uciSquares(uci), color}));
 
 /** Repertoire summary row: learned / learning / new / due / new left for today. */
 function StatsLine({stats}: { stats: DrillStats }) {

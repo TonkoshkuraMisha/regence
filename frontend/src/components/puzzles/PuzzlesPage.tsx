@@ -36,7 +36,7 @@ import type {ThemeRegistry, ThemeSection} from '../../services/themes';
 import {DefenseTrainer} from './DefenseTrainer';
 import {GeneratedDrills} from './GeneratedDrills';
 import {PuzzleBoard} from './PuzzleBoard';
-import {sanMoves, solutionSan, toMove} from './puzzleNotation';
+import {sanMoves, solutionSan} from './puzzleNotation';
 import {TimedLeaders} from './TimedLeaders';
 import {TrainingPanel} from './TrainingPanel';
 import {SolutionReplay} from './SolutionReplay';
@@ -52,6 +52,7 @@ import {Card, CardGrid, Glyph, Section} from '../ui';
 import {quietFailure} from '../../services/failures';
 import {COUNTDOWN_TICK_MS, countdownNow, secondsUntil} from '../../services/countdown';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 // The save mode is "Save the game" (27.9): a mixed set of puzzles with the goal "draw" (perpetual check, stalemate, fortress, equality).
 /** Goal of the "Save the game" training: a set of puzzles with the "draw" goal without hiding the theme name. */
@@ -182,7 +183,7 @@ export default function PuzzlesPage() {
     }, [refreshProfile]);
 
     const apply = (uci: string) => {
-        const move = gameRef.current.move(toMove(uci));
+        const move = gameRef.current.move(uciMove(uci));
         setFen(gameRef.current.fen());
         setLastMove({from: move.from, to: move.to});
     };
@@ -235,7 +236,7 @@ export default function PuzzlesPage() {
                     gameRef.current = new Chess(view.fen);
                     setFen(view.fen);
                     setLastMove(view.previous_move
-                        ? {from: view.previous_move.slice(0, 2), to: view.previous_move.slice(2, 4)} : null);
+                        ? uciSquares(view.previous_move) : null);
                     setStartFen(view.fen);
                     setPhase('solving');
                 } else {
@@ -557,7 +558,7 @@ export default function PuzzlesPage() {
                              hint={personalReplay || explorer.active ? null : hint}
                              mark={personalReplay || explorer.active ? null : mark}
                              arrows={personalReplay?.arrows ?? (candidatesOn && candidatesAllowed
-                                 ? candidates.map((c) => ({from: c.slice(0, 2), to: c.slice(2, 4), color: c === bestFirst ? 'green' as const : 'blue' as const}))
+                                 ? candidates.map((c) => ({...uciSquares(c), color: c === bestFirst ? 'green' as const : 'blue' as const}))
                                  : undefined)}
                              highlights={marking && candidateFrom ? [candidateFrom] : undefined}
                              onSquare={marking ? markCandidate : undefined}

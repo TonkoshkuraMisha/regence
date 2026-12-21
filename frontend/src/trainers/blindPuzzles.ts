@@ -8,6 +8,7 @@ import {Chess} from 'chess.js';
 import type {ClassicGame, ClassicStop} from '../content/classics';
 import {rng} from './vision';
 import {turnColor} from '../components/chessboard/boardUtils';
+import {uciMove} from '../services/uci';
 
 export interface BlindTask {
     game: ClassicGame;
@@ -27,7 +28,7 @@ export function blindPlies(level: number): number {
 
 function play(game: ClassicGame, plies: number): Chess {
     const board = new Chess();
-    for (const uci of game.moves.slice(0, plies)) board.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+    for (const uci of game.moves.slice(0, plies)) board.move(uciMove(uci));
     return board;
 }
 
@@ -42,7 +43,7 @@ export function blindTask(games: ClassicGame[], level: number, seed: number, rou
     for (const uci of game.moves.slice(stop.ply - n, stop.ply)) {
         const number = board.moveNumber();
         const white = board.turn() === 'w';
-        const made = board.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+        const made = board.move(uciMove(uci));
         moves.push(`${number}${white ? '.' : '…'} ${made.san}`);
     }
     return {game, stop, startFen, moves, finalFen: board.fen(), side: turnColor(board)};

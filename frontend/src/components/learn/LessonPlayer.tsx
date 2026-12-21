@@ -11,6 +11,7 @@ import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {localized} from '../../content/lessons';
 import type {ChoiceStep, DemoAction, FindMoveStep, Lesson, QuestionStep, Step} from '../../content/lessons/format';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /** Pause (ms) after a move in a "demonstration": the move can be seen before the next action goes. */
 export const DEMO_MOVE_MS = 600;
@@ -72,7 +73,7 @@ function orientationOf(step: Step): 'white' | 'black' {
 /** Performs the move uci (with promotion if given) and returns the new position and the move squares. */
 function apply(fen: string, uci: string): { fen: string; from: string; to: string } {
     const game = new Chess(fen);
-    game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+    game.move(uciMove(uci));
     return {fen: game.fen(), from: uci.slice(0, 2), to: uci.slice(2, 4)};
 }
 
@@ -226,7 +227,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
         if (!step || step.type !== 'find_move') return;
         const answer = step.line[taskIndex].answers[0];
         setFirstTry(false);
-        setHint((current) => current ? {from: answer.slice(0, 2), to: answer.slice(2, 4)} : {from: answer.slice(0, 2), to: null});
+        setHint((current) => current ? uciSquares(answer) : {from: answer.slice(0, 2), to: null});
     };
 
     // --- transitions ---------------------------------------------------------------------------------

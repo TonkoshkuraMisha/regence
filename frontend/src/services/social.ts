@@ -124,11 +124,19 @@ export const socialApi = {
         {method: 'POST', body: JSON.stringify({ids: ids ?? null})}),
 };
 
+/**
+ * The page of a private game invitation (/challenge/<code>, task 48.13, step 60: the board's copied link, the invite
+ * panel's field and a challenge notification each wrote it by hand). With an origin - the full link a friend opens.
+ */
+export function challengeLink(code: string, origin = ''): string {
+    return `${origin}/challenge/${code}`;
+}
+
 /** Where a notification leads; kinds without a page of their own (rematch, complaint reply, warm-up) lead to the home page. */
 export function notificationLink(n: AppNotification): string {
     const registered = PUSH_TEXTS[n.kind];
     if (registered) return fillLink(registered.link, n.payload);
-    if (n.kind === 'challenge') return `/challenge/${n.payload.code}`;
+    if (n.kind === 'challenge') return challengeLink(String(n.payload.code));
     if (n.kind === 'moderation_action') return `/moderation?appeal=${n.payload.report_id}`;
     // The fair-play flag (task 36.5): the moderation page shows a flagged player the appeal form.
     if (n.kind === 'fair_play_flag') return '/moderation';

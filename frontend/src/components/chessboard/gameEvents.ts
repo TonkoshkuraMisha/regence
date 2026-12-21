@@ -3,9 +3,10 @@
 // handles, instead of `any`, so the type checker sees a misspelt or wrongly typed field. Built from the server's events
 // (src/api/websockets.py: match_found and GET /profile/games/my-active through _match_payload, move_made through
 // _move_payload, game_over, berserk, spectate_started, chat_message, chat_history, draw and rematch offers, error) and
-// the snapshot helpers (gameSnapshot.ts SnapshotFields, useGameSocket.ts ServerPosition and OpponentGoneFields). Every
-// field is optional: each event carries only its own; the handlers still check what they read, as before. One side's
-// rating change and the player's own result line (sideRatingChange, ownRatingLine) are read here too (48.13 step 39).
+// the snapshot helpers (gameSnapshot.ts SnapshotFields, serverRefusal.ts ServerPosition, useGameSocket.ts
+// OpponentGoneFields). Every field is optional: each event carries only its own; the handlers still check what they
+// read, as before. One side's rating change and the player's own result line (sideRatingChange, ownRatingLine) are
+// read here too (48.13 step 39).
 
 import type {SnapshotFields} from './gameSnapshot';
 

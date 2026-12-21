@@ -21,6 +21,7 @@ import {useClassics} from './trainerGame';
 import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
+import {uciSquares} from '../../services/uci';
 
 /** Questions in one QuizGame attempt; 10 points for a correct answer. */
 export const QUIZ_ROUNDS = 10;
@@ -226,10 +227,10 @@ export function ChecksGame({seed, onFinish}: Omit<TrainerGameProps, 'level'>) {
         setReview(null);
     };
     const arrows: BoardArrow[] = review
-        ? [...review.found.map((m) => ({from: m.slice(0, 2), to: m.slice(2, 4), color: 'green' as const})),
-            ...review.missed.map((m) => ({from: m.slice(0, 2), to: m.slice(2, 4), color: 'yellow' as const})),
-            ...review.wrong.map((m) => ({from: m.slice(0, 2), to: m.slice(2, 4), color: 'red' as const}))]
-        : marked.map((m) => ({from: m.slice(0, 2), to: m.slice(2, 4), color: 'blue' as const}));
+        ? [...review.found.map((m) => ({...uciSquares(m), color: 'green' as const})),
+            ...review.missed.map((m) => ({...uciSquares(m), color: 'yellow' as const})),
+            ...review.wrong.map((m) => ({...uciSquares(m), color: 'red' as const}))]
+        : marked.map((m) => ({...uciSquares(m), color: 'blue' as const}));
 
     return (
         <div className="flex flex-col gap-3" data-testid="checks-game">
