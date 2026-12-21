@@ -47,7 +47,7 @@ import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import type {BoardTheme} from '../config/boardAppearance';
 import {HISTORICAL_BOTS} from '../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../config/champions';
-import {TIME_CONTROLS} from '../config/timeControls';
+import {controlMs, TIME_CONTROLS} from '../config/timeControls';
 import {botClockStarted} from '../services/botGameSnapshot';
 import {abortMyGame} from '../services/tournaments';
 import {randomUuid} from '../services/randomId';
@@ -992,11 +992,14 @@ export default function Chessboard() {
     // A taken intent leaves the router's state, so a reload does not repeat it (useRouteIntent).
     const clearRouteIntent = () => navigate('.', {replace: true, state: null});
     const tournamentStart = routeIntent.tournamentGame;
+    // The board is taken: one's own game against a human (finished or not, until "To the lobby") or a bot game still in
+    // progress. A sent game (a tournament, a guest's or the first one) waits until it is free.
+    const boardBusy = Boolean(gameId) || (Boolean(activeBot) && !gameOverResult);
     // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner and the
     // abort; a tournament game sent by the previous page starts once its time control is applied (useTournamentGameStart).
     const tournamentLink = useTournamentGameStart({
         intent: tournamentStart,
-        boardFree: !gameId && !(activeBot && !gameOverResult),
+        boardFree: !boardBusy,
         applyControl: timeChoice.applyControl,
         baseMinutes: effectiveWhiteBaseMinutes,
         incSeconds: effectiveIncSeconds,
@@ -1046,14 +1049,14 @@ export default function Chessboard() {
     // A game against a master of the past from the catalog (task 28.5): the same character as in the "Time Machine", but outside a tournament.
     // On the board the name is in the player's language, the game goes to the archive under the name from the PGN.
     useRouteIntent(routeIntent.guestGame, (guestGame) => {
-        if (gameId || (activeBot && !gameOverResult)) return NOT_NOW;
+        if (boardBusy) return NOT_NOW;
         setActiveOdds(null);
         startCustomBotGame({name: guestGame.name, savedName: guestGame.savedName, config: guestGame.config}, guestGame.color, null);
     }, clearRouteIntent);
 
     // The first game after registration (task 17.8): an archetype by the starting rating, the player plays White.
     useRouteIntent(routeIntent.firstGame, (firstGame) => {
-        if (gameId || (activeBot && !gameOverResult)) return NOT_NOW;
+        if (boardBusy) return NOT_NOW;
         fetchBotCatalog()
             .then((catalog) => {
                 const archetype = pickFirstOpponent(catalog.archetypes, firstGame.rating);
@@ -1082,6 +1085,9 @@ export default function Chessboard() {
         else handleSpectateGame(spectateId);
     }, clearRouteIntent);
 
+    // The terms a challenge is made with (a direct challenge, the own lobby card): the chosen control and rating choice.
+    const challengeTerms = {...controlMs(effectiveWhiteBaseMinutes, effectiveIncSeconds), rated: ratedChoice};
+
     // A direct challenge from the profile (17.1): a private invitation, sent to the opponent once the server created it
     // (useDirectChallenge); the card shows the terms the invitation was created with.
     const directChallenge = useDirectChallenge({
@@ -1089,7 +1095,7 @@ export default function Chessboard() {
         boardFree: !gameId,
         createInvite: handleCreatePrivateInvite,
         inviteCode: createdInviteCode,
-        terms: {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice},
+        terms: challengeTerms,
         send: (target, code) => socialApi.challenge(target, code),
         cancelInvite: cancelPrivateInvite,
         takeIntent: clearRouteIntent,
@@ -1101,7 +1107,7 @@ export default function Chessboard() {
     // search began; a challenge the server still lists after a reload shows the search again (useOwnLobbyChallenge).
     const ownChallenge = useOwnLobbyChallenge({
         queuePlayers, userId: currentUserId, isSearching, gameRunning, resumeSearch,
-        terms: {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice},
+        terms: challengeTerms,
     });
     const ownLobbyEntry = ownChallenge.entry;
 
@@ -1116,8 +1122,6 @@ export default function Chessboard() {
         return null;
     };
 
-    // Navigation through the game (a click in the move list and the rewind buttons) changes only viewIndex; the sound is as for
-    // the shown move. Selecting the last move returns to the live position.
     // Piece image of the chosen set (chessboard/PieceImage.tsx), with the short transform transition of the play board.
     const renderPieceSvg = (piece: { type: string; color: string }) => (
         <PieceImage piece={piece} pieceSet={pieceSetKey} boardTheme={boardThemeKey} animated/>
@@ -1290,7 +1294,7 @@ export default function Chessboard() {
                 )}
 
                 {/* Tournaments waiting for the player's game: the way back, also after a page reload. */}
-                {!inTournamentGame && !gameId && !(activeBot && !gameOverResult) && <ContinueTournaments/>}
+                {!inTournamentGame && !boardBusy && <ContinueTournaments/>}
 
                 {/* An arena game shows its tournament here instead of the lobby (owner request 19.12.2026). */}
                 {arenaPanelShown && arenaId && (
