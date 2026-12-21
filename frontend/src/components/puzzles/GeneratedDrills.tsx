@@ -19,7 +19,8 @@ import {useReleaseHold} from '../../services/releaseCheck';
 import {isStale, useRequestEpoch} from '../../services/staleGuard';
 import {PuzzleBoard} from './PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
-import {solutionSan, toMove} from './puzzleNotation';
+import {solutionSan} from './puzzleNotation';
+import {uciMove} from '../../services/uci';
 import {SolutionReplay} from './SolutionReplay';
 import type {ReplayView} from './SolutionReplay';
 import {quietFailure} from '../../services/failures';
@@ -171,7 +172,7 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
         }
         if (!drill || phase !== 'solving') return;
         const game = new Chess(fen);
-        const move = game.move(toMove(uci));
+        const move = game.move(uciMove(uci));
         setFen(game.fen());
         setLastMove({from: move.from, to: move.to});
         const moves = [...line, uci];
@@ -183,7 +184,7 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
             if (!answer.done && answer.reply) {
                 const reply = answer.reply;
                 later(() => {
-                    const replied = game.move(toMove(reply));
+                    const replied = game.move(uciMove(reply));
                     setFen(game.fen());
                     setLastMove({from: replied.from, to: replied.to});
                     setLine([...moves, reply]);

@@ -22,6 +22,7 @@ import {OpeningExplorer} from '../OpeningExplorer';
 import {AddToRepertoire} from '../repertoire/AddToRepertoire';
 import {PositionEditor} from './PositionEditor';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 // Page tabs: board with a line, position editor, import.
 type Tab = 'board' | 'editor' | 'import';
@@ -65,7 +66,7 @@ export function ToolsPage() {
         let last: { from: string; to: string } | null = null;
         const sans: string[] = [];
         for (const uci of moves) {
-            const move = game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+            const move = game.move(uciMove(uci));
             last = {from: move.from, to: move.to};
             sans.push(move.san);
         }
@@ -142,7 +143,7 @@ export function ToolsPage() {
                 <div className="flex flex-col lg:flex-row gap-5 items-start">
                     <div className="w-full max-w-[560px] flex flex-col gap-2">
                         <PuzzleBoard fen={position.fen} orientation={orientation} interactive onMove={play} lastMove={position.last}
-                                     arrows={mate?.found ? [{from: mate.line[0].slice(0, 2), to: mate.line[0].slice(2, 4), color: 'green'}] : []}/>
+                                     arrows={mate?.found ? [{...uciSquares(mate.line[0]), color: 'green'}] : []}/>
                         <div className="flex flex-wrap gap-2 text-sm">
                             <button type="button" onClick={() => setMoves((list) => list.slice(0, -1))} disabled={moves.length === 0}
                                     className={buttonClasses('secondary', 'sm')}>

@@ -29,6 +29,7 @@ import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplo
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {uciSquares} from '../../services/uci';
 
 /** single: individual positions; series: a series of moves of one game. */
 type Mode = 'single' | 'series';
@@ -175,8 +176,8 @@ export function GuessPage() {
 
     const arrows: BoardArrow[] = [];
     if (answer) {
-        arrows.push({from: answer.master_move.slice(0, 2), to: answer.master_move.slice(2, 4), color: 'green'});
-        if (played && played !== answer.master_move) arrows.push({from: played.slice(0, 2), to: played.slice(2, 4), color: 'red'});
+        arrows.push({...uciSquares(answer.master_move), color: 'green'});
+        if (played && played !== answer.master_move) arrows.push({...uciSquares(played), color: 'red'});
     }
     if (!answer && hint) arrows.push(...coachArrows(hint).map((a) => ({from: a.from, to: a.to, color: 'green' as const})));
     const percent = understanding(scores);
@@ -214,7 +215,7 @@ export function GuessPage() {
                     <div className="w-full max-w-[520px]">
                         <PuzzleBoard fen={explorer.fen ?? position.fen} orientation={position.side} interactive onMove={(uci) => void submit(uci)}
                                      lastMove={explorer.active ? explorer.lastMove
-                                         : position.last_move ? {from: position.last_move.slice(0, 2), to: position.last_move.slice(2, 4)} : null}
+                                         : position.last_move ? uciSquares(position.last_move) : null}
                                      arrows={explorer.active ? [] : arrows}/>
                         <ExplorerControls explorer={explorer}/>
                     </div>

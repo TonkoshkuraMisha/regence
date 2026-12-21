@@ -29,6 +29,7 @@ import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
 import {cloneChessInstance, customStartFen, finishedPositionResult, otherColor, turnColor} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
+import {uciMove} from '../../../services/uci';
 import {botClockStarted, clocksAfterGap} from '../../../services/botGameSnapshot';
 import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
@@ -647,12 +648,8 @@ export function useBotGame({
                 delayTimer = setTimeout(() => {
                     if (isCancelled) return;
 
-                    const from = data.uci.slice(0, 2);
-                    const to = data.uci.slice(2, 4);
-                    const promotion = data.uci.length > 4 ? data.uci.slice(4, 5) : 'q';
-
                     const nextGame = cloneChessInstance(game);
-                    const moveObj = nextGame.move({from, to, promotion});
+                    const moveObj = nextGame.move(uciMove(data.uci, 'q'));
 
                     if (moveObj) {
                         const newHistory = nextGame.history({verbose: true});

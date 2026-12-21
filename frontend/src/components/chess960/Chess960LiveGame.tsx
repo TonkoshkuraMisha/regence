@@ -27,6 +27,7 @@ import {displayFen} from './fen';
 import {confirmAction} from '../../services/confirm';
 import {randomUuid} from '../../services/randomId';
 import {buttonClasses} from '../ui/Button';
+import {uciSquares} from '../../services/uci';
 
 // Game snapshot for rendering: clocks (ms) are values as of the last server message; the state version is needed for make_move.
 interface LiveState {
@@ -334,7 +335,7 @@ export function Chess960LiveGame() {
                     <PuzzleBoard fen={displayFen(game.fen)} orientation={game.color} interactive={!result} onMove={play}
                                  onSquare={onSquare} promotionAsk={result ? null : promotionAsk}
                                  onPromotionCancel={() => setPromotionAsk(null)} highlights={from ? [from] : premove ? [premove.slice(0, 2), premove.slice(2, 4)] : []}
-                                 lastMove={game.lastMove ? {from: game.lastMove.slice(0, 2), to: game.lastMove.slice(2, 4)} : null}/>
+                                 lastMove={game.lastMove ? uciSquares(game.lastMove) : null}/>
                     {bar(me, !result && turn === game.color, 'c960-live-me')}
                 </div>
                 <div className="flex-1 min-w-0 flex flex-col gap-2 text-sm">

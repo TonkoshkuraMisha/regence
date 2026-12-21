@@ -23,6 +23,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
+import {uciSquares} from '../../services/uci';
 
 /** localStorage: best rating (1-3 stars) by the key "section:level number"; only in this browser, the server knows nothing of ratings. */
 const RATINGS_KEY = 'regence.basics.ratings';
@@ -177,7 +178,7 @@ function LevelPlayer({level, onSolved}: { level: Level; onSolved: (stars: 1 | 2 
         } else if (level.kind === 'goal') {
             const verdict = goalMove(fen, level.goal, uci);
             if (verdict.fen) setFen(verdict.fen);
-            setLastMove({from: uci.slice(0, 2), to: uci.slice(2, 4)});
+            setLastMove(uciSquares(uci));
             if (verdict.ok) {
                 setWrongShown(0);  // a solved level keeps its winning position
                 setFeedback({key: 'basics.feedback.correct', ok: true});

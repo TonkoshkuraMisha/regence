@@ -6,6 +6,7 @@
 
 import {Chess} from 'chess.js';
 import {rng} from './vision';
+import {uciMove} from '../services/uci';
 
 export type Placement = Record<string, string>;
 
@@ -39,7 +40,7 @@ export function positionPool(games: { moves: string[] }[], endgames: { fen: stri
         const board = new Chess();
         for (const uci of game.moves) {
             try {
-                board.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+                board.move(uciMove(uci));
             } catch {
                 break;
             }
