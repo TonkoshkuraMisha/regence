@@ -93,7 +93,7 @@ import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
-import {nextOpponent, opponentPool} from './chessboard/nextOpponent';
+import {nextOpponent, opponentPool, recommendationLabel} from './chessboard/nextOpponent';
 import {squareMarks} from './chessboard/squareMarks';
 import {mayPickUp, squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
@@ -132,7 +132,6 @@ import {botGameOverStatus, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
 import {archetypeOpponent, isArchetypeId} from '../config/archetypes';
-import type {ArchetypeId} from '../config/archetypes';
 import type {CustomOpponent} from '../config/archetypes';
 import {LobbyPanel} from './chessboard/LobbyPanel';
 import {AppearancePickerDropdown} from './chessboard/AppearancePickerDropdown';
@@ -772,13 +771,8 @@ export default function Chessboard() {
             botProfileFor(activeBot).rating, gameOverResult, myColor,
         )
         : null;
-    const recommendationLabel = recommendedOpponent
-        ? {
-            name: recommendedOpponent.kind === 'historical'
-                ? HISTORICAL_BOTS[recommendedOpponent.id as HistoricalBotId].shortName
-                : t(`archetypes.${recommendedOpponent.id as ArchetypeId}.name`),
-            rating: recommendedOpponent.rating,
-        }
+    const recommendation = recommendedOpponent
+        ? recommendationLabel(recommendedOpponent, (id) => t(`archetypes.${id}.name`))
         : null;
     const handlePlayRecommended = () => {
         if (!recommendedOpponent) return;
@@ -1747,7 +1741,7 @@ export default function Chessboard() {
                         <GameSummaryPanel
                             gameId={savedBotGameId}
                             playerColor={myColor}
-                            recommendation={recommendationLabel}
+                            recommendation={recommendation}
                             onPlayRecommended={handlePlayRecommended}
                         />
                     )}
