@@ -93,6 +93,7 @@ import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation'
 import {useTournamentGameStart} from './chessboard/hooks/useTournamentGameStart';
 import {useDirectChallenge} from './chessboard/hooks/useDirectChallenge';
 import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
+import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -1158,6 +1159,8 @@ export default function Chessboard() {
     const routeLocation = useLocation();
     // What the page that sent the player here asks for (chessboard/routeIntent.ts).
     const routeIntent = boardRouteIntent(routeLocation.state);
+    // A taken intent leaves the router's state, so a reload does not repeat it (useRouteIntent).
+    const clearRouteIntent = () => navigate('.', {replace: true, state: null});
     const tournamentStart = routeIntent.tournamentGame;
     // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner and the
     // abort; a tournament game sent by the previous page starts once its time control is applied (useTournamentGameStart).
@@ -1175,7 +1178,7 @@ export default function Chessboard() {
                 startHistoricalBotGame(tournamentGame.botId as HistoricalBotId, tournamentGame.color, null, options);
             }
         },
-        takeIntent: () => navigate('.', {replace: true, state: null}),
+        takeIntent: clearRouteIntent,
     });
     const tournamentLinkId = tournamentLink.tournamentId;
     const tournamentGameRefId = tournamentLink.tournamentGameId;
@@ -1212,19 +1215,15 @@ export default function Chessboard() {
 
     // A game against a master of the past from the catalog (task 28.5): the same character as in the "Time Machine", but outside a tournament.
     // On the board the name is in the player's language, the game goes to the archive under the name from the PGN.
-    const guestGame = routeIntent.guestGame;
-    useEffect(() => {
-        if (!guestGame || gameId || (activeBot && !gameOverResult)) return;
-        navigate('.', {replace: true, state: null});
+    useRouteIntent(routeIntent.guestGame, (guestGame) => {
+        if (gameId || (activeBot && !gameOverResult)) return NOT_NOW;
         setActiveOdds(null);
         startCustomBotGame({name: guestGame.name, savedName: guestGame.savedName, config: guestGame.config}, guestGame.color, null);
-    }, [guestGame]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
+    }, clearRouteIntent);
 
     // The first game after registration (task 17.8): an archetype by the starting rating, the player plays White.
-    const firstGame = routeIntent.firstGame;
-    useEffect(() => {
-        if (!firstGame || gameId || (activeBot && !gameOverResult)) return;
-        navigate('.', {replace: true, state: null});
+    useRouteIntent(routeIntent.firstGame, (firstGame) => {
+        if (gameId || (activeBot && !gameOverResult)) return NOT_NOW;
         fetchBotCatalog()
             .then((catalog) => {
                 const archetype = pickFirstOpponent(catalog.archetypes, firstGame.rating);
@@ -1235,33 +1234,26 @@ export default function Chessboard() {
                 );
             })
             .catch(showFailure());
-    }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
+    }, clearRouteIntent);
 
     // "New game" from the Play menu (48.24, step 2b): the window opens at once, unless a game is already on the board.
-    const newGameAsked = routeIntent.newGame;
-    useEffect(() => {
-        if (!newGameAsked) return;
+    useRouteIntent(routeIntent.newGame, () => {
         if (!gameRunning) newGameWindow.open();
-        navigate('.', {replace: true, state: null});
-    }, [newGameAsked]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
+    }, clearRouteIntent);
 
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
-    const analyzeFen = routeIntent.analyzeFen;
-    useEffect(() => {
-        if (!analyzeFen || gameId || activeBot) return;
+    useRouteIntent(routeIntent.analyzeFen, (analyzeFen) => {
+        if (gameId || activeBot) return NOT_NOW;
         if (handleLoadFen(analyzeFen) === null) coach.setEnabled(true);
-        navigate('.', {replace: true, state: null});
-    }, [analyzeFen]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
+    }, clearRouteIntent);
 
     // "Watch" from the "Viewing" page (16.3): spectator mode for a game from location.state. Watching goes through the
     // game socket, which only a signed-in player has: a guest is asked to sign in.
-    const spectateId = routeIntent.spectate;
-    useEffect(() => {
-        if (!spectateId || gameId) return;
+    useRouteIntent(routeIntent.spectate, (spectateId) => {
+        if (gameId) return NOT_NOW;
         if (guest) requestSignIn();
         else handleSpectateGame(spectateId);
-        navigate('.', {replace: true, state: null});
-    }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
+    }, clearRouteIntent);
 
     // A direct challenge from the profile (17.1): a private invitation, sent to the opponent once the server created it
     // (useDirectChallenge); the card shows the terms the invitation was created with.
@@ -1273,7 +1265,7 @@ export default function Chessboard() {
         terms: {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice},
         send: (target, code) => socialApi.challenge(target, code),
         cancelInvite: cancelPrivateInvite,
-        takeIntent: () => navigate('.', {replace: true, state: null}),
+        takeIntent: clearRouteIntent,
         onFailure: showFailure(),
     });
     const challengeSent = directChallenge.sent;

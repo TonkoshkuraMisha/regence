@@ -7,6 +7,7 @@
 
 import {useEffect, useRef, useState} from 'react';
 import type {OwnChallenge} from '../OwnChallengeCard';
+import {NOT_NOW, useRouteIntent} from './useRouteIntent';
 
 /** The terms of the board's next game, shown on the card. */
 export interface ChallengeTerms {
@@ -49,12 +50,11 @@ export function useDirectChallenge(options: DirectChallengeOptions): DirectChall
     // The invitation the player withdrew: a challenge still on its way to the server must not bring its card back.
     const withdrawn = useRef<string | null>(null);
 
-    useEffect(() => {
-        if (!target || !boardFree) return;
-        pendingTarget.current = target;
+    useRouteIntent(target, (opponent) => {
+        if (!boardFree) return NOT_NOW;
+        pendingTarget.current = opponent;
         createInvite();
-        takeIntent();
-    }, [target]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
+    }, takeIntent);
     useEffect(() => {
         const opponent = pendingTarget.current;
         if (!opponent || !inviteCode) return;
