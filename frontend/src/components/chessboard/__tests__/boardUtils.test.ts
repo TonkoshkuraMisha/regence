@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor, colorLetter, letterColor, winFor, drawnBoardPx,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, tryMove, turnColor, otherColor, colorLetter, letterColor, winFor, drawnBoardPx,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -249,6 +249,31 @@ describe('isDarkSquare (48.13 step 45)', () => {
     it('half of the 64 squares are dark', () => {
         const dark = FILES.flatMap((f) => RANKS.map((r) => `${f}${r}`)).filter(isDarkSquare);
         expect(dark).toHaveLength(32);
+    });
+});
+
+describe('tryMove (48.13 step 94)', () => {
+    it('a legal move: the new position on a copy, the original unchanged', () => {
+        const g = new Chess();
+        const played = tryMove(g, {from: 'e2', to: 'e4'});
+        expect(played?.move.san).toBe('e4');
+        expect(played?.next.history()).toEqual(['e4']);
+        expect(g.history()).toEqual([]);
+        expect(tryMove(g, 'Nf3')?.move.san).toBe('Nf3');
+    });
+
+    it('an illegal move gives null instead of throwing, and the original stays as it was', () => {
+        const g = new Chess();
+        g.move('e4');
+        expect(tryMove(g, {from: 'e2', to: 'e4'})).toBeNull();
+        expect(tryMove(g, 'Qh5')).toBeNull();
+        expect(g.history()).toEqual(['e4']);
+    });
+
+    it('a promotion probe: legal onto the last rank, null when the pawn cannot go there', () => {
+        const g = new Chess('8/4P3/8/8/8/8/8/k6K w - - 0 1');
+        expect(tryMove(g, {from: 'e7', to: 'e8', promotion: 'q'})?.move.promotion).toBe('q');
+        expect(tryMove(g, {from: 'e7', to: 'd8', promotion: 'q'})).toBeNull();
     });
 });
 
