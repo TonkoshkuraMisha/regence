@@ -23,7 +23,7 @@ import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import type {Square} from 'chess.js';
-import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
+import {ListOrdered, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
@@ -99,6 +99,7 @@ import {mayPickUp, squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
+import {PremoveBar} from './chessboard/PremoveBar';
 import {SquareCoordinates} from './chessboard/SquareCoordinates';
 import {ownRatingLine, sideRatingChange} from './chessboard/gameEvents';
 import type {RatingChange} from './chessboard/gameEvents';
@@ -1721,33 +1722,7 @@ export default function Chessboard() {
                         kept for it while there is none (owner request 19.12: every list gets the whole height). The
                         zero-height holder cancels its own gap; the list scrolls to the newest move at the bottom, so
                         the bar covers only old moves. */}
-                    {premove && (
-                        <div className="relative h-0 -mb-2 z-10 shrink-0" data-testid="premove-holder">
-                        <div
-                            data-testid="premove-bar"
-                            className="absolute inset-x-0 top-0 bg-rose-950/95 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow">
-                            <span className="flex items-center gap-1.5 font-bold font-mono">
-                                <Zap size={14} className="text-rose-400"/>
-                                <span data-testid="premove-queue">
-                                    {premoves.map((p) => t('controls.premove', {
-                                        from: p.from,
-                                        to: p.to,
-                                        promotion: p.promotion
-                                            ? t('controls.premovePromotion', {piece: p.promotion.toUpperCase()})
-                                            : '',
-                                    })).join(' · ')}
-                                </span>
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() => setPremove(null)}
-                                className="px-2 py-0.5 bg-black/40 hover:bg-black/70 rounded text-xs font-sans text-rose-200 transition cursor-pointer"
-                            >
-                                {t('common.cancel')}
-                            </button>
-                        </div>
-                        </div>
-                    )}
+                    {premove && <PremoveBar premoves={premoves} onCancel={() => setPremove(null)}/>}
 
                     <div {...tabPanel('moves')}>
                     {!spectatingGameId && (
