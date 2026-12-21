@@ -1,7 +1,8 @@
 // --- FILE: frontend/src/components/chessboard/boardUtils.ts ---
 // Constants and pure functions of the board (extracted from Chessboard.tsx): board size by window, material
 // advantage, a copy of the chess.js game, a game's starting position, FEN validation, laying moves out in pairs, a pawn move
-// that promotes, the result of a finished position (48.13 step 32). No server needed:
+// that promotes, the result of a finished position (48.13 step 32), the board's axes by orientation and the squares a piece
+// can go to (step 34: one rule for the play board, the auxiliary board and the puzzle board). No server needed:
 // the chess rules are the chess.js library, the texts are the message catalog (board.* keys).
 
 import {Chess} from 'chess.js';
@@ -10,6 +11,20 @@ import {t} from '../../i18n';
 /** Files left to right and ranks top to bottom, as White sees them. */
 export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 export const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+/** The ranks top to bottom and the files left to right as drawn: White's view, or Black's (flipped). */
+export function boardAxes(flipped: boolean): { ranks: string[]; files: string[] } {
+    return flipped ? {ranks: [...RANKS].reverse(), files: [...FILES].reverse()} : {ranks: RANKS, files: FILES};
+}
+
+/** The squares the piece on `square` can legally go to (the hint dots); none for an empty or invalid square. */
+export function moveTargets(position: Chess, square: string): Set<string> {
+    try {
+        return new Set(position.moves({square: square as never, verbose: true}).map((m) => m.to as string));
+    } catch {
+        return new Set();
+    }
+}
 
 /** Board side limits in pixels (the size slider and the resize corner). */
 export const MIN_BOARD_SIZE = 280;
