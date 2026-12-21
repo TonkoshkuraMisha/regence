@@ -97,6 +97,7 @@ import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
 import {nextOpponent, opponentPool} from './chessboard/nextOpponent';
 import {squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
+import {canBerserkNow} from './chessboard/berserk';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -951,11 +952,11 @@ export default function Chessboard() {
     const topIsWhite = isBoardFlipped;
     // Berserk marks belong to a game between humans (one's own or watched), not to a bot or the free board.
     const isLivePvp = Boolean(gameId || spectatingGameId);
-    // Berserk is possible before one's own first move: the side that moved first has no moves at all, the other no more
-    // than one - whichever side started (a game from a position may start with Black, task 42.1).
-    const firstMover = (history.length % 2 === 0) === (game.turn() === 'w') ? 'white' : 'black';
-    const canBerserk = Boolean(gameId) && berserk.allowed && !gameOverResult && !berserk[myColor]
-        && history.length <= (myColor === firstMover ? 0 : 1);
+    // Berserk is offered before one's own first move (chessboard/berserk.ts, the server's moves_made_by rule).
+    const canBerserk = canBerserkNow({
+        ownPvpGame: Boolean(gameId), allowed: berserk.allowed, finished: Boolean(gameOverResult), taken: berserk[myColor],
+        plies: history.length, turn: game.turn(), myColor,
+    });
     const topPlayerInfo = topIsWhite ? shownWhitePlayer : shownBlackPlayer;
     const bottomPlayerInfo = topIsWhite ? shownBlackPlayer : shownWhitePlayer;
     const topPlayerTime = topIsWhite ? whiteTimeMs : blackTimeMs;
