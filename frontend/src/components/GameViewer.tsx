@@ -27,7 +27,9 @@ import {
     getMaxViewportBoardSize,
     getDefaultBoardSize
 } from './Chessboard';
-import {fittedBoardSize, savedBoardSize, saveBoardSize} from './chessboard/boardUtils';
+import {
+    boardAxes, customStartFen, FILES, fittedBoardSize, pairHalfMoves, RANKS, savedBoardSize, saveBoardSize,
+} from './chessboard/boardUtils';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
@@ -37,7 +39,6 @@ import type {Translate} from '../services/a11y/speech';
 import type {GameSource} from '../services/analysis';
 import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
-import {customStartFen, pairHalfMoves} from './chessboard/boardUtils';
 import type {SoundEventType} from '../services/soundEngine';
 import {
     getAnalysisBoardThemeKey,
@@ -52,6 +53,7 @@ import {
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
 import {PieceImage} from './chessboard/PieceImage';
+import {SquareCoordinates} from './chessboard/SquareCoordinates';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
 import {PlayerNameLink} from './PlayerNameLink';
@@ -75,7 +77,7 @@ import type {LibraryAnnotation} from '../services/library';
 import {LibraryAnnotationPanel} from './library/LibraryAnnotationPanel';
 
 import {
-    COACH_ARROW_COLORS, FILES, RANKS, annotatedMoves, chartPoints, computeStaticWhiteEvalCp, evalCpToWhitePercentage,
+    COACH_ARROW_COLORS, annotatedMoves, chartPoints, computeStaticWhiteEvalCp, evalCpToWhitePercentage,
 } from './gameViewer/viewerModel';
 import type {FullGameAnalysisReport} from './gameViewer/viewerModel';
 import {CoachCommentBox, CriticalMoments, EvalChart, SideStatsCard} from './gameViewer/AnalysisSummary';
@@ -411,8 +413,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const blackRating = gameDataFromState?.black_rating || pgnHeaders.BlackElo || '?';
     const resultStr = gameDataFromState?.result || pgnHeaders.Result || '*';
 
-    const displayedRanks = isFlipped ? [...RANKS].reverse() : RANKS;
-    const displayedFiles = isFlipped ? [...FILES].reverse() : FILES;
+    const {ranks: displayedRanks, files: displayedFiles} = boardAxes(isFlipped);
 
     const topName = isFlipped ? whiteName : blackName;
     const topRating = isFlipped ? whiteRating : blackRating;
@@ -595,22 +596,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                                 </div>
                                             )}
 
-                                            {file === displayedFiles[0] && (
-                                                <span
-                                                    style={{color: isDark ? activeTheme.coordDark : activeTheme.coordLight}}
-                                                    className="absolute top-0.5 left-1 text-xs font-sans font-bold opacity-90 z-20 pointer-events-none leading-none"
-                                                >
-                                                    {rank}
-                                                </span>
-                                            )}
-                                            {rank === displayedRanks[7] && (
-                                                <span
-                                                    style={{color: isDark ? activeTheme.coordDark : activeTheme.coordLight}}
-                                                    className="absolute bottom-0.5 right-1 text-xs font-sans font-bold opacity-90 z-20 pointer-events-none leading-none"
-                                                >
-                                                    {file}
-                                                </span>
-                                            )}
+                                            <SquareCoordinates file={file} rank={rank} files={displayedFiles} ranks={displayedRanks}
+                                                               isDark={isDark} theme={activeTheme}/>
                                         </div>
                                     );
                                 })

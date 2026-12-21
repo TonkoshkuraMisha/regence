@@ -98,6 +98,7 @@ import {mayPickUp, squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
+import {SquareCoordinates} from './chessboard/SquareCoordinates';
 import {ownRatingLine, sideRatingChange} from './chessboard/gameEvents';
 import type {RatingChange} from './chessboard/gameEvents';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
@@ -1597,22 +1598,8 @@ export default function Chessboard() {
                                             </div>
                                         )}
 
-                                        {file === displayedFiles[0] && (
-                                            <span
-                                                style={{color: isDark ? activeTheme.coordDark : activeTheme.coordLight}}
-                                                className="absolute top-0.5 left-1 text-xs font-sans font-bold opacity-90 z-20 pointer-events-none leading-none"
-                                            >
-                                                {rank}
-                                            </span>
-                                        )}
-                                        {rank === displayedRanks[7] && (
-                                            <span
-                                                style={{color: isDark ? activeTheme.coordDark : activeTheme.coordLight}}
-                                                className="absolute bottom-0.5 right-1 text-xs font-sans font-bold opacity-90 z-20 pointer-events-none leading-none"
-                                            >
-                                                {file}
-                                            </span>
-                                        )}
+                                        <SquareCoordinates file={file} rank={rank} files={displayedFiles} ranks={displayedRanks}
+                                                           isDark={isDark} theme={activeTheme}/>
                                     </div>
                                 );
                             })

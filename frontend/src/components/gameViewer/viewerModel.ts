@@ -7,9 +7,6 @@ import type {Chess} from 'chess.js';
 import type {CoachArrowKind, CoachComment} from '../../services/coach';
 import type {GameSummary} from '../../services/gameSummary';
 
-// Labels of files and ranks in the drawing order of the board from White's side (ranks from top to bottom).
-export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-export const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
 
 /** Evaluation of one move in the review report: position evaluation after the move, loss in hundredths of a pawn, move class and symbol. */
 export interface MoveEvaluationItem {
