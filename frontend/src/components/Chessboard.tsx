@@ -100,6 +100,7 @@ import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
 import {PremoveBar} from './chessboard/PremoveBar';
+import {BotPausedOverlay} from './chessboard/BotPausedOverlay';
 import {SquareCoordinates} from './chessboard/SquareCoordinates';
 import {ownRatingLine, sideRatingChange} from './chessboard/gameEvents';
 import type {RatingChange} from './chessboard/gameEvents';
@@ -1449,17 +1450,7 @@ export default function Chessboard() {
                     <ConnectionBadge active={Boolean(gameId || spectatingGameId) && !gameOverResult}/>
                     <BoardTextureLayer theme={activeTheme} where="frame"/>
 
-                    {botPaused && (
-                        <div className="absolute inset-0 z-40 rounded-lg bg-black/85 flex flex-col items-center justify-center gap-3 text-center p-4"
-                             data-testid="bot-paused-overlay">
-                            <span className="text-xl font-bold text-amber-200">{t('controls.pausedTitle')}</span>
-                            <span className="text-sm text-boxwood/80">{t('controls.pausedHint')}</span>
-                            <button type="button" onClick={() => setBotPaused(false)} data-testid="bot-resume"
-                                    className="px-4 py-2 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-bold cursor-pointer">
-                                {t('controls.resume')}
-                            </button>
-                        </div>
-                    )}
+                    {botPaused && <BotPausedOverlay onResume={() => setBotPaused(false)}/>}
 
                     {pendingPromotion && (
                         <PromotionDialog
