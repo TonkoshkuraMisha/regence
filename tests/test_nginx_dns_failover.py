@@ -35,3 +35,10 @@ def test_the_production_stack_job_plays_the_failover():
     assert "bash scripts/ci/nginx_dns_failover.sh" in job
     assert (ROOT / "scripts" / "ci" / "nginx_dns_failover.sh").is_file()
     assert (ROOT / "scripts" / "ci" / "fake_dns.py").is_file()
+
+
+def test_a_connect_to_a_gone_api_gives_up_in_a_second():
+    """Task 39.113: during the rolling update nginx still knows the stopped API's address; a connect to it hung ~3 s."""
+    assert re.search(r"^proxy_connect_timeout 1s;", NGINX_CONF, flags=re.M)
+    # No directive narrows nginx's default (error timeout), which passes the request on to the other API.
+    assert not re.search(r"^\s*proxy_next_upstream\s", NGINX_CONF, flags=re.M)
