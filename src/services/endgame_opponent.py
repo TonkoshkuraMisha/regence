@@ -3,9 +3,11 @@ The computer side of the endgame trainers at a chosen strength (owner request 19
 from the tablebase answer's move list (src/services/tablebase.py), so a weaker opponent costs no engine time.
 
 The rules, pure (no network, no database; the random source is passed in, so a test fixes it):
-- The moves are split by what they leave the mover: win, draw or loss (the tablebase gives each move's category for the
-  opponent; with the 50-move rule ignored a "cursed" win counts as a win and a "blessed" loss as a loss). Only the moves of
-  the best outcome the mover still has are candidates: a weaker opponent plays worse, never into a worse result. In the
+- The moves are split by what they leave the mover: win, likely win, draw, likely loss or loss (the tablebase gives each
+  move's category for the opponent; with the 50-move rule ignored a "cursed" win counts as a win and a "blessed" loss as a
+  loss; "maybe-win" / "maybe-loss" - the engine fallback between a draw and a win, or the tablebase unsure of the 50-move
+  rule - rank between the draw and the sure result, task 39.106). Only the moves of the best outcome the mover still has
+  are candidates: a weaker opponent plays worse, never into a worse result. In the
   trainers that means the defender of a lost position chooses among its losing moves, and the attacker of a drawn one
   never gives the game away.
 - The best candidate: for a loss - the longest resistance (the largest distance to mate, else to the zeroing move); for a
@@ -29,10 +31,20 @@ Level = Literal["novice", "club", "strong", "perfect"]
 # outcome). The order is the order of the client's level picker (frontend/src/services/tablebase.ts, OPPONENT_LEVELS).
 LEVELS: dict[str, float] = {"novice": 0.2, "club": 0.5, "strong": 0.8, "perfect": 1.0}
 
-# A move's category (for the opponent, as the tablebase gives it) -> the result it leaves the mover: 1 win, 0 draw, -1 loss.
-_MOVER_RESULT: dict[str, int] = {"loss": 1, "draw": 0, "win": -1}
+# A move's category (for the opponent, as the tablebase gives it) -> the rank of the result it leaves the mover: 2 win,
+# 1 likely win, 0 draw, -1 likely loss, -2 loss. Only the sign matters to _best (a win - the fastest, a loss - the longest).
+# The maybe-* categories used to be missing, so those moves were dropped as unknown (task 39.106).
+WIN_RANK = 2
+LIKELY_RANK = 1
+_MOVER_RESULT: dict[str, int] = {
+    "loss": WIN_RANK,
+    "maybe-loss": LIKELY_RANK,
+    "draw": 0,
+    "maybe-win": -LIKELY_RANK,
+    "win": -WIN_RANK,
+}
 # The 50-move rule's own categories: with the rule ignored they are the plain win and loss; with it, a draw.
-_FIFTY_IGNORED: dict[str, int] = {"blessed-loss": 1, "cursed-win": -1}
+_FIFTY_IGNORED: dict[str, int] = {"blessed-loss": WIN_RANK, "cursed-win": -WIN_RANK}
 _FIFTY_KEPT: dict[str, int] = {"blessed-loss": 0, "cursed-win": 0}
 
 
@@ -44,7 +56,7 @@ def plain_category(category: str | None, ignore_fifty: bool) -> str | None:
 
 
 def mover_result(category: str | None, ignore_fifty: bool) -> int | None:
-    """What a move with this category (for the opponent) leaves the mover: 1, 0, -1; None - unknown."""
+    """The rank of what a move with this category (for the opponent) leaves the mover (_MOVER_RESULT); None - unknown."""
     if category is None:
         return None
     if category in _MOVER_RESULT:
