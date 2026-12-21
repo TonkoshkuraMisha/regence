@@ -44,8 +44,8 @@ import {withTimeLimit} from '../../../services/timeLimit';
 import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
-    drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, matchSnapshotStep, snapshotArena,
-    snapshotClocks, snapshotPlayers, versionStep,
+    activePollStep, drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, matchSnapshotStep,
+    snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
@@ -945,39 +945,38 @@ export function useGameSocket({
                         if (activeRes.ok) {
                             const activeData = await activeRes.json();
                             if (signal.aborted || gameIdRef.current !== askedFor) return;   // given up, or the board moved on
-                            if (activeData && activeData.active && activeData.game_id) {
-                                missingActivePollsRef.current = 0;
-                                if (gameIdRef.current !== Number(activeData.game_id)) {
-                                    applyMatchFoundSnapshot(activeData);
-                                    return;
-                                } else if (Number(activeData.state_version || 0) > stateVersionRef.current) {
-                                    applyMoveMadeSnapshot(activeData);
-                                } else if (Number(activeData.state_version || 0) === stateVersionRef.current
-                                    && !gameOverResultRef.current && !gameSocket.hasUnansweredMove(askedFor ?? 0)) {
-                                    // The same position: its clocks correct a drifted screen (CLOCK_RECONCILE_MS). Not
-                                    // while an own move is on its way - the server still counts the mover's time. The
-                                    // updater form leaves useClock's setAt unstamped: a turn change right after may still
-                                    // charge the last tick (<= 50 ms), and the next move's absolute clocks correct it.
-                                    const roundTrip = performance.now() - askedAt;
-                                    if (activeData.white_time_ms != null) {
-                                        const serverMs = Number(activeData.white_time_ms);
-                                        setWhiteTimeMs(shown => reconciledClock(shown, serverMs, roundTrip));
-                                    }
-                                    if (activeData.black_time_ms != null) {
-                                        const serverMs = Number(activeData.black_time_ms);
-                                        setBlackTimeMs(shown => reconciledClock(shown, serverMs, roundTrip));
-                                    }
+                            // What the answer means for the board (gameSnapshot.ts, activePollStep).
+                            const step = activePollStep(activeData, gameIdRef.current, stateVersionRef.current,
+                                Boolean(gameOverResultRef.current), (id) => gameSocket.hasUnansweredMove(id));
+                            if (step !== 'missing') missingActivePollsRef.current = 0;
+                            if (step === 'newGame') {
+                                applyMatchFoundSnapshot(activeData);
+                                return;
+                            } else if (step === 'catchUp') {
+                                applyMoveMadeSnapshot(activeData);
+                            } else if (step === 'reconcileClocks') {
+                                // The same position: its clocks correct a drifted screen (CLOCK_RECONCILE_MS). The
+                                // updater form leaves useClock's setAt unstamped: a turn change right after may still
+                                // charge the last tick (<= 50 ms), and the next move's absolute clocks correct it.
+                                const roundTrip = performance.now() - askedAt;
+                                if (activeData.white_time_ms != null) {
+                                    const serverMs = Number(activeData.white_time_ms);
+                                    setWhiteTimeMs(shown => reconciledClock(shown, serverMs, roundTrip));
                                 }
-                            } else if (gameIdRef.current && !gameOverResultRef.current) {
-                                // The game is in progress on screen, but the server no longer considers it active: game_over
-                                // was lost (a WebSocket drop at the moment of finishing). Two answers in a row,
+                                if (activeData.black_time_ms != null) {
+                                    const serverMs = Number(activeData.black_time_ms);
+                                    setBlackTimeMs(shown => reconciledClock(shown, serverMs, roundTrip));
+                                }
+                            } else if (step === 'missing') {
+                                // The game is in progress on screen, but the server no longer considers it active:
+                                // game_over was lost (a WebSocket drop at the moment of finishing). Two answers in a row,
                                 // so as not to confuse it with a request sent before the game started.
                                 missingActivePollsRef.current += 1;
-                                if (missingActivePollsRef.current >= MISSING_GAME_POLLS) {
-                                    await concludeMissedGame(gameIdRef.current, signal);
+                                // askedFor is the shown game here (checked above, nothing awaited since): always set
+                                // for 'missing'; the check only tells the type checker so.
+                                if (missingActivePollsRef.current >= MISSING_GAME_POLLS && askedFor) {
+                                    await concludeMissedGame(askedFor, signal);
                                 }
-                            } else {
-                                missingActivePollsRef.current = 0;
                             }
                         }
                     }

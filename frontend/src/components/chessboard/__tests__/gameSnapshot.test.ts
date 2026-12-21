@@ -4,7 +4,7 @@
 
 import {describe, expect, it, vi} from 'vitest';
 import {
-    FALLBACK_BASE_TIME_MS, drawStatusAfterMove, eventPlayer, incomingDrawOffer, matchSnapshotStep, snapshotArena, snapshotClocks, snapshotPlayers,
+    FALLBACK_BASE_TIME_MS, activePollStep, drawStatusAfterMove, eventPlayer, incomingDrawOffer, matchSnapshotStep, snapshotArena, snapshotClocks, snapshotPlayers,
     versionStep,
 } from '../gameSnapshot';
 import {status} from '../status';
@@ -32,6 +32,44 @@ describe('snapshotClocks', () => {
         expect(snapshotClocks({})).toEqual({white: FALLBACK_BASE_TIME_MS, black: FALLBACK_BASE_TIME_MS});
         expect(snapshotClocks({base_time_ms: 0})).toEqual({white: FALLBACK_BASE_TIME_MS, black: FALLBACK_BASE_TIME_MS});
         expect(snapshotClocks({white_time_ms: null as unknown as number, base_time_ms: 60000})).toEqual({white: 0, black: 60000});
+    });
+});
+
+describe('activePollStep (48.13 step 61)', () => {
+    const none = () => false;
+
+    it('a server game other than the shown one goes on the board', () => {
+        expect(activePollStep({active: true, game_id: 9, state_version: 1}, null, 0, false, none)).toBe('newGame');
+        expect(activePollStep({active: true, game_id: '9'}, 5, 3, true, none)).toBe('newGame');
+    });
+
+    it('the shown game: newer - catch up; same and running - correct the clocks unless an own move is on its way', () => {
+        expect(activePollStep({active: true, game_id: 5, state_version: 4}, 5, 3, false, none)).toBe('catchUp');
+        expect(activePollStep({active: true, game_id: 5, state_version: 3}, 5, 3, false, none)).toBe('reconcileClocks');
+        const unanswered = vi.fn((id: number) => id === 5);
+        expect(activePollStep({active: true, game_id: 5, state_version: 3}, 5, 3, false, unanswered)).toBe('inSync');
+        expect(unanswered).toHaveBeenCalledWith(5);
+        expect(activePollStep({active: true, game_id: 5, state_version: 3}, 5, 3, true, none)).toBe('inSync');
+        expect(activePollStep({active: true, game_id: 5, state_version: 2}, 5, 3, false, none)).toBe('inSync');
+        expect(activePollStep({active: true, game_id: 5}, 5, 0, false, none)).toBe('reconcileClocks');
+    });
+
+    it('asks about an unanswered move only for the same version of a running game; reads a string version', () => {
+        const unanswered = vi.fn(() => false);
+        activePollStep({active: true, game_id: 9}, 5, 3, false, unanswered);
+        activePollStep({active: true, game_id: 5, state_version: 4}, 5, 3, false, unanswered);
+        activePollStep({active: true, game_id: 5, state_version: 3}, 5, 3, true, unanswered);
+        expect(unanswered).not.toHaveBeenCalled();
+        expect(activePollStep({active: true, game_id: 5, state_version: '4'}, 5, 3, false, unanswered)).toBe('catchUp');
+        expect(activePollStep({active: true, game_id: 5, state_version: 'x'}, 5, 0, false, unanswered)).toBe('inSync');
+    });
+
+    it('no active game: missing while one runs on screen, otherwise nothing', () => {
+        expect(activePollStep({active: false, game_id: 5}, 5, 3, false, none)).toBe('missing');
+        expect(activePollStep(null, 5, 3, false, none)).toBe('missing');
+        expect(activePollStep({active: true}, 5, 3, false, none)).toBe('missing');
+        expect(activePollStep(null, 5, 3, true, none)).toBe('noGame');
+        expect(activePollStep(null, null, 0, false, none)).toBe('noGame');
     });
 });
 
