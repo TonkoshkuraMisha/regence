@@ -46,7 +46,7 @@ import {
     missedGameResult, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
-import {controlMs} from '../../../config/timeControls';
+import {controlFields} from '../../../config/timeControls';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
@@ -87,6 +87,13 @@ export interface OpponentGone {
 // After the player cancels a search, a lobby list that still shows the challenge comes from a poll that started before
 // the cancel, not a search to resume (resumeSearch, task 41.26): such a poll ends within POLL_TIMEOUT_MS.
 export const RESUME_AFTER_CANCEL_MS = POLL_TIMEOUT_MS + POLL_EVERY_MS;
+/** The terms of a lobby search, as join_queue and POST /profile/matchmaking/join take them. */
+export type SearchTerms = {
+    base_time_ms: number;
+    increment_ms: number;
+    rated: boolean;
+};
+
 /** How long a passing notice stays (a declined draw, the board's own start message, "link copied") before it clears. */
 const NOTICE_SHOW_MS = 3000;
 
@@ -257,7 +264,7 @@ export interface UseGameSocketResult {
      * Shows a search the server still holds (the lobby lists the player's own challenge) after the page lost it - a
      * reload or a tab the browser froze and reloaded (task 41.26). Sends nothing: the challenge is already published.
      */
-    resumeSearch: (params: { base_time_ms: number; increment_ms: number; rated: boolean }) => void;
+    resumeSearch: (params: SearchTerms) => void;
     /** Accepts someone else's lobby challenge; the game starts on match_found or on the HTTP response. */
     acceptChallenge: (targetUserId: number) => Promise<void>;
     /** Asks the server to create an invitation link (create_invite); the code arrives in an invite_created event. */
@@ -351,7 +358,7 @@ export function useGameSocket({
         isSearchingRef.current = isSearching;
     }, [isSearching]);
     // Parameters of the current search, to put the challenge back in the lobby after a WebSocket reconnect.
-    const searchParamsRef = useRef<{ base_time_ms: number; increment_ms: number; rated: boolean } | null>(null);
+    const searchParamsRef = useRef<SearchTerms | null>(null);
     // When the player last ended a search themselves: a lobby poll already in flight may still list the withdrawn
     // challenge, and resumeSearch must not bring it back. Monotonic (performance.now()), never ended before.
     const searchEndedAtRef = useRef(Number.NEGATIVE_INFINITY);
@@ -895,18 +902,11 @@ export function useGameSocket({
     }, []);
 
     /** The queue join over HTTP (no socket, or the socket did not deliver); a snapshot of an active game is applied. */
-    const joinOverHttp = useCallback(async (baseMs: number, incMs: number) => {
-        const token = getToken();
-        if (token) {
+    // apiResponse adds the session token and the JSON content type itself (services/http.ts).
+    const joinOverHttp = useCallback(async (terms: SearchTerms) => {
+        if (getToken()) {
             try {
-                const res = await apiResponse(`/profile/matchmaking/join`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
-                    },
-                    body: JSON.stringify({base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice})
-                });
+                const res = await apiResponse(`/profile/matchmaking/join`, {method: 'POST', body: JSON.stringify(terms)});
                 if (res.ok) {
                     const data = await res.json();
                     if (data && data.active && data.game_id) {
@@ -917,7 +917,7 @@ export function useGameSocket({
                 // A failed HTTP join leaves the search on: the socket's reconnect sends the queue again
             }
         }
-    }, [ratedChoice, applyMatchFoundSnapshot]);
+    }, [applyMatchFoundSnapshot]);
 
     const startMatchmaking = useCallback(async () => {
         if (spectatingRef.current) {
@@ -947,25 +947,21 @@ export function useGameSocket({
                 : messageParam('timeControl.minutes', {base: effectiveWhiteBaseMinutes}),
         }));
 
-        const {baseMs, incrementMs: incMs} = controlMs(effectiveWhiteBaseMinutes, effectiveIncSeconds);
-
-        searchParamsRef.current = {base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice};
+        // The terms are built once: the socket join, its HTTP repeat and the reconnect re-join all send these.
+        const terms: SearchTerms = {...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds), rated: ratedChoice};
+        searchParamsRef.current = terms;
         // One channel at a time (review 03.12.2026, C-15): the socket when it is open, otherwise HTTP - a queued socket
         // message would be sent again on reconnect and race the HTTP request. A socket can look open while the network
         // is gone (a sleeping laptop): if no game started and the search is still on after SOCKET_FALLBACK_MS, the join
         // goes over HTTP once (the server keeps one queue entry per player).
         if (gameSocket.isOnline()) {
-            gameSocket.send('join_queue', {
-                base_time_ms: baseMs,
-                increment_ms: incMs,
-                rated: ratedChoice
-            });
+            gameSocket.send('join_queue', {...terms});
             queueAckRef.current = false;
             fallbackLater('join_queue', () => !gameIdRef.current && isSearchingRef.current && !queueAckRef.current,
-                () => joinOverHttp(baseMs, incMs));
+                () => joinOverHttp(terms));
             return;
         }
-        await joinOverHttp(baseMs, incMs);
+        await joinOverHttp(terms);
     }, [
         gameIdRef, setGameId, exitBotGame, resetLowTimeWarning, setPendingPromotion, clearPremove,
         setGameOverResult, setRatingInfo, setIsSearching, setLobbyTab,
@@ -983,16 +979,12 @@ export function useGameSocket({
         setIsSearching(false);
         setDrawOfferStatus(null);
         gameSocket.send('leave_queue', {});
-        const token = getToken();
-        if (token) {
-            apiResponse(`/profile/matchmaking/leave`, {
-                method: 'POST',
-                headers: {'Authorization': `Bearer ${token}`}
-            }).catch(quietFailure('leave the matchmaking queue'));  // the socket message above already left it
+        if (getToken()) {
+            apiResponse(`/profile/matchmaking/leave`, {method: 'POST'}).catch(quietFailure('leave the matchmaking queue'));  // the socket message above already left it
         }
     }, [setIsSearching, setDrawOfferStatus]);
 
-    const resumeSearch = useCallback((params: { base_time_ms: number; increment_ms: number; rated: boolean }) => {
+    const resumeSearch = useCallback((params: SearchTerms) => {
         if (isSearchingRef.current || gameIdRef.current) return;
         if (performance.now() - searchEndedAtRef.current < RESUME_AFTER_CANCEL_MS) return;
         // The reconnect re-join (on "connected") uses these, so the challenge keeps its terms.
@@ -1004,16 +996,12 @@ export function useGameSocket({
 
     /** Accepting a challenge over HTTP (no socket, or the socket did not deliver); the answer's game is applied. */
     const acceptOverHttp = useCallback(async (targetUserId: number) => {
-        const token = getToken();
-        if (!token) return;
+        if (!getToken()) return;
 
         try {
             const res = await apiResponse(`/profile/matchmaking/accept/${targetUserId}`, {
                 method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Accept': 'application/json'
-                }
+                headers: {'Accept': 'application/json'},
             });
             if (res.ok) {
                 const data = await res.json();
