@@ -31,8 +31,8 @@ Where the data lives. Redis:
 - ``matchmaking:reserve:{user_id}`` -- the player's reservation while a game starts (lives RESERVATION_TTL_MS);
 - ``invite:{code}`` -- an invitation by link (JSON, lives INVITE_TTL_S); ``target_ids`` in it -- the players it was sent
   to as a direct challenge (address_invite): an accept by one of them rechecks contact_rules.may_invite (task 51.5);
-- ``invites_by:{user_id}`` -- the author's link codes (ZSET, score - the moment the link dies): past INVITE_MAX_LIVE the
-  oldest are withdrawn (task 39.108); the expired ones leave it on the next link.
+- ``invites_by:{user_id}`` -- the author's live link codes (ZSET, score - the moment the link dies): past INVITE_MAX_LIVE
+  the oldest are withdrawn (task 39.108); an accepted or withdrawn link leaves it at once, an expired one on the next link.
 PostgreSQL: the game record is created in ``games``; players' ratings are read from ``users`` by time control
 category (src/services/rating.classify_time_control). The state of a running game in Redis is created by
 src/services/game_state.py (``initialize_game``). Player actions come from src/api/websockets.py.
@@ -1078,9 +1078,11 @@ class Matchmaker:
     async def _keep_live_invites_capped(self, user_id: int, code: str, expires_at: float) -> None:
         """
         Adds the new code to the author's index and withdraws the oldest links past INVITE_MAX_LIVE (task 39.108). The
-        expired codes leave the index first, so a dead link never pushes out a live one. Two links created at once may
-        both see the same surplus: ZREM is the single winner, so each old link is withdrawn once (cancel_private_invite,
-        which also stops a refused start from putting it back).
+        expired codes leave the index first, and accept_private_invite / cancel_private_invite take a used one out at
+        once, so a dead link never pushes out a live one. Two links created at once may both see the same surplus: ZREM
+        is the single winner, so each old link is withdrawn once (cancel_private_invite, which also stops a refused start
+        from putting it back). A direct challenge is a link too: one withdrawn here answers its addressee as an expired
+        one does (invite_invalid) - 20 at once is far past what a player sends to friends within 15 minutes.
         """
         index = f"invites_by:{user_id}"
         async with self.redis.pipeline(transaction=True) as pipe:  # the index never exists without its expiry (G-6)
@@ -1153,7 +1155,9 @@ class Matchmaker:
             pipe.sadd(withdrawn, str(int(user_id)))
             pipe.expire(withdrawn, INVITE_TTL_S)
             await pipe.execute()
-        return bool(await self.redis.delete(key))
+        deleted = bool(await self.redis.delete(key))
+        await self.redis.zrem(f"invites_by:{int(user_id)}", code)  # a withdrawn link no longer counts (task 39.108)
+        return deleted
 
     async def accept_private_invite(self, code: str, acceptor_id: int) -> JsonObject | None:
         """
@@ -1176,6 +1180,7 @@ class Matchmaker:
 
         if not await self.redis.delete(key):
             return None  # the invitation has already been accepted by someone else
+        await self.redis.zrem(f"invites_by:{creator_id}", code)  # a used link no longer counts (task 39.108)
 
         color_pref = invite.get("color_pref", "random")
         if color_pref == "white":
@@ -1218,6 +1223,14 @@ class Matchmaker:
             # Written first, read second (see cancel_private_invite): the author withdrew it while the start held it.
             if await self.redis.sismember(f"invite_withdrawn:{code}", str(int(invite.get("creator_id", 0)))):
                 await self.redis.delete(f"invite:{code}")
+            else:
+                # Back in the author's count (task 39.108). A withdrawal landing between the check and this ZADD leaves
+                # a dead code in the index: it only takes a place until its time runs out.
+                index = f"invites_by:{int(invite.get('creator_id', 0))}"
+                async with self.redis.pipeline(transaction=True) as pipe:  # never without its expiry (G-6)
+                    pipe.zadd(index, {code: self.clock() + left_s})
+                    pipe.expire(index, INVITE_TTL_S)
+                    await pipe.execute()
 
     async def start_game_from_invite(
             self,

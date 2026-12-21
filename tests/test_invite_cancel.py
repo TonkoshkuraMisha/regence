@@ -127,8 +127,11 @@ async def test_past_the_cap_the_oldest_links_are_withdrawn_and_the_newest_stay(t
     assert await matchmaker.get_private_invite(other["code"]) is not None
 
 
-async def test_dead_links_leave_the_count_so_they_never_push_out_a_live_one(test_user_1, monkeypatch):
-    """39.108: links past their lifetime leave the author's index, and accepted ones are evicted first (the oldest)."""
+async def test_expired_links_leave_the_index_on_the_next_link(test_user_1, monkeypatch):
+    """
+    39.108: the eviction takes the lowest scores, so an expired link always goes before a live one; the expired also
+    leave the index on the next link, so it does not keep up to INVITE_MAX_LIVE dead codes.
+    """
     from src.services.matchmaker import INVITE_MAX_LIVE, INVITE_TTL_S
 
     now = [1_000_000.0]
@@ -136,8 +139,24 @@ async def test_dead_links_leave_the_count_so_they_never_push_out_a_live_one(test
     for _ in range(INVITE_MAX_LIVE):
         await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
     now[0] += INVITE_TTL_S + 1
-    fresh = [(await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC))["code"]
-             for _ in range(INVITE_MAX_LIVE)]
+    fresh = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
 
-    assert all([await matchmaker.get_private_invite(code) is not None for code in fresh])
-    assert await matchmaker.redis.zcard(f"invites_by:{test_user_1.id}") == INVITE_MAX_LIVE
+    assert await matchmaker.redis.zrange(f"invites_by:{test_user_1.id}", 0, -1) == [fresh["code"]]
+
+
+async def test_accepted_and_withdrawn_links_leave_the_count_at_once(test_user_1, test_user_2):
+    """39.108 (review): used links took places until they expired, so the next link withdrew a live one."""
+    from src.services.matchmaker import INVITE_MAX_LIVE
+
+    async def link() -> str:
+        return (await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC))["code"]
+
+    shared = await link()
+    used = [await link() for _ in range(INVITE_MAX_LIVE - 1)]
+    for code in used[:-1]:
+        assert await matchmaker.accept_private_invite(code, test_user_2.id) is not None
+    assert await matchmaker.cancel_private_invite(used[-1], test_user_1.id)
+    await link()
+
+    assert await matchmaker.get_private_invite(shared) is not None
+    assert await matchmaker.redis.zcard(f"invites_by:{test_user_1.id}") == 2
