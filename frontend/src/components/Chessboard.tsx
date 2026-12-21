@@ -55,9 +55,10 @@ import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGa
 import {pickFirstOpponent} from '../services/onboarding';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
-    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
-    getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance,
-    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN, isPromotionMove, finishedPositionResult, boardAxes, moveTargets, isDarkSquare, takeBackPosition, turnColor, otherColor,
+    boardAxes, calculateMaterialBalance, cloneChessInstance, colorLetter, customStartFen, FILES,
+    finishedPositionResult, getDefaultBoardSize, getMaxViewportBoardSize, isDarkSquare, isPromotionMove,
+    MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
+    takeBackPosition, turnColor, validateFen, WIDE_LAYOUT_QUERY,
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
@@ -871,7 +872,7 @@ export default function Chessboard() {
     };
     const xrayAvailable = xrayAllowed(boardSituation);
     // "Own" side: in a bot game, the player's colour; on the free board and for a spectator, the side to move.
-    const xraySide: 'w' | 'b' = activeBot && !spectatingGameId ? (myColor === 'white' ? 'w' : 'b') : currentGame.turn();
+    const xraySide: 'w' | 'b' = activeBot && !spectatingGameId ? colorLetter(myColor) : currentGame.turn();
     // Right column tabs (hooks/useSideTabs.ts, availableSideTabs). A hidden tab stays in the markup and is just not shown:
     // a message draft, the auxiliary board and settings are not reset when switching.
     const sideTabs = availableSideTabs(boardSituation);
@@ -913,12 +914,12 @@ export default function Chessboard() {
     });
     // Blindfold: which pieces are visible (null means all are visible: an ordinary game, a peek or a finished game).
     const blindVisible = blind.level > 0 && liveGame && blind.peekUntil <= Date.now()
-        ? visibleSquares(blind.level, boardState, history.slice(0, activeMoveIndex + 1), myColor === 'white' ? 'w' : 'b')
+        ? visibleSquares(blind.level, boardState, history.slice(0, activeMoveIndex + 1), colorLetter(myColor))
         : null;
 
     // Opponent move animation (task 18.4, hooks/useOpponentMoveAnimation.ts): only a new opponent move in a live game
     // against a bot or a human, shown at its live position.
-    const moveAnim = useOpponentMoveAnimation(history, myColor === 'white' ? 'w' : 'b',
+    const moveAnim = useOpponentMoveAnimation(history, colorLetter(myColor),
         boardPrefs.animateOpponent && viewIndex === -1 && opponentGame);
     const lastMove = activeMoveIndex >= 0 ? history[activeMoveIndex] : null;
 

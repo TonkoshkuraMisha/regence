@@ -6,6 +6,8 @@
 // (a shown past move, a finished or paused game, the tap's echo click) before asking; it carries out the answer.
 // Which pieces the player may pick up to drag (and that show the grab cursor) is mayPickUp (step 41).
 
+import {colorLetter, letterColor} from './boardUtils';
+
 /** The colour of a piece on a square ('w' / 'b'); null or undefined - an empty square. */
 type PieceAt = (square: string) => { color: string } | null | undefined;
 
@@ -50,21 +52,21 @@ export interface PickUpInput {
 /** A piece the player may pick up: on the live position of their own game - their own (premoves too), on the free board the side to move's. */
 export function mayPickUp(p: PickUpInput): boolean {
     if (!p.live) return false;
-    return p.pieceColor === (p.opponentGame ? (p.myColor === 'white' ? 'w' : 'b') : p.turn);
+    return p.pieceColor === (p.opponentGame ? colorLetter(p.myColor) : p.turn);
 }
 
 export function squareClickAction(input: SquareClickInput): SquareClick {
     const {square, selected, turn, myColor} = input;
     if (input.promotionOpen) return {kind: 'closePromotion'};
-    const turnColor = turn === 'w' ? 'white' : 'black';
-    if (input.inGame && turnColor !== myColor) {
-        const mine = myColor === 'white' ? 'w' : 'b';
+    const sideToMove = letterColor(turn);
+    if (input.inGame && sideToMove !== myColor) {
+        const mine = colorLetter(myColor);
         if (selected === square) return {kind: 'deselect'};
         if (input.premovePieceAt(square)?.color === mine) return {kind: 'select', square};
         if (selected) return {kind: 'premove', from: selected, to: square};
         return input.premoveSet ? {kind: 'clearPremove'} : {kind: 'none'};
     }
-    const mayMove = input.freeBoard || turnColor === myColor;
+    const mayMove = input.freeBoard || sideToMove === myColor;
     if (selected === square) return {kind: 'deselect'};
     if (input.pieceAt(square)?.color === turn && mayMove) return {kind: 'select', square};
     if (selected) return {kind: 'move', from: selected, to: square};

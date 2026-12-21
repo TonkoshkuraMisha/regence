@@ -17,9 +17,19 @@ export function boardAxes(flipped: boolean): { ranks: string[]; files: string[] 
     return flipped ? {ranks: [...RANKS].reverse(), files: [...FILES].reverse()} : {ranks: RANKS, files: FILES};
 }
 
+/** A colour as chess.js names it in a FEN and on a piece: 'w' or 'b' (task 48.13, step 69). */
+export function colorLetter(color: 'white' | 'black'): 'w' | 'b' {
+    return color === 'white' ? 'w' : 'b';
+}
+
+/** The colour name of chess.js's letter ('w' is white, anything else black - the FEN's side-to-move field) (step 69). */
+export function letterColor(letter: string): 'white' | 'black' {
+    return letter === 'w' ? 'white' : 'black';
+}
+
 /** The side to move in a position, as a colour name (task 48.13, step 51: one rule instead of a dozen inline copies). */
 export function turnColor(position: Pick<Chess, 'turn'>): 'white' | 'black' {
-    return position.turn() === 'w' ? 'white' : 'black';
+    return letterColor(position.turn());
 }
 
 /** The other side's colour: the opponent's, the flipped orientation (step 51). */

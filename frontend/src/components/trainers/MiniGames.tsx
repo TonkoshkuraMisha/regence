@@ -20,6 +20,7 @@ import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
+import {letterColor} from '../chessboard/boardUtils';
 
 /** Game codes - the same as the server knows (src/services/mini_games.py); order is the order of the cards. */
 export const MINI_GAMES = ['pawn_war', 'king_pawns', 'queen_vs_pawns', 'rook_vs_pawns', 'capture_flag'] as const;
@@ -99,7 +100,7 @@ export function MiniGamePage() {
     useEffect(() => restart('bot-white'), [id]); // eslint-disable-line react-hooks/exhaustive-deps -- restarts once per mini-game
 
     if (!id) return <p className="p-4 text-rose-300">{t('miniGames.notFound')}</p>;
-    const turn = fen.split(' ')[1] === 'w' ? 'white' : 'black';
+    const turn = letterColor(fen.split(' ')[1]);
     const mySide = mode === 'bot-black' ? 'black' : 'white';
     const canMove = !result && !busy && (mode === 'hotseat' || turn === mySide);
 

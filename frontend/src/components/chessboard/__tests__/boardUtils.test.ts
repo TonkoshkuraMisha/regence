@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor, colorLetter, letterColor,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -284,5 +284,15 @@ describe('turnColor and otherColor (48.13 step 51)', () => {
         expect(turnColor(g)).toBe('black');
         expect(otherColor('white')).toBe('black');
         expect(otherColor('black')).toBe('white');
+    });
+});
+
+describe('colorLetter and letterColor (48.13 step 69)', () => {
+    it("turn a colour into chess.js's letter and back; any other letter reads as black, as the FEN field did", () => {
+        expect(colorLetter('white')).toBe('w');
+        expect(colorLetter('black')).toBe('b');
+        expect(letterColor('w')).toBe('white');
+        expect(letterColor('b')).toBe('black');
+        expect(letterColor('')).toBe('black');
     });
 });
