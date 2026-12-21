@@ -92,6 +92,7 @@ import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
 import {useTournamentGameStart} from './chessboard/hooks/useTournamentGameStart';
 import {useDirectChallenge} from './chessboard/hooks/useDirectChallenge';
+import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -1278,20 +1279,12 @@ export default function Chessboard() {
     const challengeSent = directChallenge.sent;
 
     // "Your challenge" in the lobby: the player's own row of the lobby list (what the others see), from the moment the
-    // search began.
-    const [searchSince, setSearchSince] = useState<number>(() => Date.now());
-    useEffect(() => {
-        if (isSearching) setSearchSince(Date.now());
-    }, [isSearching]);
-    const ownLobbyEntry = queuePlayers.find((p) => p.user_id === currentUserId) ?? null;
-    // The server still lists the player's challenge, but this page does not know it is searching - it was reloaded, or the
-    // browser froze the tab and reloaded it (owner's report of 06.12.2026, task 41.26): show the search again, so the
-    // card and the lobby row say the challenge is still up and it can be cancelled.
-    useEffect(() => {
-        if (!ownLobbyEntry || isSearching || gameRunning) return;
-        resumeSearch({base_time_ms: ownLobbyEntry.base_time_ms, increment_ms: ownLobbyEntry.increment_ms,
-            rated: ownLobbyEntry.rated !== false});
-    }, [ownLobbyEntry, isSearching, gameRunning, resumeSearch]);
+    // search began; a challenge the server still lists after a reload shows the search again (useOwnLobbyChallenge).
+    const ownChallenge = useOwnLobbyChallenge({
+        queuePlayers, userId: currentUserId, isSearching, gameRunning, resumeSearch,
+        terms: {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice},
+    });
+    const ownLobbyEntry = ownChallenge.entry;
 
     // Sets a position from FEN on the free board (the input field under the move list and "Review with the coach");
     // returns an error text or null. After loading, "start from this position" is marked for a bot game.
@@ -1331,7 +1324,7 @@ export default function Chessboard() {
     };
 
     // One's own challenge is not shown in the lobby list.
-    const filteredQueue = queuePlayers.filter(p => p.user_id !== currentUserId);
+    const filteredQueue = ownChallenge.others;
     // Size the board is drawn at: the saved one, but no wider than the window (on a phone almost the full width).
     // Also capped by the measured free height (useBoardHeightFit): the constants describe the usual layout, the
     // measurement catches anything extra around the board (a banner, a bar), so the board is never cut.
@@ -1482,13 +1475,7 @@ export default function Chessboard() {
                     <OwnChallengeCard
                         username={currentUsername}
                         rating={ownLobbyEntry?.rating ?? null}
-                        challenge={{
-                            target: null,
-                            baseMs: ownLobbyEntry?.base_time_ms ?? Math.round(effectiveWhiteBaseMinutes * 60000),
-                            incrementMs: ownLobbyEntry?.increment_ms ?? Math.round(effectiveIncSeconds * 1000),
-                            rated: ownLobbyEntry?.rated ?? ratedChoice,
-                            since: searchSince,
-                        }}
+                        challenge={ownChallenge.card}
                         onCancel={cancelMatchmaking}
                         onPlayBot={() => {
                             void cancelMatchmaking();
