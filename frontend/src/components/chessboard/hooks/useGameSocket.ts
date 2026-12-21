@@ -901,8 +901,10 @@ export function useGameSocket({
         }, SOCKET_FALLBACK_MS);
     }, []);
 
-    /** The queue join over HTTP (no socket, or the socket did not deliver); a snapshot of an active game is applied. */
-    // apiResponse adds the session token and the JSON content type itself (services/http.ts).
+    /**
+     * The queue join over HTTP (no socket, or the socket did not deliver); a snapshot of an active game is applied.
+     * apiResponse adds the session token and the JSON content type itself (services/http.ts).
+     */
     const joinOverHttp = useCallback(async (terms: SearchTerms) => {
         if (getToken()) {
             try {
