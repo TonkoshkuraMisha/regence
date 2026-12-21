@@ -19,7 +19,7 @@
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
 // chat_message, offer_draw, accept_draw, decline_draw, claim_abandoned, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
 // and a rematch offer are sent by Chessboard itself). HTTP is a safety net in case an event is lost and the source of
-// the lists, polled every 1.5 s in a live game or a search, every 6 s otherwise, not at all in a hidden tab:
+// the lists, polled (useServerPoll.ts) every 1.5 s in a live game or a search, every 6 s otherwise, not at all in a hidden tab:
 // GET /profile/games/my-active (the player's game in progress), GET /profile/matchmaking/queue
 // (lobby challenges), GET /profile/games/live (games in progress), GET /profile/games/{id}/summary (the result of a missed
 // game); joining the lobby and accepting a challenge are duplicated by POST /profile/matchmaking/join, /leave and /accept/{id};
@@ -37,16 +37,13 @@ import {gameSocket} from '../../../services/gameSocket';
 import {ACTION_EXPIRED_EVENT} from '../../../services/connectionState';
 import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
-import {apiResponse, readChecked} from '../../../services/http';
-import {isQueuePlayerList, QUEUE_PATH} from '../../../services/lobby';
-import {isLiveGameList, LIVE_PATH} from '../../../services/watch';
-import {withTimeLimit} from '../../../services/timeLimit';
+import {apiResponse} from '../../../services/http';
 import {otherColor, turnColor} from '../boardUtils';
 import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
-    activePollStep, drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, matchSnapshotStep,
-    missedGameResult, pollDue, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
+    drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, matchSnapshotStep,
+    missedGameResult, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
 import {controlFields, controlMs} from '../../../config/timeControls';
@@ -61,6 +58,9 @@ import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
 import {quietFailure, showFailure} from '../../../services/failures';
 import {useLater} from './useLater';
+import {POLL_EVERY_MS, POLL_TIMEOUT_MS, useServerPoll} from './useServerPoll';
+// The poll's own rules, kept importable from here for the hook's callers and tests.
+export {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock} from './useServerPoll';
 import type {GameEvent, RatingChange} from '../gameEvents';
 import type {Move} from 'chess.js';
 import type {RematchStatus} from '../GameControlsPanel';
@@ -84,46 +84,13 @@ export interface OpponentGone {
     maxWaitMs: number;
 }
 
-/** How many polls in a row the server must answer "no active game" for the game to be considered finished. */
-const MISSING_GAME_POLLS = 2;
-/**
- * The poll tick (a WebSocket safety net). What is asked on a tick (task 41.24 - production 06.12.2026: tabs left open
- * for hours made ~300 requests per visitor, three every 1.5 s each):
- * - one's own live game (my-active) - every tick while it is on or the player searches (a match_found lost on the way is
- *   caught within a tick, task 39.52), otherwise every IDLE_POLL_EVERY_MS;
- * - the lobby lists - every tick while the player searches, otherwise every IDLE_POLL_EVERY_MS;
- * - nothing at all while the tab is hidden; a tab shown again asks at once.
- */
-const POLL_EVERY_MS = 1500;
-/** How often one's own game and the lobby are asked for when nothing urgent waits on them (no live game, no search). */
-export const IDLE_POLL_EVERY_MS = 6000;
-/** The longest one poll may take, all its requests together; cut off, the next poll starts on its turn (task 39.29). */
-export const POLL_TIMEOUT_MS = 5000;
 // After the player cancels a search, a lobby list that still shows the challenge comes from a poll that started before
 // the cancel, not a search to resume (resumeSearch, task 41.26): such a poll ends within POLL_TIMEOUT_MS.
 export const RESUME_AFTER_CANCEL_MS = POLL_TIMEOUT_MS + POLL_EVERY_MS;
-/**
- * How far the clock on screen may drift from the server's before a my-active answer of the same position corrects it
- * (task 39.71, item 2). The answer carries the clocks as they are now on the server, but it is late by the network:
- * applied on every poll (1.5 s) the clock would twitch by the delay. Only a larger drift - an event lost, a clock
- * shift the screen missed - is corrected, and only from an answer that came back faster than this, so its clocks are
- * not older than the drift they correct.
- */
-export const CLOCK_RECONCILE_MS = 2000;
 /** How long a passing notice stays (a declined draw, the board's own start message, "link copied") before it clears. */
 const NOTICE_SHOW_MS = 3000;
 /** How long "link copied" stays after the copy button (a repeat the player asked for; the first copy uses NOTICE_SHOW_MS). */
 const RECOPY_SHOW_MS = 2500;
-
-/** The clock to show after a same-position my-active answer: the server's when the drift is real, else the shown one. */
-export function reconciledClock(shownMs: number, serverMs: number, roundTripMs: number): number {
-    return roundTripMs < CLOCK_RECONCILE_MS && Math.abs(shownMs - serverMs) > CLOCK_RECONCILE_MS ? serverMs : shownMs;
-}
-
-/** Whether the page is in a background tab (no polling then; visibilitychange asks again when it is shown). */
-function pageHidden(): boolean {
-    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
-}
 
 /**
  * What the hook receives from Chessboard: state values, their setters and ref copies. Refs are needed by WebSocket handlers:
@@ -933,122 +900,12 @@ export function useGameSocket({
         setDrawOfferStatus(describeGameOver(result, summary.termination));
     }, [gameIdRef, gameOverResultRef, concludeGame, setDrawOfferStatus]);
 
-    // Polling the server (a tick every POLL_EVERY_MS; what is asked on a tick - see POLL_EVERY_MS) is a WebSocket safety net and the source of the lobby lists. One's own game in progress (my-active):
-    // a new one is put on the board, a fresher version is caught up with, the same version corrects a drifted clock
-    // (CLOCK_RECONCILE_MS), a vanished one is finished by summary. While a
-    // bot game or spectating is in progress, my-active is not polled. The lobby and Live lists are read when one has no own game against a
-    // human or it is over. One poll at a time, each within POLL_TIMEOUT_MS: on a slow network they used to pile up and
-    // crowd out the moves' own requests; a my-active answer about the game the board had when it was asked is dropped if
-    // the board has moved on since (a late answer put a finished game back after a rematch - task 39.29).
-    useEffect(() => {
-        let polling = false;
-        // When each part was last asked for (IDLE_POLL_EVERY_MS outside a live game and a search).
-        // performance.now() of each (task 39.100: a device clock set back used to stop the idle polls for as long);
-        // -Infinity - never asked, so the first tick asks at once.
-        let lastActiveAt = Number.NEGATIVE_INFINITY;
-        let lastLobbyAt = Number.NEGATIVE_INFINITY;
-        // Cleaned up (a bot game or spectating started, the board left): the poll in flight is abandoned, not applied.
-        const stopped = new AbortController();
-        const syncLobbyAndActiveGame = async () => {
-            if (polling || pageHidden()) return;
-            const now = performance.now();
-            const inGame = Boolean(gameIdRef.current) && !gameOverResultRef.current;
-            // A search waits on a game that may start any moment: a lost match_found is caught within a tick (39.52).
-            const {activeDue, lobbyDue} = pollDue(now, inGame, isSearchingRef.current, lastActiveAt, lastLobbyAt,
-                IDLE_POLL_EVERY_MS);
-            if (!activeDue && !lobbyDue) return;
-            polling = true;
-            const token = getToken();
-            try {
-                await withTimeLimit(POLL_TIMEOUT_MS, 'server poll: no answer in time', async (signal) => {
-                    if (activeDue && token && !activeBot && !spectatingGameId) {
-                        lastActiveAt = now;
-                        const askedFor = gameIdRef.current;
-                        const askedAt = performance.now();
-                        const activeRes = await apiResponse(`/profile/games/my-active`, {
-                            headers: {'Authorization': `Bearer ${token}`}, signal,
-                        });
-                        if (activeRes.ok) {
-                            const activeData = await activeRes.json();
-                            if (signal.aborted || gameIdRef.current !== askedFor) return;   // given up, or the board moved on
-                            // What the answer means for the board (gameSnapshot.ts, activePollStep).
-                            const step = activePollStep(activeData, gameIdRef.current, stateVersionRef.current,
-                                Boolean(gameOverResultRef.current), (id) => gameSocket.hasUnansweredMove(id));
-                            if (step !== 'missing') missingActivePollsRef.current = 0;
-                            if (step === 'newGame') {
-                                applyMatchFoundSnapshot(activeData);
-                                return;
-                            } else if (step === 'catchUp') {
-                                applyMoveMadeSnapshot(activeData);
-                            } else if (step === 'reconcileClocks') {
-                                // The same position: its clocks correct a drifted screen (CLOCK_RECONCILE_MS). The
-                                // updater form leaves useClock's setAt unstamped: a turn change right after may still
-                                // charge the last tick (<= 50 ms), and the next move's absolute clocks correct it.
-                                const roundTrip = performance.now() - askedAt;
-                                if (activeData.white_time_ms != null) {
-                                    const serverMs = Number(activeData.white_time_ms);
-                                    setWhiteTimeMs(shown => reconciledClock(shown, serverMs, roundTrip));
-                                }
-                                if (activeData.black_time_ms != null) {
-                                    const serverMs = Number(activeData.black_time_ms);
-                                    setBlackTimeMs(shown => reconciledClock(shown, serverMs, roundTrip));
-                                }
-                            } else if (step === 'missing') {
-                                // The game is in progress on screen, but the server no longer considers it active:
-                                // game_over was lost (a WebSocket drop at the moment of finishing). Two answers in a row,
-                                // so as not to confuse it with a request sent before the game started.
-                                missingActivePollsRef.current += 1;
-                                // askedFor is the shown game here (checked above, nothing awaited since): always set
-                                // for 'missing'; the check only tells the type checker so.
-                                if (missingActivePollsRef.current >= MISSING_GAME_POLLS && askedFor) {
-                                    await concludeMissedGame(askedFor, signal);
-                                }
-                            }
-                        }
-                    }
-
-                    // The lobby is needed after a game ends too: its result is still on the board, but the player is already
-                    // choosing the next opponent.
-                    if (lobbyDue && (!gameIdRef.current || gameOverResultRef.current)) {
-                        lastLobbyAt = now;
-                        const [qRes, liveRes] = await Promise.all([
-                            apiResponse(QUEUE_PATH, {signal}),
-                            apiResponse(LIVE_PATH, {signal}),
-                        ]);
-                        // A broken answer (task 48.16) keeps the lists the lobby showed: the next poll may fix it.
-                        const queue = qRes.ok ? await readChecked(qRes, QUEUE_PATH, isQueuePlayerList) : undefined;
-                        if (queue) setQueuePlayers(queue);
-                        const live = liveRes.ok ? await readChecked(liveRes, LIVE_PATH, isLiveGameList) : undefined;
-                        if (live) setLiveGames(live);
-                    } else if (gameIdRef.current && !gameOverResultRef.current) {
-                        // Keep the same empty array: a fresh [] every poll re-rendered the whole board each 1.5 s.
-                        setQueuePlayers((prev) => (prev.length ? [] : prev));
-                    }
-                }, stopped.signal);
-            } catch (e) {
-                if (!stopped.signal.aborted) console.error('Failed to sync lobby/active game data', e);
-            } finally {
-                polling = false;
-            }
-        };
-
-        void syncLobbyAndActiveGame();
-        const interval = setInterval(syncLobbyAndActiveGame, POLL_EVERY_MS);
-        // A tab shown again asks for everything at once: it may have missed a game start or a finished game.
-        const onVisible = () => {
-            if (pageHidden()) return;
-            lastActiveAt = Number.NEGATIVE_INFINITY;
-            lastLobbyAt = Number.NEGATIVE_INFINITY;
-            void syncLobbyAndActiveGame();
-        };
-        document.addEventListener('visibilitychange', onVisible);
-        return () => {
-            clearInterval(interval);
-            document.removeEventListener('visibilitychange', onVisible);
-            stopped.abort();
-        };
-    }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, gameIdRef,
-        stateVersionRef, gameOverResultRef, setWhiteTimeMs, setBlackTimeMs]);
+    // Polling the server: the WebSocket's safety net and the source of the lobby lists (useServerPoll.ts, step 81).
+    useServerPoll({
+        activeBot, spectatingGameId, gameIdRef, stateVersionRef, gameOverResultRef, isSearchingRef, missingActivePollsRef,
+        applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, setWhiteTimeMs, setBlackTimeMs,
+        setQueuePlayers, setLiveGames,
+    });
 
     // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if
     // it had no effect after this long (review 03.12.2026, independent review of C-15).
