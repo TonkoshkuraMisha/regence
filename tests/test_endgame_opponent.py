@@ -83,6 +83,34 @@ def test_the_fifty_move_rule_left_out_turns_cursed_into_plain():
     assert endgame_opponent.plain_category("blessed-loss", ignore_fifty=False) == "blessed-loss"
 
 
+# Rook against knight, white to move: five legal rook moves, one per category below.
+ROOK_BOARD = "8/8/8/3k4/8/2n5/8/R3K3 w - - 0 1"
+
+
+@pytest.mark.parametrize(("categories", "expected"), [
+    # The categories are the opponent's after the move (as the tablebase and the engine fallback give them).
+    ({"a1a3": "maybe-loss", "a1a4": "draw"}, "a1a3"),          # a likely win beats a sure draw (cold audit 21.12)
+    ({"a1a3": "maybe-loss", "a1a4": "loss"}, "a1a4"),          # ...and a sure win beats a likely one
+    ({"a1a3": "maybe-win", "a1a4": "win"}, "a1a3"),            # a likely loss resists better than a sure one
+    ({"a1a3": "maybe-win", "a1a4": "draw"}, "a1a4"),           # ...and a draw beats a likely loss
+])
+def test_likely_results_rank_between_the_draw_and_the_sure_result(categories, expected):
+    """
+    Task 39.106: the engine fallback (tablebase.engine_category) and the tablebase both give maybe-win / maybe-loss, and
+    the choice dropped such moves as unknown - "perfect" played a draw instead of the engine's +3.
+    """
+    moves = [{"uci": uci, "category": category} for uci, category in categories.items()]
+    assert endgame_opponent.choose(chess.Board(ROOK_BOARD), moves, "perfect", _rng(0.0))["uci"] == expected
+
+
+def test_a_weak_level_still_plays_weaker_when_every_move_is_only_likely():
+    """39.106: with every category maybe-*, the level used to be ignored (the first move, the engine's best, always)."""
+    moves = [{"uci": uci, "category": "maybe-loss"} for uci in ("a1a3", "a1a4", "a1a5")]
+    board = chess.Board(ROOK_BOARD)
+    assert endgame_opponent.choose(board, moves, "perfect", _rng(0.99))["uci"] == "a1a3"
+    assert endgame_opponent.choose(board, moves, "novice", _rng(0.99, pick=1))["uci"] != "a1a3"
+
+
 def test_no_legal_move_in_the_list_is_none_and_unknown_categories_fall_back_to_the_first():
     board = chess.Board(KQK_BLACK)
     assert endgame_opponent.choose(board, [{"uci": "a1a2", "category": "win"}], "perfect", _rng(0.0)) is None
