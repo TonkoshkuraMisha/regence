@@ -65,7 +65,7 @@ import {useClock} from './chessboard/hooks/useClock';
 import {usePremoves} from './chessboard/hooks/usePremoves';
 import {useBotGame} from './chessboard/hooks/useBotGame';
 import {useOwnProfile} from './chessboard/hooks/useOwnProfile';
-import {useCoachMode} from './chessboard/hooks/useCoachMode';
+import {canAskCoach, useCoachMode} from './chessboard/hooks/useCoachMode';
 import {CoachPanel} from './chessboard/CoachPanel';
 import {CoachArrowsOverlay} from './chessboard/CoachArrowsOverlay';
 import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
@@ -101,6 +101,8 @@ import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
 import {PremoveBar} from './chessboard/PremoveBar';
 import {BotPausedOverlay} from './chessboard/BotPausedOverlay';
+import {BotOpponentNote} from './chessboard/BotOpponentNote';
+import {BoardStatusBanner} from './chessboard/BoardStatusBanner';
 import {SquareCoordinates} from './chessboard/SquareCoordinates';
 import {ownRatingLine, sideRatingChange} from './chessboard/gameEvents';
 import type {RatingChange} from './chessboard/gameEvents';
@@ -126,7 +128,7 @@ import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
 import {ladderApi} from '../services/ladder';
 import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
-import {botGameOverStatus, hasStatusKey, renderStatus, status} from './chessboard/status';
+import {botGameOverStatus, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
 import {archetypeOpponent, isArchetypeId} from '../config/archetypes';
@@ -401,6 +403,8 @@ export default function Chessboard() {
     // A counted game, ladder or tournament (task A.2): no coach, x-ray or take-back: the server would count such
     // help as a loss anyway or would not count the game.
     const isRatedBotGame = isLadderGame || isTournamentGame;
+    // ...so while such a game runs, the coach and the take-back are locked (they open again once it ends).
+    const helpLocked = isRatedBotGame && !gameOverResult;
     // A pause is given only by a friendly bot game: in a ladder or tournament game it would let one think without a clock.
     const canPauseBot = Boolean(activeBot) && !gameId && !isRatedBotGame && !gameOverResult;
     // Every bot game may be cancelled until the player's own first move (owner decision of 08.12.2026, task 44.7: if no
@@ -1175,7 +1179,7 @@ export default function Chessboard() {
             onOfferRematch={handleOfferRematch}
             onResetSandbox={handleResetSandbox}
             onUndoSandboxMove={handleUndoSandboxMove}
-            undoLocked={isRatedBotGame && !gameOverResult}
+            undoLocked={helpLocked}
         />
     );
 
@@ -1286,13 +1290,8 @@ export default function Chessboard() {
 
                 {/* Bot opponent of the current game: name, "thinking...", a remark or a motto. */}
                 {activeBotProfile && activeBot && (
-                    <div className="p-2 rounded-md bg-black/55 border border-amber-600/40 text-xs text-amber-100 shrink-0" data-testid="opponent-note">
-                        <div className="font-bold text-amber-400 mb-0.5 flex justify-between">
-                            <span>{t('bots.thought', {name: activeBotProfile.shortName})}</span>
-                            {isBotThinking && <span className="animate-pulse text-amber-300 font-mono text-[12px]">{t('bots.thinking')}</span>}
-                        </div>
-                        <div className="text-boxwood-light leading-snug">{botComment ? renderStatus(botComment, t) : activeBotProfile.motto}</div>
-                    </div>
+                    <BotOpponentNote shortName={activeBotProfile.shortName} motto={activeBotProfile.motto}
+                                     thinking={isBotThinking} comment={botComment}/>
                 )}
 
                 {/* Tournaments waiting for the player's game: the way back, also after a page reload. */}
@@ -1680,31 +1679,9 @@ export default function Chessboard() {
                     {opponentGone && <OpponentGonePanel gone={opponentGone} onClaim={claimAbandoned}/>}
                     <div aria-live="assertive" aria-atomic="true" data-testid="board-status-live" className="shrink-0 empty:-mt-2">
                         {drawOfferStatus && (
-                            <div
-                                className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
-                                <span>{renderStatus(drawOfferStatus, t)}</span>
-                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && drawWouldScoreNothing(history.length, earlyDrawPlies) && (
-                                    <span className="text-amber-300/90" data-testid="early-draw-warning-offer">
-                                        {t('controls.earlyArenaDraw', {moves: earlyDrawMoves(earlyDrawPlies)})}
-                                    </span>
-                                )}
-                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
-                                    <div className="flex justify-center gap-2">
-                                        <button
-                                            onClick={acceptDraw}
-                                            className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
-                                        >
-                                            {t('common.accept')}
-                                        </button>
-                                        <button
-                                            onClick={declineDraw}
-                                            className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
-                                        >
-                                            {t('common.decline')}
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
+                            <BoardStatusBanner status={drawOfferStatus}
+                                               earlyDrawMoves={drawWouldScoreNothing(history.length, earlyDrawPlies) ? earlyDrawMoves(earlyDrawPlies) : null}
+                                               onAcceptDraw={acceptDraw} onDeclineDraw={declineDraw}/>
                         )}
                     </div>
 
@@ -1807,9 +1784,13 @@ export default function Chessboard() {
                     {!gameId && !spectatingGameId && (
                         <CoachPanel
                             coach={coach}
-                            locked={isRatedBotGame && !gameOverResult}
+                            locked={helpLocked}
                             inBotGame={Boolean(activeBot) && !gameOverResult}
-                            canAdvise={viewIndex === -1 && !gameOverResult && !game.isGameOver() && coach.pending?.status !== 'warning' && (!activeBot || game.turn() === myColor[0])}
+                            canAdvise={canAskCoach({
+                                live: viewIndex === -1, finished: Boolean(gameOverResult) || game.isGameOver(),
+                                warningShown: coach.pending?.status === 'warning', botGame: Boolean(activeBot),
+                                myTurn: turnColor(game) === myColor,
+                            })}
                             onAdvice={handleCoachAdvice}
                             onTakeBack={handleCoachTakeBack}
                             auxOpen={auxOpen}

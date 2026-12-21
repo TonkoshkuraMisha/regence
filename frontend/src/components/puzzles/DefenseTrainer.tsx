@@ -20,10 +20,11 @@ import type {DefenseAnswer, DefenseDrillView, DefenseKind, DefenseThreatResponse
 import {themeText} from '../../services/themes';
 import {PuzzleBoard} from './PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
-import {sanMoves, toMove} from './puzzleNotation';
+import {sanMoves} from './puzzleNotation';
 import {SolutionReplay} from './SolutionReplay';
 import type {ReplayLine, ReplayView} from './SolutionReplay';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /** Exercise stage: idle -> loading -> threat (only "What is threatened?") -> move -> waiting (waiting for the server) -> done. */
 type Phase = 'idle' | 'loading' | 'threat' | 'move' | 'waiting' | 'done';
@@ -106,7 +107,7 @@ export function DefenseTrainer({header, initialKind = 'threat', onDefensiveMove,
         }
         if (!drill || phase !== 'move') return;
         const game = new Chess(drill.fen);
-        const move = game.move(toMove(uci));
+        const move = game.move(uciMove(uci));
         setFen(game.fen());
         setPlayed({from: move.from, to: move.to});
         setPhase('waiting');
@@ -124,7 +125,7 @@ export function DefenseTrainer({header, initialKind = 'threat', onDefensiveMove,
     };
 
     const threatSan = drill && threat ? sanMoves(nullMoveFen(drill.fen), [threat.threat])[0] : '';
-    const threatSquares = threat ? {from: threat.threat.slice(0, 2), to: threat.threat.slice(2, 4)} : null;
+    const threatSquares = threat ? uciSquares(threat.threat) : null;
     const motifs = (answer?.motifs ?? threat?.motifs ?? []).filter((code) => code !== 'defensive_move');
     const training = answer?.training ?? null;
     const goodSan = drill && answer ? answer.good.map((uci) => sanMoves(drill.fen, [uci])[0]).join(', ') : '';

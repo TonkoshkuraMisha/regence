@@ -19,6 +19,7 @@ import type {ThemeSection} from '../../services/themes';
 import {PuzzleBoard} from './PuzzleBoard';
 import {LoadFailed} from '../ui/LoadFailed';
 import {buttonClasses} from '../ui/Button';
+import {uciMove} from '../../services/uci';
 
 /** Panel parameters: starting a training, a jump to the generator and the progress refresh key. */
 interface Props {
@@ -44,7 +45,7 @@ export function DemoViewer({examples}: { examples: DemoExample[] }) {
         const game = new Chess(example.fen);
         let last: { from: string; to: string } | null = null;
         for (const uci of example.moves.slice(0, ply)) {
-            const move = game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+            const move = game.move(uciMove(uci));
             last = {from: move.from, to: move.to};
         }
         return {fen: game.fen(), last};

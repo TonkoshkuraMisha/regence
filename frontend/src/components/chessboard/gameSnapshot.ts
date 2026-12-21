@@ -52,6 +52,79 @@ export function versionStep(data: SnapshotFields, shown: number): { apply: boole
     return version <= shown ? {apply: false, version: shown} : {apply: true, version};
 }
 
+/** What a match_found snapshot (over the socket or HTTP) does on the board. */
+export type MatchSnapshotStep =
+    /** No game in it, or an older snapshot of the game already shown: nothing changes. */
+    | { kind: 'ignore' }
+    /** A Fischer Random game: it runs on its own page (chess.js cannot replay 960 castling). */
+    | { kind: 'chess960' }
+    | {
+        kind: 'apply';
+        gameId: number;
+        version: number;
+        /** Another game than the one shown (or none was): the board starts it fresh. */
+        isNewMatch: boolean;
+        /** The shown position stays: the player's own move from this version is still on its way to the server. */
+        keepBoard: boolean;
+    };
+
+/**
+ * The rule for a match_found snapshot (task 48.13, step 58, from useGameSocket.applyMatchFoundSnapshot). An older snapshot
+ * of the game already on the board (task 43.13, P2-08: a reconnect's snapshot arriving after a newer move_made) is
+ * ignored; the same or a newer one applies. Accepted risk (review of #828): a game recovered from the database after a
+ * Redis loss may carry a lower version than the screen; its moves then come back through the polls once the version
+ * passes the shown one. When it is of the same version and the player's move sent from that version
+ * is unanswered (task 39.67: gameSocket resends it on the new socket), the board keeps the move instead of taking it back
+ * and redoing it a moment later. unansweredMove is asked only then.
+ */
+export function matchSnapshotStep(data: SnapshotFields & { game_id?: number | string | null; variant?: string },
+                                  shownGame: number | null, shownVersion: number,
+                                  unansweredMove: (gameId: number) => boolean): MatchSnapshotStep {
+    if (!data.game_id) return {kind: 'ignore'};
+    if (data.variant === 'chess960') return {kind: 'chess960'};
+    const gameId = Number(data.game_id);
+    const version = Number(data.state_version || 0);
+    const isNewMatch = shownGame !== gameId;
+    if (!isNewMatch && data.state_version !== undefined && version < shownVersion) return {kind: 'ignore'};
+    const keepBoard = !isNewMatch && version === shownVersion && unansweredMove(gameId);
+    return {kind: 'apply', gameId, version, isNewMatch, keepBoard};
+}
+
+/**
+ * What the board does with the answer of the my-active poll (GET /profile/games/my-active), the WebSocket's safety net
+ * (task 48.13, step 61, from useGameSocket's poll):
+ * - newGame: the server's active game is not the one shown - it goes on the board (applyMatchFoundSnapshot);
+ * - catchUp: the shown game is at a newer version on the server - its moves are caught up with (applyMoveMadeSnapshot);
+ * - reconcileClocks: the same position of a running game - its clocks correct a drifted screen (CLOCK_RECONCILE_MS), but
+ *   not while the player's own move is on its way: the server still counts the mover's time;
+ * - inSync: nothing to do;
+ * - missing: the screen shows a running game the server no longer has active (a game_over lost with a dropped socket);
+ *   the board counts such answers and finishes the game by its summary after a few in a row (MISSING_GAME_POLLS);
+ * - noGame: no active game, and none running on screen.
+ * unansweredMove is asked only for the same version of a running game.
+ */
+export type ActivePollStep = 'newGame' | 'catchUp' | 'reconcileClocks' | 'inSync' | 'missing' | 'noGame';
+
+/** The my-active answer's fields the poll reads. */
+export interface ActiveGameAnswer {
+    active?: unknown;
+    game_id?: number | string | null;
+    state_version?: number | string | null;
+}
+
+export function activePollStep(active: ActiveGameAnswer | null | undefined,
+                               shownGame: number | null, shownVersion: number, finished: boolean,
+                               unansweredMove: (gameId: number) => boolean): ActivePollStep {
+    if (active && active.active && active.game_id) {
+        if (shownGame !== Number(active.game_id)) return 'newGame';
+        const version = Number(active.state_version || 0);
+        if (version > shownVersion) return 'catchUp';
+        if (version === shownVersion && !finished && !unansweredMove(shownGame ?? 0)) return 'reconcileClocks';
+        return 'inSync';
+    }
+    return shownGame && !finished ? 'missing' : 'noGame';
+}
+
 /** Both clocks of a snapshot, ms. */
 export function snapshotClocks(data: SnapshotFields): { white: number; black: number } {
     const base = Number(data.base_time_ms || FALLBACK_BASE_TIME_MS);

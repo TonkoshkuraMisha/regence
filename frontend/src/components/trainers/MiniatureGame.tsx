@@ -15,6 +15,7 @@ import {libraryApi} from '../../services/library';
 import type {LibraryMiniature} from '../../services/library';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /** Positions per attempt; goes to the server as count. */
 export const MINIATURE_ROUNDS = 10;
@@ -29,7 +30,7 @@ interface Props {
 export function isMate(fen: string, uci: string): boolean {
     const game = new Chess(fen);
     try {
-        game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] ?? 'q'});
+        game.move(uciMove(uci, 'q'));
     } catch {
         return false;
     }
@@ -100,7 +101,7 @@ export function MiniatureGame({seed, onFinish}: Props) {
             <div className="w-full max-w-[420px]">
                 <PuzzleBoard fen={explorer.fen ?? item.fen} orientation={white ? 'white' : 'black'} interactive onMove={onMove}
                              lastMove={explorer.lastMove} sound={explorer.active}
-                             arrows={shown ? [{from: shown.slice(0, 2), to: shown.slice(2, 4), color: 'yellow'}] : []}/>
+                             arrows={shown ? [{...uciSquares(shown), color: 'yellow'}] : []}/>
             </div>
             <ExplorerControls explorer={explorer}/>
             {verdict && (
