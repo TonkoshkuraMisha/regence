@@ -41,6 +41,7 @@ import type {MessageKey} from '../../../i18n';
 import {botGameOverStatus, messageParam, status} from '../status';
 import type {GameStatus, StatusParam} from '../status';
 import {getToken} from '../../../services/authToken';
+import type {RematchStatus} from '../GameControlsPanel';
 
 // Pauses between retries of the bot move request; after the fourth attempt, every 8 s while the game is in progress.
 const BOT_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
@@ -125,7 +126,7 @@ export interface UseBotGameOptions {
     setGameOverResult: (r: string | null) => void;
     setRatingInfo: (r: RatingChange | null) => void;
     setDrawOfferStatus: (s: GameStatus | null) => void;
-    setRematchStatus: (s: 'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined') => void;
+    setRematchStatus: (s: RematchStatus) => void;
     setWhiteTimeMs: (ms: number) => void;
     setBlackTimeMs: (ms: number) => void;
     resetLowTimeWarning: () => void;

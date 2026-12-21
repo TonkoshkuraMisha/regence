@@ -63,6 +63,7 @@ import {quietFailure, showFailure} from '../../../services/failures';
 import {useLater} from './useLater';
 import type {GameEvent, RatingChange} from '../gameEvents';
 import type {Move} from 'chess.js';
+import type {RematchStatus} from '../GameControlsPanel';
 
 // Draw statuses are shared objects: Chessboard uses the status key to decide whether to show the "Accept / Decline" buttons.
 const DRAW_OFFER_INCOMING = status('status.drawOffered');
@@ -172,7 +173,7 @@ export interface UseGameSocketOptions {
     setRatingInfo: (r: RatingChange | null) => void;
     setGameOverResult: (r: string | null) => void;
     setDrawOfferStatus: React.Dispatch<React.SetStateAction<GameStatus | null>>;
-    setRematchStatus: (s: 'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined') => void;
+    setRematchStatus: (s: RematchStatus) => void;
     isSearching: boolean;
     setIsSearching: (v: boolean) => void;
     setIsManualFlip: (v: boolean) => void;

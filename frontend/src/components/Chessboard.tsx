@@ -118,7 +118,7 @@ import {useClickOutside} from '../hooks/useClickOutside';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
-import {GameControlsPanel} from './chessboard/GameControlsPanel';
+import {GameControlsPanel, type RematchStatus} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
 import {ActivityCalendar} from './profile/ActivityCalendar';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
@@ -312,7 +312,7 @@ export default function Chessboard() {
     // The status line above the move list. The name is historical: besides a draw offer, it shows the start of the
     // game, its result, bot replies and server refusals (see chessboard/status.ts).
     const [drawOfferStatus, setDrawOfferStatus] = useState<GameStatus | null>(null);
-    const [rematchStatus, setRematchStatus] = useState<'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined'>('none');
+    const [rematchStatus, setRematchStatus] = useState<RematchStatus>('none');
 
     const activeTheme = boardThemeOf(boardThemeKey);
     const activePieceSet = pieceSetOf(pieceSetKey);
