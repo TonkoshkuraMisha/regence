@@ -186,6 +186,7 @@ describe('missedGameResult (48.13 step 78)', () => {
     it("takes the written result of a finished game, '*' when none, and '*' for an aborted one", () => {
         expect(missedGameResult({status: 'COMPLETED', result: '0-1'})).toBe('0-1');
         expect(missedGameResult({status: 'COMPLETED', result: null})).toBe('*');
+        expect(missedGameResult({status: 'COMPLETED', result: ''})).toBe('*');
         expect(missedGameResult({status: 'ABORTED', result: '1-0'})).toBe('*');
     });
 });
@@ -206,5 +207,6 @@ describe('pollDue (48.13 step 78)', () => {
     it('asks for the own game on every tick of a live game, and for both on every tick of a search', () => {
         expect(pollDue(10_001, true, false, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: false});
         expect(pollDue(10_001, false, true, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: true});
+        expect(pollDue(10_001, true, true, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: true});
     });
 });
