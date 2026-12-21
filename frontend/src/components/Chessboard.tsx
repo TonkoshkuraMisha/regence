@@ -957,23 +957,12 @@ export default function Chessboard() {
         ownPvpGame: Boolean(gameId), allowed: berserk.allowed, finished: Boolean(gameOverResult), taken: berserk[myColor],
         plies: history.length, turn: game.turn(), myColor,
     });
-    const topPlayerInfo = topIsWhite ? shownWhitePlayer : shownBlackPlayer;
-    const bottomPlayerInfo = topIsWhite ? shownBlackPlayer : shownWhitePlayer;
-    const topPlayerTime = topIsWhite ? whiteTimeMs : blackTimeMs;
-    const bottomPlayerTime = topIsWhite ? blackTimeMs : whiteTimeMs;
     // "Captured pieces" are computed from the full set: for a game from a custom position this
     // would be almost the whole set from the first move. We show only the material advantage.
     const showCaptured = startFen === null;
     // Order of captured pieces (task 18.4): by value, by kind or by order of capture.
     const captured = orderCaptured(boardPrefs.captured, {white: material.whiteCapturedSymbols, black: material.blackCapturedSymbols},
         history.slice(0, activeMoveIndex + 1));
-    const topCaptured = !showCaptured ? [] : topIsWhite ? captured.white : captured.black;
-    const bottomCaptured = !showCaptured ? [] : topIsWhite ? captured.black : captured.white;
-    const topAdvantage = topIsWhite ? material.whiteAdvantage : material.blackAdvantage;
-    const bottomAdvantage = topIsWhite ? material.blackAdvantage : material.whiteAdvantage;
-
-    const isBotOnTop = !!activeBotProfile && ((topIsWhite && myColor === 'black') || (!topIsWhite && myColor === 'white'));
-    const isBotOnBottom = !!activeBotProfile && !isBotOnTop;
 
     const movePairs = pairHalfMoves(history, startFen);
 
@@ -1217,44 +1206,34 @@ export default function Chessboard() {
     const showGameInfo = Boolean(gameId || activeBot || spectatingGameId);
     const clockRunning = showGameInfo && !gameOverResult && !botPaused;
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
-    const topBar = (
-        <PlayerInfoBar
-            boardWidthPx={barWidthPx}
-            isResizing={isResizing}
-            botProfile={isBotOnTop ? activeBotProfile : null}
-            isWhiteSide={topIsWhite}
-            idleLabel={t(topIsWhite ? 'board.idleWhite' : 'board.idleBlack')}
-            showGameInfo={showGameInfo}
-            playerInfo={topPlayerInfo}
-            arenaPlace={placeOf(topPlayerInfo.username)}
-            berserk={isLivePvp && (topIsWhite ? berserk.white : berserk.black)}
-            hasRatingInfo={!!ratingInfo && isRatedGame}
-            ratingDelta={ratingInfo ? (topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
-            capturedSymbols={topCaptured}
-            advantage={topAdvantage}
-            timeMs={topPlayerTime}
-            running={clockRunning && (game.turn() === 'w') === topIsWhite}
-        />
-    );
-    const bottomBar = (
-        <PlayerInfoBar
-            boardWidthPx={barWidthPx}
-            isResizing={isResizing}
-            botProfile={isBotOnBottom ? activeBotProfile : null}
-            isWhiteSide={!topIsWhite}
-            idleLabel={t(!topIsWhite ? 'board.youWhite' : 'board.youBlack')}
-            showGameInfo={showGameInfo}
-            playerInfo={bottomPlayerInfo}
-            arenaPlace={placeOf(bottomPlayerInfo.username)}
-            berserk={isLivePvp && (topIsWhite ? berserk.black : berserk.white)}
-            hasRatingInfo={!!ratingInfo && isRatedGame}
-            ratingDelta={ratingInfo ? (!topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
-            capturedSymbols={bottomCaptured}
-            advantage={bottomAdvantage}
-            timeMs={bottomPlayerTime}
-            running={clockRunning && (game.turn() === 'w') !== topIsWhite}
-        />
-    );
+    // One bar per colour; the top one names an idle side by its colour, the bottom one as the player's own ("You play White").
+    // The bot's profile goes on the opponent's side; the clock runs on the side to move.
+    const playerBar = (side: 'white' | 'black', idleLabel: string) => {
+        const player = side === 'white' ? shownWhitePlayer : shownBlackPlayer;
+        return (
+            <PlayerInfoBar
+                boardWidthPx={barWidthPx}
+                isResizing={isResizing}
+                botProfile={side !== myColor ? activeBotProfile : null}
+                isWhiteSide={side === 'white'}
+                idleLabel={idleLabel}
+                showGameInfo={showGameInfo}
+                playerInfo={player}
+                arenaPlace={placeOf(player.username)}
+                berserk={isLivePvp && berserk[side]}
+                hasRatingInfo={!!ratingInfo && isRatedGame}
+                ratingDelta={ratingInfo ? (side === 'white' ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
+                capturedSymbols={showCaptured ? captured[side] : []}
+                advantage={side === 'white' ? material.whiteAdvantage : material.blackAdvantage}
+                timeMs={side === 'white' ? whiteTimeMs : blackTimeMs}
+                running={clockRunning && (game.turn() === 'w') === (side === 'white')}
+            />
+        );
+    };
+    const topSide = topIsWhite ? 'white' : 'black';
+    const bottomSide = topIsWhite ? 'black' : 'white';
+    const topBar = playerBar(topSide, t(topIsWhite ? 'board.idleWhite' : 'board.idleBlack'));
+    const bottomBar = playerBar(bottomSide, t(topIsWhite ? 'board.youBlack' : 'board.youWhite'));
 
     return (
         <div
