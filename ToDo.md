@@ -1,12 +1,12 @@
 <!-- --- FILE: ToDo.md --- -->
 
 ## ▶ Зараз (handoff, перезаписується щосесії)
-- **21.12, Містер Вайт.** На сайті 0.19.19 (поїзд 139: 48.13 кроки 42–54). Поїзд 140 → 0.19.20: 48.13 кроки 55–64 і
-  знахідка UCI (#1356–#1360, #1362–#1367) — лише клієнт, поведінка та сама: компоненти `BotOpponentNote`,
-  `BoardStatusBanner`; чисті правила сокета `refusalPlan`, `matchSnapshotStep`, `spectateAnswerStep`, `activePollStep`
-  (кожне — з незалежним рев'ю, різниць немає); `challengeLink`, розмір дошки перегляду з `useBoardSize`, хід бота
-  (`botMoveRequest`, `botMoveDelayMs`), `canAskCoach`; розбір UCI — `services/uci.ts` замість ≈65 копій.
-  `useGameSocket.ts` 1338 → 1290, `GameViewer.tsx` 849 → 782 рядки.
+- **21.12, Містер Вайт.** На сайті 0.19.20 (поїзд 140: 48.13 кроки 55–64 і знахідка UCI). Поїзд 141 → 0.19.21:
+  48.13 кроки 65–82 (#1369–#1375, #1377–#1387) — лише клієнт, поведінка та сама. Сокет: `opponentGoneOnDrop`,
+  `applyEventClocks`, `copyInviteLink`, `pollDue` / `missedGameResult`, хуки `useServerPoll` і `useInviteLink`
+  (`useGameSocket.ts` 1290 → 1132; кожен крок сокета — з незалежним рев'ю, різниць немає). Дошка й спільні правила:
+  `recommendationLabel`, `botGameOdds`, `colorLetter` / `letterColor`, `moveUci`, `mayMoveNow`, `winFor`, `DragGhost`,
+  `drawnBoardPx`, `controlFields`, типи `RematchStatus` і `ColorPref`.
 - **Далі:** TD-36 (лише коли команд стане багато); TD-38 — метрика `stub_status` (потрібен новіший Alloy: у v1.9.2 немає приймача nginx);
   на сервері `vm.overcommit_memory=0`
   (Redis попереджає; пам'яті вдосталь, змінювати — спільно з PostgreSQL).
