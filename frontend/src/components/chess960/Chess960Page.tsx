@@ -97,7 +97,7 @@ export function clickStep(fen: string, color: 'white' | 'black', from: string | 
 export function Chess960Page() {
     const {t} = useI18n();
     const [color, setColor] = useState<'white' | 'black'>('white');
-    //     // Side of the current game: a choice in the list applies to the next new game.
+    // Side of the current game: a choice in the list applies to the next new game.
     const [side, setSide] = useState<'white' | 'black'>('white');
     const [level, setLevel] = useState(2);
     const [numberText, setNumberText] = useState('');
