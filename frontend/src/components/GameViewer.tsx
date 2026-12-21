@@ -38,6 +38,7 @@ import {positionWords, squareLabel} from '../services/a11y/speech';
 import type {Translate} from '../services/a11y/speech';
 import type {GameSource} from '../services/analysis';
 import {useSoundToggle} from '../hooks/useSoundToggle';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
 import {
@@ -312,15 +313,11 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const navigationRef = useRef({history, viewIndex});
     navigationRef.current = {history, viewIndex};
 
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
-            clearNotes();
-            setShowAppearancePanel(false);
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [clearNotes]);
+    // Esc clears the player's marks and closes the appearance panel (hooks/useEscapeKey.ts).
+    useEscapeKey(() => {
+        clearNotes();
+        setShowAppearancePanel(false);
+    });
 
     // Paging from the keyboard: the shared keys (useMoveNavigationKeys). setViewIndex takes a ready value, not an
     // updater function: React StrictMode calls such a function twice, and its sound would play twice.

@@ -33,6 +33,7 @@ import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
 import {fenPly} from '../services/wsProtocol';
 import {useBoardLook} from '../hooks/useBoardLook';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
@@ -431,19 +432,14 @@ export default function Chessboard() {
 
 
 
-    // Keys: Esc clears the selection, premoves, the promotion window and the appearance dropdown; the left and right arrows
-    // page through the game by move, up goes to the start, down to the live position. Arrows are not intercepted in input fields.
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
-            setPendingPromotion(null);
-            clearPremove();
-            setSelectedSquare(null);
-            setShowAppearanceDropdown(false);
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [clearPremove]);
+    // Esc clears the selection, premoves, the promotion window and the appearance dropdown (hooks/useEscapeKey.ts). The
+    // arrow keys page through the game (useBoardMoveNavigation below).
+    useEscapeKey(() => {
+        setPendingPromotion(null);
+        clearPremove();
+        setSelectedSquare(null);
+        setShowAppearanceDropdown(false);
+    });
 
     // Paging through the game: the keys, the buttons under the move list and a click on a move - one set of rules
     // (hooks/useBoardMoveNavigation.ts, viewNavigation.ts).
