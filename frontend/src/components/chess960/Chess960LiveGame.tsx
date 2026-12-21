@@ -17,6 +17,7 @@ import {getToken} from '../../services/authToken';
 import {GameChatPanel} from '../chessboard/GameChatPanel';
 import {useGameChat} from '../chessboard/gameChat';
 import {gameSocket} from '../../services/gameSocket';
+import {listenAll} from '../../services/socketListen';
 import {ACTION_EXPIRED_EVENT} from '../../services/connectionState';
 import {moveMessage} from '../../services/wsProtocol';
 import {describeGameOver} from '../chessboard/status';
@@ -203,26 +204,17 @@ export function Chess960LiveGame() {
         const onActionExpired = (data: {action?: unknown}) => {
             if (data.action === 'offer_rematch' || data.action === 'accept_rematch') setRematch('expired');
         };
-        gameSocket.on('match_found', onMatch);
-        gameSocket.on('move_made', onMove);
-        gameSocket.on('game_over', onOver);
-        gameSocket.on('draw_offered', onDrawOffered);
-        gameSocket.on('draw_declined', onDrawDeclined);
-        gameSocket.on('rematch_offered', onRematchOffered);
-        gameSocket.on('rematch_declined', onRematchDeclined);
-        gameSocket.on('error', onError);
-        gameSocket.on(ACTION_EXPIRED_EVENT, onActionExpired);
-        return () => {
-            gameSocket.off('match_found', onMatch);
-            gameSocket.off('move_made', onMove);
-            gameSocket.off('game_over', onOver);
-            gameSocket.off('draw_offered', onDrawOffered);
-            gameSocket.off('draw_declined', onDrawDeclined);
-            gameSocket.off('rematch_offered', onRematchOffered);
-            gameSocket.off('rematch_declined', onRematchDeclined);
-            gameSocket.off('error', onError);
-            gameSocket.off(ACTION_EXPIRED_EVENT, onActionExpired);
-        };
+        return listenAll({
+            'match_found': onMatch,
+            'move_made': onMove,
+            'game_over': onOver,
+            'draw_offered': onDrawOffered,
+            'draw_declined': onDrawDeclined,
+            'rematch_offered': onRematchOffered,
+            'rematch_declined': onRematchDeclined,
+            'error': onError,
+            [ACTION_EXPIRED_EVENT]: onActionExpired,
+        });
     }, []);
 
     useEffect(() => {

@@ -33,6 +33,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import type {NavigateFunction} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {gameSocket} from '../../../services/gameSocket';
+import {listenAll} from '../../../services/socketListen';
 import {ACTION_EXPIRED_EVENT} from '../../../services/connectionState';
 import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
@@ -807,49 +808,28 @@ export function useGameSocket({
             }
         };
 
-        gameSocket.on('connected', handleConnected);
-        gameSocket.on('match_found', handleMatchFound);
-        gameSocket.on('move_made', handleMoveMade);
-        gameSocket.on('game_over', handleGameOver);
-        gameSocket.on('berserk', handleBerserkEvent);
-        gameSocket.on('draw_offered', handleDrawOffered);
-        gameSocket.on('draw_declined', handleDrawDeclined);
-        gameSocket.on('rematch_offered', handleRematchOffered);
-        gameSocket.on('rematch_declined', handleRematchDeclined);
-        gameSocket.on('invite_created', handleInviteCreated);
-        gameSocket.on('spectate_started', handleSpectateStarted);
-        gameSocket.on('queue_joined', handleQueueJoined);
-        gameSocket.on('chat_message', handleChatMessage);
-        gameSocket.on('chat_history', handleChatHistory);
-        gameSocket.on('opponent_disconnected', handleOpponentDisconnected);
-        gameSocket.on('opponent_reconnected', handleOpponentReconnected);
-        gameSocket.on('error', handleServerError);
-        gameSocket.on('move_ack', handleMoveAck);
-        gameSocket.on('clock_sync', handleClockSync);
-        gameSocket.on(ACTION_EXPIRED_EVENT, handleActionExpired);
-
-        return () => {
-            gameSocket.off('connected', handleConnected);
-            gameSocket.off('match_found', handleMatchFound);
-            gameSocket.off('move_made', handleMoveMade);
-            gameSocket.off('game_over', handleGameOver);
-            gameSocket.off('berserk', handleBerserkEvent);
-            gameSocket.off('draw_offered', handleDrawOffered);
-            gameSocket.off('draw_declined', handleDrawDeclined);
-            gameSocket.off('rematch_offered', handleRematchOffered);
-            gameSocket.off('rematch_declined', handleRematchDeclined);
-            gameSocket.off('invite_created', handleInviteCreated);
-            gameSocket.off('spectate_started', handleSpectateStarted);
-            gameSocket.off('queue_joined', handleQueueJoined);
-            gameSocket.off('chat_message', handleChatMessage);
-            gameSocket.off('chat_history', handleChatHistory);
-            gameSocket.off('opponent_disconnected', handleOpponentDisconnected);
-            gameSocket.off('opponent_reconnected', handleOpponentReconnected);
-            gameSocket.off('error', handleServerError);
-            gameSocket.off('move_ack', handleMoveAck);
-            gameSocket.off('clock_sync', handleClockSync);
-            gameSocket.off(ACTION_EXPIRED_EVENT, handleActionExpired);
-        };
+        return listenAll({
+            'connected': handleConnected,
+            'match_found': handleMatchFound,
+            'move_made': handleMoveMade,
+            'game_over': handleGameOver,
+            'berserk': handleBerserkEvent,
+            'draw_offered': handleDrawOffered,
+            'draw_declined': handleDrawDeclined,
+            'rematch_offered': handleRematchOffered,
+            'rematch_declined': handleRematchDeclined,
+            'invite_created': handleInviteCreated,
+            'spectate_started': handleSpectateStarted,
+            'queue_joined': handleQueueJoined,
+            'chat_message': handleChatMessage,
+            'chat_history': handleChatHistory,
+            'opponent_disconnected': handleOpponentDisconnected,
+            'opponent_reconnected': handleOpponentReconnected,
+            'error': handleServerError,
+            'move_ack': handleMoveAck,
+            'clock_sync': handleClockSync,
+            [ACTION_EXPIRED_EVENT]: handleActionExpired,
+        });
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, copyInviteLink, concludeGame,
         isCurrentGameEvent, isOwnGameEvent,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,

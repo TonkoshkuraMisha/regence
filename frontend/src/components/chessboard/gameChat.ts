@@ -8,6 +8,7 @@
 
 import {useEffect, useState} from 'react';
 import {gameSocket} from '../../services/gameSocket';
+import {listenAll} from '../../services/socketListen';
 import {isChatPreset} from './types';
 import type {ChatMessageItem, ChatPresetId} from './types';
 
@@ -101,15 +102,9 @@ export function useGameChat(gameId: number | null) {
         };
         // A reconnect without a reload asks again: what was said during the gap comes back (independent review of #715).
         const onConnected = () => requestChatHistory(gameId);
-        gameSocket.on('chat_message', onChat);
-        gameSocket.on('chat_history', onHistory);
-        gameSocket.on('connected', onConnected);
+        const stopListening = listenAll({'chat_message': onChat, 'chat_history': onHistory, 'connected': onConnected});
         requestChatHistory(gameId);
-        return () => {
-            gameSocket.off('chat_message', onChat);
-            gameSocket.off('chat_history', onHistory);
-            gameSocket.off('connected', onConnected);
-        };
+        return stopListening;
     }, [gameId]);
     return {
         messages, input, setInput,
