@@ -120,6 +120,12 @@ describe('opponentGoneOnDrop (48.13 step 65)', () => {
         expect(opponentGoneOnDrop({game_id: '7', claim_after_ms: 30000, max_wait_ms: 120000}, 5000))
             .toEqual({gameId: 7, since: 5000, claimAfterMs: 30000, maxWaitMs: 120000});
         expect(opponentGoneOnDrop({game_id: 7}, 10)).toEqual({gameId: 7, since: 10, claimAfterMs: 0, maxWaitMs: 0});
+        expect(opponentGoneOnDrop({game_id: 7, claim_after_ms: null, max_wait_ms: null}, 10).claimAfterMs).toBe(0);
+    });
+
+    it('keeps Number() on the game id as the handler did: null is 0, absent is NaN', () => {
+        expect(opponentGoneOnDrop({game_id: null}, 0).gameId).toBe(0);
+        expect(Number.isNaN(opponentGoneOnDrop({}, 0).gameId)).toBe(true);
     });
 });
 

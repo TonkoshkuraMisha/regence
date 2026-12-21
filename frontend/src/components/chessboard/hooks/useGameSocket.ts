@@ -234,7 +234,7 @@ export interface OpponentGoneFields {
  * The claim panel data from the opponent_disconnected event (task 41.4; task 48.13, step 65): the opponent left just now,
  * so the waiting starts at `now`; claim_after_ms and max_wait_ms are the server's waits from that moment (0 when absent).
  */
-export function opponentGoneOnDrop(data: OpponentGoneFields & { game_id?: number | string | null }, now: number): OpponentGone {
+export function opponentGoneOnDrop(data: OpponentGoneFields, now: number): OpponentGone {
     return {
         gameId: Number(data.game_id), since: now,
         claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: Number(data.max_wait_ms ?? 0),
