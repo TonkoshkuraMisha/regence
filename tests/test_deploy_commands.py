@@ -32,3 +32,20 @@ def test_bootstrap_makes_the_cloudflare_include_the_tls_override_mounts():
     script = (ROOT / "scripts" / "deploy" / "bootstrap_ubuntu.sh").read_text(encoding="utf-8")
     assert "cloudflare_ips.sh nginx" in script
     assert "cloudflare_real_ip.inc" in (ROOT / "docker-compose.tls.yml").read_text(encoding="utf-8")
+
+
+def test_the_update_is_the_rolling_script_and_ci_runs_it():
+    """
+    Task 39.113: a plain `docker compose up -d` stopped the old API first and `web` waited for the new one to be healthy -
+    17 s without an answer on the 0.19.26 deploy. DEPLOY.md runs scripts/deploy/update.sh (a second API beside the old
+    one, the old one stopped when the new one is healthy), and CI's production stack job runs that script on the stack.
+    """
+    script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
+    assert "bash scripts/deploy/update.sh" in DEPLOY
+    assert "--scale api=2" in script and "drain.py start" in script and "drain.py stop" in script
+    assert script.index("--scale api=2") < script.index('docker stop -t "$STOP_GRACE_S" "$old"') < script.index(
+        "compose up -d --no-deps web") < script.index("compose up -d\n")
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "bash scripts/ci/redeploy_gap.sh" in ci[ci.index("name: Production images smoke test"):]
+    assert "SKIP_BUILD=1 bash scripts/deploy/update.sh" in (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(
+        encoding="utf-8")
