@@ -45,6 +45,14 @@ export function archetypeKey(id: ArchetypeId): string {
     return `${ARCHETYPE_PREFIX}${id}`;
 }
 
+/**
+ * An unchanged workshop archetype as the opponent of a game (task 48.13, step 38: the next opponent, a ladder opponent,
+ * the first game after registration): its name in the player's language, its config, and the archetype key for the archive.
+ */
+export function archetypeOpponent(id: ArchetypeId, config: PersonalityConfig): CustomOpponent {
+    return {name: t(`archetypes.${id}.name`), config, archetypeId: id};
+}
+
 // Workshop opponent avatar - a knight silhouette (our own image, no external files).
 const WORKSHOP_AVATAR = `data:image/svg+xml;utf8,${encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#3b2412"/>'
