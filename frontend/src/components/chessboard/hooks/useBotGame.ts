@@ -42,6 +42,7 @@ import {botGameOverStatus, messageParam, status} from '../status';
 import type {GameStatus, StatusParam} from '../status';
 import {getToken} from '../../../services/authToken';
 import type {RematchStatus} from '../GameControlsPanel';
+import type {ColorPref} from '../boardUtils';
 
 // Pauses between retries of the bot move request; after the fourth attempt, every 8 s while the game is in progress.
 const BOT_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
@@ -211,12 +212,12 @@ export interface UseBotGameResult {
      * startFen starts the game from this position instead of the ordinary setup (a handicap is then not applied).
      */
     startHistoricalBotGame: (
-        botId: BotOpponentId, colorPref?: 'white' | 'black' | 'random', startFen?: string | null,
+        botId: BotOpponentId, colorPref?: ColorPref, startFen?: string | null,
         options?: BotGameStartOptions,
     ) => void;
     /** Game with a workshop opponent (a personality with sliders). */
     startCustomBotGame: (
-        opponent: CustomOpponent, colorPref?: 'white' | 'black' | 'random', startFen?: string | null,
+        opponent: CustomOpponent, colorPref?: ColorPref, startFen?: string | null,
         options?: BotGameStartOptions,
     ) => void;
     /** A club ladder game is in progress (or was just played). */
@@ -517,7 +518,7 @@ export function useBotGame({
 
     const startHistoricalBotGame = useCallback((
         botId: BotOpponentId,
-        colorPref: 'white' | 'black' | 'random' = 'random',
+        colorPref: ColorPref = 'random',
         startFen: string | null = null,
         options: BotGameStartOptions = {},
     ) => {
@@ -581,7 +582,7 @@ export function useBotGame({
 
     const startCustomBotGame = useCallback((
         opponent: CustomOpponent,
-        colorPref: 'white' | 'black' | 'random' = 'random',
+        colorPref: ColorPref = 'random',
         startFen: string | null = null,
         options: BotGameStartOptions = {},
     ) => {

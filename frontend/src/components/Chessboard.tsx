@@ -60,7 +60,7 @@ import {
     MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
     takeBackPosition, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
 } from './chessboard/boardUtils';
-import type {PromotionPiece} from './chessboard/boardUtils';
+import type {ColorPref, PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
 import {useClock} from './chessboard/hooks/useClock';
 import {usePremoves} from './chessboard/hooks/usePremoves';
@@ -202,7 +202,7 @@ export default function Chessboard() {
     const appearanceDropdownRef = useRef<HTMLDivElement>(null);
 
     const [spectatingGameId, setSpectatingGameId] = useState<number | null>(null);
-    const [inviteColorPref, setInviteColorPref] = useState<'white' | 'black' | 'random'>('random');
+    const [inviteColorPref, setInviteColorPref] = useState<ColorPref>('random');
     const [inviteOdds, setInviteOdds] = useState<OddsChoice>({kind: 'none', giver: 'me'});
     const [inviteVariant, setInviteVariant] = useState<'standard' | 'chess960'>('standard');
     // Type of new games (a lobby challenge and an invitation by link) and the type of the game on the board.
@@ -964,13 +964,13 @@ export default function Chessboard() {
     // The position a bot game starts from: the free board's own one when the player chose it, else the ordinary setup (null).
     const botStartFen = canStartFromPosition && startFromPosition ? sandboxFen : null;
 
-    const handleStartBotGame = (botId: HistoricalBotId, colorPref: 'white' | 'black' | 'random') => {
+    const handleStartBotGame = (botId: HistoricalBotId, colorPref: ColorPref) => {
         const odds = botGameOdds(oddsChoice, botStartFen !== null);
         setActiveOdds(odds);
         startHistoricalBotGame(botId, colorPref, botStartFen, odds ? {odds} : {});
     };
 
-    const handleStartCustomGame = (opponent: CustomOpponent, colorPref: 'white' | 'black' | 'random') => {
+    const handleStartCustomGame = (opponent: CustomOpponent, colorPref: ColorPref) => {
         setActiveOdds(null);
         startCustomBotGame(opponent, colorPref, botStartFen);
     };

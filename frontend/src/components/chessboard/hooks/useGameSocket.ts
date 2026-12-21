@@ -64,6 +64,7 @@ import {useLater} from './useLater';
 import type {GameEvent, RatingChange} from '../gameEvents';
 import type {Move} from 'chess.js';
 import type {RematchStatus} from '../GameControlsPanel';
+import type {ColorPref} from '../boardUtils';
 
 // Draw statuses are shared objects: Chessboard uses the status key to decide whether to show the "Accept / Decline" buttons.
 const DRAW_OFFER_INCOMING = status('status.drawOffered');
@@ -149,7 +150,7 @@ export interface UseGameSocketOptions {
     navigate: NavigateFunction;
     effectiveWhiteBaseMinutes: number;
     effectiveIncSeconds: number;
-    inviteColorPref: 'white' | 'black' | 'random';
+    inviteColorPref: ColorPref;
     /** Handicap in a game by link (21.1): the server builds the position or time after the colours are assigned. */
     inviteOdds?: OddsChoice;
     /** Variant of a game by link: ordinary chess or Fischer (21.3; 960 runs on a separate page). */

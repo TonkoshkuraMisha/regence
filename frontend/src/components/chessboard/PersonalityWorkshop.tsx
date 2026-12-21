@@ -34,6 +34,7 @@ import {renderUiMessage, uiMessage} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {confirmAction} from '../../services/confirm';
 import {buttonClasses} from '../ui/Button';
+import type {ColorPref} from './boardUtils';
 
 type SliderKey = 'aggression' | 'center_control' | 'mobility' | 'king_safety' | 'pawn_structure'
     | 'randomness' | 'blunder_guard_cp' | 'target_elo' | 'draw_attitude' | 'passed_pawns';
@@ -89,7 +90,7 @@ export interface PersonalityWorkshopProps {
     token: string | null;
     playDisabled: boolean;
     /** Start a game against the opponent from the draft; the caller runs the game (useBotGame, /bots/custom-move). */
-    onPlay: (opponent: CustomOpponent, colorPref: 'white' | 'black' | 'random') => void;
+    onPlay: (opponent: CustomOpponent, colorPref: ColorPref) => void;
     /** The free board holds a custom position: a game can start from it (a checkbox under the save button). */
     canStartFromPosition: boolean;
     startFromPosition: boolean;
@@ -229,7 +230,7 @@ export function PersonalityWorkshop({
 
     // One can play with an unsaved draft too: then the sliders themselves (config) go to the server with every move.
     // An archetype without edits plays as the archetype (the archive gets its key, the name in the player's language).
-    const play = (colorPref: 'white' | 'black' | 'random') => {
+    const play = (colorPref: ColorPref) => {
         const name = draft.name.trim() || t('workshop.defaultName');
         const savedOnServer = token && typeof draft.savedId === 'number';
         const archetype = archetypes.find((a) => a.id === draft.archetypeId);

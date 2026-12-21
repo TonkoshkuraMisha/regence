@@ -17,6 +17,9 @@ export function boardAxes(flipped: boolean): { ranks: string[]; files: string[] 
     return flipped ? {ranks: [...RANKS].reverse(), files: [...FILES].reverse()} : {ranks: RANKS, files: FILES};
 }
 
+/** The colour a player asks for before a game: one side, or the server's / the board's random draw (task 48.13, step 80). */
+export type ColorPref = 'white' | 'black' | 'random';
+
 /** A colour as chess.js names it in a FEN and on a piece: 'w' or 'b' (task 48.13, step 69). */
 export function colorLetter(color: 'white' | 'black'): 'w' | 'b' {
     return color === 'white' ? 'w' : 'b';
