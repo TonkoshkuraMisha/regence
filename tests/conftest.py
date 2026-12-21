@@ -440,13 +440,18 @@ class MockAsyncRedis:
             return lst[start:]
         return lst[start:end + 1]
 
-    async def zadd(self, name, mapping, nx=False):
+    async def zadd(self, name, mapping, nx=False, xx=False, gt=False):
+        # As Redis: NX only adds, XX only updates, GT updates only to a greater score (and still adds without XX).
         if name not in self.zsets:
             self.zsets[name] = {}
         added = 0
         for k, v in mapping.items():
             k = str(k)
             if nx and k in self.zsets[name]:
+                continue
+            if xx and k not in self.zsets[name]:
+                continue
+            if gt and k in self.zsets[name] and float(v) <= self.zsets[name][k]:
                 continue
             if k not in self.zsets[name] or self.zsets[name][k] != float(v):
                 added += 1
@@ -469,10 +474,12 @@ class MockAsyncRedis:
     async def mget(self, keys):
         return [self.kv.get(key) for key in keys]
 
-    async def zrangebyscore(self, name, min_score, max_score):
+    async def zrangebyscore(self, name, min_score, max_score, start=None, num=None):
         zset = self.zsets.get(name, {})
-        items = sorted((v, k) for k, v in zset.items() if float(min_score) <= v <= float(max_score))
-        return [k for _, k in items]
+        keys = [k for _, k in sorted((v, k) for k, v in zset.items() if float(min_score) <= v <= float(max_score))]
+        if start is None:
+            return keys
+        return keys[start:start + num]  # LIMIT offset count, as Redis
 
     async def zscore(self, name, value):
         return self.zsets.get(name, {}).get(str(value))
