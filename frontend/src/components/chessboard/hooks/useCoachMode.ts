@@ -343,21 +343,16 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         }
     }, [epoch]);
 
+    // A new game: the overlay goes (clearOverlay), and so do the pending check, the hint count, the training mark, the
+    // error and the warning budget of the game.
     const reset = useCallback(() => {
-        epoch.advance();
-        setAdviceLoading(false);
+        clearOverlay();
         updatePending(null);
-        setExplanation(null);
-        setAdvice(null);
-        setHintStep(0);
-        setHintFinal(false);
-        setDisputeSent(false);
-        hintRef.current = null;
         setHintsUsed(0);
         setAssisted(false);
         setError(null);
         warnRef.current = {shown: 0, lastMove: null, moves: 0};
-    }, [updatePending, epoch]);
+    }, [clearOverlay, updatePending]);
 
     return {
         enabled, setEnabled, level, setLevel, pending,

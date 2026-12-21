@@ -40,7 +40,7 @@ export function ReportProblem({onClose}: { onClose: () => void }) {
     const [sending, setSending] = useState(false);
     const [sent, setSent] = useState(false);
     const [error, setError] = useState<UiMessage | null>(null);
-    //     // Page and window size are captured when the form opens: that is where the player saw the problem.
+    // Page and window size are captured when the form opens: that is where the player saw the problem.
     const [context] = useState(() => ({page: location.pathname, screen: screenSize()}));
 
     const text = message.trim();
