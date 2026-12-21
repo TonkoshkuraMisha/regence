@@ -102,6 +102,7 @@ import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
 import {PremoveBar} from './chessboard/PremoveBar';
 import {BotPausedOverlay} from './chessboard/BotPausedOverlay';
+import {DragGhost} from './chessboard/DragGhost';
 import {BotOpponentNote} from './chessboard/BotOpponentNote';
 import {BoardStatusBanner} from './chessboard/BoardStatusBanner';
 import {SquareCoordinates} from './chessboard/SquareCoordinates';
@@ -1215,20 +1216,10 @@ export default function Chessboard() {
         <div
             className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
             {dragState && (
-                <div
-                    data-testid="drag-ghost"
-                    className="fixed pointer-events-none z-50 scale-110"
-                    style={{
-                        left: `${dragState.x}px`,
-                        top: `${dragState.y}px`,
-                        width: `${responsiveBoardPx / 8}px`,
-                        height: `${responsiveBoardPx / 8}px`,
-                        transform: 'translate(-50%, -50%)'
-                    }}
-                >
+                <DragGhost x={dragState.x} y={dragState.y} squarePx={responsiveBoardPx / 8}>
                     {/* In blindfold play a dragged hidden piece is not shown: a move "from an empty square". */}
                     {!(blindVisible && !blindVisible.has(dragState.from)) && renderPieceSvg(dragState.piece)}
-                </div>
+                </DragGhost>
             )}
 
             {/* LEFT COLUMN: "NEW GAME" (A STEPPED WINDOW: TIME CONTROL, OPPONENT SEARCH, BOTS), SEARCH IN PROGRESS,
