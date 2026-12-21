@@ -46,7 +46,7 @@ import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefus
 import type {ServerPosition} from '../serverRefusal';
 import {
     activePollStep, drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, matchSnapshotStep,
-    snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
+    missedGameResult, pollDue, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
 import {controlFields, controlMs} from '../../../config/timeControls';
@@ -922,11 +922,11 @@ export function useGameSocket({
         const res = await apiResponse(`/profile/games/${missedGameId}/summary`, {signal});
         if (!res.ok) return;
         const summary = await res.json();
-        if (summary.status !== 'COMPLETED' && summary.status !== 'ABORTED') return;
+        const result = missedGameResult(summary);
+        if (result === null) return;
         if (gameIdRef.current !== missedGameId || gameOverResultRef.current) return;
 
         missingActivePollsRef.current = 0;
-        const result: string = summary.status === 'ABORTED' ? '*' : (summary.result || '*');
         concludeGame({...summary, result});
         setDrawOfferStatus(describeGameOver(result, summary.termination));
     }, [gameIdRef, gameOverResultRef, concludeGame, setDrawOfferStatus]);
@@ -952,8 +952,8 @@ export function useGameSocket({
             const now = performance.now();
             const inGame = Boolean(gameIdRef.current) && !gameOverResultRef.current;
             // A search waits on a game that may start any moment: a lost match_found is caught within a tick (39.52).
-            const activeDue = inGame || isSearchingRef.current || now - lastActiveAt >= IDLE_POLL_EVERY_MS;
-            const lobbyDue = isSearchingRef.current || now - lastLobbyAt >= IDLE_POLL_EVERY_MS;
+            const {activeDue, lobbyDue} = pollDue(now, inGame, isSearchingRef.current, lastActiveAt, lastLobbyAt,
+                IDLE_POLL_EVERY_MS);
             if (!activeDue && !lobbyDue) return;
             polling = true;
             const token = getToken();

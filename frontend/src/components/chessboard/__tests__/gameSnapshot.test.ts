@@ -5,7 +5,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {
     FALLBACK_BASE_TIME_MS, activePollStep, drawStatusAfterMove, eventPlayer, incomingDrawOffer, matchSnapshotStep, snapshotArena, snapshotClocks, snapshotPlayers,
-    versionStep,
+    missedGameResult, pollDue, versionStep,
 } from '../gameSnapshot';
 import {status} from '../status';
 
@@ -174,5 +174,37 @@ describe('snapshotArena', () => {
     it('a broken id is not an arena', () => {
         expect(snapshotArena({arena_id: 'x'}, null, true)).toBeNull();
         expect(snapshotArena({arena_id: 0}, null, true)).toBeNull();
+    });
+});
+
+describe('missedGameResult (48.13 step 78)', () => {
+    it('waits while the game is not recorded as over', () => {
+        expect(missedGameResult({status: 'IN_PROGRESS', result: '1-0'})).toBeNull();
+        expect(missedGameResult({})).toBeNull();
+    });
+
+    it("takes the written result of a finished game, '*' when none, and '*' for an aborted one", () => {
+        expect(missedGameResult({status: 'COMPLETED', result: '0-1'})).toBe('0-1');
+        expect(missedGameResult({status: 'COMPLETED', result: null})).toBe('*');
+        expect(missedGameResult({status: 'ABORTED', result: '1-0'})).toBe('*');
+    });
+});
+
+describe('pollDue (48.13 step 78)', () => {
+    const IDLE = 6000;
+
+    it('asks for everything on the first tick (never asked before)', () => {
+        expect(pollDue(0, false, false, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, IDLE))
+            .toEqual({activeDue: true, lobbyDue: true});
+    });
+
+    it('when idle, asks again only once the idle period has passed', () => {
+        expect(pollDue(10_000 + IDLE - 1, false, false, 10_000, 10_000, IDLE)).toEqual({activeDue: false, lobbyDue: false});
+        expect(pollDue(10_000 + IDLE, false, false, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: true});
+    });
+
+    it('asks for the own game on every tick of a live game, and for both on every tick of a search', () => {
+        expect(pollDue(10_001, true, false, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: false});
+        expect(pollDue(10_001, false, true, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: true});
     });
 });
