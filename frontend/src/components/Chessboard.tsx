@@ -58,7 +58,7 @@ import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
     getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance,
-    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN, isPromotionMove, finishedPositionResult,
+    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN, isPromotionMove, finishedPositionResult, boardAxes, moveTargets,
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
@@ -938,22 +938,12 @@ export default function Chessboard() {
     const lastMove = activeMoveIndex >= 0 ? history[activeMoveIndex] : null;
 
     // Squares the selected piece can go to (hint dots): only on one's own turn and on the live position.
-    const legalTargetSquares = new Set<string>();
-    if (selectedSquare && viewIndex === -1 && !gameOverResult) {
-        const currentTurnColor = currentGame.turn() === 'w' ? 'white' : 'black';
-        const isMyTurnNow = (!gameId && !activeBot) || currentTurnColor === myColor;
-        if (isMyTurnNow) {
-            try {
-                const movesForSquare = currentGame.moves({square: selectedSquare as Square, verbose: true});
-                movesForSquare.forEach((m) => legalTargetSquares.add(m.to));
-            } catch {
-                // Ignore an invalid square
-            }
-        }
-    }
+    const isMyTurnNow = (!gameId && !activeBot) || (currentGame.turn() === 'w' ? 'white' : 'black') === myColor;
+    const legalTargetSquares = selectedSquare && viewIndex === -1 && !gameOverResult && isMyTurnNow
+        ? moveTargets(currentGame, selectedSquare)
+        : new Set<string>();
 
-    const displayedRanks = isBoardFlipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
-    const displayedFiles = isBoardFlipped ? [...FILES].reverse() : FILES;
+    const {ranks: displayedRanks, files: displayedFiles} = boardAxes(isBoardFlipped);
     // Accessibility (task 26.3): the board can be played from the keyboard: button squares with a label "e4, white knight", arrows and
     // Enter/Space (like a click: select a piece, make a move); a hook shared with the puzzle board, useBoardKeyboard.
     const boardKeys = useBoardKeyboard(`${displayedFiles[0]}${displayedRanks[0]}`, isBoardFlipped, handleSquareClick);
