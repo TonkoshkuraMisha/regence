@@ -2,7 +2,7 @@
 // by the server's rule (base + 40 x increment).
 
 import {describe, expect, it} from 'vitest';
-import {controlMs, timeControlCategory} from '../timeControls';
+import {controlFields, controlMs, timeControlCategory} from '../timeControls';
 
 describe('controlMs', () => {
     it('minutes and seconds become whole milliseconds', () => {
@@ -20,5 +20,12 @@ describe('controlMs', () => {
         expect(timeControlCategory(baseMs, incrementMs)).toBe('blitz');
         const bullet = controlMs(1, 0);
         expect(timeControlCategory(bullet.baseMs, bullet.incrementMs)).toBe('bullet');
+    });
+});
+
+describe('controlFields (48.13 step 75)', () => {
+    it("is controlMs under the server's request field names", () => {
+        expect(controlFields(3, 2)).toEqual({base_time_ms: 180_000, increment_ms: 2000});
+        expect(controlFields(0.5, 0)).toEqual({base_time_ms: 30_000, increment_ms: 0});
     });
 });

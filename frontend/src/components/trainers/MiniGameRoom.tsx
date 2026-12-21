@@ -22,6 +22,7 @@ import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {GuestNotice} from '../GuestNotice';
 import {uciSquares} from '../../services/uci';
+import {letterColor} from '../chessboard/boardUtils';
 
 /** Room polling period (ms): this is how the page learns about the opponent's move, there is no separate channel for rooms. */
 export const POLL_MS = 1000;
@@ -68,7 +69,7 @@ export function MiniGameRoomPage() {
     };
     // The game code from the server is one of MINI_GAMES (an unknown one the server will not create).
     const game = room.game_id as MiniGameId;
-    const turn = room.fen.split(' ')[1] === 'w' ? 'white' : 'black';
+    const turn = letterColor(room.fen.split(' ')[1]);
     const myTurn = room.you !== null && !room.result && !room.waiting && turn === room.you;
     const lastUci = room.moves.at(-1);
 

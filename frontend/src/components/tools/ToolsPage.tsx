@@ -22,7 +22,7 @@ import {OpeningExplorer} from '../OpeningExplorer';
 import {AddToRepertoire} from '../repertoire/AddToRepertoire';
 import {PositionEditor} from './PositionEditor';
 import {buttonClasses} from '../ui/Button';
-import {uciMove, uciSquares} from '../../services/uci';
+import {moveUci, uciMove, uciSquares} from '../../services/uci';
 
 // Page tabs: board with a line, position editor, import.
 type Tab = 'board' | 'editor' | 'import';
@@ -40,7 +40,7 @@ export function parseImport(text: string): { fen: string; moves: string[] } | nu
     }
     const history = game.history({verbose: true});
     const fen = history.length ? history[0].before : game.fen();
-    return {fen, moves: history.map((m) => `${m.from}${m.to}${m.promotion ?? ''}`)};
+    return {fen, moves: history.map(moveUci)};
 }
 
 /**

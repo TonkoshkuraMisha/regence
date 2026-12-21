@@ -19,6 +19,7 @@ import {numberedMoves} from '../../services/moveNumbers';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
+import {letterColor} from '../chessboard/boardUtils';
 
 /** Server response for a game against a bot: setup number, position, moves (UCI and SAN), result and the bot's move. */
 // Bot levels 1-5 (the server maps each to an Elo and a time per move, chess960.LEVELS); names come from the chess960.levels catalog.
@@ -131,7 +132,7 @@ export function Chess960Page() {
     }, [run]);
     useEffect(() => start('white', 2, ''), [start]);
 
-    const turn = state ? (state.fen.split(' ')[1] === 'w' ? 'white' : 'black') : 'white';
+    const turn = state ? letterColor(state.fen.split(' ')[1]) : 'white';
     const myTurn = !!state && !state.result && !busy && turn === side;
 
     const onSquare = (square: string) => {

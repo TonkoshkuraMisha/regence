@@ -115,6 +115,15 @@ export function controlMs(baseMinutes: number, incSeconds: number): { baseMs: nu
 }
 
 /**
+ * The same control as the server's request fields base_time_ms and increment_ms (task 48.13, step 75): a saved bot game,
+ * a private invitation, a custom tournament.
+ */
+export function controlFields(baseMinutes: number, incSeconds: number): { base_time_ms: number; increment_ms: number } {
+    const {baseMs, incrementMs} = controlMs(baseMinutes, incSeconds);
+    return {base_time_ms: baseMs, increment_ms: incrementMs};
+}
+
+/**
  * Control category - the same rule as on the server (src/services/rating.classify_time_control): duration estimate
  * "base + 40 x increment"; bullet - up to 3 minutes, blitz - up to 8, rapid - up to 25, beyond that classical.
  */

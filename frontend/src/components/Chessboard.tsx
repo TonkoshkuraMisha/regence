@@ -16,7 +16,7 @@
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
-import type {OddsChoice} from './chessboard/odds';
+import {botGameOdds, type OddsChoice} from './chessboard/odds';
 import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {setGameInProgress} from '../services/releaseCheck';
 import {socialApi} from '../services/social';
@@ -55,11 +55,12 @@ import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGa
 import {pickFirstOpponent} from '../services/onboarding';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
-    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
-    getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance,
-    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN, isPromotionMove, finishedPositionResult, boardAxes, moveTargets, isDarkSquare, takeBackPosition, turnColor, otherColor,
+    BOARD_WINDOW_MARGIN_PX, boardAxes, calculateMaterialBalance, drawnBoardPx, windowWidth, cloneChessInstance, colorLetter, customStartFen, FILES,
+    finishedPositionResult, getDefaultBoardSize, getMaxViewportBoardSize, isDarkSquare, isPromotionMove,
+    MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
+    takeBackPosition, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
 } from './chessboard/boardUtils';
-import type {PromotionPiece} from './chessboard/boardUtils';
+import type {ColorPref, PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
 import {useClock} from './chessboard/hooks/useClock';
 import {usePremoves} from './chessboard/hooks/usePremoves';
@@ -93,14 +94,15 @@ import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
-import {nextOpponent, opponentPool} from './chessboard/nextOpponent';
+import {nextOpponent, opponentPool, recommendationLabel} from './chessboard/nextOpponent';
 import {squareMarks} from './chessboard/squareMarks';
-import {mayPickUp, squareClickAction} from './chessboard/squareClick';
+import {mayMoveNow, mayPickUp, squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
 import {PremoveBar} from './chessboard/PremoveBar';
 import {BotPausedOverlay} from './chessboard/BotPausedOverlay';
+import {DragGhost} from './chessboard/DragGhost';
 import {BotOpponentNote} from './chessboard/BotOpponentNote';
 import {BoardStatusBanner} from './chessboard/BoardStatusBanner';
 import {SquareCoordinates} from './chessboard/SquareCoordinates';
@@ -116,7 +118,7 @@ import {useClickOutside} from '../hooks/useClickOutside';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
-import {GameControlsPanel} from './chessboard/GameControlsPanel';
+import {GameControlsPanel, type RematchStatus} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
 import {ActivityCalendar} from './profile/ActivityCalendar';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
@@ -132,7 +134,6 @@ import {botGameOverStatus, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
 import {archetypeOpponent, isArchetypeId} from '../config/archetypes';
-import type {ArchetypeId} from '../config/archetypes';
 import type {CustomOpponent} from '../config/archetypes';
 import {LobbyPanel} from './chessboard/LobbyPanel';
 import {AppearancePickerDropdown} from './chessboard/AppearancePickerDropdown';
@@ -153,6 +154,7 @@ import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
+import {moveUci} from '../services/uci';
 
 // The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
 /** The sound of a finished game's outcome for the player (services/gameSummary.ts, resultOutcome). */
@@ -200,7 +202,7 @@ export default function Chessboard() {
     const appearanceDropdownRef = useRef<HTMLDivElement>(null);
 
     const [spectatingGameId, setSpectatingGameId] = useState<number | null>(null);
-    const [inviteColorPref, setInviteColorPref] = useState<'white' | 'black' | 'random'>('random');
+    const [inviteColorPref, setInviteColorPref] = useState<ColorPref>('random');
     const [inviteOdds, setInviteOdds] = useState<OddsChoice>({kind: 'none', giver: 'me'});
     const [inviteVariant, setInviteVariant] = useState<'standard' | 'chess960'>('standard');
     // Type of new games (a lobby challenge and an invitation by link) and the type of the game on the board.
@@ -310,7 +312,7 @@ export default function Chessboard() {
     // The status line above the move list. The name is historical: besides a draw offer, it shows the start of the
     // game, its result, bot replies and server refusals (see chessboard/status.ts).
     const [drawOfferStatus, setDrawOfferStatus] = useState<GameStatus | null>(null);
-    const [rematchStatus, setRematchStatus] = useState<'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined'>('none');
+    const [rematchStatus, setRematchStatus] = useState<RematchStatus>('none');
 
     const activeTheme = boardThemeOf(boardThemeKey);
     const activePieceSet = pieceSetOf(pieceSetKey);
@@ -477,9 +479,7 @@ export default function Chessboard() {
         if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused || aborting) return false;
 
         const piece = game.get(from as Square);
-        const currentTurnColor = turnColor(game);
-
-        if (!piece || piece.color !== (game.turn() === 'w' ? 'w' : 'b') || ((gameId || activeBot || spectatingGameId) && currentTurnColor !== myColor)) {
+        if (!piece || !mayMoveNow(piece, game.turn(), Boolean(gameId || activeBot || spectatingGameId), myColor)) {
             setSelectedSquare(null);
             return false;
         }
@@ -520,7 +520,7 @@ export default function Chessboard() {
 
             if (move) {
                 const timeTaken = isPremoveMove ? 0 : Math.max(0, performance.now() - moveStartTime.current);
-                const uciMove = `${move.from}${move.to}${move.promotion || ''}`;
+                const uciMove = moveUci(move);
                 const newHistory = nextGame.history({verbose: true});
 
                 if (activeBot) {
@@ -714,7 +714,7 @@ export default function Chessboard() {
         if (now.gameId) {
             gameSocket.send('resign', {game_id: now.gameId});
         } else if (now.activeBot) {
-            const res = now.myColor === 'white' ? '0-1' : '1-0';
+            const res = winFor(otherColor(now.myColor));
             setGameOverResult(res);
             setDrawOfferStatus(status('status.resigned', {bot: botNameParam(now.activeBot), result: res}));
             updateSessionStats(res);
@@ -772,13 +772,8 @@ export default function Chessboard() {
             botProfileFor(activeBot).rating, gameOverResult, myColor,
         )
         : null;
-    const recommendationLabel = recommendedOpponent
-        ? {
-            name: recommendedOpponent.kind === 'historical'
-                ? HISTORICAL_BOTS[recommendedOpponent.id as HistoricalBotId].shortName
-                : t(`archetypes.${recommendedOpponent.id as ArchetypeId}.name`),
-            rating: recommendedOpponent.rating,
-        }
+    const recommendation = recommendedOpponent
+        ? recommendationLabel(recommendedOpponent, (id) => t(`archetypes.${id}.name`))
         : null;
     const handlePlayRecommended = () => {
         if (!recommendedOpponent) return;
@@ -877,7 +872,7 @@ export default function Chessboard() {
     };
     const xrayAvailable = xrayAllowed(boardSituation);
     // "Own" side: in a bot game, the player's colour; on the free board and for a spectator, the side to move.
-    const xraySide: 'w' | 'b' = activeBot && !spectatingGameId ? (myColor === 'white' ? 'w' : 'b') : currentGame.turn();
+    const xraySide: 'w' | 'b' = activeBot && !spectatingGameId ? colorLetter(myColor) : currentGame.turn();
     // Right column tabs (hooks/useSideTabs.ts, availableSideTabs). A hidden tab stays in the markup and is just not shown:
     // a message draft, the auxiliary board and settings are not reset when switching.
     const sideTabs = availableSideTabs(boardSituation);
@@ -919,12 +914,12 @@ export default function Chessboard() {
     });
     // Blindfold: which pieces are visible (null means all are visible: an ordinary game, a peek or a finished game).
     const blindVisible = blind.level > 0 && liveGame && blind.peekUntil <= Date.now()
-        ? visibleSquares(blind.level, boardState, history.slice(0, activeMoveIndex + 1), myColor === 'white' ? 'w' : 'b')
+        ? visibleSquares(blind.level, boardState, history.slice(0, activeMoveIndex + 1), colorLetter(myColor))
         : null;
 
     // Opponent move animation (task 18.4, hooks/useOpponentMoveAnimation.ts): only a new opponent move in a live game
     // against a bot or a human, shown at its live position.
-    const moveAnim = useOpponentMoveAnimation(history, myColor === 'white' ? 'w' : 'b',
+    const moveAnim = useOpponentMoveAnimation(history, colorLetter(myColor),
         boardPrefs.animateOpponent && viewIndex === -1 && opponentGame);
     const lastMove = activeMoveIndex >= 0 ? history[activeMoveIndex] : null;
 
@@ -966,17 +961,18 @@ export default function Chessboard() {
     const sandboxFen = game.fen();
     const canStartFromPosition = isSandbox && sandboxFen !== STANDARD_START_FEN && !game.isGameOver();
 
-    const handleStartBotGame = (botId: HistoricalBotId, colorPref: 'white' | 'black' | 'random') => {
-        const fromPosition = canStartFromPosition && startFromPosition;
-        // A handicap only from the ordinary setup (a material handicap sets the position itself).
-        const odds = !fromPosition && oddsChoice.kind !== 'none' ? oddsChoice : null;
+    // The position a bot game starts from: the free board's own one when the player chose it, else the ordinary setup (null).
+    const botStartFen = canStartFromPosition && startFromPosition ? sandboxFen : null;
+
+    const handleStartBotGame = (botId: HistoricalBotId, colorPref: ColorPref) => {
+        const odds = botGameOdds(oddsChoice, botStartFen !== null);
         setActiveOdds(odds);
-        startHistoricalBotGame(botId, colorPref, fromPosition ? sandboxFen : null, odds ? {odds} : {});
+        startHistoricalBotGame(botId, colorPref, botStartFen, odds ? {odds} : {});
     };
 
-    const handleStartCustomGame = (opponent: CustomOpponent, colorPref: 'white' | 'black' | 'random') => {
+    const handleStartCustomGame = (opponent: CustomOpponent, colorPref: ColorPref) => {
         setActiveOdds(null);
-        startCustomBotGame(opponent, colorPref, canStartFromPosition && startFromPosition ? sandboxFen : null);
+        startCustomBotGame(opponent, colorPref, botStartFen);
     };
 
     // A ladder game is always from the ordinary setup and against an opponent chosen by the server.
@@ -1138,8 +1134,7 @@ export default function Chessboard() {
     // Size the board is drawn at: the saved one, but no wider than the window (on a phone almost the full width).
     // Also capped by the measured free height (useBoardHeightFit): the constants describe the usual layout, the
     // measurement catches anything extra around the board (a banner, a bar), so the board is never cut.
-    const widthFitPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 24) : boardSize;
-    const responsiveBoardPx = heightFitPx === null ? widthFitPx : Math.min(widthFitPx, Math.max(heightFitPx, MIN_BOARD_SIZE));
+    const responsiveBoardPx = drawnBoardPx(boardSize, windowWidth(), BOARD_WINDOW_MARGIN_PX, heightFitPx);
 
     // Tournament game: the tournament, round, opponent, table; after the game, the next game and a path to the tournament. After the end of the
     // game it stands next to the end-of-game buttons, above the result (owner's feedback 18.11: the button back to the tournament was not
@@ -1189,8 +1184,11 @@ export default function Chessboard() {
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
     // One bar per colour; the top one names an idle side by its colour, the bottom one as the player's own ("You play White").
     // The bot's profile goes on the opponent's side; the clock runs on the side to move.
+    const barPlayers = {white: shownWhitePlayer, black: shownBlackPlayer};
+    const barAdvantage = {white: material.whiteAdvantage, black: material.blackAdvantage};
+    const barClocks = {white: whiteTimeMs, black: blackTimeMs};
     const playerBar = (side: 'white' | 'black', idleLabel: string) => {
-        const player = side === 'white' ? shownWhitePlayer : shownBlackPlayer;
+        const player = barPlayers[side];
         return (
             <PlayerInfoBar
                 boardWidthPx={barWidthPx}
@@ -1205,9 +1203,9 @@ export default function Chessboard() {
                 hasRatingInfo={!!ratingInfo && isRatedGame}
                 ratingDelta={sideRatingChange(ratingInfo, side).delta}
                 capturedSymbols={showCaptured ? captured[side] : []}
-                advantage={side === 'white' ? material.whiteAdvantage : material.blackAdvantage}
-                timeMs={side === 'white' ? whiteTimeMs : blackTimeMs}
-                running={clockRunning && (game.turn() === 'w') === (side === 'white')}
+                advantage={barAdvantage[side]}
+                timeMs={barClocks[side]}
+                running={clockRunning && turnColor(game) === side}
             />
         );
     };
@@ -1220,20 +1218,10 @@ export default function Chessboard() {
         <div
             className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
             {dragState && (
-                <div
-                    data-testid="drag-ghost"
-                    className="fixed pointer-events-none z-50 scale-110"
-                    style={{
-                        left: `${dragState.x}px`,
-                        top: `${dragState.y}px`,
-                        width: `${responsiveBoardPx / 8}px`,
-                        height: `${responsiveBoardPx / 8}px`,
-                        transform: 'translate(-50%, -50%)'
-                    }}
-                >
+                <DragGhost x={dragState.x} y={dragState.y} squarePx={responsiveBoardPx / 8}>
                     {/* In blindfold play a dragged hidden piece is not shown: a move "from an empty square". */}
                     {!(blindVisible && !blindVisible.has(dragState.from)) && renderPieceSvg(dragState.piece)}
-                </div>
+                </DragGhost>
             )}
 
             {/* LEFT COLUMN: "NEW GAME" (A STEPPED WINDOW: TIME CONTROL, OPPONENT SEARCH, BOTS), SEARCH IN PROGRESS,
@@ -1747,7 +1735,7 @@ export default function Chessboard() {
                         <GameSummaryPanel
                             gameId={savedBotGameId}
                             playerColor={myColor}
-                            recommendation={recommendationLabel}
+                            recommendation={recommendation}
                             onPlayRecommended={handlePlayRecommended}
                         />
                     )}

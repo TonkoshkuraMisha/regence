@@ -15,6 +15,7 @@ import {useI18n} from '../../i18n';
 import {scorePoints} from '../../services/botCatalog';
 import type {BotRival} from '../../services/botCatalog';
 import {buttonClasses} from '../ui/Button';
+import type {ColorPref} from './boardUtils';
 
 export interface HistoricalBotsPanelProps {
     /** Bot selected in the list (its card is shown), not necessarily the one the game is being played against. */
@@ -30,7 +31,7 @@ export interface HistoricalBotsPanelProps {
     isBotThinking: boolean;
     /** Bot remark in the player's language; null means the generic phrase bots.defaultThought is shown. */
     botComment: string | null;
-    onStartBotGame: (botId: HistoricalBotId, colorPref: 'white' | 'black' | 'random') => void;
+    onStartBotGame: (botId: HistoricalBotId, colorPref: ColorPref) => void;
     /** The free board holds a custom position: a bot game can be started from it. */
     canStartFromPosition: boolean;
     startFromPosition: boolean;

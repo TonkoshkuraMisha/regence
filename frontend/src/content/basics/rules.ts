@@ -9,7 +9,7 @@
 
 import {Chess} from 'chess.js';
 import type {Square} from 'chess.js';
-import {uciMove} from '../../services/uci';
+import {moveUci, uciMove} from '../../services/uci';
 
 export type Goal = 'check' | 'mate' | 'castle' | 'enpassant' | 'promote';
 export type BoardState = 'check' | 'mate' | 'stalemate' | 'none';
@@ -194,7 +194,7 @@ export function goalMove(fen: string, goal: Goal, uci: string): GoalVerdict {
 
 /** Whether the position has a move reaching the goal (level data check). */
 export function goalReachable(fen: string, goal: Goal): boolean {
-    return new Chess(fen).moves({verbose: true}).some((m) => goalMove(fen, goal, m.from + m.to + (m.promotion ?? '')).ok);
+    return new Chess(fen).moves({verbose: true}).some((m) => goalMove(fen, goal, moveUci(m)).ok);
 }
 
 /** What is on the board for the side to move. */
