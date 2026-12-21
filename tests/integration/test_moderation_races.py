@@ -14,7 +14,10 @@ import pytest
 from sqlalchemy import func, select
 
 from src.core.errors import DomainError
+from src.models.game import Game, GameStatus
 from src.models.moderation import ModerationLogEntry, Report
+from src.models.rating_history import RatingHistory
+from src.models.social import Notification
 from src.models.user import User
 from src.services import moderation, rating_ledger
 from tests.moderators import ACTING_MODERATOR
@@ -167,3 +170,62 @@ async def test_two_reports_at_once_from_one_player_open_one(pg, monkeypatch):
         opened = await db.scalar(select(func.count()).select_from(Report).where(
             Report.reporter_id == ids[0], Report.status == "open"))
     assert opened == 1
+
+
+async def test_two_reports_about_one_cheater_decided_at_once_compensate_once(pg, monkeypatch):
+    """
+    Task 39.107 (cold audit 21.12): two player reports about one player lock disjoint request groups, so two mark_cheater
+    decisions run the compensation at once. The ledger read the compensations already given before it locked the
+    players: the second saw none, waited for the lock, added the same rows and failed on the unique key at commit - a
+    500 for the moderator. It reads them after the lock now and skips what the first gave back. The gate holds each
+    caller at the start of the compensation until the other has arrived too (up to GATE_S).
+    """
+    async with pg() as db:
+        first = User(username="mod_c", hashed_password="x", **ACTING_MODERATOR)
+        second = User(username="mod_d", hashed_password="x", **ACTING_MODERATOR)
+        cheater = User(username="engine_user", hashed_password="x")
+        victim = User(username="victim", hashed_password="x", blitz_rating=1490)
+        reporters = [User(username=f"witness_{n}", hashed_password="x") for n in range(2)]
+        db.add_all([first, second, cheater, victim, *reporters])
+        await db.commit()
+        db.add(Game(white_player_id=cheater.id, black_player_id=victim.id, status=GameStatus.COMPLETED, result="1-0",
+                    base_time_ms=180000, increment_ms=0, is_rated=True, white_rating_delta=10, black_rating_delta=-10))
+        reports = [Report(kind="player", reporter_id=reporter.id, target_id=cheater.id, reason="cheating")
+                   for reporter in reporters]
+        db.add_all(reports)
+        await db.commit()
+        pairs = ((first.id, reports[0].id), (second.id, reports[1].id))
+        victim_id = victim.id
+
+    arrived: list[int] = []
+    both = asyncio.Event()
+    real = rating_ledger.compensate_cheater_victims
+
+    async def gated(db, cheater_id):
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+        return await real(db, cheater_id)
+
+    monkeypatch.setattr(rating_ledger, "compensate_cheater_victims", gated)
+
+    async def decide(moderator_id: int, report_id: int) -> str:
+        async with pg() as db:
+            await moderation.resolve(db, await db.get(User, moderator_id), report_id, "mark_cheater", "engine")
+            return "ok"
+
+    assert await asyncio.gather(*(decide(m, r) for m, r in pairs)) == ["ok", "ok"]
+    assert both.is_set()                     # both read the ledger before either locked: the race really happened
+    async with pg() as db:
+        refunds = (await db.execute(select(RatingHistory.delta).where(
+            RatingHistory.user_id == victim_id, RatingHistory.kind == "compensation"))).scalars().all()
+        assert refunds == [10]
+        assert (await db.get(User, victim_id)).blitz_rating == 1500
+        assert await db.scalar(select(func.count()).select_from(Notification).where(
+            Notification.user_id == victim_id, Notification.kind == "rating_returned")) == 1
+        assert {item.status for item in (await db.execute(select(Report).where(
+            Report.id.in_([report_id for _, report_id in pairs])))).scalars()} == {"resolved"}
