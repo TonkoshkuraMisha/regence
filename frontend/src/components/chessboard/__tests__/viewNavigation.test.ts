@@ -2,8 +2,9 @@
 // Paging through a game (task 48.13): the view index after a step, for the keyboard and the buttons alike. The cases are
 // the ones the two inline copies in Chessboard.tsx handled before they were joined.
 
+import {Chess} from 'chess.js';
 import {describe, expect, it} from 'vitest';
-import {boardStep, LIVE_VIEW, pickedMove, START_VIEW, stepView} from '../viewNavigation';
+import {boardStep, LIVE_VIEW, pickedMove, shownPosition, START_VIEW, stepView} from '../viewNavigation';
 
 describe('stepView', () => {
     it('first and last jump to the start and the live position', () => {
@@ -58,5 +59,31 @@ describe('boardStep and pickedMove (step 14: the play board keys and buttons)', 
         expect(pickedMove(3, 1, sans)).toEqual({index: LIVE_VIEW, san: 'Nc6'});
         expect(pickedMove(3, LIVE_VIEW, sans)).toBeNull();
         expect(pickedMove(1, 1, sans)).toBeNull();
+    });
+});
+
+describe('shownPosition (step 30)', () => {
+    const live = new Chess();
+    ['e4', 'e5', 'Nf3'].forEach((san) => live.move(san));
+    const history = live.history({verbose: true});
+
+    it('the live view is the live game itself', () => {
+        expect(shownPosition(live, history, LIVE_VIEW, null)).toBe(live);
+    });
+
+    it('a past move is replayed from the start in a fresh game; the live one is not touched', () => {
+        const shown = shownPosition(live, history, 0, null);
+        expect(shown).not.toBe(live);
+        expect(shown.history()).toEqual(['e4']);
+        expect(live.history()).toEqual(['e4', 'e5', 'Nf3']);
+    });
+
+    it('the start view is the starting position, also a custom one', () => {
+        expect(shownPosition(live, history, START_VIEW, null).fen()).toBe(new Chess().fen());
+        const fen = '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1';
+        const custom = new Chess(fen);
+        custom.move('e4');
+        expect(shownPosition(custom, custom.history({verbose: true}), START_VIEW, fen).fen()).toBe(fen);
+        expect(shownPosition(custom, custom.history({verbose: true}), 0, fen).fen()).toBe(custom.fen());
     });
 });

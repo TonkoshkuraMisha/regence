@@ -1,9 +1,11 @@
 // --- FILE: frontend/src/components/chessboard/viewNavigation.ts ---
 // Paging through a game on the board (task 48.13): which position is shown after a step back, forward, to the start or
-// to the live position, and which move a step lands on (its sound). Pure rules; the play board's keys and buttons go
-// through hooks/useBoardMoveNavigation.ts, so both behave alike.
+// to the live position, which move a step lands on (its sound), and the position a view index shows (shownPosition).
+// Pure rules; the play board's keys and buttons go through hooks/useBoardMoveNavigation.ts, so both behave alike.
 // The view index: LIVE_VIEW - the live position, START_VIEW - the start of the game before the first move, otherwise the
 // index of the move after which the position is shown (0 .. history length - 1; the last move is shown as LIVE_VIEW).
+
+import {Chess, type Move} from 'chess.js';
 
 /** The live position (the last move made). */
 export const LIVE_VIEW = -1;
@@ -62,4 +64,18 @@ export function pickedMove(moveIndex: number, viewIndex: number, sans: readonly 
     const index = moveIndex >= sans.length - 1 ? LIVE_VIEW : moveIndex;
     if (index === viewIndex) return null;
     return {index, san: shownMove(index, sans)};
+}
+
+/**
+ * The position a view index shows: the live game itself, or the game replayed from its start (startFen, or the ordinary
+ * setup) up to and including the move at the index - none at START_VIEW. A fresh game, so the live one is never touched.
+ */
+export function shownPosition(live: Chess, history: readonly Move[], viewIndex: number, startFen: string | null): Chess {
+    if (viewIndex === LIVE_VIEW) return live;
+    const shown = startFen ? new Chess(startFen) : new Chess();
+    const last = viewIndex === START_VIEW ? -1 : viewIndex;
+    for (let i = 0; i <= last; i++) {
+        if (history[i]) shown.move(history[i]);
+    }
+    return shown;
 }
