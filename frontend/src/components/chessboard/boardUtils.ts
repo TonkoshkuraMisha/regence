@@ -2,7 +2,7 @@
 // Constants and pure functions of the board (extracted from Chessboard.tsx): board size by window, material
 // advantage, a copy of the chess.js game, a game's starting position, FEN validation, laying moves out in pairs, a pawn move
 // that promotes, the result of a finished position (48.13 step 32), the board's axes by orientation and the squares a piece
-// can go to (step 34: one rule for the play board, the auxiliary board and the puzzle board), a square's shade (step 45). No server needed:
+// can go to (step 34: one rule for the play board, the auxiliary board and the puzzle board), a square's shade (step 45), the position after a take-back (step 48). No server needed:
 // the chess rules are the chess.js library, the texts are the message catalog (board.* keys).
 
 import {Chess} from 'chess.js';
@@ -15,6 +15,18 @@ export const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
 /** The ranks top to bottom and the files left to right as drawn: White's view, or Black's (flipped). */
 export function boardAxes(flipped: boolean): { ranks: string[]; files: string[] } {
     return flipped ? {ranks: [...RANKS].reverse(), files: [...FILES].reverse()} : {ranks: RANKS, files: FILES};
+}
+
+/**
+ * The position after a take-back (task 48.13, step 48): on the free board one half-move goes; in a bot game the bot's
+ * reply goes too, so the turn comes back to the player (no second undo when the player's own move was the only one). A
+ * copy - the given game is not changed.
+ */
+export function takeBackPosition(source: Chess, botGame: boolean, myColor: 'white' | 'black'): Chess {
+    const next = cloneChessInstance(source);
+    next.undo();
+    if (botGame && next.history().length > 0 && (next.turn() === 'w' ? 'white' : 'black') !== myColor) next.undo();
+    return next;
 }
 
 /** A dark square: a1 is dark, and the shade alternates along files and ranks. */

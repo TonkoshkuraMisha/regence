@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -249,5 +249,29 @@ describe('isDarkSquare (48.13 step 45)', () => {
     it('half of the 64 squares are dark', () => {
         const dark = FILES.flatMap((f) => RANKS.map((r) => `${f}${r}`)).filter(isDarkSquare);
         expect(dark).toHaveLength(32);
+    });
+});
+
+describe('takeBackPosition (48.13 step 48)', () => {
+    const played = (sans: string[]) => {
+        const g = new Chess();
+        sans.forEach((san) => g.move(san));
+        return g;
+    };
+
+    it('the free board takes back one half-move and leaves the game as it was', () => {
+        const g = played(['e4', 'e5']);
+        expect(takeBackPosition(g, false, 'white').history()).toEqual(['e4']);
+        expect(g.history()).toEqual(['e4', 'e5']);
+    });
+
+    it("a bot game takes back the bot's reply too, so the player is to move", () => {
+        expect(takeBackPosition(played(['e4', 'e5']), true, 'white').history()).toEqual([]);
+        expect(takeBackPosition(played(['e4', 'e5', 'Nf3']), true, 'black').history()).toEqual(['e4']);
+    });
+
+    it("one half-move when the bot has not replied yet, or the player's move was the only one", () => {
+        expect(takeBackPosition(played(['e4', 'e5', 'Nf3']), true, 'white').history()).toEqual(['e4', 'e5']);
+        expect(takeBackPosition(played(['e4']), true, 'black').history()).toEqual([]);
     });
 });

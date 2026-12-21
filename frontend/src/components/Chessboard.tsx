@@ -57,7 +57,7 @@ import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
     getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance,
-    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN, isPromotionMove, finishedPositionResult, boardAxes, moveTargets, isDarkSquare,
+    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN, isPromotionMove, finishedPositionResult, boardAxes, moveTargets, isDarkSquare, takeBackPosition,
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
@@ -805,16 +805,8 @@ export default function Chessboard() {
         if (gameId || spectatingGameId || history.length === 0 || isBotThinking || !!gameOverResult) return;
         // A ladder or tournament game has no take-backs (the server would not count such a game anyway).
         if (isRatedBotGame) return;
-        const nextGame = cloneChessInstance(game);
-        nextGame.undo();
-        if (activeBot && nextGame.history().length > 0) {
-            const turnAfterFirstUndo = nextGame.turn() === 'w' ? 'white' : 'black';
-            if (turnAfterFirstUndo !== myColor) {
-                nextGame.undo();
-            }
-        }
         coach.keepMove();
-        showPosition(nextGame);
+        showPosition(takeBackPosition(game, Boolean(activeBot), myColor));
         playAudio('move');
     };
 
