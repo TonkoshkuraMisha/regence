@@ -399,16 +399,22 @@ export function useGameSocket({
     }, [setIsManualFlip, setRatingInfo, gameOverResultRef, setGameOverResult, setRematchStatus, setSelectedSquare,
         setPendingPromotion, clearPremove]);
 
+    // A server position becomes the live one on the board: the position, its move list and the view at the last move.
+    // A caller that already has the move list passes it, so it is not computed twice on every move.
+    const showLivePosition = useCallback((position: Chess, moves: Move[] = position.history({verbose: true})) => {
+        setGame(position);
+        setHistory(moves);
+        setViewIndex(-1);
+    }, [setGame, setHistory, setViewIndex]);
+
     // The watched game leaves the board (the server refused it, or the player starts a search): no game is watched, and
     // the board is empty. The Chess960 mark goes too (it is read only while a game is watched).
     const clearWatchedGame = useCallback(() => {
         spectatingRef.current = null;
         spectatingChess960Ref.current = false;
         setSpectatingGameId(null);
-        setGame(new Chess());
-        setHistory([]);
-        setViewIndex(-1);
-    }, [setSpectatingGameId, setGame, setHistory, setViewIndex]);
+        showLivePosition(new Chess());
+    }, [setSpectatingGameId, showLivePosition]);
 
     /** Ends the game on screen: result, sound and statistics, once per game. */
     const concludeGame = useCallback((data: GameEvent) => {
@@ -500,9 +506,7 @@ export function useGameSocket({
         const restoredGame = keepBoard ? new Chess() : (loadSnapshot(data, false) ?? new Chess());
 
         if (!keepBoard) {
-            setGame(restoredGame);
-            setHistory(restoredGame.history({verbose: true}));
-            setViewIndex(-1);
+            showLivePosition(restoredGame);
         }
         moveStartTime.current = performance.now();
 
@@ -523,9 +527,9 @@ export function useGameSocket({
             setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOffered') ? null : prev));
         }
     }, [playAudio, navigate, later, gameIdRef, myColorRef, stateVersionRef, moveStartTime, forgetPreviousGame,
-        exitBotGame, resetLowTimeWarning, setGame, setHistory, setViewIndex, setGameId, setMyColor,
+        exitBotGame, resetLowTimeWarning, setGameId, setMyColor,
         setSpectatingGameId, setWhitePlayer, setBlackPlayer, setDrawOfferStatus, setHourglass, setIsRatedGame,
-        setIsSearching, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
+        setIsSearching, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode, showLivePosition]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
@@ -549,9 +553,7 @@ export function useGameSocket({
         if (nextGame) {
             const newHistory = nextGame.history({verbose: true});
             const lastSan = data.san || (newHistory.length > 0 ? newHistory[newHistory.length - 1].san : '');
-            setGame(nextGame);
-            setHistory(newHistory);
-            setViewIndex(-1);
+            showLivePosition(nextGame, newHistory);
             // On the final move only the outcome (victory/defeat/draw) is played: the sound of the
             // move itself (for example, "check" on mate) would be a redundant duplicate before the fanfare.
             if (!data.game_over) {
@@ -567,8 +569,8 @@ export function useGameSocket({
         if (data.game_over) {
             concludeGame(data);
         }
-    }, [playAudio, concludeGame, myColorRef, stateVersionRef, moveStartTime, setGame, setHistory, setViewIndex,
-        setDrawOfferStatus, applyEventClocks]);
+    }, [playAudio, concludeGame, myColorRef, stateVersionRef, moveStartTime,
+        setDrawOfferStatus, applyEventClocks, showLivePosition]);
 
     // Connecting to the WebSocket and subscribing to server events; when the board unmounts the subscriptions are removed, but
     // the connection itself stays (there is one per tab and notifications need it too).
@@ -708,9 +710,7 @@ export function useGameSocket({
 
             spectatingChess960Ref.current = data.variant === 'chess960';
             const restored = loadSnapshot(data, spectatingChess960Ref.current) ?? new Chess();
-            setGame(restored);
-            setHistory(restored.history({verbose: true}));
-            setViewIndex(-1);
+            showLivePosition(restored);
             setDrawOfferStatus(status('status.spectating', {
                 white: data.white_username || messageParam('common.white'),
                 black: data.black_username || messageParam('common.black'),
@@ -740,11 +740,7 @@ export function useGameSocket({
         // with isOwnGamePosition: the board, its history and the version the next move is sent with.
         const putServerPosition = (data: ServerPosition) => {
             const synced = loadSnapshot(data, false);
-            if (synced) {
-                setGame(synced);
-                setHistory(synced.history({verbose: true}));
-                setViewIndex(-1);
-            }
+            if (synced) showLivePosition(synced);
             if (data.state_version != null) {
                 const ver = Number(data.state_version);
                 stateVersionRef.current = ver;
@@ -761,9 +757,7 @@ export function useGameSocket({
             if (data.state_version == null || Number(data.state_version) <= stateVersionRef.current) return;
             const synced = loadSnapshot(data, false);
             if (!synced) return;
-            setGame(synced);
-            setHistory(synced.history({verbose: true}));
-            setViewIndex(-1);
+            showLivePosition(synced);
         };
 
         // A lobby action that waited too long for the connection was not sent (gameSocket, task 39.71). Each undoes what
@@ -833,7 +827,7 @@ export function useGameSocket({
             [ACTION_EXPIRED_EVENT]: handleActionExpired,
         });
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, copyInviteLink, concludeGame,
-        isCurrentGameEvent, isOwnGameEvent, forgetPreviousGame, clearWatchedGame,
+        isCurrentGameEvent, isOwnGameEvent, forgetPreviousGame, clearWatchedGame, showLivePosition,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
         clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
         setBlackPlayer, setDrawOfferStatus, setRematchStatus, setHourglass, setIsRatedGame, setIsSearching,
