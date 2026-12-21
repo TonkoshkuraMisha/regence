@@ -53,7 +53,6 @@ import {HISTORICAL_BOTS} from '../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../config/champions';
 import {TIME_CONTROLS} from '../config/timeControls';
 import {botClockStarted} from '../services/botGameSnapshot';
-import type {TournamentGameStart} from '../services/tournaments';
 import {abortMyGame} from '../services/tournaments';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
 import {pickFirstOpponent} from '../services/onboarding';
@@ -91,6 +90,9 @@ import {useSideTabs} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
+import {useTournamentGameStart} from './chessboard/hooks/useTournamentGameStart';
+import {useDirectChallenge} from './chessboard/hooks/useDirectChallenge';
+import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -105,7 +107,7 @@ import {GameControlsPanel} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
 import {ActivityCalendar} from './profile/ActivityCalendar';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
-import {OwnChallengeCard, type OwnChallenge} from './chessboard/OwnChallengeCard';
+import {OwnChallengeCard} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
 import {BotsChooser, type BotsView} from './chessboard/BotsChooser';
@@ -1157,11 +1159,26 @@ export default function Chessboard() {
     // What the page that sent the player here asks for (chessboard/routeIntent.ts).
     const routeIntent = boardRouteIntent(routeLocation.state);
     const tournamentStart = routeIntent.tournamentGame;
-    // A tournament game waiting until its time control is applied (the first effect sets it, the second starts it).
-    const [pendingTournament, setPendingTournament] = useState<TournamentGameStart | null>(null);
-    // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner.
-    const [tournamentLinkId, setTournamentLinkId] = useState<number | null>(null);
-    const [tournamentGameRefId, setTournamentGameRefId] = useState<number | null>(null);
+    // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner and the
+    // abort; a tournament game sent by the previous page starts once its time control is applied (useTournamentGameStart).
+    const tournamentLink = useTournamentGameStart({
+        intent: tournamentStart,
+        boardFree: !gameId && !(activeBot && !gameOverResult),
+        applyControl: timeChoice.applyControl,
+        baseMinutes: effectiveWhiteBaseMinutes,
+        incSeconds: effectiveIncSeconds,
+        start: (tournamentGame) => {
+            const options = {tournamentGameId: tournamentGame.gameId};
+            if (tournamentGame.custom) {
+                startCustomBotGame(tournamentGame.custom, tournamentGame.color, null, options);
+            } else if (tournamentGame.botId) {
+                startHistoricalBotGame(tournamentGame.botId as HistoricalBotId, tournamentGame.color, null, options);
+            }
+        },
+        takeIntent: () => navigate('.', {replace: true, state: null}),
+    });
+    const tournamentLinkId = tournamentLink.tournamentId;
+    const tournamentGameRefId = tournamentLink.tournamentGameId;
     const inTournamentGame = Boolean(tournamentLinkId && (isTournamentGame || savedTournamentId));
 
     // A bot game survives a page reload and leaving the board; one tab of the browser owns its snapshot, resumes, writes
@@ -1186,34 +1203,12 @@ export default function Chessboard() {
         onResume: (snapshot) => {
             timeChoice.applyControl(snapshot.baseMinutes, snapshot.incrementSeconds);
             setActiveOdds(snapshot.odds as OddsChoice | null);
-            setTournamentLinkId(snapshot.tournamentId);
-            setTournamentGameRefId(snapshot.tournamentGameId);
+            tournamentLink.setLink(snapshot.tournamentId, snapshot.tournamentGameId);
             setBotPaused(snapshot.paused === true);
             return resumeBotGame(snapshot);
         },
         onOtherTab: () => setDrawOfferStatus(status('status.botGameInOtherTab')),
     });
-    useEffect(() => {
-        if (!tournamentStart || gameId || (activeBot && !gameOverResult)) return;
-        timeChoice.applyControl(tournamentStart.baseTimeMs / 60000, tournamentStart.incrementMs / 1000);
-        setPendingTournament(tournamentStart);
-        navigate('.', {replace: true, state: null});
-    }, [tournamentStart]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
-    useEffect(() => {
-        if (!pendingTournament) return;
-        const applied = Math.round(effectiveWhiteBaseMinutes * 60000) === pendingTournament.baseTimeMs
-            && Math.round(effectiveIncSeconds * 1000) === pendingTournament.incrementMs;
-        if (!applied) return;
-        const options = {tournamentGameId: pendingTournament.gameId};
-        if (pendingTournament.custom) {
-            startCustomBotGame(pendingTournament.custom, pendingTournament.color, null, options);
-        } else if (pendingTournament.botId) {
-            startHistoricalBotGame(pendingTournament.botId as HistoricalBotId, pendingTournament.color, null, options);
-        }
-        setTournamentLinkId(pendingTournament.tournamentId);
-        setTournamentGameRefId(pendingTournament.gameId);
-        setPendingTournament(null);
-    }, [pendingTournament, effectiveWhiteBaseMinutes, effectiveIncSeconds]); // eslint-disable-line react-hooks/exhaustive-deps -- starts once the applied time control matches
 
     // A game against a master of the past from the catalog (task 28.5): the same character as in the "Time Machine", but outside a tournament.
     // On the board the name is in the player's language, the game goes to the archive under the name from the PGN.
@@ -1268,47 +1263,28 @@ export default function Chessboard() {
         navigate('.', {replace: true, state: null});
     }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
-    // A direct challenge from the profile (17.1): we create a private invitation and, once the server has created it, send it to the opponent.
-    const challengeTarget = routeIntent.challenge;
-    const pendingChallenge = useRef<string | null>(null);
-    const [challengeSent, setChallengeSent] = useState<OwnChallenge | null>(null);
-    // The invitation the player withdrew: a challenge still on its way to the server must not bring its card back.
-    const withdrawnInvite = useRef<string | null>(null);
-    useEffect(() => {
-        if (!challengeTarget || gameId) return;
-        pendingChallenge.current = challengeTarget;
-        handleCreatePrivateInvite();
-        navigate('.', {replace: true, state: null});
-    }, [challengeTarget]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
-    useEffect(() => {
-        const target = pendingChallenge.current;
-        if (!target || !createdInviteCode) return;
-        pendingChallenge.current = null;
-        // The card shows the terms the invitation was created with (they are the ones the friend will be offered).
-        const terms = {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice};
-        const code = createdInviteCode;
-        socialApi.challenge(target, code)
-            .then(() => {
-                if (withdrawnInvite.current !== code) setChallengeSent({target, code, ...terms, since: Date.now()});
-            })
-            .catch(showFailure());
-    }, [createdInviteCode]); // eslint-disable-line react-hooks/exhaustive-deps -- sends the challenge once, when its invitation exists
+    // A direct challenge from the profile (17.1): a private invitation, sent to the opponent once the server created it
+    // (useDirectChallenge); the card shows the terms the invitation was created with.
+    const directChallenge = useDirectChallenge({
+        target: routeIntent.challenge,
+        boardFree: !gameId,
+        createInvite: handleCreatePrivateInvite,
+        inviteCode: createdInviteCode,
+        terms: {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice},
+        send: (target, code) => socialApi.challenge(target, code),
+        cancelInvite: cancelPrivateInvite,
+        takeIntent: () => navigate('.', {replace: true, state: null}),
+        onFailure: showFailure(),
+    });
+    const challengeSent = directChallenge.sent;
 
     // "Your challenge" in the lobby: the player's own row of the lobby list (what the others see), from the moment the
-    // search began.
-    const [searchSince, setSearchSince] = useState<number>(() => Date.now());
-    useEffect(() => {
-        if (isSearching) setSearchSince(Date.now());
-    }, [isSearching]);
-    const ownLobbyEntry = queuePlayers.find((p) => p.user_id === currentUserId) ?? null;
-    // The server still lists the player's challenge, but this page does not know it is searching - it was reloaded, or the
-    // browser froze the tab and reloaded it (owner's report of 06.12.2026, task 41.26): show the search again, so the
-    // card and the lobby row say the challenge is still up and it can be cancelled.
-    useEffect(() => {
-        if (!ownLobbyEntry || isSearching || gameRunning) return;
-        resumeSearch({base_time_ms: ownLobbyEntry.base_time_ms, increment_ms: ownLobbyEntry.increment_ms,
-            rated: ownLobbyEntry.rated !== false});
-    }, [ownLobbyEntry, isSearching, gameRunning, resumeSearch]);
+    // search began; a challenge the server still lists after a reload shows the search again (useOwnLobbyChallenge).
+    const ownChallenge = useOwnLobbyChallenge({
+        queuePlayers, userId: currentUserId, isSearching, gameRunning, resumeSearch,
+        terms: {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice},
+    });
+    const ownLobbyEntry = ownChallenge.entry;
 
     // Sets a position from FEN on the free board (the input field under the move list and "Review with the coach");
     // returns an error text or null. After loading, "start from this position" is marked for a bot game.
@@ -1348,7 +1324,7 @@ export default function Chessboard() {
     };
 
     // One's own challenge is not shown in the lobby list.
-    const filteredQueue = queuePlayers.filter(p => p.user_id !== currentUserId);
+    const filteredQueue = ownChallenge.others;
     // Size the board is drawn at: the saved one, but no wider than the window (on a phone almost the full width).
     // Also capped by the measured free height (useBoardHeightFit): the constants describe the usual layout, the
     // measurement catches anything extra around the board (a banner, a bar), so the board is never cut.
@@ -1499,13 +1475,7 @@ export default function Chessboard() {
                     <OwnChallengeCard
                         username={currentUsername}
                         rating={ownLobbyEntry?.rating ?? null}
-                        challenge={{
-                            target: null,
-                            baseMs: ownLobbyEntry?.base_time_ms ?? Math.round(effectiveWhiteBaseMinutes * 60000),
-                            incrementMs: ownLobbyEntry?.increment_ms ?? Math.round(effectiveIncSeconds * 1000),
-                            rated: ownLobbyEntry?.rated ?? ratedChoice,
-                            since: searchSince,
-                        }}
+                        challenge={ownChallenge.card}
                         onCancel={cancelMatchmaking}
                         onPlayBot={() => {
                             void cancelMatchmaking();
@@ -1515,11 +1485,7 @@ export default function Chessboard() {
 
                 {challengeSent && !gameId && (
                     <OwnChallengeCard username={currentUsername} rating={null} challenge={challengeSent}
-                                      onCancel={() => {
-                                          withdrawnInvite.current = challengeSent.code ?? null;
-                                          cancelPrivateInvite(challengeSent.code);
-                                          setChallengeSent(null);
-                                      }}/>
+                                      onCancel={directChallenge.withdrawSent}/>
                 )}
 
                 {/* Bot opponent of the current game: name, "thinking...", a remark or a motto. */}
@@ -1605,11 +1571,7 @@ export default function Chessboard() {
                                 handleCreatePrivateInvite();
                             }}
                             onCopyInviteLink={handleCopyInviteLink}
-                            onCancelInvite={() => {
-                                withdrawnInvite.current = createdInviteCode;
-                                cancelPrivateInvite();
-                                if (challengeSent?.code === createdInviteCode) setChallengeSent(null);
-                            }}
+                            onCancelInvite={directChallenge.withdrawInvite}
                         />
                     )}
                     bots={(
