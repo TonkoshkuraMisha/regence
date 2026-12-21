@@ -32,18 +32,15 @@ import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
 import {fenPly} from '../services/wsProtocol';
+import {useBoardLook} from '../hooks/useBoardLook';
 import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
 import {
     BOARD_THEMES,
     lastMoveColor,
-    getSavedBoardThemeKey,
-    getSavedPieceSetKey,
     getPieceSvgUrl,
     getHarmoniousPieceStyle,
-    saveBoardThemeKey,
-    savePieceSetKey,
     boardThemeOf,
     pieceSetOf,
 } from '../config/boardAppearance';
@@ -216,8 +213,9 @@ export default function Chessboard() {
 
     const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
 
-    const [boardThemeKey, setBoardThemeKey] = useState<string>(() => getSavedBoardThemeKey());
-    const [pieceSetKey, setPieceSetKey] = useState<string>(() => getSavedPieceSetKey());
+    const boardLook = useBoardLook();
+    const boardThemeKey = boardLook.themeKey;
+    const pieceSetKey = boardLook.pieceSetKey;
 
     // id of one's own game against a human (comes in match_found); stays after it ends until the player leaves
     // for the lobby. Ref copies (gameIdRef, myColorRef and others below) are read by WebSocket handlers and timers: they need the
@@ -425,16 +423,6 @@ export default function Chessboard() {
         exitBotGame, playAudio, playOutcomeSound, updateSessionStats,
     });
 
-    // The appearance and board size choice is saved in this browser's localStorage (it does not go to the server).
-    const handleThemeChange = (themeId: string) => {
-        setBoardThemeKey(themeId);
-        saveBoardThemeKey(themeId);
-    };
-
-    const handlePieceSetChange = (setId: string) => {
-        setPieceSetKey(setId);
-        savePieceSetKey(setId);
-    };
 
 
 
@@ -1843,8 +1831,8 @@ export default function Chessboard() {
                                 activeTheme={activeTheme}
                                 pieceSetKey={pieceSetKey}
                                 activePieceSetName={activePieceSet.name}
-                                onPieceSetChange={handlePieceSetChange}
-                                onThemeChange={handleThemeChange}
+                                onPieceSetChange={boardLook.choosePieceSet}
+                                onThemeChange={boardLook.chooseTheme}
                                 boardSize={boardSize}
                                 responsiveBoardPx={responsiveBoardPx}
                                 onBoardSizeChange={handleBoardSizeChange}
