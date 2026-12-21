@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor, colorLetter, letterColor, winFor,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor, colorLetter, letterColor, winFor, drawnBoardPx,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -301,5 +301,15 @@ describe('winFor (48.13 step 72)', () => {
     it("is the PGN result of the colour's win", () => {
         expect(winFor('white')).toBe('1-0');
         expect(winFor('black')).toBe('0-1');
+    });
+});
+
+describe('drawnBoardPx (48.13 step 74)', () => {
+    it('keeps the chosen size inside the window less its margins, and inside the measured height above the minimum', () => {
+        expect(drawnBoardPx(600, null, 24, null)).toBe(600);
+        expect(drawnBoardPx(600, 500, 24, null)).toBe(476);
+        expect(drawnBoardPx(600, 1000, 24, 450)).toBe(450);
+        expect(drawnBoardPx(600, 1000, 24, 100)).toBe(MIN_BOARD_SIZE);
+        expect(drawnBoardPx(200, 1000, 24, 100)).toBe(200);
     });
 });

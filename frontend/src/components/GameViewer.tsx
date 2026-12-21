@@ -23,7 +23,7 @@ import {Chess} from 'chess.js';
 import {ArrowLeft, Download, Loader2, Sword, Palette, Cpu, Sparkles, Volume2, VolumeX, Crown, Share2} from 'lucide-react';
 import {gameDisplayDate} from '../services/gameDates';
 import {
-    boardAxes, customStartFen, FILES, isDarkSquare, MIN_BOARD_SIZE, pairHalfMoves, RANKS,
+    boardAxes, customStartFen, drawnBoardPx, FILES, isDarkSquare, pairHalfMoves, RANKS, windowWidth,
 } from './chessboard/boardUtils';
 import {useBoardSize} from './chessboard/hooks/useBoardSize';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
@@ -87,6 +87,10 @@ import {quietFailure} from '../services/failures';
 import {isStale, useRequestEpoch} from '../services/staleGuard';
 import {buttonClasses} from './ui/Button';
 import {moveUci} from '../services/uci';
+
+// The viewer page's side margins a narrow window leaves around the board, px: wider than the game page's
+// (BOARD_WINDOW_MARGIN_PX), its column has padding of its own.
+const VIEWER_WINDOW_MARGIN_PX = 56;
 
 /**
  * library is a library game (task 27.1): PGN from /library, no engine review, no "Guess the move" and no own mistakes,
@@ -394,8 +398,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     // The player bars stand above and below the board here, so the game page's constants are not enough: the board is
     // also capped by the measured free height (useBoardHeightFit), so the whole board and its bars are always on screen.
-    const widthFitPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 56) : boardSize;
-    const responsiveBoardPx = heightFitPx === null ? widthFitPx : Math.min(widthFitPx, Math.max(heightFitPx, MIN_BOARD_SIZE));
+    const responsiveBoardPx = drawnBoardPx(boardSize, windowWidth(), VIEWER_WINDOW_MARGIN_PX, heightFitPx);
 
     return (
         <div
