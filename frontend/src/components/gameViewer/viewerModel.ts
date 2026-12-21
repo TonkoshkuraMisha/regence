@@ -4,7 +4,7 @@
 // (FullGameAnalysisReport) repeats the server response of GET /analysis/game/{id} (services/analysis.ts); no network or state.
 
 import type {Chess} from 'chess.js';
-import type {CoachArrowKind, CoachComment} from '../../services/coach';
+import type {CoachComment} from '../../services/coach';
 import type {GameSummary} from '../../services/gameSummary';
 
 
@@ -53,13 +53,6 @@ export interface FullGameAnalysisReport {
     /** Game summary (task 11.5): the game type by the evaluation graph. */
     summary?: GameSummary | null;
 }
-
-/** Coach arrow colours: green is the best move, red is the opponent's threat, blue is an idea. */
-export const COACH_ARROW_COLORS: Record<CoachArrowKind, string> = {
-    best: 'rgba(16, 185, 129, 0.88)',
-    threat: 'rgba(244, 63, 94, 0.88)',
-    idea: 'rgba(56, 189, 248, 0.88)',
-};
 
 // Material value of pieces in hundredths of a pawn for a static evaluation without an engine (the king is not counted).
 const PIECE_MAT_VALUES: Record<string, number> = {p: 100, n: 320, b: 330, r: 500, q: 900, k: 0};

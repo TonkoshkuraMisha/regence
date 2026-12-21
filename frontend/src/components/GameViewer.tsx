@@ -54,12 +54,11 @@ import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
 import {PieceImage} from './chessboard/PieceImage';
 import {SquareCoordinates} from './chessboard/SquareCoordinates';
-import {squareCenter} from './chessboard/CoachArrowsOverlay';
+import {CoachArrowsOverlay} from './chessboard/CoachArrowsOverlay';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
 import {PlayerNameLink} from './PlayerNameLink';
 import {coachArrows, coachHighlights, coachText} from '../services/coach';
-import type {CoachArrowKind} from '../services/coach';
 import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
 import {isSummaryKind} from '../services/gameSummary';
 import {XrayOverlay} from './xray/XrayOverlay';
@@ -78,7 +77,7 @@ import type {LibraryAnnotation} from '../services/library';
 import {LibraryAnnotationPanel} from './library/LibraryAnnotationPanel';
 
 import {
-    COACH_ARROW_COLORS, annotatedMoves, chartPoints, computeStaticWhiteEvalCp, evalCpToWhitePercentage,
+    annotatedMoves, chartPoints, computeStaticWhiteEvalCp, evalCpToWhitePercentage,
 } from './gameViewer/viewerModel';
 import type {FullGameAnalysisReport} from './gameViewer/viewerModel';
 import {CoachCommentBox, CriticalMoments, EvalChart, SideStatsCard} from './gameViewer/AnalysisSummary';
@@ -597,40 +596,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 <XrayOverlay fen={currentGame.fen()} flipped={isFlipped} modes={xray.modes}
                                              side={xray.forOpponent ? (currentGame.turn() === 'w' ? 'b' : 'w') : currentGame.turn()}/>
                             )}
-                            {visibleCoachArrows.length > 0 && (
-                                <svg
-                                    viewBox="0 0 100 100"
-                                    className="absolute inset-0 w-full h-full z-30 pointer-events-none"
-                                >
-                                    <defs>
-                                        {(Object.keys(COACH_ARROW_COLORS) as CoachArrowKind[]).map((kind) => (
-                                            <marker key={kind} id={`coach-arrowhead-${kind}`} markerWidth="3.5"
-                                                    markerHeight="3.5" refX="2.3" refY="1.75" orient="auto">
-                                                <polygon points="0 0, 3.5 1.75, 0 3.5" fill={COACH_ARROW_COLORS[kind]}/>
-                                            </marker>
-                                        ))}
-                                    </defs>
-                                    {visibleCoachArrows.map((arr, idx) => {
-                                        const start = squareCenter(arr.from, isFlipped);
-                                        const end = squareCenter(arr.to, isFlipped);
-                                        if (!start || !end) return null;
-                                        return (
-                                            <line
-                                                key={`coach-${arr.kind}-${arr.from}-${arr.to}-${idx}`}
-                                                data-testid={`coach-arrow-${arr.kind}`}
-                                                x1={start.x}
-                                                y1={start.y}
-                                                x2={end.x}
-                                                y2={end.y}
-                                                stroke={COACH_ARROW_COLORS[arr.kind]}
-                                                strokeWidth="2.1"
-                                                strokeLinecap="round"
-                                                markerEnd={`url(#coach-arrowhead-${arr.kind})`}
-                                            />
-                                        );
-                                    })}
-                                </svg>
-                            )}
+                            <CoachArrowsOverlay arrows={visibleCoachArrows} flipped={isFlipped}/>
                             <AnnotationsOverlay arrows={notes.arrows} squares={notes.squares} flipped={isFlipped}
                                                 idPrefix="viewer-notes"/>
                         </div>
