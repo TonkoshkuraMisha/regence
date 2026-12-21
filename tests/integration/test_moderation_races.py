@@ -9,17 +9,19 @@ until the other has passed it too (up to GATE_S): without the lock both get ther
 
 import asyncio
 import os
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
 
 from src.core.errors import DomainError
+from src.models.arena import Arena, ArenaAward, ArenaPlayer
 from src.models.game import Game, GameStatus
 from src.models.moderation import ModerationLogEntry, Report
 from src.models.rating_history import RatingHistory
 from src.models.social import Notification
 from src.models.user import User
-from src.services import moderation, rating_ledger
+from src.services import arena_awards, moderation, rating_ledger
 from tests.moderators import ACTING_MODERATOR
 
 pytestmark = [
@@ -28,6 +30,21 @@ pytestmark = [
 ]
 
 GATE_S = 1.0
+LOCK_WAIT_S = 10.0     # how long a test waits to see the competing session queued on a lock
+LOCK_POLL_S = 0.05
+
+
+async def _another_waits_on_a_lock(pg) -> bool:
+    """Whether another session of this database is queued on a lock within LOCK_WAIT_S (pg_stat_activity)."""
+    from sqlalchemy import text
+
+    async with pg() as probe:
+        for _ in range(int(LOCK_WAIT_S / LOCK_POLL_S)):
+            if await probe.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                                       "AND datname = current_database()")):
+                return True
+            await asyncio.sleep(LOCK_POLL_S)
+    return False
 
 
 async def test_two_moderators_deciding_one_request_apply_it_once(pg, monkeypatch):
@@ -229,3 +246,63 @@ async def test_two_reports_about_one_cheater_decided_at_once_compensate_once(pg,
             Notification.user_id == victim_id, Notification.kind == "rating_returned")) == 1
         assert {item.status for item in (await db.execute(select(Report).where(
             Report.id.in_([report_id for _, report_id in pairs])))).scalars()} == {"resolved"}
+
+
+async def test_two_reports_about_a_podium_cheater_decided_at_once_rewrite_the_podium_once(pg, monkeypatch):
+    """
+    Task 39.110 (review of 39.107): a player without games that cost anyone rating is not locked by the ledger, and one
+    already marked gets no row update either, so two mark_cheater decisions on two new reports rewrote the same arena
+    podium side by side - each delete missed the other's
+    new rows and the second insert failed on the award keys (a 500). The arenas are locked in id order now: the second
+    waits and rewrites the podium the first left. The first writer is held after its delete for GATE_S, so the second
+    has issued its own delete by then - it waits until PostgreSQL shows the second queued on a lock.
+    """
+    now = datetime.now(UTC)
+    async with pg() as db:
+        first = User(username="mod_e", hashed_password="x", **ACTING_MODERATOR)
+        second = User(username="mod_f", hashed_password="x", **ACTING_MODERATOR)
+        # Already marked: the decision then writes nothing to the player's row, so that row's lock does not order them.
+        cheater = User(username="podium_engine", hashed_password="x", is_cheater=True)
+        others = [User(username=f"honest_{n}", hashed_password="x") for n in range(3)]
+        reporters = [User(username=f"spotter_{n}", hashed_password="x") for n in range(2)]
+        arena = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(hours=2),
+                      ends_at=now - timedelta(hours=1), finished_at=now - timedelta(hours=1))
+        db.add_all([first, second, cheater, *others, *reporters, arena])
+        await db.flush()
+        for score, player in zip((9, 6, 4, 2), (cheater, *others), strict=True):
+            db.add(ArenaPlayer(arena_id=arena.id, user_id=player.id, score=score, games=3, wins=score // 2,
+                               rating=1500))
+        for place, player in enumerate(others, 1):
+            db.add(ArenaAward(arena_id=arena.id, place=str(place), user_id=player.id, category="blitz"))
+        reports = [Report(kind="player", reporter_id=reporter.id, target_id=cheater.id, reason="cheating")
+                   for reporter in reporters]
+        db.add_all(reports)
+        await db.commit()
+        pairs = ((first.id, reports[0].id), (second.id, reports[1].id))
+        arena_id, podium = arena.id, [player.id for player in others]
+
+    real = arena_awards._award
+    held: list[int] = []
+    waited: list[bool] = []
+
+    async def slow_first(db, arena, before):
+        # The first writer waits after its delete until the second is queued on a lock - on the award rows without the
+        # fix, on the arena with it - so the test does not depend on the runner's speed.
+        held.append(1)
+        if len(held) == 1:
+            waited.append(await _another_waits_on_a_lock(pg))
+        return await real(db, arena, before)
+
+    monkeypatch.setattr(arena_awards, "_award", slow_first)
+
+    async def decide(moderator_id: int, report_id: int) -> str:
+        async with pg() as db:
+            await moderation.resolve(db, await db.get(User, moderator_id), report_id, "mark_cheater", "engine")
+            return "ok"
+
+    assert await asyncio.gather(*(decide(m, r) for m, r in pairs)) == ["ok", "ok"]
+    assert len(held) == 2 and waited == [True]
+    async with pg() as db:
+        awards = (await db.execute(select(ArenaAward.user_id).where(ArenaAward.arena_id == arena_id)
+                                   .order_by(ArenaAward.place))).scalars().all()
+    assert awards == podium
