@@ -75,8 +75,8 @@ import {XrayOverlay} from './xray/XrayOverlay';
 import {XrayPanel} from './xray/XrayPanel';
 import {useXraySettings} from './xray/useXraySettings';
 import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
-import {outcomeFor, recommendOpponent, resultOutcome} from '../services/gameSummary';
-import type {GameOutcome, PoolOpponent} from '../services/gameSummary';
+import {resultOutcome} from '../services/gameSummary';
+import type {GameOutcome} from '../services/gameSummary';
 import {useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
 import {useNewGameWindow} from './chessboard/hooks/useNewGameWindow';
 import {useBlindfoldGame} from './chessboard/hooks/useBlindfoldGame';
@@ -93,6 +93,7 @@ import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
+import {nextOpponent, opponentPool} from './chessboard/nextOpponent';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -769,19 +770,13 @@ export default function Chessboard() {
     };
 
     // Result of a bot game: the next opponent by result and strength (measured, if available).
-    const recommendedOpponent = (() => {
-        if (!activeBot || !gameOverResult || isRatedBotGame) return null;
-        const pool: PoolOpponent[] = [
-            ...(Object.keys(HISTORICAL_BOTS) as HistoricalBotId[]).map((id) => ({
-                kind: 'historical' as const, id, rating: measuredBotRatings[id] ?? HISTORICAL_BOTS[id].rating,
-            })),
-            ...(botCatalog?.archetypes ?? []).map((a) => ({kind: 'archetype' as const, id: a.id, rating: a.rating})),
-        ];
-        const profile = botProfileFor(activeBot);
-        const currentId = activeBot === 'custom' ? (customArchetypeId() ?? 'custom') : activeBot;
-        const current = pool.find((o) => o.id === currentId) ?? {id: currentId, rating: profile.rating};
-        return recommendOpponent(pool, current, outcomeFor(gameOverResult, myColor));
-    })();
+    const recommendedOpponent = activeBot && gameOverResult && !isRatedBotGame
+        ? nextOpponent(
+            opponentPool(measuredBotRatings, botCatalog?.archetypes ?? []),
+            activeBot === 'custom' ? (customArchetypeId() ?? 'custom') : activeBot,
+            botProfileFor(activeBot).rating, gameOverResult, myColor,
+        )
+        : null;
     const recommendationLabel = recommendedOpponent
         ? {
             name: recommendedOpponent.kind === 'historical'
