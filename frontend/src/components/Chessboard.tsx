@@ -96,7 +96,7 @@ import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
 import {nextOpponent, opponentPool, recommendationLabel} from './chessboard/nextOpponent';
 import {squareMarks} from './chessboard/squareMarks';
-import {mayPickUp, squareClickAction} from './chessboard/squareClick';
+import {mayMoveNow, mayPickUp, squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
@@ -478,9 +478,7 @@ export default function Chessboard() {
         if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused || aborting) return false;
 
         const piece = game.get(from as Square);
-        const currentTurnColor = turnColor(game);
-
-        if (!piece || piece.color !== game.turn() || ((gameId || activeBot || spectatingGameId) && currentTurnColor !== myColor)) {
+        if (!piece || !mayMoveNow(piece, game.turn(), Boolean(gameId || activeBot || spectatingGameId), myColor)) {
             setSelectedSquare(null);
             return false;
         }

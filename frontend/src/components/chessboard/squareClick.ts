@@ -49,6 +49,17 @@ export interface PickUpInput {
     turn: 'w' | 'b';
 }
 
+/**
+ * A piece the player may move now (task 48.13, step 71, from the board's executeMove): one of the side to move, and in a
+ * game (one's own against a person or a bot) only on the player's own turn - the free board moves either side. A premove
+ * does not come here before its turn: usePremoves plays it when the turn has come.
+ */
+export function mayMoveNow(
+    piece: { color: string } | null | undefined, turn: 'w' | 'b', inGame: boolean, myColor: 'white' | 'black',
+): boolean {
+    return piece != null && piece.color === turn && (!inGame || letterColor(turn) === myColor);
+}
+
 /** A piece the player may pick up: on the live position of their own game - their own (premoves too), on the free board the side to move's. */
 export function mayPickUp(p: PickUpInput): boolean {
     if (!p.live) return false;
