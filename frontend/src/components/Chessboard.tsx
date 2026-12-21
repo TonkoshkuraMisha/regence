@@ -31,7 +31,7 @@ import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
-import {fenPly} from '../services/wsProtocol';
+import {moveMessage} from '../services/wsProtocol';
 import {useBoardLook} from '../hooks/useBoardLook';
 import {useEscapeKey} from '../hooks/useEscapeKey';
 import {useSoundToggle} from '../hooks/useSoundToggle';
@@ -50,7 +50,6 @@ import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../conf
 import {controlMs, TIME_CONTROLS} from '../config/timeControls';
 import {botClockStarted} from '../services/botGameSnapshot';
 import {abortMyGame} from '../services/tournaments';
-import {randomUuid} from '../services/randomId';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
 import {pickFirstOpponent} from '../services/onboarding';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
@@ -380,7 +379,7 @@ export default function Chessboard() {
 
     const {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
-        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, exitBotGame,
+        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, concludeBotGame, exitBotGame,
         isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
         resumeBotGame, botGameInfo, botGameGeneration,
     } = useBotGame({
@@ -544,23 +543,14 @@ export default function Chessboard() {
                 }
 
                 if (gameId) {
-                    gameSocket.send('make_move', {
-                        game_id: gameId,
-                        move: uciMove,
-                        command_id: randomUuid(),
-                        state_version: stateVersionRef.current,
-                        ply: fenPly(game.fen()),
-                        time_taken_ms: timeTaken,
-                        window_blurred: document.hidden,
-                        is_premove: isPremoveMove
-                    });
+                    gameSocket.send('make_move', moveMessage({
+                        gameId, move: uciMove, stateVersion: stateVersionRef.current, fen: game.fen(),
+                        timeTakenMs: timeTaken, windowBlurred: document.hidden, isPremove: isPremoveMove,
+                    }));
                 } else if (activeBot && nextGame.isGameOver()) {
                     const result = finishedPositionResult(nextGame);
-                    setGameOverResult(result);
-                    setDrawOfferStatus(botGameOverStatus(botNameParam(activeBot), result, !guest));
-                    updateSessionStats(result);
-                    playOutcomeSound(result, myColor);
-                    saveBotGameToDatabase(activeBot, myColor, result, nextGame);
+                    concludeBotGame(activeBot, myColor, result, botGameOverStatus(botNameParam(activeBot), result, !guest),
+                        nextGame);
                 }
                 setSelectedSquare(null);
                 setDragState(null);
@@ -571,7 +561,7 @@ export default function Chessboard() {
         }
         setDragState(null);
         return false;
-    }, [game, gameId, activeBot, spectatingGameId, myColor, viewIndex, gameOverResult, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, aborting, coachOnPlayerMove, botNameParam, guest]);
+    }, [game, gameId, activeBot, spectatingGameId, myColor, viewIndex, gameOverResult, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, aborting, coachOnPlayerMove, botNameParam, guest]);
 
     const {premove, premoves, premoveView, setPremove, scheduleOrPromotePremove} = usePremoves({
         game,
@@ -715,11 +705,8 @@ export default function Chessboard() {
             gameSocket.send('resign', {game_id: now.gameId});
         } else if (now.activeBot) {
             const res = winFor(otherColor(now.myColor));
-            setGameOverResult(res);
-            setDrawOfferStatus(status('status.resigned', {bot: botNameParam(now.activeBot), result: res}));
-            updateSessionStats(res);
-            playOutcomeSound(res, now.myColor);
-            saveBotGameToDatabase(now.activeBot, now.myColor, res, now.game, 'resignation');
+            concludeBotGame(now.activeBot, now.myColor, res,
+                status('status.resigned', {bot: botNameParam(now.activeBot), result: res}), now.game, 'resignation');
         }
     };
 
