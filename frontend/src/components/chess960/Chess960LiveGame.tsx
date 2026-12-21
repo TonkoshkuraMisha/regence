@@ -124,8 +124,8 @@ export function Chess960LiveGame() {
     const [game, setGame] = useState<LiveState | null>(initial?.variant === 'chess960' ? fromSnapshot(initial) : null);
     const [result, setResult] = useState<{ result: string; reason?: string } | null>(null);
     const [from, setFrom] = useState<string | null>(null);
-    //     // Premove (as on the main board): a move chosen on the opponent's turn is sent to the server as soon as it is our turn.
-    //     // Only the server knows the 960 rules: it rejects an impossible premove, the position does not change.
+    // Premove (as on the main board): a move chosen on the opponent's turn is sent to the server as soon as it is our turn.
+    // Only the server knows the 960 rules: it rejects an impossible premove, the position does not change.
     const [premove, setPremove] = useState<string | null>(null);
     // A promotion (a move or a premove) waiting for the piece choice (task 45.19, E-9).
     const [promotionAsk, setPromotionAsk] = useState<{ from: string; to: string } | null>(null);
@@ -141,7 +141,7 @@ export function Chess960LiveGame() {
     // The local clock runs on the monotonic performance.now(), never the system clock (audit 39.85, as useClock since
     // 39.73): a device clock that jumps (sync, a manual change) must not drain a clock or skew the reported think time.
     const [now, setNow] = useState(performance.now());
-    //     // Game chat is the same as on the main board (gameChat.ts, GameChatPanel); switching games clears the feed.
+    // Game chat is the same as on the main board (gameChat.ts, GameChatPanel); switching games clears the feed.
     const chat = useGameChat(game?.gameId ?? null);
     const updatedAt = useRef(performance.now());
     const gameRef = useRef(game);
@@ -239,7 +239,7 @@ export function Chess960LiveGame() {
 
     const turn: 'white' | 'black' = game && game.fen.split(' ')[1] === 'b' ? 'black' : 'white';
     const sans = game ? sansOf(game.pgn) : [];
-    const running = !!game && !result;  //     const running = !!game && !result;  // the clocks run from the start of the game, as on the server and on the main board
+    const running = !!game && !result;  // the clocks run from the start of the game, as on the server and on the main board
     const elapsed = running ? now - updatedAt.current : 0;
     const whiteMs = game ? game.whiteMs - (turn === 'white' ? elapsed : 0) : 0;
     const blackMs = game ? game.blackMs - (turn === 'black' ? elapsed : 0) : 0;
@@ -254,7 +254,7 @@ export function Chess960LiveGame() {
         });
     }, []);
 
-    //     // It became our turn: send the premove (once); the end of the game or a new game cancels it.
+    // It became our turn: send the premove (once); the end of the game or a new game cancels it.
     useEffect(() => {
         if (!premove) return;
         if (result || !game) {
