@@ -16,7 +16,7 @@
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
-import type {OddsChoice} from './chessboard/odds';
+import {botGameOdds, type OddsChoice} from './chessboard/odds';
 import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {setGameInProgress} from '../services/releaseCheck';
 import {socialApi} from '../services/social';
@@ -960,17 +960,18 @@ export default function Chessboard() {
     const sandboxFen = game.fen();
     const canStartFromPosition = isSandbox && sandboxFen !== STANDARD_START_FEN && !game.isGameOver();
 
+    // The position a bot game starts from: the free board's own one when the player chose it, else the ordinary setup (null).
+    const botStartFen = canStartFromPosition && startFromPosition ? sandboxFen : null;
+
     const handleStartBotGame = (botId: HistoricalBotId, colorPref: 'white' | 'black' | 'random') => {
-        const fromPosition = canStartFromPosition && startFromPosition;
-        // A handicap only from the ordinary setup (a material handicap sets the position itself).
-        const odds = !fromPosition && oddsChoice.kind !== 'none' ? oddsChoice : null;
+        const odds = botGameOdds(oddsChoice, botStartFen !== null);
         setActiveOdds(odds);
-        startHistoricalBotGame(botId, colorPref, fromPosition ? sandboxFen : null, odds ? {odds} : {});
+        startHistoricalBotGame(botId, colorPref, botStartFen, odds ? {odds} : {});
     };
 
     const handleStartCustomGame = (opponent: CustomOpponent, colorPref: 'white' | 'black' | 'random') => {
         setActiveOdds(null);
-        startCustomBotGame(opponent, colorPref, canStartFromPosition && startFromPosition ? sandboxFen : null);
+        startCustomBotGame(opponent, colorPref, botStartFen);
     };
 
     // A ladder game is always from the ordinary setup and against an opponent chosen by the server.

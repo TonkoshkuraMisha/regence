@@ -762,7 +762,9 @@ Chess960) — чиста `matchSnapshotStep` у `gameSnapshot.ts` (незале�
 `otherColor(turnColor(...))` (`useGameSocket.ts`).
 **Зроблено 21.12 (крок 66):** підпис наступного суперника на картці результату — чиста `recommendationLabel`
 (`chessboard/nextOpponent.ts`).
-**Залишилось:** решта логіки `Chessboard.tsx` (≈1815 рядків) і `useGameSocket.ts` (≈1290 після кроку 66) і reducer-и `useGameSocket` — наступними малими PR.
+**Зроблено 21.12 (крок 67):** фору партії з ботом — чиста `botGameOdds` (`chessboard/odds.ts`); стартова позиція двох
+запусків — одне `botStartFen`.
+**Залишилось:** решта логіки `Chessboard.tsx` (≈1815 рядків) і `useGameSocket.ts` (≈1290 після кроку 67) і reducer-и `useGameSocket` — наступними малими PR.
 ### - [x] Таск 48.14. P1: допоміжна дошка й дошка задач недоступні з клавіатури
 **Зроблено 12.12 (Містер Блек):** дошка задач уже мала `useBoardKeyboard`; допоміжна дошка — так само (архів).
 ### - [x] Таск 48.15. P1: зображення без `loading="lazy"` і розмірів (19 `<img>`)
