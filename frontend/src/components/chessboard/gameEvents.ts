@@ -4,7 +4,8 @@
 // (src/api/websockets.py: match_found and GET /profile/games/my-active through _match_payload, move_made through
 // _move_payload, game_over, berserk, spectate_started, chat_message, chat_history, draw and rematch offers, error) and
 // the snapshot helpers (gameSnapshot.ts SnapshotFields, useGameSocket.ts ServerPosition and OpponentGoneFields). Every
-// field is optional: each event carries only its own; the handlers still check what they read, as before.
+// field is optional: each event carries only its own; the handlers still check what they read, as before. One side's
+// rating change and the player's own result line (sideRatingChange, ownRatingLine) are read here too (48.13 step 39).
 
 import type {SnapshotFields} from './gameSnapshot';
 
@@ -59,3 +60,17 @@ export interface GameEvent extends SnapshotFields {
 
 /** The rating changes a finished game brings (game_over, or a saved bot game's answer). */
 export type RatingChange = Pick<GameEvent, 'white_delta' | 'black_delta' | 'white_new_rating' | 'black_new_rating'>;
+
+/** One side's rating change (task 48.13, step 39): the delta and the new rating, each as the server sent it. */
+export function sideRatingChange(change: RatingChange | null, side: 'white' | 'black'): { delta?: number; rating?: number } {
+    if (!change) return {};
+    return side === 'white'
+        ? {delta: change.white_delta, rating: change.white_new_rating}
+        : {delta: change.black_delta, rating: change.black_new_rating};
+}
+
+/** The player's own line in a rated game's result: both numbers known, otherwise none. */
+export function ownRatingLine(change: RatingChange | null, side: 'white' | 'black', rated: boolean): { rating: number; delta: number } | null {
+    const {delta, rating} = sideRatingChange(change, side);
+    return rated && typeof rating === 'number' && typeof delta === 'number' ? {rating, delta} : null;
+}

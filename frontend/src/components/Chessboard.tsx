@@ -97,6 +97,8 @@ import {squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
+import {ownRatingLine, sideRatingChange} from './chessboard/gameEvents';
+import type {RatingChange} from './chessboard/gameEvents';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -270,18 +272,10 @@ export default function Chessboard() {
     const [blackPlayer, setBlackPlayer] = useState<GamePlayer>({username: '', rating: '1200'});
     const shownWhitePlayer = {...whitePlayer, username: whitePlayer.username || t('common.white')};
     const shownBlackPlayer = {...blackPlayer, username: blackPlayer.username || t('common.black')};
-    const [ratingInfo, setRatingInfo] = useState<{
-        white_delta?: number;
-        black_delta?: number;
-        white_new_rating?: number;
-        black_new_rating?: number;
-    } | null>(null);
+    const [ratingInfo, setRatingInfo] = useState<RatingChange | null>(null);
 
     // The player's own rating line in the game result (a rated game only; the values come with game_over).
-    const myNewRating = myColor === 'white' ? ratingInfo?.white_new_rating : ratingInfo?.black_new_rating;
-    const myRatingDelta = myColor === 'white' ? ratingInfo?.white_delta : ratingInfo?.black_delta;
-    const pvpRatingChange = isRatedGame && typeof myNewRating === 'number' && typeof myRatingDelta === 'number'
-        ? {rating: myNewRating, delta: myRatingDelta} : null;
+    const pvpRatingChange = ownRatingLine(ratingInfo, myColor, isRatedGame);
 
     // The moment from which the thinking time of one's own move is counted: it goes to the server with the move (time_taken_ms)
     // and is needed for the lag quota and anti-cheat. The game clock is kept by the server, not by this value. Monotonic
@@ -1200,7 +1194,7 @@ export default function Chessboard() {
                 arenaPlace={placeOf(player.username)}
                 berserk={isLivePvp && berserk[side]}
                 hasRatingInfo={!!ratingInfo && isRatedGame}
-                ratingDelta={ratingInfo ? (side === 'white' ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
+                ratingDelta={sideRatingChange(ratingInfo, side).delta}
                 capturedSymbols={showCaptured ? captured[side] : []}
                 advantage={side === 'white' ? material.whiteAdvantage : material.blackAdvantage}
                 timeMs={side === 'white' ? whiteTimeMs : blackTimeMs}
