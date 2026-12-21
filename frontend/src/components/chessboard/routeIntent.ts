@@ -1,7 +1,7 @@
 // --- FILE: frontend/src/components/chessboard/routeIntent.ts ---
 // What another page asks the board to do on arrival (task 48.13, step 9): the router's location.state the board reads,
 // in one typed place instead of six casts in Chessboard.tsx. Each intent is consumed once and the state is cleared
-// (navigate('.', {replace: true, state: null})), so a reload does not repeat it. Senders: the tournament page
+// (hooks/useRouteIntent.ts), so a reload does not repeat it. Senders: the tournament page
 // (tournamentGame), the masters catalog (guestGame), registration (firstGame), a puzzle's "review with the coach"
 // (analyzeFen), the "Viewing" page (spectate), a profile's challenge button (challenge) and the Play menu (newGame).
 
