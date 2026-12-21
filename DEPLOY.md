@@ -728,7 +728,10 @@ CI prints the same report after its small load test (`--report-only`: a CI runne
   workers log `setrlimit(RLIMIT_NOFILE...) failed` and keep the lower limit). Past the ceiling nginx refuses every new
   connection, sign-in and `/health` included: raise both numbers together before a load far above a few thousand players.
 - **Recreating the API does not require restarting nginx:** the `api` address is re-read from Docker DNS
-  every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`).
+  every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`). While the old container is gone and the new one is not
+  up yet, the server's Docker DNS answers SERVFAIL; nginx keeps the old address and asks again after
+  `resolver_timeout 2s` (task 39.109: with nginx's default 30 s the 0.19.25 deploy answered 502 for 27 s after the new
+  API was ready). CI's production stack job checks the switch (`scripts/ci/nginx_dns_failover.sh`, at most 5 s).
 - **The Celery worker** is required for background game analysis; without it the analysis is still
   computed on demand from the game page button.
 - **The simulation worker** (`worker-simulation`) is required for tournaments: bot-vs-bot games are played
