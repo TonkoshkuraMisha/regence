@@ -17,8 +17,9 @@ set -euo pipefail
 WEB_IMAGE=${WEB_IMAGE:-regence-web:latest}
 PY_IMAGE=${PY_IMAGE:-regence-backend:latest}
 FAILOVER_MAX_S=${FAILOVER_MAX_S:-5}
-GAP_S=13                 # old API gone, new one not in DNS yet: about what the deploy of 0.19.25 took
-CACHE_EXPIRE_S=11        # past `resolver ... valid=10s`, so nginx looks the name up during the gap
+# Old API gone, new one not in DNS yet: about what the deploy of 0.19.25 took. Longer than `resolver ... valid=10s`, so
+# nginx looks the name up and meets the SERVFAIL during it.
+GAP_S=13
 PORT=18089
 PROBE=/api/v1/dns-failover-probe
 
@@ -35,8 +36,12 @@ trap cleanup EXIT
 mkdir -p "$work/ctl" "$work/old/api/v1" "$work/new/api/v1"
 echo old > "$work/old$PROBE"
 echo new > "$work/new$PROBE"
-echo 172.31.250.10 > "$work/ctl/mode"
-grep -q '^resolver 127.0.0.11 ' "$root/frontend/nginx.conf"
+# The DNS answer, switched in one rename: fake_dns.py never reads a half-written file.
+set_dns() { echo "$1" > "$work/mode.tmp"; mv -f "$work/mode.tmp" "$work/ctl/mode"; }
+set_dns 172.31.250.10
+chmod -R a+rX "$work"     # mktemp makes it 0700; the backend image's servers run as an unprivileged user
+grep -q '^resolver 127.0.0.11 ' "$root/frontend/nginx.conf" ||
+  { echo "frontend/nginx.conf has no 'resolver 127.0.0.11' line to point at the fake DNS"; exit 1; }
 sed 's/^resolver 127.0.0.11 /resolver 172.31.250.53 /' "$root/frontend/nginx.conf" > "$work/default.conf"
 
 cat > "$work/compose.yml" <<YAML
@@ -69,17 +74,18 @@ services:
 YAML
 
 compose() { docker compose -p "$project" -f "$work/compose.yml" "$@"; }
-answer() { curl -s -m 2 "http://127.0.0.1:$PORT$PROBE" || true; }
+# A short cut-off: a probe nginx still sends to the stopped API's address waits for the network to give up.
+answer() { curl -s -m 0.5 "http://127.0.0.1:$PORT$PROBE" || true; }
+web_log() { compose logs web 2>&1 | tail -20; }
 
-compose up -d >/dev/null 2>&1
+compose up -d --quiet-pull 2>&1 | tail -5
 for _ in $(seq 1 60); do [ "$(answer)" = old ] && break; sleep 0.5; done
-[ "$(answer)" = old ] || { echo "nginx never reached the old API"; compose logs web | tail -20; exit 1; }
+[ "$(answer)" = old ] || { echo "nginx never reached the old API"; web_log; exit 1; }
 
-sleep "$CACHE_EXPIRE_S"
 compose stop -t 1 api_old >/dev/null 2>&1
-echo servfail > "$work/ctl/mode"
+set_dns servfail
 sleep "$GAP_S"
-echo 172.31.250.11 > "$work/ctl/mode"
+set_dns 172.31.250.11
 start=$(date +%s%N)
 switched=""
 while [ $(( ($(date +%s%N) - start) / 1000000000 )) -lt 40 ]; do
@@ -87,9 +93,11 @@ while [ $(( ($(date +%s%N) - start) / 1000000000 )) -lt 40 ]; do
   sleep 0.25
 done
 
-if ! compose logs web 2>&1 | grep -q "could not be resolved (2: Server failure)"; then
-  echo "nginx never met the SERVFAIL - the check proved nothing"; compose logs web | tail -20; exit 1
+# The log is read whole first: `grep -q` quitting early would kill `compose logs` with SIGPIPE under pipefail.
+log=$(compose logs web 2>&1)
+if ! grep -q "could not be resolved (2: Server failure)" <<<"$log"; then
+  echo "nginx never met the SERVFAIL - the check proved nothing"; web_log; exit 1
 fi
-if [ -z "$switched" ]; then echo "nginx did not reach the new API in 40 s"; exit 1; fi
+if [ -z "$switched" ]; then echo "nginx did not reach the new API in 40 s"; web_log; exit 1; fi
 echo "nginx reached the new API ${switched} ms after its address was in DNS (limit ${FAILOVER_MAX_S} s)"
 [ "$switched" -le $(( FAILOVER_MAX_S * 1000 )) ]

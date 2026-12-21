@@ -12,14 +12,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NGINX_CONF = (ROOT / "frontend" / "nginx.conf").read_text(encoding="utf-8")
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-# The longest wait before nginx asks the DNS again after a failed lookup; the CI check allows FAILOVER_MAX_S = 5.
-MAX_RESOLVER_TIMEOUT_S = 3
+# The longest wait before nginx asks the DNS again after a failed lookup. The CI check allows FAILOVER_MAX_S = 5: this
+# wait, plus a probe cut off at 0.5 s, plus nginx's own retry, must stay under it.
+MAX_RESOLVER_TIMEOUT_S = 2
 
 
 def test_a_failed_lookup_is_retried_within_seconds():
-    found = re.findall(r"^resolver_timeout (\d+)s;", NGINX_CONF, flags=re.M)
-    assert found, "frontend/nginx.conf has no resolver_timeout: nginx would wait 30 s after a SERVFAIL"
-    assert int(found[0]) <= MAX_RESOLVER_TIMEOUT_S
+    assert re.search(r"^resolver_timeout \d+s;", NGINX_CONF, flags=re.M), (
+        "frontend/nginx.conf has no http-level resolver_timeout: nginx would wait 30 s after a SERVFAIL")
+    # Every one, the upstream block's included: its own value would override the http-level one.
+    for amount, unit in re.findall(r"^\s*resolver_timeout (\d+)(m?s);", NGINX_CONF, flags=re.M):
+        assert int(amount) * (1 if unit == "ms" else 1000) <= MAX_RESOLVER_TIMEOUT_S * 1000
 
 
 def test_the_api_upstream_is_resolved_at_run_time():

@@ -38,8 +38,12 @@ def main() -> None:
     sock.bind(("0.0.0.0", DNS_PORT))
     while True:
         packet, client = sock.recvfrom(512)
-        with open(CONTROL_FILE, encoding="ascii") as control:
-            sock.sendto(reply(packet, control.read().strip()), client)
+        try:
+            with open(CONTROL_FILE, encoding="ascii") as control:
+                sock.sendto(reply(packet, control.read().strip()), client)
+        except (OSError, IndexError, struct.error) as exc:
+            # A malformed query or an unreadable control file must not stop the server: the check would fail falsely.
+            print(f"fake_dns: no answer to a query from {client}: {exc!r}", file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":
