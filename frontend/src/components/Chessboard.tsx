@@ -93,7 +93,7 @@ import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
 import {nextOpponent, opponentPool} from './chessboard/nextOpponent';
-import {squareClickAction} from './chessboard/squareClick';
+import {mayPickUp, squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
@@ -1506,6 +1506,10 @@ export default function Chessboard() {
                                 const isLegalTarget = legalTargetSquares.has(squareId);
                                 const isBeingDragged = dragState?.from === squareId;
                                 const isDragTarget = Boolean(dragState && dragState.over === squareId && dragState.from !== squareId);
+                                const pickable = Boolean(piece) && mayPickUp({
+                                    pieceColor: piece?.color ?? '', live: viewIndex === -1 && !gameOverResult && !spectatingGameId,
+                                    opponentGame, myColor, turn: currentGame.turn(),
+                                });
                                 // Opponent move animation: the piece already stands on its square and slides there from the old one
                                 // (an offset in squares), so the board squares always show the real position.
                                 const slide = moveAnim?.to === squareId ? (() => {
@@ -1562,19 +1566,12 @@ export default function Chessboard() {
                                         {piece && !isBeingDragged && (
                                             <div
                                                 onPointerDown={(e) => {
-                                                    if ((e.pointerType === 'mouse' && e.button !== 0) || viewIndex !== -1 || gameOverResult) return;
+                                                    if (e.pointerType === 'mouse' && e.button !== 0) return;
                                                     // "Clicks only" (task 18.4): no dragging, a move is a click on the piece and on the square.
                                                     if (boardPrefs.moveInput === 'click') return;
-                                                    // A spectator does not move pieces (and does not set premoves on someone else's board).
-                                                    if (spectatingGameId) return;
-                                                    const turnChar = currentGame.turn();
-                                                    const myColorChar = myColor === 'white' ? 'w' : 'b';
-
-                                                    if (gameOnBoard) {
-                                                        if (piece.color !== myColorChar) return;
-                                                    } else {
-                                                        if (piece.color !== turnChar) return;
-                                                    }
+                                                    // Not on a past move or a finished game, not by a spectator (someone else's board), and only
+                                                    // one's own pieces in a game, the side to move's on the free board (mayPickUp).
+                                                    if (!pickable) return;
 
                                                     e.stopPropagation();
                                                     if ((currentGame.turn() === 'w' ? 'white' : 'black') === myColor) {
@@ -1597,13 +1594,7 @@ export default function Chessboard() {
                                                 } : undefined}
                                                 data-hidden={blindVisible && !blindVisible.has(squareId) ? 'true' : undefined}
                                                 className={`relative w-full h-full p-[1.5%] z-20 transition-transform duration-75 ${blindVisible && !blindVisible.has(squareId) ? 'opacity-0' : ''} ${
-                                                    viewIndex === -1 && !gameOverResult && !spectatingGameId && (
-                                                        opponentGame
-                                                            ? piece.color === (myColor === 'white' ? 'w' : 'b')
-                                                            : piece.color === currentGame.turn()
-                                                    )
-                                                        ? 'cursor-grab active:cursor-grabbing hover:scale-[1.03]'
-                                                        : ''
+                                                    pickable ? 'cursor-grab active:cursor-grabbing hover:scale-[1.03]' : ''
                                                 }`}
                                             >
                                                 {renderPieceSvg(piece)}

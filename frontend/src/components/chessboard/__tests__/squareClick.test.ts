@@ -3,7 +3,7 @@
 // turn and on the free board it selects a piece of the side to move, moves, or makes a quick move.
 
 import {describe, expect, it} from 'vitest';
-import {squareClickAction, type SquareClickInput} from '../squareClick';
+import {mayPickUp, squareClickAction, type SquareClickInput} from '../squareClick';
 
 const board = (pieces: Record<string, 'w' | 'b'>) => (square: string) => (pieces[square] ? {color: pieces[square]} : null);
 const LIVE = board({e2: 'w', g1: 'w', e7: 'b'});
@@ -67,5 +67,25 @@ describe('squareClickAction', () => {
         const free = {inGame: false, freeBoard: true, turn: 'b' as const};
         expect(squareClickAction(input({...free, square: 'e7'}))).toEqual({kind: 'select', square: 'e7'});
         expect(squareClickAction(input({...free, selected: 'e7', square: 'e5'}))).toEqual({kind: 'move', from: 'e7', to: 'e5'});
+    });
+});
+
+describe('mayPickUp (step 41)', () => {
+    const own = {pieceColor: 'w', live: true, opponentGame: true, myColor: 'white' as const, turn: 'b' as const};
+
+    it("in one's own game only one's own pieces, on either turn (premoves)", () => {
+        expect(mayPickUp(own)).toBe(true);
+        expect(mayPickUp({...own, turn: 'w'})).toBe(true);
+        expect(mayPickUp({...own, pieceColor: 'b'})).toBe(false);
+    });
+
+    it("on the free board the side to move's pieces", () => {
+        const free = {...own, opponentGame: false};
+        expect(mayPickUp({...free, pieceColor: 'b'})).toBe(true);
+        expect(mayPickUp({...free, pieceColor: 'w'})).toBe(false);
+    });
+
+    it('nothing on a past move, a finished game or someone else\'s board', () => {
+        expect(mayPickUp({...own, live: false})).toBe(false);
     });
 });

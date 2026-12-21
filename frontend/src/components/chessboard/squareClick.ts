@@ -4,6 +4,7 @@
 // move, makes a move from the selected piece, or - with "quick move" on (task 18.4) - makes the only move to that square.
 // A click on the selected piece releases it; any click closes an open promotion window first. The board guards the rest
 // (a shown past move, a finished or paused game, the tap's echo click) before asking; it carries out the answer.
+// Which pieces the player may pick up to drag (and that show the grab cursor) is mayPickUp (step 41).
 
 /** The colour of a piece on a square ('w' / 'b'); null or undefined - an empty square. */
 type PieceAt = (square: string) => { color: string } | null | undefined;
@@ -34,6 +35,22 @@ export interface SquareClickInput {
     premovePieceAt: PieceAt;
     premoveSet: boolean;
     quickMove: boolean;
+}
+
+export interface PickUpInput {
+    pieceColor: string;
+    /** The live position is shown (not a past move), the game is not over, and the player is not watching someone's game. */
+    live: boolean;
+    /** One's own game with an opponent: only one's own pieces; on the free board the side to move. */
+    opponentGame: boolean;
+    myColor: 'white' | 'black';
+    turn: 'w' | 'b';
+}
+
+/** A piece the player may pick up: on the live position of their own game - their own (premoves too), on the free board the side to move's. */
+export function mayPickUp(p: PickUpInput): boolean {
+    if (!p.live) return false;
+    return p.pieceColor === (p.opponentGame ? (p.myColor === 'white' ? 'w' : 'b') : p.turn);
 }
 
 export function squareClickAction(input: SquareClickInput): SquareClick {
