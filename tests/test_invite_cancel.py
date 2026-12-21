@@ -107,3 +107,37 @@ async def test_someone_elses_withdrawal_removes_nothing(client, db_session, test
 
     assert await direct_challenge.withdraw(db_session, test_user_2.id, invite["code"]) is False
     assert (await notifications.latest(db_session, test_user_2.id))["unread"] == 1
+
+
+async def test_past_the_cap_the_oldest_links_are_withdrawn_and_the_newest_stay(test_user_1, test_user_2):
+    """
+    Task 39.108 (cold audit 21.12): every link lived its full 15 minutes, so one account could hold ~1800 of them in a
+    Redis without eviction. Past INVITE_MAX_LIVE the oldest are withdrawn - nothing is refused, and another author's
+    links are not touched.
+    """
+    from src.services.matchmaker import INVITE_MAX_LIVE
+
+    other = await matchmaker.create_private_invite(test_user_2.id, test_user_2.username, 1500, *TC)
+    codes = [(await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC))["code"]
+             for _ in range(INVITE_MAX_LIVE + 3)]
+
+    assert [await matchmaker.get_private_invite(code) is not None for code in codes] == \
+        [False] * 3 + [True] * INVITE_MAX_LIVE
+    assert await matchmaker.accept_private_invite(codes[0], test_user_2.id) is None
+    assert await matchmaker.get_private_invite(other["code"]) is not None
+
+
+async def test_dead_links_leave_the_count_so_they_never_push_out_a_live_one(test_user_1, monkeypatch):
+    """39.108: links past their lifetime leave the author's index, and accepted ones are evicted first (the oldest)."""
+    from src.services.matchmaker import INVITE_MAX_LIVE, INVITE_TTL_S
+
+    now = [1_000_000.0]
+    monkeypatch.setattr(matchmaker, "clock", lambda: now[0])
+    for _ in range(INVITE_MAX_LIVE):
+        await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+    now[0] += INVITE_TTL_S + 1
+    fresh = [(await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC))["code"]
+             for _ in range(INVITE_MAX_LIVE)]
+
+    assert all([await matchmaker.get_private_invite(code) is not None for code in fresh])
+    assert await matchmaker.redis.zcard(f"invites_by:{test_user_1.id}") == INVITE_MAX_LIVE

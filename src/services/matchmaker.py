@@ -30,7 +30,9 @@ Where the data lives. Redis:
   pruned under WATCH on leave and on a lobby read (task 42.5 - it used to grow without bound);
 - ``matchmaking:reserve:{user_id}`` -- the player's reservation while a game starts (lives RESERVATION_TTL_MS);
 - ``invite:{code}`` -- an invitation by link (JSON, lives INVITE_TTL_S); ``target_ids`` in it -- the players it was sent
-  to as a direct challenge (address_invite): an accept by one of them rechecks contact_rules.may_invite (task 51.5).
+  to as a direct challenge (address_invite): an accept by one of them rechecks contact_rules.may_invite (task 51.5);
+- ``invites_by:{user_id}`` -- the author's link codes (ZSET, score - the moment the link dies): past INVITE_MAX_LIVE the
+  oldest are withdrawn (task 39.108); the expired ones leave it on the next link.
 PostgreSQL: the game record is created in ``games``; players' ratings are read from ``users`` by time control
 category (src/services/rating.classify_time_control). The state of a running game in Redis is created by
 src/services/game_state.py (``initialize_game``). Player actions come from src/api/websockets.py.
@@ -86,6 +88,9 @@ RESERVATION_TTL_MS = 15_000
 START_SETTLE_S = 2.0
 START_SETTLE_POLL_S = 0.05
 INVITE_TTL_S = 900  # an invitation by link is valid for 15 minutes
+# The most links one author keeps alive at once (task 39.108): past it the oldest is withdrawn, nothing is refused. It
+# bounds what one account holds in Redis, which runs without eviction - a full memory stops the games' state too.
+INVITE_MAX_LIVE = 20
 # How many times address_invite rereads a link another client wrote between its read and its write (WATCH/MULTI).
 INVITE_ADDRESS_ATTEMPTS = 3
 UNBOUNDED_MAX_RATING = 10_000  # the upper bound of the "unlimited" range (above any rating)
@@ -1025,8 +1030,8 @@ class Matchmaker:
         An invitation by link: a code with the game parameters (time control, colour, type, odds, variant) is stored in Redis
         (``invite:{code}``) until accepted or until INVITE_TTL_S expires. Unknown colour, odds and variant values
         are replaced with defaults rather than rejected. The code is up to 8 letters and digits. The player's previous
-        invitations
-        are not revoked by this method: each lives until its own expiry.
+        invitations live until their own expiry, except past INVITE_MAX_LIVE: then the oldest are withdrawn
+        (_keep_live_invites_capped).
         """
         await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         from src.services.odds import GIVERS, KINDS
@@ -1064,9 +1069,28 @@ class Matchmaker:
         }
         # The moment the link dies travels with it: a link put back after a refused start keeps only its remaining time
         # (task 42.18 - with a fresh full lifetime every refusal, a link could be kept alive forever).
-        payload["expires_at"] = self.clock() + INVITE_TTL_S
+        expires_at = self.clock() + INVITE_TTL_S
+        payload["expires_at"] = expires_at
         await self.redis.set(f"invite:{code}", json.dumps(payload), ex=INVITE_TTL_S)
+        await self._keep_live_invites_capped(int(user_id), code, expires_at)
         return payload
+
+    async def _keep_live_invites_capped(self, user_id: int, code: str, expires_at: float) -> None:
+        """
+        Adds the new code to the author's index and withdraws the oldest links past INVITE_MAX_LIVE (task 39.108). The
+        expired codes leave the index first, so a dead link never pushes out a live one. Two links created at once may
+        both see the same surplus: ZREM is the single winner, so each old link is withdrawn once (cancel_private_invite,
+        which also stops a refused start from putting it back).
+        """
+        index = f"invites_by:{user_id}"
+        async with self.redis.pipeline(transaction=True) as pipe:  # the index never exists without its expiry (G-6)
+            pipe.zadd(index, {code: expires_at})
+            pipe.zremrangebyscore(index, 0, self.clock())
+            pipe.expire(index, INVITE_TTL_S)
+            await pipe.execute()
+        for old in await self.redis.zrange(index, 0, -(INVITE_MAX_LIVE + 1)):
+            if await self.redis.zrem(index, old):
+                await self.cancel_private_invite(old, user_id)
 
     async def get_private_invite(self, code: str) -> JsonObject | None:
         """The invitation parameters by code without consuming it; None -- no such code or it has expired."""
