@@ -95,6 +95,7 @@ import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
 import {nextOpponent, opponentPool} from './chessboard/nextOpponent';
 import {squareClickAction} from './chessboard/squareClick';
+import {shownPosition} from './chessboard/viewNavigation';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -881,14 +882,7 @@ export default function Chessboard() {
     const startFen = customStartFen(game);
 
     // Position on screen: the live one or, when viewing history, restored by replaying moves from the start of the game.
-    const currentGame = viewIndex === -1 ? game : (() => {
-        const tg = startFen ? new Chess(startFen) : new Chess();
-        const limit = viewIndex === -2 ? -1 : viewIndex;
-        for (let i = 0; i <= limit; i++) {
-            if (history[i]) tg.move(history[i]);
-        }
-        return tg;
-    })();
+    const currentGame = shownPosition(game, history, viewIndex, startFen);
     // While premoves are set, the board shows pieces on their squares (a premove chain, task B.2).
     const boardState = (viewIndex === -1 && premoves.length > 0 ? premoveView : currentGame).board();
     // The player's right-button marks (task B.1); cleared when the position changes. While a premove is set or a
