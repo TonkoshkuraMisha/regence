@@ -933,6 +933,25 @@ describe('useGameSocket: player actions', () => {
         vi.useRealTimers();
     });
 
+    it('a search the server refused is not joined again over HTTP by the socket fallback (48.13 step 96)', async () => {
+        // The refusal ends the search at once for the fallback too: it used to read a ref that only followed the screen
+        // after a render, and put the player back in the queue the server had just refused.
+        vi.useFakeTimers();
+        const fetchMock = stubFetch();
+        const {result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        fetchMock.mockClear();
+        await act(async () => result.current.startMatchmaking());
+        await emit('error', {event: 'error', code: 'invalid_time_control', params: {}, message: 'Invalid time control'});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+        expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/matchmaking/join'))).toBe(false);
+        vi.useRealTimers();
+    });
+
     it('accepting a challenge offline: HTTP; an answer with a snapshot puts the game, an HTTP failure is written to the console', async () => {
         stubFetch((url) => (url.includes('/matchmaking/accept/') ? {...MATCH} : undefined));
         socket.isOnline.mockReturnValue(false);

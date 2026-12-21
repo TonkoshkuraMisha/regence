@@ -360,6 +360,19 @@ export function useGameSocket({
     }, [isSearching]);
     // Parameters of the current search, to put the challenge back in the lobby after a WebSocket reconnect.
     const searchParamsRef = useRef<SearchTerms | null>(null);
+    // The search starts and ends here only: its terms, the ref the socket handlers read and the screen change together,
+    // so no handler sees a search the screen already ended (the effect above only follows the state after a render).
+    const startSearching = useCallback((terms: SearchTerms) => {
+        searchParamsRef.current = terms;
+        isSearchingRef.current = true;
+        setIsSearching(true);
+        setLobbyTab('lobby');
+    }, [setIsSearching, setLobbyTab]);
+    const stopSearching = useCallback(() => {
+        searchParamsRef.current = null;
+        isSearchingRef.current = false;
+        setIsSearching(false);
+    }, [setIsSearching]);
     // When the player last ended a search themselves: a lobby poll already in flight may still list the withdrawn
     // challenge, and resumeSearch must not bring it back. Monotonic (performance.now()), never ended before.
     const searchEndedAtRef = useRef(Number.NEGATIVE_INFINITY);
@@ -457,11 +470,9 @@ export function useGameSocket({
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
             spectatingRef.current = null;
         }
-        searchParamsRef.current = null;
-        isSearchingRef.current = false;
+        stopSearching();
         missingActivePollsRef.current = 0;
 
-        setIsSearching(false);
         setSpectatingGameId(null);
         setCreatedInviteCode(null);
         setShowInvitePanel(false);
@@ -529,7 +540,7 @@ export function useGameSocket({
     }, [playAudio, navigate, later, gameIdRef, myColorRef, stateVersionRef, moveStartTime, forgetPreviousGame,
         exitBotGame, resetLowTimeWarning, setGameId, setMyColor,
         setSpectatingGameId, setWhitePlayer, setBlackPlayer, setDrawOfferStatus, setHourglass, setIsRatedGame,
-        setIsSearching, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode, showLivePosition]);
+        setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode, showLivePosition, stopSearching]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
@@ -766,9 +777,7 @@ export function useGameSocket({
         // a challenge or an invitation only says it, so the player can try again.
         const handleActionExpired = (data: {action?: unknown}) => {
             if (data.action === 'join_queue') {
-                searchParamsRef.current = null;
-                isSearchingRef.current = false;
-                setIsSearching(false);
+                stopSearching();
             } else if (data.action === 'offer_rematch') {
                 setRematchStatus('none');
             } else if (data.action === 'spectate_game') {
@@ -793,10 +802,7 @@ export function useGameSocket({
             }
             if (plan.forgetWatchRequest) spectateAskedRef.current = null;
             if (plan.leaveWatchedGame) clearWatchedGame();
-            if (plan.endSearch) {
-                searchParamsRef.current = null;
-                setIsSearching(false);
-            }
+            if (plan.endSearch) stopSearching();
             if (plan.takeBackMove) {
                 clearPremove();
                 playAudio('illegal');
@@ -827,10 +833,10 @@ export function useGameSocket({
             [ACTION_EXPIRED_EVENT]: handleActionExpired,
         });
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, copyInviteLink, concludeGame,
-        isCurrentGameEvent, isOwnGameEvent, forgetPreviousGame, clearWatchedGame, showLivePosition,
+        isCurrentGameEvent, isOwnGameEvent, forgetPreviousGame, clearWatchedGame, showLivePosition, stopSearching,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
         clearPremove, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
-        setBlackPlayer, setDrawOfferStatus, setRematchStatus, setHourglass, setIsRatedGame, setIsSearching,
+        setBlackPlayer, setDrawOfferStatus, setRematchStatus, setHourglass, setIsRatedGame,
         setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
 
     // The page was opened by an invitation link /challenge/{code}: we accept the invitation (accept_invite) and remove
@@ -909,18 +915,15 @@ export function useGameSocket({
         gameOverResultRef.current = null;
         setGameOverResult(null);
         setRatingInfo(null);
-        isSearchingRef.current = true;
-        setIsSearching(true);
-        setLobbyTab('lobby');
+        // The terms are built once: the socket join, its HTTP repeat and the reconnect re-join all send these.
+        const terms: SearchTerms = {...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds), rated: ratedChoice};
+        startSearching(terms);
         setDrawOfferStatus(status(ratedChoice ? 'status.challengePublishedRated' : 'status.challengePublishedCasual', {
             timeControl: effectiveIncSeconds > 0
                 ? messageParam('timeControl.minutesIncrement', {base: effectiveWhiteBaseMinutes, inc: effectiveIncSeconds})
                 : messageParam('timeControl.minutes', {base: effectiveWhiteBaseMinutes}),
         }));
 
-        // The terms are built once: the socket join, its HTTP repeat and the reconnect re-join all send these.
-        const terms: SearchTerms = {...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds), rated: ratedChoice};
-        searchParamsRef.current = terms;
         // One channel at a time (review 03.12.2026, C-15): the socket when it is open, otherwise HTTP - a queued socket
         // message would be sent again on reconnect and race the HTTP request. A socket can look open while the network
         // is gone (a sleeping laptop): if no game started and the search is still on after SOCKET_FALLBACK_MS, the join
@@ -935,7 +938,7 @@ export function useGameSocket({
         await joinOverHttp(terms);
     }, [
         gameIdRef, setGameId, exitBotGame, resetLowTimeWarning, setPendingPromotion, clearPremove,
-        setGameOverResult, setRatingInfo, setIsSearching, setLobbyTab,
+        setGameOverResult, setRatingInfo, startSearching,
         setDrawOfferStatus, effectiveWhiteBaseMinutes, effectiveIncSeconds, clearWatchedGame,
         ratedChoice, fallbackLater, joinOverHttp, gameOverResultRef,
     ]);
@@ -943,26 +946,21 @@ export function useGameSocket({
 
 
     const cancelMatchmaking = useCallback(async () => {
-        searchParamsRef.current = null;
+        stopSearching();
         searchEndedAtRef.current = performance.now();
-        isSearchingRef.current = false;
-        setIsSearching(false);
         setDrawOfferStatus(null);
         gameSocket.send('leave_queue', {});
         if (getToken()) {
             apiResponse(`/profile/matchmaking/leave`, {method: 'POST'}).catch(quietFailure('leave the matchmaking queue'));  // the socket message above already left it
         }
-    }, [setIsSearching, setDrawOfferStatus]);
+    }, [stopSearching, setDrawOfferStatus]);
 
     const resumeSearch = useCallback((params: SearchTerms) => {
         if (isSearchingRef.current || gameIdRef.current) return;
         if (performance.now() - searchEndedAtRef.current < RESUME_AFTER_CANCEL_MS) return;
         // The reconnect re-join (on "connected") uses these, so the challenge keeps its terms.
-        searchParamsRef.current = params;
-        isSearchingRef.current = true;
-        setIsSearching(true);
-        setLobbyTab('lobby');
-    }, [gameIdRef, setIsSearching, setLobbyTab]);
+        startSearching(params);
+    }, [gameIdRef, startSearching]);
 
     /** Accepting a challenge over HTTP (no socket, or the socket did not deliver); the answer's game is applied. */
     const acceptOverHttp = useCallback(async (targetUserId: number) => {
