@@ -1,7 +1,6 @@
 # --- FILE: tests/test_arena_swiss.py ---
 """Swiss between humans (task 17.2): first round with a bye, round advancement on game completion, tournament end."""
 
-import contextlib
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -122,8 +121,12 @@ async def test_a_reconciled_abort_also_starts_the_next_round(db_session, swiss, 
 
 
 @pytest.mark.parametrize("send_fails", [False, True])
-async def test_the_next_round_starts_after_game_over_even_if_a_send_fails(db_session, swiss, send_fails):
-    """Review of 42.14: with a connection manager the round follows game_over, and a failed send does not stop it."""
+async def test_the_next_round_starts_after_game_over_even_if_a_send_fails(db_session, swiss, send_fails, caplog):
+    """
+    Review of 42.14: with a connection manager the round follows game_over, and a failed send does not stop it. Since task
+    39.105 the sends run off the timeout pass, so a failed one is logged rather than raised, and the other player still
+    gets game_over.
+    """
     item, _third = swiss
     await arena.advance_swiss(db_session, item)
     await db_session.commit()
@@ -139,9 +142,9 @@ async def test_the_next_round_starts_after_game_over_even_if_a_send_fails(db_ses
         async def broadcast_to_spectators(self, game_id, payload):
             sent.append(payload["event"])
 
-    with pytest.raises(ConnectionError) if send_fails else contextlib.nullcontext():
-        await state_manager.check_first_move_abort_timeout(db_session, first[0].game_id, Manager(), timeout_ms=0)
-    assert sent[0] == "game_over"
+    assert await state_manager.check_first_move_abort_timeout(db_session, first[0].game_id, Manager(), timeout_ms=0)
+    assert sent == ["game_over", "game_over", "game_over"]   # both players, then the spectators
+    assert ("failed: socket closed" in caplog.text) == send_fails
     await db_session.refresh(item)
     assert item.current_round == 2
 

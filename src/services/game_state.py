@@ -41,7 +41,9 @@ without a move,
 a no-show for the first move (30 s, or the mover's clock when shorter - first_move_abort_ms, task 42.4: always an
 unrated abort, never a flag) and an abandoned game (abandon_timeout_ms: 3 min in bullet and blitz, 5 in rapid,
 10 in classical) are handled by the
-loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come. Before that
+loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come - at most
+TIMEOUT_PASS_MAX_GAMES per pass, oldest first; the game_over sends and the follow-ups after them run in the background and
+the reconciliation in its own task, so a stuck tab or a slow round never delays another game's flag (task 39.105). Before that
 the remaining player may claim a win or a draw once the opponent has been gone claim_after_ms (task 41.4, abandon_claim;
 the WebSocket action claim_abandoned).
 Only one claimant can finish a game (claim_game_end). finish_game records the result: rating
@@ -58,6 +60,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from datetime import UTC
+from functools import partial
 from typing import Any, Protocol
 
 import chess
@@ -156,6 +159,12 @@ CLAIM_DRAW = "draw"
 # a crashed leader loses the role in no more than TIMEOUTS_LEADER_TTL_MS.
 TIMEOUTS_LEADER_KEY = "timeouts:leader"
 TIMEOUTS_LEADER_TTL_MS = 3000
+
+# The most due games one timeout pass takes, the oldest deadlines first (task 39.105); the rest wait for the next tick,
+# TIMEOUT_TICK_S later. A pass records each result in the database (tens of ms), so this keeps a pass well inside
+# TIMEOUTS_LEADER_TTL_MS: a longer one let the lease lapse and a second worker start a parallel pass. 20 games per 0.5 s
+# is 40 flags a second.
+TIMEOUT_PASS_MAX_GAMES = 20
 
 # A game on which the timeout check fails is postponed: 1 s, 2 s, 4 s ... up to 30 s.
 TIMEOUT_RETRY_BASE_MS = 1000
@@ -676,9 +685,12 @@ class GameStateManager:
         self.clock: Clock = SystemClock()
         # The post-game follow-ups and the clock_sync sends after an outage (42.17) running in the background (task
         # 43.13, P2-05): kept so they are not collected, and awaited at shutdown (settle_followups). followups_inline -
-        # run the post-game follow-ups in the caller instead (the test default).
+        # run the post-game follow-ups in the caller instead (the test default). The timeout pass's game_over sends and
+        # the follow-ups after them run there too (task 39.105).
         self._followups: set[asyncio.Task[None]] = set()
         self.followups_inline = False
+        # The Redis/DB reconciliation the timeout loop runs as its own task (task 39.105): at most one at a time.
+        self._reconcile_task: asyncio.Task[None] | None = None
 
     def _get_key(self, game_id: int) -> str:
         return f"game:{game_id}:state"
@@ -1709,13 +1721,43 @@ class GameStateManager:
             # Only for a result recorded now: a repeated call (a game already recorded, or none) has nothing to follow.
             if not recorded:
                 return
-            if self.followups_inline:
-                await self._after_finish(game_id, rated)
-                return
-            task = asyncio.create_task(self._after_finish(game_id, rated), name=f"followup:{game_id}")
-            self._followups.add(task)
-            task.add_done_callback(self._followups.discard)
+            await self._in_background(self._after_finish(game_id, rated), f"followup:{game_id}")
         return updates, followup
+
+    async def _in_background(self, work: Coroutine[Any, Any, None], name: str) -> None:
+        """
+        Starts work as a background task kept in _followups (awaited at shutdown by settle_followups) and returns at once;
+        with followups_inline (the test default) awaits it here instead. The work logs its own failures.
+        """
+        if self.followups_inline:
+            await work
+            return
+        task = asyncio.create_task(work, name=name)
+        self._followups.add(task)
+        task.add_done_callback(self._followups.discard)
+
+    @staticmethod
+    async def _deliver_game_over(manager: GameNotifier | None, game_id: int, player_ids: tuple[int, int],
+                                 payload: JsonObject, then: Callable[[], Awaitable[None]]) -> None:
+        """
+        game_over to both players at once and then to the spectators; after it `then` - the follow-up that must come after
+        game_over, such as the next Swiss round (task 39.11) - even if a send failed. The two sends run together (task
+        39.105): a stuck tab holds a send up to WS_SEND_TIMEOUT_S, and it used to hold the other player's game_over behind
+        it. A failed send is logged - the result is already recorded. Without a connection manager only `then` runs.
+        """
+        try:
+            if manager is not None:
+                sends = await asyncio.gather(*(manager.send_personal_message(payload, uid) for uid in player_ids),
+                                             return_exceptions=True)
+                for uid, outcome in zip(player_ids, sends, strict=True):
+                    if isinstance(outcome, BaseException):
+                        logger.error("game_over of game %s to player %s failed: %s", game_id, uid, outcome)
+                if hasattr(manager, "broadcast_to_spectators"):
+                    await manager.broadcast_to_spectators(game_id, payload)
+        except Exception:
+            logger.exception("game_over of game %s to its spectators failed", game_id)
+        finally:
+            await then()
 
     async def settle_followups(self) -> None:
         """Waits for the post-game follow-ups and clock_sync sends still running (a shutdown, tests)."""
@@ -2104,20 +2146,39 @@ class GameStateManager:
         """
         An endless loop, every TIMEOUT_TICK_S: if this process is the leader, it checks games whose deadline has come (flag,
         no-show, abandoned game) and periodically reconciles Redis with the database. The heartbeat is not its job
-        (heartbeat_loop).
+        (heartbeat_loop). The reconciliation runs as its own task (task 39.105): it reads every running game one by one, and
+        the flags of the next ticks used to wait behind it. A reconciliation still running when the loop stops is cancelled
+        with it.
         """
-        while True:
-            try:
-                if await self._hold_timeouts_leadership():
-                    await self.check_timeouts_once(manager)
-                    await self.sync_pending_games()
-                    await self._maybe_reconcile(manager)
-            except Exception:
-                # Only failures of the pass itself get here (Redis unavailable and so on);
-                # errors of individual games are isolated in check_timeouts_once.
-                logger.exception("Error in check_timeouts_loop")
+        try:
+            while True:
+                try:
+                    if await self._hold_timeouts_leadership():
+                        await self.check_timeouts_once(manager)
+                        await self.sync_pending_games()
+                        self._start_reconciliation(manager)
+                except Exception:
+                    # Only failures of the pass itself get here (Redis unavailable and so on);
+                    # errors of individual games are isolated in check_timeouts_once.
+                    logger.exception("Error in check_timeouts_loop")
 
-            await asyncio.sleep(TIMEOUT_TICK_S)
+                await asyncio.sleep(TIMEOUT_TICK_S)
+        finally:
+            if self._reconcile_task is not None:
+                self._reconcile_task.cancel()
+
+    def _start_reconciliation(self, manager: GameNotifier) -> None:
+        """Starts _maybe_reconcile as its own task, unless the last one is still running (one at a time)."""
+        if self._reconcile_task is not None and not self._reconcile_task.done():
+            return
+        self._reconcile_task = asyncio.create_task(self._reconcile_logged(manager), name="reconcile")
+
+    async def _reconcile_logged(self, manager: GameNotifier) -> None:
+        """_maybe_reconcile with its failure logged: it runs as a task, and a task must never fail silently."""
+        try:
+            await self._maybe_reconcile(manager)
+        except Exception:
+            logger.exception("Redis/DB reconciliation failed")
 
     async def check_timeouts_once(self, manager: GameNotifier, now_ms: int | None = None) -> None:
         """
@@ -2131,9 +2192,13 @@ class GameStateManager:
         tick everything repeated -- flags and aborts stopped working in all games at once.
         A game that fails over and over is postponed with a growing pause, but not dropped:
         on a temporary DB failure otherwise all running games would be lost.
+
+        At most TIMEOUT_PASS_MAX_GAMES games, the oldest deadlines first (task 39.105): the rest wait for the next tick. The
+        pass only claims and records; the game_over sends and the follow-ups after them run in the background, so a stuck
+        tab or a Swiss round to pair never holds the flags of other games.
         """
         now_ms = self.clock.now_ms() if now_ms is None else now_ms
-        due_game_ids = await self.redis.zrangebyscore(GAME_DEADLINES_KEY, 0, now_ms)
+        due_game_ids = await self.redis.zrangebyscore(GAME_DEADLINES_KEY, 0, now_ms, start=0, num=TIMEOUT_PASS_MAX_GAMES)
 
         # Failure counters of games that are no longer active (finished another way) are not needed.
         # active_games, not due_game_ids: a game with a deadline that has not come yet must not
@@ -2152,14 +2217,28 @@ class GameStateManager:
 
             failure = self._timeout_failures.get(game_id)
             if failure and now_ms < failure[1]:
+                await self._postpone_deadline(game_id_str, failure[1])
                 continue  # the pause after repeated failures has not passed yet
 
             try:
                 await self._check_game_timeout(game_id, game_id_str, manager, now_ms)
             except Exception:
                 self._record_timeout_failure(game_id, now_ms)
+                await self._postpone_deadline(game_id_str, self._timeout_failures[game_id][1])
             else:
                 self._timeout_failures.pop(game_id, None)
+
+    async def _postpone_deadline(self, game_id_str: str, retry_at_ms: int) -> None:
+        """
+        Moves a failing game's deadline to the end of its pause (task 39.105), so the pass, limited to
+        TIMEOUT_PASS_MAX_GAMES, does not spend its places on games it skips. Only later (GT) and only for a game still
+        listed (XX): a later deadline a move set stays, and a finished game is not put back. A failure is logged - the
+        in-memory pause still skips the game.
+        """
+        try:
+            await self.redis.zadd(GAME_DEADLINES_KEY, {game_id_str: retry_at_ms}, xx=True, gt=True)
+        except Exception:
+            logger.exception("Could not postpone the deadline of game %s", game_id_str)
 
     async def _maybe_reconcile(self, manager: GameNotifier) -> None:
         """Runs the Redis/DB reconciliation no more often than once per RECONCILE_INTERVAL_MS."""
@@ -2246,13 +2325,10 @@ class GameStateManager:
         }
         game_over_payload.update(rating_updates)
 
-        try:
-            await manager.send_personal_message(game_over_payload, white_id)
-            await manager.send_personal_message(game_over_payload, black_id)
-            if hasattr(manager, "broadcast_to_spectators"):
-                await manager.broadcast_to_spectators(game_id, game_over_payload)
-        finally:
-            await followup()  # after game_over, even if a send failed (task 39.11)
+        # game_over and then the follow-up, off the pass (task 39.105): the next due game does not wait for these players.
+        await self._in_background(
+            self._deliver_game_over(manager, game_id, (white_id, black_id), game_over_payload, followup),
+            f"game_over:{game_id}")
 
     async def abort_game(self, db: AsyncSession, game_id: int, guard: StateGuard | None = None) -> JsonObject:
         """
@@ -2426,14 +2502,12 @@ class GameStateManager:
             async with AsyncSessionLocal() as db:
                 rating_updates, followup = await self.finish_game_deferred(db, game_id, result, termination=termination)
             # The regular handler did not manage to broadcast the result -- we tell the players ourselves
-            # (the client survives a repeated game_over, but without it the game "hangs" on the screen).
-            try:
-                await self._notify_reconciled(manager, raw, {
-                    "event": "game_over", "game_id": game_id, "reason": termination, "result": result,
-                    **rating_updates,
-                })
-            finally:
-                await followup()  # after game_over, even if a send failed (task 39.11)
+            # (the client survives a repeated game_over, but without it the game "hangs" on the screen); in the
+            # background, like the timeout pass (task 39.105).
+            await self._in_background(self._deliver_game_over(manager, game_id, (int(raw["white_id"]), int(raw["black_id"])), {
+                "event": "game_over", "game_id": game_id, "reason": termination, "result": result,
+                **rating_updates,
+            }, followup), f"game_over:{game_id}")
             return "finished"
         if status == "aborted":
             white_id, black_id = int(raw["white_id"]), int(raw["black_id"])
@@ -2443,16 +2517,14 @@ class GameStateManager:
                 w_rating, b_rating, counted_no_show = await self._finalize_abort_in_db(
                     db, game_id, white_id, black_id, no_show=side_to_move(raw))
             await self.clear_game_state(game_id)
-            try:
-                await self._notify_reconciled(manager, raw, {
-                    "event": "game_over", "game_id": game_id, "reason": "aborted", "result": "*",
-                    "white_delta": 0, "black_delta": 0,
-                    "white_new_rating": w_rating, "black_new_rating": b_rating,
-                    # An arena no-show is a win for the other side (task 46.5); None outside an arena.
-                    "no_show": counted_no_show,
-                })
-            finally:
-                await self._after_abort(game_id)  # after game_over, even if a send failed
+            # game_over, then the next round - in the background, like the timeout pass (task 39.105).
+            await self._in_background(self._deliver_game_over(manager, game_id, (white_id, black_id), {
+                "event": "game_over", "game_id": game_id, "reason": "aborted", "result": "*",
+                "white_delta": 0, "black_delta": 0,
+                "white_new_rating": w_rating, "black_new_rating": b_rating,
+                # An arena no-show is a win for the other side (task 46.5); None outside an arena.
+                "no_show": counted_no_show,
+            }, partial(self._after_abort, game_id)), f"game_over:{game_id}")
             return "aborted"
 
         # No state (Redis lost) or the game is in_progress again -- nothing to complete:
@@ -2460,25 +2532,14 @@ class GameStateManager:
         await self.redis.zrem(PENDING_FINISH_KEY, str(game_id))
         return None
 
-    @staticmethod
-    async def _notify_reconciled(manager: GameNotifier | None, raw_state: GameState, payload: JsonObject) -> None:
-        """
-        Broadcasts the result to the players and spectators of a completed game; without a connection manager does nothing.
-        """
-        if manager is None:
-            return
-        for key in ("white_id", "black_id"):
-            await manager.send_personal_message(payload, int(raw_state[key]))
-        if hasattr(manager, "broadcast_to_spectators"):
-            await manager.broadcast_to_spectators(payload["game_id"], payload)
-
     async def check_first_move_abort_timeout(self, db: AsyncSession, game_id: int, manager: GameNotifier | None = None,
                                              timeout_ms: int | None = None) -> bool:
         """
         Checks whether timeout_ms (by default first_move_abort_ms: 30 s, or the mover's clock when shorter - task 42.4)
         has expired for the first 2 plies of a game; if it has -- aborts the game (abort_game), broadcasts game_over and
-        then advances a Swiss or match round the game closed (_after_abort, task 42.14). Returns True if the game was
-        aborted.
+        then advances a Swiss or match round the game closed (_after_abort, task 42.14) - both in the background (task
+        39.105): called from the timeout pass, pairing a whole round held every other game's flag. Returns True if the
+        game was aborted.
         """
         state = await self.get_game_state(game_id)
         if not state or state.get("status") != "in_progress":
@@ -2497,29 +2558,25 @@ class GameStateManager:
             return self.clock.now_ms() - int(fresh.get("last_move_at", 0)) >= window
 
         res = await self.abort_game(db, game_id, guard=_still_idle)
-        if res.get("status") == "aborted" and manager is not None:
-            payload = {
-                "event": "game_over",
-                "game_id": game_id,
-                "reason": "aborted",
-                "result": "*",
-                "white_delta": 0,
-                "black_delta": 0,
-                "white_new_rating": res["white_new_rating"],
-                "black_new_rating": res["black_new_rating"],
-            }
-            if res.get("no_show"):
-                payload["no_show"] = res["no_show"]   # an arena win by no-show, not just an abort (task 46.5)
-            try:
-                await manager.send_personal_message(payload, res["white_id"])
-                await manager.send_personal_message(payload, res["black_id"])
-                if hasattr(manager, "broadcast_to_spectators"):
-                    await manager.broadcast_to_spectators(game_id, payload)
-            finally:
-                await self._after_abort(game_id)  # after game_over, even if a send failed
-        elif res.get("status") == "aborted":
-            await self._after_abort(game_id)
-        return res.get("status") == "aborted"
+        if res.get("status") != "aborted":
+            return False
+        payload = {
+            "event": "game_over",
+            "game_id": game_id,
+            "reason": "aborted",
+            "result": "*",
+            "white_delta": 0,
+            "black_delta": 0,
+            "white_new_rating": res["white_new_rating"],
+            "black_new_rating": res["black_new_rating"],
+        }
+        if res.get("no_show"):
+            payload["no_show"] = res["no_show"]   # an arena win by no-show, not just an abort (task 46.5)
+        await self._in_background(
+            self._deliver_game_over(manager, game_id, (res["white_id"], res["black_id"]), payload,
+                                    partial(self._after_abort, game_id)),
+            f"abort:{game_id}")
+        return True
 
 
 state_manager = GameStateManager()
