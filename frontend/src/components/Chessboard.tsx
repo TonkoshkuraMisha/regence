@@ -93,6 +93,7 @@ import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
 import {nextOpponent, opponentPool} from './chessboard/nextOpponent';
+import {squareMarks} from './chessboard/squareMarks';
 import {mayPickUp, squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
@@ -939,6 +940,11 @@ export default function Chessboard() {
         : new Set<string>();
 
     const {ranks: displayedRanks, files: displayedFiles} = boardAxes(isBoardFlipped);
+    // The marks every square shows (chessboard/squareMarks.ts).
+    const squareMarkContext = {
+        selected: selectedSquare, lastMove, lastMoveStyle: boardPrefs.lastMove, premoves, targets: legalTargetSquares,
+        drag: dragState,
+    };
     // Accessibility (task 26.3): the board can be played from the keyboard: button squares with a label "e4, white knight", arrows and
     // Enter/Space (like a click: select a piece, make a move); a hook shared with the puzzle board, useBoardKeyboard.
     const boardKeys = useBoardKeyboard(`${displayedFiles[0]}${displayedRanks[0]}`, isBoardFlipped, handleSquareClick);
@@ -1499,12 +1505,7 @@ export default function Chessboard() {
 
                                 const piece = boardState[rIdx][fIdx];
 
-                                const isSelected = selectedSquare === squareId;
-                                const isLastMove = lastMove && (lastMove.from === squareId || lastMove.to === squareId);
-                                const isPremoveSquare = premoves.some((p) => p.from === squareId || p.to === squareId);
-                                const isLegalTarget = legalTargetSquares.has(squareId);
-                                const isBeingDragged = dragState?.from === squareId;
-                                const isDragTarget = Boolean(dragState && dragState.over === squareId && dragState.from !== squareId);
+                                const marks = squareMarks(squareId, squareMarkContext);
                                 const pickable = Boolean(piece) && mayPickUp({
                                     pieceColor: piece?.color ?? '', live: viewIndex === -1 && !gameOverResult && !spectatingGameId,
                                     opponentGame, myColor, turn: currentGame.turn(),
@@ -1518,7 +1519,7 @@ export default function Chessboard() {
                                         key={squareId}
                                         data-square={squareId}
                                         {...boardKeys.squareProps(squareId)}
-                                        aria-pressed={isSelected}
+                                        aria-pressed={marks.selected}
                                         aria-label={squareLabel(squareId, piece, t as Translate,
                                             Boolean(blindVisible && !blindVisible.has(squareId)))}
                                         onClick={() => handleSquareClick(squareId)}
@@ -1529,26 +1530,26 @@ export default function Chessboard() {
                                     >
                                         <BoardTextureLayer theme={activeTheme} where="square" isDark={isDark}/>
 
-                                        {isLastMove && boardPrefs.lastMove !== 'arrow' && !isSelected && !isPremoveSquare && (
+                                        {marks.lastMoveShade && (
                                             <div className="absolute inset-0 z-10 pointer-events-none" style={{backgroundColor: lastMoveColor(activeTheme)}}/>
                                         )}
 
-                                        {isPremoveSquare && (
+                                        {marks.premove && (
                                             <div
                                                 className="absolute inset-0 bg-rose-500/45 ring-2 ring-inset ring-rose-300/80 z-10 pointer-events-none"/>
                                         )}
 
-                                        {isSelected && (
+                                        {marks.selected && (
                                             <div
                                                 className="absolute inset-0 bg-amber-400/50 ring-2 ring-inset ring-amber-300/80 z-10 pointer-events-none"/>
                                         )}
 
-                                        {isDragTarget && (
+                                        {marks.dropTarget && (
                                             <div data-testid="drag-target"
                                                  className="absolute inset-0 ring-4 ring-inset ring-white/70 z-10 pointer-events-none"/>
                                         )}
 
-                                        {isLegalTarget && (
+                                        {marks.target && (
                                             piece ? (
                                                 <div
                                                     className="absolute inset-0 rounded-full border-[5px] border-black/25 z-30 pointer-events-none m-1"/>
@@ -1558,7 +1559,7 @@ export default function Chessboard() {
                                             )
                                         )}
 
-                                        {piece && !isBeingDragged && (
+                                        {piece && !marks.dragged && (
                                             <div
                                                 onPointerDown={(e) => {
                                                     if (e.pointerType === 'mouse' && e.button !== 0) return;
