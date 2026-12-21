@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor, colorLetter, letterColor,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor, colorLetter, letterColor, winFor,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -294,5 +294,12 @@ describe('colorLetter and letterColor (48.13 step 69)', () => {
         expect(letterColor('w')).toBe('white');
         expect(letterColor('b')).toBe('black');
         expect(letterColor('')).toBe('black');
+    });
+});
+
+describe('winFor (48.13 step 72)', () => {
+    it("is the PGN result of the colour's win", () => {
+        expect(winFor('white')).toBe('1-0');
+        expect(winFor('black')).toBe('0-1');
     });
 });

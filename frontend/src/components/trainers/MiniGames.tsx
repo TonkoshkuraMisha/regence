@@ -20,7 +20,7 @@ import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
-import {letterColor} from '../chessboard/boardUtils';
+import {letterColor, winFor} from '../chessboard/boardUtils';
 
 /** Game codes - the same as the server knows (src/services/mini_games.py); order is the order of the cards. */
 export const MINI_GAMES = ['pawn_war', 'king_pawns', 'queen_vs_pawns', 'rook_vs_pawns', 'capture_flag'] as const;
@@ -123,7 +123,7 @@ export function MiniGamePage() {
             setResult(r.result);
             // A win over the bot counts the course and programme step (auto-credit, services/courseProgress.ts).
             const token = getToken();
-            if (token && mode !== 'hotseat' && r.result === (mySide === 'white' ? '1-0' : '0-1')) {
+            if (token && mode !== 'hotseat' && r.result === winFor(mySide)) {
                 saveLessonProgress(token, miniProgressId(id), {step: 0, steps_total: 1, completed: true}).catch(showFailure('learn.progressNotSaved'));
             }
             setLast(r.bot_move ? uciSquares(r.bot_move) : uciSquares(move));

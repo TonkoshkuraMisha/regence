@@ -58,7 +58,7 @@ import {
     boardAxes, calculateMaterialBalance, cloneChessInstance, colorLetter, customStartFen, FILES,
     finishedPositionResult, getDefaultBoardSize, getMaxViewportBoardSize, isDarkSquare, isPromotionMove,
     MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
-    takeBackPosition, turnColor, validateFen, WIDE_LAYOUT_QUERY,
+    takeBackPosition, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
@@ -713,7 +713,7 @@ export default function Chessboard() {
         if (now.gameId) {
             gameSocket.send('resign', {game_id: now.gameId});
         } else if (now.activeBot) {
-            const res = now.myColor === 'white' ? '0-1' : '1-0';
+            const res = winFor(otherColor(now.myColor));
             setGameOverResult(res);
             setDrawOfferStatus(status('status.resigned', {bot: botNameParam(now.activeBot), result: res}));
             updateSessionStats(res);

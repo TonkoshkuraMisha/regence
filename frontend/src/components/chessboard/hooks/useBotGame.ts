@@ -27,7 +27,7 @@ import {HISTORICAL_BOTS} from '../../../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../../config/champions';
 import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
-import {cloneChessInstance, customStartFen, finishedPositionResult, otherColor, turnColor} from '../boardUtils';
+import {cloneChessInstance, customStartFen, finishedPositionResult, otherColor, turnColor, winFor} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
 import {moveUci, uciMove} from '../../../services/uci';
 import {botClockStarted, clocksAfterGap} from '../../../services/botGameSnapshot';
@@ -703,7 +703,7 @@ export function useBotGame({
         if (!activeBot || gameOverResult) return;
 
         if (whiteTimeMs <= 0 || blackTimeMs <= 0) {
-            const flagWinner = whiteTimeMs <= 0 ? '0-1' : '1-0';
+            const flagWinner = winFor(whiteTimeMs <= 0 ? 'black' : 'white');
             const botName = botNameParam(activeBot);
             clearPremove();
             setPendingPromotion(null);

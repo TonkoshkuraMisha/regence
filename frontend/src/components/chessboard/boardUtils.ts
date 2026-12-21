@@ -124,10 +124,15 @@ export function isPromotionMove(piece: { type: string; color: string }, to: stri
     return piece.type === 'p' && to[1] === (piece.color === 'w' ? '8' : '1');
 }
 
+/** The result where `color` wins, as a PGN result (task 48.13, step 72). */
+export function winFor(color: 'white' | 'black'): '1-0' | '0-1' {
+    return color === 'white' ? '1-0' : '0-1';
+}
+
 /** The result of a position where the game is over: mate - the side that gave it won, otherwise a draw. */
 export function finishedPositionResult(position: Chess): '1-0' | '0-1' | '1/2-1/2' {
     if (!position.isCheckmate()) return '1/2-1/2';
-    return position.turn() === 'w' ? '0-1' : '1-0';
+    return winFor(otherColor(turnColor(position)));
 }
 
 export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; readonly label: string }> = [
