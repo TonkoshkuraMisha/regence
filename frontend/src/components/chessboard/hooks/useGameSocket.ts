@@ -48,6 +48,7 @@ import {
     activePollStep, drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, matchSnapshotStep,
     snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
+import type {SnapshotFields} from '../gameSnapshot';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
@@ -106,6 +107,8 @@ export const RESUME_AFTER_CANCEL_MS = POLL_TIMEOUT_MS + POLL_EVERY_MS;
  * not older than the drift they correct.
  */
 export const CLOCK_RECONCILE_MS = 2000;
+/** How long a passing notice stays (a declined draw, the board's own start message, "link copied") before it clears. */
+const NOTICE_SHOW_MS = 3000;
 
 /** The clock to show after a same-position my-active answer: the server's when the drift is real, else the shown one. */
 export function reconciledClock(shownMs: number, serverMs: number, roundTripMs: number): number {
@@ -524,7 +527,7 @@ export function useGameSocket({
             setDrawOfferStatus(hasIncomingDrawOffer ? DRAW_OFFER_INCOMING : startMessage);
             playAudio('start');
             // We remove only our own message: within 3 s another status could have taken its place.
-            later(() => setDrawOfferStatus(prev => (prev === startMessage ? null : prev)), 3000);
+            later(() => setDrawOfferStatus(prev => (prev === startMessage ? null : prev)), NOTICE_SHOW_MS);
         } else if (hasIncomingDrawOffer) {
             setDrawOfferStatus(DRAW_OFFER_INCOMING);
         } else {
@@ -538,13 +541,18 @@ export function useGameSocket({
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
+    // The clocks an event carries (a move, the end, berserk), each side only when the event names it (step 68).
+    const applyEventClocks = useCallback((data: Pick<SnapshotFields, 'white_time_ms' | 'black_time_ms'>) => {
+        if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
+        if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
+    }, [setWhiteTimeMs, setBlackTimeMs]);
+
     const applyMoveMadeSnapshot = useCallback((data: GameEvent) => {
         // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
         const step = versionStep(data, stateVersionRef.current);
         if (!step.apply) return;
         stateVersionRef.current = step.version;
-        if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
-        if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
+        applyEventClocks(data);
         moveStartTime.current = performance.now();
 
         // One's own Chess960 game runs on its own page, so a 960 position here is a watched game (task 42.16).
@@ -572,7 +580,7 @@ export function useGameSocket({
             concludeGame(data);
         }
     }, [playAudio, concludeGame, myColorRef, stateVersionRef, moveStartTime, setGame, setHistory, setViewIndex,
-        setDrawOfferStatus, setWhiteTimeMs, setBlackTimeMs]);
+        setDrawOfferStatus, applyEventClocks]);
 
     // Connecting to the WebSocket and subscribing to server events; when the board unmounts the subscriptions are removed, but
     // the connection itself stays (there is one per tab and notifications need it too).
@@ -604,8 +612,7 @@ export function useGameSocket({
             if (!isCurrentGameEvent(data)) return;
             setOpponentGone(null);
             concludeGame(data);
-            if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
-            if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
+            applyEventClocks(data);
             // An arena no-show is a win for the other side (task 46.5): said as such, not as "aborted".
             const summary = describeNoShow(data.no_show, isOwnGameEvent(data) ? myColorRef.current : null)
                 ?? describeGameOver(data.result, data.reason);
@@ -615,8 +622,7 @@ export function useGameSocket({
         // Berserk (one's own or the opponent's): new clocks and a mark on the player.
         const handleBerserkEvent = (data: GameEvent) => {
             if (!isCurrentGameEvent(data) || gameOverResultRef.current) return;
-            if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
-            if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
+            applyEventClocks(data);
             setBerserk(berserkFrom(data));
         };
 
@@ -641,7 +647,7 @@ export function useGameSocket({
             if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
             setDrawOfferStatus(DRAW_DECLINED);
             playAudio('decline');
-            later(() => setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawDeclined') ? null : prev)), 3000);
+            later(() => setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawDeclined') ? null : prev)), NOTICE_SHOW_MS);
         };
 
         const handleRematchOffered = (data: GameEvent) => {
@@ -675,7 +681,7 @@ export function useGameSocket({
                 }
                 setInviteCopied(true);
                 playAudio('offer');
-                later(() => setInviteCopied(false), 3000);
+                later(() => setInviteCopied(false), NOTICE_SHOW_MS);
             }
         };
 
@@ -879,7 +885,7 @@ export function useGameSocket({
             gameSocket.off('clock_sync', handleClockSync);
             gameSocket.off(ACTION_EXPIRED_EVENT, handleActionExpired);
         };
-    }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeGame, isCurrentGameEvent, isOwnGameEvent,
+    }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, concludeGame, isCurrentGameEvent, isOwnGameEvent,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
         clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
         setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus, setRematchStatus, setHourglass,
