@@ -39,6 +39,7 @@ export interface LiveGameQuestion {
     stillOn: (question: GameQuestion) => boolean;
 }
 
+/** Keeps the game of the last render and the bot game's generation reader, for questions asked before a wait. */
 export function useLiveGameQuestion(live: LiveGame, generation: () => number): LiveGameQuestion {
     const liveRef = useRef(live);
     liveRef.current = live;
