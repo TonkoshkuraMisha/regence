@@ -44,7 +44,8 @@ import {withTimeLimit} from '../../../services/timeLimit';
 import {isOwnGamePosition, refusalPlan} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
-    drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
+    drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, matchSnapshotStep, snapshotArena,
+    snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
@@ -413,25 +414,17 @@ export function useGameSocket({
     // after a page reload. The position is taken from the server PGN (with move history), and from the FEN if parsing fails.
     // fromSocket: the snapshot is the WebSocket match_found (fresh, in order with the other events), not an HTTP answer.
     const applyMatchFoundSnapshot = useCallback((data: GameEvent, fromSocket = false) => {
-        if (!data || !data.game_id) return;
-        // Fischer Random game (21.3): chess.js cannot replay 960 castling, so the game runs on its own page.
-        if (data.variant === 'chess960') {
+        if (!data) return;
+        // Whether the snapshot applies, the game is new to the board or the shown move stays (gameSnapshot.ts,
+        // matchSnapshotStep); a Fischer Random game (21.3) runs on its own page.
+        const step = matchSnapshotStep(data, gameIdRef.current, stateVersionRef.current, (id) => gameSocket.hasUnansweredMove(id));
+        if (step.kind === 'ignore') return;
+        if (step.kind === 'chess960') {
             navigate('/play/960/live', {state: {match: data}});
             return;
         }
-        const incomingGid = Number(data.game_id);
+        const {gameId: incomingGid, version: ver, isNewMatch, keepBoard} = step;
         const assignedColor: 'white' | 'black' = data.color === 'black' ? 'black' : 'white';
-        const ver = Number(data.state_version || 0);
-        const isNewMatch = gameIdRef.current !== incomingGid;
-        // An older snapshot of the game already on the board (task 43.13, P2-08: a reconnect's snapshot arriving after a
-        // newer move_made) must not take the board back; the same or a newer one is applied. Accepted risk (review of
-        // #828): a game recovered from the database after a Redis loss may carry a lower version than the screen; its
-        // moves then come back through the polls once the version passes the shown one.
-        if (!isNewMatch && data.state_version !== undefined && ver < stateVersionRef.current) return;
-        // One's own move sent from this version and not answered yet (task 39.67): gameSocket sends it again on the new
-        // socket, so a snapshot of the same version - the reconnect's, read before the resent move - does not have it yet.
-        // The board keeps the move instead of taking it back and redoing it a moment later; the rest applies.
-        const keepBoard = !isNewMatch && ver === stateVersionRef.current && gameSocket.hasUnansweredMove(incomingGid);
 
         if (spectatingRef.current) {
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
