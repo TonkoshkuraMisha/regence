@@ -35,7 +35,7 @@ import {
     boardThemeOf,
 } from '../../config/boardAppearance';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
-import {boardAxes, FILES, moveTargets} from '../chessboard/boardUtils';
+import {boardAxes, FILES, isDarkSquare, moveTargets} from '../chessboard/boardUtils';
 
 /** Pieces offered on promotion, in display order. */
 const PROMOTIONS = ['q', 'r', 'b', 'n'] as const;
@@ -268,7 +268,7 @@ export function PuzzleBoard({
                 {ranks.map((rank) => files.map((file) => {
                     const square = `${file}${rank}`;
                     const piece = game.get(square as never);
-                    const dark = (FILES.indexOf(file) + Number(rank)) % 2 === 1;
+                    const dark = isDarkSquare(`${file}${rank}`);
                     const isLast = lastMove && (lastMove.from === square || lastMove.to === square);
                     const isHint = hint && (hint.from === square || hint.to === square);
                     const lifted = Boolean(drag?.moved && drag.from === square);

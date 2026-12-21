@@ -4,7 +4,7 @@
 
 import {describe, expect, it} from 'vitest';
 import {
-    FALLBACK_BASE_TIME_MS, drawStatusAfterMove, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers,
+    FALLBACK_BASE_TIME_MS, drawStatusAfterMove, eventPlayer, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers,
     versionStep,
 } from '../gameSnapshot';
 import {status} from '../status';
@@ -32,6 +32,15 @@ describe('snapshotClocks', () => {
         expect(snapshotClocks({})).toEqual({white: FALLBACK_BASE_TIME_MS, black: FALLBACK_BASE_TIME_MS});
         expect(snapshotClocks({base_time_ms: 0})).toEqual({white: FALLBACK_BASE_TIME_MS, black: FALLBACK_BASE_TIME_MS});
         expect(snapshotClocks({white_time_ms: null as unknown as number, base_time_ms: 60000})).toEqual({white: 0, black: 60000});
+    });
+});
+
+describe('eventPlayer (48.13 step 50)', () => {
+    it('reads one side of an event, with an empty name and the fallback rating when missing', () => {
+        expect(eventPlayer('black', {black_username: 'bo', black_rating: 1610, black_bot: true, black_podium: 1}))
+            .toEqual({username: 'bo', rating: '1610', sponsor: false, podium: 1, bot: true});
+        expect(eventPlayer('white', {})).toEqual({username: '', rating: '1200', sponsor: false, podium: null, bot: false});
+        expect(eventPlayer('white', {white_username: 'new', white_provisional: true}).provisional).toBe(true);
     });
 });
 

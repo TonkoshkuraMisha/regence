@@ -6,6 +6,8 @@
 // (useBotGame); in a game with a person the client only passes the odds kind and who gives it (inviteOddsFields), while the position,
 // time and the "hourglass" move are computed by the server (src/services/odds.py, game_state.py), the client only shows them.
 
+import {otherColor} from './boardUtils';
+
 /** Odds kinds (with a bot and with a person); labels - catalog odds.kinds.*. */
 export const ODDS = ['none', 'knight', 'rook', 'queen', 'pawn', 'time', 'tempo', 'hourglass'] as const;
 export type OddsKind = typeof ODDS[number];
@@ -76,5 +78,5 @@ export function inviteOddsFields(odds: OddsChoice): { odds_kind: string; odds_gi
 /** Who gives the odds by colour: "me" - my colour, "opponent" - the opposite one. */
 export function giverColor(giver: OddsGiver, myColor: 'white' | 'black'): 'white' | 'black' {
     if (giver === 'me') return myColor;
-    return myColor === 'white' ? 'black' : 'white';
+    return otherColor(myColor);
 }

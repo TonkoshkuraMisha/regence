@@ -5,7 +5,7 @@
 // picker. The options come from config/timeControls.ts; nothing is saved between visits.
 
 import {useCallback, useState} from 'react';
-import {ALL_TIME_CONTROLS, DEFAULT_TIME_CONTROL, timeControlCategory} from '../../../config/timeControls';
+import {ALL_TIME_CONTROLS, controlMs, DEFAULT_TIME_CONTROL, timeControlCategory} from '../../../config/timeControls';
 import type {TimeControlOption} from '../../../config/timeControls';
 
 /** The manual minutes and increment before the player changes them. */
@@ -14,7 +14,8 @@ const DEFAULT_MANUAL_INC_SECONDS = 3;
 
 /** The manual option of the category a control falls in; undefined when the catalog has none for it. */
 export function manualControlFor(baseMinutes: number, incSeconds: number): TimeControlOption | undefined {
-    const category = timeControlCategory(Math.round(baseMinutes * 60000), Math.round(incSeconds * 1000));
+    const {baseMs, incrementMs} = controlMs(baseMinutes, incSeconds);
+    const category = timeControlCategory(baseMs, incrementMs);
     return ALL_TIME_CONTROLS.find((option) => option.isManual && option.category === category);
 }
 

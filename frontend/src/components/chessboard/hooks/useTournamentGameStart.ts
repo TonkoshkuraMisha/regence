@@ -6,12 +6,14 @@
 // tournamentControlApplied; the hook keeps the pending game and the link. Source: services/tournaments.ts.
 
 import {useCallback, useEffect, useState} from 'react';
+import {controlMs} from '../../../config/timeControls';
 import type {TournamentGameStart} from '../../../services/tournaments';
 import {NOT_NOW, useRouteIntent} from './useRouteIntent';
 
 /** Whether the board's time control is the tournament game's (minutes and seconds compared as whole milliseconds). */
 export function tournamentControlApplied(game: TournamentGameStart, baseMinutes: number, incSeconds: number): boolean {
-    return Math.round(baseMinutes * 60000) === game.baseTimeMs && Math.round(incSeconds * 1000) === game.incrementMs;
+    const {baseMs, incrementMs} = controlMs(baseMinutes, incSeconds);
+    return baseMs === game.baseTimeMs && incrementMs === game.incrementMs;
 }
 
 export interface TournamentGameStartOptions {

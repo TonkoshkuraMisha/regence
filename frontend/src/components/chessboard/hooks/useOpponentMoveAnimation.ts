@@ -4,8 +4,13 @@
 // stands on the new square and slides onto it from the old one: first {go: false} (the start), on the next frame
 // {go: true} (the transition runs), after MOVE_ANIMATION_MS nothing. Moves paged through, several at once (a snapshot
 // after a reconnect), one's own moves and a board with the animation turned off in the preferences do not animate.
+// Where the sliding piece starts, in squares from its new one, is the pure slideOffset (step 42).
 
 import {useEffect, useRef, useState} from 'react';
+import {squareCenter} from '../CoachArrowsOverlay';
+
+/** One square's share of the board side, in the percent units squareCenter uses. */
+const SQUARE_PERCENT = 12.5;
 
 /** How long the slide is shown; the board's CSS transition takes the same time. */
 export const MOVE_ANIMATION_MS = 240;
@@ -14,6 +19,18 @@ export interface MoveAnimation {
     from: string;
     to: string;
     go: boolean;
+}
+
+/**
+ * The slide of the piece on `square`: how far it starts from its square, in squares (dx to the right, dy down, as drawn
+ * for the orientation), and whether the transition runs. None for any other square or no animation.
+ */
+export function slideOffset(anim: MoveAnimation | null, square: string, flipped: boolean): { dx: number; dy: number; go: boolean } | null {
+    if (anim?.to !== square) return null;
+    const from = squareCenter(anim.from, flipped);
+    const to = squareCenter(anim.to, flipped);
+    if (!from || !to) return null;
+    return {dx: (from.x - to.x) / SQUARE_PERCENT, dy: (from.y - to.y) / SQUARE_PERCENT, go: anim.go};
 }
 
 /** A move of the history, as chess.js gives it: the squares and the colour that made it. */

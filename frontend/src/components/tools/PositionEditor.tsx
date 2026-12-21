@@ -8,7 +8,7 @@ import {useMemo, useState} from 'react';
 import {Chess} from 'chess.js';
 import {Eraser} from 'lucide-react';
 import {useI18n} from '../../i18n';
-import {validateFen} from '../chessboard/boardUtils';
+import {otherColor, validateFen} from '../chessboard/boardUtils';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {STANDARD_FEN} from '../../services/pgnExport';
 import {buttonClasses} from '../ui/Button';
@@ -133,7 +133,7 @@ export function PositionEditor({initialFen, onUse}: Props) {
                 <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => load(STANDARD_FEN)} className={buttonClasses('secondary', 'sm')}>{t('tools.editor.start')}</button>
                     <button type="button" onClick={() => setPlacement({})} data-testid="editor-clear" className={buttonClasses('secondary', 'sm')}>{t('tools.editor.clear')}</button>
-                    <button type="button" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} className={buttonClasses('secondary', 'sm')}>{t('common.flipBoard')}</button>
+                    <button type="button" onClick={() => setOrientation(otherColor)} className={buttonClasses('secondary', 'sm')}>{t('common.flipBoard')}</button>
                 </div>
                 <fieldset className="flex gap-3 items-center">
                     <legend className="sr-only">{t('tools.editor.turn')}</legend>

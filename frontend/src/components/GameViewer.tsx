@@ -27,7 +27,9 @@ import {
     getMaxViewportBoardSize,
     getDefaultBoardSize
 } from './Chessboard';
-import {fittedBoardSize, savedBoardSize, saveBoardSize} from './chessboard/boardUtils';
+import {
+    boardAxes, customStartFen, FILES, fittedBoardSize, isDarkSquare, pairHalfMoves, RANKS, savedBoardSize, saveBoardSize,
+} from './chessboard/boardUtils';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
@@ -36,8 +38,8 @@ import {positionWords, squareLabel} from '../services/a11y/speech';
 import type {Translate} from '../services/a11y/speech';
 import type {GameSource} from '../services/analysis';
 import {useSoundToggle} from '../hooks/useSoundToggle';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
-import {customStartFen, pairHalfMoves} from './chessboard/boardUtils';
 import type {SoundEventType} from '../services/soundEngine';
 import {
     getAnalysisBoardThemeKey,
@@ -52,11 +54,12 @@ import {
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
 import {PieceImage} from './chessboard/PieceImage';
+import {SquareCoordinates} from './chessboard/SquareCoordinates';
+import {CoachArrowsOverlay} from './chessboard/CoachArrowsOverlay';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
 import {PlayerNameLink} from './PlayerNameLink';
 import {coachArrows, coachHighlights, coachText} from '../services/coach';
-import type {CoachArrowKind} from '../services/coach';
 import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
 import {isSummaryKind} from '../services/gameSummary';
 import {XrayOverlay} from './xray/XrayOverlay';
@@ -75,7 +78,7 @@ import type {LibraryAnnotation} from '../services/library';
 import {LibraryAnnotationPanel} from './library/LibraryAnnotationPanel';
 
 import {
-    COACH_ARROW_COLORS, FILES, RANKS, annotatedMoves, chartPoints, computeStaticWhiteEvalCp, evalCpToWhitePercentage,
+    annotatedMoves, chartPoints, computeStaticWhiteEvalCp, evalCpToWhitePercentage,
 } from './gameViewer/viewerModel';
 import type {FullGameAnalysisReport} from './gameViewer/viewerModel';
 import {CoachCommentBox, CriticalMoments, EvalChart, SideStatsCard} from './gameViewer/AnalysisSummary';
@@ -310,15 +313,11 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const navigationRef = useRef({history, viewIndex});
     navigationRef.current = {history, viewIndex};
 
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
-            clearNotes();
-            setShowAppearancePanel(false);
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [clearNotes]);
+    // Esc clears the player's marks and closes the appearance panel (hooks/useEscapeKey.ts).
+    useEscapeKey(() => {
+        clearNotes();
+        setShowAppearancePanel(false);
+    });
 
     // Paging from the keyboard: the shared keys (useMoveNavigationKeys). setViewIndex takes a ready value, not an
     // updater function: React StrictMode calls such a function twice, and its sound would play twice.
@@ -411,8 +410,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const blackRating = gameDataFromState?.black_rating || pgnHeaders.BlackElo || '?';
     const resultStr = gameDataFromState?.result || pgnHeaders.Result || '*';
 
-    const displayedRanks = isFlipped ? [...RANKS].reverse() : RANKS;
-    const displayedFiles = isFlipped ? [...FILES].reverse() : FILES;
+    const {ranks: displayedRanks, files: displayedFiles} = boardAxes(isFlipped);
 
     const topName = isFlipped ? whiteName : blackName;
     const topRating = isFlipped ? whiteRating : blackRating;
@@ -427,17 +425,6 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     const displayDate = gameDisplayDate(gameDataFromState?.pgn_date || pgnHeaders.Date, gameDataFromState?.finished_at,
         language) ?? t('viewer.archivedGame');
-
-    const squareToSvgCoords = (sq: string): { x: number; y: number } | null => {
-        if (!sq || sq.length < 2) return null;
-        const fIdx = displayedFiles.indexOf(sq[0]);
-        const rIdx = displayedRanks.indexOf(sq[1]);
-        if (fIdx === -1 || rIdx === -1) return null;
-        return {
-            x: (fIdx + 0.5) * 12.5,
-            y: (rIdx + 0.5) * 12.5
-        };
-    };
 
     if (loading) {
         return (
@@ -556,8 +543,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 displayedFiles.map((file) => {
                                     const rIdx = RANKS.indexOf(rank);
                                     const fIdx = FILES.indexOf(file);
-                                    const isDark = (rIdx + fIdx) % 2 !== 0;
                                     const squareId = `${file}${rank}`;
+                                    const isDark = isDarkSquare(squareId);
                                     const piece = boardState[rIdx][fIdx];
 
                                     const lastMove = viewIndex >= 0 ? history[viewIndex] : null;
@@ -595,22 +582,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                                 </div>
                                             )}
 
-                                            {file === displayedFiles[0] && (
-                                                <span
-                                                    style={{color: isDark ? activeTheme.coordDark : activeTheme.coordLight}}
-                                                    className="absolute top-0.5 left-1 text-xs font-sans font-bold opacity-90 z-20 pointer-events-none leading-none"
-                                                >
-                                                    {rank}
-                                                </span>
-                                            )}
-                                            {rank === displayedRanks[7] && (
-                                                <span
-                                                    style={{color: isDark ? activeTheme.coordDark : activeTheme.coordLight}}
-                                                    className="absolute bottom-0.5 right-1 text-xs font-sans font-bold opacity-90 z-20 pointer-events-none leading-none"
-                                                >
-                                                    {file}
-                                                </span>
-                                            )}
+                                            <SquareCoordinates file={file} rank={rank} files={displayedFiles} ranks={displayedRanks}
+                                                               isDark={isDark} theme={activeTheme}/>
                                         </div>
                                     );
                                 })
@@ -620,40 +593,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 <XrayOverlay fen={currentGame.fen()} flipped={isFlipped} modes={xray.modes}
                                              side={xray.forOpponent ? (currentGame.turn() === 'w' ? 'b' : 'w') : currentGame.turn()}/>
                             )}
-                            {visibleCoachArrows.length > 0 && (
-                                <svg
-                                    viewBox="0 0 100 100"
-                                    className="absolute inset-0 w-full h-full z-30 pointer-events-none"
-                                >
-                                    <defs>
-                                        {(Object.keys(COACH_ARROW_COLORS) as CoachArrowKind[]).map((kind) => (
-                                            <marker key={kind} id={`coach-arrowhead-${kind}`} markerWidth="3.5"
-                                                    markerHeight="3.5" refX="2.3" refY="1.75" orient="auto">
-                                                <polygon points="0 0, 3.5 1.75, 0 3.5" fill={COACH_ARROW_COLORS[kind]}/>
-                                            </marker>
-                                        ))}
-                                    </defs>
-                                    {visibleCoachArrows.map((arr, idx) => {
-                                        const start = squareToSvgCoords(arr.from);
-                                        const end = squareToSvgCoords(arr.to);
-                                        if (!start || !end) return null;
-                                        return (
-                                            <line
-                                                key={`coach-${arr.kind}-${arr.from}-${arr.to}-${idx}`}
-                                                data-testid={`coach-arrow-${arr.kind}`}
-                                                x1={start.x}
-                                                y1={start.y}
-                                                x2={end.x}
-                                                y2={end.y}
-                                                stroke={COACH_ARROW_COLORS[arr.kind]}
-                                                strokeWidth="2.1"
-                                                strokeLinecap="round"
-                                                markerEnd={`url(#coach-arrowhead-${arr.kind})`}
-                                            />
-                                        );
-                                    })}
-                                </svg>
-                            )}
+                            <CoachArrowsOverlay arrows={visibleCoachArrows} flipped={isFlipped}/>
                             <AnnotationsOverlay arrows={notes.arrows} squares={notes.squares} flipped={isFlipped}
                                                 idPrefix="viewer-notes"/>
                         </div>

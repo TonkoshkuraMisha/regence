@@ -27,7 +27,7 @@ import {HISTORICAL_BOTS} from '../../../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../../config/champions';
 import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
-import {cloneChessInstance, customStartFen, finishedPositionResult} from '../boardUtils';
+import {cloneChessInstance, customStartFen, finishedPositionResult, otherColor, turnColor} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
 import {botClockStarted, clocksAfterGap} from '../../../services/botGameSnapshot';
 import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
@@ -563,7 +563,7 @@ export function useBotGame({
     useEffect(() => {
         if (!activeBot || gameOverResult || game.isGameOver() || holdBot) return;
 
-        const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
+        const currentTurnColor = turnColor(game);
         if (currentTurnColor === myColor) return;
 
         let isCancelled = false;
@@ -635,7 +635,7 @@ export function useBotGame({
 
                     if (moveObj) {
                         const newHistory = nextGame.history({verbose: true});
-                        const botColor: 'white' | 'black' = myColor === 'white' ? 'black' : 'white';
+                        const botColor: 'white' | 'black' = otherColor(myColor);
 
                         applyIncrement(botColor, effectiveIncSeconds);
                         setGame(nextGame);
@@ -730,7 +730,7 @@ export function useBotGame({
         const custom = activeBot === 'custom' ? customOpponentRef.current : null;
         const myColorNow = myColorRef.current;
         const body = {
-            fen: game.fen(), bot_id: activeBot, bot_color: myColorNow === 'white' ? 'black' : 'white',
+            fen: game.fen(), bot_id: activeBot, bot_color: otherColor(myColorNow),
             ...(custom ? (custom.personalityId ? {personality_id: custom.personalityId} : {config: custom.config}) : {}),
         };
         setDrawOfferStatus(status('status.drawOfferSent'));
