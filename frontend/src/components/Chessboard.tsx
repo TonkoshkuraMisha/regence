@@ -618,6 +618,19 @@ export default function Chessboard() {
         },
     });
 
+    // Puts a position on the board as the live one, with no result and nothing pending: no selection, promotion window,
+    // premove or status line. The one rule for a reset board, a take-back and a position loaded from FEN.
+    const showPosition = (position: Chess) => {
+        setGame(position);
+        setHistory(position.history({verbose: true}));
+        setViewIndex(-1);
+        setSelectedSquare(null);
+        setPendingPromotion(null);
+        setPremove(null);
+        setGameOverResult(null);
+        setDrawOfferStatus(null);
+    };
+
     const handleLeaveSpectate = () => {
         if (spectatingGameId) {
             gameSocket.send('leave_spectate', {game_id: spectatingGameId});
@@ -723,15 +736,8 @@ export default function Chessboard() {
         setGameId(null);
         exitBotGame();
         resetLowTimeWarning();
-        setGameOverResult(null);
         setRatingInfo(null);
-        setDrawOfferStatus(null);
-        setSelectedSquare(null);
-        setPendingPromotion(null);
-        setPremove(null);
-        setViewIndex(-1);
-        setGame(new Chess());
-        setHistory([]);
+        showPosition(new Chess());
     };
 
     // A new game started from the "New game" window right after a game against a human leaves that game first, as
@@ -827,14 +833,7 @@ export default function Chessboard() {
             }
         }
         coach.keepMove();
-        setGame(nextGame);
-        setHistory(nextGame.history({verbose: true}));
-        setGameOverResult(null);
-        setDrawOfferStatus(null);
-        setPendingPromotion(null);
-        setPremove(null);
-        setViewIndex(-1);
-        setSelectedSquare(null);
+        showPosition(nextGame);
         playAudio('move');
     };
 
@@ -1203,14 +1202,7 @@ export default function Chessboard() {
     const handleLoadFen = (fen: string): string | null => {
         const error = validateFen(fen);
         if (error) return error;
-        setGame(new Chess(fen.trim()));
-        setHistory([]);
-        setViewIndex(-1);
-        setSelectedSquare(null);
-        setPendingPromotion(null);
-        setPremove(null);
-        setGameOverResult(null);
-        setDrawOfferStatus(null);
+        showPosition(new Chess(fen.trim()));
         setStartFromPosition(true);
         playAudio('move');
         return null;
