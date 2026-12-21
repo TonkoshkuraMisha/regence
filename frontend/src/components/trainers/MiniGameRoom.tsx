@@ -21,6 +21,7 @@ import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {GuestNotice} from '../GuestNotice';
+import {uciSquares} from '../../services/uci';
 
 /** Room polling period (ms): this is how the page learns about the opponent's move, there is no separate channel for rooms. */
 export const POLL_MS = 1000;
@@ -129,7 +130,7 @@ export function MiniGameRoomPage() {
             <div className="w-full max-w-[480px]">
                 <PuzzleBoard fen={room.fen} orientation={room.you === 'black' ? 'black' : 'white'} interactive={myTurn}
                              onMove={() => undefined} onSquare={onSquare} highlights={from ? [from] : []}
-                             lastMove={lastUci ? {from: lastUci.slice(0, 2), to: lastUci.slice(2, 4)} : null}/>
+                             lastMove={lastUci ? uciSquares(lastUci) : null}/>
             </div>
             {room.you && (
                 <div className="flex flex-wrap gap-2">

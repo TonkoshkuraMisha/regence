@@ -10,9 +10,9 @@ import {Chess} from 'chess.js';
 import {ChevronLeft, ChevronRight, GraduationCap} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import type {BoardArrow} from './PuzzleBoard';
-import {toMove} from './puzzleNotation';
 import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /** A single line for step-by-step display (refutation, correct move, solution). */
 export interface ReplayLine {
@@ -36,14 +36,14 @@ export function replayView(startFen: string, line: ReplayLine, ply: number): Rep
     const game = new Chess(startFen);
     let lastMove: ReplayView['lastMove'] = null;
     for (const uci of line.moves.slice(0, ply)) {
-        const move = game.move(toMove(uci));
+        const move = game.move(uciMove(uci));
         lastMove = {from: move.from, to: move.to};
     }
     const next = line.moves[ply];
     return {
         fen: game.fen(),
         lastMove,
-        arrows: next ? [{from: next.slice(0, 2), to: next.slice(2, 4), color: line.color}] : [],
+        arrows: next ? [{...uciSquares(next), color: line.color}] : [],
     };
 }
 

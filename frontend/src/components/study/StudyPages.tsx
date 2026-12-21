@@ -30,6 +30,7 @@ import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;
@@ -177,7 +178,7 @@ export function StudyRoomPage() {
         }
         const game = new Chess(board.fen);
         try {
-            game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] ?? 'q'});
+            game.move(uciMove(uci, 'q'));
         } catch {
             return;
         }
@@ -232,7 +233,7 @@ export function StudyRoomPage() {
     const hasQuestion = steps.some((s) => s.type === 'choice' || s.type === 'find_move');
 
     const arrows = board.arrows.map((a) => ({from: a.from, to: a.to, color: a.color}));
-    const lastMove = board.last_move ? {from: board.last_move.slice(0, 2), to: board.last_move.slice(2, 4)} : null;
+    const lastMove = board.last_move ? uciSquares(board.last_move) : null;
     const answers = Object.values(room.answers ?? {});
 
     return (

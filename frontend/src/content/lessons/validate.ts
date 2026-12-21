@@ -6,6 +6,7 @@ import {Chess} from 'chess.js';
 import {LANGUAGES} from '../../i18n/core';
 import type {ChoiceStep, CourseInfo, DemoAction, FindMoveStep, Lesson, LocalizedText, Step} from './format';
 import {MAX_EXAM_QUESTIONS} from './format';
+import {uciMove} from '../../services/uci';
 
 const SQUARE = /^[a-h][1-8]$/;
 const PIECE = /^[wb][pnbrqkPNBRQK]$/;
@@ -43,7 +44,7 @@ function load(fen: string, where: string, problems: Problems): Chess | null {
 function play(game: Chess, uci: string): boolean {
     if (!UCI.test(uci)) return false;
     try {
-        game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+        game.move(uciMove(uci));
         return true;
     } catch {
         return false;

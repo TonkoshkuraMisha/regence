@@ -23,13 +23,9 @@ import {Chess} from 'chess.js';
 import {ArrowLeft, Download, Loader2, Sword, Palette, Cpu, Sparkles, Volume2, VolumeX, Crown, Share2} from 'lucide-react';
 import {gameDisplayDate} from '../services/gameDates';
 import {
-    MIN_BOARD_SIZE,
-    getMaxViewportBoardSize,
-    getDefaultBoardSize
-} from './Chessboard';
-import {
-    boardAxes, customStartFen, FILES, fittedBoardSize, isDarkSquare, pairHalfMoves, RANKS, savedBoardSize, saveBoardSize,
+    boardAxes, customStartFen, FILES, isDarkSquare, MIN_BOARD_SIZE, pairHalfMoves, RANKS,
 } from './chessboard/boardUtils';
+import {useBoardSize} from './chessboard/hooks/useBoardSize';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
@@ -141,11 +137,12 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const [boardThemeKey, setBoardThemeKey] = useState<string>(() => getAnalysisBoardThemeKey());
     const [pieceSetKey, setPieceSetKey] = useState<string>(() => getAnalysisPieceSetKey());
 
-    // The same board side as on the game page: set smaller by hand, otherwise the largest that fits (boardUtils).
-    const [boardSize, setBoardSize] = useState<number>(() => fittedBoardSize(savedBoardSize()));
-    const [isResizing, setIsResizing] = useState(false);
+    // The same board side as on the game page and the same ways to change it (hooks/useBoardSize.ts): set smaller by
+    // hand, otherwise the largest that fits; stretched by the corner, back to the default on a double click.
+    const {
+        boardSize, isResizing, onResizePointerDown: handleResizePointerDown, onResizeDoubleClick: handleResizeDoubleClick,
+    } = useBoardSize();
     const [heightFitPx, boardRef] = useBoardHeightFit();
-    const resizeStartRef = useRef<{ startX: number; startY: number; startSize: number } | null>(null);
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<UiMessage | null>(null);
@@ -158,12 +155,6 @@ export default function GameViewer({library = false, imported = false, gameId: r
         soundEngine.play(type);
     }, []);
 
-    useEffect(() => {
-        const handleWindowResize = () => setBoardSize(fittedBoardSize(savedBoardSize()));
-        window.addEventListener('resize', handleWindowResize);
-        return () => window.removeEventListener('resize', handleWindowResize);
-    }, []);
-
     const handleThemeChange = (themeId: string) => {
         setBoardThemeKey(themeId);
         if (hasAnalysisAppearance()) setAnalysisAppearance(themeId, pieceSetKey);
@@ -174,64 +165,6 @@ export default function GameViewer({library = false, imported = false, gameId: r
         setPieceSetKey(setId);
         if (hasAnalysisAppearance()) setAnalysisAppearance(boardThemeKey, setId);
         else savePieceSetKey(setId);
-    };
-
-    useEffect(() => {
-        if (!isResizing) return;
-
-        const prevCursor = document.body.style.cursor;
-        const prevUserSelect = document.body.style.userSelect;
-        document.body.style.cursor = 'nwse-resize';
-        document.body.style.userSelect = 'none';
-
-        const handleResizeMove = (e: PointerEvent) => {
-            if (!resizeStartRef.current) return;
-            const {startX, startY, startSize} = resizeStartRef.current;
-            const deltaX = e.clientX - startX;
-            const deltaY = e.clientY - startY;
-            const delta = Math.round((deltaX + deltaY) / 2);
-
-            const dynamicMax = getMaxViewportBoardSize();
-            const nextSize = Math.min(Math.max(startSize + delta, MIN_BOARD_SIZE), dynamicMax);
-            setBoardSize(nextSize);
-            saveBoardSize(nextSize, dynamicMax);
-        };
-
-        const handleResizeEnd = () => {
-            setIsResizing(false);
-            resizeStartRef.current = null;
-        };
-
-        window.addEventListener('pointermove', handleResizeMove);
-        window.addEventListener('pointerup', handleResizeEnd);
-        window.addEventListener('pointercancel', handleResizeEnd);
-
-        return () => {
-            document.body.style.cursor = prevCursor;
-            document.body.style.userSelect = prevUserSelect;
-            window.removeEventListener('pointermove', handleResizeMove);
-            window.removeEventListener('pointerup', handleResizeEnd);
-            window.removeEventListener('pointercancel', handleResizeEnd);
-        };
-    }, [isResizing]);
-
-    const handleResizePointerDown = (e: React.PointerEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        resizeStartRef.current = {
-            startX: e.clientX,
-            startY: e.clientY,
-            startSize: boardSize
-        };
-        setIsResizing(true);
-    };
-
-    const handleResizeDoubleClick = (e: React.MouseEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const defaultSize = getDefaultBoardSize();
-        setBoardSize(defaultSize);
-        saveBoardSize(defaultSize);
     };
 
     useEffect(() => {

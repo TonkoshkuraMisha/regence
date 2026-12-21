@@ -12,6 +12,7 @@ import {blindTask, whereQuestion} from '../../trainers/blindPuzzles';
 import {useClassics} from './trainerGame';
 import type {TrainerGameProps} from './trainerGame';
 import {buttonClasses} from '../ui/Button';
+import {uciSquares} from '../../services/uci';
 
 /** Tasks in one attempt. */
 export const BLIND_ROUNDS = 5;
@@ -123,7 +124,7 @@ export function BlindGame({mode, level, seed, onFinish}: TrainerGameProps & { mo
                 <div className="flex flex-col gap-2" data-testid="blind-review">
                     <div className="w-full max-w-[420px]">
                         <PuzzleBoard fen={task.finalFen} orientation={task.side} interactive={false} onMove={() => undefined} sound={false}
-                                     arrows={mode === 'move' ? [{from: best.slice(0, 2), to: best.slice(2, 4), color: 'green'}] : []}
+                                     arrows={mode === 'move' ? [{...uciSquares(best), color: 'green'}] : []}
                                      highlights={mode === 'where' ? [question!.square] : []}/>
                     </div>
                     <p className="text-lg">

@@ -25,6 +25,7 @@ import {Button, Page, PageHeader} from '../ui';
 import {LoadFailed, loadFailure} from '../ui/LoadFailed';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {confirmAction} from '../../services/confirm';
+import {uciSquares} from '../../services/uci';
 
 /** How often the page asks for the opponent's move while waiting. */
 const POLL_MS = 15_000;
@@ -107,7 +108,7 @@ export function CorrespondenceGamePage() {
                 <div className="w-full lg:w-[min(70vh,600px)] shrink-0">
                     <PuzzleBoard fen={sentMove?.fen ?? game.fen} orientation={game.my_color ?? 'white'}
                                  interactive={game.my_turn && !busy}
-                                 lastMove={last ? {from: last.slice(0, 2), to: last.slice(2, 4)} : null}
+                                 lastMove={last ? uciSquares(last) : null}
                                  onMove={sendMove}/>
                 </div>
                 <aside className="flex-1 min-w-0 flex flex-col gap-3 text-sm">

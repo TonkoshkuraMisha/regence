@@ -22,6 +22,7 @@ import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
+import {uciMove, uciSquares} from '../../services/uci';
 
 // Style of the editor panel's secondary button (extracted so as not to repeat a long class string).
 const BUTTON = 'px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40';
@@ -36,7 +37,7 @@ export function legalPrefix(line: string[]): string[] {
     const legal: string[] = [];
     for (const uci of line.slice(0, 40)) {
         try {
-            game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+            game.move(uciMove(uci));
         } catch {
             break;
         }
@@ -185,7 +186,7 @@ export function RepertoireEditorPage() {
         const sans: string[] = [];
         let last: { from: string; to: string } | null = null;
         for (const uci of line) {
-            const move = game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+            const move = game.move(uciMove(uci));
             sans.push(move.san);
             last = {from: move.from, to: move.to};
         }
@@ -279,7 +280,7 @@ export function RepertoireEditorPage() {
             <div className="flex flex-col lg:flex-row gap-5 items-start">
                 <div className="w-full max-w-[560px] flex flex-col gap-2">
                     <PuzzleBoard fen={position.fen} orientation={rep.color} interactive onMove={play} lastMove={position.last}
-                                 arrows={children.map((m) => ({from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), color: m.mine ? 'green' as const : 'blue' as const}))}/>
+                                 arrows={children.map((m) => ({...uciSquares(m.uci), color: m.mine ? 'green' as const : 'blue' as const}))}/>
                     <div className="flex flex-wrap gap-2 text-sm">
                         <button type="button" onClick={() => setLine((list) => list.slice(0, -1))} disabled={line.length === 0} className={BUTTON}>
                             <Undo2 size={14}/> {t('repertoire.back')}

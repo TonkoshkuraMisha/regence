@@ -12,6 +12,7 @@ import {Chess} from 'chess.js';
 import {RotateCcw, Undo2} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /** Review line: the puzzle position and the UCI moves played from it (the starting position does not change). */
 interface Line {
@@ -48,11 +49,11 @@ function replay(line: Line): { fen: string; last: { from: string; to: string } |
     let plies = 0;
     for (const uci of line.moves) {
         try {
-            game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] ?? 'q'});
+            game.move(uciMove(uci, 'q'));
         } catch {
             break;
         }
-        last = {from: uci.slice(0, 2), to: uci.slice(2, 4)};
+        last = uciSquares(uci);
         plies += 1;
     }
     return {fen: game.fen(), last, plies};
@@ -79,7 +80,7 @@ export function usePositionExplorer(): PositionExplorer {
         if (!line || !view) return false;
         const game = new Chess(view.fen);
         try {
-            game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] ?? 'q'});
+            game.move(uciMove(uci, 'q'));
         } catch {
             return false;
         }

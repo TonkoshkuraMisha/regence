@@ -4,7 +4,7 @@ import {act, fireEvent, render, renderHook, screen, waitFor, within} from '@test
 import {Chess} from 'chess.js';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
-    COACH_ENABLED_KEY, COACH_LEVEL_KEY, levelForRating, MAX_WARNINGS_PER_GAME, MIN_MOVES_BETWEEN_WARNINGS, shouldWarn,
+    canAskCoach, COACH_ENABLED_KEY, COACH_LEVEL_KEY, levelForRating, MAX_WARNINGS_PER_GAME, MIN_MOVES_BETWEEN_WARNINGS, shouldWarn,
     useCoachMode, warningAllowed,
 } from '../hooks/useCoachMode';
 import type {MoveCheck, UseCoachModeResult} from '../hooks/useCoachMode';
@@ -448,5 +448,21 @@ describe('AuxBoard', () => {
         fireEvent.click(within(document.querySelector('.grid-cols-4') as HTMLElement).getAllByRole('button')[1]);
         expect(screen.getByTestId('aux-moves').textContent).toBe('e8=N');
         expect(auxSquare('e8').textContent).toBe('wn');
+    });
+});
+
+describe('canAskCoach (48.13 step 64)', () => {
+    const open = {live: true, finished: false, warningShown: false, botGame: true, myTurn: true};
+
+    it("is open on the live position of a running game, on the player's turn in a bot game", () => {
+        expect(canAskCoach(open)).toBe(true);
+        expect(canAskCoach({...open, botGame: false, myTurn: false})).toBe(true);
+    });
+
+    it("is closed on an earlier position, after the end, while a warning waits and on the bot's turn", () => {
+        expect(canAskCoach({...open, live: false})).toBe(false);
+        expect(canAskCoach({...open, finished: true})).toBe(false);
+        expect(canAskCoach({...open, warningShown: true})).toBe(false);
+        expect(canAskCoach({...open, myTurn: false})).toBe(false);
     });
 });

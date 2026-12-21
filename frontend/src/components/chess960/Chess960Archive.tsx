@@ -25,6 +25,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
 import {buttonClasses} from '../ui/Button';
+import {uciSquares} from '../../services/uci';
 
 /** Evaluation limit of the curve in centipawns: larger values (mates) are drawn flat so that the middle of the game stays readable. */
 const CURVE_CAP_CP = 800;
@@ -163,7 +164,7 @@ export function Chess960Archive({imported = false}: { imported?: boolean }) {
                 <div className="flex flex-col lg:flex-row gap-5 items-start">
                     <div className="w-full max-w-[480px] flex flex-col gap-2">
                         <PuzzleBoard fen={displayFen(record.fens[index])} orientation="white" interactive={false} onMove={() => undefined}
-                                     lastMove={move ? {from: move.slice(0, 2), to: move.slice(2, 4)} : null}/>
+                                     lastMove={move ? uciSquares(move) : null}/>
                         <div className="flex justify-center gap-2">
                             <button type="button" onClick={() => go(0)} aria-label={t('chess960.archive.first')} data-testid="c960a-first"><ChevronsLeft/></button>
                             <button type="button" onClick={() => go(index - 1)} aria-label={t('chess960.archive.prev')} data-testid="c960a-prev"><ChevronLeft/></button>

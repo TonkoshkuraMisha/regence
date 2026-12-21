@@ -18,6 +18,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {numberedMoves} from '../../services/moveNumbers';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
+import {uciSquares} from '../../services/uci';
 
 /** Server response for a game against a bot: setup number, position, moves (UCI and SAN), result and the bot's move. */
 // Bot levels 1-5 (the server maps each to an Elo and a time per move, chess960.LEVELS); names come from the chess960.levels catalog.
@@ -65,7 +66,7 @@ export function clickMove(fen: string, from: string, to: string): string | null 
 
 /** The squares of a promotion move (UCI with a piece letter), to ask which piece; null for any other move. */
 export function promotionOf(move: string): { from: string; to: string } | null {
-    return move.length === 5 ? {from: move.slice(0, 2), to: move.slice(2, 4)} : null;
+    return move.length === 5 ? uciSquares(move) : null;
 }
 
 /** Outcome of a click on a square in two-click moves: the new selected square and the ready UCI move (null means no move yet). */
@@ -196,7 +197,7 @@ export function Chess960Page() {
                         <PuzzleBoard fen={state.fen} orientation={side} interactive onMove={play} onSquare={onSquare}
                                      promotionAsk={promotionAsk} onPromotionCancel={() => setPromotionAsk(null)}
                                      highlights={from ? [from] : []}
-                                     lastMove={last ? {from: last.slice(0, 2), to: last.slice(2, 4)} : null}/>
+                                     lastMove={last ? uciSquares(last) : null}/>
                     )}
                 </div>
                 <div className="flex-1 min-w-0 flex flex-col gap-2 text-sm">

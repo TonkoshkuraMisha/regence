@@ -23,6 +23,7 @@ import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /** Coach arrow colour by its kind: best move, threat, idea. */
 const ARROW_COLORS: Record<string, BoardArrow['color']> = {best: 'green', threat: 'red', idea: 'blue'};
@@ -107,7 +108,7 @@ export function ClassicGamePage() {
         const chess = new Chess();
         const list = [{fen: chess.fen(), san: '', last: null as { from: string; to: string } | null}];
         for (const uci of game.moves) {
-            const move = chess.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+            const move = chess.move(uciMove(uci));
             list.push({fen: chess.fen(), san: move.san, last: {from: move.from, to: move.to}});
         }
         return list;
@@ -160,8 +161,8 @@ export function ClassicGamePage() {
     const comment = ply > 0 ? game.comments[String(ply - 1)] : undefined;
     const arrows: BoardArrow[] = stop
         ? (stop.answer
-            ? [{from: game.moves[stop.ply].slice(0, 2), to: game.moves[stop.ply].slice(2, 4), color: 'green'},
-                ...(stop.answer !== game.moves[stop.ply] ? [{from: stop.answer.slice(0, 2), to: stop.answer.slice(2, 4), color: 'red' as const}] : [])]
+            ? [{...uciSquares(game.moves[stop.ply]), color: 'green'},
+                ...(stop.answer !== game.moves[stop.ply] ? [{...uciSquares(stop.answer), color: 'red' as const}] : [])]
             : [])
         : coachArrows(comment).map((a) => ({from: a.from, to: a.to, color: ARROW_COLORS[a.kind]}));
     const answered = Object.values(scores);

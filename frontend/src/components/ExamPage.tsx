@@ -19,6 +19,7 @@ import {useReleaseHold} from '../services/releaseCheck';
 import {PuzzleBoard} from './puzzles/PuzzleBoard';
 import {buttonClasses} from './ui/Button';
 import {GuestNotice} from './GuestNotice';
+import {uciMove, uciSquares} from '../services/uci';
 
 /** Levels by rank that the server assigns to a strength estimate (src/services/exam.py, LEVELS). */
 export type ExamLevel = 'novice' | 'fourth' | 'third' | 'second' | 'first' | 'candidate' | 'master';
@@ -78,13 +79,13 @@ export const EXAM_NEXT_MS = 1100;
 const CLOCK_TICK_MS = 500;
 
 // Move squares from a UCI record.
-const squares = (uci: string) => ({from: uci.slice(0, 2), to: uci.slice(2, 4)});
+const squares = (uci: string) => (uciSquares(uci));
 
 /** Position after a move (UCI); if parsing fails, the previous one. */
 function afterMove(fen: string, uci: string): string {
     try {
         const game = new Chess(fen);
-        game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+        game.move(uciMove(uci));
         return game.fen();
     } catch {
         return fen;
