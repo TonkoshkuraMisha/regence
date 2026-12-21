@@ -58,7 +58,7 @@ import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGa
 import {pickFirstOpponent} from '../services/onboarding';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
-    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
+    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
     getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance,
     customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
 } from './chessboard/boardUtils';
@@ -94,6 +94,7 @@ import {useTournamentGameStart} from './chessboard/hooks/useTournamentGameStart'
 import {useDirectChallenge} from './chessboard/hooks/useDirectChallenge';
 import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
+import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -289,13 +290,7 @@ export default function Chessboard() {
     const boardPrefs = useBoardPrefs();
     // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page); over is
     // the square under the pointer, outlined so the player sees where the piece will land.
-    const [dragState, setDragState] = useState<{
-        from: string;
-        piece: { type: string; color: string };
-        x: number;
-        y: number;
-        over?: string | null;
-    } | null>(null);
+    const [dragState, setDragState] = useState<PieceDrag | null>(null);
 
 
     // Game result on the board: '1-0', '0-1', '1/2-1/2', '*' (cancelled); null means the game is in progress or there is none.
@@ -612,83 +607,27 @@ export default function Chessboard() {
     });
     setPremoveRef.current = setPremove;
 
-    // Piece dragging: movement and release are caught on window. The square under the pointer is found by the data-square
-    // attribute, and if another layer turned out to be under it, by the coordinates inside the board frame. On the opponent's turn
-    // release sets a premove, on one's own it makes a move.
-    useEffect(() => {
-        const handlePointerMove = (e: PointerEvent) => {
-            if (!dragState) return;
-            const over = document.elementsFromPoint?.(e.clientX, e.clientY)
-                ?.find((el) => el.hasAttribute('data-square'))?.getAttribute('data-square') ?? null;
-            setDragState(prev => prev ? {...prev, x: e.clientX, y: e.clientY, over} : null);
-        };
-
-        const handlePointerUp = (e: PointerEvent) => {
-            if (!dragState) return;
-
-            let targetSquare: string | null = null;
-
-            const elements = document.elementsFromPoint(e.clientX, e.clientY);
-            const squareEl = Array.from(elements || []).find(el => el.hasAttribute('data-square'));
-            if (squareEl) {
-                targetSquare = squareEl.getAttribute('data-square');
-            }
-
-            if (!targetSquare && boardContainerRef.current) {
-                const rect = boardContainerRef.current.getBoundingClientRect();
-                const innerLeft = rect.left + BOARD_FRAME_PX;
-                const innerTop = rect.top + BOARD_FRAME_PX;
-                const innerWidth = rect.width - BOARD_FRAME_PX * 2;
-                const innerHeight = rect.height - BOARD_FRAME_PX * 2;
-
-                const x = e.clientX - innerLeft;
-                const y = e.clientY - innerTop;
-
-                if (x >= 0 && x <= innerWidth && y >= 0 && y <= innerHeight) {
-                    const fileIdx = Math.floor((x / innerWidth) * 8);
-                    const rankIdx = Math.floor((y / innerHeight) * 8);
-
-                    const files = isBoardFlipped ? [...FILES].reverse() : FILES;
-                    const ranks = isBoardFlipped
-                        ? ['1', '2', '3', '4', '5', '6', '7', '8']
-                        : ['8', '7', '6', '5', '4', '3', '2', '1'];
-
-                    if (files[fileIdx] && ranks[rankIdx]) {
-                        targetSquare = `${files[fileIdx]}${ranks[rankIdx]}`;
-                    }
-                }
-            }
-
-            if (!targetSquare || targetSquare === dragState.from) {
+    // Piece dragging (hooks/usePieceDrag.ts): the pointer is followed on window, and the release reports the square the piece
+    // landed on. On the opponent's turn a release sets a premove, on one's own it makes a move; a release on the starting
+    // square is a tap.
+    usePieceDrag({
+        drag: dragState, setDrag: setDragState, boardRef: boardContainerRef, flipped: isBoardFlipped,
+        onRelease: (from, targetSquare) => {
+            if (!targetSquare || targetSquare === from) {
                 // A tap: the piece stays selected for a tap on the destination; a tap on an already selected piece
                 // releases it. The click the browser sends after the tap is skipped (TAP_CLICK_WINDOW_MS).
                 if (pressOnSelectedRef.current) setSelectedSquare(null);
-                tapClickRef.current = {square: dragState.from, at: Date.now()};
+                tapClickRef.current = {square: from, at: Date.now()};
+                return;
             }
-            if (targetSquare && targetSquare !== dragState.from) {
-                const turnColor = game.turn() === 'w' ? 'white' : 'black';
-                if ((gameId || activeBot || spectatingGameId) && turnColor !== myColor) {
-                    scheduleOrPromotePremove(dragState.from, targetSquare);
-                } else {
-                    executeMove(dragState.from, targetSquare);
-                }
+            const turnColor = game.turn() === 'w' ? 'white' : 'black';
+            if ((gameId || activeBot || spectatingGameId) && turnColor !== myColor) {
+                scheduleOrPromotePremove(from, targetSquare);
+            } else {
+                executeMove(from, targetSquare);
             }
-
-            setDragState(null);
-        };
-
-        if (dragState) {
-            window.addEventListener('pointermove', handlePointerMove);
-            window.addEventListener('pointerup', handlePointerUp);
-            window.addEventListener('pointercancel', handlePointerUp);
-        }
-
-        return () => {
-            window.removeEventListener('pointermove', handlePointerMove);
-            window.removeEventListener('pointerup', handlePointerUp);
-            window.removeEventListener('pointercancel', handlePointerUp);
-        };
-    }, [dragState, isBoardFlipped, game, gameId, activeBot, spectatingGameId, myColor, executeMove, scheduleOrPromotePremove]);
+        },
+    });
 
     const handleLeaveSpectate = () => {
         if (spectatingGameId) {
