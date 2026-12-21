@@ -385,6 +385,21 @@ export function useGameSocket({
     }, [gameIdRef]);
 
     /** Ends the game on screen: result, sound and statistics, once per game. */
+    // Another game takes the board (a new match, the start of watching): nothing of the previous one is inherited - its
+    // result, rating change, chat, rematch state, a manual flip, a selected square, a promotion choice or a premove.
+    const forgetPreviousGame = useCallback(() => {
+        setChatMessages([]);
+        setIsManualFlip(false);
+        setRatingInfo(null);
+        gameOverResultRef.current = null;
+        setGameOverResult(null);
+        setRematchStatus('none');
+        setSelectedSquare(null);
+        setPendingPromotion(null);
+        clearPremove();
+    }, [setIsManualFlip, setRatingInfo, gameOverResultRef, setGameOverResult, setRematchStatus, setSelectedSquare,
+        setPendingPromotion, clearPremove]);
+
     const concludeGame = useCallback((data: GameEvent) => {
         clearPremove();
         setPendingPromotion(null);
@@ -437,15 +452,7 @@ export function useGameSocket({
 
         if (isNewMatch) {
             resetLowTimeWarning();
-            setChatMessages([]);
-            setIsManualFlip(false);
-            setRatingInfo(null);
-            gameOverResultRef.current = null;
-            setGameOverResult(null);
-            setRematchStatus('none');
-            setSelectedSquare(null);
-            setPendingPromotion(null);
-            clearPremove();
+            forgetPreviousGame();
         }
 
         gameIdRef.current = incomingGid;
@@ -512,11 +519,10 @@ export function useGameSocket({
         } else {
             setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOffered') ? null : prev));
         }
-    }, [playAudio, navigate, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, moveStartTime,
-        exitBotGame, clearPremove, resetLowTimeWarning, setGame, setHistory, setViewIndex, setGameId, setMyColor,
-        setSpectatingGameId, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus,
-        setRematchStatus, setHourglass, setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare,
-        setPendingPromotion, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
+    }, [playAudio, navigate, later, gameIdRef, myColorRef, stateVersionRef, moveStartTime, forgetPreviousGame,
+        exitBotGame, resetLowTimeWarning, setGame, setHistory, setViewIndex, setGameId, setMyColor,
+        setSpectatingGameId, setWhitePlayer, setBlackPlayer, setDrawOfferStatus, setHourglass, setIsRatedGame,
+        setIsSearching, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
@@ -691,12 +697,7 @@ export function useGameSocket({
             // A spectator always watches from White's side and does not inherit the state of a previous game.
             myColorRef.current = 'white';
             setMyColor('white');
-            setIsManualFlip(false);
-            setRatingInfo(null);
-            setRematchStatus('none');
-            setSelectedSquare(null);
-            setPendingPromotion(null);
-            clearPremove();
+            forgetPreviousGame();
             setWhitePlayer(eventPlayer('white', data));
             setBlackPlayer(eventPlayer('black', data));
             setWhiteTimeMs(Number(data.white_time_ms ?? data.base_time_ms ?? FALLBACK_BASE_TIME_MS));
@@ -707,9 +708,6 @@ export function useGameSocket({
             setGame(restored);
             setHistory(restored.history({verbose: true}));
             setViewIndex(-1);
-            gameOverResultRef.current = null;
-            setGameOverResult(null);
-            setChatMessages([]);
             setDrawOfferStatus(status('status.spectating', {
                 white: data.white_username || messageParam('common.white'),
                 black: data.black_username || messageParam('common.black'),
@@ -839,12 +837,11 @@ export function useGameSocket({
             [ACTION_EXPIRED_EVENT]: handleActionExpired,
         });
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, copyInviteLink, concludeGame,
-        isCurrentGameEvent, isOwnGameEvent,
+        isCurrentGameEvent, isOwnGameEvent, forgetPreviousGame,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
         clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
-        setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus, setRematchStatus, setHourglass,
-        setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare, setPendingPromotion, setWhiteTimeMs,
-        setBlackTimeMs, setCreatedInviteCode]);
+        setBlackPlayer, setDrawOfferStatus, setRematchStatus, setHourglass, setIsRatedGame, setIsSearching,
+        setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
 
     // The page was opened by an invitation link /challenge/{code}: we accept the invitation (accept_invite) and remove
     // the code from the address. The action is sent 450 ms after the page opens; leaving the page earlier cancels it.
