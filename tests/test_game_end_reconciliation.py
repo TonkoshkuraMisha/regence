@@ -17,6 +17,9 @@ from src.models.user import User
 from src.services import game_state as game_state_module
 from src.services.game_state import GAME_DEADLINES_KEY, PENDING_FINISH_KEY, RECONCILE_GRACE_MS, state_manager
 
+# How long a test waits for the background analysis publish (it ends as soon as the publish happens).
+PUBLISH_WAIT_S = 10
+
 
 class DummyManager:
     def __init__(self):
@@ -77,7 +80,18 @@ def _after_grace() -> int:
 
 
 async def test_claim_registers_pending_finish_and_finish_game_clears_it(
-        real_redis, session_factory, db_session, no_celery_publish):
+        real_redis, session_factory, db_session, no_celery_publish, monkeypatch):
+    import threading
+
+    from src.services import task_dispatch
+
+    published = threading.Event()
+
+    def publish(game_id: int) -> None:
+        no_celery_publish.append(game_id)
+        published.set()
+
+    monkeypatch.setattr(task_dispatch, "_publish_analysis", publish)
     game, _, _ = await _make_game(db_session)
 
     await state_manager.claim_game_end(game.id, "0-1", "resignation")
@@ -87,11 +101,9 @@ async def test_claim_registers_pending_finish_and_finish_game_clears_it(
         await state_manager.finish_game(db, game.id, "0-1", termination="resignation")
     assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is None
 
-    # Background analysis is queued without delaying finish_game.
-    for _ in range(50):
-        if no_celery_publish:
-            break
-        await asyncio.sleep(0.01)
+    # Background analysis is queued without delaying finish_game. The wait ends as soon as it is published; the limit only
+    # stops a hang (a fixed 0.5 s depended on the runner's speed: the publish runs in a pool thread).
+    assert await asyncio.to_thread(published.wait, PUBLISH_WAIT_S)
     assert no_celery_publish == [game.id]
 
 

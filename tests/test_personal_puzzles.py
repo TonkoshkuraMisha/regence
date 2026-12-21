@@ -155,17 +155,28 @@ async def test_api(client, db_session, game, engine, token_user_1, token_user_2)
     assert client.get(f"{API}/personal/next", headers=auth).status_code == 404
 
 
-def test_bot_game_is_analysed_in_the_background(client, token_user_1, no_celery_publish):
+# How long the test waits for the background publish: it ends as soon as the publish happens, the limit only stops a hang.
+# A fixed 1 s failed on a loaded CI runner (train 148): the publish runs in a background task and then a pool thread.
+PUBLISH_WAIT_S = 10
+
+
+def test_bot_game_is_analysed_in_the_background(client, token_user_1, no_celery_publish, monkeypatch):
+    import threading
+
+    from src.services import task_dispatch
+
+    published = threading.Event()
+
+    def publish(game_id: int) -> None:
+        no_celery_publish.append(game_id)
+        published.set()
+
+    monkeypatch.setattr(task_dispatch, "_publish_analysis", publish)
     saved = client.post("/api/v1/bots/save-game", headers={"Authorization": f"Bearer {token_user_1}"}, json={
         "bot_id": "morphy", "player_color": "white", "result": "0-1", "moves_uci": ["f2f3", "e7e5", "g2g4", "d8h4"],
     })
     assert saved.status_code == 200
-    import time
-
-    for _ in range(50):
-        if no_celery_publish:
-            break
-        time.sleep(0.02)
+    assert published.wait(PUBLISH_WAIT_S)
     assert saved.json()["game_id"] in no_celery_publish
 
 
