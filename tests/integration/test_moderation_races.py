@@ -17,6 +17,7 @@ from src.core.errors import DomainError
 from src.models.game import Game, GameStatus
 from src.models.moderation import ModerationLogEntry, Report
 from src.models.rating_history import RatingHistory
+from src.models.social import Notification
 from src.models.user import User
 from src.services import moderation, rating_ledger
 from tests.moderators import ACTING_MODERATOR
@@ -218,8 +219,13 @@ async def test_two_reports_about_one_cheater_decided_at_once_compensate_once(pg,
             return "ok"
 
     assert await asyncio.gather(*(decide(m, r) for m, r in pairs)) == ["ok", "ok"]
+    assert both.is_set()                     # both read the ledger before either locked: the race really happened
     async with pg() as db:
         refunds = (await db.execute(select(RatingHistory.delta).where(
             RatingHistory.user_id == victim_id, RatingHistory.kind == "compensation"))).scalars().all()
         assert refunds == [10]
         assert (await db.get(User, victim_id)).blitz_rating == 1500
+        assert await db.scalar(select(func.count()).select_from(Notification).where(
+            Notification.user_id == victim_id, Notification.kind == "rating_returned")) == 1
+        assert {item.status for item in (await db.execute(select(Report).where(
+            Report.id.in_([report_id for _, report_id in pairs])))).scalars()} == {"resolved"}
