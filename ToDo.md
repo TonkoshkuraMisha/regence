@@ -10,7 +10,7 @@
   репозиторії forge); до виправлення правка через Edit переписувала `game_state.py` цілком.
 - **39.109:** причина 502 — Docker DNS на сервері відповідає SERVFAIL на ім'я контейнера, що замінюється, і nginx
   після SERVFAIL питав знову лише через `resolver_timeout` 30 с; тепер `resolver_timeout 2s` (28 с → 2,5 с на справжньому
-  конфігу), перевірка `scripts/ci/nginx_dns_failover.sh` у CI production-стеку. Гілка `fix/nginx-resolver-timeout-39.109`.
+  конфігу), перевірка `scripts/ci/nginx_dns_failover.sh` у CI production-стеку. Поїзд 147 → 0.19.26 (#1417, #1418); після злиття — реліз і розгортання (перестворює `web`).
 - **Далі:** 39.106–39.108 з аудиту 21.12; TD-36 (лише коли команд стане багато); TD-38 — метрика `stub_status` (потрібен новіший Alloy: у v1.9.2 немає приймача nginx);
   на сервері `vm.overcommit_memory=0`
   (Redis попереджає; пам'яті вдосталь, змінювати — спільно з PostgreSQL).
