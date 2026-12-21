@@ -226,6 +226,7 @@ describe('useGameSocket: game events', () => {
         await flush();
         await emit('match_found', {game_id: 5, color: 'white', pgn: '1. zz9', fen: 'not a position'});
         expect(opts.setGameId).toHaveBeenCalledWith(5);
+        expect(opts.setGame.mock.lastCall?.[0].fen()).toBe(START_FEN);
         expect(opts.setHistory).toHaveBeenLastCalledWith([]);
         expect(opts.setViewIndex).toHaveBeenLastCalledWith(-1);
         expect(opts.playAudio).toHaveBeenCalledWith('start');
