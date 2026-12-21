@@ -27,7 +27,7 @@ describe('moveMessage', () => {
             game_id: 7, move: 'e7e5', command_id: expect.any(String), state_version: 3, ply: 1,
             time_taken_ms: 1200, window_blurred: false, is_premove: true,
         });
-        expect(message.command_id).not.toBe('');
+        expect(message.command_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     });
 
     it('gives every move its own command id (the server drops a repeat by it)', () => {
