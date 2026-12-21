@@ -2,7 +2,7 @@
 
 import {Chess} from 'chess.js';
 import {describe, expect, it} from 'vitest';
-import {giverColor, hasGiver, inviteOddsFields, ODDS, oddsFen, oddsTimes} from '../odds';
+import {botGameOdds, giverColor, hasGiver, inviteOddsFields, ODDS, oddsFen, oddsTimes} from '../odds';
 
 describe('odds', () => {
     it('material odds: the position is legal, the piece is gone, castling with the removed rook is lost', () => {
@@ -62,5 +62,14 @@ describe('a game with odds over the network (21.1)', () => {
         expect(hasGiver('hourglass')).toBe(false);
         expect(hasGiver('none')).toBe(false);
         expect(hasGiver('time')).toBe(true);
+    });
+});
+
+describe('botGameOdds (48.13 step 67)', () => {
+    it('keeps the chosen odds from the ordinary setup and drops them from own position or when none', () => {
+        const rook = {kind: 'rook' as const, giver: 'opponent' as const};
+        expect(botGameOdds(rook, false)).toBe(rook);
+        expect(botGameOdds(rook, true)).toBeNull();
+        expect(botGameOdds({kind: 'none', giver: 'opponent'}, false)).toBeNull();
     });
 });

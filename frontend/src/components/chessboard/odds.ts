@@ -80,3 +80,11 @@ export function giverColor(giver: OddsGiver, myColor: 'white' | 'black'): 'white
     if (giver === 'me') return myColor;
     return otherColor(myColor);
 }
+
+/**
+ * The odds a bot game starts with (task 48.13, step 67, from Chessboard.tsx): the player's choice, but only from the
+ * ordinary setup - a game from one's own position has none (a material odds sets the position itself); null - no odds.
+ */
+export function botGameOdds(choice: OddsChoice, fromPosition: boolean): OddsChoice | null {
+    return !fromPosition && choice.kind !== 'none' ? choice : null;
+}

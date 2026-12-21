@@ -30,7 +30,7 @@ import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
-import {uciMove, uciSquares} from '../../services/uci';
+import {moveUci, uciMove, uciSquares} from '../../services/uci';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;
@@ -214,7 +214,7 @@ export function StudyRoomPage() {
             correct = question.correct.split(/[ ,]+/).filter(Boolean).flatMap((san) => {
                 try {
                     const move = new Chess(board.fen).move(san);
-                    return [`${move.from}${move.to}${move.promotion ?? ''}`];
+                    return [moveUci(move)];
                 } catch {
                     return [];
                 }

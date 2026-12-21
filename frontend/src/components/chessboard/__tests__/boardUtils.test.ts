@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor, colorLetter, letterColor, winFor, drawnBoardPx,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -284,5 +284,32 @@ describe('turnColor and otherColor (48.13 step 51)', () => {
         expect(turnColor(g)).toBe('black');
         expect(otherColor('white')).toBe('black');
         expect(otherColor('black')).toBe('white');
+    });
+});
+
+describe('colorLetter and letterColor (48.13 step 69)', () => {
+    it("turn a colour into chess.js's letter and back; any other letter reads as black, as the FEN field did", () => {
+        expect(colorLetter('white')).toBe('w');
+        expect(colorLetter('black')).toBe('b');
+        expect(letterColor('w')).toBe('white');
+        expect(letterColor('b')).toBe('black');
+        expect(letterColor('')).toBe('black');
+    });
+});
+
+describe('winFor (48.13 step 72)', () => {
+    it("is the PGN result of the colour's win", () => {
+        expect(winFor('white')).toBe('1-0');
+        expect(winFor('black')).toBe('0-1');
+    });
+});
+
+describe('drawnBoardPx (48.13 step 74)', () => {
+    it('keeps the chosen size inside the window less its margins, and inside the measured height above the minimum', () => {
+        expect(drawnBoardPx(600, null, 24, null)).toBe(600);
+        expect(drawnBoardPx(600, 500, 24, null)).toBe(476);
+        expect(drawnBoardPx(600, 1000, 24, 450)).toBe(450);
+        expect(drawnBoardPx(600, 1000, 24, 100)).toBe(MIN_BOARD_SIZE);
+        expect(drawnBoardPx(200, 1000, 24, 100)).toBe(200);
     });
 });

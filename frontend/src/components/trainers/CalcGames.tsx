@@ -22,6 +22,7 @@ import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
+import {letterColor} from '../chessboard/boardUtils';
 
 /** Questions in one QuizGame attempt; 10 points for a correct answer. */
 export const QUIZ_ROUNDS = 10;
@@ -55,7 +56,7 @@ function makeQuiz(kind: QuizKind, games: ClassicGame[], pool: string[], seed: nu
         const q = exchangeQuestion(pool, seed * 97 + index);
         if (!q) return null;
         return {
-            fen: q.fen, orientation: q.fen.split(' ')[1] === 'w' ? 'white' : 'black', highlights: [q.square],
+            fen: q.fen, orientation: letterColor(q.fen.split(' ')[1]), highlights: [q.square],
             prompt: 'trainers.calc.exchangePrompt', params: {square: q.square}, answer: q.answer,
             options: (['win', 'equal', 'lose'] as const).map((id) => ({id, label: `trainers.calc.exchange.${id}` as MessageKey})),
         };

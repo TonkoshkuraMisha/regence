@@ -27,9 +27,10 @@ import {HISTORICAL_BOTS} from '../../../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../../config/champions';
 import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
-import {cloneChessInstance, customStartFen, finishedPositionResult, otherColor, turnColor} from '../boardUtils';
+import {cloneChessInstance, customStartFen, finishedPositionResult, otherColor, turnColor, winFor} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
-import {uciMove} from '../../../services/uci';
+import {moveUci, uciMove} from '../../../services/uci';
+import {controlFields} from '../../../config/timeControls';
 import {botClockStarted, clocksAfterGap} from '../../../services/botGameSnapshot';
 import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
@@ -40,6 +41,8 @@ import type {MessageKey} from '../../../i18n';
 import {botGameOverStatus, messageParam, status} from '../status';
 import type {GameStatus, StatusParam} from '../status';
 import {getToken} from '../../../services/authToken';
+import type {RematchStatus} from '../GameControlsPanel';
+import type {ColorPref} from '../boardUtils';
 
 // Pauses between retries of the bot move request; after the fourth attempt, every 8 s while the game is in progress.
 const BOT_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
@@ -124,7 +127,7 @@ export interface UseBotGameOptions {
     setGameOverResult: (r: string | null) => void;
     setRatingInfo: (r: RatingChange | null) => void;
     setDrawOfferStatus: (s: GameStatus | null) => void;
-    setRematchStatus: (s: 'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined') => void;
+    setRematchStatus: (s: RematchStatus) => void;
     setWhiteTimeMs: (ms: number) => void;
     setBlackTimeMs: (ms: number) => void;
     resetLowTimeWarning: () => void;
@@ -209,12 +212,12 @@ export interface UseBotGameResult {
      * startFen starts the game from this position instead of the ordinary setup (a handicap is then not applied).
      */
     startHistoricalBotGame: (
-        botId: BotOpponentId, colorPref?: 'white' | 'black' | 'random', startFen?: string | null,
+        botId: BotOpponentId, colorPref?: ColorPref, startFen?: string | null,
         options?: BotGameStartOptions,
     ) => void;
     /** Game with a workshop opponent (a personality with sliders). */
     startCustomBotGame: (
-        opponent: CustomOpponent, colorPref?: 'white' | 'black' | 'random', startFen?: string | null,
+        opponent: CustomOpponent, colorPref?: ColorPref, startFen?: string | null,
         options?: BotGameStartOptions,
     ) => void;
     /** A club ladder game is in progress (or was just played). */
@@ -366,7 +369,7 @@ export function useBotGame({
         // Without moves only a counted game is saved (ladder, tournament): resigning before the first move is also a result.
         if (verboseMoves.length === 0 && !ladderRef.current && !tournamentGameRef.current) return;
         botGameSavedRef.current = true;
-        const movesUci = verboseMoves.map((m) => `${m.from}${m.to}${m.promotion || ''}`);
+        const movesUci = verboseMoves.map(moveUci);
         const saveId = newSaveId();
         const body = JSON.stringify({
             bot_id: botId, player_color: playerColor, result,
@@ -387,8 +390,7 @@ export function useBotGame({
             termination: termination ?? null, moves_uci: movesUci,
             // A game from a custom position: the server checks the moves from the same position.
             start_fen: customStartFen(completedGame),
-            base_time_ms: Math.round(effectiveWhiteBaseMinutes * 60 * 1000),
-            increment_ms: Math.round(effectiveIncSeconds * 1000),
+            ...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds),
             // The save's own id (task 41.44): a repeat of it gets the game already written, never a second one.
             save_id: saveId,
         });
@@ -516,7 +518,7 @@ export function useBotGame({
 
     const startHistoricalBotGame = useCallback((
         botId: BotOpponentId,
-        colorPref: 'white' | 'black' | 'random' = 'random',
+        colorPref: ColorPref = 'random',
         startFen: string | null = null,
         options: BotGameStartOptions = {},
     ) => {
@@ -580,7 +582,7 @@ export function useBotGame({
 
     const startCustomBotGame = useCallback((
         opponent: CustomOpponent,
-        colorPref: 'white' | 'black' | 'random' = 'random',
+        colorPref: ColorPref = 'random',
         startFen: string | null = null,
         options: BotGameStartOptions = {},
     ) => {
@@ -703,7 +705,7 @@ export function useBotGame({
         if (!activeBot || gameOverResult) return;
 
         if (whiteTimeMs <= 0 || blackTimeMs <= 0) {
-            const flagWinner = whiteTimeMs <= 0 ? '0-1' : '1-0';
+            const flagWinner = winFor(whiteTimeMs <= 0 ? 'black' : 'white');
             const botName = botNameParam(activeBot);
             clearPremove();
             setPendingPromotion(null);

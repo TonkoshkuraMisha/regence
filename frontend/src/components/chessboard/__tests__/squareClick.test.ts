@@ -3,7 +3,7 @@
 // turn and on the free board it selects a piece of the side to move, moves, or makes a quick move.
 
 import {describe, expect, it} from 'vitest';
-import {mayPickUp, squareClickAction, type SquareClickInput} from '../squareClick';
+import {mayMoveNow, mayPickUp, squareClickAction, type SquareClickInput} from '../squareClick';
 
 const board = (pieces: Record<string, 'w' | 'b'>) => (square: string) => (pieces[square] ? {color: pieces[square]} : null);
 const LIVE = board({e2: 'w', g1: 'w', e7: 'b'});
@@ -87,5 +87,21 @@ describe('mayPickUp (step 41)', () => {
 
     it('nothing on a past move, a finished game or someone else\'s board', () => {
         expect(mayPickUp({...own, live: false})).toBe(false);
+    });
+});
+
+describe('mayMoveNow (48.13 step 71)', () => {
+    const white = {color: 'w'};
+
+    it('moves a piece of the side to move: either side on the free board, only on the own turn in a game', () => {
+        expect(mayMoveNow(white, 'w', false, 'black')).toBe(true);
+        expect(mayMoveNow(white, 'w', true, 'white')).toBe(true);
+        expect(mayMoveNow(white, 'w', true, 'black')).toBe(false);
+    });
+
+    it('refuses an empty square and a piece of the side not to move', () => {
+        expect(mayMoveNow(undefined, 'w', false, 'white')).toBe(false);
+        expect(mayMoveNow(null, 'w', false, 'white')).toBe(false);
+        expect(mayMoveNow(white, 'b', false, 'white')).toBe(false);
     });
 });

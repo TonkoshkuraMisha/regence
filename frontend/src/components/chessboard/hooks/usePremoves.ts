@@ -13,7 +13,7 @@
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
-import {isPromotionMove, turnColor} from '../boardUtils';
+import {colorLetter, isPromotionMove, turnColor} from '../boardUtils';
 import type {PromotionPiece} from '../boardUtils';
 import type {SoundEventType} from '../../../services/soundEngine';
 
@@ -151,7 +151,7 @@ export function usePremoves({
         if (from === to) return;
         // The piece comes from the square where it will be after the already placed premoves (a chain: Nf3, then Ng5).
         const piece = premoveView.get(from as never);
-        const myColorChar = myColor === 'white' ? 'w' : 'b';
+        const myColorChar = colorLetter(myColor);
         if (!piece || piece.color !== myColorChar) {
             clearSelection();
             return;
