@@ -8,6 +8,7 @@
 
 import {Loader2, Users, Link2, Check, Copy, X} from 'lucide-react';
 import {useI18n} from '../../i18n';
+import {challengeLink} from '../../services/social';
 import {hasGiver, ODDS} from './odds';
 import type {OddsChoice, OddsGiver, OddsKind} from './odds';
 
@@ -188,7 +189,7 @@ export function MatchmakingPanel({
                             <input
                                 type="text"
                                 readOnly
-                                value={`${window.location.origin}/challenge/${createdInviteCode}`}
+                                value={challengeLink(createdInviteCode, window.location.origin)}
                                 className="flex-1 bg-black/60 border border-amber-700/50 rounded px-2 py-1 text-xs font-mono text-amber-200 outline-none"
                             />
                             <button

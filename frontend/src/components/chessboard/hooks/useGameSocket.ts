@@ -53,6 +53,7 @@ import type {BotOpponentId} from '../../../config/champions';
 import {describeGameOver, describeNoShow, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
 import {serverErrorMessage} from '../../../services/apiErrors';
+import {challengeLink} from '../../../services/social';
 import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
 import {quietFailure, showFailure} from '../../../services/failures';
@@ -660,7 +661,7 @@ export function useGameSocket({
         const handleInviteCreated = (data: GameEvent) => {
             if (data.code) {
                 setCreatedInviteCode(data.code);
-                const url = `${window.location.origin}/challenge/${data.code}`;
+                const url = challengeLink(data.code, window.location.origin);
                 if (navigator.clipboard && navigator.clipboard.writeText) {
                     navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
                 }
@@ -1205,7 +1206,7 @@ export function useGameSocket({
 
     const handleCopyInviteLink = useCallback(() => {
         if (!createdInviteCode) return;
-        const url = `${window.location.origin}/challenge/${createdInviteCode}`;
+        const url = challengeLink(createdInviteCode, window.location.origin);
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
         }
