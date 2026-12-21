@@ -178,7 +178,7 @@ export interface BerserkState {
 const NO_BERSERK: BerserkState = {allowed: false, white: false, black: false};
 
 /**
- * The position of a server snapshot (spectate_started, move_made, a refused move) in chess.js: the PGN with its move
+ * The position of a server snapshot (match_found, spectate_started, move_made, a refused move) in chess.js: the PGN with its move
  * history, else the FEN. A Chess960 game gives only its pieces (displayFen) - chess.js refuses Shredder-FEN castling,
  * and the spectator's handler used to throw half-way (task 42.16). Null when nothing loads: the board keeps its position.
  */
@@ -384,6 +384,32 @@ export function useGameSocket({
         return Number(data.game_id) === gameIdRef.current;
     }, [gameIdRef]);
 
+    // Another game takes the board (a new match, the start of watching): nothing of the previous one is inherited - its
+    // result, rating change, chat, rematch state, a manual flip, a selected square, a promotion choice or a premove.
+    const forgetPreviousGame = useCallback(() => {
+        setChatMessages([]);
+        setIsManualFlip(false);
+        setRatingInfo(null);
+        gameOverResultRef.current = null;
+        setGameOverResult(null);
+        setRematchStatus('none');
+        setSelectedSquare(null);
+        setPendingPromotion(null);
+        clearPremove();
+    }, [setIsManualFlip, setRatingInfo, gameOverResultRef, setGameOverResult, setRematchStatus, setSelectedSquare,
+        setPendingPromotion, clearPremove]);
+
+    // The watched game leaves the board (the server refused it, or the player starts a search): no game is watched, and
+    // the board is empty. The Chess960 mark goes too (it is read only while a game is watched).
+    const clearWatchedGame = useCallback(() => {
+        spectatingRef.current = null;
+        spectatingChess960Ref.current = false;
+        setSpectatingGameId(null);
+        setGame(new Chess());
+        setHistory([]);
+        setViewIndex(-1);
+    }, [setSpectatingGameId, setGame, setHistory, setViewIndex]);
+
     /** Ends the game on screen: result, sound and statistics, once per game. */
     const concludeGame = useCallback((data: GameEvent) => {
         clearPremove();
@@ -437,15 +463,7 @@ export function useGameSocket({
 
         if (isNewMatch) {
             resetLowTimeWarning();
-            setChatMessages([]);
-            setIsManualFlip(false);
-            setRatingInfo(null);
-            gameOverResultRef.current = null;
-            setGameOverResult(null);
-            setRematchStatus('none');
-            setSelectedSquare(null);
-            setPendingPromotion(null);
-            clearPremove();
+            forgetPreviousGame();
         }
 
         gameIdRef.current = incomingGid;
@@ -476,18 +494,10 @@ export function useGameSocket({
         if (players.white) setWhitePlayer(players.white);
         if (players.black) setBlackPlayer(players.black);
 
-        const restoredGame = new Chess();
-        if (keepBoard) {
-            // the shown position stays: the move on it is on its way to the server
-        } else if (data.pgn) {
-            try {
-                restoredGame.loadPgn(data.pgn);
-            } catch {
-                if (data.fen) restoredGame.load(data.fen);
-            }
-        } else if (data.fen) {
-            restoredGame.load(data.fen);
-        }
+        // The position: the PGN with its moves, else the FEN (loadSnapshot, the rule of the other snapshots); one that does not
+        // load gives the starting position instead of throwing half-way through this handler (48.13 step 92). keepBoard:
+        // the shown position stays - the move on it is on its way to the server.
+        const restoredGame = keepBoard ? new Chess() : (loadSnapshot(data, false) ?? new Chess());
 
         if (!keepBoard) {
             setGame(restoredGame);
@@ -512,11 +522,10 @@ export function useGameSocket({
         } else {
             setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOffered') ? null : prev));
         }
-    }, [playAudio, navigate, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, moveStartTime,
-        exitBotGame, clearPremove, resetLowTimeWarning, setGame, setHistory, setViewIndex, setGameId, setMyColor,
-        setSpectatingGameId, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus,
-        setRematchStatus, setHourglass, setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare,
-        setPendingPromotion, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
+    }, [playAudio, navigate, later, gameIdRef, myColorRef, stateVersionRef, moveStartTime, forgetPreviousGame,
+        exitBotGame, resetLowTimeWarning, setGame, setHistory, setViewIndex, setGameId, setMyColor,
+        setSpectatingGameId, setWhitePlayer, setBlackPlayer, setDrawOfferStatus, setHourglass, setIsRatedGame,
+        setIsSearching, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
@@ -691,12 +700,7 @@ export function useGameSocket({
             // A spectator always watches from White's side and does not inherit the state of a previous game.
             myColorRef.current = 'white';
             setMyColor('white');
-            setIsManualFlip(false);
-            setRatingInfo(null);
-            setRematchStatus('none');
-            setSelectedSquare(null);
-            setPendingPromotion(null);
-            clearPremove();
+            forgetPreviousGame();
             setWhitePlayer(eventPlayer('white', data));
             setBlackPlayer(eventPlayer('black', data));
             setWhiteTimeMs(Number(data.white_time_ms ?? data.base_time_ms ?? FALLBACK_BASE_TIME_MS));
@@ -707,9 +711,6 @@ export function useGameSocket({
             setGame(restored);
             setHistory(restored.history({verbose: true}));
             setViewIndex(-1);
-            gameOverResultRef.current = null;
-            setGameOverResult(null);
-            setChatMessages([]);
             setDrawOfferStatus(status('status.spectating', {
                 white: data.white_username || messageParam('common.white'),
                 black: data.black_username || messageParam('common.black'),
@@ -797,14 +798,7 @@ export function useGameSocket({
                 if (message) setDrawOfferStatus(message);
             }
             if (plan.forgetWatchRequest) spectateAskedRef.current = null;
-            if (plan.leaveWatchedGame) {
-                spectatingRef.current = null;
-                spectatingChess960Ref.current = false;
-                setSpectatingGameId(null);
-                setGame(new Chess());
-                setHistory([]);
-                setViewIndex(-1);
-            }
+            if (plan.leaveWatchedGame) clearWatchedGame();
             if (plan.endSearch) {
                 searchParamsRef.current = null;
                 setIsSearching(false);
@@ -839,12 +833,11 @@ export function useGameSocket({
             [ACTION_EXPIRED_EVENT]: handleActionExpired,
         });
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, copyInviteLink, concludeGame,
-        isCurrentGameEvent, isOwnGameEvent,
+        isCurrentGameEvent, isOwnGameEvent, forgetPreviousGame, clearWatchedGame,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
         clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
-        setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus, setRematchStatus, setHourglass,
-        setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare, setPendingPromotion, setWhiteTimeMs,
-        setBlackTimeMs, setCreatedInviteCode]);
+        setBlackPlayer, setDrawOfferStatus, setRematchStatus, setHourglass, setIsRatedGame, setIsSearching,
+        setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
 
     // The page was opened by an invitation link /challenge/{code}: we accept the invitation (accept_invite) and remove
     // the code from the address. The action is sent 450 ms after the page opens; leaving the page earlier cancels it.
@@ -911,11 +904,7 @@ export function useGameSocket({
         if (spectatingRef.current) {
             // Searching for an opponent ends spectating of someone else's game: the board is needed for one's own.
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
-            spectatingRef.current = null;
-            setSpectatingGameId(null);
-            setGame(new Chess());
-            setHistory([]);
-            setViewIndex(-1);
+            clearWatchedGame();
         }
         gameIdRef.current = null;
         setGameId(null);
@@ -953,9 +942,8 @@ export function useGameSocket({
     }, [
         gameIdRef, setGameId, exitBotGame, resetLowTimeWarning, setPendingPromotion, clearPremove,
         setGameOverResult, setRatingInfo, setIsSearching, setLobbyTab,
-        setDrawOfferStatus, effectiveWhiteBaseMinutes,
-        effectiveIncSeconds, setSpectatingGameId, setGame,
-        setHistory, setViewIndex, ratedChoice, fallbackLater, joinOverHttp, gameOverResultRef,
+        setDrawOfferStatus, effectiveWhiteBaseMinutes, effectiveIncSeconds, clearWatchedGame,
+        ratedChoice, fallbackLater, joinOverHttp, gameOverResultRef,
     ]);
 
 
