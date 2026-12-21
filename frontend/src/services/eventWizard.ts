@@ -4,7 +4,7 @@
 // request body. The server checks every bound again (src/services/event_rules.py) and answers with a code and the bound;
 // these only spare the player a round trip. Components: components/events/EventWizard.tsx.
 
-import {controlMs} from '../config/timeControls';
+import {controlFields} from '../config/timeControls';
 import {TIEBREAKS} from './events';
 import type {EventAudience, EventBody, EventFormat, Tiebreak} from './events';
 
@@ -155,8 +155,7 @@ export function buildBody(state: WizardState, kid = false): EventBody {
         format: state.format,
         title: state.title.trim(),
         description: kid ? '' : state.description.trim(),
-        base_time_ms: controlMs(state.baseMinutes, state.incrementSeconds).baseMs,
-        increment_ms: controlMs(state.baseMinutes, state.incrementSeconds).incrementMs,
+        ...controlFields(state.baseMinutes, state.incrementSeconds),
         starts_at: new Date(state.startsAtLocal).toISOString(),
         max_players: Math.trunc(state.maxPlayers),
         minutes: swiss ? 0 : Math.trunc(state.minutes),

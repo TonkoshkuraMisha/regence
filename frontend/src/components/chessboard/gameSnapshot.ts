@@ -179,3 +179,33 @@ export function snapshotArena(data: SnapshotFields, shown: number | null, isNewM
     if (Number.isInteger(named) && named > 0) return named;
     return isNewMatch ? null : shown;
 }
+
+/** The fields of GET /profile/games/{id}/summary the missed-game rule reads. */
+export interface GameSummaryFields {
+    status?: string | null;
+    result?: string | null;
+}
+
+/**
+ * The result of one's own game that ended on the server while its game_over did not reach the board (task 48.13, step
+ * 78, from useGameSocket.concludeMissedGame): null while the game is not recorded as over (ask again later); '*' for an
+ * aborted game or a finished one with no result written.
+ */
+export function missedGameResult(summary: GameSummaryFields): string | null {
+    if (summary.status !== 'COMPLETED' && summary.status !== 'ABORTED') return null;
+    return summary.status === 'ABORTED' ? '*' : (summary.result || '*');
+}
+
+/**
+ * Which parts a poll tick asks for (step 78): one's own active game (my-active) on every tick of a live game or a search,
+ * otherwise once per idleEveryMs; the lobby and Live lists on every tick of a search, otherwise once per idleEveryMs.
+ * The last times are performance.now() values (-Infinity - never asked, so the first tick asks at once).
+ */
+export function pollDue(
+    now: number, inGame: boolean, searching: boolean, lastActiveAt: number, lastLobbyAt: number, idleEveryMs: number,
+): { activeDue: boolean; lobbyDue: boolean } {
+    return {
+        activeDue: inGame || searching || now - lastActiveAt >= idleEveryMs,
+        lobbyDue: searching || now - lastLobbyAt >= idleEveryMs,
+    };
+}

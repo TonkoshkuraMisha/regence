@@ -4,7 +4,7 @@
 
 import {describe, expect, it} from 'vitest';
 import {HISTORICAL_BOTS, type HistoricalBotId} from '../../../config/champions';
-import {nextOpponent, opponentPool} from '../nextOpponent';
+import {nextOpponent, opponentPool, recommendationLabel} from '../nextOpponent';
 
 const MASTERS = Object.keys(HISTORICAL_BOTS) as HistoricalBotId[];
 const [first] = MASTERS;
@@ -39,5 +39,14 @@ describe('nextOpponent', () => {
     it('a custom character outside the pool is placed by its own strength', () => {
         expect(nextOpponent(pool, 'custom', 1100, '1-0', 'white')?.id).toBe('mid');
         expect(nextOpponent(pool, 'custom', 1100, '0-1', 'white')?.id).toBe('weak');
+    });
+});
+
+describe('recommendationLabel (48.13 step 66)', () => {
+    it("names a master by its short name and an archetype through the given translation, with the pool's strength", () => {
+        expect(recommendationLabel({kind: 'historical', id: first, rating: 1234}, () => 'unused'))
+            .toEqual({name: HISTORICAL_BOTS[first].shortName, rating: 1234});
+        expect(recommendationLabel({kind: 'archetype', id: 'attacker', rating: 1500}, (id) => `name:${id}`))
+            .toEqual({name: 'name:attacker', rating: 1500});
     });
 });

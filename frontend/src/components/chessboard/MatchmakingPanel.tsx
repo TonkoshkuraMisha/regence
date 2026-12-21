@@ -11,6 +11,7 @@ import {useI18n} from '../../i18n';
 import {challengeLink} from '../../services/social';
 import {hasGiver, ODDS} from './odds';
 import type {OddsChoice, OddsGiver, OddsKind} from './odds';
+import type {ColorPref} from './boardUtils';
 
 export interface MatchmakingPanelProps {
     /** Type of new games: a lobby challenge and an invitation by link. */
@@ -21,8 +22,8 @@ export interface MatchmakingPanelProps {
     onCancelMatchmaking: () => void;
     showInvitePanel: boolean;
     onToggleInvitePanel: () => void;
-    inviteColorPref: 'white' | 'black' | 'random';
-    onInviteColorPrefChange: (pref: 'white' | 'black' | 'random') => void;
+    inviteColorPref: ColorPref;
+    onInviteColorPrefChange: (pref: ColorPref) => void;
     /** Handicap in a game by link (21.1); without these props there is no choice. */
     inviteOdds?: OddsChoice;
     onInviteOddsChange?: (odds: OddsChoice) => void;

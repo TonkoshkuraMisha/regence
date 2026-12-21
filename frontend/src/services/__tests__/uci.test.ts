@@ -3,7 +3,7 @@
 
 import {describe, expect, it} from 'vitest';
 import {Chess} from 'chess.js';
-import {uciMove, uciSquares} from '../uci';
+import {moveUci, uciMove, uciSquares} from '../uci';
 
 describe('uci', () => {
     it('reads the squares of a move', () => {
@@ -22,5 +22,13 @@ describe('uci', () => {
         const game = new Chess();
         expect(game.move(uciMove('e2e4', 'q')).san).toBe('e4');
         expect(new Chess('8/4P3/8/8/8/8/k7/7K w - - 0 1').move(uciMove('e7e8', 'q')).san).toBe('e8=Q');
+    });
+
+    it('writes a chess.js move back as UCI, with the promotion only when there is one (step 70)', () => {
+        const game = new Chess();
+        expect(moveUci(game.move('e4'))).toBe('e2e4');
+        const promoted = new Chess('8/4P3/8/8/8/8/k7/7K w - - 0 1').move({from: 'e7', to: 'e8', promotion: 'n'});
+        expect(moveUci(promoted)).toBe('e7e8n');
+        expect(uciMove(moveUci(promoted))).toEqual({from: 'e7', to: 'e8', promotion: 'n'});
     });
 });

@@ -17,9 +17,22 @@ export function boardAxes(flipped: boolean): { ranks: string[]; files: string[] 
     return flipped ? {ranks: [...RANKS].reverse(), files: [...FILES].reverse()} : {ranks: RANKS, files: FILES};
 }
 
+/** The colour a player asks for before a game: one side, or the server's / the board's random draw (task 48.13, step 80). */
+export type ColorPref = 'white' | 'black' | 'random';
+
+/** A colour as chess.js names it in a FEN and on a piece: 'w' or 'b' (task 48.13, step 69). */
+export function colorLetter(color: 'white' | 'black'): 'w' | 'b' {
+    return color === 'white' ? 'w' : 'b';
+}
+
+/** The colour name of chess.js's letter ('w' is white, anything else black - the FEN's side-to-move field) (step 69). */
+export function letterColor(letter: string): 'white' | 'black' {
+    return letter === 'w' ? 'white' : 'black';
+}
+
 /** The side to move in a position, as a colour name (task 48.13, step 51: one rule instead of a dozen inline copies). */
 export function turnColor(position: Pick<Chess, 'turn'>): 'white' | 'black' {
-    return position.turn() === 'w' ? 'white' : 'black';
+    return letterColor(position.turn());
 }
 
 /** The other side's colour: the opponent's, the flipped orientation (step 51). */
@@ -73,6 +86,9 @@ export const WIDE_LAYOUT_QUERY = `(min-width: ${WIDE_LAYOUT_MIN_WIDTH}px)`;
  */
 export const BOARD_VERTICAL_CHROME_PX = 148;
 
+/** The game page's side margins a narrow window leaves around the board, px (the board is never wider than the rest). */
+export const BOARD_WINDOW_MARGIN_PX = 24;
+
 /**
  * The same on the wide layout, where the player bars are beside the board: the site header (53), the page padding
  * (2 x 6) and a few px of slack.
@@ -114,10 +130,15 @@ export function isPromotionMove(piece: { type: string; color: string }, to: stri
     return piece.type === 'p' && to[1] === (piece.color === 'w' ? '8' : '1');
 }
 
+/** The result where `color` wins, as a PGN result (task 48.13, step 72). */
+export function winFor(color: 'white' | 'black'): '1-0' | '0-1' {
+    return color === 'white' ? '1-0' : '0-1';
+}
+
 /** The result of a position where the game is over: mate - the side that gave it won, otherwise a draw. */
 export function finishedPositionResult(position: Chess): '1-0' | '0-1' | '1/2-1/2' {
     if (!position.isCheckmate()) return '1/2-1/2';
-    return position.turn() === 'w' ? '0-1' : '1-0';
+    return winFor(otherColor(turnColor(position)));
 }
 
 export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; readonly label: string }> = [
@@ -140,9 +161,26 @@ export function getMaxViewportBoardSize(): number {
     const availableHeight = window.innerHeight - (wide ? BOARD_WIDE_VERTICAL_CHROME_PX : BOARD_VERTICAL_CHROME_PX);
     const availableWidth = wide
         ? window.innerWidth - (window.innerWidth >= WIDER_COLUMNS_MIN_WIDTH ? BOARD_SIDE_COLUMNS_2XL_PX : BOARD_SIDE_COLUMNS_PX)
-        : window.innerWidth - 24;
+        : window.innerWidth - BOARD_WINDOW_MARGIN_PX;
     const limit = Math.min(availableHeight, availableWidth, MAX_BOARD_SIZE);
-    return Math.max(MIN_BOARD_SIZE, Math.min(limit, window.innerWidth - 24));
+    return Math.max(MIN_BOARD_SIZE, Math.min(limit, window.innerWidth - BOARD_WINDOW_MARGIN_PX));
+}
+
+/**
+ * The size a board is drawn at (task 48.13, step 74: the game page and the game viewer): the chosen size, no wider than
+ * the window less the page's margins (when there is a window), and - once the free height is measured
+ * (useBoardHeightFit) - no taller than it, though never below MIN_BOARD_SIZE.
+ */
+export function drawnBoardPx(
+    boardSize: number, windowWidth: number | null, marginPx: number, heightFitPx: number | null,
+): number {
+    const widthFitPx = windowWidth === null ? boardSize : Math.min(boardSize, windowWidth - marginPx);
+    return heightFitPx === null ? widthFitPx : Math.min(widthFitPx, Math.max(heightFitPx, MIN_BOARD_SIZE));
+}
+
+/** The window's width for drawnBoardPx: null outside a browser. */
+export function windowWidth(): number | null {
+    return typeof window !== 'undefined' ? window.innerWidth : null;
 }
 
 /**
