@@ -4,7 +4,7 @@
 
 import {act, renderHook} from '@testing-library/react';
 import {describe, expect, it} from 'vitest';
-import {useSideTabs} from '../useSideTabs';
+import {useSideTabs, availableSideTabs, xrayAllowed} from '../useSideTabs';
 import type {SideTab} from '../useSideTabs';
 
 type Props = {available: SideTab[]; warning: boolean; chat: number};
@@ -49,5 +49,28 @@ describe('useSideTabs', () => {
         act(() => hook.result.current.selectTab('moves'));
         hook.rerender({available: ['moves', 'chat'], warning: false, chat: 6});
         expect(hook.result.current.chatUnread).toBe(2);
+    });
+});
+
+describe('availableSideTabs and xrayAllowed (step 31)', () => {
+    const free = {gameId: null, spectating: false, botGame: false, countedBotGame: false, coachOn: false};
+
+    it('the free board: moves, coach and x-ray', () => {
+        expect(availableSideTabs(free)).toEqual(['moves', 'coach', 'xray']);
+    });
+
+    it("one's own game against a human: moves and chat, no coach or x-ray", () => {
+        expect(availableSideTabs({...free, gameId: 7})).toEqual(['moves', 'chat']);
+    });
+
+    it('a spectator: moves and x-ray (the chat is outside the tabs)', () => {
+        expect(availableSideTabs({...free, gameId: 7, spectating: true})).toEqual(['moves', 'xray']);
+    });
+
+    it('a casual bot game has the x-ray only with the coach on; a counted one never', () => {
+        expect(xrayAllowed({...free, botGame: true})).toBe(false);
+        expect(xrayAllowed({...free, botGame: true, coachOn: true})).toBe(true);
+        expect(xrayAllowed({...free, botGame: true, coachOn: true, countedBotGame: true})).toBe(false);
+        expect(availableSideTabs({...free, botGame: true, coachOn: true, countedBotGame: true})).toEqual(['moves', 'coach']);
     });
 });

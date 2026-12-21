@@ -83,7 +83,7 @@ import {useBlindfoldGame} from './chessboard/hooks/useBlindfoldGame';
 import {useBotGameSnapshot} from './chessboard/hooks/useBotGameSnapshot';
 import {useShownMoveInList} from './chessboard/hooks/useShownMoveInList';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
-import {useSideTabs} from './chessboard/hooks/useSideTabs';
+import {availableSideTabs, useSideTabs, xrayAllowed} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
@@ -889,19 +889,16 @@ export default function Chessboard() {
     // promotion is being chosen, the right button cancels them (onContextMenu below) and draws no arrow. A selected piece does not
     // interfere with marks: the right button clears the selection and draws an arrow; calculating a variation does not require releasing the piece first.
     const annotations = useBoardAnnotations(currentGame.fen(), !(premove || pendingPromotion));
-    const xrayAvailable = Boolean(spectatingGameId) || (!gameId && (!activeBot || (coach.enabled && !isRatedBotGame)));
+    const boardSituation = {
+        gameId, spectating: Boolean(spectatingGameId), botGame: Boolean(activeBot), countedBotGame: isRatedBotGame,
+        coachOn: coach.enabled,
+    };
+    const xrayAvailable = xrayAllowed(boardSituation);
     // "Own" side: in a bot game, the player's colour; on the free board and for a spectator, the side to move.
     const xraySide: 'w' | 'b' = activeBot && !spectatingGameId ? (myColor === 'white' ? 'w' : 'b') : currentGame.turn();
-    // Right column tabs (owner's plan 18.11): the move log with game controls, the game chat against a human (for
-    // the player; for a spectator the chat is always visible, see tabPanel), the coach (except in a game against a human) and the x-ray when it is
-    // allowed. A hidden tab stays in the markup and is just not shown: a message draft, the auxiliary board
-    // and settings are not reset when switching.
-    const sideTabs: SideTab[] = [
-        'moves',
-        ...((gameId && !spectatingGameId) ? ['chat' as const] : []),
-        ...((!gameId && !spectatingGameId) ? ['coach' as const] : []),
-        ...(xrayAvailable ? ['xray' as const] : []),
-    ];
+    // Right column tabs (hooks/useSideTabs.ts, availableSideTabs). A hidden tab stays in the markup and is just not shown:
+    // a message draft, the auxiliary board and settings are not reset when switching.
+    const sideTabs = availableSideTabs(boardSituation);
     const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
     // The arena around the player's own arena game (hooks/useArenaGameView.ts): the tournament panel instead of the hall,
     // the places on the player bars, and whether this game's end takes the player back to the arena by itself.
