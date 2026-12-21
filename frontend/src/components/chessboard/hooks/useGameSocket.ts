@@ -178,7 +178,7 @@ export interface BerserkState {
 const NO_BERSERK: BerserkState = {allowed: false, white: false, black: false};
 
 /**
- * The position of a server snapshot (spectate_started, move_made, a refused move) in chess.js: the PGN with its move
+ * The position of a server snapshot (match_found, spectate_started, move_made, a refused move) in chess.js: the PGN with its move
  * history, else the FEN. A Chess960 game gives only its pieces (displayFen) - chess.js refuses Shredder-FEN castling,
  * and the spectator's handler used to throw half-way (task 42.16). Null when nothing loads: the board keeps its position.
  */
@@ -494,18 +494,10 @@ export function useGameSocket({
         if (players.white) setWhitePlayer(players.white);
         if (players.black) setBlackPlayer(players.black);
 
-        const restoredGame = new Chess();
-        if (keepBoard) {
-            // the shown position stays: the move on it is on its way to the server
-        } else if (data.pgn) {
-            try {
-                restoredGame.loadPgn(data.pgn);
-            } catch {
-                if (data.fen) restoredGame.load(data.fen);
-            }
-        } else if (data.fen) {
-            restoredGame.load(data.fen);
-        }
+        // The position: the PGN with its moves, else the FEN (loadSnapshot, the rule of the other snapshots); one that does not
+        // load gives the starting position instead of throwing half-way through this handler (48.13 step 92). keepBoard:
+        // the shown position stays - the move on it is on its way to the server.
+        const restoredGame = keepBoard ? new Chess() : (loadSnapshot(data, false) ?? new Chess());
 
         if (!keepBoard) {
             setGame(restoredGame);

@@ -219,6 +219,19 @@ describe('useGameSocket: game events', () => {
         await emit('match_found', {game_id: 5, color: 'white'});
     });
 
+    it('match_found with a position that does not load still puts the game on the board, at the start (48.13 step 92)', async () => {
+        // A broken PGN and a broken FEN used to throw half-way through the handler: the game id and colour were set,
+        // the board, its history and the status were not (the spectator's twin was fixed in task 42.16).
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {game_id: 5, color: 'white', pgn: '1. zz9', fen: 'not a position'});
+        expect(opts.setGameId).toHaveBeenCalledWith(5);
+        expect(opts.setHistory).toHaveBeenLastCalledWith([]);
+        expect(opts.setViewIndex).toHaveBeenLastCalledWith(-1);
+        expect(opts.playAudio).toHaveBeenCalledWith('start');
+        expect(opts.setDrawOfferStatus).toHaveBeenCalled();
+    });
+
     it('an older snapshot of the game on the board does not take it back (task 43.13, P2-08)', async () => {
         const {opts} = mount();
         await flush();
