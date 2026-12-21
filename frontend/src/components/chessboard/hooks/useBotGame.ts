@@ -55,6 +55,36 @@ export function botRetryDelayMs(attempt: number, response: Response | null): num
     return BOT_RETRY_DELAYS_MS[Math.min(attempt, BOT_RETRY_DELAYS_MS.length - 1)];
 }
 
+/** The bot's "thinking" time when the server names none, and the shortest pause before its move, ms. */
+const DEFAULT_BOT_THINK_MS = 600;
+const MIN_BOT_MOVE_DELAY_MS = 80;
+
+/**
+ * How long the board still waits before it plays the bot's move (task 48.13, step 63): the thinking time the server
+ * named (thinking_time_ms, DEFAULT_BOT_THINK_MS when absent) minus the time the request took, never below
+ * MIN_BOT_MOVE_DELAY_MS - so a slow network does not make the bot answer slower, and a move never lands instantly.
+ */
+export function botMoveDelayMs(thinkingTimeMs: unknown, requestMs: number): number {
+    const target = typeof thinkingTimeMs === 'number' ? thinkingTimeMs : DEFAULT_BOT_THINK_MS;
+    return Math.max(MIN_BOT_MOVE_DELAY_MS, target - requestMs);
+}
+
+/**
+ * The bot move request (step 63): a catalog bot by its id on /bots/move; a custom opponent on /bots/custom-move by its
+ * saved personality, or else by its configuration. seen - the game's positions since its last irreversible move, so a
+ * winning bot does not repeat one into a draw (task 41.45).
+ */
+export function botMoveRequest(botId: string, custom: CustomOpponent | null, fen: string, seen: string[]):
+    { path: string; body: Record<string, unknown> } {
+    if (!custom) return {path: '/bots/move', body: {bot_id: botId, fen, seen_positions: seen}};
+    return {
+        path: '/bots/custom-move',
+        body: custom.personalityId
+            ? {fen, personality_id: custom.personalityId, seen_positions: seen}
+            : {fen, config: custom.config, seen_positions: seen},
+    };
+}
+
 /**
  * What the hook receives from Chessboard. The position, history, clocks, result and player cards belong to the component (useGameSocket
  * uses them too), so values and setters come in here, not own state.
@@ -572,14 +602,7 @@ export function useBotGame({
         const botName = botNameParam(activeBot);
         const requestStartedAt = Date.now();
         const custom = activeBot === 'custom' ? customOpponentRef.current : null;
-        const movePath = custom ? '/bots/custom-move' : '/bots/move';
-        // The game's positions since its last irreversible move: a winning bot does not repeat one into a draw (task 41.45).
-        const seen = positionsSinceIrreversible(game);
-        const moveBody = (fen: string) => (custom
-            ? (custom.personalityId
-                ? {fen, personality_id: custom.personalityId, seen_positions: seen}
-                : {fen, config: custom.config, seen_positions: seen})
-            : {bot_id: activeBot, fen, seen_positions: seen});
+        const request = botMoveRequest(activeBot, custom, game.fen(), positionsSinceIrreversible(game));
 
         (async () => {
             try {
@@ -590,9 +613,9 @@ export function useBotGame({
                 let response: Response | null = null;
                 for (let attempt = 0; !isCancelled; attempt++) {
                     try {
-                        response = await apiResponse(movePath, {
+                        response = await apiResponse(request.path, {
                             method: 'POST',
-                            body: JSON.stringify(moveBody(game.fen())),
+                            body: JSON.stringify(request.body),
                         });
                     } catch {
                         response = null;
@@ -619,9 +642,7 @@ export function useBotGame({
                 const data = await response.json();
                 if (isCancelled) return;
 
-                const targetThinkMs = typeof data.thinking_time_ms === 'number' ? data.thinking_time_ms : 600;
-                const networkElapsed = Date.now() - requestStartedAt;
-                const remainingDelay = Math.max(80, targetThinkMs - networkElapsed);
+                const remainingDelay = botMoveDelayMs(data.thinking_time_ms, Date.now() - requestStartedAt);
 
                 delayTimer = setTimeout(() => {
                     if (isCancelled) return;
