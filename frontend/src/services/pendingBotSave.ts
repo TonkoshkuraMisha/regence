@@ -10,6 +10,7 @@
 // The only storage is localStorage under the key regence_pending_bot_saves.
 
 import {hasTournamentGameSnapshot, SNAPSHOT_TTL_MS} from './botGameSnapshot';
+import {randomUuid} from './randomId';
 
 // localStorage key holding the waiting saves.
 const STORAGE_KEY = 'regence_pending_bot_saves';
@@ -33,8 +34,7 @@ export interface PendingBotSave {
 
 /** A new save id: random, so two games never share one (the server keeps it unique). */
 export function newSaveId(): string {
-    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    return randomUuid();
 }
 
 function isPendingSave(value: unknown): value is PendingBotSave {
