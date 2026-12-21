@@ -399,6 +399,17 @@ export function useGameSocket({
     }, [setIsManualFlip, setRatingInfo, gameOverResultRef, setGameOverResult, setRematchStatus, setSelectedSquare,
         setPendingPromotion, clearPremove]);
 
+    // The watched game leaves the board (the server refused it, or the player starts a search): no game is watched, and
+    // the board is empty. The Chess960 mark goes too (it is read only while a game is watched).
+    const clearWatchedGame = useCallback(() => {
+        spectatingRef.current = null;
+        spectatingChess960Ref.current = false;
+        setSpectatingGameId(null);
+        setGame(new Chess());
+        setHistory([]);
+        setViewIndex(-1);
+    }, [setSpectatingGameId, setGame, setHistory, setViewIndex]);
+
     /** Ends the game on screen: result, sound and statistics, once per game. */
     const concludeGame = useCallback((data: GameEvent) => {
         clearPremove();
@@ -795,14 +806,7 @@ export function useGameSocket({
                 if (message) setDrawOfferStatus(message);
             }
             if (plan.forgetWatchRequest) spectateAskedRef.current = null;
-            if (plan.leaveWatchedGame) {
-                spectatingRef.current = null;
-                spectatingChess960Ref.current = false;
-                setSpectatingGameId(null);
-                setGame(new Chess());
-                setHistory([]);
-                setViewIndex(-1);
-            }
+            if (plan.leaveWatchedGame) clearWatchedGame();
             if (plan.endSearch) {
                 searchParamsRef.current = null;
                 setIsSearching(false);
@@ -837,7 +841,7 @@ export function useGameSocket({
             [ACTION_EXPIRED_EVENT]: handleActionExpired,
         });
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, copyInviteLink, concludeGame,
-        isCurrentGameEvent, isOwnGameEvent, forgetPreviousGame,
+        isCurrentGameEvent, isOwnGameEvent, forgetPreviousGame, clearWatchedGame,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
         clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
         setBlackPlayer, setDrawOfferStatus, setRematchStatus, setHourglass, setIsRatedGame, setIsSearching,
@@ -908,11 +912,7 @@ export function useGameSocket({
         if (spectatingRef.current) {
             // Searching for an opponent ends spectating of someone else's game: the board is needed for one's own.
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
-            spectatingRef.current = null;
-            setSpectatingGameId(null);
-            setGame(new Chess());
-            setHistory([]);
-            setViewIndex(-1);
+            clearWatchedGame();
         }
         gameIdRef.current = null;
         setGameId(null);
@@ -950,9 +950,8 @@ export function useGameSocket({
     }, [
         gameIdRef, setGameId, exitBotGame, resetLowTimeWarning, setPendingPromotion, clearPremove,
         setGameOverResult, setRatingInfo, setIsSearching, setLobbyTab,
-        setDrawOfferStatus, effectiveWhiteBaseMinutes,
-        effectiveIncSeconds, setSpectatingGameId, setGame,
-        setHistory, setViewIndex, ratedChoice, fallbackLater, joinOverHttp, gameOverResultRef,
+        setDrawOfferStatus, effectiveWhiteBaseMinutes, effectiveIncSeconds, clearWatchedGame,
+        ratedChoice, fallbackLater, joinOverHttp, gameOverResultRef,
     ]);
 
 
