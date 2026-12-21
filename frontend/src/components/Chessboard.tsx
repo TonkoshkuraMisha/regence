@@ -1184,8 +1184,11 @@ export default function Chessboard() {
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
     // One bar per colour; the top one names an idle side by its colour, the bottom one as the player's own ("You play White").
     // The bot's profile goes on the opponent's side; the clock runs on the side to move.
+    const barPlayers = {white: shownWhitePlayer, black: shownBlackPlayer};
+    const barAdvantage = {white: material.whiteAdvantage, black: material.blackAdvantage};
+    const barClocks = {white: whiteTimeMs, black: blackTimeMs};
     const playerBar = (side: 'white' | 'black', idleLabel: string) => {
-        const player = side === 'white' ? shownWhitePlayer : shownBlackPlayer;
+        const player = barPlayers[side];
         return (
             <PlayerInfoBar
                 boardWidthPx={barWidthPx}
@@ -1200,9 +1203,9 @@ export default function Chessboard() {
                 hasRatingInfo={!!ratingInfo && isRatedGame}
                 ratingDelta={sideRatingChange(ratingInfo, side).delta}
                 capturedSymbols={showCaptured ? captured[side] : []}
-                advantage={side === 'white' ? material.whiteAdvantage : material.blackAdvantage}
-                timeMs={side === 'white' ? whiteTimeMs : blackTimeMs}
-                running={clockRunning && (game.turn() === 'w') === (side === 'white')}
+                advantage={barAdvantage[side]}
+                timeMs={barClocks[side]}
+                running={clockRunning && turnColor(game) === side}
             />
         );
     };
