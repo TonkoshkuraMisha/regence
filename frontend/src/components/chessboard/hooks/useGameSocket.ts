@@ -390,11 +390,6 @@ export function useGameSocket({
         setCreatedInviteCode(null);
     }, [ratedChoice]);
 
-    /**
-     * The event refers to the game currently on the board (one's own or one being watched).
-     * Without this check a late game_over of the previous game would end the new one (a rematch),
-     * and moves of a game the player was watching before starting their own would land on their board.
-     */
     // Copies the invitation link to the clipboard (when the browser allows) and shows "link copied" for showMs: on the
     // server's create answer and on the copy button (step 77: one rule instead of two copies).
     const copyInviteLink = useCallback((code: string, showMs: number) => {
@@ -406,6 +401,11 @@ export function useGameSocket({
         later(() => setInviteCopied(false), showMs);
     }, [later]);
 
+    /**
+     * The event refers to the game currently on the board (one's own or one being watched).
+     * Without this check a late game_over of the previous game would end the new one (a rematch),
+     * and moves of a game the player was watching before starting their own would land on their board.
+     */
     const isCurrentGameEvent = useCallback((data: GameEvent): boolean => {
         if (data?.game_id === undefined || data?.game_id === null) return true;
         const gid = Number(data.game_id);
