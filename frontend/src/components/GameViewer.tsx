@@ -28,7 +28,7 @@ import {
     getDefaultBoardSize
 } from './Chessboard';
 import {
-    boardAxes, customStartFen, FILES, fittedBoardSize, pairHalfMoves, RANKS, savedBoardSize, saveBoardSize,
+    boardAxes, customStartFen, FILES, fittedBoardSize, isDarkSquare, pairHalfMoves, RANKS, savedBoardSize, saveBoardSize,
 } from './chessboard/boardUtils';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
@@ -54,6 +54,7 @@ import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
 import {PieceImage} from './chessboard/PieceImage';
 import {SquareCoordinates} from './chessboard/SquareCoordinates';
+import {squareCenter} from './chessboard/CoachArrowsOverlay';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
 import {PlayerNameLink} from './PlayerNameLink';
@@ -429,17 +430,6 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const displayDate = gameDisplayDate(gameDataFromState?.pgn_date || pgnHeaders.Date, gameDataFromState?.finished_at,
         language) ?? t('viewer.archivedGame');
 
-    const squareToSvgCoords = (sq: string): { x: number; y: number } | null => {
-        if (!sq || sq.length < 2) return null;
-        const fIdx = displayedFiles.indexOf(sq[0]);
-        const rIdx = displayedRanks.indexOf(sq[1]);
-        if (fIdx === -1 || rIdx === -1) return null;
-        return {
-            x: (fIdx + 0.5) * 12.5,
-            y: (rIdx + 0.5) * 12.5
-        };
-    };
-
     if (loading) {
         return (
             <div className="my-auto flex flex-col items-center justify-center w-full text-boxwood-light">
@@ -557,8 +547,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 displayedFiles.map((file) => {
                                     const rIdx = RANKS.indexOf(rank);
                                     const fIdx = FILES.indexOf(file);
-                                    const isDark = (rIdx + fIdx) % 2 !== 0;
                                     const squareId = `${file}${rank}`;
+                                    const isDark = isDarkSquare(squareId);
                                     const piece = boardState[rIdx][fIdx];
 
                                     const lastMove = viewIndex >= 0 ? history[viewIndex] : null;
@@ -621,8 +611,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                         ))}
                                     </defs>
                                     {visibleCoachArrows.map((arr, idx) => {
-                                        const start = squareToSvgCoords(arr.from);
-                                        const end = squareToSvgCoords(arr.to);
+                                        const start = squareCenter(arr.from, isFlipped);
+                                        const end = squareCenter(arr.to, isFlipped);
                                         if (!start || !end) return null;
                                         return (
                                             <line

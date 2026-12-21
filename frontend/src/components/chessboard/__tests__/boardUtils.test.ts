@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -233,5 +233,21 @@ describe('moveTargets (48.13 step 34)', () => {
 
     it('an invalid square gives no targets instead of an error', () => {
         expect(moveTargets(new Chess(), 'z9').size).toBe(0);
+    });
+});
+
+describe('isDarkSquare (48.13 step 45)', () => {
+    it('a1 and h8 are dark, h1 and a8 light, and the shade alternates', () => {
+        expect(isDarkSquare('a1')).toBe(true);
+        expect(isDarkSquare('h8')).toBe(true);
+        expect(isDarkSquare('h1')).toBe(false);
+        expect(isDarkSquare('a8')).toBe(false);
+        expect(isDarkSquare('e4')).toBe(false);
+        expect(isDarkSquare('d4')).toBe(true);
+    });
+
+    it('half of the 64 squares are dark', () => {
+        const dark = FILES.flatMap((f) => RANKS.map((r) => `${f}${r}`)).filter(isDarkSquare);
+        expect(dark).toHaveLength(32);
     });
 });

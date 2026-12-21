@@ -2,7 +2,7 @@
 // Constants and pure functions of the board (extracted from Chessboard.tsx): board size by window, material
 // advantage, a copy of the chess.js game, a game's starting position, FEN validation, laying moves out in pairs, a pawn move
 // that promotes, the result of a finished position (48.13 step 32), the board's axes by orientation and the squares a piece
-// can go to (step 34: one rule for the play board, the auxiliary board and the puzzle board). No server needed:
+// can go to (step 34: one rule for the play board, the auxiliary board and the puzzle board), a square's shade (step 45). No server needed:
 // the chess rules are the chess.js library, the texts are the message catalog (board.* keys).
 
 import {Chess} from 'chess.js';
@@ -15,6 +15,11 @@ export const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
 /** The ranks top to bottom and the files left to right as drawn: White's view, or Black's (flipped). */
 export function boardAxes(flipped: boolean): { ranks: string[]; files: string[] } {
     return flipped ? {ranks: [...RANKS].reverse(), files: [...FILES].reverse()} : {ranks: RANKS, files: FILES};
+}
+
+/** A dark square: a1 is dark, and the shade alternates along files and ranks. */
+export function isDarkSquare(square: string): boolean {
+    return (FILES.indexOf(square[0]) + Number(square[1])) % 2 === 1;
 }
 
 /** The squares the piece on `square` can legally go to (the hint dots); none for an empty or invalid square. */
