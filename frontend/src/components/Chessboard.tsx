@@ -611,6 +611,13 @@ export default function Chessboard() {
         setDrawOfferStatus(null);
     };
 
+    // The move in hand is dropped - a premove and an open promotion choice - when the position or the game changes under
+    // it (a new position, an abort, a resignation) or the player cancels it with a right click.
+    const dropMoveInHand = () => {
+        setPendingPromotion(null);
+        setPremove(null);
+    };
+
     // Puts a position on the board as the live one with nothing pending (no selection, promotion window or premove), and
     // keeps the game's result and status line: the coach's take-back inside a running game; showPosition adds the reset.
     const putPosition = (position: Chess) => {
@@ -618,8 +625,7 @@ export default function Chessboard() {
         setHistory(position.history({verbose: true}));
         setViewIndex(-1);
         setSelectedSquare(null);
-        setPendingPromotion(null);
-        setPremove(null);
+        dropMoveInHand();
     };
 
     const handleLeaveSpectate = () => {
@@ -660,8 +666,7 @@ export default function Chessboard() {
                 }
                 // The server's answer may come after the game ended or another began (task 39.74): the real result stays.
                 if (!gameQuestion.stillOn(asked)) return;
-                setPendingPromotion(null);
-                setPremove(null);
+                dropMoveInHand();
                 setGameOverResult('*');
                 setDrawOfferStatus(status('status.botAborted'));
                 playAudio('decline');
@@ -669,8 +674,7 @@ export default function Chessboard() {
             return;
         }
         if (!gameId || gameOverResult || history.length >= 2) return;
-        setPendingPromotion(null);
-        setPremove(null);
+        dropMoveInHand();
         gameSocket.send('abort_game', {game_id: gameId});
     };
 
@@ -699,8 +703,7 @@ export default function Chessboard() {
         if (!(await confirmAction(t('controls.resignConfirm')))) return;
         if (!gameQuestion.stillOn(asked)) return;
         const now = gameQuestion.current();
-        setPendingPromotion(null);
-        setPremove(null);
+        dropMoveInHand();
         if (now.gameId) {
             gameSocket.send('resign', {game_id: now.gameId});
         } else if (now.activeBot) {
@@ -1408,8 +1411,7 @@ export default function Chessboard() {
                     onContextMenu={(e) => {
                         e.preventDefault();
                         if (premove || pendingPromotion || selectedSquare) {
-                            setPremove(null);
-                            setPendingPromotion(null);
+                            dropMoveInHand();
                             setSelectedSquare(null);
                         }
                     }}
