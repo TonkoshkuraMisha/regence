@@ -28,7 +28,6 @@
 // The pure rules of reading a snapshot (the version step, clocks, player bars, a pending draw offer and the status after
 // a move) are chessboard/gameSnapshot.ts (task 48.13), tested on their own.
 
-import {inviteOddsFields} from '../odds';
 import type {OddsChoice} from '../odds';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {NavigateFunction} from 'react-router-dom';
@@ -46,18 +45,18 @@ import {
     missedGameResult, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
-import {controlFields, controlMs} from '../../../config/timeControls';
+import {controlMs} from '../../../config/timeControls';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
 import {describeGameOver, describeNoShow, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
 import {serverErrorMessage} from '../../../services/apiErrors';
-import {challengeLink} from '../../../services/social';
 import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
-import {quietFailure, showFailure} from '../../../services/failures';
+import {quietFailure} from '../../../services/failures';
 import {useLater} from './useLater';
+import {useInviteLink} from './useInviteLink';
 import {POLL_EVERY_MS, POLL_TIMEOUT_MS, useServerPoll} from './useServerPoll';
 // The poll's own rules, kept importable from here for the hook's callers and tests.
 export {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock} from './useServerPoll';
@@ -89,8 +88,6 @@ export interface OpponentGone {
 export const RESUME_AFTER_CANCEL_MS = POLL_TIMEOUT_MS + POLL_EVERY_MS;
 /** How long a passing notice stays (a declined draw, the board's own start message, "link copied") before it clears. */
 const NOTICE_SHOW_MS = 3000;
-/** How long "link copied" stays after the copy button (a repeat the player asked for; the first copy uses NOTICE_SHOW_MS). */
-const RECOPY_SHOW_MS = 2500;
 
 /**
  * What the hook receives from Chessboard: state values, their setters and ref copies. Refs are needed by WebSocket handlers:
@@ -311,8 +308,14 @@ export function useGameSocket({
     const [chatInput, setChatInput] = useState('');
     const [liveGames, setLiveGames] = useState<LiveGameItem[]>([]);
     const [queuePlayers, setQueuePlayers] = useState<QueuePlayer[]>([]);
-    const [createdInviteCode, setCreatedInviteCode] = useState<string | null>(null);
-    const [inviteCopied, setInviteCopied] = useState(false);
+    // The player's own invitation link: its code, the "copied" mark and the create / copy / withdraw actions (step 82).
+    const {
+        createdInviteCode, setCreatedInviteCode, inviteCopied, copyInviteLink,
+        handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite,
+    } = useInviteLink({
+        baseMinutes: effectiveWhiteBaseMinutes, incSeconds: effectiveIncSeconds, colorPref: inviteColorPref,
+        rated: ratedChoice, odds: inviteOdds, variant: inviteVariant,
+    });
     const [berserk, setBerserk] = useState<BerserkState>(NO_BERSERK);
     // The arena's early-draw threshold in half-moves (task 46.6); 0 outside an arena and for a spectator.
     const [earlyDrawPlies, setEarlyDrawPlies] = useState(0);
@@ -353,22 +356,6 @@ export function useGameSocket({
     const searchEndedAtRef = useRef(Number.NEGATIVE_INFINITY);
     // How many polls in a row the server found no active game although one is running on screen (see MISSING_GAME_POLLS).
     const missingActivePollsRef = useRef(0);
-
-    // An invitation link is created for a specific game type: after the type changes it is no longer the right one.
-    useEffect(() => {
-        setCreatedInviteCode(null);
-    }, [ratedChoice]);
-
-    // Copies the invitation link to the clipboard (when the browser allows) and shows "link copied" for showMs: on the
-    // server's create answer and on the copy button (step 77: one rule instead of two copies).
-    const copyInviteLink = useCallback((code: string, showMs: number) => {
-        const url = challengeLink(code, window.location.origin);
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
-        }
-        setInviteCopied(true);
-        later(() => setInviteCopied(false), showMs);
-    }, [later]);
 
     /**
      * The event refers to the game currently on the board (one's own or one being watched).
@@ -520,7 +507,7 @@ export function useGameSocket({
         exitBotGame, clearPremove, resetLowTimeWarning, setGame, setHistory, setViewIndex, setGameId, setMyColor,
         setSpectatingGameId, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus,
         setRematchStatus, setHourglass, setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare,
-        setPendingPromotion, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs]);
+        setPendingPromotion, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
@@ -869,7 +856,7 @@ export function useGameSocket({
         clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
         setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus, setRematchStatus, setHourglass,
         setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare, setPendingPromotion, setWhiteTimeMs,
-        setBlackTimeMs]);
+        setBlackTimeMs, setCreatedInviteCode]);
 
     // The page was opened by an invitation link /challenge/{code}: we accept the invitation (accept_invite) and remove
     // the code from the address. The action is sent 450 ms after the page opens; leaving the page earlier cancels it.
@@ -1074,28 +1061,6 @@ export function useGameSocket({
         }
         await acceptOverHttp(targetUserId);
     }, [exitBotGame, setPendingPromotion, clearPremove, fallbackLater, acceptOverHttp, gameIdRef, gameOverResultRef]);
-
-    const handleCreatePrivateInvite = useCallback(() => {
-        gameSocket.send('create_invite', {
-            ...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds),
-            color_pref: inviteColorPref,
-            rated: ratedChoice,
-            ...(inviteVariant === 'chess960' ? {variant: 'chess960'} : (inviteOdds ? inviteOddsFields(inviteOdds) : {})),
-        });
-    }, [effectiveWhiteBaseMinutes, effectiveIncSeconds, inviteColorPref, ratedChoice, inviteOdds, inviteVariant]);
-
-    const handleCopyInviteLink = useCallback(() => {
-        if (!createdInviteCode) return;
-        copyInviteLink(createdInviteCode, RECOPY_SHOW_MS);
-    }, [createdInviteCode, copyInviteLink]);
-
-    const cancelPrivateInvite = useCallback((code?: string | null) => {
-        const withdrawn = code ?? createdInviteCode;
-        if (!withdrawn) return;
-        if (withdrawn === createdInviteCode) setCreatedInviteCode(null);
-        apiResponse(`/profile/matchmaking/invite/${encodeURIComponent(withdrawn)}/cancel`, {method: 'POST'})
-            .catch(quietFailure('withdraw the invitation'));
-    }, [createdInviteCode]);
 
     const handleSpectateGame = useCallback((targetGameId: number) => {
         spectateAskedRef.current = targetGameId;     // its refusal is shown in this tab (handleServerError)

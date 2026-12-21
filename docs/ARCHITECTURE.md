@@ -234,7 +234,8 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
-  `components/chessboard/hooks/` (`useGameSocket.ts` with its server poll `useServerPoll.ts`, `useClock.ts`, `usePremoves.ts`).
+  `components/chessboard/hooks/` (`useGameSocket.ts` with its server poll `useServerPoll.ts` and the invitation link `useInviteLink.ts`, `useClock.ts`,
+  `usePremoves.ts`).
 - **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_SOCKETS_PER_USER` sockets;
   every event of the game goes to all of them, and a move may come from any - the server applies the first for a
   half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
