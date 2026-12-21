@@ -102,6 +102,7 @@ import {PieceImage} from './chessboard/PieceImage';
 import {PremoveBar} from './chessboard/PremoveBar';
 import {BotPausedOverlay} from './chessboard/BotPausedOverlay';
 import {BotOpponentNote} from './chessboard/BotOpponentNote';
+import {BoardStatusBanner} from './chessboard/BoardStatusBanner';
 import {SquareCoordinates} from './chessboard/SquareCoordinates';
 import {ownRatingLine, sideRatingChange} from './chessboard/gameEvents';
 import type {RatingChange} from './chessboard/gameEvents';
@@ -127,7 +128,7 @@ import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
 import {ladderApi} from '../services/ladder';
 import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
-import {botGameOverStatus, hasStatusKey, renderStatus, status} from './chessboard/status';
+import {botGameOverStatus, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
 import {archetypeOpponent, isArchetypeId} from '../config/archetypes';
@@ -1676,31 +1677,9 @@ export default function Chessboard() {
                     {opponentGone && <OpponentGonePanel gone={opponentGone} onClaim={claimAbandoned}/>}
                     <div aria-live="assertive" aria-atomic="true" data-testid="board-status-live" className="shrink-0 empty:-mt-2">
                         {drawOfferStatus && (
-                            <div
-                                className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
-                                <span>{renderStatus(drawOfferStatus, t)}</span>
-                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && drawWouldScoreNothing(history.length, earlyDrawPlies) && (
-                                    <span className="text-amber-300/90" data-testid="early-draw-warning-offer">
-                                        {t('controls.earlyArenaDraw', {moves: earlyDrawMoves(earlyDrawPlies)})}
-                                    </span>
-                                )}
-                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
-                                    <div className="flex justify-center gap-2">
-                                        <button
-                                            onClick={acceptDraw}
-                                            className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
-                                        >
-                                            {t('common.accept')}
-                                        </button>
-                                        <button
-                                            onClick={declineDraw}
-                                            className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
-                                        >
-                                            {t('common.decline')}
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
+                            <BoardStatusBanner status={drawOfferStatus}
+                                               earlyDrawMoves={drawWouldScoreNothing(history.length, earlyDrawPlies) ? earlyDrawMoves(earlyDrawPlies) : null}
+                                               onAcceptDraw={acceptDraw} onDeclineDraw={declineDraw}/>
                         )}
                     </div>
 
