@@ -92,6 +92,7 @@ import {useDirectChallenge} from './chessboard/hooks/useDirectChallenge';
 import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
+import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -625,11 +626,9 @@ export default function Chessboard() {
         handleResetSandbox();
     };
 
-    // The game as the last render saw it, for a handler that waits on the player (tasks 39.68, 39.74): after an await the
-    // handler's own closure holds the values from before the question, and the game may have ended meanwhile (a flag, the
-    // bot's mate, the server's game_over) or moved on (the bot's reply). Written on every render.
-    const liveGameRef = useRef({gameId, activeBot, game, myColor, gameOverResult});
-    liveGameRef.current = {gameId, activeBot, game, myColor, gameOverResult};
+    // The game as the last render saw it, for a handler that waits on the player or the server (tasks 39.68, 39.74): after
+    // an await only the same game, still in progress, may be changed by the answer (hooks/useLiveGameQuestion.ts).
+    const gameQuestion = useLiveGameQuestion({gameId, activeBot, game, myColor, gameOverResult}, botGameGeneration);
 
     // Cancelling a game: against a human before the second ply, the server decides (abort_game -> game_over with the result
     // '*'); a casual bot game before the player's first move (task 44.7) ends here with no result - nothing is saved, the
@@ -640,8 +639,7 @@ export default function Chessboard() {
             if (!canAbortBotGame || abortingRef.current) return;
             abortingRef.current = true;
             setAborting(true);
-            const asked = liveGameRef.current;
-            const askedBotGame = botGameGeneration();
+            const asked = gameQuestion.ask();
             void (async () => {
                 try {
                     // A ladder or tournament game is cancelled on the server too: its session goes, the game stays unplayed.
@@ -657,8 +655,7 @@ export default function Chessboard() {
                     setAborting(false);
                 }
                 // The server's answer may come after the game ended or another began (task 39.74): the real result stays.
-                const now = liveGameRef.current;
-                if (now.gameOverResult || now.activeBot !== asked.activeBot || botGameGeneration() !== askedBotGame) return;
+                if (!gameQuestion.stillOn(asked)) return;
                 setPendingPromotion(null);
                 setPremove(null);
                 setGameOverResult('*');
@@ -693,15 +690,11 @@ export default function Chessboard() {
     // when the player answers, and only if it is still the same game and still in progress (task 39.68): otherwise "Yes"
     // changes nothing - the real result stays on the screen, in the session score and in the archive.
     const handleResign = async () => {
-        const asked = liveGameRef.current;
-        if ((!asked.gameId && !asked.activeBot) || asked.gameOverResult) return;
-        const askedBotGame = botGameGeneration();
+        const asked = gameQuestion.ask();
+        if ((!asked.game.gameId && !asked.game.activeBot) || asked.game.gameOverResult) return;
         if (!(await confirmAction(t('controls.resignConfirm')))) return;
-        const now = liveGameRef.current;
-        if (now.gameOverResult || now.gameId !== asked.gameId || now.activeBot !== asked.activeBot
-            || botGameGeneration() !== askedBotGame) {
-            return;
-        }
+        if (!gameQuestion.stillOn(asked)) return;
+        const now = gameQuestion.current();
         setPendingPromotion(null);
         setPremove(null);
         if (now.gameId) {
