@@ -243,6 +243,11 @@ export default function Chessboard() {
     // activeBot lives here (not inside useBotGame) because useClock uses it
     // for isTicking/isParticipant and must be called before useBotGame.
     const [activeBot, setActiveBot] = useState<BotOpponentId | null>(null);
+    // What is on the board (task 48.13, step 40), read once instead of at every use: a game with an opponent who moves (one's
+    // own against a human or a bot), and any game at all - that one or someone else's being watched. Neither is the free
+    // board. The move callbacks with their own dependency lists still read gameId, activeBot and spectatingGameId directly.
+    const opponentGame = Boolean(gameId || activeBot);
+    const gameOnBoard = opponentGame || Boolean(spectatingGameId);
     // Bot game pause (friendly only, no ladder or tournament): the clocks stop, the bot does not move, the position is hidden.
     const [botPaused, setBotPaused] = useState(false);
     // A bot game abort on its way to the server (task 39.59): the button does not send it twice (a double click used to
@@ -342,8 +347,8 @@ export default function Chessboard() {
     const {
         whiteTimeMs, setWhiteTimeMs, blackTimeMs, setBlackTimeMs, resetLowTimeWarning, applyIncrement,
     } = useClock({
-        isTicking: Boolean(gameId || activeBot || spectatingGameId) && !gameOverResult && !botPaused && !botAwaitsFirstMove,
-        isParticipant: Boolean(gameId || activeBot) && !gameOverResult,
+        isTicking: gameOnBoard && !gameOverResult && !botPaused && !botAwaitsFirstMove,
+        isParticipant: opponentGame && !gameOverResult,
         currentTurn: game.turn() === 'w' ? 'white' : 'black',
         myColor,
         onLowTime: () => playAudio('low_time'),
@@ -570,7 +575,7 @@ export default function Chessboard() {
         myColor,
         gameOverResult,
         viewIndex,
-        isOpponentControlled: Boolean(gameId || activeBot),
+        isOpponentControlled: opponentGame,
         executeMove,
         playAudio,
         clearSelection: useCallback(() => {
@@ -598,7 +603,7 @@ export default function Chessboard() {
                 return;
             }
             const turnColor = game.turn() === 'w' ? 'white' : 'black';
-            if ((gameId || activeBot || spectatingGameId) && turnColor !== myColor) {
+            if (gameOnBoard && turnColor !== myColor) {
                 scheduleOrPromotePremove(from, targetSquare);
             } else {
                 executeMove(from, targetSquare);
@@ -839,7 +844,7 @@ export default function Chessboard() {
 
         const action = squareClickAction({
             square: squareId, selected: selectedSquare, promotionOpen: Boolean(pendingPromotion), turn: game.turn(),
-            myColor, inGame: Boolean(gameId || activeBot || spectatingGameId), freeBoard: !gameId && !activeBot,
+            myColor, inGame: gameOnBoard, freeBoard: !opponentGame,
             pieceAt: (square) => game.get(square as Square), premovePieceAt: (square) => premoveView.get(square as never),
             premoveSet: Boolean(premove), quickMove: boardPrefs.quickMove,
         });
@@ -881,7 +886,7 @@ export default function Chessboard() {
     // Right column tabs (hooks/useSideTabs.ts, availableSideTabs). A hidden tab stays in the markup and is just not shown:
     // a message draft, the auxiliary board and settings are not reset when switching.
     const sideTabs = availableSideTabs(boardSituation);
-    const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
+    const gameRunning = Boolean(spectatingGameId) || (opponentGame && !gameOverResult);
     // The arena around the player's own arena game (hooks/useArenaGameView.ts): the tournament panel instead of the hall,
     // the places on the player bars, and whether this game's end takes the player back to the arena by itself.
     const arenaView = useArenaGameView({arenaId, gameId, finished: Boolean(gameOverResult), spectating: Boolean(spectatingGameId)});
@@ -910,7 +915,7 @@ export default function Chessboard() {
 
     const activeMoveIndex = viewIndex === -1 ? history.length - 1 : viewIndex;
     // One's own game is in progress (against a human or a bot): not finished and the player is a participant, not a spectator.
-    const liveGame = Boolean(gameId || activeBot) && !gameOverResult && !spectatingGameId;
+    const liveGame = opponentGame && !gameOverResult && !spectatingGameId;
     // Blindfold play (task 19.5, hooks/useBlindfoldGame.ts): turned on at an unrated game's start, marked in the archive at
     // the end of a friendly game against a human.
     const blind = useBlindfoldGame({
@@ -925,11 +930,11 @@ export default function Chessboard() {
     // Opponent move animation (task 18.4, hooks/useOpponentMoveAnimation.ts): only a new opponent move in a live game
     // against a bot or a human, shown at its live position.
     const moveAnim = useOpponentMoveAnimation(history, myColor === 'white' ? 'w' : 'b',
-        boardPrefs.animateOpponent && viewIndex === -1 && Boolean(gameId || activeBot));
+        boardPrefs.animateOpponent && viewIndex === -1 && opponentGame);
     const lastMove = activeMoveIndex >= 0 ? history[activeMoveIndex] : null;
 
     // Squares the selected piece can go to (hint dots): only on one's own turn and on the live position.
-    const isMyTurnNow = (!gameId && !activeBot) || (currentGame.turn() === 'w' ? 'white' : 'black') === myColor;
+    const isMyTurnNow = !opponentGame || (currentGame.turn() === 'w' ? 'white' : 'black') === myColor;
     const legalTargetSquares = selectedSquare && viewIndex === -1 && !gameOverResult && isMyTurnNow
         ? moveTargets(currentGame, selectedSquare)
         : new Set<string>();
@@ -957,7 +962,7 @@ export default function Chessboard() {
     const movePairs = pairHalfMoves(history, startFen);
 
     // A free board with a position different from the starting one and not final: one can play a bot from it.
-    const isSandbox = !gameId && !activeBot && !spectatingGameId;
+    const isSandbox = !gameOnBoard;
     const sandboxFen = game.fen();
     const canStartFromPosition = isSandbox && sandboxFen !== STANDARD_START_FEN && !game.isGameOver();
 
@@ -1032,7 +1037,7 @@ export default function Chessboard() {
                 paused: botPaused,
             };
         },
-        resumeFor: currentUsername && !gameId && !activeBot && !spectatingGameId
+        resumeFor: currentUsername && !gameOnBoard
             && !startsBotGame(boardRouteIntent(routeLocation.state)) ? currentUsername : null,
         onResume: (snapshot) => {
             timeChoice.applyControl(snapshot.baseMinutes, snapshot.incrementSeconds);
@@ -1071,7 +1076,7 @@ export default function Chessboard() {
 
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
     useRouteIntent(routeIntent.analyzeFen, (analyzeFen) => {
-        if (gameId || activeBot) return NOT_NOW;
+        if (opponentGame) return NOT_NOW;
         if (handleLoadFen(analyzeFen) === null) coach.setEnabled(true);
     }, clearRouteIntent);
 
@@ -1175,7 +1180,7 @@ export default function Chessboard() {
     );
 
     // Player bars: the side at the top of the board and the side at the bottom; their place depends on barsBeside.
-    const showGameInfo = Boolean(gameId || activeBot || spectatingGameId);
+    const showGameInfo = gameOnBoard;
     const clockRunning = showGameInfo && !gameOverResult && !botPaused;
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
     // One bar per colour; the top one names an idle side by its colour, the bottom one as the player's own ("You play White").
@@ -1565,7 +1570,7 @@ export default function Chessboard() {
                                                     const turnChar = currentGame.turn();
                                                     const myColorChar = myColor === 'white' ? 'w' : 'b';
 
-                                                    if (gameId || activeBot || spectatingGameId) {
+                                                    if (gameOnBoard) {
                                                         if (piece.color !== myColorChar) return;
                                                     } else {
                                                         if (piece.color !== turnChar) return;
@@ -1593,7 +1598,7 @@ export default function Chessboard() {
                                                 data-hidden={blindVisible && !blindVisible.has(squareId) ? 'true' : undefined}
                                                 className={`relative w-full h-full p-[1.5%] z-20 transition-transform duration-75 ${blindVisible && !blindVisible.has(squareId) ? 'opacity-0' : ''} ${
                                                     viewIndex === -1 && !gameOverResult && !spectatingGameId && (
-                                                        (gameId || activeBot)
+                                                        opponentGame
                                                             ? piece.color === (myColor === 'white' ? 'w' : 'b')
                                                             : piece.color === currentGame.turn()
                                                     )
@@ -1794,7 +1799,7 @@ export default function Chessboard() {
                         activeMoveIndex={activeMoveIndex}
                         viewIndex={viewIndex}
                         historyLength={history.length}
-                        hasActiveSession={Boolean(gameId || activeBot || spectatingGameId)}
+                        hasActiveSession={gameOnBoard}
                         scrollRef={notationScrollRef}
                         onSelectMove={moveNavigation.pick}
                         onReturnToLive={() => setViewIndex(-1)}
