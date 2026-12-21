@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/components/chessboard/boardUtils.ts ---
 // Constants and pure functions of the board (extracted from Chessboard.tsx): board size by window, material
-// advantage, a copy of the chess.js game, a game's starting position, FEN validation, laying moves out in pairs. No server needed:
+// advantage, a copy of the chess.js game, a game's starting position, FEN validation, laying moves out in pairs, a pawn move
+// that promotes, the result of a finished position (48.13 step 32). No server needed:
 // the chess rules are the chess.js library, the texts are the message catalog (board.* keys).
 
 import {Chess} from 'chess.js';
@@ -66,6 +67,17 @@ function promotionOption(type: PromotionPiece): { type: PromotionPiece; readonly
 }
 
 /** Pieces to choose on pawn promotion, in display order (PromotionDialog). */
+/** A pawn going to the last rank (8th for White, 1st for Black) promotes: the board asks which piece it becomes. */
+export function isPromotionMove(piece: { type: string; color: string }, to: string): boolean {
+    return piece.type === 'p' && to[1] === (piece.color === 'w' ? '8' : '1');
+}
+
+/** The result of a position where the game is over: mate - the side that gave it won, otherwise a draw. */
+export function finishedPositionResult(position: Chess): '1-0' | '0-1' | '1/2-1/2' {
+    if (!position.isCheckmate()) return '1/2-1/2';
+    return position.turn() === 'w' ? '0-1' : '1-0';
+}
+
 export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; readonly label: string }> = [
     promotionOption('q'),
     promotionOption('n'),

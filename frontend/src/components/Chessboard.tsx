@@ -57,7 +57,7 @@ import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
     getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance,
-    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
+    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN, isPromotionMove, finishedPositionResult,
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
@@ -481,10 +481,7 @@ export default function Chessboard() {
             return false;
         }
 
-        const targetRank = to[1];
-        const isPawnPromotion =
-            piece.type === 'p' &&
-            ((piece.color === 'w' && targetRank === '8') || (piece.color === 'b' && targetRank === '1'));
+        const isPawnPromotion = isPromotionMove(piece, to);
 
         if (isPawnPromotion && !explicitPromotion && !isPremoveMove) {
             try {
@@ -559,10 +556,7 @@ export default function Chessboard() {
                         is_premove: isPremoveMove
                     });
                 } else if (activeBot && nextGame.isGameOver()) {
-                    let result = '1/2-1/2';
-                    if (nextGame.isCheckmate()) {
-                        result = nextGame.turn() === 'w' ? '0-1' : '1-0';
-                    }
+                    const result = finishedPositionResult(nextGame);
                     setGameOverResult(result);
                     setDrawOfferStatus(botGameOverStatus(botNameParam(activeBot), result, !guest));
                     updateSessionStats(result);
