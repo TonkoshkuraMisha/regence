@@ -829,7 +829,7 @@ export function useGameSocket({
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, copyInviteLink, concludeGame,
         isCurrentGameEvent, isOwnGameEvent, forgetPreviousGame, clearWatchedGame, showLivePosition,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
-        clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
+        clearPremove, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
         setBlackPlayer, setDrawOfferStatus, setRematchStatus, setHourglass, setIsRatedGame, setIsSearching,
         setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
 
