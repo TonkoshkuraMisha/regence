@@ -53,7 +53,6 @@ import {HISTORICAL_BOTS} from '../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../config/champions';
 import {TIME_CONTROLS} from '../config/timeControls';
 import {botClockStarted} from '../services/botGameSnapshot';
-import type {TournamentGameStart} from '../services/tournaments';
 import {abortMyGame} from '../services/tournaments';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
 import {pickFirstOpponent} from '../services/onboarding';
@@ -91,6 +90,7 @@ import {useSideTabs} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
+import {useTournamentGameStart} from './chessboard/hooks/useTournamentGameStart';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -1157,11 +1157,26 @@ export default function Chessboard() {
     // What the page that sent the player here asks for (chessboard/routeIntent.ts).
     const routeIntent = boardRouteIntent(routeLocation.state);
     const tournamentStart = routeIntent.tournamentGame;
-    // A tournament game waiting until its time control is applied (the first effect sets it, the second starts it).
-    const [pendingTournament, setPendingTournament] = useState<TournamentGameStart | null>(null);
-    // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner.
-    const [tournamentLinkId, setTournamentLinkId] = useState<number | null>(null);
-    const [tournamentGameRefId, setTournamentGameRefId] = useState<number | null>(null);
+    // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner and the
+    // abort; a tournament game sent by the previous page starts once its time control is applied (useTournamentGameStart).
+    const tournamentLink = useTournamentGameStart({
+        intent: tournamentStart,
+        boardFree: !gameId && !(activeBot && !gameOverResult),
+        applyControl: timeChoice.applyControl,
+        baseMinutes: effectiveWhiteBaseMinutes,
+        incSeconds: effectiveIncSeconds,
+        start: (tournamentGame) => {
+            const options = {tournamentGameId: tournamentGame.gameId};
+            if (tournamentGame.custom) {
+                startCustomBotGame(tournamentGame.custom, tournamentGame.color, null, options);
+            } else if (tournamentGame.botId) {
+                startHistoricalBotGame(tournamentGame.botId as HistoricalBotId, tournamentGame.color, null, options);
+            }
+        },
+        takeIntent: () => navigate('.', {replace: true, state: null}),
+    });
+    const tournamentLinkId = tournamentLink.tournamentId;
+    const tournamentGameRefId = tournamentLink.tournamentGameId;
     const inTournamentGame = Boolean(tournamentLinkId && (isTournamentGame || savedTournamentId));
 
     // A bot game survives a page reload and leaving the board; one tab of the browser owns its snapshot, resumes, writes
@@ -1186,34 +1201,12 @@ export default function Chessboard() {
         onResume: (snapshot) => {
             timeChoice.applyControl(snapshot.baseMinutes, snapshot.incrementSeconds);
             setActiveOdds(snapshot.odds as OddsChoice | null);
-            setTournamentLinkId(snapshot.tournamentId);
-            setTournamentGameRefId(snapshot.tournamentGameId);
+            tournamentLink.setLink(snapshot.tournamentId, snapshot.tournamentGameId);
             setBotPaused(snapshot.paused === true);
             return resumeBotGame(snapshot);
         },
         onOtherTab: () => setDrawOfferStatus(status('status.botGameInOtherTab')),
     });
-    useEffect(() => {
-        if (!tournamentStart || gameId || (activeBot && !gameOverResult)) return;
-        timeChoice.applyControl(tournamentStart.baseTimeMs / 60000, tournamentStart.incrementMs / 1000);
-        setPendingTournament(tournamentStart);
-        navigate('.', {replace: true, state: null});
-    }, [tournamentStart]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
-    useEffect(() => {
-        if (!pendingTournament) return;
-        const applied = Math.round(effectiveWhiteBaseMinutes * 60000) === pendingTournament.baseTimeMs
-            && Math.round(effectiveIncSeconds * 1000) === pendingTournament.incrementMs;
-        if (!applied) return;
-        const options = {tournamentGameId: pendingTournament.gameId};
-        if (pendingTournament.custom) {
-            startCustomBotGame(pendingTournament.custom, pendingTournament.color, null, options);
-        } else if (pendingTournament.botId) {
-            startHistoricalBotGame(pendingTournament.botId as HistoricalBotId, pendingTournament.color, null, options);
-        }
-        setTournamentLinkId(pendingTournament.tournamentId);
-        setTournamentGameRefId(pendingTournament.gameId);
-        setPendingTournament(null);
-    }, [pendingTournament, effectiveWhiteBaseMinutes, effectiveIncSeconds]); // eslint-disable-line react-hooks/exhaustive-deps -- starts once the applied time control matches
 
     // A game against a master of the past from the catalog (task 28.5): the same character as in the "Time Machine", but outside a tournament.
     // On the board the name is in the player's language, the game goes to the archive under the name from the PGN.
