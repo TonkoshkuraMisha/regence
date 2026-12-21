@@ -76,7 +76,7 @@ import {useXraySettings} from './xray/useXraySettings';
 import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
 import {resultOutcome} from '../services/gameSummary';
 import type {GameOutcome} from '../services/gameSummary';
-import {useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
+import {slideOffset, useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
 import {useNewGameWindow} from './chessboard/hooks/useNewGameWindow';
 import {useBlindfoldGame} from './chessboard/hooks/useBlindfoldGame';
 import {useBotGameSnapshot} from './chessboard/hooks/useBotGameSnapshot';
@@ -144,7 +144,6 @@ import type {Translate} from '../services/a11y/speech';
 import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
-import {squareCenter} from './chessboard/CoachArrowsOverlay';
 import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
 
@@ -1512,11 +1511,7 @@ export default function Chessboard() {
                                 });
                                 // Opponent move animation: the piece already stands on its square and slides there from the old one
                                 // (an offset in squares), so the board squares always show the real position.
-                                const slide = moveAnim?.to === squareId ? (() => {
-                                    const a = squareCenter(moveAnim.from, isBoardFlipped);
-                                    const b = squareCenter(moveAnim.to, isBoardFlipped);
-                                    return a && b ? {dx: (a.x - b.x) / 12.5, dy: (a.y - b.y) / 12.5, go: moveAnim.go} : null;
-                                })() : null;
+                                const slide = slideOffset(moveAnim, squareId, isBoardFlipped);
 
                                 return (
                                     <div
