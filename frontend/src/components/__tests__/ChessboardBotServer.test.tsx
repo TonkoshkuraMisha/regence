@@ -13,7 +13,7 @@ import {botCommentMessage, ladderOutcomeMessage} from '../chessboard/hooks/useBo
 import {resetBotCatalogCache} from '../../services/botCatalog';
 import {setToken} from '../../services/authToken';
 import {openBots} from '../../test/newGame';
-import {playMove} from '../../test/boardMoves';
+import {boardCell, playMove} from '../../test/boardMoves';
 import {SLOW_FLOW_TIMEOUT_MS} from '../../test/timeouts';
 import {fastSaveRetries} from '../../test/fastSaveRetries';
 import {setConfirmAsker} from '../../services/confirm';
@@ -279,5 +279,10 @@ describe('the bot\'s "thinking" mark (task 45.19, E-8)', {timeout: SLOW_FLOW_TIM
         await botReplies();
         expect(screen.queryByText('thinking about the move…')).toBeNull();
         expect(screen.getByRole('button', {name: 'Resign'})).toBeEnabled();
+        // The position stays: the player's d4 is on the board, Black's pawns did not move.
+        const pieceAt = (square: string) => boardCell(square).querySelector('img')?.getAttribute('alt') ?? null;
+        expect(pieceAt('d4')).not.toBeNull();
+        expect(pieceAt('d2')).toBeNull();
+        expect(pieceAt('e7')).not.toBeNull();
     });
 });
