@@ -461,6 +461,10 @@ export default function Chessboard() {
     // A click outside the appearance dropdown closes it.
     useClickOutside(appearanceDropdownRef, () => setShowAppearanceDropdown(false), showAppearanceDropdown);
 
+    // The board takes moves (a click, a drop, a premove's turn) only on the live position of a game still on, not while
+    // watching someone else's game, with the bot game paused or an abort on its way.
+    const boardTakesMoves = viewIndex === -1 && !gameOverResult && !spectatingGameId && !botPaused && !aborting;
+
     // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
     // and legality (chess.js), for a promotion without a chosen piece opens the choice window, then at once shows
     // the move on the board. After that it depends on the mode. A game against a human: the move goes to the server (make_move: the move, command_id
@@ -475,7 +479,7 @@ export default function Chessboard() {
         explicitPromotion?: PromotionPiece,
         isPremoveMove: boolean = false
     ): boolean => {
-        if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused || aborting) return false;
+        if (!boardTakesMoves) return false;
 
         const piece = game.get(from as Square);
         if (!piece || !mayMoveNow(piece, game.turn(), Boolean(gameId || activeBot || spectatingGameId), myColor)) {
@@ -548,7 +552,7 @@ export default function Chessboard() {
         }
         setDragState(null);
         return false;
-    }, [game, gameId, activeBot, spectatingGameId, myColor, viewIndex, gameOverResult, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, aborting, coachOnPlayerMove, botNameParam, guest]);
+    }, [game, gameId, activeBot, spectatingGameId, myColor, boardTakesMoves, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, isRatedBotGame, coachOnPlayerMove, botNameParam, guest]);
 
     const {premove, premoves, premoveView, setPremove, scheduleOrPromotePremove} = usePremoves({
         game,
@@ -807,7 +811,7 @@ export default function Chessboard() {
             tapClickRef.current = null;
             return;
         }
-        if (viewIndex !== -1 || gameOverResult || spectatingGameId || botPaused || aborting) return;
+        if (!boardTakesMoves) return;
 
         const action = squareClickAction({
             square: squareId, selected: selectedSquare, promotionOpen: Boolean(pendingPromotion), turn: game.turn(),
