@@ -31,7 +31,7 @@ import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
-import {fenPly} from '../services/wsProtocol';
+import {moveMessage} from '../services/wsProtocol';
 import {useBoardLook} from '../hooks/useBoardLook';
 import {useEscapeKey} from '../hooks/useEscapeKey';
 import {useSoundToggle} from '../hooks/useSoundToggle';
@@ -50,7 +50,6 @@ import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../conf
 import {controlMs, TIME_CONTROLS} from '../config/timeControls';
 import {botClockStarted} from '../services/botGameSnapshot';
 import {abortMyGame} from '../services/tournaments';
-import {randomUuid} from '../services/randomId';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
 import {pickFirstOpponent} from '../services/onboarding';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
@@ -544,16 +543,10 @@ export default function Chessboard() {
                 }
 
                 if (gameId) {
-                    gameSocket.send('make_move', {
-                        game_id: gameId,
-                        move: uciMove,
-                        command_id: randomUuid(),
-                        state_version: stateVersionRef.current,
-                        ply: fenPly(game.fen()),
-                        time_taken_ms: timeTaken,
-                        window_blurred: document.hidden,
-                        is_premove: isPremoveMove
-                    });
+                    gameSocket.send('make_move', moveMessage({
+                        gameId, move: uciMove, stateVersion: stateVersionRef.current, fen: game.fen(),
+                        timeTakenMs: timeTaken, windowBlurred: document.hidden, isPremove: isPremoveMove,
+                    }));
                 } else if (activeBot && nextGame.isGameOver()) {
                     const result = finishedPositionResult(nextGame);
                     concludeBotGame(activeBot, myColor, result, botGameOverStatus(botNameParam(activeBot), result, !guest),

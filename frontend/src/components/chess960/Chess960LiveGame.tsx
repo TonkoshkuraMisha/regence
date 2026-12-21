@@ -18,14 +18,13 @@ import {GameChatPanel} from '../chessboard/GameChatPanel';
 import {useGameChat} from '../chessboard/gameChat';
 import {gameSocket} from '../../services/gameSocket';
 import {ACTION_EXPIRED_EVENT} from '../../services/connectionState';
-import {fenPly} from '../../services/wsProtocol';
+import {moveMessage} from '../../services/wsProtocol';
 import {describeGameOver} from '../chessboard/status';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {clickStep, promotionOf} from './Chess960Page';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
 import {confirmAction} from '../../services/confirm';
-import {randomUuid} from '../../services/randomId';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
 
@@ -106,11 +105,6 @@ function fromSnapshot(data: GameMessage): LiveState {
 function clock(ms: number): string {
     const total = Math.max(0, Math.ceil(ms / 1000));
     return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
-// Unique move command identifier: the server uses it to drop a repeated submission of the same move.
-function commandId(): string {
-    return randomUuid();
 }
 
 /**
@@ -248,10 +242,10 @@ export function Chess960LiveGame() {
     const send = useCallback((move: string, isPremove = false) => {
         const current = gameRef.current;
         if (!current) return;
-        gameSocket.send('make_move', {
-            game_id: current.gameId, move, command_id: commandId(), state_version: current.version, ply: fenPly(current.fen),
-            time_taken_ms: performance.now() - updatedAt.current, window_blurred: document.hidden, is_premove: isPremove,
-        });
+        gameSocket.send('make_move', moveMessage({
+            gameId: current.gameId, move, stateVersion: current.version, fen: current.fen,
+            timeTakenMs: performance.now() - updatedAt.current, windowBlurred: document.hidden, isPremove,
+        }));
     }, []);
 
     // It became our turn: send the premove (once); the end of the game or a new game cancels it.
