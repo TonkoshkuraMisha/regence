@@ -110,6 +110,8 @@ export const RESUME_AFTER_CANCEL_MS = POLL_TIMEOUT_MS + POLL_EVERY_MS;
 export const CLOCK_RECONCILE_MS = 2000;
 /** How long a passing notice stays (a declined draw, the board's own start message, "link copied") before it clears. */
 const NOTICE_SHOW_MS = 3000;
+/** How long "link copied" stays after the copy button (a repeat the player asked for; the first copy uses NOTICE_SHOW_MS). */
+const RECOPY_SHOW_MS = 2500;
 
 /** The clock to show after a same-position my-active answer: the server's when the drift is real, else the shown one. */
 export function reconciledClock(shownMs: number, serverMs: number, roundTripMs: number): number {
@@ -393,6 +395,17 @@ export function useGameSocket({
      * Without this check a late game_over of the previous game would end the new one (a rematch),
      * and moves of a game the player was watching before starting their own would land on their board.
      */
+    // Copies the invitation link to the clipboard (when the browser allows) and shows "link copied" for showMs: on the
+    // server's create answer and on the copy button (step 77: one rule instead of two copies).
+    const copyInviteLink = useCallback((code: string, showMs: number) => {
+        const url = challengeLink(code, window.location.origin);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
+        }
+        setInviteCopied(true);
+        later(() => setInviteCopied(false), showMs);
+    }, [later]);
+
     const isCurrentGameEvent = useCallback((data: GameEvent): boolean => {
         if (data?.game_id === undefined || data?.game_id === null) return true;
         const gid = Number(data.game_id);
@@ -676,13 +689,8 @@ export function useGameSocket({
         const handleInviteCreated = (data: GameEvent) => {
             if (data.code) {
                 setCreatedInviteCode(data.code);
-                const url = challengeLink(data.code, window.location.origin);
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
-                }
-                setInviteCopied(true);
+                copyInviteLink(data.code, NOTICE_SHOW_MS);
                 playAudio('offer');
-                later(() => setInviteCopied(false), NOTICE_SHOW_MS);
             }
         };
 
@@ -886,7 +894,8 @@ export function useGameSocket({
             gameSocket.off('clock_sync', handleClockSync);
             gameSocket.off(ACTION_EXPIRED_EVENT, handleActionExpired);
         };
-    }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, concludeGame, isCurrentGameEvent, isOwnGameEvent,
+    }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, applyEventClocks, copyInviteLink, concludeGame,
+        isCurrentGameEvent, isOwnGameEvent,
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
         clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
         setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus, setRematchStatus, setHourglass,
@@ -1218,13 +1227,8 @@ export function useGameSocket({
 
     const handleCopyInviteLink = useCallback(() => {
         if (!createdInviteCode) return;
-        const url = challengeLink(createdInviteCode, window.location.origin);
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
-        }
-        setInviteCopied(true);
-        later(() => setInviteCopied(false), 2500);
-    }, [createdInviteCode, later]);
+        copyInviteLink(createdInviteCode, RECOPY_SHOW_MS);
+    }, [createdInviteCode, copyInviteLink]);
 
     const cancelPrivateInvite = useCallback((code?: string | null) => {
         const withdrawn = code ?? createdInviteCode;
