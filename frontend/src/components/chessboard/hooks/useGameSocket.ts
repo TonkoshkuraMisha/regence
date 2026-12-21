@@ -41,7 +41,8 @@ import {apiResponse, readChecked} from '../../../services/http';
 import {isQueuePlayerList, QUEUE_PATH} from '../../../services/lobby';
 import {isLiveGameList, LIVE_PATH} from '../../../services/watch';
 import {withTimeLimit} from '../../../services/timeLimit';
-import {SEARCH_ENDING_CODES} from '../types';
+import {isOwnGamePosition, refusalPlan} from '../serverRefusal';
+import type {ServerPosition} from '../serverRefusal';
 import {
     drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
@@ -218,14 +219,6 @@ function berserkFrom(data: GameEvent): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }
 
-/** A position as the server sends it in a refusal, a move_ack or a snapshot (only the fields read from it). */
-export interface ServerPosition {
-    game_id?: number | string | null;
-    state_version?: number | string | null;
-    fen?: string;
-    pgn?: string;
-}
-
 /** The "opponent gone" fields of a game snapshot (websockets / GET /profile/games/my-active). */
 export interface OpponentGoneFields {
     game_id?: number | string | null;
@@ -247,23 +240,6 @@ export function opponentGoneFrom(data: OpponentGoneFields | null | undefined): O
         claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: goneMs + Number(data.max_wait_ms ?? 0),
     };
 }
-
-/**
- * Whether a position carried by a refusal or a move_ack may go on this tab's board (task 51.3). The server sends both
- * to every tab of the player, and another tab may play a bot, watch someone else's game or show an older game: the
- * position must name this tab's own live game (not a watched one) and must not be older than the version the board
- * already shows - a late answer never takes the board back. A position without a version (an old server) is trusted
- * on the game id alone.
- */
-export function isOwnGamePosition(data: ServerPosition | null | undefined, ownGameId: number | null, watchingGameId: number | null,
-                                  shownVersion: number): boolean {
-    if (ownGameId === null || watchingGameId !== null) return false;
-    if (data?.game_id == null || Number(data.game_id) !== ownGameId) return false;
-    return data.state_version == null || Number(data.state_version) >= shownVersion;
-}
-
-/** Refusals of a request to watch a game (spectate_game): they name the game asked for. */
-const SPECTATE_REFUSALS = new Set(['spectate_unavailable', 'spectators_full']);
 
 export interface UseGameSocketResult {
     berserk: BerserkState;
@@ -824,54 +800,38 @@ export function useGameSocket({
             setDrawOfferStatus({key: 'board.connection.actionExpired'});
         };
 
+        // A refusal (the "error" event): the rules of what this tab does with it are serverRefusal.ts (refusalPlan); here
+        // they are applied to the board, the watching and the search.
         const handleServerError = (data: GameEvent) => {
             console.warn('Server rejected the action:', data);
-            // An error reaches every tab of the player (task 51.3). One that names a game concerns only the tab with
-            // that game: its own, the one it watches or the one it has just asked to watch. Any other tab - a bot game,
-            // another game, someone else's game watched - leaves its board, sound and status alone.
-            const namedGame = data.game_id == null ? null : Number(data.game_id);
-            if (namedGame !== null && namedGame !== gameIdRef.current && namedGame !== spectatingRef.current
-                && namedGame !== spectateAskedRef.current) return;
-            // The action was duplicated (WS + HTTP, a retry after reconnect), and the game has already
-            // started from the first of the requests: "you are already playing" is not an error here.
-            if (data.code === 'self_in_game' && gameIdRef.current && !gameOverResultRef.current) return;
-            if (data.code) {
+            const plan = refusalPlan(data, {
+                ownGame: gameIdRef.current, ownFinished: Boolean(gameOverResultRef.current), watching: spectatingRef.current,
+                askedToWatch: spectateAskedRef.current, shownVersion: stateVersionRef.current,
+            });
+            if (!plan) return;
+            if (plan.showMessage && data.code) {
                 // The text comes from the catalog by code; the server's English text only for an unknown code.
                 const message = serverErrorMessage(data.code, data.params, data.message);
                 if (message) setDrawOfferStatus(message);
-                if (SPECTATE_REFUSALS.has(data.code)) {
-                    if (namedGame !== null && namedGame === spectateAskedRef.current) spectateAskedRef.current = null;
-                    // Watching ended from the server's side (the game is over or gone, or a child the viewer may not
-                    // see joined - src/services/kid_watchers.py): the board leaves the watched game instead of freezing
-                    // on it with the error text (task 45.19, A-6). Only a refusal naming the watched game does it - a
-                    // click on a finished game B never kicks the spectator of game A (task 51.3). The text stays shown.
-                    if (data.code === 'spectate_unavailable' && namedGame !== null
-                        && namedGame === spectatingRef.current) {
-                        spectatingRef.current = null;
-                        spectatingChess960Ref.current = false;
-                        setSpectatingGameId(null);
-                        setGame(new Chess());
-                        setHistory([]);
-                        setViewIndex(-1);
-                    }
-                    return;
-                }
-                // Only a refusal of the player's own challenge ends the search (task 41.26); any other error -
-                // a chat line, an offer, a rate limit, an internal error - leaves the challenge in the lobby.
-                if (SEARCH_ENDING_CODES.has(data.code)) {
-                    searchParamsRef.current = null;
-                    setIsSearching(false);
-                }
             }
-            // A refusal that carries the position - reject_move's (no code) or a coded one of a move (rate-limited,
-            // malformed): the move this tab showed at once is taken back. Only onto the board of that very game, never
-            // older than what it shows (task 51.3). A refusal without a position - coded, or reject_move's game_inactive
-            // (task 39.71: it carries a reason, not a code) - moves nothing: no "illegal move" sound, premoves kept.
-            if (!data.fen && !data.pgn) return;
-            if (!isOwnGamePosition(data, gameIdRef.current, spectatingRef.current, stateVersionRef.current)) return;
-            clearPremove();
-            playAudio('illegal');
-            putServerPosition(data);
+            if (plan.forgetWatchRequest) spectateAskedRef.current = null;
+            if (plan.leaveWatchedGame) {
+                spectatingRef.current = null;
+                spectatingChess960Ref.current = false;
+                setSpectatingGameId(null);
+                setGame(new Chess());
+                setHistory([]);
+                setViewIndex(-1);
+            }
+            if (plan.endSearch) {
+                searchParamsRef.current = null;
+                setIsSearching(false);
+            }
+            if (plan.takeBackMove) {
+                clearPremove();
+                playAudio('illegal');
+                putServerPosition(data);
+            }
         };
 
         gameSocket.on('connected', handleConnected);
