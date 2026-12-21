@@ -721,7 +721,7 @@ export function useBotGame({
             // during the bot's turn left "thinking" on and the buttons disabled. The next bot turn sets it again.
             setIsBotThinking(false);
         };
-    }, [activeBot, game, myColor, gameOverResult, holdBot, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, setGame, setHistory, setViewIndex, clearPremove, setGameOverResult, setDrawOfferStatus, moveStartTime, botNameParam]);
+    }, [activeBot, game, myColor, gameOverResult, holdBot, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, setGame, setHistory, setViewIndex, clearPremove, moveStartTime, botNameParam]);
 
     // Loss on time in a bot game: time ran out for either side (the bot's clock runs too while it is "thinking").
     // The result here is preliminary; the final one is returned by the server on saving.
