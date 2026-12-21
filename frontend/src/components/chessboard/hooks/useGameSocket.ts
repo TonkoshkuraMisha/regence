@@ -49,6 +49,7 @@ import {
     snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
+import {controlFields, controlMs} from '../../../config/timeControls';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
@@ -1111,8 +1112,7 @@ export function useGameSocket({
                 : messageParam('timeControl.minutes', {base: effectiveWhiteBaseMinutes}),
         }));
 
-        const baseMs = Math.round(effectiveWhiteBaseMinutes * 60 * 1000);
-        const incMs = Math.round(effectiveIncSeconds * 1000);
+        const {baseMs, incrementMs: incMs} = controlMs(effectiveWhiteBaseMinutes, effectiveIncSeconds);
 
         searchParamsRef.current = {base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice};
         // One channel at a time (review 03.12.2026, C-15): the socket when it is open, otherwise HTTP - a queued socket
@@ -1209,8 +1209,7 @@ export function useGameSocket({
 
     const handleCreatePrivateInvite = useCallback(() => {
         gameSocket.send('create_invite', {
-            base_time_ms: Math.round(effectiveWhiteBaseMinutes * 60 * 1000),
-            increment_ms: Math.round(effectiveIncSeconds * 1000),
+            ...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds),
             color_pref: inviteColorPref,
             rated: ratedChoice,
             ...(inviteVariant === 'chess960' ? {variant: 'chess960'} : (inviteOdds ? inviteOddsFields(inviteOdds) : {})),

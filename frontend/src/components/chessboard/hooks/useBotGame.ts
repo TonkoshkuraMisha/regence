@@ -30,6 +30,7 @@ import type {CustomOpponent} from '../../../config/archetypes';
 import {cloneChessInstance, customStartFen, finishedPositionResult, otherColor, turnColor, winFor} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
 import {moveUci, uciMove} from '../../../services/uci';
+import {controlFields} from '../../../config/timeControls';
 import {botClockStarted, clocksAfterGap} from '../../../services/botGameSnapshot';
 import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
@@ -387,8 +388,7 @@ export function useBotGame({
             termination: termination ?? null, moves_uci: movesUci,
             // A game from a custom position: the server checks the moves from the same position.
             start_fen: customStartFen(completedGame),
-            base_time_ms: Math.round(effectiveWhiteBaseMinutes * 60 * 1000),
-            increment_ms: Math.round(effectiveIncSeconds * 1000),
+            ...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds),
             // The save's own id (task 41.44): a repeat of it gets the game already written, never a second one.
             save_id: saveId,
         });
