@@ -5,7 +5,7 @@
 // board frame (squareAtPoint, flipped boards too). What a release means - a move, a premove or a tap - is the caller's.
 
 import {useEffect, type Dispatch, type RefObject, type SetStateAction} from 'react';
-import {BOARD_FRAME_PX, FILES} from '../boardUtils';
+import {BOARD_FRAME_PX, boardAxes} from '../boardUtils';
 
 /** The piece being dragged, the pointer and the square under it. */
 export interface PieceDrag {
@@ -16,9 +16,6 @@ export interface PieceDrag {
     over?: string | null;
 }
 
-/** The ranks top to bottom as the board shows them (White at the bottom unless flipped). */
-const RANKS_WHITE_BOTTOM = ['8', '7', '6', '5', '4', '3', '2', '1'];
-
 /** The square at a page point by the board's box (its frame excluded); null outside the playing field. */
 export function squareAtPoint(
     x: number, y: number, box: { left: number; top: number; width: number; height: number }, flipped: boolean,
@@ -28,8 +25,7 @@ export function squareAtPoint(
     const dx = x - (box.left + BOARD_FRAME_PX);
     const dy = y - (box.top + BOARD_FRAME_PX);
     if (dx < 0 || dx > width || dy < 0 || dy > height) return null;
-    const files = flipped ? [...FILES].reverse() : FILES;
-    const ranks = flipped ? [...RANKS_WHITE_BOTTOM].reverse() : RANKS_WHITE_BOTTOM;
+    const {files, ranks} = boardAxes(flipped);
     const file = files[Math.floor((dx / width) * 8)];
     const rank = ranks[Math.floor((dy / height) * 8)];
     return file && rank ? `${file}${rank}` : null;

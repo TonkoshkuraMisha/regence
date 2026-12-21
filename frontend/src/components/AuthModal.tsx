@@ -30,6 +30,7 @@ import type {ConsentState} from './auth/ConsentFields';
 import {pushFailure, quietFailure, showFailure} from '../services/failures';
 import {SegmentedControl} from './ui/SegmentedControl';
 import {buttonClasses} from './ui/Button';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 
 /** The two tabs at the top of the window. */
 type AuthTab = 'login' | 'register';
@@ -109,14 +110,8 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
     // 13.12.2026), so the refusal offers registration with what was typed.
     const [offerRegister, setOfferRegister] = useState(false);
 
-    useEffect(() => {
-        if (!onClose) return;
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onClose();
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [onClose]);
+    // Esc closes a window that can be closed (hooks/useEscapeKey.ts).
+    useEscapeKey(() => onClose?.(), Boolean(onClose));
 
     const requestReset = async (e: React.FormEvent) => {
         e.preventDefault();

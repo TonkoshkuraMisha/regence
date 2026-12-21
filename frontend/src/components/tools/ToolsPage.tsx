@@ -16,7 +16,7 @@ import {buildPgn, downloadText, STANDARD_FEN} from '../../services/pgnExport';
 import {findMate} from '../../services/tools';
 import {numberedMoves} from '../../services/moveNumbers';
 import type {MateResult} from '../../services/tools';
-import {validateFen} from '../chessboard/boardUtils';
+import {otherColor, validateFen} from '../chessboard/boardUtils';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {OpeningExplorer} from '../OpeningExplorer';
 import {AddToRepertoire} from '../repertoire/AddToRepertoire';
@@ -152,7 +152,7 @@ export function ToolsPage() {
                                     className={buttonClasses('secondary', 'sm')}>
                                 <RotateCcw size={14}/> {t('tools.reset')}
                             </button>
-                            <button type="button" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
+                            <button type="button" onClick={() => setOrientation(otherColor)}
                                     className={buttonClasses('secondary', 'sm')}>
                                 {t('common.flipBoard')}
                             </button>

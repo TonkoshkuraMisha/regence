@@ -7,6 +7,7 @@
 import {Chess} from 'chess.js';
 import type {ClassicGame, ClassicStop} from '../content/classics';
 import {rng} from './vision';
+import {turnColor} from '../components/chessboard/boardUtils';
 
 export interface BlindTask {
     game: ClassicGame;
@@ -44,7 +45,7 @@ export function blindTask(games: ClassicGame[], level: number, seed: number, rou
         const made = board.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
         moves.push(`${number}${white ? '.' : '…'} ${made.san}`);
     }
-    return {game, stop, startFen, moves, finalFen: board.fen(), side: board.turn() === 'w' ? 'white' : 'black'};
+    return {game, stop, startFen, moves, finalFen: board.fen(), side: turnColor(board)};
 }
 
 export interface WhereQuestion {
