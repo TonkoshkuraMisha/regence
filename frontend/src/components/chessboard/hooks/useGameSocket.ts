@@ -384,7 +384,6 @@ export function useGameSocket({
         return Number(data.game_id) === gameIdRef.current;
     }, [gameIdRef]);
 
-    /** Ends the game on screen: result, sound and statistics, once per game. */
     // Another game takes the board (a new match, the start of watching): nothing of the previous one is inherited - its
     // result, rating change, chat, rematch state, a manual flip, a selected square, a promotion choice or a premove.
     const forgetPreviousGame = useCallback(() => {
@@ -400,6 +399,7 @@ export function useGameSocket({
     }, [setIsManualFlip, setRatingInfo, gameOverResultRef, setGameOverResult, setRematchStatus, setSelectedSquare,
         setPendingPromotion, clearPremove]);
 
+    /** Ends the game on screen: result, sound and statistics, once per game. */
     const concludeGame = useCallback((data: GameEvent) => {
         clearPremove();
         setPendingPromotion(null);
