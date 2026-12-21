@@ -122,7 +122,7 @@ import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
 import {botGameOverStatus, hasStatusKey, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
-import {isArchetypeId} from '../config/archetypes';
+import {archetypeOpponent, isArchetypeId} from '../config/archetypes';
 import type {ArchetypeId} from '../config/archetypes';
 import type {CustomOpponent} from '../config/archetypes';
 import {LobbyPanel} from './chessboard/LobbyPanel';
@@ -786,10 +786,7 @@ export default function Chessboard() {
         }
         const archetype = botCatalog?.archetypes.find((a) => a.id === recommendedOpponent.id);
         if (archetype) {
-            startCustomBotGame(
-                {name: t(`archetypes.${archetype.id}.name`), config: archetype.config, archetypeId: archetype.id},
-                'random', null,
-            );
+            startCustomBotGame(archetypeOpponent(archetype.id, archetype.config), 'random', null);
         }
     };
 
@@ -989,10 +986,7 @@ export default function Chessboard() {
             startHistoricalBotGame(opponent.bot_id as HistoricalBotId, color, null, {ladder: true});
         } else if (opponent.config && isArchetypeId(opponent.id)) {
             // A ladder opponent is an archetype: the name and description in the player's language, in the archive by the archetype key.
-            startCustomBotGame(
-                {name: t(`archetypes.${opponent.id}.name`), config: opponent.config, archetypeId: opponent.id},
-                color, null, {ladder: true},
-            );
+            startCustomBotGame(archetypeOpponent(opponent.id, opponent.config), color, null, {ladder: true});
         }
         if (forfeited) setDrawOfferStatus(status('ladder.forfeited', {message: ladderOutcomeMessage(forfeited)}));
     };
@@ -1071,10 +1065,7 @@ export default function Chessboard() {
             .then((catalog) => {
                 const archetype = pickFirstOpponent(catalog.archetypes, firstGame.rating);
                 if (!archetype) return;
-                startCustomBotGame(
-                    {name: t(`archetypes.${archetype.id}.name`), config: archetype.config, archetypeId: archetype.id},
-                    'white', null,
-                );
+                startCustomBotGame(archetypeOpponent(archetype.id, archetype.config), 'white', null);
             })
             .catch(showFailure());
     }, clearRouteIntent);

@@ -2,7 +2,8 @@
 
 import {describe, expect, it} from 'vitest';
 import {DEFAULT_CONFIG} from '../../services/personalities';
-import {errorRate, strengthNote} from '../archetypes';
+import {t} from '../../i18n';
+import {archetypeOpponent, errorRate, strengthNote} from '../archetypes';
 
 describe('workshop opponent strength', () => {
     it('the error rate by the calibration curve — a straight line up to 1500', () => {
@@ -17,5 +18,13 @@ describe('workshop opponent strength', () => {
     it('the label: mistakes up to 1500, exact strength above', () => {
         expect(strengthNote({...DEFAULT_CONFIG, target_elo: 1320})).toContain('9%');
         expect(strengthNote({...DEFAULT_CONFIG, target_elo: 1500})).not.toMatch(/%/);
+    });
+});
+
+describe('archetypeOpponent (48.13 step 38)', () => {
+    it("an unchanged archetype plays under its catalog name, with its config and its archive key", () => {
+        const opponent = archetypeOpponent('blunderer', DEFAULT_CONFIG);
+        expect(opponent).toEqual({name: t('archetypes.blunderer.name'), config: DEFAULT_CONFIG, archetypeId: 'blunderer'});
+        expect(opponent.name).toBeTruthy();
     });
 });
