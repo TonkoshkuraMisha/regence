@@ -13,7 +13,7 @@
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
-import {isPromotionMove} from '../boardUtils';
+import {isPromotionMove, turnColor} from '../boardUtils';
 import type {PromotionPiece} from '../boardUtils';
 import type {SoundEventType} from '../../../services/soundEngine';
 
@@ -177,7 +177,7 @@ export function usePremoves({
         if (premoves.length === 0 || gameOverResult || viewIndex !== -1 || !isOpponentControlled) return;
         if (!ownerRef.current) return;  // a sibling tab owns the queue and executes it (41.8)
 
-        const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
+        const currentTurnColor = turnColor(game);
         if (currentTurnColor !== myColor) return;
 
         // The first premove is executed; if it became impossible (the opponent replied differently), the whole queue is cleared:

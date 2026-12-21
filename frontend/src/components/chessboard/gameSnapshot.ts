@@ -61,15 +61,22 @@ export function snapshotClocks(data: SnapshotFields): { white: number; black: nu
     };
 }
 
-function player(side: 'white' | 'black', data: SnapshotFields): GamePlayer | null {
-    const username = data[`${side}_username`];
-    if (!username) return null;
+/**
+ * One side's player bar as an event names it (task 48.13, step 50: a snapshot and the start of watching read it alike):
+ * the name ('' - unknown, the bar then says the colour), the rating (FALLBACK_RATING when missing), the sponsor and podium
+ * marks, a house bot.
+ */
+export function eventPlayer(side: 'white' | 'black', data: SnapshotFields): GamePlayer {
     return {
-        username, rating: String(data[`${side}_rating`] || FALLBACK_RATING), sponsor: Boolean(data[`${side}_sponsor`]),
-        podium: data[`${side}_podium`] ?? null, bot: Boolean(data[`${side}_bot`]),
+        username: data[`${side}_username`] || '', rating: String(data[`${side}_rating`] || FALLBACK_RATING),
+        sponsor: Boolean(data[`${side}_sponsor`]), podium: data[`${side}_podium`] ?? null, bot: Boolean(data[`${side}_bot`]),
         // Only a provisional rating is marked: a settled player's bar keeps the shape it had (task 46.6).
         ...(data[`${side}_provisional`] ? {provisional: true} : {}),
     };
+}
+
+function player(side: 'white' | 'black', data: SnapshotFields): GamePlayer | null {
+    return data[`${side}_username`] ? eventPlayer(side, data) : null;
 }
 
 /** The player bars a snapshot names; null - the snapshot says nothing of that side (the bar stays as it is). */

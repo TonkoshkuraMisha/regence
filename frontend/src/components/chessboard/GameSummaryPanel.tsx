@@ -26,6 +26,7 @@ import {EvalChart} from '../gameViewer/AnalysisSummary';
 import {chartPoints} from '../gameViewer/viewerModel';
 import type {FullGameAnalysisReport, MoveEvaluationItem} from '../gameViewer/viewerModel';
 import {buttonClasses} from '../ui/Button';
+import {otherColor} from './boardUtils';
 
 type Report = FullGameAnalysisReport;
 type ReportMove = MoveEvaluationItem;
@@ -76,7 +77,7 @@ export function GameSummaryPanel({gameId, playerColor, recommendation, onPlayRec
         };
     }, [gameId]);
 
-    const opponentColor = playerColor === 'white' ? 'black' : 'white';
+    const opponentColor = otherColor(playerColor);
     // An unknown game type (the server is newer than the client): the result without type and key moves, accuracy only.
     const summary = report?.summary && isSummaryKind(report.summary.kind) ? report.summary : null;
     // The server numbers key moves by ply starting from one; in the moves array they are indexed from zero.
