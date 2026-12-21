@@ -37,6 +37,12 @@ describe('squareClickAction', () => {
             expect(squareClickAction(input({...theirs, square: 'a5', premoveSet: true}))).toEqual({kind: 'clearPremove'});
             expect(squareClickAction(input({...theirs, square: 'a5'}))).toEqual({kind: 'none'});
         });
+
+        it("the opponent's piece clears the premoves too; with a piece selected an empty square is a premove target", () => {
+            expect(squareClickAction(input({...theirs, square: 'e7', premoveSet: true}))).toEqual({kind: 'clearPremove'});
+            expect(squareClickAction(input({...theirs, square: 'a5', selected: 'g1', premoveSet: true})))
+                .toEqual({kind: 'premove', from: 'g1', to: 'a5'});
+        });
     });
 
     describe("on one's own turn", () => {
