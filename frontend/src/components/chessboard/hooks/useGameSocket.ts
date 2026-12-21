@@ -59,6 +59,7 @@ import {quietFailure} from '../../../services/failures';
 import {useLater} from './useLater';
 import {useInviteLink} from './useInviteLink';
 import {POLL_EVERY_MS, POLL_TIMEOUT_MS, useServerPoll} from './useServerPoll';
+import {useSocketFallback} from './useSocketFallback';
 // The poll's own rules, kept importable from here for the hook's callers and tests.
 export {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock} from './useServerPoll';
 import type {GameEvent, RatingChange} from '../gameEvents';
@@ -881,25 +882,10 @@ export function useGameSocket({
         setQueuePlayers, setLiveGames,
     });
 
-    // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if
-    // it had no effect after this long (review 03.12.2026, independent review of C-15).
-    const SOCKET_FALLBACK_MS = 5000;
-    // One pending fallback per action, so a queue join and an accept do not cancel each other's.
-    const fallbackTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+    // The delayed HTTP repeat of a socket action that had no effect (useSocketFallback.ts, step 89).
+    const fallbackLater = useSocketFallback();
     // The server answered join_queue with queue_joined: the socket did deliver it, no HTTP repeat is needed.
     const queueAckRef = useRef(false);
-    useEffect(() => () => {
-        Object.values(fallbackTimersRef.current).forEach(clearTimeout);
-    }, []);
-    /** run once after SOCKET_FALLBACK_MS if stillNeeded() then - the socket message did not get through. */
-    const fallbackLater = useCallback((action: string, stillNeeded: () => boolean, run: () => Promise<void>) => {
-        const timers = fallbackTimersRef.current;
-        if (timers[action]) clearTimeout(timers[action]);
-        timers[action] = setTimeout(() => {
-            delete timers[action];
-            if (stillNeeded()) void run();
-        }, SOCKET_FALLBACK_MS);
-    }, []);
 
     /**
      * The queue join over HTTP (no socket, or the socket did not deliver); a snapshot of an active game is applied.
