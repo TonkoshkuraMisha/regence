@@ -25,6 +25,7 @@ import {clickStep, promotionOf} from './Chess960Page';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
 import {confirmAction} from '../../services/confirm';
+import {randomUuid} from '../../services/randomId';
 import {buttonClasses} from '../ui/Button';
 
 // Game snapshot for rendering: clocks (ms) are values as of the last server message; the state version is needed for make_move.
@@ -108,7 +109,7 @@ function clock(ms: number): string {
 
 // Unique move command identifier: the server uses it to drop a repeated submission of the same move.
 function commandId(): string {
-    return typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+    return randomUuid();
 }
 
 /**

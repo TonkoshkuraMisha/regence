@@ -51,6 +51,7 @@ import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../conf
 import {TIME_CONTROLS} from '../config/timeControls';
 import {botClockStarted} from '../services/botGameSnapshot';
 import {abortMyGame} from '../services/tournaments';
+import {randomUuid} from '../services/randomId';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
 import {pickFirstOpponent} from '../services/onboarding';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
@@ -541,14 +542,10 @@ export default function Chessboard() {
                 }
 
                 if (gameId) {
-                    const commandId = typeof crypto !== 'undefined' && crypto.randomUUID
-                        ? crypto.randomUUID()
-                        : Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
-
                     gameSocket.send('make_move', {
                         game_id: gameId,
                         move: uciMove,
-                        command_id: commandId,
+                        command_id: randomUuid(),
                         state_version: stateVersionRef.current,
                         ply: fenPly(game.fen()),
                         time_taken_ms: timeTaken,
