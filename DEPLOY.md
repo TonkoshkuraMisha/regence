@@ -137,7 +137,7 @@ database are not added twice):
 > **Once, with task 43.6:** the first update that brings PostgreSQL's `max_connections` (`DB_MAX_CONNECTIONS`) restarts
 > the `db` container - a few seconds without the database. Drain first (below); the data is safe (named volume, WAL
 > archive). A migration that cannot get its lock in 5 s is retried five times; if `migrate` still exits 1, the old API
-> and workers keep running - drain, then `docker compose run --rm migrate` and `docker compose up -d`.
+> and workers keep running and the update script ends the drain - run `bash scripts/deploy/update.sh` again.
 
 An update replaces the API without losing games (task 35.10) and without leaving the site unanswered (task 39.113):
 
@@ -147,8 +147,10 @@ An update replaces the API without losing games (task 35.10) and without leaving
 `scripts/deploy/update.sh` builds the images, drains (no new live games, every player sees "the server restarts soon",
 the running games finish), runs the migrations, starts a second API from the new image beside the old one and stops
 the old one only when the new one is healthy (nginx resolves `api` to both), then recreates `web` and the workers and
-ends the drain. A new API that does not become healthy is removed and the old one keeps serving (the script exits 1;
-read its log, the drain is still on: `docker compose exec api python scripts/deploy/drain.py stop` after the fix). With
+ends the drain. A new API that does not become healthy is removed and the old one keeps serving; whatever step fails,
+the script ends the drain on its way out and exits 1 - read its log, fix, run it again. For up to a few minutes two API
+versions serve side by side, so a release must read the Redis keys and pub/sub messages of the previous one (a change
+of their shape goes out in two releases: first read both, then write the new one). With
 a plain `docker compose up -d` the 0.19.26 deploy left the site without an API answer for 17 s: the old API stopped
 first, and `web` waited for the new one to be healthy (measured on the production stack: 12.7 s with `up -d`, 1.8-3.4 s
 with the script; `proxy_connect_timeout 1s` in `frontend/nginx.conf` keeps a request to the stopped API's address from

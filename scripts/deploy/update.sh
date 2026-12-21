@@ -9,11 +9,16 @@
 #    plain `up -d` the old API stopped first and the new one took ~10 s to listen - the 0.19.26 deploy answered 502 and
 #    then, while `web` waited for the API to be healthy (depends_on), nothing at all for 15 s.
 # 5. The other services from the new images, without their dependencies; then `web` alone, so it is down only for its own
-#    restart (~1 s). A plain `up -d` here recreated the one-shot migrate too, and `web` started only after the chain
-#    migrate -> api healthy had been waited for again (measured: 5-6 s without an answer). A last `up -d` converges what
-#    is left (it runs the idempotent migrate once more and changes nothing that serves).
+#    restart (worker_shutdown_timeout in frontend/nginx-main.conf). A plain `up -d` here recreated the one-shot migrate
+#    too, and `web` started only after the chain migrate -> api healthy had been waited for again (measured: 5-6 s
+#    without an answer). migrate is left as step 3 ran it.
 # 6. The drain ends.
 # A new API that does not become healthy within HEALTH_WAIT_S is removed and the script fails: the old API keeps serving.
+# Whatever step fails, the drain is ended on the way out, so new games start again on the API still serving.
+#
+# For HEALTH_WAIT_S at most two API versions serve side by side: a release must read the Redis keys and pub/sub messages
+# of the previous one (DEPLOY.md). Their database pools fit max_connections only because the overlap comes during the
+# drain (pools open connections on demand); a new API that cannot connect is not healthy and is removed as above.
 #
 # Usage on the server: cd /opt/regence && git pull && bash scripts/deploy/update.sh
 # .env names the compose files (COMPOSE_FILE); CI sets it in the environment instead. SKIP_BUILD=1 skips step 1.
@@ -23,11 +28,21 @@ HEALTH_WAIT_S=${HEALTH_WAIT_S:-180}
 STOP_GRACE_S=30      # the old API's uvicorn finishes its requests (the drain has already ended the games)
 
 compose() { docker compose "$@"; }
+finished=""
+draining=""
+end_drain_on_failure() {
+  if [ -n "$draining" ] && [ -z "$finished" ]; then
+    echo "the update stopped midway: the drain is ended, the API still running serves new games"
+    compose exec -T api python scripts/deploy/drain.py stop || true
+  fi
+}
+trap end_drain_on_failure EXIT
 health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null || echo gone; }
 
 if [ -z "${SKIP_BUILD:-}" ]; then
   compose build -q
 fi
+draining=1
 compose exec -T api python scripts/deploy/drain.py start
 compose exec -T api python scripts/deploy/drain.py wait
 compose run --rm migrate
@@ -35,7 +50,7 @@ compose run --rm migrate
 old=$(compose ps -q api)
 [ "$(echo "$old" | wc -w)" -eq 1 ] || { echo "expected one running API container, found: $old"; exit 1; }
 compose up -d --no-deps --no-recreate --scale api=2 api
-new=$(compose ps -q api | grep -vx "$old" || true)
+new=$(compose ps -aq api | grep -vx "$old" || true)
 [ -n "$new" ] || { echo "no second API container was started"; exit 1; }
 
 echo "waiting for the new API ($new) to be healthy"
@@ -50,11 +65,13 @@ until [ "$(health "$new")" = healthy ]; do
   sleep 2
 done
 
+# The drain again, from now: the health wait may have outlasted it, and no game may start on the API that stops.
+compose exec -T api python scripts/deploy/drain.py start
 docker stop -t "$STOP_GRACE_S" "$old" >/dev/null
 docker rm "$old" >/dev/null
 # shellcheck disable=SC2046  # one argument per service name
 compose up -d --no-deps $(compose config --services | grep -vxE 'api|web|migrate')
 compose up -d --no-deps web
-compose up -d
 compose exec -T api python scripts/deploy/drain.py stop
+finished=1
 compose ps --format '{{.Service}} {{.Status}}'

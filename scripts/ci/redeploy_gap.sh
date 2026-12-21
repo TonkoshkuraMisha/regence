@@ -4,8 +4,10 @@
 # It runs the real update script (scripts/deploy/update.sh) against the stack CI has just started, with new image ids
 # for the API and web (a label on top of the built images, so `up -d` recreates them as a release does), and probes an
 # API path through nginx every PROBE_S: the API answers 404 for it, anything else (a 502 from nginx, no connection while
-# `web` restarts) is a gap. It fails when the longest gap is longer than MAX_GAP_S, or when the API or web container was
-# not replaced (the check would prove nothing). The 0.19.26 deploy, with a plain `up -d`, had a 17 s gap.
+# `web` restarts) is a gap. A player's WebSocket is held open through nginx all along (scripts/ci/ws_holder.py): an open
+# socket is what keeps the old nginx alive on its graceful stop. It fails when the longest gap is longer than MAX_GAP_S,
+# when the API or web container was not replaced or no socket was held (the check would prove nothing), or when the
+# update leaves more than one API or the drain on. The 0.19.26 deploy, with a plain `up -d`, had a 17 s gap.
 #
 # Usage (from the repository root, the stack up on BASE_URL): bash scripts/ci/redeploy_gap.sh
 set -euo pipefail
@@ -18,7 +20,12 @@ export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.prod.yml}
 
 log=$(mktemp)
 probe_pid=""
-cleanup() { [ -n "$probe_pid" ] && kill "$probe_pid" 2>/dev/null; rm -f "$log"; }
+holder=""
+cleanup() {
+  [ -n "$probe_pid" ] && kill "$probe_pid" 2>/dev/null
+  [ -n "$holder" ] && docker rm -f "$holder" >/dev/null 2>&1
+  rm -f "$log"
+}
 trap cleanup EXIT
 
 [ "$(curl -s -o /dev/null -w '%{http_code}' -m 2 "$PROBE")" = 404 ] || { echo "the probe path does not answer 404 before the update"; exit 1; }
@@ -29,6 +36,13 @@ for image in regence-backend:latest regence-web:latest; do
 done
 api_before=$(docker compose ps -q api)
 web_before=$(docker compose ps -q web)
+
+network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$web_before")
+ci_dir=$(cygpath -m "$PWD/scripts/ci" 2>/dev/null || echo "$PWD/scripts/ci")   # Docker's path on a Windows machine
+holder=$(MSYS_NO_PATHCONV=1 docker run -d --network "$network" -v "$ci_dir:/ci:ro" --entrypoint python regence-backend:latest \
+  /ci/ws_holder.py http://web)
+for _ in $(seq 1 60); do docker logs "$holder" 2>&1 | grep -qx open && break; sleep 0.5; done
+docker logs "$holder" 2>&1 | grep -qx open || { echo "no WebSocket could be held open"; docker logs "$holder"; exit 1; }
 
 ( while true; do
     printf '%s %s\n' "$(date +%s%3N)" "$(curl -s -o /dev/null -w '%{http_code}' -m 2 "$PROBE" || true)"
@@ -42,6 +56,12 @@ kill "$probe_pid"; probe_pid=""
 
 [ "$(docker compose ps -q api)" != "$api_before" ] || { echo "the API container was not replaced"; exit 1; }
 [ "$(docker compose ps -q web)" != "$web_before" ] || { echo "the web container was not replaced"; exit 1; }
+[ "$(docker compose ps -aq api | wc -l)" -eq 1 ] || { echo "more than one API container is left"; exit 1; }
+curl -fsS "$BASE_URL/health" | grep -q '"drain":"off"' || { echo "the update left the drain on"; exit 1; }
+# One open at the start, one after the old API stopped, one after the old web stopped: a socket spanned both restarts.
+opens=$(docker logs "$holder" 2>&1 | grep -cx open || true)
+echo "WebSocket opens during the check: $opens"
+[ "$opens" -ge 3 ] || { echo "the WebSocket was not open across both restarts"; docker logs "$holder" | tail -10; exit 1; }
 
 # The longest stretch from the last 404 before a failed probe to the first 404 after it.
 read -r gap_ms bad <<<"$(awk '

@@ -44,7 +44,8 @@ def test_the_update_is_the_rolling_script_and_ci_runs_it():
     assert "bash scripts/deploy/update.sh" in DEPLOY
     assert "--scale api=2" in script and "drain.py start" in script and "drain.py stop" in script
     assert script.index("--scale api=2") < script.index('docker stop -t "$STOP_GRACE_S" "$old"') < script.index(
-        "compose up -d --no-deps web") < script.index("compose up -d\n")
+        "compose up -d --no-deps web") < script.rindex("drain.py stop")
+    assert "trap end_drain_on_failure EXIT" in script          # a failed update never leaves the drain on
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "bash scripts/ci/redeploy_gap.sh" in ci[ci.index("name: Production images smoke test"):]
     assert "SKIP_BUILD=1 bash scripts/deploy/update.sh" in (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(
