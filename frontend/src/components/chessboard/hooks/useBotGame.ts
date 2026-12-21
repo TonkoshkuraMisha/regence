@@ -243,6 +243,18 @@ export interface UseBotGameResult {
         completedGame: Chess,
         termination?: 'resignation' | 'timeout' | 'draw_agreement',
     ) => Promise<void>;
+    /**
+     * Ends a bot game, one sequence for every end - mate or draw on the board, a flag, the player's resignation, an
+     * accepted draw (step 83): the result, its status line, the session score, the outcome sound, then the one save.
+     */
+    concludeBotGame: (
+        botId: BotOpponentId,
+        playerColor: 'white' | 'black',
+        result: string,
+        statusLine: GameStatus,
+        completedGame: Chess,
+        termination?: 'resignation' | 'timeout' | 'draw_agreement',
+    ) => Promise<void>;
     /** Offer the bot a draw (task 21.4): the answer is based on the position evaluation and the bot's attitude to draws. */
     offerDrawToBot: () => Promise<void>;
     /** Full exit from a bot game (matchmaking/challenge/rematch/sandbox reset). */
@@ -440,6 +452,21 @@ export function useBotGame({
             setDrawOfferStatus(ladderOutcomeMessage(data.ladder));
         }
     }, [effectiveWhiteBaseMinutes, effectiveIncSeconds, setGameOverResult, setDrawOfferStatus, isAssisted, currentUsername]);
+
+    const concludeBotGame = useCallback((
+        botId: BotOpponentId,
+        playerColor: 'white' | 'black',
+        result: string,
+        statusLine: GameStatus,
+        completedGame: Chess,
+        termination?: 'resignation' | 'timeout' | 'draw_agreement',
+    ) => {
+        setGameOverResult(result);
+        setDrawOfferStatus(statusLine);
+        updateSessionStats(result);
+        playOutcomeSound(result, playerColor);
+        return saveBotGameToDatabase(botId, playerColor, result, completedGame, termination);
+    }, [setGameOverResult, setDrawOfferStatus, updateSessionStats, playOutcomeSound, saveBotGameToDatabase]);
 
     // A save put aside by an earlier visit (task 41.44): sent again once the player is known, with its own save_id - the
     // server answers a repeat with the game already written.
@@ -673,11 +700,8 @@ export function useBotGame({
                         if (nextGame.isGameOver()) {
                             const result = finishedPositionResult(nextGame);
                             clearPremove();
-                            setGameOverResult(result);
-                            setDrawOfferStatus(botGameOverStatus(botName, result, Boolean(getToken())));
-                            updateSessionStats(result);
-                            playOutcomeSound(result, myColor);
-                            saveBotGameToDatabase(activeBot, myColor, result, nextGame);
+                            concludeBotGame(activeBot, myColor, result,
+                                botGameOverStatus(botName, result, Boolean(getToken())), nextGame);
                         }
                     }
                     setIsBotThinking(false);
@@ -697,7 +721,7 @@ export function useBotGame({
             // during the bot's turn left "thinking" on and the buttons disabled. The next bot turn sets it again.
             setIsBotThinking(false);
         };
-    }, [activeBot, game, myColor, gameOverResult, holdBot, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, setGame, setHistory, setViewIndex, clearPremove, setGameOverResult, setDrawOfferStatus, moveStartTime, botNameParam]);
+    }, [activeBot, game, myColor, gameOverResult, holdBot, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, setGame, setHistory, setViewIndex, clearPremove, setGameOverResult, setDrawOfferStatus, moveStartTime, botNameParam]);
 
     // Loss on time in a bot game: time ran out for either side (the bot's clock runs too while it is "thinking").
     // The result here is preliminary; the final one is returned by the server on saving.
@@ -709,13 +733,10 @@ export function useBotGame({
             const botName = botNameParam(activeBot);
             clearPremove();
             setPendingPromotion(null);
-            setGameOverResult(flagWinner);
-            setDrawOfferStatus(status('status.botFlagFell', {bot: botName, result: flagWinner}));
-            updateSessionStats(flagWinner);
-            playOutcomeSound(flagWinner, myColor);
-            saveBotGameToDatabase(activeBot, myColor, flagWinner, game, 'timeout');
+            concludeBotGame(activeBot, myColor, flagWinner,
+                status('status.botFlagFell', {bot: botName, result: flagWinner}), game, 'timeout');
         }
-    }, [whiteTimeMs, blackTimeMs, activeBot, gameOverResult, myColor, game, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, clearPremove, setPendingPromotion, setGameOverResult, setDrawOfferStatus, botNameParam]);
+    }, [whiteTimeMs, blackTimeMs, activeBot, gameOverResult, myColor, game, concludeBotGame, clearPremove, setPendingPromotion, botNameParam]);
 
     const exitBotGame = useCallback(() => {
         ladderRef.current = false;
@@ -775,17 +796,12 @@ export function useBotGame({
                 setDrawOfferStatus(status('status.botDrawDeclined', {bot: botNameParam(activeBot)}));
                 return;
             }
-            const result = '1/2-1/2';
-            setGameOverResult(result);
-            setDrawOfferStatus(status('status.botDrawAccepted', {bot: botNameParam(activeBot)}));
-            updateSessionStats(result);
-            playOutcomeSound(result, myColorNow);
-            await saveBotGameToDatabase(activeBot, myColorNow, result, liveGameRef.current.game, 'draw_agreement');
+            await concludeBotGame(activeBot, myColorNow, '1/2-1/2',
+                status('status.botDrawAccepted', {bot: botNameParam(activeBot)}), liveGameRef.current.game, 'draw_agreement');
         } catch {
             if (sameGameRunning()) setDrawOfferStatus(status('status.botDrawFailed'));
         }
-    }, [activeBot, gameOverResult, game, setDrawOfferStatus, setGameOverResult, updateSessionStats, playOutcomeSound,
-        saveBotGameToDatabase, botNameParam, myColorRef]);
+    }, [activeBot, gameOverResult, game, setDrawOfferStatus, concludeBotGame, botNameParam, myColorRef]);
 
     // Which bot game this is: changes whenever a bot game is entered or left (saveGenerationRef). A handler that waits on the
     // player compares it before and after, so two games against the same bot are told apart (task 39.68).
@@ -793,7 +809,7 @@ export function useBotGame({
 
     return {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
-        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, exitBotGame,
+        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, concludeBotGame, exitBotGame,
         isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
         resumeBotGame, botGameInfo, botGameGeneration,
     };

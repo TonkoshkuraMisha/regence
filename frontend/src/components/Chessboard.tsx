@@ -380,7 +380,7 @@ export default function Chessboard() {
 
     const {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
-        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, exitBotGame,
+        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, concludeBotGame, exitBotGame,
         isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
         resumeBotGame, botGameInfo, botGameGeneration,
     } = useBotGame({
@@ -556,11 +556,8 @@ export default function Chessboard() {
                     });
                 } else if (activeBot && nextGame.isGameOver()) {
                     const result = finishedPositionResult(nextGame);
-                    setGameOverResult(result);
-                    setDrawOfferStatus(botGameOverStatus(botNameParam(activeBot), result, !guest));
-                    updateSessionStats(result);
-                    playOutcomeSound(result, myColor);
-                    saveBotGameToDatabase(activeBot, myColor, result, nextGame);
+                    concludeBotGame(activeBot, myColor, result, botGameOverStatus(botNameParam(activeBot), result, !guest),
+                        nextGame);
                 }
                 setSelectedSquare(null);
                 setDragState(null);
@@ -571,7 +568,7 @@ export default function Chessboard() {
         }
         setDragState(null);
         return false;
-    }, [game, gameId, activeBot, spectatingGameId, myColor, viewIndex, gameOverResult, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, aborting, coachOnPlayerMove, botNameParam, guest]);
+    }, [game, gameId, activeBot, spectatingGameId, myColor, viewIndex, gameOverResult, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, aborting, coachOnPlayerMove, botNameParam, guest]);
 
     const {premove, premoves, premoveView, setPremove, scheduleOrPromotePremove} = usePremoves({
         game,
@@ -715,11 +712,8 @@ export default function Chessboard() {
             gameSocket.send('resign', {game_id: now.gameId});
         } else if (now.activeBot) {
             const res = winFor(otherColor(now.myColor));
-            setGameOverResult(res);
-            setDrawOfferStatus(status('status.resigned', {bot: botNameParam(now.activeBot), result: res}));
-            updateSessionStats(res);
-            playOutcomeSound(res, now.myColor);
-            saveBotGameToDatabase(now.activeBot, now.myColor, res, now.game, 'resignation');
+            concludeBotGame(now.activeBot, now.myColor, res,
+                status('status.resigned', {bot: botNameParam(now.activeBot), result: res}), now.game, 'resignation');
         }
     };
 
