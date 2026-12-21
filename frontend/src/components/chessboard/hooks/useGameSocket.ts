@@ -397,6 +397,13 @@ export function useGameSocket({
         return Number(data.game_id) === gameIdRef.current;
     }, [gameIdRef]);
 
+    // The move in hand is dropped - an open promotion choice and the premoves - when the game on the board ends or another
+    // one takes its place (as Chessboard's own dropMoveInHand does for the player's actions).
+    const dropMoveInHand = useCallback(() => {
+        setPendingPromotion(null);
+        clearPremove();
+    }, [setPendingPromotion, clearPremove]);
+
     // Another game takes the board (a new match, the start of watching): nothing of the previous one is inherited - its
     // result, rating change, chat, rematch state, a manual flip, a selected square, a promotion choice or a premove.
     const forgetPreviousGame = useCallback(() => {
@@ -407,10 +414,8 @@ export function useGameSocket({
         setGameOverResult(null);
         setRematchStatus('none');
         setSelectedSquare(null);
-        setPendingPromotion(null);
-        clearPremove();
-    }, [setIsManualFlip, setRatingInfo, gameOverResultRef, setGameOverResult, setRematchStatus, setSelectedSquare,
-        setPendingPromotion, clearPremove]);
+        dropMoveInHand();
+    }, [setIsManualFlip, setRatingInfo, gameOverResultRef, setGameOverResult, setRematchStatus, setSelectedSquare, dropMoveInHand]);
 
     // A server position becomes the live one on the board: the position, its move list and the view at the last move.
     // A caller that already has the move list passes it, so it is not computed twice on every move.
@@ -431,8 +436,7 @@ export function useGameSocket({
 
     /** Ends the game on screen: result, sound and statistics, once per game. */
     const concludeGame = useCallback((data: GameEvent) => {
-        clearPremove();
-        setPendingPromotion(null);
+        dropMoveInHand();
         // The result may have already arrived (move_made with game_over, then game_over): we do not announce or
         // count it a second time. The ref is updated immediately: the component's effect fires later.
         const alreadyOver = Boolean(gameOverResultRef.current);
@@ -447,8 +451,8 @@ export function useGameSocket({
             // Spectator: someone else's game does not go into their statistics and does not sound like a win/loss.
             playAudio('draw');
         }
-    }, [clearPremove, setPendingPromotion, gameOverResultRef, setGameOverResult, setRatingInfo, gameIdRef,
-        playOutcomeSound, updateSessionStats, playAudio]);
+    }, [gameOverResultRef, setGameOverResult, setRatingInfo, gameIdRef,
+        playOutcomeSound, updateSessionStats, playAudio, dropMoveInHand]);
 
     // A whole-game snapshot: a new game (start, rematch, accepted challenge) or restoring one's own game in progress
     // after a page reload. The position is taken from the server PGN (with move history), and from the FEN if parsing fails.
@@ -910,8 +914,7 @@ export function useGameSocket({
         setGameId(null);
         exitBotGame();
         resetLowTimeWarning();
-        setPendingPromotion(null);
-        clearPremove();
+        dropMoveInHand();
         gameOverResultRef.current = null;
         setGameOverResult(null);
         setRatingInfo(null);
@@ -937,10 +940,10 @@ export function useGameSocket({
         }
         await joinOverHttp(terms);
     }, [
-        gameIdRef, setGameId, exitBotGame, resetLowTimeWarning, setPendingPromotion, clearPremove,
+        gameIdRef, setGameId, exitBotGame, resetLowTimeWarning,
         setGameOverResult, setRatingInfo, startSearching,
         setDrawOfferStatus, effectiveWhiteBaseMinutes, effectiveIncSeconds, clearWatchedGame,
-        ratedChoice, fallbackLater, joinOverHttp, gameOverResultRef,
+        ratedChoice, fallbackLater, joinOverHttp, gameOverResultRef, dropMoveInHand,
     ]);
 
 
@@ -984,8 +987,7 @@ export function useGameSocket({
 
     const acceptChallenge = useCallback(async (targetUserId: number) => {
         exitBotGame();
-        setPendingPromotion(null);
-        clearPremove();
+        dropMoveInHand();
 
         if (gameSocket.isOnline()) {  // one channel at a time, with the same delayed HTTP fallback as startMatchmaking
             gameSocket.send('accept_challenge', {target_user_id: targetUserId});
@@ -996,7 +998,7 @@ export function useGameSocket({
             return;
         }
         await acceptOverHttp(targetUserId);
-    }, [exitBotGame, setPendingPromotion, clearPremove, fallbackLater, acceptOverHttp, gameIdRef, gameOverResultRef]);
+    }, [exitBotGame, dropMoveInHand, fallbackLater, acceptOverHttp, gameIdRef, gameOverResultRef]);
 
     const handleSpectateGame = useCallback((targetGameId: number) => {
         spectateAskedRef.current = targetGameId;     // its refusal is shown in this tab (handleServerError)
