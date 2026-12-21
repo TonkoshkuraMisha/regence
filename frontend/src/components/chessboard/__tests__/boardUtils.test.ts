@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, turnColor, otherColor,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -273,5 +273,16 @@ describe('takeBackPosition (48.13 step 48)', () => {
     it("one half-move when the bot has not replied yet, or the player's move was the only one", () => {
         expect(takeBackPosition(played(['e4', 'e5', 'Nf3']), true, 'white').history()).toEqual(['e4', 'e5']);
         expect(takeBackPosition(played(['e4']), true, 'black').history()).toEqual([]);
+    });
+});
+
+describe('turnColor and otherColor (48.13 step 51)', () => {
+    it('names the side to move and the other colour', () => {
+        const g = new Chess();
+        expect(turnColor(g)).toBe('white');
+        g.move('e4');
+        expect(turnColor(g)).toBe('black');
+        expect(otherColor('white')).toBe('black');
+        expect(otherColor('black')).toBe('white');
     });
 });

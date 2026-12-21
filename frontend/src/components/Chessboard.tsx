@@ -57,7 +57,7 @@ import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
     getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance,
-    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN, isPromotionMove, finishedPositionResult, boardAxes, moveTargets, isDarkSquare, takeBackPosition,
+    customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN, isPromotionMove, finishedPositionResult, boardAxes, moveTargets, isDarkSquare, takeBackPosition, turnColor, otherColor,
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
@@ -351,7 +351,7 @@ export default function Chessboard() {
     } = useClock({
         isTicking: gameOnBoard && !gameOverResult && !botPaused && !botAwaitsFirstMove,
         isParticipant: opponentGame && !gameOverResult,
-        currentTurn: game.turn() === 'w' ? 'white' : 'black',
+        currentTurn: turnColor(game),
         myColor,
         onLowTime: () => playAudio('low_time'),
         // "Hourglass clock": in a bot game the flag is set by useBotGame, in a human game and for a spectator by useGameSocket.
@@ -471,7 +471,7 @@ export default function Chessboard() {
         if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused || aborting) return false;
 
         const piece = game.get(from as Square);
-        const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
+        const currentTurnColor = turnColor(game);
 
         if (!piece || piece.color !== (game.turn() === 'w' ? 'w' : 'b') || ((gameId || activeBot || spectatingGameId) && currentTurnColor !== myColor)) {
             setSelectedSquare(null);
@@ -599,8 +599,7 @@ export default function Chessboard() {
                 tapClickRef.current = {square: from, at: Date.now()};
                 return;
             }
-            const turnColor = game.turn() === 'w' ? 'white' : 'black';
-            if (gameOnBoard && turnColor !== myColor) {
+            if (gameOnBoard && turnColor(game) !== myColor) {
                 scheduleOrPromotePremove(from, targetSquare);
             } else {
                 executeMove(from, targetSquare);
@@ -680,7 +679,7 @@ export default function Chessboard() {
             setRematchStatus('offered_by_me');
             playAudio('premove');
         } else if (activeBot && gameOverResult) {
-            const nextColor = myColor === 'white' ? 'black' : 'white';
+            const nextColor = otherColor(myColor);
             // A rematch uses the same starting position as the played game; with a handicap, the same handicap (the position
             // is recomputed: the colours change).
             if (activeOdds) startHistoricalBotGame(activeBot, nextColor, null, {odds: activeOdds});
@@ -745,7 +744,7 @@ export default function Chessboard() {
         if (activeBot) {
             applyIncrement(myColor, -effectiveIncSeconds);
             if (game.history().length - previous.history().length > 1) {
-                applyIncrement(myColor === 'white' ? 'black' : 'white', -effectiveIncSeconds);
+                applyIncrement(otherColor(myColor), -effectiveIncSeconds);
             }
         }
         setGame(previous);
@@ -923,7 +922,7 @@ export default function Chessboard() {
     const lastMove = activeMoveIndex >= 0 ? history[activeMoveIndex] : null;
 
     // Squares the selected piece can go to (hint dots): only on one's own turn and on the live position.
-    const isMyTurnNow = !opponentGame || (currentGame.turn() === 'w' ? 'white' : 'black') === myColor;
+    const isMyTurnNow = !opponentGame || turnColor(currentGame) === myColor;
     const legalTargetSquares = selectedSquare && viewIndex === -1 && !gameOverResult && isMyTurnNow
         ? moveTargets(currentGame, selectedSquare)
         : new Set<string>();
@@ -1563,7 +1562,7 @@ export default function Chessboard() {
                                                     if (!pickable) return;
 
                                                     e.stopPropagation();
-                                                    if ((currentGame.turn() === 'w' ? 'white' : 'black') === myColor) {
+                                                    if (turnColor(currentGame) === myColor) {
                                                         moveStartTime.current = performance.now();
                                                     }
                                                     pressOnSelectedRef.current = selectedSquare === squareId;
@@ -1752,7 +1751,7 @@ export default function Chessboard() {
                     <div {...tabPanel('moves')}>
                     {!spectatingGameId && (
                         <BlindfoldPanel inGame={liveGame}
-                                        myTurn={liveGame && viewIndex === -1 && (currentGame.turn() === 'w' ? 'white' : 'black') === myColor}
+                                        myTurn={liveGame && viewIndex === -1 && turnColor(currentGame) === myColor}
                                         onMoveInput={(text) => {
                                             const move = parseMoveInput(game.moves({verbose: true}), text);
                                             if (!move) return false;
