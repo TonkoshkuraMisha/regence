@@ -80,9 +80,10 @@ async def revise_for_player(db: AsyncSession, user_id: int) -> int:
     whose place is new or changed is notified. Returns how many arenas were revised; the caller commits.
 
     The arenas are locked first, in id order (task 39.110): two decisions about one player at once - two reports, a
-    player already marked, so nothing else orders them - rewrote one podium side by side, each delete missed the
-    other's new rows and the second insert failed on the award keys. The second now waits and rewrites what the first
-    left. Only finished arenas have awards, so no game or join holds these rows.
+    player already marked (no row update) and without victim games (no ledger lock), so nothing else orders them -
+    rewrote one podium side by side, each delete missed the other's new rows and the second insert failed on the award
+    keys. The second now waits and rewrites what the first left. A decision locks requests, then users (the ledger),
+    then arenas. Only finished arenas have awards, so no game or join holds these rows.
     """
     arena_ids = (await db.execute(select(ArenaPlayer.arena_id).where(
         ArenaPlayer.user_id == user_id, ArenaPlayer.games > 0,

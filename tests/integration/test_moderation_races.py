@@ -30,6 +30,21 @@ pytestmark = [
 ]
 
 GATE_S = 1.0
+LOCK_WAIT_S = 10.0     # how long a test waits to see the competing session queued on a lock
+LOCK_POLL_S = 0.05
+
+
+async def _another_waits_on_a_lock(pg) -> bool:
+    """Whether another session of this database is queued on a lock within LOCK_WAIT_S (pg_stat_activity)."""
+    from sqlalchemy import text
+
+    async with pg() as probe:
+        for _ in range(int(LOCK_WAIT_S / LOCK_POLL_S)):
+            if await probe.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                                       "AND datname = current_database()")):
+                return True
+            await asyncio.sleep(LOCK_POLL_S)
+    return False
 
 
 async def test_two_moderators_deciding_one_request_apply_it_once(pg, monkeypatch):
@@ -240,7 +255,7 @@ async def test_two_reports_about_a_podium_cheater_decided_at_once_rewrite_the_po
     podium side by side - each delete missed the other's
     new rows and the second insert failed on the award keys (a 500). The arenas are locked in id order now: the second
     waits and rewrites the podium the first left. The first writer is held after its delete for GATE_S, so the second
-    has issued its own delete by then.
+    has issued its own delete by then - it waits until PostgreSQL shows the second queued on a lock.
     """
     now = datetime.now(UTC)
     async with pg() as db:
@@ -268,12 +283,14 @@ async def test_two_reports_about_a_podium_cheater_decided_at_once_rewrite_the_po
 
     real = arena_awards._award
     held: list[int] = []
+    waited: list[bool] = []
 
     async def slow_first(db, arena, before):
-        # The first writer waits after its delete, so the second has issued its own by then (without the lock it does).
+        # The first writer waits after its delete until the second is queued on a lock - on the award rows without the
+        # fix, on the arena with it - so the test does not depend on the runner's speed.
         held.append(1)
         if len(held) == 1:
-            await asyncio.sleep(GATE_S)
+            waited.append(await _another_waits_on_a_lock(pg))
         return await real(db, arena, before)
 
     monkeypatch.setattr(arena_awards, "_award", slow_first)
@@ -284,7 +301,7 @@ async def test_two_reports_about_a_podium_cheater_decided_at_once_rewrite_the_po
             return "ok"
 
     assert await asyncio.gather(*(decide(m, r) for m, r in pairs)) == ["ok", "ok"]
-    assert len(held) == 2
+    assert len(held) == 2 and waited == [True]
     async with pg() as db:
         awards = (await db.execute(select(ArenaAward.user_id).where(ArenaAward.arena_id == arena_id)
                                    .order_by(ArenaAward.place))).scalars().all()
