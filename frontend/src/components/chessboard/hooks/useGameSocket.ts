@@ -41,7 +41,7 @@ import {apiResponse, readChecked} from '../../../services/http';
 import {isQueuePlayerList, QUEUE_PATH} from '../../../services/lobby';
 import {isLiveGameList, LIVE_PATH} from '../../../services/watch';
 import {withTimeLimit} from '../../../services/timeLimit';
-import {isOwnGamePosition, refusalPlan} from '../serverRefusal';
+import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
     drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, matchSnapshotStep, snapshotArena,
@@ -676,13 +676,13 @@ export function useGameSocket({
 
         // The server made the player a spectator and sent a snapshot of someone else's game: players, clocks, position.
         const handleSpectateStarted = (data: GameEvent) => {
-            // The server sends the answer to every tab of the player (task 39.99). Only the tab that asked for this game
-            // applies it: another one would drop its bot game, or send leave_spectate, which the server applies by user
-            // and so stops the asking tab's moves. The request is answered once.
-            if (Number(data.game_id) !== spectateAskedRef.current) return;
+            // Only the tab that asked for this game applies the answer, once; a tab whose own game started meanwhile
+            // gives the watch back (serverRefusal.ts, spectateAnswerStep).
+            const step = spectateAnswerStep(Number(data.game_id), spectateAskedRef.current, gameIdRef.current,
+                Boolean(gameOverResultRef.current));
+            if (step === 'ignore') return;
             spectateAskedRef.current = null;
-            if (gameIdRef.current && !gameOverResultRef.current) {
-                // While the response was pending, one's own game started: we do not become a spectator.
+            if (step === 'leave') {
                 gameSocket.send('leave_spectate', {game_id: data.game_id});
                 return;
             }

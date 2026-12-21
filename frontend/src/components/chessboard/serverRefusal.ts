@@ -1,9 +1,9 @@
 // --- FILE: frontend/src/components/chessboard/serverRefusal.ts ---
-// What a tab does with the server's refusal (the "error" event) and a position the server sends back (task 48.13,
-// step 57: the rules out of useGameSocket, which keeps only applying them). The server sends both to every tab of the
-// player (task 51.3), so each rule first asks whether the event is this tab's at all: its own game, the game it watches,
-// or the game it has just asked to watch. Refusal codes come from src/core/errors.py; SEARCH_ENDING_CODES (types.ts)
-// lists the ones that end the player's own search.
+// What a tab does with the server's refusal (the "error" event), a position the server sends back and the answer to its
+// request to watch a game (task 48.13, steps 57 and 59: the rules out of useGameSocket, which keeps only applying
+// them). The server sends both to every tab of the player (task 51.3), so each rule first asks whether the event is
+// this tab's at all: its own game, the game it watches, or the game it has just asked to watch. Refusal codes come from
+// src/core/errors.py; SEARCH_ENDING_CODES (types.ts) lists the ones that end the player's own search.
 
 import {SEARCH_ENDING_CODES} from './types';
 
@@ -26,6 +26,19 @@ export function isOwnGamePosition(data: ServerPosition | null | undefined, ownGa
     if (ownGameId === null || watchingGameId !== null) return false;
     if (data?.game_id == null || Number(data.game_id) !== ownGameId) return false;
     return data.state_version == null || Number(data.state_version) >= shownVersion;
+}
+
+/**
+ * What a tab does with the answer to a request to watch a game (spectate_started; task 48.13, step 59, from
+ * useGameSocket). The server sends it to every tab of the player (task 39.99): only the tab that asked for this very
+ * game applies it - another would drop its bot game, or send leave_spectate, which the server applies by user and so
+ * stops the asking tab's moves. If the tab's own game started while the answer was on its way, the tab does not become
+ * a spectator: it gives the watch back (leave). Otherwise it watches.
+ */
+export function spectateAnswerStep(answeredGame: number, askedToWatch: number | null, ownGame: number | null,
+                                   ownFinished: boolean): 'ignore' | 'leave' | 'watch' {
+    if (answeredGame !== askedToWatch) return 'ignore';
+    return ownGame && !ownFinished ? 'leave' : 'watch';
 }
 
 /** Refusals of a request to watch a game (spectate_game): they name the game asked for. */

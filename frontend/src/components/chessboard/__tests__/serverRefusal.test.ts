@@ -3,7 +3,7 @@
 // search; a refused move of the own game is taken back only when its position is this game's and not older.
 
 import {describe, expect, it} from 'vitest';
-import {isOwnGamePosition, refusalPlan} from '../serverRefusal';
+import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {TabGames} from '../serverRefusal';
 
 const tab = (over: Partial<TabGames> = {}): TabGames => ({
@@ -66,5 +66,20 @@ describe('isOwnGamePosition', () => {
         expect(isOwnGamePosition({game_id: 5}, 5, null, 9)).toBe(true);
         expect(isOwnGamePosition({game_id: 6}, 5, null, 0)).toBe(false);
         expect(isOwnGamePosition(null, 5, null, 0)).toBe(false);
+    });
+});
+
+describe('spectateAnswerStep (48.13 step 59)', () => {
+    it("ignores an answer this tab did not ask for, including another tab's request", () => {
+        expect(spectateAnswerStep(7, null, null, false)).toBe('ignore');
+        expect(spectateAnswerStep(7, 8, null, false)).toBe('ignore');
+        expect(spectateAnswerStep(Number('x'), null, null, false)).toBe('ignore');
+    });
+
+    it('gives the watch back when the own game started meanwhile, and watches otherwise', () => {
+        expect(spectateAnswerStep(7, 7, 5, false)).toBe('leave');
+        expect(spectateAnswerStep(7, 7, 5, true)).toBe('watch');
+        expect(spectateAnswerStep(7, 7, null, false)).toBe('watch');
+        expect(spectateAnswerStep(7, 7, 0, false)).toBe('watch');
     });
 });
