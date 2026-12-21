@@ -1449,6 +1449,18 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 21.12.2026 - chess.js 1.x `move()`, `load()` and `loadPgn()` throw on bad input; they never return null. Code written
+  as `if (move)` around a position or move from the server died half-way through a handler or a timer: `match_found`
+  set the game id but not the board, and an unplayable bot move left "thinking" on with the buttons disabled. Read
+  server positions with `loadSnapshot` and play server moves with `tryMove`. (48.13 steps 92, 94) Guard:
+  `frontend/src/components/chessboard/__tests__/useGameSocket.test.tsx`,
+  `frontend/src/components/__tests__/ChessboardBotServer.test.tsx`,
+  `frontend/src/components/chessboard/__tests__/boardUtils.test.ts`.
+- 21.12.2026 - A ref that mirrors a state through an effect is one render behind: a handler that ends the state must
+  write the ref itself, or a timer reading the ref acts on the old value. A refused search re-joined the queue over the
+  HTTP fallback until `stopSearching` wrote the ref, the terms and the state together. (48.13 step 96) Guard:
+  `frontend/src/components/chessboard/__tests__/useGameSocket.test.tsx`.
+
 - 17.12.2026 - A reviewer subagent told to stay read-only still switched the main checkout's HEAD: give every reviewer
   its own `git worktree add --detach <dir> <commit>` and name only that directory in the brief. (39.92 review) Guard:
   none - an agent's behaviour, outside the repository.
