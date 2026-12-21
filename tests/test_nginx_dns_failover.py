@@ -1,0 +1,34 @@
+"""
+nginx reaches an API container replaced on a deploy within seconds (task 39.109). On the server Docker's DNS answers
+SERVFAIL for a container name while the old container is gone and the new one is not up; nginx keeps the old address
+after a SERVFAIL and asks again only after `resolver_timeout`, which defaults to 30 s - the 0.19.25 deploy answered 502
+for 27 s after the new API was ready. This guard reads the shipped files: the timeout is set and short, and CI's
+production stack job runs the end-to-end check (scripts/ci/nginx_dns_failover.sh, the real web image against a fake DNS).
+"""
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+NGINX_CONF = (ROOT / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+# The longest wait before nginx asks the DNS again after a failed lookup; the CI check allows FAILOVER_MAX_S = 5.
+MAX_RESOLVER_TIMEOUT_S = 3
+
+
+def test_a_failed_lookup_is_retried_within_seconds():
+    found = re.findall(r"^resolver_timeout (\d+)s;", NGINX_CONF, flags=re.M)
+    assert found, "frontend/nginx.conf has no resolver_timeout: nginx would wait 30 s after a SERVFAIL"
+    assert int(found[0]) <= MAX_RESOLVER_TIMEOUT_S
+
+
+def test_the_api_upstream_is_resolved_at_run_time():
+    assert re.search(r"^resolver 127\.0\.0\.11 ", NGINX_CONF, flags=re.M)        # the check rewrites this address
+    assert re.search(r"server api:8000 resolve;", NGINX_CONF)
+
+
+def test_the_production_stack_job_plays_the_failover():
+    job = CI[CI.index("name: Production images smoke test"):]
+    assert "bash scripts/ci/nginx_dns_failover.sh" in job
+    assert (ROOT / "scripts" / "ci" / "nginx_dns_failover.sh").is_file()
+    assert (ROOT / "scripts" / "ci" / "fake_dns.py").is_file()
