@@ -263,6 +263,11 @@ jobs:
             echo "/metrics is exposed through nginx"; exit 1
           fi
 
+      # The API replaced on a deploy is reached through nginx within 5 s, even while Docker's DNS answers SERVFAIL for
+      # the name (task 39.109: nginx's default resolver_timeout kept the old address for 27 s on the 0.19.25 deploy).
+      - name: nginx reaches a replaced API quickly
+        run: bash scripts/ci/nginx_dns_failover.sh
+
       # The backup service takes a DB snapshot at start; an on-demand snapshot and its restore into a throwaway side
       # server must pass - otherwise broken backups would only be discovered on the day of an outage.
       - name: Database backup and restore check
