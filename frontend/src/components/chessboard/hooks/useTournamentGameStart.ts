@@ -7,6 +7,7 @@
 
 import {useCallback, useEffect, useState} from 'react';
 import type {TournamentGameStart} from '../../../services/tournaments';
+import {NOT_NOW, useRouteIntent} from './useRouteIntent';
 
 /** Whether the board's time control is the tournament game's (minutes and seconds compared as whole milliseconds). */
 export function tournamentControlApplied(game: TournamentGameStart, baseMinutes: number, incSeconds: number): boolean {
@@ -47,12 +48,11 @@ export function useTournamentGameStart(options: TournamentGameStartOptions): Tou
         setTournamentGameId(game);
     }, []);
 
-    useEffect(() => {
-        if (!intent || !boardFree) return;
-        applyControl(intent.baseTimeMs / 60000, intent.incrementMs / 1000);
-        setPending(intent);
-        takeIntent();
-    }, [intent]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
+    useRouteIntent(intent, (game) => {
+        if (!boardFree) return NOT_NOW;
+        applyControl(game.baseTimeMs / 60000, game.incrementMs / 1000);
+        setPending(game);
+    }, takeIntent);
     useEffect(() => {
         if (!pending || !tournamentControlApplied(pending, baseMinutes, incSeconds)) return;
         start(pending);

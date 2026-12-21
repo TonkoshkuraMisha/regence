@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -186,5 +186,52 @@ describe('getMaxViewportBoardSize — the board takes the window height left aft
         expect(getMaxViewportBoardSize()).toBe(1600 - BOARD_SIDE_COLUMNS_2XL_PX);
         windowOf(1535, 1200);
         expect(getMaxViewportBoardSize()).toBe(1535 - BOARD_SIDE_COLUMNS_PX);
+    });
+});
+
+describe('isPromotionMove (48.13 step 32)', () => {
+    it('a pawn reaching the last rank promotes, for its own colour only', () => {
+        expect(isPromotionMove({type: 'p', color: 'w'}, 'e8')).toBe(true);
+        expect(isPromotionMove({type: 'p', color: 'b'}, 'a1')).toBe(true);
+        expect(isPromotionMove({type: 'p', color: 'w'}, 'e1')).toBe(false);
+        expect(isPromotionMove({type: 'p', color: 'b'}, 'a8')).toBe(false);
+        expect(isPromotionMove({type: 'p', color: 'w'}, 'e7')).toBe(false);
+        expect(isPromotionMove({type: 'q', color: 'w'}, 'e8')).toBe(false);
+    });
+});
+
+describe('finishedPositionResult (48.13 step 32)', () => {
+    it('mate is won by the side that gave it', () => {
+        const mated = new Chess();
+        ['f3', 'e5', 'g4', 'Qh4#'].forEach((san) => mated.move(san));
+        expect(finishedPositionResult(mated)).toBe('0-1');
+        expect(finishedPositionResult(new Chess('7k/6Q1/6K1/8/8/8/8/8 b - - 0 1'))).toBe('1-0');
+    });
+
+    it('any other finished position is a draw', () => {
+        expect(finishedPositionResult(new Chess('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1'))).toBe('1/2-1/2');   // stalemate
+    });
+});
+
+describe('boardAxes (48.13 step 34)', () => {
+    it("White's view: rank 8 on top, file a on the left; flipped - the reverse", () => {
+        expect(boardAxes(false)).toEqual({ranks: RANKS, files: FILES});
+        expect(boardAxes(true)).toEqual({ranks: ['1', '2', '3', '4', '5', '6', '7', '8'], files: ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a']});
+        expect(FILES[0]).toBe('a');                                   // the shared constants are not reversed in place
+        expect(RANKS[0]).toBe('8');
+    });
+});
+
+describe('moveTargets (48.13 step 34)', () => {
+    it("the squares the piece can go to; none for an empty square or a piece not on move", () => {
+        const start = new Chess();
+        expect(moveTargets(start, 'g1')).toEqual(new Set(['f3', 'h3']));
+        expect(moveTargets(start, 'e2')).toEqual(new Set(['e3', 'e4']));
+        expect(moveTargets(start, 'e4').size).toBe(0);
+        expect(moveTargets(start, 'e7').size).toBe(0);
+    });
+
+    it('an invalid square gives no targets instead of an error', () => {
+        expect(moveTargets(new Chess(), 'z9').size).toBe(0);
     });
 });

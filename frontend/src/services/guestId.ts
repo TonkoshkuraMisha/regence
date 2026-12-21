@@ -6,6 +6,7 @@
 // that a guest may make, and only without a sign-in token.
 
 import {getToken} from './authToken';
+import {randomUuid} from './randomId';
 
 const STORAGE_KEY = 'regence_guest_id';
 /** Header name the server reads (GUEST_ID_HEADER in src/api/deps.py). */
@@ -13,25 +14,16 @@ export const GUEST_ID_HEADER = 'X-Guest-Id';
 
 let memoryId: string | null = null;
 
-/** A version 4 UUID; crypto.randomUUID exists only in secure contexts, so the bytes are drawn by hand. */
-function newId(): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 /** The guest id of this browser, made on the first call. */
 export function guestId(): string {
     try {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) return saved;
-        const id = memoryId ?? newId();
+        const id = memoryId ?? randomUuid();
         localStorage.setItem(STORAGE_KEY, id);
         return id;
     } catch {
-        memoryId = memoryId ?? newId();
+        memoryId = memoryId ?? randomUuid();
         return memoryId;
     }
 }

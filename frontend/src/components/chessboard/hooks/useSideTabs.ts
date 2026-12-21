@@ -1,12 +1,45 @@
 // --- FILE: frontend/src/components/chessboard/hooks/useSideTabs.ts ---
 // The board's right-column tabs (owner's plan 18.11; task 48.13, step 6 - moved out of Chessboard.tsx unchanged): which
 // tab is shown among the ones available now, the coach tab opening by itself on a blunder warning and closing back to the
-// moves once answered, and the number of chat messages that arrived while the chat tab was closed. The available tabs
-// come from Chessboard (moves always; chat in one's own game against a human; coach off a human game; x-ray when allowed).
+// moves once answered, and the number of chat messages that arrived while the chat tab was closed. Which tabs exist is the
+// pure availableSideTabs (step 31): moves always; chat in one's own game against a human; coach off a human game; x-ray
+// when xrayAllowed.
 
 import {useEffect, useRef, useState} from 'react';
 
 export type SideTab = 'moves' | 'chat' | 'coach' | 'xray';
+
+/** Where the board is: one's own PvP game id, watching someone's game, a bot game and how it counts, the coach. */
+export interface BoardSituation {
+    gameId: number | null;
+    spectating: boolean;
+    botGame: boolean;
+    /** A ladder or tournament bot game: the server counts it, so no engine help (CLAUDE.md, fair play). */
+    countedBotGame: boolean;
+    coachOn: boolean;
+}
+
+/**
+ * The board x-ray (task 12.1) is allowed to a spectator, on the free board and in a casual bot game with the coach on -
+ * never in one's own game against a human or a counted (ladder, tournament) bot game.
+ */
+export function xrayAllowed(s: BoardSituation): boolean {
+    return s.spectating || (!s.gameId && (!s.botGame || (s.coachOn && !s.countedBotGame)));
+}
+
+/**
+ * The right column's tabs now (owner's plan 18.11): the moves always, the chat in one's own game against a human (a
+ * spectator sees the chat outside the tabs), the coach off a game against a human, the x-ray when allowed.
+ */
+export function availableSideTabs(s: BoardSituation): SideTab[] {
+    const ownPvp = Boolean(s.gameId) && !s.spectating;
+    return [
+        'moves',
+        ...(ownPvp ? ['chat' as const] : []),
+        ...(!s.gameId && !s.spectating ? ['coach' as const] : []),
+        ...(xrayAllowed(s) ? ['xray' as const] : []),
+    ];
+}
 
 export interface SideTabs {
     /** The tab on screen: the chosen one while it is available, otherwise the moves. */
