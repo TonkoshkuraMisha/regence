@@ -347,6 +347,37 @@ async def test_lifespan_starts_loop_and_closes_resources(monkeypatch):
     assert closed == ["engines", "redis"]
 
 
+async def test_lifespan_stops_the_timeout_loop_before_it_settles_the_follow_ups(monkeypatch):
+    """
+    Review of 39.105: the timeout pass starts game_over sends and rounds in the background, so it must stop before the
+    follow-ups are awaited - a pass after the settle would start work nobody awaits before Redis closes.
+    """
+    started, steps = asyncio.Event(), []
+
+    async def fake_loop(_manager):
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            steps.append("loop stopped")
+
+    async def settle():
+        steps.append("follow-ups settled")
+
+    class FakeRedis:
+        async def aclose(self):
+            return None
+
+    monkeypatch.setattr(main_module.state_manager, "check_timeouts_loop", fake_loop)
+    monkeypatch.setattr(main_module.state_manager, "heartbeat_loop", lambda notifier=None: asyncio.sleep(3600))
+    monkeypatch.setattr(main_module.state_manager, "settle_followups", settle)
+    monkeypatch.setattr(main_module, "close_all_engine_pools", lambda: None)
+    monkeypatch.setattr(main_module.redis_module, "redis_client", FakeRedis())
+    async with main_module.lifespan(main_module.app):
+        await asyncio.wait_for(started.wait(), 1)
+    assert steps == ["loop stopped", "follow-ups settled"]
+
+
 async def test_game_analysis_background_task_is_tracked(cooldown_reset):
     task = task_dispatch.schedule_game_analysis_in_background(1)
     assert task in task_dispatch._background_tasks
