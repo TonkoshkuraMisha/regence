@@ -153,6 +153,7 @@ import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
+import {moveUci} from '../services/uci';
 
 // The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
 /** The sound of a finished game's outcome for the player (services/gameSummary.ts, resultOutcome). */
@@ -479,7 +480,7 @@ export default function Chessboard() {
         const piece = game.get(from as Square);
         const currentTurnColor = turnColor(game);
 
-        if (!piece || piece.color !== (game.turn() === 'w' ? 'w' : 'b') || ((gameId || activeBot || spectatingGameId) && currentTurnColor !== myColor)) {
+        if (!piece || piece.color !== game.turn() || ((gameId || activeBot || spectatingGameId) && currentTurnColor !== myColor)) {
             setSelectedSquare(null);
             return false;
         }
@@ -520,7 +521,7 @@ export default function Chessboard() {
 
             if (move) {
                 const timeTaken = isPremoveMove ? 0 : Math.max(0, performance.now() - moveStartTime.current);
-                const uciMove = `${move.from}${move.to}${move.promotion || ''}`;
+                const uciMove = moveUci(move);
                 const newHistory = nextGame.history({verbose: true});
 
                 if (activeBot) {

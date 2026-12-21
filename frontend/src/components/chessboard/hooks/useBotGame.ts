@@ -29,7 +29,7 @@ import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
 import {cloneChessInstance, customStartFen, finishedPositionResult, otherColor, turnColor} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
-import {uciMove} from '../../../services/uci';
+import {moveUci, uciMove} from '../../../services/uci';
 import {botClockStarted, clocksAfterGap} from '../../../services/botGameSnapshot';
 import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
@@ -366,7 +366,7 @@ export function useBotGame({
         // Without moves only a counted game is saved (ladder, tournament): resigning before the first move is also a result.
         if (verboseMoves.length === 0 && !ladderRef.current && !tournamentGameRef.current) return;
         botGameSavedRef.current = true;
-        const movesUci = verboseMoves.map((m) => `${m.from}${m.to}${m.promotion || ''}`);
+        const movesUci = verboseMoves.map(moveUci);
         const saveId = newSaveId();
         const body = JSON.stringify({
             bot_id: botId, player_color: playerColor, result,

@@ -86,6 +86,7 @@ import {useKidMode} from '../services/kidMode';
 import {quietFailure} from '../services/failures';
 import {isStale, useRequestEpoch} from '../services/staleGuard';
 import {buttonClasses} from './ui/Button';
+import {moveUci} from '../services/uci';
 
 /**
  * library is a library game (task 27.1): PGN from /library, no engine review, no "Guess the move" and no own mistakes,
@@ -739,9 +740,9 @@ export default function GameViewer({library = false, imported = false, gameId: r
                     )}
                     {showExplorer && !startFen && (
                         <>
-                            <OpeningExplorer moves={history.slice(0, viewIndex + 1).map((m) => `${m.from}${m.to}${m.promotion ?? ''}`)}/>
+                            <OpeningExplorer moves={history.slice(0, viewIndex + 1).map(moveUci)}/>
                             {viewIndex >= 0 && (
-                                <AddToRepertoire moves={history.slice(0, Math.min(viewIndex + 1, 40)).map((m) => `${m.from}${m.to}${m.promotion ?? ''}`)}/>
+                                <AddToRepertoire moves={history.slice(0, Math.min(viewIndex + 1, 40)).map(moveUci)}/>
                             )}
                         </>
                     )}
