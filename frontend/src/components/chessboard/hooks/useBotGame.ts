@@ -27,7 +27,7 @@ import {HISTORICAL_BOTS} from '../../../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../../config/champions';
 import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
-import {cloneChessInstance, customStartFen} from '../boardUtils';
+import {cloneChessInstance, customStartFen, finishedPositionResult} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
 import {botClockStarted, clocksAfterGap} from '../../../services/botGameSnapshot';
 import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
@@ -651,10 +651,7 @@ export function useBotGame({
                         }
 
                         if (nextGame.isGameOver()) {
-                            let result = '1/2-1/2';
-                            if (nextGame.isCheckmate()) {
-                                result = nextGame.turn() === 'w' ? '0-1' : '1-0';
-                            }
+                            const result = finishedPositionResult(nextGame);
                             clearPremove();
                             setGameOverResult(result);
                             setDrawOfferStatus(botGameOverStatus(botName, result, Boolean(getToken())));

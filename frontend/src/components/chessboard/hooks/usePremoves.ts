@@ -13,6 +13,7 @@
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
+import {isPromotionMove} from '../boardUtils';
 import type {PromotionPiece} from '../boardUtils';
 import type {SoundEventType} from '../../../services/soundEngine';
 
@@ -156,10 +157,7 @@ export function usePremoves({
             return;
         }
 
-        const targetRank = to[1];
-        const isPawnPromotion =
-            piece.type === 'p' &&
-            ((piece.color === 'w' && targetRank === '8') || (piece.color === 'b' && targetRank === '1'));
+        const isPawnPromotion = isPromotionMove(piece, to);
 
         if (isPawnPromotion && !explicitPromotion) {
             openPromotionDialog({from, to, color: myColorChar, isPremove: true});
