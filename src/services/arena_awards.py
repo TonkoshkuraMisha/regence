@@ -78,19 +78,25 @@ async def revise_for_player(db: AsyncSession, user_id: int) -> int:
     the mark (task 41.5): the podium is written again from the ranked table, which leaves marked players out, so the
     others move up (and the profile trophies and the day cups of src/services/player_marks.py follow). Only a player
     whose place is new or changed is notified. Returns how many arenas were revised; the caller commits.
+
+    The arenas are locked first, in id order (task 39.110): two decisions about one player at once - two reports, a
+    player already marked, so nothing else orders them - rewrote one podium side by side, each delete missed the
+    other's new rows and the second insert failed on the award keys. The second now waits and rewrites what the first
+    left. Only finished arenas have awards, so no game or join holds these rows.
     """
     arena_ids = (await db.execute(select(ArenaPlayer.arena_id).where(
         ArenaPlayer.user_id == user_id, ArenaPlayer.games > 0,
         exists().where(ArenaAward.arena_id == ArenaPlayer.arena_id)))).scalars().all()
-    for arena_id in arena_ids:
-        arena = await db.get(Arena, arena_id)
-        if arena is None:
-            continue
+    if not arena_ids:
+        return 0
+    arenas = (await db.execute(select(Arena).where(Arena.id.in_(arena_ids)).order_by(Arena.id).with_for_update()
+                               .execution_options(populate_existing=True))).scalars().all()
+    for arena in arenas:
         before = {uid: place for uid, place in (await db.execute(
-            select(ArenaAward.user_id, ArenaAward.place).where(ArenaAward.arena_id == arena_id))).all()}
-        await db.execute(delete(ArenaAward).where(ArenaAward.arena_id == arena_id))
+            select(ArenaAward.user_id, ArenaAward.place).where(ArenaAward.arena_id == arena.id))).all()}
+        await db.execute(delete(ArenaAward).where(ArenaAward.arena_id == arena.id))
         await _award(db, arena, before)
-    return len(arena_ids)
+    return len(arenas)
 
 
 async def trophies(db: AsyncSession, user_id: int) -> dict[str, int]:
