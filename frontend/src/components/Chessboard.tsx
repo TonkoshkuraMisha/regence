@@ -57,7 +57,7 @@ import {
     BOARD_WINDOW_MARGIN_PX, boardAxes, calculateMaterialBalance, drawnBoardPx, windowWidth, cloneChessInstance, colorLetter, customStartFen, FILES,
     finishedPositionResult, getDefaultBoardSize, getMaxViewportBoardSize, isDarkSquare, isPromotionMove,
     MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
-    takeBackPosition, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
+    takeBackPosition, tryMove, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
 } from './chessboard/boardUtils';
 import type {ColorPref, PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
@@ -461,6 +461,10 @@ export default function Chessboard() {
     // A click outside the appearance dropdown closes it.
     useClickOutside(appearanceDropdownRef, () => setShowAppearanceDropdown(false), showAppearanceDropdown);
 
+    // The board takes moves (a click, a drop, a premove's turn) only on the live position of a game still on, not while
+    // watching someone else's game, with the bot game paused or an abort on its way.
+    const boardTakesMoves = viewIndex === -1 && !gameOverResult && !spectatingGameId && !botPaused && !aborting;
+
     // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
     // and legality (chess.js), for a promotion without a chosen piece opens the choice window, then at once shows
     // the move on the board. After that it depends on the mode. A game against a human: the move goes to the server (make_move: the move, command_id
@@ -475,7 +479,7 @@ export default function Chessboard() {
         explicitPromotion?: PromotionPiece,
         isPremoveMove: boolean = false
     ): boolean => {
-        if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused || aborting) return false;
+        if (!boardTakesMoves) return false;
 
         const piece = game.get(from as Square);
         if (!piece || !mayMoveNow(piece, game.turn(), Boolean(gameId || activeBot || spectatingGameId), myColor)) {
@@ -486,25 +490,12 @@ export default function Chessboard() {
         const isPawnPromotion = isPromotionMove(piece, to);
 
         if (isPawnPromotion && !explicitPromotion && !isPremoveMove) {
-            try {
-                const probeGame = cloneChessInstance(game);
-                const testMove = probeGame.move({from, to, promotion: 'q'});
-                if (testMove) {
-                    setPendingPromotion({
-                        from,
-                        to,
-                        color: piece.color as 'w' | 'b',
-                        isPremove: false
-                    });
-                    setSelectedSquare(null);
-                    setDragState(null);
-                    return true;
-                }
-            } catch {
-                setSelectedSquare(null);
-                setDragState(null);
-                return false;
-            }
+            // The piece is chosen only for a legal promotion; an illegal one is dropped like any illegal move.
+            setSelectedSquare(null);
+            setDragState(null);
+            if (!tryMove(game, {from, to, promotion: 'q'})) return false;
+            setPendingPromotion({from, to, color: piece.color as 'w' | 'b', isPremove: false});
+            return true;
         }
 
         const chosenPromotion: PromotionPiece = explicitPromotion || 'q';
@@ -561,7 +552,7 @@ export default function Chessboard() {
         }
         setDragState(null);
         return false;
-    }, [game, gameId, activeBot, spectatingGameId, myColor, viewIndex, gameOverResult, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, aborting, coachOnPlayerMove, botNameParam, guest]);
+    }, [game, gameId, activeBot, spectatingGameId, myColor, boardTakesMoves, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, isRatedBotGame, coachOnPlayerMove, botNameParam, guest]);
 
     const {premove, premoves, premoveView, setPremove, scheduleOrPromotePremove} = usePremoves({
         game,
@@ -611,6 +602,13 @@ export default function Chessboard() {
         setDrawOfferStatus(null);
     };
 
+    // The move in hand is dropped - a premove and an open promotion choice - when the position or the game changes under
+    // it (a new position, an abort, a resignation) or the player cancels it with a right click.
+    const dropMoveInHand = () => {
+        setPendingPromotion(null);
+        setPremove(null);
+    };
+
     // Puts a position on the board as the live one with nothing pending (no selection, promotion window or premove), and
     // keeps the game's result and status line: the coach's take-back inside a running game; showPosition adds the reset.
     const putPosition = (position: Chess) => {
@@ -618,8 +616,7 @@ export default function Chessboard() {
         setHistory(position.history({verbose: true}));
         setViewIndex(-1);
         setSelectedSquare(null);
-        setPendingPromotion(null);
-        setPremove(null);
+        dropMoveInHand();
     };
 
     const handleLeaveSpectate = () => {
@@ -660,8 +657,7 @@ export default function Chessboard() {
                 }
                 // The server's answer may come after the game ended or another began (task 39.74): the real result stays.
                 if (!gameQuestion.stillOn(asked)) return;
-                setPendingPromotion(null);
-                setPremove(null);
+                dropMoveInHand();
                 setGameOverResult('*');
                 setDrawOfferStatus(status('status.botAborted'));
                 playAudio('decline');
@@ -669,8 +665,7 @@ export default function Chessboard() {
             return;
         }
         if (!gameId || gameOverResult || history.length >= 2) return;
-        setPendingPromotion(null);
-        setPremove(null);
+        dropMoveInHand();
         gameSocket.send('abort_game', {game_id: gameId});
     };
 
@@ -699,8 +694,7 @@ export default function Chessboard() {
         if (!(await confirmAction(t('controls.resignConfirm')))) return;
         if (!gameQuestion.stillOn(asked)) return;
         const now = gameQuestion.current();
-        setPendingPromotion(null);
-        setPremove(null);
+        dropMoveInHand();
         if (now.gameId) {
             gameSocket.send('resign', {game_id: now.gameId});
         } else if (now.activeBot) {
@@ -817,7 +811,7 @@ export default function Chessboard() {
             tapClickRef.current = null;
             return;
         }
-        if (viewIndex !== -1 || gameOverResult || spectatingGameId || botPaused || aborting) return;
+        if (!boardTakesMoves) return;
 
         const action = squareClickAction({
             square: squareId, selected: selectedSquare, promotionOpen: Boolean(pendingPromotion), turn: game.turn(),
@@ -1408,8 +1402,7 @@ export default function Chessboard() {
                     onContextMenu={(e) => {
                         e.preventDefault();
                         if (premove || pendingPromotion || selectedSquare) {
-                            setPremove(null);
-                            setPendingPromotion(null);
+                            dropMoveInHand();
                             setSelectedSquare(null);
                         }
                     }}
