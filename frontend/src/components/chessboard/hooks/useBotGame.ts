@@ -27,7 +27,7 @@ import {HISTORICAL_BOTS} from '../../../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../../config/champions';
 import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
-import {cloneChessInstance, customStartFen, finishedPositionResult, otherColor, turnColor, winFor} from '../boardUtils';
+import {customStartFen, finishedPositionResult, otherColor, tryMove, turnColor, winFor} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
 import {moveUci, uciMove} from '../../../services/uci';
 import {controlFields} from '../../../config/timeControls';
@@ -677,10 +677,13 @@ export function useBotGame({
                 delayTimer = setTimeout(() => {
                     if (isCancelled) return;
 
-                    const nextGame = cloneChessInstance(game);
-                    const moveObj = nextGame.move(uciMove(data.uci, 'q'));
+                    // A move the shown position does not allow (the server answered for another position) is not
+                    // played: the board keeps its position and the mark below is cleared (48.13 step 94).
+                    const played = tryMove(game, uciMove(data.uci, 'q'));
+                    if (!played) console.error('The bot move does not fit the board:', data.uci);
 
-                    if (moveObj) {
+                    if (played) {
+                        const {next: nextGame, move: moveObj} = played;
                         const newHistory = nextGame.history({verbose: true});
                         const botColor: 'white' | 'black' = otherColor(myColor);
 

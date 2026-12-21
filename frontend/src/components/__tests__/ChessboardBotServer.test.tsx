@@ -270,4 +270,14 @@ describe('the bot\'s "thinking" mark (task 45.19, E-8)', {timeout: SLOW_FLOW_TIM
         });
         expect(screen.queryByText('thinking about the move…')).toBeNull();
     });
+    it('a bot move the board cannot play clears the mark and keeps the position (48.13 step 94)', async () => {
+        // A move from the server that is not legal in the shown position used to throw inside the reply timer: the mark
+        // stayed on and the buttons stayed disabled for good.
+        await startBotGame([{uci: 'e2e4', san: 'e4'}]);
+        await playMove('d2', 'd4');
+        expect(await screen.findByText('thinking about the move…')).toBeInTheDocument();
+        await botReplies();
+        expect(screen.queryByText('thinking about the move…')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Resign'})).toBeEnabled();
+    });
 });

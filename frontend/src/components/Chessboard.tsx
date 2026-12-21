@@ -57,7 +57,7 @@ import {
     BOARD_WINDOW_MARGIN_PX, boardAxes, calculateMaterialBalance, drawnBoardPx, windowWidth, cloneChessInstance, colorLetter, customStartFen, FILES,
     finishedPositionResult, getDefaultBoardSize, getMaxViewportBoardSize, isDarkSquare, isPromotionMove,
     MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
-    takeBackPosition, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
+    takeBackPosition, tryMove, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
 } from './chessboard/boardUtils';
 import type {ColorPref, PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
@@ -486,25 +486,12 @@ export default function Chessboard() {
         const isPawnPromotion = isPromotionMove(piece, to);
 
         if (isPawnPromotion && !explicitPromotion && !isPremoveMove) {
-            try {
-                const probeGame = cloneChessInstance(game);
-                const testMove = probeGame.move({from, to, promotion: 'q'});
-                if (testMove) {
-                    setPendingPromotion({
-                        from,
-                        to,
-                        color: piece.color as 'w' | 'b',
-                        isPremove: false
-                    });
-                    setSelectedSquare(null);
-                    setDragState(null);
-                    return true;
-                }
-            } catch {
-                setSelectedSquare(null);
-                setDragState(null);
-                return false;
-            }
+            // The piece is chosen only for a legal promotion; an illegal one is dropped like any illegal move.
+            setSelectedSquare(null);
+            setDragState(null);
+            if (!tryMove(game, {from, to, promotion: 'q'})) return false;
+            setPendingPromotion({from, to, color: piece.color as 'w' | 'b', isPremove: false});
+            return true;
         }
 
         const chosenPromotion: PromotionPiece = explicitPromotion || 'q';

@@ -5,7 +5,7 @@
 // can go to (step 34: one rule for the play board, the auxiliary board and the puzzle board), a square's shade (step 45), the position after a take-back (step 48), the side to move and the other colour (step 51). No server needed:
 // the chess rules are the chess.js library, the texts are the message catalog (board.* keys).
 
-import {Chess} from 'chess.js';
+import {Chess, type Move} from 'chess.js';
 import {t} from '../../i18n';
 
 /** Files left to right and ranks top to bottom, as White sees them. */
@@ -297,6 +297,20 @@ export function cloneChessInstance(source: Chess): Chess {
         copy.load(source.fen());
     }
     return copy;
+}
+
+/**
+ * The move played on a copy of the game (48.13 step 94): the new position and the move, or null when the move is not
+ * legal there. chess.js throws on an illegal move; a caller that took the move from the server or probes a promotion
+ * gets null instead, so it is never interrupted half-way. The given game is not changed.
+ */
+export function tryMove(source: Chess, move: string | {from: string; to: string; promotion?: string}): {next: Chess; move: Move} | null {
+    const next = cloneChessInstance(source);
+    try {
+        return {next, move: next.move(move)};
+    } catch {
+        return null;
+    }
 }
 
 export const STANDARD_START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
