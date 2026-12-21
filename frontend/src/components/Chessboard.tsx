@@ -610,14 +610,20 @@ export default function Chessboard() {
     // Puts a position on the board as the live one, with no result and nothing pending: no selection, promotion window,
     // premove or status line. The one rule for a reset board, a take-back and a position loaded from FEN.
     const showPosition = (position: Chess) => {
+        putPosition(position);
+        setGameOverResult(null);
+        setDrawOfferStatus(null);
+    };
+
+    // Puts a position on the board as the live one with nothing pending (no selection, promotion window or premove), and
+    // keeps the game's result and status line: the coach's take-back inside a running game; showPosition adds the reset.
+    const putPosition = (position: Chess) => {
         setGame(position);
         setHistory(position.history({verbose: true}));
         setViewIndex(-1);
         setSelectedSquare(null);
         setPendingPromotion(null);
         setPremove(null);
-        setGameOverResult(null);
-        setDrawOfferStatus(null);
     };
 
     const handleLeaveSpectate = () => {
@@ -747,12 +753,7 @@ export default function Chessboard() {
                 applyIncrement(otherColor(myColor), -effectiveIncSeconds);
             }
         }
-        setGame(previous);
-        setHistory(previous.history({verbose: true}));
-        setViewIndex(-1);
-        setSelectedSquare(null);
-        setPendingPromotion(null);
-        setPremove(null);
+        putPosition(previous);
         moveStartTime.current = performance.now();
         playAudio('move');
     };
