@@ -758,7 +758,9 @@ Chess960) — чиста `matchSnapshotStep` у `gameSnapshot.ts` (незале�
 функції `uciSquares` і `uciMove` у `services/uci.ts` (`puzzleNotation.toMove` прибрано).
 **Зроблено 21.12 (крок 64):** коли можна просити пораду тренера — чиста `canAskCoach` (`useCoachMode.ts`); замок допомоги
 в рейтинговій партії з ботом — одне `helpLocked`.
-**Залишилось:** решта логіки `Chessboard.tsx` (≈1820 рядків) і `useGameSocket.ts` (≈1290 після кроку 64) і reducer-и `useGameSocket` — наступними малими PR.
+**Зроблено 21.12 (крок 65):** дані панелі «суперник вийшов» з події — чиста `opponentGoneOnDrop`; хто зробив хід —
+`otherColor(turnColor(...))` (`useGameSocket.ts`).
+**Залишилось:** решта логіки `Chessboard.tsx` (≈1820 рядків) і `useGameSocket.ts` (≈1290 після кроку 65) і reducer-и `useGameSocket` — наступними малими PR.
 ### - [x] Таск 48.14. P1: допоміжна дошка й дошка задач недоступні з клавіатури
 **Зроблено 12.12 (Містер Блек):** дошка задач уже мала `useBoardKeyboard`; допоміжна дошка — так само (архів).
 ### - [x] Таск 48.15. P1: зображення без `loading="lazy"` і розмірів (19 `<img>`)

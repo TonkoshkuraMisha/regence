@@ -41,6 +41,7 @@ import {apiResponse, readChecked} from '../../../services/http';
 import {isQueuePlayerList, QUEUE_PATH} from '../../../services/lobby';
 import {isLiveGameList, LIVE_PATH} from '../../../services/watch';
 import {withTimeLimit} from '../../../services/timeLimit';
+import {otherColor, turnColor} from '../boardUtils';
 import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
@@ -227,6 +228,17 @@ export interface OpponentGoneFields {
     opponent_gone_ms?: number | string | null;
     claim_after_ms?: number | string | null;
     max_wait_ms?: number | string | null;
+}
+
+/**
+ * The claim panel data from the opponent_disconnected event (task 41.4; task 48.13, step 65): the opponent left just now,
+ * so the waiting starts at `now`; claim_after_ms and max_wait_ms are the server's waits from that moment (0 when absent).
+ */
+export function opponentGoneOnDrop(data: OpponentGoneFields & { game_id?: number | string | null }, now: number): OpponentGone {
+    return {
+        gameId: Number(data.game_id), since: now,
+        claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: Number(data.max_wait_ms ?? 0),
+    };
 }
 
 /**
@@ -552,8 +564,7 @@ export function useGameSocket({
 
             // A move answers a draw offer with a refusal (the server withdraws it): the move of the one to whom
             // the offer was made. The offerer's own move does not cancel the offer.
-            const moverColor = nextGame.turn() === 'w' ? 'black' : 'white';
-            const moverIsMe = moverColor === myColorRef.current;
+            const moverIsMe = otherColor(turnColor(nextGame)) === myColorRef.current;
             setDrawOfferStatus(prev => drawStatusAfterMove(prev, moverIsMe));
         }
 
@@ -578,10 +589,7 @@ export function useGameSocket({
         // The opponent dropped out of one's own game / came back (task 41.4); a spectator does not get these events.
         const handleOpponentDisconnected = (data: GameEvent) => {
             if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
-            setOpponentGone({
-                gameId: Number(data.game_id), since: performance.now(),
-                claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: Number(data.max_wait_ms ?? 0),
-            });
+            setOpponentGone(opponentGoneOnDrop(data, performance.now()));
         };
         const handleOpponentReconnected = (data: GameEvent) => {
             if (isOwnGameEvent(data)) setOpponentGone(null);

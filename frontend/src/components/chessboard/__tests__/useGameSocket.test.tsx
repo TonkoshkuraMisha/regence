@@ -5,7 +5,9 @@
 
 import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock, useGameSocket} from '../hooks/useGameSocket';
+import {
+    CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, opponentGoneOnDrop, POLL_TIMEOUT_MS, reconciledClock, useGameSocket,
+} from '../hooks/useGameSocket';
 import type {UseGameSocketOptions} from '../hooks/useGameSocket';
 import {setToken} from '../../../services/authToken';
 
@@ -113,6 +115,14 @@ afterEach(() => {
 const QUEUE_ROW = {user_id: 1, username: 'X', rating: 1, base_time_ms: 1, increment_ms: 0};
 const LIVE_ROW = {game_id: 3, white_username: 'A', white_rating: 1500, black_username: 'B', black_rating: 1490,
     base_time_ms: 180000, increment_ms: 2000, spectators_count: 0};
+describe('opponentGoneOnDrop (48.13 step 65)', () => {
+    it("starts the waiting now, with the server's waits (0 when absent)", () => {
+        expect(opponentGoneOnDrop({game_id: '7', claim_after_ms: 30000, max_wait_ms: 120000}, 5000))
+            .toEqual({gameId: 7, since: 5000, claimAfterMs: 30000, maxWaitMs: 120000});
+        expect(opponentGoneOnDrop({game_id: 7}, 10)).toEqual({gameId: 7, since: 10, claimAfterMs: 0, maxWaitMs: 0});
+    });
+});
+
 describe('useGameSocket: connection', () => {
     it('with a token it connects and subscribes, without a token — no', async () => {
         const {unmount} = mount();
