@@ -160,10 +160,11 @@ CLAIM_DRAW = "draw"
 TIMEOUTS_LEADER_KEY = "timeouts:leader"
 TIMEOUTS_LEADER_TTL_MS = 3000
 
-# The most due games one timeout pass takes, the oldest deadlines first (task 39.105); the rest wait for the next tick,
-# TIMEOUT_TICK_S later. A pass records each result in the database (tens of ms), so this keeps a pass well inside
-# TIMEOUTS_LEADER_TTL_MS: a longer one let the lease lapse and a second worker start a parallel pass. 20 games per 0.5 s
-# is 40 flags a second.
+# The most due games one timeout pass takes, the oldest deadlines first (task 39.105); the rest wait for the next tick.
+# A pass records each result in the database (tens of ms each, more against a slow database), so the limit bounds a pass
+# against TIMEOUTS_LEADER_TTL_MS: an unbounded one could outlive the lease and let a second worker start a parallel pass
+# (claim_game_end keeps a game from finishing twice, but the load doubles). A tick is the pass plus TIMEOUT_TICK_S, so at
+# most 40 games a second, fewer when the database is slow.
 TIMEOUT_PASS_MAX_GAMES = 20
 
 # A game on which the timeout check fails is postponed: 1 s, 2 s, 4 s ... up to 30 s.
@@ -668,6 +669,15 @@ def next_timeout_deadline_ms(state: GameState) -> int:
 async def release_live_slots(db: AsyncSession, game_id: int) -> None:
     """The game is over: its players' active_game_players rows go in the same transaction (task 35.6)."""
     await db.execute(delete(ActiveGamePlayer).where(ActiveGamePlayer.game_id == game_id))
+
+
+def _log_task_failure(task: asyncio.Task[None]) -> None:
+    """
+    The done-callback of every background task (task 39.105): a failure the work did not catch itself is logged with the
+    task's name - the game it belongs to - instead of asyncio's anonymous "exception was never retrieved".
+    """
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        logger.error("Background task %s failed", task.get_name(), exc_info=exc)
 
 
 class GameStateManager:
@@ -1735,6 +1745,7 @@ class GameStateManager:
         task = asyncio.create_task(work, name=name)
         self._followups.add(task)
         task.add_done_callback(self._followups.discard)
+        task.add_done_callback(_log_task_failure)
 
     @staticmethod
     async def _deliver_game_over(manager: GameNotifier | None, game_id: int, player_ids: tuple[int, int],
@@ -2148,7 +2159,7 @@ class GameStateManager:
         no-show, abandoned game) and periodically reconciles Redis with the database. The heartbeat is not its job
         (heartbeat_loop). The reconciliation runs as its own task (task 39.105): it reads every running game one by one, and
         the flags of the next ticks used to wait behind it. A reconciliation still running when the loop stops is cancelled
-        with it.
+        with it and awaited, so it never runs on after the loop - lifespan closes Redis next.
         """
         try:
             while True:
@@ -2164,8 +2175,9 @@ class GameStateManager:
 
                 await asyncio.sleep(TIMEOUT_TICK_S)
         finally:
-            if self._reconcile_task is not None:
+            if self._reconcile_task is not None and not self._reconcile_task.done():
                 self._reconcile_task.cancel()
+                await asyncio.gather(self._reconcile_task, return_exceptions=True)
 
     def _start_reconciliation(self, manager: GameNotifier) -> None:
         """Starts _maybe_reconcile as its own task, unless the last one is still running (one at a time)."""
@@ -2217,26 +2229,29 @@ class GameStateManager:
 
             failure = self._timeout_failures.get(game_id)
             if failure and now_ms < failure[1]:
-                await self._postpone_deadline(game_id_str, failure[1])
+                await self._postpone_deadline(game_id_str, failure[1], now_ms)
                 continue  # the pause after repeated failures has not passed yet
 
             try:
                 await self._check_game_timeout(game_id, game_id_str, manager, now_ms)
             except Exception:
                 self._record_timeout_failure(game_id, now_ms)
-                await self._postpone_deadline(game_id_str, self._timeout_failures[game_id][1])
+                await self._postpone_deadline(game_id_str, self._timeout_failures[game_id][1], now_ms)
             else:
                 self._timeout_failures.pop(game_id, None)
 
-    async def _postpone_deadline(self, game_id_str: str, retry_at_ms: int) -> None:
+    async def _postpone_deadline(self, game_id_str: str, retry_at_ms: int, now_ms: int) -> None:
         """
-        Moves a failing game's deadline to the end of its pause (task 39.105), so the pass, limited to
-        TIMEOUT_PASS_MAX_GAMES, does not spend its places on games it skips. Only later (GT) and only for a game still
-        listed (XX): a later deadline a move set stays, and a finished game is not put back. A failure is logged - the
-        in-memory pause still skips the game.
+        Moves a failing game's deadline towards the end of its pause (task 39.105), so the pass, limited to
+        TIMEOUT_PASS_MAX_GAMES, does not spend its places on games it skips. At most TIMEOUT_RETRY_BASE_MS ahead: the pause
+        lives only in this leader's memory, and a leader that takes over (this one failing for its own reasons, a broken
+        database pool) must check the game within a second, not wait out a pause it cannot see. Only later (GT) and only
+        for a game still listed (XX): a later deadline a move set stays, and a finished game is not put back. A failure
+        is logged - the in-memory pause still skips the game.
         """
         try:
-            await self.redis.zadd(GAME_DEADLINES_KEY, {game_id_str: retry_at_ms}, xx=True, gt=True)
+            await self.redis.zadd(GAME_DEADLINES_KEY, {game_id_str: min(retry_at_ms, now_ms + TIMEOUT_RETRY_BASE_MS)},
+                                  xx=True, gt=True)
         except Exception:
             logger.exception("Could not postpone the deadline of game %s", game_id_str)
 

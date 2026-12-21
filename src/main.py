@@ -126,8 +126,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     clock loop runs (flags, no-shows, abandoned
     games - state_manager.check_timeouts_loop; the loop exists in every uvicorn process, but the work is done by one leader -
     the Redis key timeouts:leader) and, after the start-up outage check, the heartbeat (state_manager.heartbeat_loop, every
-    process, task 39.39); with HOUSE_BOTS - the house bots' loop (task 41.36). At stop the loops are cancelled,
-    the Stockfish processes and the Redis connection are closed.
+    process, task 39.39); with HOUSE_BOTS - the house bots' loop (task 41.36). At stop the loops are cancelled first (task
+    39.105), then the spectator events and the post-game work are awaited, the sockets, the Stockfish processes and the
+    Redis connection are closed.
     """
     logger.info("Starting up %s (%s)...", settings.PROJECT_NAME, settings.ENVIRONMENT)
     # The common-password list (task 41.30) is read here, once: a request never pays for the read, and an image without
@@ -153,12 +154,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     yield
 
+    # The loops stop first (task 39.105): a timeout pass starts game_over sends and rounds in the background, so a pass
+    # still running after the settle below would start work that nobody awaits.
+    for task in background:
+        task.cancel()
+    try:
+        await asyncio.gather(*background, return_exceptions=True)
+    except asyncio.CancelledError:
+        pass
     # The events still queued for spectators go out first, for a moment at most (task 39.40).
     try:
         await asyncio.wait_for(manager.settle_spectators(), timeout=SPECTATOR_SETTLE_S)
     except TimeoutError:
         logger.warning("Spectator events still queued at shutdown were dropped")
-    # The post-game follow-ups still running (task 43.13): the anti-cheat, the next round, the analysis queue.
+    # The post-game follow-ups still running (task 43.13): the anti-cheat, the next round, the analysis queue - and the
+    # game_over sends of the timeout pass before them (task 39.105).
     running = list(state_manager._followups)
     try:
         await asyncio.wait_for(state_manager.settle_followups(), timeout=SPECTATOR_SETTLE_S)
@@ -169,12 +179,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                        sorted(task.get_name() for task in running if task.cancelled()))
     # Clients reconnect to the new process at once instead of waiting for a dead socket (task 35.10).
     await manager.close_all_local()
-    for task in background:
-        task.cancel()
-    try:
-        await asyncio.gather(*background, return_exceptions=True)
-    except asyncio.CancelledError:
-        pass
 
     logger.info("Shutting down %s...", settings.PROJECT_NAME)
     await asyncio.to_thread(close_all_engine_pools)

@@ -40,7 +40,7 @@ async def test_the_pass_reads_the_oldest_due_games_up_to_the_limit(real_redis, m
 async def test_postponing_moves_only_later_and_only_a_listed_game(real_redis):
     await real_redis.zadd(GAME_DEADLINES_KEY, {"5": NOW - 1000, "6": NOW + 60_000})
     for game_id in ("5", "6", "7"):
-        await state_manager._postpone_deadline(game_id, NOW + 1000)
+        await state_manager._postpone_deadline(game_id, NOW + 1000, NOW)
     assert await real_redis.zscore(GAME_DEADLINES_KEY, "5") == NOW + 1000      # a past deadline moves to the pause's end
     assert await real_redis.zscore(GAME_DEADLINES_KEY, "6") == NOW + 60_000    # a later one a move set stays
     assert await real_redis.zscore(GAME_DEADLINES_KEY, "7") is None            # a finished game is not put back

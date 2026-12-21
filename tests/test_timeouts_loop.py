@@ -274,8 +274,8 @@ async def test_a_failing_game_gives_its_place_in_the_pass_to_others(finished, mo
 
 async def test_postponing_keeps_a_later_deadline_and_never_lists_a_finished_game():
     await state_manager.redis.zadd(GAME_DEADLINES_KEY, {"109": NOW + 60_000})
-    await state_manager._postpone_deadline("109", NOW + 1000)
-    await state_manager._postpone_deadline("110", NOW + 1000)
+    await state_manager._postpone_deadline("109", NOW + 1000, NOW)
+    await state_manager._postpone_deadline("110", NOW + 1000, NOW)
     assert await state_manager.redis.zscore(GAME_DEADLINES_KEY, "109") == NOW + 60_000
     assert await state_manager.redis.zscore(GAME_DEADLINES_KEY, "110") is None
 
@@ -323,6 +323,7 @@ async def test_the_loop_does_not_wait_for_a_slow_reconciliation(monkeypatch):
     assert len(passes) == 5 and reconciliations == [1]
     assert state_manager._reconcile_task.cancelled()
 
+
 async def test_a_failed_spectator_broadcast_is_logged_and_the_follow_up_still_runs(caplog):
     ran: list[str] = []
 
@@ -339,12 +340,16 @@ async def test_a_failed_spectator_broadcast_is_logged_and_the_follow_up_still_ru
     assert "to its spectators failed" in caplog.text
 
 
-async def test_a_failed_postpone_is_logged_and_the_pause_still_holds(monkeypatch, caplog):
+async def test_a_failed_postpone_is_logged_and_the_pause_still_holds(finished, monkeypatch, caplog):
+    await _flagged_game(112, 10, 20)
+    state_manager._timeout_failures[112] = (2, NOW + 5000)
+
     async def redis_down(*args, **kwargs):
         raise ConnectionError("redis down")
 
     monkeypatch.setattr(state_manager.redis, "zadd", redis_down)
-    await state_manager._postpone_deadline("112", NOW + 1000)
+    await state_manager.check_timeouts_once(DummyManager(), now_ms=NOW)
+    assert finished == []                                        # the in-memory pause still skips it
     assert "Could not postpone the deadline of game 112" in caplog.text
 
 
@@ -356,14 +361,23 @@ async def test_a_failed_reconciliation_is_logged_not_lost(monkeypatch, caplog):
     await state_manager._reconcile_logged(DummyManager())
     assert "Redis/DB reconciliation failed" in caplog.text
 
+
 async def test_a_game_in_its_pause_with_an_earlier_deadline_is_skipped_and_postponed(finished):
-    """A move set a deadline before the end of the game's failure pause: the pass skips it and moves it to the pause's end."""
+    """
+    A move set a deadline before the end of the game's failure pause: the pass skips it and moves the deadline on - by at
+    most TIMEOUT_RETRY_BASE_MS, since the pause lives only in this leader's memory (review of 39.105): a new leader checks
+    the game within a second instead of waiting out a pause it cannot see.
+    """
     await _flagged_game(113, 10, 20)
     state_manager._timeout_failures[113] = (2, NOW + 5000)
 
     await state_manager.check_timeouts_once(DummyManager(), now_ms=NOW)
     assert finished == []
-    assert await state_manager.redis.zscore(GAME_DEADLINES_KEY, "113") == NOW + 5000
+    assert await state_manager.redis.zscore(GAME_DEADLINES_KEY, "113") == NOW + TIMEOUT_RETRY_BASE_MS
+
+    state_manager._timeout_failures.clear()                      # a new leader: no failure in its memory
+    await state_manager.check_timeouts_once(DummyManager(), now_ms=NOW + TIMEOUT_RETRY_BASE_MS)
+    assert finished == [(113, "0-1", "timeout")]
 
 
 async def test_a_first_move_abort_lost_to_a_move_sends_nothing(finished, monkeypatch):
@@ -378,3 +392,15 @@ async def test_a_first_move_abort_lost_to_a_move_sends_nothing(finished, monkeyp
 
     assert not await state_manager.check_first_move_abort_timeout(None, 114, manager)
     assert manager.sent == []
+
+
+async def test_a_background_failure_is_logged_with_its_name(monkeypatch, caplog):
+    """Review of 39.105: work that raises past its own handling is logged with the task's name, not lost."""
+    monkeypatch.setattr(state_manager, "followups_inline", False)
+
+    async def broken():
+        raise RuntimeError("session factory down")
+
+    await state_manager._in_background(broken(), "followup:115")
+    await asyncio.wait_for(state_manager.settle_followups(), 1)
+    assert "Background task followup:115 failed" in caplog.text
