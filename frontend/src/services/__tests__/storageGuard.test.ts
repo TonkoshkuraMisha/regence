@@ -50,10 +50,15 @@ function unguardedStorageUses(): string[] {
     return found;
 }
 
+// Reading and parsing every client file grows with the code; on a loaded CI runner under coverage it went past the
+// default 5 s (a false failure on train 141, 21.12.2026, 617 ms alone locally), so this scan has its own limit, as the
+// full scans of noHardcodedText.test.ts do.
+const FULL_SCAN_TIMEOUT_MS = 60_000;
+
 describe('browser storage', () => {
     afterEach(() => vi.restoreAllMocks());
 
-    it('no localStorage or sessionStorage use outside a try block anywhere in src', () => {
+    it('no localStorage or sessionStorage use outside a try block anywhere in src', {timeout: FULL_SCAN_TIMEOUT_MS}, () => {
         expect(unguardedStorageUses()).toEqual([]);
     });
 
