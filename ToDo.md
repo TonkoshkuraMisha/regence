@@ -1,12 +1,11 @@
 <!-- --- FILE: ToDo.md --- -->
 
 ## ▶ Зараз (handoff, перезаписується щосесії)
-- **21.12, Містер Вайт.** На сайті 0.19.20 (поїзд 140: 48.13 кроки 55–64 і знахідка UCI). Поїзд 141 → 0.19.21:
-  48.13 кроки 65–82 (#1369–#1375, #1377–#1387) — лише клієнт, поведінка та сама. Сокет: `opponentGoneOnDrop`,
-  `applyEventClocks`, `copyInviteLink`, `pollDue` / `missedGameResult`, хуки `useServerPoll` і `useInviteLink`
-  (`useGameSocket.ts` 1290 → 1132; кожен крок сокета — з незалежним рев'ю, різниць немає). Дошка й спільні правила:
-  `recommendationLabel`, `botGameOdds`, `colorLetter` / `letterColor`, `moveUci`, `mayMoveNow`, `winFor`, `DragGhost`,
-  `drawnBoardPx`, `controlFields`, типи `RematchStatus` і `ColorPref`.
+- **21.12, Містер Вайт.** На сайті 0.19.21 (поїзд 141: 48.13 кроки 65–82). Поїзд 142 → 0.19.22: 48.13 кроки 83–89
+  (#1389–#1395) — лише клієнт, поведінка та сама, кроки сокета з незалежним рев'ю: `concludeBotGame` (п'ять кінців
+  партії з ботом), `moveMessage` (повідомлення ходу для обох дошок), `listenAll` (підписки сокета — таблиці),
+  `SearchTerms` (умови пошуку один раз, без ручного токена), хук `useSocketFallback`, скидання тренера через
+  `clearOverlay`, сім зіпсованих коментарів + запобіжник `tests/test_no_garbled_comments.py`. `useGameSocket.ts` → 1088.
 - **Далі:** TD-36 (лише коли команд стане багато); TD-38 — метрика `stub_status` (потрібен новіший Alloy: у v1.9.2 немає приймача nginx);
   на сервері `vm.overcommit_memory=0`
   (Redis попереджає; пам'яті вдосталь, змінювати — спільно з PostgreSQL).
