@@ -336,6 +336,14 @@ describe('useGameSocket: game events', () => {
         expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
     });
 
+    it('an event with one side\'s clock sets only that side (applyEventClocks, 48.13 step 68)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('berserk', {white_time_ms: 8});
+        expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(8);
+        expect(opts.setBlackTimeMs).not.toHaveBeenCalled();
+    });
+
     it('clock_sync after an outage: the clocks of the shown position; another game or version, or a finished game — no (42.17)', async () => {
         const {opts} = mount();
         await flush();
