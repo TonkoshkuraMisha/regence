@@ -1,0 +1,71 @@
+// What a click on a square does (task 48.13, step 29): an open promotion window closes first; on the opponent's turn the
+// click works on the position after the premoves (select one's own piece, set a premove, clear the premoves); on one's own
+// turn and on the free board it selects a piece of the side to move, moves, or makes a quick move.
+
+import {describe, expect, it} from 'vitest';
+import {squareClickAction, type SquareClickInput} from '../squareClick';
+
+const board = (pieces: Record<string, 'w' | 'b'>) => (square: string) => (pieces[square] ? {color: pieces[square]} : null);
+const LIVE = board({e2: 'w', g1: 'w', e7: 'b'});
+const AFTER_PREMOVES = board({e4: 'w', g1: 'w', e7: 'b'});            // e2-e4 already premoved
+
+const input = (extra: Partial<SquareClickInput>): SquareClickInput => ({
+    square: 'e4', selected: null, promotionOpen: false, turn: 'w', myColor: 'white', inGame: true, freeBoard: false,
+    pieceAt: LIVE, premovePieceAt: AFTER_PREMOVES, premoveSet: false, quickMove: false, ...extra,
+});
+
+describe('squareClickAction', () => {
+    it('an open promotion window closes first', () => {
+        expect(squareClickAction(input({promotionOpen: true, selected: 'e2'}))).toEqual({kind: 'closePromotion'});
+    });
+
+    describe("on the opponent's turn", () => {
+        const theirs = {turn: 'b' as const};
+
+        it('selects one\'s own piece of the position after the premoves', () => {
+            expect(squareClickAction(input({...theirs, square: 'e4'}))).toEqual({kind: 'select', square: 'e4'});
+            expect(squareClickAction(input({...theirs, square: 'g1', selected: 'e4'}))).toEqual({kind: 'select', square: 'g1'});
+        });
+
+        it('sets a premove from the selected piece, and a click on it releases it', () => {
+            expect(squareClickAction(input({...theirs, selected: 'g1', square: 'f3'})))
+                .toEqual({kind: 'premove', from: 'g1', to: 'f3'});
+            expect(squareClickAction(input({...theirs, selected: 'g1', square: 'g1'}))).toEqual({kind: 'deselect'});
+        });
+
+        it('an empty square with nothing selected clears the premoves, or does nothing without them', () => {
+            expect(squareClickAction(input({...theirs, square: 'a5', premoveSet: true}))).toEqual({kind: 'clearPremove'});
+            expect(squareClickAction(input({...theirs, square: 'a5'}))).toEqual({kind: 'none'});
+        });
+
+        it("the opponent's piece clears the premoves too; with a piece selected an empty square is a premove target", () => {
+            expect(squareClickAction(input({...theirs, square: 'e7', premoveSet: true}))).toEqual({kind: 'clearPremove'});
+            expect(squareClickAction(input({...theirs, square: 'a5', selected: 'g1', premoveSet: true})))
+                .toEqual({kind: 'premove', from: 'g1', to: 'a5'});
+        });
+    });
+
+    describe("on one's own turn", () => {
+        it('selects a piece of the side to move, moves from the selected one, releases it on a second click', () => {
+            expect(squareClickAction(input({square: 'e2'}))).toEqual({kind: 'select', square: 'e2'});
+            expect(squareClickAction(input({selected: 'e2', square: 'e4'}))).toEqual({kind: 'move', from: 'e2', to: 'e4'});
+            expect(squareClickAction(input({selected: 'e2', square: 'e2'}))).toEqual({kind: 'deselect'});
+        });
+
+        it("the opponent's piece is a target, not a selection", () => {
+            expect(squareClickAction(input({selected: 'e2', square: 'e7'}))).toEqual({kind: 'move', from: 'e2', to: 'e7'});
+            expect(squareClickAction(input({square: 'e7'}))).toEqual({kind: 'none'});
+        });
+
+        it('quick move: a click on a target square with nothing selected', () => {
+            expect(squareClickAction(input({square: 'f3', quickMove: true}))).toEqual({kind: 'quickMove', to: 'f3'});
+            expect(squareClickAction(input({square: 'f3'}))).toEqual({kind: 'none'});
+        });
+    });
+
+    it('the free board moves whichever side is to move', () => {
+        const free = {inGame: false, freeBoard: true, turn: 'b' as const};
+        expect(squareClickAction(input({...free, square: 'e7'}))).toEqual({kind: 'select', square: 'e7'});
+        expect(squareClickAction(input({...free, selected: 'e7', square: 'e5'}))).toEqual({kind: 'move', from: 'e7', to: 'e5'});
+    });
+});

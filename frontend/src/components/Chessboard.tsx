@@ -94,6 +94,7 @@ import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
 import {nextOpponent, opponentPool} from './chessboard/nextOpponent';
+import {squareClickAction} from './chessboard/squareClick';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -843,8 +844,8 @@ export default function Chessboard() {
         }
     };
 
-    // Click on a square. On the opponent's turn clicks set a premove (pieces are taken from the "after premoves" position), on
-    // one's own they select a piece and make a move; a click on an empty square with premoves set clears the whole queue.
+    // Click on a square: the tap's echo and a board that takes no clicks are filtered here, the rest is decided by the pure
+    // squareClickAction (chessboard/squareClick.ts: selection, a move, a premove, clearing the premoves, a quick move).
     const handleSquareClick = (squareId: string) => {
         const tap = tapClickRef.current;
         if (tap && tap.square === squareId && Date.now() - tap.at < TAP_CLICK_WINDOW_MS) {
@@ -853,59 +854,26 @@ export default function Chessboard() {
         }
         if (viewIndex !== -1 || gameOverResult || spectatingGameId || botPaused || aborting) return;
 
-        if (pendingPromotion) {
-            setPendingPromotion(null);
-            return;
-        }
-
-        const turnChar = game.turn();
-        const currentTurnColor = turnChar === 'w' ? 'white' : 'black';
-        const myColorChar = myColor === 'white' ? 'w' : 'b';
-        const isOpponentTurn = (gameId || activeBot || spectatingGameId) && currentTurnColor !== myColor;
-
-        if (isOpponentTurn) {
-            if (selectedSquare) {
-                if (selectedSquare === squareId) {
-                    setSelectedSquare(null);
-                } else {
-                    const pieceOnTarget = premoveView.get(squareId as never);
-                    if (pieceOnTarget && pieceOnTarget.color === myColorChar) {
-                        setSelectedSquare(squareId);
-                    } else {
-                        scheduleOrPromotePremove(selectedSquare, squareId);
-                    }
-                }
-            } else {
-                const piece = premoveView.get(squareId as never);
-                if (piece && piece.color === myColorChar) {
-                    setSelectedSquare(squareId);
-                } else if (premove) {
-                    setPremove(null);
-                }
-            }
-            return;
-        }
-
-        if (selectedSquare) {
-            if (selectedSquare === squareId) {
-                setSelectedSquare(null);
-            } else {
-                const pieceOnTarget = game.get(squareId as Square);
-                if (pieceOnTarget && pieceOnTarget.color === turnChar && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
-                    setSelectedSquare(squareId);
-                } else {
-                    executeMove(selectedSquare, squareId);
-                }
-            }
-        } else {
-            const piece = game.get(squareId as Square);
-            if (piece && piece.color === turnChar && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
-                setSelectedSquare(squareId);
-            } else if (boardPrefs.quickMove && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
+        const action = squareClickAction({
+            square: squareId, selected: selectedSquare, promotionOpen: Boolean(pendingPromotion), turn: game.turn(),
+            myColor, inGame: Boolean(gameId || activeBot || spectatingGameId), freeBoard: !gameId && !activeBot,
+            pieceAt: (square) => game.get(square as Square), premovePieceAt: (square) => premoveView.get(square as never),
+            premoveSet: Boolean(premove), quickMove: boardPrefs.quickMove,
+        });
+        switch (action.kind) {
+            case 'closePromotion': setPendingPromotion(null); break;
+            case 'select': setSelectedSquare(action.square); break;
+            case 'deselect': setSelectedSquare(null); break;
+            case 'premove': scheduleOrPromotePremove(action.from, action.to); break;
+            case 'clearPremove': setPremove(null); break;
+            case 'move': executeMove(action.from, action.to); break;
+            case 'quickMove': {
                 // "Quick move" (task 18.4): only one piece can go to this square, so the move is made at once.
-                const from = quickMoveFrom(game.moves({verbose: true}), squareId);
-                if (from) executeMove(from, squareId);
+                const from = quickMoveFrom(game.moves({verbose: true}), action.to);
+                if (from) executeMove(from, action.to);
+                break;
             }
+            case 'none': break;
         }
     };
 
