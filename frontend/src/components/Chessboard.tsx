@@ -101,6 +101,7 @@ import {canBerserkNow} from './chessboard/berserk';
 import {PieceImage} from './chessboard/PieceImage';
 import {PremoveBar} from './chessboard/PremoveBar';
 import {BotPausedOverlay} from './chessboard/BotPausedOverlay';
+import {BotOpponentNote} from './chessboard/BotOpponentNote';
 import {SquareCoordinates} from './chessboard/SquareCoordinates';
 import {ownRatingLine, sideRatingChange} from './chessboard/gameEvents';
 import type {RatingChange} from './chessboard/gameEvents';
@@ -1286,13 +1287,8 @@ export default function Chessboard() {
 
                 {/* Bot opponent of the current game: name, "thinking...", a remark or a motto. */}
                 {activeBotProfile && activeBot && (
-                    <div className="p-2 rounded-md bg-black/55 border border-amber-600/40 text-xs text-amber-100 shrink-0" data-testid="opponent-note">
-                        <div className="font-bold text-amber-400 mb-0.5 flex justify-between">
-                            <span>{t('bots.thought', {name: activeBotProfile.shortName})}</span>
-                            {isBotThinking && <span className="animate-pulse text-amber-300 font-mono text-[12px]">{t('bots.thinking')}</span>}
-                        </div>
-                        <div className="text-boxwood-light leading-snug">{botComment ? renderStatus(botComment, t) : activeBotProfile.motto}</div>
-                    </div>
+                    <BotOpponentNote shortName={activeBotProfile.shortName} motto={activeBotProfile.motto}
+                                     thinking={isBotThinking} comment={botComment}/>
                 )}
 
                 {/* Tournaments waiting for the player's game: the way back, also after a page reload. */}
