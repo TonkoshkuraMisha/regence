@@ -91,6 +91,7 @@ import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
 import {useTournamentGameStart} from './chessboard/hooks/useTournamentGameStart';
+import {useDirectChallenge} from './chessboard/hooks/useDirectChallenge';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -105,7 +106,7 @@ import {GameControlsPanel} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
 import {ActivityCalendar} from './profile/ActivityCalendar';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
-import {OwnChallengeCard, type OwnChallenge} from './chessboard/OwnChallengeCard';
+import {OwnChallengeCard} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
 import {BotsChooser, type BotsView} from './chessboard/BotsChooser';
@@ -1261,31 +1262,20 @@ export default function Chessboard() {
         navigate('.', {replace: true, state: null});
     }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
 
-    // A direct challenge from the profile (17.1): we create a private invitation and, once the server has created it, send it to the opponent.
-    const challengeTarget = routeIntent.challenge;
-    const pendingChallenge = useRef<string | null>(null);
-    const [challengeSent, setChallengeSent] = useState<OwnChallenge | null>(null);
-    // The invitation the player withdrew: a challenge still on its way to the server must not bring its card back.
-    const withdrawnInvite = useRef<string | null>(null);
-    useEffect(() => {
-        if (!challengeTarget || gameId) return;
-        pendingChallenge.current = challengeTarget;
-        handleCreatePrivateInvite();
-        navigate('.', {replace: true, state: null});
-    }, [challengeTarget]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
-    useEffect(() => {
-        const target = pendingChallenge.current;
-        if (!target || !createdInviteCode) return;
-        pendingChallenge.current = null;
-        // The card shows the terms the invitation was created with (they are the ones the friend will be offered).
-        const terms = {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice};
-        const code = createdInviteCode;
-        socialApi.challenge(target, code)
-            .then(() => {
-                if (withdrawnInvite.current !== code) setChallengeSent({target, code, ...terms, since: Date.now()});
-            })
-            .catch(showFailure());
-    }, [createdInviteCode]); // eslint-disable-line react-hooks/exhaustive-deps -- sends the challenge once, when its invitation exists
+    // A direct challenge from the profile (17.1): a private invitation, sent to the opponent once the server created it
+    // (useDirectChallenge); the card shows the terms the invitation was created with.
+    const directChallenge = useDirectChallenge({
+        target: routeIntent.challenge,
+        boardFree: !gameId,
+        createInvite: handleCreatePrivateInvite,
+        inviteCode: createdInviteCode,
+        terms: {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice},
+        send: (target, code) => socialApi.challenge(target, code),
+        cancelInvite: cancelPrivateInvite,
+        takeIntent: () => navigate('.', {replace: true, state: null}),
+        onFailure: showFailure(),
+    });
+    const challengeSent = directChallenge.sent;
 
     // "Your challenge" in the lobby: the player's own row of the lobby list (what the others see), from the moment the
     // search began.
@@ -1508,11 +1498,7 @@ export default function Chessboard() {
 
                 {challengeSent && !gameId && (
                     <OwnChallengeCard username={currentUsername} rating={null} challenge={challengeSent}
-                                      onCancel={() => {
-                                          withdrawnInvite.current = challengeSent.code ?? null;
-                                          cancelPrivateInvite(challengeSent.code);
-                                          setChallengeSent(null);
-                                      }}/>
+                                      onCancel={directChallenge.withdrawSent}/>
                 )}
 
                 {/* Bot opponent of the current game: name, "thinking...", a remark or a motto. */}
@@ -1598,11 +1584,7 @@ export default function Chessboard() {
                                 handleCreatePrivateInvite();
                             }}
                             onCopyInviteLink={handleCopyInviteLink}
-                            onCancelInvite={() => {
-                                withdrawnInvite.current = createdInviteCode;
-                                cancelPrivateInvite();
-                                if (challengeSent?.code === createdInviteCode) setChallengeSent(null);
-                            }}
+                            onCancelInvite={directChallenge.withdrawInvite}
                         />
                     )}
                     bots={(
