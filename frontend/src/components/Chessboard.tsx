@@ -51,7 +51,7 @@ import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import type {BoardTheme} from '../config/boardAppearance';
 import {HISTORICAL_BOTS} from '../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../config/champions';
-import {ALL_TIME_CONTROLS, DEFAULT_TIME_CONTROL, TIME_CONTROLS, timeControlCategory} from '../config/timeControls';
+import {TIME_CONTROLS} from '../config/timeControls';
 import {botClockStarted} from '../services/botGameSnapshot';
 import type {TournamentGameStart} from '../services/tournaments';
 import {abortMyGame} from '../services/tournaments';
@@ -91,6 +91,7 @@ import {useSideTabs} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
+import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
 import {PromotionDialog} from './chessboard/PromotionDialog';
@@ -242,9 +243,7 @@ export default function Chessboard() {
     // Bot tab: historical masters, the opponent workshop or the club ladder.
     const [botsView, setBotsView] = useState<BotsView>('historical');
 
-    const [selectedTimeControl, setSelectedTimeControl] = useState<TimeControlOption>(DEFAULT_TIME_CONTROL);
-    const [manualBaseMinutes, setManualBaseMinutes] = useState<number>(5);
-    const [manualIncSeconds, setManualIncSeconds] = useState<number>(3);
+    const timeChoice = useTimeControlChoice();
     const boardContainerRef = useRef<HTMLDivElement>(null);
     const [heightFitPx, measureBoardRef] = useBoardHeightFit();
     // The board element is both the container ref (resize, drag) and the measured board.
@@ -312,9 +311,9 @@ export default function Chessboard() {
 
     // The chosen time control: minutes and increment. It is the same for both sides; a different starting time is given only by a
     // time handicap (computed by useBotGame or the server).
-    const effectiveWhiteBaseMinutes = selectedTimeControl.isManual ? manualBaseMinutes : selectedTimeControl.base;
+    const effectiveWhiteBaseMinutes = timeChoice.baseMinutes;
     const effectiveBlackBaseMinutes = effectiveWhiteBaseMinutes;
-    const effectiveIncSeconds = selectedTimeControl.isManual ? manualIncSeconds : selectedTimeControl.inc;
+    const effectiveIncSeconds = timeChoice.incSeconds;
 
     const isBoardFlipped = (myColor === 'black') !== isManualFlip;
 
@@ -1185,11 +1184,7 @@ export default function Chessboard() {
         resumeFor: currentUsername && !gameId && !activeBot && !spectatingGameId
             && !startsBotGame(boardRouteIntent(routeLocation.state)) ? currentUsername : null,
         onResume: (snapshot) => {
-            const manual = ALL_TIME_CONTROLS.find((o) => o.isManual
-                && o.category === timeControlCategory(snapshot.baseMinutes * 60000, snapshot.incrementSeconds * 1000));
-            if (manual) setSelectedTimeControl(manual);
-            setManualBaseMinutes(snapshot.baseMinutes);
-            setManualIncSeconds(snapshot.incrementSeconds);
+            timeChoice.applyControl(snapshot.baseMinutes, snapshot.incrementSeconds);
             setActiveOdds(snapshot.odds as OddsChoice | null);
             setTournamentLinkId(snapshot.tournamentId);
             setTournamentGameRefId(snapshot.tournamentGameId);
@@ -1200,11 +1195,7 @@ export default function Chessboard() {
     });
     useEffect(() => {
         if (!tournamentStart || gameId || (activeBot && !gameOverResult)) return;
-        const category = timeControlCategory(tournamentStart.baseTimeMs, tournamentStart.incrementMs);
-        const manual = ALL_TIME_CONTROLS.find((o) => o.isManual && o.category === category);
-        if (manual) setSelectedTimeControl(manual);
-        setManualBaseMinutes(tournamentStart.baseTimeMs / 60000);
-        setManualIncSeconds(tournamentStart.incrementMs / 1000);
+        timeChoice.applyControl(tournamentStart.baseTimeMs / 60000, tournamentStart.incrementMs / 1000);
         setPendingTournament(tournamentStart);
         navigate('.', {replace: true, state: null});
     }, [tournamentStart]); // eslint-disable-line react-hooks/exhaustive-deps -- a route intent is taken once, when it arrives
@@ -1577,18 +1568,12 @@ export default function Chessboard() {
                     options={<BlindfoldLevelPicker/>}
                     timeControl={(
                         <TimeControlPicker
-                            selectedTimeControl={selectedTimeControl}
-                            manualBaseMinutes={manualBaseMinutes}
-                            manualIncSeconds={manualIncSeconds}
-                            onManualBaseMinutesChange={setManualBaseMinutes}
-                            onManualIncSecondsChange={setManualIncSeconds}
-                            onSelect={(opt) => {
-                                setSelectedTimeControl(opt);
-                                if (opt.isManual) {
-                                    setManualBaseMinutes(Math.max(1, Math.round(opt.base)));
-                                    setManualIncSeconds(opt.inc);
-                                }
-                            }}
+                            selectedTimeControl={timeChoice.selected}
+                            manualBaseMinutes={timeChoice.manualBaseMinutes}
+                            manualIncSeconds={timeChoice.manualIncSeconds}
+                            onManualBaseMinutesChange={timeChoice.setManualBaseMinutes}
+                            onManualIncSecondsChange={timeChoice.setManualIncSeconds}
+                            onSelect={timeChoice.pick}
                             disabled={isSearching || gameRunning}
                         />
                     )}
