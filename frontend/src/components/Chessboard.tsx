@@ -39,8 +39,6 @@ import type {SoundEventType} from '../services/soundEngine';
 import {
     BOARD_THEMES,
     lastMoveColor,
-    getPieceSvgUrl,
-    getHarmoniousPieceStyle,
     boardThemeOf,
     pieceSetOf,
 } from '../config/boardAppearance';
@@ -98,6 +96,7 @@ import {nextOpponent, opponentPool} from './chessboard/nextOpponent';
 import {squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
 import {canBerserkNow} from './chessboard/berserk';
+import {PieceImage} from './chessboard/PieceImage';
 import {useTimeControlChoice} from './chessboard/hooks/useTimeControlChoice';
 import {useSessionScore} from './chessboard/hooks/useSessionScore';
 import {useArenaGameView} from './chessboard/hooks/useArenaGameView';
@@ -137,9 +136,9 @@ import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs'
 import {LastMoveArrow} from './chessboard/LastMoveArrow';
 import {BlindfoldLevelPicker, BlindfoldPanel} from './chessboard/BlindfoldPanel';
 import {parseMoveInput, visibleSquares} from '../config/blindfold';
-import {squareLabel, pieceName} from '../services/a11y/speech';
+import {squareLabel} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
-import type {Translate, BoardPiece} from '../services/a11y/speech';
+import type {Translate} from '../services/a11y/speech';
 import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
@@ -1135,22 +1134,10 @@ export default function Chessboard() {
 
     // Navigation through the game (a click in the move list and the rewind buttons) changes only viewIndex; the sound is as for
     // the shown move. Selecting the last move returns to the live position.
-    // Piece image of the chosen set (SVG from /assets/pieces/{set}/, the address is built by getPieceSvgUrl); the style
-    // sets the set's scale and a shadow matched to the board theme (getHarmoniousPieceStyle).
-    const renderPieceSvg = (piece: { type: string; color: string }) => {
-        const styleProps = getHarmoniousPieceStyle(pieceSetKey, boardThemeKey, piece.color);
-        return (
-            <div className="relative w-full h-full pointer-events-none flex items-center justify-center">
-                <img loading="eager"
-                    src={getPieceSvgUrl(pieceSetKey, piece.color, piece.type)}
-                    className="object-contain select-none transition-transform duration-75"
-                    style={styleProps}
-                    draggable={false}
-                    alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
-                />
-            </div>
-        );
-    };
+    // Piece image of the chosen set (chessboard/PieceImage.tsx), with the short transform transition of the play board.
+    const renderPieceSvg = (piece: { type: string; color: string }) => (
+        <PieceImage piece={piece} pieceSet={pieceSetKey} boardTheme={boardThemeKey} animated/>
+    );
 
     // One's own challenge is not shown in the lobby list.
     const filteredQueue = ownChallenge.others;

@@ -32,8 +32,8 @@ import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
 import {analysisApi} from '../services/analysis';
-import {positionWords, squareLabel, pieceName} from '../services/a11y/speech';
-import type {Translate, BoardPiece} from '../services/a11y/speech';
+import {positionWords, squareLabel} from '../services/a11y/speech';
+import type {Translate} from '../services/a11y/speech';
 import type {GameSource} from '../services/analysis';
 import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
@@ -44,8 +44,6 @@ import {
     getAnalysisPieceSetKey,
     hasAnalysisAppearance,
     setAnalysisAppearance,
-    getPieceSvgUrl,
-    getHarmoniousPieceStyle,
     lastMoveColor,
     saveBoardThemeKey,
     savePieceSetKey,
@@ -53,6 +51,7 @@ import {
 } from '../config/boardAppearance';
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
+import {PieceImage} from './chessboard/PieceImage';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
 import {PlayerNameLink} from './PlayerNameLink';
@@ -401,20 +400,9 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     const chartData = useMemo(() => chartPoints(analysisReport), [analysisReport]);
 
-    const renderPieceSvg = (piece: { type: string; color: string }) => {
-        const styleProps = getHarmoniousPieceStyle(pieceSetKey, boardThemeKey, piece.color);
-        return (
-            <div className="relative w-full h-full pointer-events-none flex items-center justify-center">
-                <img loading="eager"
-                    src={getPieceSvgUrl(pieceSetKey, piece.color, piece.type)}
-                    className="object-contain select-none"
-                    style={styleProps}
-                    draggable={false}
-                    alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
-                />
-            </div>
-        );
-    };
+    const renderPieceSvg = (piece: { type: string; color: string }) => (
+        <PieceImage piece={piece} pieceSet={pieceSetKey} boardTheme={boardThemeKey}/>
+    );
 
     // Names of bots and archetypes from the archive are in the player's language; PGN headers are as recorded.
     const whiteName = displayPlayerName(gameDataFromState?.white_username, t) || pgnHeaders.White || t('common.white');
