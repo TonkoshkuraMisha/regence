@@ -39,19 +39,21 @@ BACKGROUND_COUNT: Final = 8
 AVATAR_MAX_LENGTH: Final = 32
 
 # The short code of task 18.4 and the full code; the item and the background are checked against the registry after.
-_SHORT_RE: Final = re.compile(r"^([wb][KQRBNP])-(\d)$")
-_FULL_RE: Final = re.compile(r"^([a-z]+)\.([wb][KQRBNP]|\d{2})-(\d)$")
+# Matched whole (fullmatch: "$" alone would let a trailing newline through) and ASCII only ([0-9], not \d, which takes
+# any Unicode digit): exactly the codes the client's regular expressions read (config/avatars.ts), no more.
+_SHORT_RE: Final = re.compile(r"([wb][KQRBNP])-([0-9])", re.ASCII)
+_FULL_RE: Final = re.compile(r"([a-z]+)\.([wb][KQRBNP]|[0-9]{2})-([0-9])", re.ASCII)
 
 
 def is_valid_avatar(code: str) -> bool:
     """Whether the code names an existing picture of a registered set and an existing background colour."""
     if len(code) > AVATAR_MAX_LENGTH:
         return False
-    short = _SHORT_RE.match(code)
+    short = _SHORT_RE.fullmatch(code)
     if short:
         set_name, item, background = "lewis", short.group(1), short.group(2)
     else:
-        full = _FULL_RE.match(code)
+        full = _FULL_RE.fullmatch(code)
         if not full:
             return False
         set_name, item, background = full.groups()

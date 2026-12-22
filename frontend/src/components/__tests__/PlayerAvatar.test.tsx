@@ -41,13 +41,13 @@ describe('avatars', () => {
     it('choice: the people tab shows portraits; a portrait keeps the background; a set chip only shows its pictures', () => {
         const onChange = vi.fn();
         render(<AvatarPicker username="magnus" value="wQ-2" onChange={onChange}/>);
-        expect(screen.getByTestId('avatar-kind-pieces')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByTestId('avatar-kind-pieces')).toHaveAttribute('aria-pressed', 'true');
         fireEvent.click(screen.getByTestId('avatar-set-celtic'));
         expect(onChange).not.toHaveBeenCalled();
         fireEvent.click(screen.getByTestId('avatar-piece-bK'));
         expect(onChange).toHaveBeenLastCalledWith('celtic.bK-2');
         fireEvent.click(screen.getByTestId('avatar-kind-people'));
-        expect(screen.getByTestId('avatar-kind-people')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByTestId('avatar-kind-people')).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getAllByTestId(/^avatar-portrait-/)).toHaveLength(24);
         fireEvent.click(screen.getByTestId('avatar-set-micah'));
         fireEvent.click(screen.getByTestId('avatar-portrait-05'));

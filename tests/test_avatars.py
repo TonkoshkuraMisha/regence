@@ -36,6 +36,8 @@ def test_known_pictures_are_accepted(code):
     "lorelei.00-1", "lorelei.25-1", "lorelei.7-1",     # a portrait out of the set, or not two digits
     "fantasy.01-1", "lorelei.wN-1",                    # a portrait number in a piece set and the other way
     "https://evil", "../lorelei.01-1", "LOREL.01-1", "", "lorelei.01-1 ",
+    "wN-3\n", "lorelei.07-3\n",                        # a trailing newline ("$" alone would let it through)
+    "lorelei.\u0660\u0667-\u0662", "wN-\u0663",         # digits of other scripts (the client reads ASCII only)
 ])
 def test_anything_else_is_refused(code):
     assert not is_valid_avatar(code)

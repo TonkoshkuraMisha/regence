@@ -71,9 +71,10 @@ export function AvatarPicker({username, value, onChange}: { username: string; va
         `px-2.5 py-1 rounded-md border cursor-pointer ${selected ? 'border-amber-400 bg-amber-900/40 text-amber-200' : 'border-acacia-light/40 text-boxwood hover:border-amber-400/60'}`;
     return (
         <div className="flex flex-col gap-2" data-testid="avatar-picker">
-            <div className="flex flex-wrap gap-1.5" role="tablist">
+            {/* Toggle buttons rather than tabs: a kind only filters the set row below, it opens no panel of its own. */}
+            <div className="flex flex-wrap gap-1.5">
                 {AVATAR_KINDS.map((kind: AvatarKind) => (
-                    <button key={kind} type="button" role="tab" aria-selected={kind === shownKind} data-testid={`avatar-kind-${kind}`}
+                    <button key={kind} type="button" aria-pressed={kind === shownKind} data-testid={`avatar-kind-${kind}`}
                             onClick={() => setShownSet(kind === current.kind ? current.set : setsOfKind(kind)[0])}
                             className={`${chip(kind === shownKind)} text-sm`}>
                         {t(`settings.avatarKinds.${kind}`)}
