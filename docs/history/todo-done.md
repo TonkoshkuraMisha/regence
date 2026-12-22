@@ -5874,11 +5874,12 @@ TypeScript): текст JSX і рядкові `title`/`placeholder`/`aria-label`
 теж `noindex`. `index.html`: заголовок «regence chess — play online, puzzles, historical masters» (вкладки —
 «… · regence chess», головна — той самий заголовок двома мовами), описи «free for now», `robots max-image-preview:large`,
 JSON-LD `WebSite` + `Organization` (логотип, `sameAs` — канал у Telegram, який сайт уже показує). Справжній 404: nginx
-віддає 200 лише маршрутам клієнта (`map $spa_route` у `frontend/nginx.conf`, сторож `tests/test_spa_routes.py` звіряє з
-`App.tsx`), решті — 404 з тією самою сторінкою застосунку й усіма заголовками безпеки (перевірено справжнім nginx у
+віддає 200 лише маршрутам клієнта в будь-якому регістрі, як і роутер клієнта (`map $spa_route` у `frontend/nginx.conf`;
+сторож `tests/test_spa_routes.py` звіряє з `App.tsx` і з посиланнями, які шле сервер, — листи, повернення з Google), решті — 404 з тією самою сторінкою застосунку й усіма заголовками безпеки (перевірено справжнім nginx у
 Docker і в CI). `/sitemap.xml` будує API (`src/services/sitemap.py`): 250 сторінок × 2 мови з `hreflang` — публічні
 сторінки зі списку власника, курс матів, класичні партії, ендшпілі, уроки (їхні JSON скопійовано в образ API);
-`lastmod` — день, коли файл вмісту востаннє змінився на сервері, для решти дату не вигадуємо; `robots.txt` його називає.
+`lastmod` — день, коли файл вмісту востаннє змінився на сервері, для решти дату не вигадуємо; зіпсований файл вмісту
+випадає з карти сам (із записом у журналі), решта віддається; `robots.txt` її називає.
 Тести: маршрут sitemap через HTTP, `lastmod` з підставленим часом файлу, мови сервера = мови клієнта, `canonical` і
 `noindex` за сторінкою та в лад із переходами, вигляд `index.html` (`tests/test_page_meta.py`). Урок — у
 `docs/STANDARD.md` («Lessons learned»).

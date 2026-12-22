@@ -86,6 +86,23 @@ def test_lastmod_is_the_day_the_page_s_own_content_file_was_written(tmp_path):
         "lastmod"] is None
 
 
+def test_a_broken_content_file_leaves_out_only_its_own_pages(tmp_path, caplog):
+    (tmp_path / "classics").mkdir()
+    (tmp_path / "lessons").mkdir()
+    (tmp_path / "classics" / "a-b-1900.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "lessons" / "good.json").write_text(json.dumps({"id": "good"}), encoding="utf-8")
+    (tmp_path / "lessons" / "torn.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "lessons" / "nameless.json").write_text(json.dumps({"steps": []}), encoding="utf-8")
+    # endgames.json is missing altogether.
+
+    with caplog.at_level("ERROR", logger="src.services.sitemap"):
+        paths = [page.path for page in sitemap.content_pages(tmp_path)]
+
+    assert paths == ["/learn/classics/a-b-1900", "/learn/good"]
+    logged = " ".join(record.getMessage() for record in caplog.records)
+    assert "endgames.json" in logged and "torn.json" in logged and "nameless.json" in logged
+
+
 def test_the_server_site_languages_match_the_client():
     core = (ROOT / "frontend" / "src" / "i18n" / "core.ts").read_text(encoding="utf-8")
     languages = re.search(r"export const LANGUAGES = \[([^\]]+)\]", core)
