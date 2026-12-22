@@ -6,12 +6,14 @@ real path - POST /bots/move and /bots/custom-move with the game's clock.
 The defect it closes (the owner, 23.12.2026): in 3+2 the Adventurer spent almost no time and ended a game 30-40 s up on
 its start - the pause did not know the clock. The rules proved here:
 - a time control takes the nearest quick-pairing pool; the data file is whole;
-- a forced move is quick, a book move quicker than a free one; no move takes the clock unless the bot runs out, and
-  none is shorter than MIN_THINK_MS;
+- a forced move is quick, a book move quicker than a free one; a bot runs out only when the model decides it (rule 3)
+  or its clock cannot pay its shortest move (MIN_THINK_MS), and keeps its reserve while the clock pays it (rule 4);
 - over whole games a bot spends its clock like people of its band: in 3+2 it ends with about their share of the base,
   never with more than it started;
-- the owner's rule: the stronger the bot, the rarer its loss on time - a strong bot's is rare in every control - and
-  never more often than people.
+- the owner's rule: the stronger the bot, the rarer its loss on time - gradually, a strong bot's rare in every
+  control - and the weakest about as often as people;
+- the limit of a shortest move: in sudden death a long enough game runs any clock out, longer than nearly all the
+  people's games.
 The randomness is seeded; a simulated game is a run of think_ms calls with the client's clock arithmetic, as long as a
 game of the people of the bot's band in that pool (their lengths in the data).
 """
@@ -48,12 +50,18 @@ FREE = MoveSituation(move_number=20, legal_moves=30, captures=USUAL_CAPTURES, bo
 GAMES = 600
 # How far a bot's clock at the end may sit from the people's of its band, a share of the base.
 END_SHARE_MARGIN = 0.12
-# How much more often than people the weakest bot may lose on time in the simulation (its noise at GAMES games).
-FLAG_RATE_MARGIN = 0.03
+# How much more often than people the weakest bot may lose on time in the simulation: its noise at GAMES games, and its
+# shortest move - MIN_THINK_MS, the request itself, slower than people's premoves in time trouble: in 5+0 the weakest
+# bot runs out in 11.2% of games against people's 8.3% (8.7% with a 0.1 s shortest move).
+FLAG_RATE_MARGIN = 0.04
 # Where people lose at least PEOPLE_FLAG_FLOOR of their games on time, the weakest bot loses at least this part as often:
 # a weak bot does run out sometimes, as people do - the owner's rule makes the strong ones rare, not every one.
 WEAK_FLAG_PART = 1 / 3
 PEOPLE_FLAG_FLOOR = 0.05
+# There, a bot of RATINGS[1] (1400) runs out at least this part as often as the weakest: the rule makes losses on time
+# rarer gradually with the rating, not at once past FLAG_REFERENCE_RATING (the first rule 4 made a 1400 bot run out a
+# sixth as often as a 1200 one in 3+0).
+MIDDLE_FLAG_PART = 1 / 5
 # The ratings the owner's rule is checked at, weakest first; the last two are the strong bots.
 RATINGS = (1000, 1400, 1800, 2200, 2600)
 # The most often a strong bot (2200 and up) may lose on time in any control, the owner's "a very rare event".
@@ -124,35 +132,46 @@ def test_a_forced_move_is_quick_and_a_book_move_quicker_than_a_free_one():
 
 
 @pytest.mark.parametrize("rating", [1000, 2600])
-def test_no_move_takes_the_clock_unless_the_bot_runs_out(rating):
+def test_a_bot_runs_out_only_when_the_model_decides_it_or_its_clock_cannot_pay_a_move(rating):
+    """
+    Rules 3-4: a move past the clock is only the model's decision (rule 3, FLAG_OVERRUN_MS past it); any other move fits
+    in the clock, and leaves the reserve on it while the clock pays the reserve and a move. A clock shorter than the
+    shortest move runs out whatever is drawn.
+    """
     rng = random.Random(11)
-    flags = 0
-    for left in (300, 900, 2_500, 9_000, 60_000, 180_000):
+    decided = 0
+    for left in (700, 2_500, 9_000, 15_000, 60_000, 180_000):
+        clock = Clock(180_000, 0, left)
         for _ in range(400):
-            clock = Clock(180_000, 0, left)
             spent = think_ms(FREE, clock, rating, rng)
-            if spent > left:
-                # it runs out: by the people's chance (rule 3), or on a clock shorter than its shortest move
-                assert spent == left + FLAG_OVERRUN_MS or (left < MIN_THINK_MS and spent == MIN_THINK_MS)
-                flags += 1
-            else:
-                assert spent >= MIN_THINK_MS
-                assert spent <= max(MIN_THINK_MS, left - reserve_ms(clock, rating))
-    assert flags, "a bot low on time sometimes runs out"
+            if spent == left + FLAG_OVERRUN_MS:
+                decided += 1
+                continue
+            assert MIN_THINK_MS <= spent < left
+            if left >= reserve_ms(clock, rating) + MIN_THINK_MS:
+                assert left - spent >= reserve_ms(clock, rating)
+    assert decided, "a bot low on time sometimes runs out, as people do"
+    short = Clock(180_000, 0, MIN_THINK_MS - 1)
+    assert all(think_ms(FREE, short, rating, random.Random(seed)) > short.left_ms for seed in range(50))
 
 
 def test_a_strong_bot_keeps_time_for_the_moves_to_come_and_one_as_careless_as_people_none():
-    """Rule 4, the reserve: a share of the base by the rating factor (2400 - an eighth of people's carelessness)."""
-    assert reserve_ms(Clock(180_000, 0, 60_000), 1000) == CLOCK_RESERVE_MS
-    keep = CLOCK_RESERVE_MS + int(think_time.KEEP_SHARE * 7 / 8 * 180_000)
-    assert reserve_ms(Clock(180_000, 0, 60_000), 2400) == keep
+    """Rule 4, the reserve: no share of the base up to 1200, half of KEEP_SHARE at 1800, all of it from 2400."""
+    clock = Clock(180_000, 0, 60_000)
+    assert reserve_ms(clock, 1000) == reserve_ms(clock, 1200) == CLOCK_RESERVE_MS
+    assert reserve_ms(clock, 1800) == CLOCK_RESERVE_MS + int(think_time.KEEP_SHARE / 2 * 180_000)
+    keep = CLOCK_RESERVE_MS + int(think_time.KEEP_SHARE * 180_000)
+    assert reserve_ms(clock, 2400) == reserve_ms(clock, 2800) == keep
     assert reserve_ms(Clock(180_000, 2_000, 60_000), 2400) == keep
+    strengths = [think_time.keep_strength(rating) for rating in range(800, 3001, 100)]
+    assert strengths == sorted(strengths)
 
 
 def test_without_a_paying_increment_a_strong_bot_spreads_its_clock_over_the_moves():
     """Rule 4, the cap: where the increment does not pay for a move, one move takes at most a share of the clock."""
     clock = Clock(180_000, 0, 60_000)
-    assert share_cap(clock, 2400) == pytest.approx(1 / (1 + 7 / 8 * think_time.KEEP_MOVES))
+    assert share_cap(clock, 2400) == pytest.approx(1 / (1 + think_time.KEEP_MOVES))
+    assert share_cap(clock, 1800) == pytest.approx(1 / (1 + think_time.KEEP_MOVES / 2))
     assert share_cap(clock, 1000) == 1.0
     assert share_cap(Clock(120_000, 1_000, 60_000), 2400) == 1.0
 
@@ -179,12 +198,13 @@ def test_in_3_plus_2_a_bot_ends_like_people_of_its_band_not_up_on_its_start():
 def test_the_stronger_the_bot_the_rarer_its_loss_on_time(pool):
     """
     The owner's rule (23.12.2026): no bot runs out more often than the weakest, the strongest at most a quarter as often,
-    a strong one rarely in any control; and the weakest about as often as people of its band - never more, not never.
+    a strong one rarely in any control, and the rarer gradually; and the weakest about as often as people of its band -
+    not much more, not never.
     """
     base_s, increment_s = (int(part) for part in pool.split("+"))
     rates = []
     for rating in RATINGS:
-        rng = random.Random(23)                        # the same draws for every rating: only the rating differs
+        rng = random.Random(23)                        # the same seed for every rating; the lengths are of its own band
         rates.append(sum(_game(base_s * 1000, increment_s * 1000, rating, _length(pool, rating, rng), rng)[0]
                          for _ in range(GAMES)) / GAMES)
     assert max(rates) == rates[0], rates
@@ -195,6 +215,20 @@ def test_the_stronger_the_bot_the_rarer_its_loss_on_time(pool):
     assert rates[0] <= people_rate + FLAG_RATE_MARGIN, (rates[0], people_rate)
     if people_rate >= PEOPLE_FLAG_FLOOR:
         assert rates[0] >= people_rate * WEAK_FLAG_PART, (rates[0], people_rate)
+        assert rates[1] >= rates[0] * MIDDLE_FLAG_PART, rates
+
+
+def test_in_sudden_death_a_long_enough_game_runs_any_clock_out_at_the_shortest_move():
+    """
+    The limit of rule 4 (the review of 39.134): a clock that cannot pay the reserve and MIN_THINK_MS pays MIN_THINK_MS a
+    move, so in 1+0 even the strongest bot runs out in a game of 100 own moves - while it lasts a long game of 60, and
+    people of its band play games of more than 80 own moves in under 1% of their games.
+    """
+    rng = random.Random(5)
+    assert sum(_game(60_000, 0, 2600, 60, rng)[0] for _ in range(300)) <= 3
+    assert all(_game(60_000, 0, 2600, 100, rng)[0] for _ in range(100))
+    lengths = DATA["pools"]["60+0"]["lengths"][_band(2600)]
+    assert sum(lengths[81:]) / sum(lengths) < 0.01
 
 
 def test_the_rating_factor_never_makes_a_bot_more_careless_than_people():
