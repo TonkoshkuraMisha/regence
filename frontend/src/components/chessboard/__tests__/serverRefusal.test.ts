@@ -16,8 +16,8 @@ describe('refusalPlan', () => {
     it("ignores a refusal naming another tab's game, and 'already playing' while the own game runs", () => {
         expect(refusalPlan({code: 'rate_limited', game_id: 9}, tab({ownGame: 5}))).toBeNull();
         expect(refusalPlan({code: 'self_in_game'}, tab({ownGame: 5}))).toBeNull();
-        // After the own game ended, "already playing" is a real refusal of a new search.
-        expect(refusalPlan({code: 'self_in_game'}, tab({ownGame: 5, ownFinished: true})))
+        // After the own game ended, "already playing" is a real refusal of a new search - of this tab's join.
+        expect(refusalPlan({code: 'self_in_game'}, tab({ownGame: 5, ownFinished: true, joinPending: true})))
             .toEqual({...nothing, showMessage: true, endSearch: true});
     });
 
@@ -30,8 +30,13 @@ describe('refusalPlan', () => {
             .toEqual({...nothing, showMessage: true, leaveWatchedGame: true});
     });
 
-    it('a coded refusal ends the search only for a search-ending code', () => {
-        expect(refusalPlan({code: 'rating_out_of_range'}, tab())).toEqual({...nothing, showMessage: true, endSearch: true});
+    it('a coded refusal ends the search only for a search-ending code answering this tab\'s join (39.132)', () => {
+        expect(refusalPlan({code: 'invalid_time_control'}, tab({joinPending: true})))
+            .toEqual({...nothing, showMessage: true, endSearch: true});
+        // The same refusal with no join of this tab waiting is another request's: another tab's join, an invitation.
+        expect(refusalPlan({code: 'invalid_time_control'}, tab())).toEqual({...nothing, showMessage: true});
+        // An accept refused for the rating range is the accept's - join_queue never answers with it.
+        expect(refusalPlan({code: 'rating_out_of_range'}, tab({joinPending: true}))).toEqual({...nothing, showMessage: true});
         // A drain only pauses the search (task 39.130), and only a join of this tab still waiting for its answer: a drain
         // refusal of anything else (an accept, another tab's join) is only shown.
         expect(refusalPlan({code: 'server_draining'}, tab({joinPending: true})))
@@ -51,8 +56,10 @@ describe('refusalPlan', () => {
 });
 
 describe('refusalPlan: the cases the review asked for', () => {
-    it("'already playing' with no own game is a refusal of the search", () => {
-        expect(refusalPlan({code: 'self_in_game'}, tab())).toEqual({...nothing, showMessage: true, endSearch: true});
+    it("'already playing' with no own game is a refusal of the search - when this tab's join waits for it", () => {
+        expect(refusalPlan({code: 'self_in_game'}, tab({joinPending: true})))
+            .toEqual({...nothing, showMessage: true, endSearch: true});
+        expect(refusalPlan({code: 'self_in_game'}, tab())).toEqual({...nothing, showMessage: true});
     });
 
     it('a game both asked for and watched: the request is forgotten and the watched game left', () => {
