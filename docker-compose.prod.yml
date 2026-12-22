@@ -421,6 +421,25 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
+  # nginx's connection counters as Prometheus series (TD-38): it reads the stub_status page that web serves on its
+  # unpublished port 8081 (frontend/nginx-status.conf) and serves the series on :9113 inside the compose network, where
+  # the agent scrapes them (ops/alloy/config.alloy, job "nginx"; alert RegenceNginxConnectionsHigh). Only with the
+  # profile "observability", like the agent that reads it; while web is away it reports nginx_up 0 and keeps running.
+  # It needs nothing of the host: the image's own unprivileged user, no capability, a read-only filesystem (measured
+  # 22.12.2026: about 4 MB of memory).
+  nginx-exporter:
+    logging: *logging
+    image: nginx/nginx-prometheus-exporter:1.5.5@sha256:11200f6b6b38eafa02976ef5b9685ed55e295c4352aa023e404614d37ffb6f90
+    profiles: ["observability"]
+    command: ["--nginx.scrape-uri=http://web:8081/stub_status"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    cpus: 0.1
+    mem_limit: 32m
+    pids_limit: 32
+    restart: unless-stopped
+
   # The observability agent (owner decision 09.12.2026, DEPLOY.md section 6 "Grafana Cloud"): metrics of the API, the
   # workers and the host, and the backend's JSON log lines, sent to Grafana Cloud - they outlive a deploy, which used to
   # erase `docker compose logs`. Only with COMPOSE_PROFILES=observability in .env; the site never depends on it. It reads

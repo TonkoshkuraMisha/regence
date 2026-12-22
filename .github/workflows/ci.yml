@@ -199,6 +199,16 @@ jobs:
           docker compose -f docker-compose.prod.yml config --quiet
           docker compose -f docker-compose.prod.yml -f docker-compose.tls.yml config --quiet
 
+      - name: Alert rules and their unit tests
+        # promtool parses every rule and replays ops/prometheus/alerts_test.yml - series over time in, the alerts that
+        # fire at each moment out - so a threshold and its `for` are proved past their end, not only parsed (TD-38).
+        # The image is pinned by digest here (Dependabot does not read images inside workflow steps).
+        env:
+          PROMETHEUS_IMAGE: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" "$PROMETHEUS_IMAGE" check rules /r/alerts.yml
+          docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" "$PROMETHEUS_IMAGE" test rules /r/alerts_test.yml
+
       - name: Build images
         run: docker compose -f docker-compose.prod.yml build
 
@@ -269,6 +279,24 @@ jobs:
           docker compose -f docker-compose.prod.yml exec -T api python -c "import urllib.request as u; b = u.urlopen('http://127.0.0.1:8000/metrics').read().decode(); assert 'route=\"/api/v1/auth/login\"' in b, b[:3000]"
           if curl -fsS http://localhost:8080/metrics | grep -q "regence_"; then
             echo "/metrics is exposed through nginx"; exit 1
+          fi
+
+      # nginx's connection counters (TD-38): the exporter of the observability profile reads web's status page inside the
+      # compose network and serves the counters there; the published port never shows the page.
+      - name: nginx's connection counters reach the agent's network, not the outside
+        run: |
+          set -e
+          docker compose -f docker-compose.prod.yml --profile observability up -d --no-deps nginx-exporter
+          ok=0
+          for i in $(seq 1 20); do
+            if docker compose -f docker-compose.prod.yml exec -T api python -c "import urllib.request as u; b = u.urlopen('http://nginx-exporter:9113/metrics', timeout=5).read().decode(); assert 'nginx_up 1' in b and 'nginx_connections_active' in b"; then
+              ok=1; break
+            fi
+            sleep 3
+          done
+          test "$ok" = 1
+          if curl -fsS http://localhost:8080/stub_status | grep -q "Active connections"; then
+            echo "the status page is exposed through the published port"; exit 1
           fi
 
       # The API replaced on a deploy is reached through nginx within 5 s, even while Docker's DNS answers SERVFAIL for
