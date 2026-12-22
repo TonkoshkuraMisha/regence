@@ -228,8 +228,9 @@ async def rotate(token: str | None, user_agent: str | None = None, *,
                  version: int) -> tuple[int, int, str | None] | None:
     """
     A refresh: (user_id, token_version, the new token) - or None for the new token when this one was replaced moments ago
-    (within GRACE_S: the cookie already holds the new one). None - no session (never issued, signed out, revoked); a
-    replaced token used after its grace closes the device's session (theft).
+    (within GRACE_S while the device is still signed in: the cookie already holds the new one). None - no session (never
+    issued, signed out - within the grace too, task 39.120 - or revoked); a replaced token used after its grace closes
+    the device's session (theft).
     version - the player's current users.token_version: a record of another version is refused before anything is
     written (task 51.8: the rotation used to run first and wrote a fresh 30-day token and the device's entry back for a
     device just signed out everywhere; the route only then compared versions and answered 401, leaving a phantom device
