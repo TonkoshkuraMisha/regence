@@ -73,16 +73,25 @@ export interface QueuePlayer {
 
 /**
  * The server's refusals that end the player's own lobby challenge (task 41.26) - the matchmaker's answers to join_queue
- * (src/services/matchmaker.py: the player is already playing, the control or the rating range is not valid, the server is
- * draining for a restart). Any other error - of a chat line, an offer, a spectated game, a rate limit, an internal error
- * - leaves the challenge in the lobby and the board searching. The opposite rule (end the search on every code but a
- * list) closed a waiting challenge whenever an unrelated refusal arrived; a join that really failed is repeated over
- * HTTP anyway (useGameSocket, SOCKET_FALLBACK_MS), which reports its own refusal.
+ * (src/services/matchmaker.py: the player is already playing, the control or the rating range is not valid). Any other
+ * error - of a chat line, an offer, a spectated game, a rate limit, an internal error - leaves the challenge in the lobby
+ * and the board searching. The opposite rule (end the search on every code but a list) closed a waiting challenge
+ * whenever an unrelated refusal arrived; a join that really failed is repeated over HTTP anyway (useGameSocket,
+ * SOCKET_FALLBACK_MS), which reports its own refusal.
  */
 export const SEARCH_ENDING_CODES: ReadonlySet<string> = new Set([
     'self_in_game',
     'invalid_time_control',
     'rating_out_of_range',
+]);
+
+/**
+ * The server's refusals that only pause the player's own lobby search (task 39.130): new games wait while an update
+ * hands over to the new API, a few seconds (server_draining, src/services/drain.py; owner decision of 22.12.2026 - an
+ * update must not make players wait). The search stays on and joins again when the drain ends (useGameSocket:
+ * server_drain_ended, or DRAIN_REJOIN_MS later); after DRAIN_PATIENCE refusals in a row it ends like the codes above.
+ */
+export const SEARCH_PAUSING_CODES: ReadonlySet<string> = new Set([
     'server_draining',
 ]);
 

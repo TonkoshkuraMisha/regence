@@ -4,7 +4,8 @@ Deploy without losing games (task 35.10): the drain mode around a restart.
 
 While the server drains, no new live game starts - the lobby, challenges, invitations and rematches are refused with
 server_draining (matchmaker calls ensure_accepting_games), an arena search keeps its players waiting until the drain
-ends, round tournaments wait with their next round - and every connected player gets the server_draining event (the
+ends, a lobby search only pauses and joins again on server_drain_ended (the client's SEARCH_PAUSING_CODES, task
+39.130), round tournaments wait with their next round - and every connected player gets the server_draining event (the
 client shows a banner). Running games go on. An update drains only for the few seconds its old API stops
 (scripts/deploy/update.sh; owner decision of 22.12.2026 - an update must not stop a tournament); a planned stop of the
 whole site may also wait until active_games() is zero or the deadline passes (scripts/deploy/drain.py, DEPLOY.md).
@@ -31,7 +32,7 @@ if TYPE_CHECKING:  # only for the annotations: connection_manager is not importe
 
 DRAIN_KEY = "server:drain"
 # The refusal of a new game during a drain - a code for the client (src/core/errors.py); the arena keeps a player's search
-# waiting on it, a round tournament defers its round (src/services/arena.py).
+# waiting on it, a round tournament defers its round (src/services/arena.py), a lobby search pauses on it (the client).
 DRAINING_CODE = "server_draining"
 DRAINING_EVENT = "server_draining"
 DRAIN_ENDED_EVENT = "server_drain_ended"

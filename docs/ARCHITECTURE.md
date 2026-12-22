@@ -252,7 +252,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Deploy without stopping play (task 35.10; owner decision of 22.12.2026).** An update (`scripts/deploy/update.sh`)
   starts the new API beside the old one and drains (`src/services/drain.py`) only while the old one stops - a few
   seconds: the matchmaker refuses new games with `server_draining`, an arena search keeps its players waiting
-  (`arena.ready`) and the page outlasts a moment without the server (`SEARCH_PATIENCE_TICKS`), round tournaments wait
+  (`arena.ready`) and the page outlasts a moment without the server (`SEARCH_PATIENCE_TICKS`), a lobby search only
+  pauses and joins again on `server_drain_ended` (`SEARCH_PAUSING_CODES`, `useGameSocket`, task 39.130), round tournaments wait
   with the next round, every player sees `ServerDrainBanner.tsx`; running games go on. CI fails an update that refuses
   new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`). A planned stop of the whole site may also wait for
   the running games (`DEPLOY.md`, section 3). On SIGTERM the game sockets close with 1012 and the clients reconnect. Probes: `/health/live` (the process) and `/health/ready` (the
