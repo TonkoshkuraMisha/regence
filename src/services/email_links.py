@@ -201,10 +201,28 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
     user.email = row.email
     await db.commit()
     if previous and normalize(previous) != row.email:
-        subject, body = mailer.render("address_changed", user.language or "en", username=user.username,
-                                      address=masked(row.email))
-        await mailer.send(previous, subject, body)
+        await _tell_old_address(previous, user, "address_changed", address=masked(row.email))
     return user
+
+
+async def remove_address(db: AsyncSession, user: User) -> None:
+    """
+    Unbind the player's address (the caller checked the password or the guardian code): the reset and confirmation
+    letters already sent are spent (task 39.88), and the address hears of it (review of task 39.126) - else an intruder
+    could unlink the owner's address and bind their own after it with nobody told.
+    """
+    await spend_unused(db, user.id, RESET, VERIFY)
+    previous = user.email
+    user.email = None
+    await db.commit()
+    if previous:
+        await _tell_old_address(previous, user, "address_removed")
+
+
+async def _tell_old_address(previous: str, user: User, kind: mailer.Kind, **params: str) -> None:
+    """The notice to an address the account no longer has (task 39.126): no link, the player's interface language."""
+    subject, body = mailer.render(kind, user.language or "en", username=user.username, **params)
+    await mailer.send(previous, subject, body)
 
 
 async def request_reset_detached(email: str, language: str) -> None:
