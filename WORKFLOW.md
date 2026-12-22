@@ -71,7 +71,12 @@ IMPORTANT RULE ABOUT THE DATABASE:
    ruff check .                          # linter (rules in pyproject.toml), any finding fails CI
    mypy                                  # type check of src/
    python -m pytest --cov                # tests and coverage (threshold in pyproject.toml)
+   python -m pytest -n 4 --dist loadfile --ignore=tests/integration   # the same without tests/integration, 4 workers
    python -m pytest -m perft_full tests/test_perft.py   # the full perft set (CI runs it nightly)
+
+   CI runs the tests in two steps that add up to one coverage: `tests/integration` in one process (they share the real
+   database), then the rest in a worker per processor (pytest-xdist); `scripts/dev/local_ci.py` does the same, and
+   `tests/test_parallel_test_isolation.py` keeps the real services out of the parallel step.
 
    Integration tests (`tests/integration`) run only when `TEST_DATABASE_URL` and
    `TEST_REDIS_URL` are set and **drop all tables** in the given database — use a separate database, not the working one:

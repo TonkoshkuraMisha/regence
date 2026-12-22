@@ -3,8 +3,9 @@ Local run of the CI checks (.github/workflows/ci.yml) for the days when GitHub A
 when the month's Actions minutes are used up. It repeats the two main jobs on this machine, in the same order:
 
 * backend: ruff, mypy, migrations on an empty database (alembic upgrade head, check, downgrade base, upgrade head),
-  pytest with coverage (the fail_under threshold of pyproject.toml), with the integration tests against real
-  PostgreSQL and Redis (tests/integration);
+  pytest with coverage in the job's two steps: the integration tests against real PostgreSQL and Redis
+  (tests/integration) in one process, then the rest in PYTEST_WORKERS parallel workers with the coverage appended, the
+  fail_under threshold of pyproject.toml judged on the whole;
 * frontend: oxlint, vitest with coverage (VITEST_WORKERS parallel workers), the production build.
 
 With --images it also builds the production images and validates the compose file and the nginx config (the first
@@ -40,6 +41,9 @@ LOCAL_CI_REDIS_DB = 15
 # vitest workers: a developer machine runs an IDE and a browser next to the tests, and with all cores busy the timing
 # tests (clocks, animations) hit their 5 s timeouts at random; CI runners have nothing else to do.
 VITEST_WORKERS = 3
+# pytest workers of the second test step (pytest-xdist): CI takes one per processor, a developer machine fewer - each
+# worker imports the whole application, and the machine keeps an IDE and a browser in memory next to them.
+PYTEST_WORKERS = 4
 # npm is a .cmd script on Windows: it has to be started through the shell there.
 NPM = "npm.cmd" if os.name == "nt" else "npm"
 
@@ -94,7 +98,12 @@ def backend_steps() -> list[tuple[str, bool, float]]:
                                   f"@{settings.POSTGRES_SERVER}:{settings.POSTGRES_PORT}/{TESTS_DB}"),
             "TEST_REDIS_URL": f"redis://{settings.REDIS_HOST}:{settings.REDIS_PORT}/{LOCAL_CI_REDIS_DB}",
         }
-        results.append(run("pytest", python + ["pytest", "-q", "--cov", "--cov-report=term"], env=tests_env))
+        # The two steps of the CI job: the shared real services in one process, then the rest in parallel workers.
+        results.append(run("pytest (integration)", python + ["pytest", "-q", "tests/integration", "--cov",
+                                                             "--cov-report=", "--cov-fail-under=0"], env=tests_env))
+        results.append(run("pytest (parallel)", python + ["pytest", "-q", "-n", str(PYTEST_WORKERS), "--dist", "loadfile",
+                                                          "--ignore=tests/integration", "--cov", "--cov-append",
+                                                          "--cov-report=term"], env=tests_env))
     finally:
         drop_databases()
     return results
