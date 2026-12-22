@@ -28,8 +28,9 @@ installTranslateGuard()
 installStaleBundleReload()
 // A tab kept open across a release (a phone brings it back from memory) takes the new release (releaseCheck.ts).
 installReleaseCheck()
-// Site colours (skins, config/siteSkin.ts) and the page background (task 18.1) — before the first paint so they do not flicker.
-applySiteSkin()
+// Site colours (skins, config/siteSkin.ts) and the page background (task 18.1) — before the first paint so they do not
+// flicker: the first render also waits for a non-default skin's stylesheet (below).
+const skinReady = applySiteSkin()
 applyPageBackground()
 // Sentry (project regence-web) — only when VITE_SENTRY_DSN is set; its library loads in the background (task 36.6).
 initSentry()
@@ -50,8 +51,8 @@ function render() {
 
 // The stored language's catalog comes before the first paint (task 36.13: only it is fetched, and English never flashes
 // first); if it cannot be fetched, the page starts in English rather than not at all.
-loadCatalog(getLanguage()).then(render, (err: unknown) => {
+loadCatalog(getLanguage()).then(() => skinReady.then(render), (err: unknown) => {
   console.warn('Language catalog did not load, starting in English:', err)
   setLanguage('en', {persist: false})
-  render()
+  void skinReady.then(render)
 })
