@@ -415,6 +415,11 @@ export const uk: Messages = {
         board: 'Дошка',
         pieces: 'Фігури',
         avatar: 'Аватар',
+        avatarKinds: {pieces: 'Фігури', people: 'Люди'},
+        avatarSets: {
+            lorelei: 'Лінійні портрети', notionists: 'Ескізи', peeps: 'Персонажі', adventurer: 'Мандрівники',
+            micah: 'Кольорові портрети',
+        },
         boardPrefs: {
             title: 'Дошка',
             lastMove: {label: 'Хід суперника', highlight: 'Підсвітка полів', arrow: 'Стрілка', both: 'І те, і те'},
@@ -442,7 +447,21 @@ export const uk: Messages = {
         analysisSame: 'Як у грі',
         analysisCustom: 'Обрана в розборі',
         siteSkin: 'Кольори сайту',
-        siteSkins: {classic: 'Класичне дерево', calm: 'Спокійний вугільний'},
+        siteSkins: {
+            classic: 'Класичне дерево', calm: 'Спокійний вугільний', forest: 'Ліс', slate: 'Сланець', midnight: 'Північ',
+            contrast: 'Висока контрастність', deco: 'Ар-деко', bauhaus: 'Баугауз', nordic: 'Скандинавський',
+            sumi: 'Туш і кіновар', manuscript: 'Ілюмінований рукопис', terminal: 'Термінал', royal: 'Королівський оксамит',
+        },
+        siteSkinSample: 'Аа',
+        siteSkinNotes: {
+            classic: 'Тепле дерево й пшениця — первісний вигляд', calm: 'Тихий вугільний із латунню',
+            forest: 'Зелено-сірий, лагідний для очей уночі', slate: 'Холодний синьо-сірий зі сталлю',
+            midnight: 'Глибокий синій із золотом', contrast: 'Чорне, біле й жовте — найчіткіше читання',
+            deco: 'Плакати 1920-х: онікс, золото, гострі лінії', bauhaus: 'Графіт, один червоний, прямі кути',
+            nordic: 'Синь фіорду, льодовикова бірюза, м\'які кути', sumi: 'Живопис тушшю: рисовий папір і червона печатка',
+            manuscript: 'Бордо, пергамент і сусальне золото', terminal: 'Зелений екран консолі',
+            royal: 'Пурпуровий оксамит і золото',
+        },
         pageBackground: 'Тло сторінки',
         pagePatterns: {
             none: 'Без візерунка', celtic: 'Кельтський вузол', map: 'Старовинна мапа', manuscript: 'Рукопис', circuit: 'Друкована плата', bauhaus: 'Баугауз', marble: 'Мармур',

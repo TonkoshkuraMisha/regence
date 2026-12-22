@@ -18,7 +18,8 @@
 // player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
 // running arena, whose page is --path /arenas/42, and the data of /arenas, /conferences, /teams, /leaderboard and /watch), --tournament (a tournament with bots where the player's game waits, at
-// --path /tournaments/7; task 46.6). The replaced answers are the minimum the game page reads at start
+// --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
+// config/siteSkin.ts: classic, calm, forest, ...; task 48.21). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -41,6 +42,7 @@ const {values: opt} = parseArgs({options: {
     'in-arena': {type: 'boolean', default: false},
     hall: {type: 'boolean', default: false},
     tournament: {type: 'boolean', default: false},
+    skin: {type: 'string', default: ''},
 }});
 /** --hall: a quarter of game days ending today (the hall's activity calendar), a busy lobby and three waiting tournaments. */
 const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
@@ -141,6 +143,7 @@ const context = await browser.newContext({viewport: {width: Number(opt.width), h
     deviceScaleFactor: Number(opt.scale)});
 const page = await context.newPage();
 await page.addInitScript((lang) => localStorage.setItem('regence_language', lang), opt.lang);
+if (opt.skin) await page.addInitScript((skin) => localStorage.setItem('regence_site_skin', skin), opt.skin);
 await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     const answers = {

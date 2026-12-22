@@ -25,7 +25,7 @@ import type {PagePalette, PagePattern} from '../config/pageBackground';
 import {THEME_PRESETS, applyPreset} from '../config/themePresets';
 import type {ThemePreset} from '../config/themePresets';
 import {ThemePreview} from './settings/ThemePreview';
-import {AvatarPicker} from './PlayerAvatar';
+import {AvatarPicker} from './AvatarPicker';
 import {unlockText, useUnlocks} from '../config/unlocks';
 import {SOUND_SETS} from '../services/soundEngine';
 import {setBoardPref, useBoardPrefs} from '../config/boardPrefs';
