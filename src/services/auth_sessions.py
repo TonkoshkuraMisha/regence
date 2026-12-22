@@ -427,21 +427,25 @@ async def bump_token_version(db: AsyncSession, user: User) -> int:
     """
     version = await db.scalar(update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
                               .returning(User.token_version).execution_options(synchronize_session=False))
-    assert version is not None, "the player's row exists: the caller holds the player"
+    if version is None:
+        raise LookupError(f"no users row {user.id} to revoke")  # the caller holds the player: never expected
     set_committed_value(user, "token_version", version)
     return int(version)
 
 
-async def write_password(db: AsyncSession, user: User, checked_hash: str, new_hash: str) -> bool:
+async def write_password(db: AsyncSession, user: User, checked_hash: str, new_hash: str,
+                         checked_version: int | None = None) -> bool:
     """
     Writes a new password hash only if the stored one is still `checked_hash` - the hash the current password was just
     verified against (task 39.122). Checking a password and hashing a new one take a second with no lock held; a reset
-    by e-mail committed in that second must win, not be overwritten by a change that proved the old password. The row is
-    locked (FOR NO KEY UPDATE, task 39.125) until the caller's commit; False - the password changed meanwhile, nothing
-    is written.
+    by e-mail committed in that second must win, not be overwritten by a change (or a sign-in's rehash) that proved the
+    old password. With checked_version, also only while the tokens are still of that version: a "log out everywhere"
+    in that second revoked the very session asking for the change. The row is locked (FOR NO KEY UPDATE, task 39.125)
+    until the caller's commit; False - something changed meanwhile, nothing is written.
     """
-    stored = await db.scalar(select(User.hashed_password).where(User.id == user.id).with_for_update(key_share=True))
-    if stored != checked_hash:
+    stored = (await db.execute(select(User.hashed_password, User.token_version).where(User.id == user.id)
+                               .with_for_update(key_share=True))).one_or_none()
+    if stored is None or stored[0] != checked_hash or (checked_version is not None and stored[1] != checked_version):
         return False
     user.hashed_password = new_hash
     return True

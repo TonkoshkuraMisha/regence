@@ -465,3 +465,26 @@ async def test_a_password_change_racing_a_reset_is_refused(client, db_session, t
     assert refused.status_code == 400 and refused.json()["detail"]["code"] == "wrong_current_password"
     await db_session.refresh(test_user_1)
     assert test_user_1.hashed_password == owner_hash
+
+
+async def test_a_password_change_after_log_out_everywhere_is_refused(client, db_session, test_user_1, token_user_1,
+                                                                     monkeypatch):
+    """
+    Review of 39.122: "log out everywhere" lands while the change hashes its new password - the session asking for the
+    change is revoked, so it gets no new password and no fresh session (401, as get_current_user answers next).
+    """
+    from src.api import auth as auth_routes
+
+    await with_password(db_session, test_user_1)
+    real = auth_routes.hash_password
+
+    async def revoked_meanwhile(password: str) -> str:
+        await db_session.execute(update(User).where(User.id == test_user_1.id)
+                                 .values(token_version=User.token_version + 1))
+        await db_session.commit()
+        return await real(password)
+
+    monkeypatch.setattr(auth_routes, "hash_password", revoked_meanwhile)
+    refused = client.post("/api/v1/auth/change-password", headers=auth(token_user_1),
+                          json={"current_password": PASSWORD, "new_password": "a-late-new-pass-1"})
+    assert refused.status_code == 401 and refused.json()["detail"]["code"] == "not_authenticated"
