@@ -80,7 +80,7 @@ export interface QueuePlayer {
  * error - of a chat line, an offer, a spectated game, an accept (rating_out_of_range), a rate limit, an internal error -
  * leaves the challenge in the lobby and the board searching. The opposite rule (end the search on every code but a list)
  * closed a waiting challenge whenever an unrelated refusal arrived; a join that really failed is repeated over HTTP
- * anyway (useGameSocket, SOCKET_FALLBACK_MS), which reports its own refusal.
+ * anyway (useGameSocket, SOCKET_FALLBACK_MS), and its own search-ending refusal ends the search there too (task 39.132).
  */
 export const SEARCH_ENDING_CODES: ReadonlySet<string> = new Set([
     'self_in_game',

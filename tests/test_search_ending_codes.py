@@ -65,8 +65,9 @@ def _join_queue_codes() -> set[str]:
     The codes join_queue can refuse with: a MatchmakingError raised in its body, or in a function or method of the
     module it calls, followed through their calls in turn. A call inside `try ... except MatchmakingError` gives only
     what the handler raises again (join_queue tries each waiting challenge with accept_challenge and lets out only
-    self_in_game). A name the module does not define (a Redis call) ends the walk, and two definitions of one name are
-    both followed, so the set errs on the large side - it never misses a code of the join.
+    self_in_game). A name the module does not define (a Redis call, another module) ends the walk, and two definitions
+    of one name are both followed. It reads a code given as the first argument - a string or a module constant; a code
+    given otherwise, or raised in another module (drain.py's server_draining, a pausing code), is not seen.
     """
     tree = ast.parse((ROOT / "src/services/matchmaker.py").read_text(encoding="utf-8"))
     defs: dict[str, list[ast.AST]] = {}
