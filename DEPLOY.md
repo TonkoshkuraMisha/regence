@@ -423,7 +423,8 @@ limited to 0.25 CPU and 256 MB. Setup, once:
    account (WORKFLOW.md section 6).
 
 The agent checks: `docker compose logs alloy` (no "error" lines; "connection refused" means a wrong address), and in
-Grafana Cloud `up{job="regence"}` is 1 for four targets.
+Grafana Cloud `up{job="regence"}` is 1 for four targets and `nginx_up{job="nginx"}` is 1 (the `nginx-exporter`
+service, TD-38).
 
 **At launch, before Prometheus** (cold audit 06.12, task 39.36; still true until the Grafana Cloud setup above is done):
 the stack has no Prometheus or Alertmanager of its own, so the alerts in `ops/prometheus/alerts.yml` fire only once one
@@ -630,6 +631,26 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Mitigate:** fewer engine processes or workers; restart the container that grows.
 - **Follow-up:** memory limits per container (`mem_limit`, task 43.8) that add up below the host's memory.
 
+#### RegenceNginxConnectionsHigh
+- **Players:** nothing yet; at the ceiling (4 workers x 16 384 connections, two per proxied player) nginx refuses every
+  new connection - the site, sign-in and `/health` stop answering new visitors while open games go on.
+- **Check:** Grafana Explore: `nginx_connections_active{job="nginx"}` next to `sum(regence_ws_connections)` - a real
+  crowd raises both, a flood of connections that never reach the API raises only nginx's; `docker compose logs --tail
+  200 web` for `worker_connections are not enough`.
+- **Mitigate:** a flood - Cloudflare's "Under Attack" mode or a rate rule; a real crowd - raise `worker_connections`
+  and `worker_rlimit_nofile` in `frontend/nginx-main.conf` together (section 8, "nginx connection limits") and deploy.
+- **Follow-up:** a load test at the new size (section 7); a second server if one is not enough.
+
+#### RegenceNginxStatusDown
+- **Players:** nothing; the connection counters are blind, so the warning above cannot fire.
+- **Check:** `docker compose ps web nginx-exporter`; `docker compose logs --tail 50 nginx-exporter` ("connection
+  refused" - web is down or was recreated without `frontend/nginx-status.conf`; "403" - Docker gave the network an
+  address range the page's allow list does not hold: compare `docker network inspect regence_default` with the
+  `allow` lines and add the range there); inside the network
+  `docker compose exec api python -c "import urllib.request as u; print(u.urlopen('http://web:8081/stub_status').read().decode())"`.
+- **Mitigate:** `docker compose up -d nginx-exporter`; if web lost the page, redeploy the web image.
+- **Follow-up:** none, unless it repeats.
+
 #### RegenceTimeoutChecksFailing
 - **Players:** flags, no-shows and abandoned games may not end on time.
 - **Check:** the api log for `timeout`; Redis health; who holds `timeouts:leader`.
@@ -742,6 +763,9 @@ CI prints the same report after its small load test (`--report-only`: a CI runne
   container's hard limit (`ulimit -Hn` inside `web`; Docker's default is 524 288 - if a host sets it lower than 40 000,
   workers log `setrlimit(RLIMIT_NOFILE...) failed` and keep the lower limit). Past the ceiling nginx refuses every new
   connection, sign-in and `/health` included: raise both numbers together before a load far above a few thousand players.
+  How near the ceiling is: `nginx_connections_active{job="nginx"}` in Grafana Cloud - web's status page on the
+  unpublished port 8081 (`frontend/nginx-status.conf`), read by the `nginx-exporter` service (profile `observability`);
+  the alert `RegenceNginxConnectionsHigh` fires at half the ceiling.
 - **Recreating the API does not require restarting nginx:** the `api` address is re-read from Docker DNS
   every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`). While the old container is gone and the new one is not
   up yet, the server's Docker DNS answers SERVFAIL; nginx keeps the old address and asks again after
