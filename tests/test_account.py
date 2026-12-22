@@ -397,3 +397,26 @@ async def test_anonymise_clears_the_roles(db_session, test_user_1):
     await db_session.commit()
     await account.anonymise(db_session, test_user_1)
     assert (test_user_1.is_moderator, test_user_1.coach_verified_at, test_user_1.translation_helper) == (False, None, False)
+
+
+async def test_the_purge_postpones_an_account_in_a_game_and_erases_the_next(db_session, test_user_1, test_user_2):
+    """
+    An account somehow still in a game is skipped until the next run (its lock ends with a rollback, task 39.118); the
+    account after it in the same run is erased all the same.
+    """
+    from src.services import account as account_service
+
+    long_ago = datetime.now(UTC) - timedelta(days=365)
+    for user in (test_user_1, test_user_2):
+        user.deletion_requested_at = long_ago
+    other = User(username="opponent_still_here", hashed_password="x")
+    db_session.add(other)
+    await db_session.flush()
+    db_session.add(Game(white_player_id=test_user_1.id, black_player_id=other.id, status=GameStatus.IN_PROGRESS))
+    await db_session.commit()
+    playing, leaving = test_user_1.id, test_user_2.id
+
+    assert await account_service.purge_due(db_session) == 1
+    db_session.expire_all()
+    assert (await db_session.get(User, playing)).deleted_at is None
+    assert (await db_session.get(User, leaving)).deleted_at is not None
