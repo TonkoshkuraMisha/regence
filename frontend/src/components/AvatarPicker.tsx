@@ -1,15 +1,16 @@
 // --- FILE: frontend/src/components/AvatarPicker.tsx ---
-// The avatar choice of the settings (task 18.4; task 48.30): a kind (pieces or people), a set of that kind, a picture of
-// the set and a background colour, from the registry of config/avatars.ts; every picture is drawn by PlayerAvatar. Only
-// the settings page uses it, so it is a module of its own and rides in that page's lazy chunk - the first load of every
-// page carries just PlayerAvatar (the budget of scripts/check-bundle-size.mjs). The chosen code is saved by the settings
-// (services/profileSettings.ts); the server accepts only registered codes (src/services/avatars.py).
+// The avatar choice of the settings (task 18.4; task 48.30): a kind (pieces or people), a set of that kind, a picture
+// of the set and a background colour, from the registry of config/avatars.ts walked by config/avatarChoice.ts; every
+// picture is drawn by PlayerAvatar. Only the settings page uses it, so it is a module of its own and rides in that
+// page's lazy chunk - the first load of every page carries just PlayerAvatar (the budget of
+// scripts/check-bundle-size.mjs). The chosen code is saved by the settings (services/profileSettings.ts); the server
+// accepts only registered codes (src/services/avatars.py).
 
 import {useState} from 'react';
 import {
-    AVATAR_BACKGROUNDS, AVATAR_KINDS, type AvatarKind, type AvatarSet, avatarCodeOf, isPieceSet, parseAvatar, setItems,
-    setKind, setsOfKind,
+    AVATAR_BACKGROUNDS, AVATAR_KINDS, type AvatarKind, type AvatarSet, isPieceSet, parseAvatar,
 } from '../config/avatars';
+import {avatarCodeOf, setItems, setKind, setsOfKind} from '../config/avatarChoice';
 import {useI18n} from '../i18n';
 import {PlayerAvatar, avatarCode} from './PlayerAvatar';
 
