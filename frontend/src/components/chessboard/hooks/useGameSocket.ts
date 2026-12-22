@@ -26,7 +26,8 @@
 // an own invitation is withdrawn by POST /profile/matchmaking/invite/{code}/cancel (there is no socket action for it).
 // The source of truth for position, clocks and result is the server: the hook puts on the board what it sent.
 // The pure rules of reading a snapshot (the version step, clocks, player bars, a pending draw offer and the status after
-// a move) are chessboard/gameSnapshot.ts (task 48.13), tested on their own.
+// a move) are chessboard/gameSnapshot.ts (task 48.13), tested on their own; what the opponent's offers and presence do
+// (draw_*, rematch_*, opponent_*) is the plan of chessboard/offerEvents.ts (step 100), which the hook only applies.
 
 import type {OddsChoice} from '../odds';
 import {useCallback, useEffect, useRef, useState} from 'react';
@@ -52,6 +53,8 @@ import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatP
 import type {BotOpponentId} from '../../../config/champions';
 import {describeGameOver, describeNoShow, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
+import {DRAW_OFFER_INCOMING, offerEventPlan} from '../offerEvents';
+import type {OfferEventType, OpponentGone, OpponentGoneFields} from '../offerEvents';
 import {serverErrorMessage} from '../../../services/apiErrors';
 import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
@@ -62,28 +65,15 @@ import {POLL_EVERY_MS, POLL_TIMEOUT_MS, useServerPoll} from './useServerPoll';
 import {useSocketFallback} from './useSocketFallback';
 // The poll's own rules, kept importable from here for the hook's callers and tests.
 export {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock} from './useServerPoll';
+// The claim panel's drop rule, moved to offerEvents.ts (48.13 step 100), kept importable from here for the hook's tests.
+export {opponentGoneOnDrop} from '../offerEvents';
 import type {GameEvent, RatingChange} from '../gameEvents';
 import type {Move} from 'chess.js';
 import type {RematchStatus} from '../GameControlsPanel';
 import type {ColorPref} from '../boardUtils';
 
-// Draw statuses are shared objects: Chessboard uses the status key to decide whether to show the "Accept / Decline" buttons.
-const DRAW_OFFER_INCOMING = status('status.drawOffered');
+// The player's own draw offer: a shared object, as the opponent's are (offerEvents.ts); the board reads its key.
 const DRAW_OFFER_OUTGOING = status('status.drawOfferSent');
-const DRAW_DECLINED = status('status.drawDeclined');
-
-/**
- * The opponent dropped out of one's own game (task 41.4): when it was seen (performance.now(), the monotonic clock - a
- * jump of the device clock neither opens a claim early nor delays it, task 39.100), after how long a claim opens and
- * how long until the automatic win - both from the opponent_disconnected event (game_state.claim_after_ms, abandon_wait_ms).
- */
-export interface OpponentGone {
-    gameId: number;
-    /** performance.now() of this page, not an epoch time: never stored, sent or compared with Date.now(). */
-    since: number;
-    claimAfterMs: number;
-    maxWaitMs: number;
-}
 
 // After the player cancels a search, a lobby list that still shows the challenge comes from a poll that started before
 // the cancel, not a search to resume (resumeSearch, task 41.26): such a poll ends within POLL_TIMEOUT_MS.
@@ -201,25 +191,6 @@ export function loadSnapshot(data: {pgn?: string; fen?: string | null}, chess960
 // black_berserk; an absent field means "no".
 function berserkFrom(data: GameEvent): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
-}
-
-/** The "opponent gone" fields of a game snapshot (websockets / GET /profile/games/my-active). */
-export interface OpponentGoneFields {
-    game_id?: number | string | null;
-    opponent_gone_ms?: number | string | null;
-    claim_after_ms?: number | string | null;
-    max_wait_ms?: number | string | null;
-}
-
-/**
- * The claim panel data from the opponent_disconnected event (task 41.4; task 48.13, step 65): the opponent left just now,
- * so the waiting starts at `now`; claim_after_ms and max_wait_ms are the server's waits from that moment (0 when absent).
- */
-export function opponentGoneOnDrop(data: OpponentGoneFields, now: number): OpponentGone {
-    return {
-        gameId: Number(data.game_id), since: now,
-        claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: Number(data.max_wait_ms ?? 0),
-    };
 }
 
 /**
@@ -607,13 +578,20 @@ export function useGameSocket({
             applyMatchFoundSnapshot(data, true);
         };
 
-        // The opponent dropped out of one's own game / came back (task 41.4); a spectator does not get these events.
-        const handleOpponentDisconnected = (data: GameEvent) => {
-            if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
-            setOpponentGone(opponentGoneOnDrop(data, performance.now()));
-        };
-        const handleOpponentReconnected = (data: GameEvent) => {
-            if (isOwnGameEvent(data)) setOpponentGone(null);
+        // The opponent's offers and presence (task 41.4; task 48.13, step 100): offerEventPlan (offerEvents.ts) decides
+        // from the event and where the game stands; the hook applies the plan to the board's state, plays the sound and
+        // keeps the timer of a passing notice. A spectator does not get these events.
+        const handleOfferEvent = (type: OfferEventType) => (data: GameEvent) => {
+            const plan = offerEventPlan(type, data, {
+                ownGame: isOwnGameEvent(data), gameOver: Boolean(gameOverResultRef.current), now: performance.now(),
+            });
+            if (!plan) return;
+            if (plan.drawStatus) setDrawOfferStatus(plan.drawStatus);
+            if (plan.rematch) setRematchStatus(plan.rematch);
+            if (plan.opponentGone !== undefined) setOpponentGone(plan.opponentGone);
+            if (plan.sound) playAudio(plan.sound);
+            const {drawStatusLater} = plan;
+            if (drawStatusLater) later(() => setDrawOfferStatus(drawStatusLater), NOTICE_SHOW_MS);
         };
 
         const handleMoveMade = (data: GameEvent) => {
@@ -648,31 +626,6 @@ export function useGameSocket({
             if (Number(data.state_version) !== stateVersionRef.current) return;
             setWhiteTimeMs(Number(data.white_time_ms));
             setBlackTimeMs(Number(data.black_time_ms));
-        };
-
-        const handleDrawOffered = (data: GameEvent) => {
-            if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
-            setDrawOfferStatus(DRAW_OFFER_INCOMING);
-            playAudio('offer');
-        };
-
-        const handleDrawDeclined = (data: GameEvent) => {
-            if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
-            setDrawOfferStatus(DRAW_DECLINED);
-            playAudio('decline');
-            later(() => setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawDeclined') ? null : prev)), NOTICE_SHOW_MS);
-        };
-
-        const handleRematchOffered = (data: GameEvent) => {
-            if (!isOwnGameEvent(data)) return;
-            setRematchStatus('offered_by_opponent');
-            playAudio('offer');
-        };
-
-        const handleRematchDeclined = (data: GameEvent) => {
-            if (!isOwnGameEvent(data)) return;
-            setRematchStatus('declined');
-            playAudio('decline');
         };
 
         // The server sends connected on every (re)connection. On a drop it removes the player's challenge
@@ -828,17 +781,17 @@ export function useGameSocket({
             'move_made': handleMoveMade,
             'game_over': handleGameOver,
             'berserk': handleBerserkEvent,
-            'draw_offered': handleDrawOffered,
-            'draw_declined': handleDrawDeclined,
-            'rematch_offered': handleRematchOffered,
-            'rematch_declined': handleRematchDeclined,
+            'draw_offered': handleOfferEvent('draw_offered'),
+            'draw_declined': handleOfferEvent('draw_declined'),
+            'rematch_offered': handleOfferEvent('rematch_offered'),
+            'rematch_declined': handleOfferEvent('rematch_declined'),
             'invite_created': handleInviteCreated,
             'spectate_started': handleSpectateStarted,
             'queue_joined': handleQueueJoined,
             'chat_message': handleChatMessage,
             'chat_history': handleChatHistory,
-            'opponent_disconnected': handleOpponentDisconnected,
-            'opponent_reconnected': handleOpponentReconnected,
+            'opponent_disconnected': handleOfferEvent('opponent_disconnected'),
+            'opponent_reconnected': handleOfferEvent('opponent_reconnected'),
             'error': handleServerError,
             'move_ack': handleMoveAck,
             'clock_sync': handleClockSync,
