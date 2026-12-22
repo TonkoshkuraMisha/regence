@@ -24,7 +24,9 @@ Flow.
 Unlinking (unlink) is allowed only when the player can still sign in: they have a confirmed e-mail (for a password reset).
 A change of the sign-in secrets - the password (a change, a reset) or the confirmed address (replaced, unlinked) -
 unlinks Google (forget_identities; task 39.117, owner decision 22.12.2026), and a link by the address is made under the
-player's row, so it cannot outlive such a change racing it.
+player's row, so it cannot outlive such a change racing it. While the account's address is Google's, signing in with
+Google links again - the owner's way back, and an intruder's while their address is on the account: taking the address
+back is what closes it for good (the replaced address unlinks, and Google's address matches nobody then).
 
 Settings: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET (both empty - the sign-in is off and the button is hidden),
 GOOGLE_OAUTH_REDIRECT_URI (empty - PUBLIC_BASE_URL + CALLBACK_PATH), PUBLIC_BASE_URL (where the player returns). Table

@@ -216,7 +216,11 @@ async def remove_address(db: AsyncSession, user: User) -> None:
     await spend_unused(db, user.id, RESET, VERIFY)
     previous = user.email
     user.email = None
-    await google_oauth.forget_identities(db, user.id)   # a change of the sign-in secrets (task 39.117)
+    if user.kid_guardian_hash is None:
+        # The password proved it: a change of the sign-in secrets unlinks Google (task 39.117). On an account with a
+        # guardian code the code proved it, and a child's account made with Google knows no password - unlinked, it
+        # would keep no way in at all (review of 39.117), so Google stays there.
+        await google_oauth.forget_identities(db, user.id)
     await db.commit()
     if previous:
         await _tell_old_address(previous, user, "address_removed")
@@ -397,7 +401,8 @@ async def forget_unguarded_address(db: AsyncSession, user: User) -> None:
     letters (a forgotten guardian code, club consent). It is forgotten, and the account's still unused
     address-confirmation and club-consent links are spent, as migration d8a4c2e6f9b3 did once for the accounts of that
     day; so are guardian links left from an earlier code. The guardian binds their own address in Settings with the
-    guardian code. The caller commits.
+    guardian code. The caller commits. Google stays linked, as on every guardian-code account (remove_address, task
+    39.117): a child made with Google knows no password and would keep no way in.
 
     Order and form matter (review of 39.21): the player is locked first (_lock_player, as every link writer, review of
     39.122) - a confirmation racing this request locks the player before its link too, so it either finishes before
