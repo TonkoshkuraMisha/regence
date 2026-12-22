@@ -187,6 +187,9 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
     """
     Following the link from the e-mail: the address is written to the profile. An invalid, expired or already used
     link -- refusal. If another player confirmed the address before the link was followed -- refusal email_taken.
+    A new address that replaces a confirmed one is told to the old one (task 39.126, review of 39.116): an intruder who
+    followed a link before the owner shut them out has moved the account to their own address, and the owner learns it
+    there - the new address masked, no link, in the player's interface language.
     """
     row = await _consume(db, token, VERIFY)
     user = await db.get(User, row.user_id)
@@ -194,8 +197,13 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
         raise ApiError(400, "email_link_invalid")
     if await _taken(db, row.email, user.id):
         raise ApiError(409, "email_taken")
+    previous = user.email
     user.email = row.email
     await db.commit()
+    if previous and normalize(previous) != row.email:
+        subject, body = mailer.render("address_changed", user.language or "en", username=user.username,
+                                      address=masked(row.email))
+        await mailer.send(previous, subject, body)
     return user
 
 
