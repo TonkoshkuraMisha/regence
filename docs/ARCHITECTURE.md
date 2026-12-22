@@ -714,8 +714,12 @@ For each section: what it does → files → where the data comes from → how i
   the browser's. The guard `tests/test_date_format_guard.py` fails on `toLocale*String`, `Intl.*Format` or `date-fns`
   anywhere else in the client.
 - **Appearance:** site skins - the colours of every page (owner decision 14.12.2026: "classic wood", the palette before
-  13.12.2026, is the default; "calm charcoal" is a choice): `data-skin` on `<html>` from `config/siteSkin.ts`, the token values
-  in `index.css`, the picker `components/settings/SiteSkinSection.tsx`, kept in localStorage `regence_site_skin`.
+  13.12.2026, is the default; task 48.21 brought the choice to thirteen, seven of them style skins with their own
+  heading face and corners): `data-skin` on `<html>` from `config/siteSkin.ts`. The token values of every skin and the
+  style skins' faces are one lazy chunk (`styles/siteSkinAssets.ts`: `styles/siteSkins.css` and the `@fontsource-variable`
+  faces), loaded only for a skin other than the default, and the first render waits for it; `index.css` keeps each
+  skin's room colour. The picker is `components/settings/SiteSkinSection.tsx`; the choice is kept in localStorage
+  `regence_site_skin`.
   Boards, piece sets, theme bundles, backgrounds, sounds (`frontend/src/config/boardAppearance.ts`,
   `themePresets.ts`, `services/soundEngine.ts`). Every asset has a free licence and an entry in `ATTRIBUTION.md` (test
   `assets_licensing`).
