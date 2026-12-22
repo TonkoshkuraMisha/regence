@@ -679,7 +679,8 @@ describe('useGameSocket: game events', () => {
 
     it('an unrelated refusal leaves the challenge in the lobby; only a refusal of the challenge itself ends it (task 41.26)', async () => {
         vi.useFakeTimers({shouldAdvanceTime: true});
-        const {opts} = mount();
+        stubFetch();
+        const {opts, result} = mount();
         await flush();
         for (const code of ['internal_error', 'invalid_message', 'unknown_action', 'chat_kid_mode', 'db_busy', 'players_busy']) {
             await emit('error', {code});
@@ -693,7 +694,10 @@ describe('useGameSocket: game events', () => {
         // players wait); its own tests are under "player actions".
         await emit('error', {code: 'server_draining'});
         expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
-        for (const code of ['rating_out_of_range', 'invalid_time_control']) {
+        // A refusal of the challenge itself answers the join this tab sent (task 39.132: the refusal names no action and
+        // reaches every tab of the player).
+        for (const code of ['invalid_time_control', 'self_in_game']) {
+            await act(async () => result.current.startMatchmaking());
             opts.setIsSearching.mockClear();
             await emit('error', {code});
             expect(opts.setIsSearching).toHaveBeenCalledWith(false);
@@ -701,8 +705,10 @@ describe('useGameSocket: game events', () => {
     });
 
     it('server errors: a code leaves the search, "you are already playing" during a game is not an error, a move with a position returns the board', async () => {
-        const {opts} = mount();
+        stubFetch();
+        const {opts, result} = mount();
         await flush();
+        await act(async () => result.current.startMatchmaking());
         await emit('error', {code: 'self_in_game'});
         expect(opts.setIsSearching).toHaveBeenCalledWith(false);
         opts.setIsSearching.mockClear();
@@ -1083,6 +1089,30 @@ describe('useGameSocket: player actions', () => {
         await emit('queue_joined', {});
         socket.send.mockClear();
     };
+
+    it("a search-ending refusal of another request leaves a held search on; the refusal of this tab's join ends it (39.132)", async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await searchHeldInQueue(result);                       // this tab's challenge waits in the lobby
+        opts.setIsSearching.mockClear();
+        // Another tab's join refused, an invitation refused, an accept refused for the rating range: the shape
+        // ActionContext.error sends to every tab of the player, with no action named.
+        for (const code of ['invalid_time_control', 'self_in_game', 'rating_out_of_range']) {
+            await emit('error', {event: 'error', code, params: {}, message: 'x'});
+        }
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        expect(socket.send).not.toHaveBeenCalledWith('leave_queue', expect.anything());
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'serverErrors.rating_out_of_range'}));
+
+        await emit('connected', {});                           // a reconnect joins again: now this tab's join waits
+        expect(joinsSent()).toBe(1);
+        await emit('error', {event: 'error', code: 'rating_out_of_range', params: {}, message: 'x'});
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);   // an accept's refusal, still not the join's
+        await emit('error', {event: 'error', code: 'invalid_time_control', params: {}, message: 'x'});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        vi.useRealTimers();
+    });
 
     it('a search outlasts an update: refused for the drain it stays on and joins again when the drain ends (39.130)', async () => {
         vi.useFakeTimers();
