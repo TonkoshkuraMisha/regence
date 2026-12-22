@@ -546,14 +546,14 @@ export function useGameSocket({
         setSpectatingGameId, setWhitePlayer, setBlackPlayer, setDrawOfferStatus, setHourglass, setIsRatedGame,
         setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode, showLivePosition, stopSearching]);
 
-    // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
-    // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
     // The clocks an event carries (a move, the end, berserk), each side only when the event names it (step 68).
     const applyEventClocks = useCallback((data: Pick<SnapshotFields, 'white_time_ms' | 'black_time_ms'>) => {
         if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
         if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
     }, [setWhiteTimeMs, setBlackTimeMs]);
 
+    // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
+    // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
     const applyMoveMadeSnapshot = useCallback((data: GameEvent) => {
         // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
         const step = versionStep(data, stateVersionRef.current);

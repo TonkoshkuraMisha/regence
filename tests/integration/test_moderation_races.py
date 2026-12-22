@@ -22,6 +22,7 @@ from src.models.rating_history import RatingHistory
 from src.models.social import Notification
 from src.models.user import User
 from src.services import arena_awards, moderation, rating_ledger
+from tests.lock_probe import LOCK_WAIT_S, another_waits_on_a_lock
 from tests.moderators import ACTING_MODERATOR
 
 pytestmark = [
@@ -30,21 +31,7 @@ pytestmark = [
 ]
 
 GATE_S = 1.0
-LOCK_WAIT_S = 10.0     # how long a test waits to see the competing session queued on a lock
-LOCK_POLL_S = 0.05
 
-
-async def _another_waits_on_a_lock(pg) -> bool:
-    """Whether another session of this database is queued on a lock within LOCK_WAIT_S (pg_stat_activity)."""
-    from sqlalchemy import text
-
-    async with pg() as probe:
-        for _ in range(int(LOCK_WAIT_S / LOCK_POLL_S)):
-            if await probe.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                                       "AND datname = current_database()")):
-                return True
-            await asyncio.sleep(LOCK_POLL_S)
-    return False
 
 
 async def test_two_moderators_deciding_one_request_apply_it_once(pg, monkeypatch):
@@ -290,7 +277,7 @@ async def test_two_reports_about_a_podium_cheater_decided_at_once_rewrite_the_po
         # fix, on the arena with it - so the test does not depend on the runner's speed.
         held.append(1)
         if len(held) == 1:
-            waited.append(await _another_waits_on_a_lock(pg))
+            waited.append(await another_waits_on_a_lock(pg))
         return await real(db, arena, before)
 
     monkeypatch.setattr(arena_awards, "_award", slow_first)
@@ -352,7 +339,7 @@ async def test_two_cheater_decisions_sharing_an_arena_do_not_deadlock(pg, monkey
         # award, so the order that closed the cycle is the one the test runs.
         if not entered.is_set():
             entered.set()
-            waited.append(await _another_waits_on_a_lock(pg))
+            waited.append(await another_waits_on_a_lock(pg))
         return await real(db, arena, before)
 
     monkeypatch.setattr(arena_awards, "_award", hold_the_arena)
@@ -432,7 +419,7 @@ async def test_a_decision_during_the_award_run_rewrites_the_podium_it_writes(pg,
         written = await real(db, arena, before)
         if not entered.is_set():
             entered.set()
-            waited.append(await _another_waits_on_a_lock(pg))
+            waited.append(await another_waits_on_a_lock(pg))
         return written
 
     monkeypatch.setattr(arena_awards, "_award", hold_after_writing)
@@ -458,7 +445,7 @@ async def test_an_award_run_during_a_decision_waits_and_leaves_the_cheater_out(p
     async def hold_after_revising(db, user_id):
         revised = await real(db, user_id)
         entered.set()
-        waited.append(await _another_waits_on_a_lock(pg))
+        waited.append(await another_waits_on_a_lock(pg))
         return revised
 
     monkeypatch.setattr(arena_awards, "revise_for_player", hold_after_revising)
@@ -484,7 +471,7 @@ async def test_two_award_runs_at_once_award_an_arena_once(pg, monkeypatch):
         written = await real(db, arena, before)
         if not entered.is_set():
             entered.set()
-            waited.append(await _another_waits_on_a_lock(pg))
+            waited.append(await another_waits_on_a_lock(pg))
         return written
 
     monkeypatch.setattr(arena_awards, "_award", hold_the_first)
@@ -511,7 +498,7 @@ async def test_an_arena_that_ends_during_a_decision_is_awarded_with_the_mark(pg,
     async def hold_after_revising(db, user_id):
         revised = await real(db, user_id)
         entered.set()
-        waited.append(await _another_waits_on_a_lock(pg))
+        waited.append(await another_waits_on_a_lock(pg))
         return revised
 
     monkeypatch.setattr(arena_awards, "revise_for_player", hold_after_revising)

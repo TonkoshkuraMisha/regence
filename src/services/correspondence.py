@@ -134,7 +134,7 @@ async def _active_games(db: AsyncSession, user_id: int) -> int:
 
 async def _lock_players(db: AsyncSession, *user_ids: int) -> None:
     """
-    Locks the players' rows until the transaction ends (PostgreSQL FOR UPDATE), in id order so two callers never wait
+    Locks the players' rows until the transaction ends (PostgreSQL FOR NO KEY UPDATE), in id order so two callers never wait
     for each other crosswise (task 39.57). The limits below are "count, then write": without the lock two requests at
     once (a double click, two tabs, two acceptors of two challenges of one author) both read the old count and both
     write, past MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES or the one waiting challenge per addressee.
@@ -557,8 +557,10 @@ async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime 
     """
     moment = now or _now()
     # The player's row is locked first: two requests at once (a double click, two tabs) are checked one after the
-    # other, so they cannot both pass the checks below and book more than the allowance.
-    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    # other, so they cannot both pass the checks below and book more than the allowance. FOR NO KEY UPDATE (task
+    # 39.125): it orders these bookings all the same, and a row elsewhere that merely refers to the player is not kept
+    # waiting.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     if await vacation_until(db, user.id, moment) is not None:
         raise DomainError("vacation_active")
     left = (await vacation_status(db, user, moment))["days_left"]

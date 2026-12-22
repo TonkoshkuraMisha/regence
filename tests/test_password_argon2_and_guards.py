@@ -200,3 +200,30 @@ async def test_a_busy_hasher_postpones_the_rehash_but_not_the_login(client, db_s
     monkeypatch.setattr(auth_module, "hash_password", busy)
     response = client.post("/api/v1/auth/login", data={"username": "oldhash", "password": "an-old-password-1"})
     assert response.status_code == 200
+
+
+async def test_a_rehash_at_sign_in_never_overwrites_a_reset_committed_meanwhile(client, db_session, monkeypatch):
+    """
+    Review of 39.122: the sign-in proved the old (maybe leaked) bcrypt password and rehashed it while the owner's reset
+    committed - the rehash used to write the old password back. It writes only over the hash it checked now.
+    """
+    from sqlalchemy import update
+
+    from src.api import auth as auth_routes
+
+    user = User(username="Racer", username_key="racer", hashed_password=_bcrypt(PASSWORD))
+    db_session.add(user)
+    await db_session.commit()
+    user_id = user.id
+    owner_hash = get_password_hash("the-owners-reset-pass")
+    real = auth_routes.hash_password
+
+    async def reset_meanwhile(password: str) -> str:
+        await db_session.execute(update(User).where(User.id == user_id).values(hashed_password=owner_hash))
+        await db_session.commit()
+        return await real(password)
+
+    monkeypatch.setattr(auth_routes, "hash_password", reset_meanwhile)
+    assert client.post(LOGIN, data={"username": "Racer", "password": PASSWORD}).status_code == 200
+    db_session.expire_all()
+    assert (await db_session.execute(select(User.hashed_password).where(User.id == user_id))).scalar_one() == owner_hash

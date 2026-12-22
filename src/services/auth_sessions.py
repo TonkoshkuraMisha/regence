@@ -37,12 +37,15 @@ from typing import Any
 
 from fastapi import Response
 from redis.exceptions import RedisError, WatchError
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from src.core.config import settings
 from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.user import User
+from src.services import email_links
 
 logger = logging.getLogger(__name__)
 
@@ -414,21 +417,58 @@ def _token_key_of(entry: str | None) -> str | None:
     return key if isinstance(key, str) and key.startswith(REFRESH_PREFIX) else None
 
 
+async def bump_token_version(db: AsyncSession, user: User) -> int:
+    """
+    Raises the player's token version by one in the database itself - `token_version + 1`, not the value the session
+    once read (cold audit 22.12, task 39.122): two revocations at once (a password change and a reset, a reset and a
+    deletion) each add one, and neither writes back a version the other already passed, which kept the tokens of the
+    version in between valid. Without commit; the caller's object gets the new value. The only writer of the column
+    (guard: tests/test_token_version_writes.py).
+    """
+    version = await db.scalar(update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
+                              .returning(User.token_version).execution_options(synchronize_session=False))
+    if version is None:
+        raise LookupError(f"no users row {user.id} to revoke")  # the caller holds the player: never expected
+    set_committed_value(user, "token_version", version)
+    return int(version)
+
+
+async def write_password(db: AsyncSession, user: User, checked_hash: str, new_hash: str,
+                         checked_version: int | None = None) -> bool:
+    """
+    Writes a new password hash only if the stored one is still `checked_hash` - the hash the current password was just
+    verified against (task 39.122). Checking a password and hashing a new one take a second with no lock held; a reset
+    by e-mail committed in that second must win, not be overwritten by a change (or a sign-in's rehash) that proved the
+    old password. With checked_version, also only while the tokens are still of that version: a "log out everywhere"
+    in that second revoked the very session asking for the change. The row is locked (FOR NO KEY UPDATE, task 39.125)
+    until the caller's commit; False - something changed meanwhile, nothing is written.
+    """
+    stored = (await db.execute(select(User.hashed_password, User.token_version).where(User.id == user.id)
+                               .with_for_update(key_share=True))).one_or_none()
+    if stored is None or stored[0] != checked_hash or (checked_version is not None and stored[1] != checked_version):
+        return False
+    user.hashed_password = new_hash
+    return True
+
+
 async def revoke_everywhere(db: AsyncSession, user: User) -> None:
     """
     Revoke every token of the player: token_version goes up (access and refresh tokens of the old version stop
-    working), their push subscriptions are deleted in the same commit, their open WebSockets are closed and the device
-    list is emptied. Used by "log out everywhere", a password
-    change and turning two-step sign-in on (task 39.4); the caller gives the current client a new session if it should
-    stay signed in.
+    working), their push subscriptions and their unconfirmed address letters are spent in the same commit, their open
+    WebSockets are closed and the device list is emptied. Used by "log out everywhere", a password change and turning
+    two-step sign-in on (task 39.4); the caller gives the current client a new session if it should stay signed in.
     """
     from src.services import web_push
     from src.services.connection_manager import manager
 
-    user.token_version = (user.token_version or 0) + 1
+    await bump_token_version(db, user)
     # The browsers' push subscriptions go too (cold audit 10.12, task 39.63): a device signed out everywhere, or
     # after a password change because of a leak, used to keep receiving the player's notifications.
     await web_push.forget_all(db, user.id)
+    # An address letter asked for before is spent too (cold audit 22.12, task 39.116): an intruder with the leaked
+    # password asked to bind their own mailbox and kept the letter; after the owner shut them out, following it made
+    # the intruder's address the account's, and a password reset to it took the account back.
+    await email_links.spend_unused(db, user.id, email_links.VERIFY)
     await db.commit()
     await manager.revoke_sessions(user.id)
     await forget_all_after_revoke(user.id)             # the listed devices' refresh keys too (task 51.8)

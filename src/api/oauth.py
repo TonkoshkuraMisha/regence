@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
+from src.api.signup import review_new_account
 from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
@@ -132,6 +133,8 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
         raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
     await google_oauth.link(db, user, signup)
     user = await registration.finish(db, user)
+    # Ban evasion to a moderator, like a password registration (task 39.119: this channel used to skip it).
+    await review_new_account(db, user, request)
     await _signed_in(response, user, request)
     response.delete_cookie(google_oauth.SIGNUP_COOKIE, path=google_oauth.COOKIE_PATH)
     return {"access_token": create_user_token(user), "token_type": "bearer", "next": signup["next"]}

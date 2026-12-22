@@ -124,7 +124,6 @@ function promotionOption(type: PromotionPiece): { type: PromotionPiece; readonly
     };
 }
 
-/** Pieces to choose on pawn promotion, in display order (PromotionDialog). */
 /** A pawn going to the last rank (8th for White, 1st for Black) promotes: the board asks which piece it becomes. */
 export function isPromotionMove(piece: { type: string; color: string }, to: string): boolean {
     return piece.type === 'p' && to[1] === (piece.color === 'w' ? '8' : '1');
@@ -141,6 +140,7 @@ export function finishedPositionResult(position: Chess): '1-0' | '0-1' | '1/2-1/
     return winFor(otherColor(turnColor(position)));
 }
 
+/** Pieces to choose on pawn promotion, in display order (PromotionDialog). */
 export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; readonly label: string }> = [
     promotionOption('q'),
     promotionOption('n'),
