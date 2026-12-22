@@ -906,29 +906,9 @@ Chess960) — чиста `matchSnapshotStep` у `gameSnapshot.ts` (незале�
 арени, кнопки після партії) і для кожного стану гравця (у турнірі, у грі, після гри, нічого) — один головний наступний
 крок. Спершу карта поточних шляхів і пропозиція власнику (зі знімками), потім код; правило «ніколи не гірше».
 ### - [x] Таск 48.26. Тренажери: розділ «Техніка матування в ендшпілі» (запит власника 19.12)
-### - [ ] Таск 48.25. P0, власник 19.12: пошук — `canonical` кожної сторінки, `sitemap.xml`, справжній 404, JSON-LD
-Продовження 48.11. Перевірено 19.12 на живому сайті: статичний `<link rel="canonical" href="https://regence.club/">`
-з `frontend/index.html` стоїть на **кожній** адресі (`/learn`, `/puzzles`…) і JavaScript його не змінює — сторінки
-кажуть пошуковику «я копія головної» й можуть не потрапити в індекс; `/sitemap.xml`, `/llms.txt` і будь-яка неіснуюча
-адреса віддають головну з кодом 200 («м'які 404»). Зробити:
-1. `canonical` на поточну адресу (без `?lang`) разом із `hreflang` цієї адреси — у `useDocumentTitle.ts` або поруч;
-   статичний `canonical` з `index.html` прибрати (краще жодного, ніж неправильний, поки немає 36.10).
-2. `index.html`: `<title>regence chess — play online, puzzles, historical masters</title>` (голе «regence» у пошуку —
-   страхова компанія); в описах «free for now» замість «for free» / «Free chess for everyone» (власник 06.12: ціна далі
-   не вирішена); `<meta name="robots" content="max-image-preview:large">`.
-3. JSON-LD у `index.html`: `WebSite` (`name` regence, `alternateName` regence.club, regence chess) і `Organization`
-   (логотип, `sameAs` — офіційні сторінки сайту в мережах).
-4. `sitemap.xml` від бекенду: публічні сторінки (головна, `/learn…`, `/puzzles`, `/learn/classics/:id`,
-   `/learn/mates/:theme`, `/learn/endgames…`, `/arenas`, `/conferences`, `/leaderboard`, `/watch`, `/rules`,
-   `/privacy`, `/terms`) з `lastmod`; у `frontend/public/robots.txt` — рядок `Sitemap: https://regence.club/sitemap.xml`.
-5. Справжній 404: nginx віддає `index.html` лише відомим маршрутам, решті — код 404; якщо ні — сторінка «не знайдено»
-   ставить `<meta name="robots" content="noindex">`.
-6. `noindex` (або `Disallow`) для особистого: `/messages`, `/moderation`, `/design`, `/clubs/guardian`,
-   `/clubs/table-consent`, `/clubs/join/`, `/challenge/`, `/study/`, `/feed/post/`.
-Перевірка: `curl -s -o /dev/null -w "%{http_code}" https://regence.club/no-such-page` → 404; `/sitemap.xml` —
-`application/xml`; Google Rich Results Test читає JSON-LD; «Перевірка URL» у Search Console для `/learn` показує
-канонічну адресу `/learn`. Тести: маршрути sitemap і 404, `canonical` за сторінкою. Пов'язане: 36.10 (HTML для краулерів),
-48.10 (швидкість).
+### - [x] Таск 48.25. P0, власник 19.12: пошук — `canonical` кожної сторінки, `sitemap.xml`, справжній 404, JSON-LD
+Залишилось: після розгортання — «Перевірка URL» для `/learn` і надіслати `sitemap.xml` у Search Console (обліковий запис
+власника); сторінки розділів `/learn/basics/:sectionId` у `sitemap.xml` (їхній список — код TS, а не файли JSON).
 ### - [ ] Таск 48.2. Власні 2D-комплекти шахових фігур із сучасними дизайнерськими рішеннями
 Кілька власних 2D-наборів (SVG) у сучасній стилістиці; пов'язано з 36.13 (наявний процес `design/piece-sets/`). Рішення
 власника 04.12 — «не малювати самому, набори — дизайнеру»: **уточнити**, хто робить ескізи. Новий набір іде поруч зі

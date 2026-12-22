@@ -321,7 +321,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_STARTTLS: bool = True
     MAIL_FROM: str = "regence <noreply@localhost>"
-    # The site address for links in e-mails.
+    # The site address for links in e-mails and for the addresses of /sitemap.xml (task 48.25).
     PUBLIC_BASE_URL: str = "http://localhost:5173"
     EMAIL_VERIFY_TTL_S: int = 24 * 3600
     PASSWORD_RESET_TTL_S: int = 3600

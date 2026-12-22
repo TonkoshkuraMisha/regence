@@ -130,6 +130,7 @@ export const uk: Messages = {
         classical: 'класика',
     },
     nav: {
+        homeTitle: 'regence chess — гра онлайн, задачі, історичні майстри',
         menu: 'Меню',
         back: {label: 'Назад', home: 'Головна'},
         activeGame: {title: 'Ваша партія триває', withOpponent: 'Ваша партія проти {opponent} триває', back: 'До дошки'},

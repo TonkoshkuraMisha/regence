@@ -926,9 +926,17 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   (the main board and the 960 game); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
   `content/` — educational content; `trainers/` — trainer logic.
 - `i18n/` — the message catalogs, the translation functions and the one date and number formatter (`format.ts`); a link
-  may ask for a language (`?lang=uk`, the hreflang alternates of `index.html`), and the tab title follows the page and
-  the language (`components/nav/useDocumentTitle.ts`, names from the menu registry, task 48.11); `test/` — shared test
-  fixtures.
+  may ask for a language (`?lang=uk`), and the tab title follows the page and the language
+  (`components/nav/useDocumentTitle.ts`, names from the menu registry, task 48.11); `test/` — shared test fixtures.
+- **Search engines** (task 48.25): every page names its own canonical address, the hreflang alternates of its language
+  versions (the plain address is English, `?lang=uk` Ukrainian) and `noindex` for the player's own pages
+  (`components/nav/pageLinks.ts` - the rules, `PageHead.tsx` - React 19 puts them into the head); `index.html` keeps
+  only what is the same on every address (description, previews, robots, JSON-LD of the site). nginx answers 200 only
+  to the client's routes (`map $spa_route` in `frontend/nginx.conf`, checked against `App.tsx` by
+  `tests/test_spa_routes.py`) and 404 with the app's "not found" page to the rest. `/sitemap.xml` is built by the API
+  (`src/services/sitemap.py`, `src/api/sitemap.py`): the public pages, the mate course and the client's content files
+  (classic games, endgame exercises, lessons - copied into the API image) in both languages, `lastmod` from the
+  content file's time; `robots.txt` names it.
 
 ## 7. Rules that must not be broken, and how they are checked
 
