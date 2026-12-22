@@ -1,6 +1,7 @@
 # --- FILE: tests/test_league.py ---
 """Teams and the seasonal league (task 17.2): rating-aware points, season, teams, standings."""
 
+import inspect
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -195,3 +196,13 @@ async def test_an_empty_season_is_computed_and_never_stored(client, token_user_1
     for season in ("2026-01", "2031-07"):                                  # any season a guest may name
         assert client.get(f"{API}/league", params={"season": season}).json()["teams"][0]["points"] == 0
         assert await redis_module.redis_client.get(league.STANDING_KEY.format(season=season)) is None
+
+
+def test_every_raise_follows_its_last_commit():
+    """
+    A raise before the commit could let a reader cache the old points under the new version (TD-36). The in-memory
+    Redis of the tests cannot show that order, so the writers' source pins it: the raise comes after the last commit.
+    """
+    for writer in (league.create_team, league.join_team, league.leave_team, account.anonymise):
+        source = inspect.getsource(writer)
+        assert 0 <= source.rfind("db.commit()") < source.find("standing_changed()"), writer.__name__
