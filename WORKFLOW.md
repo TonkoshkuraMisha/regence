@@ -387,6 +387,14 @@ goes only to GitHub:
 6. Fix the findings as ordinary tasks: first a test that catches the defect, then the fix, and a guard test for the
    class where one is possible.
 
+**A snapshot for an outside reviewer (task 48.29).** `python make_snapshot.py` writes `_project_snapshot/` from an
+up-to-date `dev`: the review brief first (the reviewer's task and report format - what exists, what is missing,
+defects P0-P3 with file:line and their bug class - then the open tasks, every module with its description and test
+count, the routes, tables, settings, beat schedule, coverage floors, hotspots, recent fixes and risk markers;
+`snapshot_brief.py`), then the rules, the architecture and the live-game core. `--area <name>` (or `--area all`)
+writes one subject's code and tests whole; the areas together hold every source file. `INDEX.txt` says which part
+holds which file. Give the reviewer the core parts in order, then the area packs they ask for.
+
 ---
 
 ## 6. Tools of the development (owner decision of 09.12.2026)

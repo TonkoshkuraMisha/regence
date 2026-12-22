@@ -71,7 +71,7 @@ def test_a_run_without_flags_writes_only_the_core_and_clears_an_older_snapshot(t
     assert make_snapshot.main() == 0
 
     names = sorted(p.name for p in tmp_path.iterdir())
-    assert "notes.md" in names and all(n == "notes.md" or re.fullmatch(r"regence_core_\d+_of_\d+\.txt", n) for n in names)
+    assert "notes.md" in names and all(n in ("notes.md", "INDEX.txt") or re.fullmatch(r"regence_core_\d+_of_\d+\.txt", n) for n in names)
     assert "Cleared 5 files" in capsys.readouterr().out
 
 
