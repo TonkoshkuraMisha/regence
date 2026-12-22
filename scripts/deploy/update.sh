@@ -110,6 +110,8 @@ compose up -d --no-deps web
 # gap in the metrics - and the site does not depend on the agent, so a failed reload only warns.
 if [ -n "$(compose ps -q --status running alloy 2>/dev/null)" ]; then
   compose kill -s SIGHUP alloy >/dev/null || echo "WARNING: the agent did not reload its config: docker compose restart alloy"
+else
+  echo "no running observability agent: no config to reload"
 fi
 finished=1
 compose ps --format '{{.Service}} {{.Status}}'
