@@ -5,11 +5,22 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
-import {DEFAULT_SITE_SKIN, SITE_SKINS, SKIN_FONTS, applySiteSkin, getSavedSiteSkin} from '../siteSkin';
+import {DEFAULT_SITE_SKIN, SITE_SKINS, applySiteSkin, getSavedSiteSkin} from '../siteSkin';
 
 const indexCss = readFileSync(resolve(__dirname, '../../index.css'), 'utf8');
 const css = readFileSync(resolve(__dirname, '../../styles/siteSkins.css'), 'utf8');
 const tailwindTheme = readFileSync(resolve(__dirname, '../../../node_modules/tailwindcss/theme.css'), 'utf8');
+const skinAssets = readFileSync(resolve(__dirname, '../../styles/siteSkinAssets.ts'), 'utf8');
+
+/** The font families the skins' chunk brings: the family each @fontsource-variable package it imports declares. */
+function familiesOfTheChunk(): Set<string> {
+    const packages = [...skinAssets.matchAll(/^import '(@fontsource-variable\/[a-z-]+)';$/gm)].map((m) => m[1]);
+    expect(packages.length).toBeGreaterThan(0);
+    return new Set(packages.flatMap((name) => {
+        const faces = readFileSync(resolve(__dirname, '../../../node_modules', name, 'index.css'), 'utf8');
+        return [...faces.matchAll(/font-family: '([^']+)'/g)].map((m) => m[1]);
+    }));
+}
 
 /** The colour tokens a block declares: name -> value. */
 function tokens(block: string): Map<string, string> {
@@ -115,20 +126,30 @@ describe('site skin palettes in index.css', () => {
         }
     });
 
-    it('a skin with its own heading face names the font its loader brings, and only such a skin sets one', () => {
+    it('a skin with its own heading face names a font the skins\' chunk brings, and the chunk brings no other', () => {
+        const brought = familiesOfTheChunk();
+        const named = new Set<string>();
+        let withFace = 0;
         for (const skin of SITE_SKINS) {
             const face = declarations(block(`[data-skin="${skin}"]`)).get('--font-serif');
-            expect(Boolean(face), skin).toBe(skin in SKIN_FONTS);
-            if (face) expect(face.split(',')[0], skin).toMatch(/^'[A-Za-z ]+ Variable'$/);
+            if (!face) continue;
+            withFace += 1;
+            const family = /^'([A-Za-z ]+ Variable)'/.exec(face)?.[1];
+            expect(family, skin).toBeDefined();
+            expect(brought.has(family!), `${skin}: ${family}`).toBe(true);
+            named.add(family!);
         }
+        expect(withFace).toBeGreaterThanOrEqual(7);
+        expect([...brought].sort()).toEqual([...named].sort());
         // The skins players had before 22.12 keep their headings: no face of their own.
-        for (const skin of ['classic', 'calm'] as const) expect(skin in SKIN_FONTS).toBe(false);
+        for (const skin of ['classic', 'calm'] as const) {
+            expect(declarations(block(`[data-skin="${skin}"]`)).has('--font-serif'), skin).toBe(false);
+        }
     });
 
-    it('choosing a style skin loads its heading face', async () => {
-        const loaders = Object.keys(SKIN_FONTS);
-        expect(loaders.length).toBeGreaterThanOrEqual(7);
-        await expect(Promise.all(Object.values(SKIN_FONTS).map((load) => load!()))).resolves.toBeDefined();
+    it('the skins\' chunk loads with their stylesheet and every heading face', async () => {
+        expect(skinAssets).toMatch(/^import '\.\/siteSkins\.css';$/m);
+        await expect(import('../../styles/siteSkinAssets')).resolves.toBeDefined();
     });
 
     it('the defaults of @theme are the classic skin: the palette before 13.12.2026', () => {

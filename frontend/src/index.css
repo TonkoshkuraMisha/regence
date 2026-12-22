@@ -85,8 +85,9 @@
     [data-skin="royal"] { --color-room: #1E1426; }
 }
 
-/* Headings take the skin's display face (--font-serif): the style skins of task 48.21 set it (their fonts load only when
-   the skin is chosen, config/siteSkin.ts SKIN_FONTS); the other skins leave it Inter, so their headings stay as they were. */
+/* Headings take the skin's display face (--font-serif): the style skins of task 48.21 set it (the faces come with the
+   skins' chunk, styles/siteSkinAssets.ts, and a face's file downloads only when text shows in it); the other skins leave
+   it Inter, so their headings stay as they were. */
 h1, h2, h3 {
     font-family: var(--font-serif);
 }
