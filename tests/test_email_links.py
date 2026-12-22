@@ -441,3 +441,27 @@ async def test_an_address_letter_sent_before_closing_the_account_is_spent(client
     assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
     await db_session.refresh(test_user_1)
     assert test_user_1.email == "alice@example.com"
+
+
+async def test_a_password_change_racing_a_reset_is_refused(client, db_session, test_user_1, token_user_1, monkeypatch):
+    """
+    Task 39.122: the owner's reset by e-mail commits while the change (which proved the old, leaked password) hashes its
+    new one - the change is refused and the reset's password stands.
+    """
+    from src.api import auth as auth_routes
+
+    await with_password(db_session, test_user_1)
+    real = auth_routes.hash_password
+    owner_hash = get_password_hash("the-owners-reset-pass")
+
+    async def reset_meanwhile(password: str) -> str:
+        await db_session.execute(update(User).where(User.id == test_user_1.id).values(hashed_password=owner_hash))
+        await db_session.commit()
+        return await real(password)
+
+    monkeypatch.setattr(auth_routes, "hash_password", reset_meanwhile)
+    refused = client.post("/api/v1/auth/change-password", headers=auth(token_user_1),
+                          json={"current_password": PASSWORD, "new_password": "the-intruders-new-pass"})
+    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "wrong_current_password"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.hashed_password == owner_hash

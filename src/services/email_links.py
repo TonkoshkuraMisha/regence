@@ -238,17 +238,17 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
         raise ApiError(400, "email_link_invalid")
     if user.email is None or normalize(user.email) != row.email:
         raise ApiError(400, "email_link_invalid")
+    from src.services import auth_sessions, web_push
+
     user.hashed_password = hashed
-    user.token_version = (user.token_version or 0) + 1
+    await auth_sessions.bump_token_version(db, user)  # one more than the stored version, not the read one (39.122)
     # A reset after a leak signs every device out - their push subscriptions too (task 39.63).
-    from src.services import web_push
 
     await web_push.forget_all(db, user.id)
     # The player's other reset links are no longer valid, nor an address letter asked for before the reset (task 39.116,
     # as revoke_everywhere): a reset answers a leak, and an intruder's pending address must not bind afterwards.
     await spend_unused(db, user.id, RESET, VERIFY)
     await db.commit()
-    from src.services import auth_sessions
     from src.services.connection_manager import manager
 
     await manager.revoke_sessions(user.id)

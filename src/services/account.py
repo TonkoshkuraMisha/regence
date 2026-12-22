@@ -473,7 +473,7 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     await _ensure_not_in_game(db, user)
     requested = now or datetime.now(UTC)
     user.deletion_requested_at = requested
-    user.token_version = (user.token_version or 0) + 1
+    await auth_sessions.bump_token_version(db, user)
     # The closed account's devices get no more notifications during the grace period (task 39.63); a restore lets the
     # player turn push on again.
     await web_push.forget_all(db, user.id)
@@ -601,7 +601,7 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     # anonymising transaction holds its locks (review 2, C-14).
     user.hashed_password = ANONYMISED_PASSWORD_MARKER
     user.deleted_at = now or datetime.now(UTC)
-    user.token_version = (user.token_version or 0) + 1
+    await auth_sessions.bump_token_version(db, user)
     await db.commit()
 
 

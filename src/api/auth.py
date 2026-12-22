@@ -363,14 +363,19 @@ async def change_password(
     failed logins to the account.
     """
     account = f"account:{current_user.username_key or username_key(current_user.username)}"
+    checked_hash = current_user.hashed_password
     await end_reads(db)  # the read of get_current_user: no pool connection held across Redis and the hash
     async with account_attempt_guard(account, "too_many_password_attempts") as attempt:
-        if not await check_password(payload.current_password, current_user.hashed_password):
+        if not await check_password(payload.current_password, checked_hash):
             attempt.failed()
             raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
 
     password_policy.ensure_acceptable(payload.new_password, current_user.username)  # task 41.30
-    current_user.hashed_password = await hash_password(payload.new_password)
+    new_hash = await hash_password(payload.new_password)
+    # Written only over the hash just checked (task 39.122): a reset by e-mail committed while the hashes ran wins, and
+    # the old password - maybe the leaked one - no longer counts, so the change is refused like a wrong one.
+    if not await auth_sessions.write_password(db, current_user, checked_hash, new_hash):
+        raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
     # A reset letter sent before the change must not undo it (task 39.88); committed with the revocation below, which
     # also spends the unconfirmed address letters (task 39.116).
     await email_links.spend_unused(db, current_user.id, email_links.RESET)

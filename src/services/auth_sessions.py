@@ -37,7 +37,9 @@ from typing import Any
 
 from fastapi import Response
 from redis.exceptions import RedisError, WatchError
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from src.core.config import settings
 from src.core.types import JsonObject
@@ -415,6 +417,36 @@ def _token_key_of(entry: str | None) -> str | None:
     return key if isinstance(key, str) and key.startswith(REFRESH_PREFIX) else None
 
 
+async def bump_token_version(db: AsyncSession, user: User) -> int:
+    """
+    Raises the player's token version by one in the database itself - `token_version + 1`, not the value the session
+    once read (cold audit 22.12, task 39.122): two revocations at once (a password change and a reset, a reset and a
+    deletion) each add one, and neither writes back a version the other already passed, which kept the tokens of the
+    version in between valid. Without commit; the caller's object gets the new value. The only writer of the column
+    (guard: tests/test_token_version_writes.py).
+    """
+    version = await db.scalar(update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
+                              .returning(User.token_version).execution_options(synchronize_session=False))
+    assert version is not None, "the player's row exists: the caller holds the player"
+    set_committed_value(user, "token_version", version)
+    return int(version)
+
+
+async def write_password(db: AsyncSession, user: User, checked_hash: str, new_hash: str) -> bool:
+    """
+    Writes a new password hash only if the stored one is still `checked_hash` - the hash the current password was just
+    verified against (task 39.122). Checking a password and hashing a new one take a second with no lock held; a reset
+    by e-mail committed in that second must win, not be overwritten by a change that proved the old password. The row is
+    locked (FOR NO KEY UPDATE, task 39.125) until the caller's commit; False - the password changed meanwhile, nothing
+    is written.
+    """
+    stored = await db.scalar(select(User.hashed_password).where(User.id == user.id).with_for_update(key_share=True))
+    if stored != checked_hash:
+        return False
+    user.hashed_password = new_hash
+    return True
+
+
 async def revoke_everywhere(db: AsyncSession, user: User) -> None:
     """
     Revoke every token of the player: token_version goes up (access and refresh tokens of the old version stop
@@ -425,7 +457,7 @@ async def revoke_everywhere(db: AsyncSession, user: User) -> None:
     from src.services import web_push
     from src.services.connection_manager import manager
 
-    user.token_version = (user.token_version or 0) + 1
+    await bump_token_version(db, user)
     # The browsers' push subscriptions go too (cold audit 10.12, task 39.63): a device signed out everywhere, or
     # after a password change because of a leak, used to keep receiving the player's notifications.
     await web_push.forget_all(db, user.id)
