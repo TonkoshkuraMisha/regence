@@ -7,10 +7,10 @@
 // the player's row is highlighted and scrolled into view (rows are prepared by services/tournamentResults.ts). Above the table -
 // a tournament summary (games, draws, white wins - like the lichess results header), under the name - wins/draws/losses (tournament)
 // or performance (arena), at the bottom - "Download CSV" (like results on chess.com). Everything is drawn by code (SVG, canvas, Web Audio) - no third-party images or recordings. Shown once per
-// tournament (shouldCelebrate / markCelebrated; the key is the tournament number or a string like "arena-5" for arenas, 33.5); it can be repeated
-// by a button. With "reduce motion" - no confetti and no rotation.
+// tournament (shouldCelebrate / markCelebrated in celebrationMarks.ts; the key is the tournament number or a string like "arena-5"
+// for arenas, 33.5); it can be repeated by a button. With "reduce motion" - no confetti and no rotation.
 // The only storage is localStorage with the key regence_celebrated_<id>. Fanfare - services/soundEngine.ts.
-// Used by TournamentsPage.tsx, TournamentGameBar.tsx and arena/ArenaPages.tsx.
+// Used by TournamentsPage.tsx, arena/ArenaPages.tsx and TournamentGameBar.tsx, which loads it as a chunk of its own (lazyWindow).
 
 import {useEffect, useRef} from 'react';
 import {Download, X} from 'lucide-react';
@@ -21,31 +21,11 @@ import {type ResultRow, type ResultStats, resultsCsv, type TournamentSummary} fr
 import {PlayerAvatar} from '../PlayerAvatar';
 import {MEDALS, Trophy, type Medal} from './Trophy';
 
-// localStorage key prefix: a mark "the celebration for this tournament has already been shown".
-const STORAGE_PREFIX = 'regence_celebrated_';
 // Confetti duration (ms): volleys from the corners, then rain from above until CONFETTI_MS minus 2.5 s; another 4 s for the rest to fall.
 const CONFETTI_MS = 7000;
 
 // Confetti piece colours.
 const CONFETTI_COLORS = ['#f6c945', '#e85d5d', '#4fa3e0', '#58c48b', '#b27ae6', '#ffffff', '#ff9f43'];
-
-/** The celebration has not yet been shown for this tournament (storage unavailable - we show it). */
-export function shouldCelebrate(tournamentId: number | string): boolean {
-    try {
-        return localStorage.getItem(`${STORAGE_PREFIX}${tournamentId}`) === null;
-    } catch {
-        return true;
-    }
-}
-
-/** Remembers that the celebration for the tournament has been shown. */
-export function markCelebrated(tournamentId: number | string): void {
-    try {
-        localStorage.setItem(`${STORAGE_PREFIX}${tournamentId}`, '1');
-    } catch {
-        // Storage unavailable - the celebration will show once more, no harm done.
-    }
-}
 
 /** Whether the system has "reduce motion" enabled (then no confetti and animations). */
 function reducedMotion(): boolean {
