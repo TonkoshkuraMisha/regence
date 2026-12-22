@@ -325,4 +325,28 @@ async def test_a_sign_up_meeting_a_taken_address_at_its_write_is_told_email_take
     monkeypatch.setattr(google_oauth, "free_email", checked_before_the_other_write)
     refused = client.post(f"{API}/google/signup", json={"token": token, "username": "annie", "accept_terms": True},
                           cookies={google_oauth.SIGNUP_COOKIE: token})
-    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "email_taken"
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "email_taken"
+
+
+async def test_a_second_tab_meeting_its_google_address_at_the_write_is_told_to_sign_in(client, google, db_session,
+                                                                                       monkeypatch):
+    """
+    Review of 39.121: in the real race the second tab's address check runs before the first tab commits, and its account
+    meets the first one's address - Google's own - before the Google key. It is still told to sign in with Google.
+    """
+    tokens = []
+    for _ in range(2):
+        state, nonce = await _start(client)
+        google["id_token"] = _id_token(nonce)
+        tokens.append(_signup_token(_callback(client, state)))
+    first = client.post(f"{API}/google/signup", json={"token": tokens[0], "username": "annie", "accept_terms": True},
+                        cookies={google_oauth.SIGNUP_COOKIE: tokens[0]})
+    assert first.status_code == 200, first.text
+
+    async def checked_before_the_first_commit(db, email):
+        return email
+
+    monkeypatch.setattr(google_oauth, "free_email", checked_before_the_first_commit)
+    second = client.post(f"{API}/google/signup", json={"token": tokens[1], "username": "annie2", "accept_terms": True},
+                         cookies={google_oauth.SIGNUP_COOKIE: tokens[1]})
+    assert second.status_code == 409 and second.json()["detail"]["code"] == "oauth_already_registered"

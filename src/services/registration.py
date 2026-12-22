@@ -144,7 +144,9 @@ async def _refusal_of_conflict(db: AsyncSession, username: str, email: str | Non
     """
     address_taken = email is not None and not await name_taken(db, username) and await db.scalar(
         select(User.id).where(User.email == email)) is not None
-    return ApiError(status.HTTP_400_BAD_REQUEST, "email_taken" if address_taken else "username_taken")
+    if address_taken:
+        return ApiError(status.HTTP_409_CONFLICT, "email_taken")    # the status the code has everywhere (email_links)
+    return ApiError(status.HTTP_400_BAD_REQUEST, "username_taken")
 
 
 async def finish(db: AsyncSession, user: User) -> User:

@@ -249,6 +249,20 @@ async def signup_info(token: str) -> JsonObject:
     return {"username": data["username"], "email": data["email"] or None}
 
 
+async def already_registered(db: AsyncSession, token: str) -> bool:
+    """
+    Whether the Google account of a pending sign-up already has its player (review of task 39.121): two tabs of one Google
+    account signing up at once carry the same address, so the second meets the first's address - Google's own - at its
+    write, before the Google key; its refusal must still say "sign in with Google". The token stays valid.
+    """
+    raw = await redis_module.redis_client.get(_SIGNUP + token)
+    if not raw:
+        return False
+    subject = json.loads(raw)["sub"]
+    return await db.scalar(select(OAuthIdentity.id).where(
+        OAuthIdentity.provider == PROVIDER, OAuthIdentity.subject == subject)) is not None
+
+
 async def take_signup(token: str) -> JsonObject:
     """The sign-up of the token, used once (the caller creates the account with it)."""
     data = await _take(_SIGNUP + token)

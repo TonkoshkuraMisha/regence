@@ -21,7 +21,7 @@ from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
 from src.api.signup import review_new_account
 from src.core import constant_time
 from src.core.config import settings
-from src.core.errors import DomainError
+from src.core.errors import ApiError, DomainError
 from src.core.security import create_user_token, hash_password
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -125,7 +125,13 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
     # A child's Google address is the child's, not the guardian's: it is not recorded (task 39.2) - the guardian binds
     # their own address with the guardian code, and the club consent letters go there.
     email = None if payload.under_16 else await google_oauth.free_email(db, info["email"] or "")
-    user = await registration.create_account(db, payload, unusable, email)
+    try:
+        user = await registration.create_account(db, payload, unusable, email)
+    except ApiError as exc:
+        # The address met at the write is this Google account's own player, signed up from another tab (task 39.121).
+        if exc.code == "email_taken" and await google_oauth.already_registered(db, payload.token):
+            raise DomainError("oauth_already_registered").to_http(_CODES["oauth_already_registered"]) from exc
+        raise
     try:
         signup = await google_oauth.take_signup(payload.token)
     except DomainError as exc:

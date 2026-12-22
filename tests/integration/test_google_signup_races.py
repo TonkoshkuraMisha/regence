@@ -5,6 +5,7 @@ oauth_already_registered or email_taken - where every unique key used to answer 
 """
 
 import asyncio
+import json
 import os
 
 import pytest
@@ -52,3 +53,23 @@ async def test_the_second_account_with_one_address_waits_and_is_told_email_taken
         with pytest.raises(ApiError) as refused:
             await creating
         assert refused.value.code == "email_taken"
+
+
+async def test_a_second_tab_meeting_its_google_address_learns_the_account_has_its_player(pg, real_redis):
+    """Review of 39.121: both tabs carry Google's address, so the second meets the first's address before the Google key;
+    the route then asks already_registered, which must see the first tab's committed Google identity."""
+    token = "second-tab"
+    await real_redis.set(google_oauth._SIGNUP + token,
+                         json.dumps({"sub": "g-1", "email": ADDRESS, "username": "Ann", "next": "/"}))
+    async with pg() as first_db, pg() as second_db:
+        first = await registration.create_account(first_db, _fields("annie"), "x", ADDRESS)
+        await google_oauth.link(first_db, first, {"sub": "g-1"})
+        creating = asyncio.create_task(registration.create_account(second_db, _fields("annie2"), "x", ADDRESS))
+        try:
+            assert await another_waits_on_a_lock(pg)
+        finally:
+            await first_db.commit()
+        with pytest.raises(ApiError) as refused:
+            await creating
+        assert refused.value.code == "email_taken"
+        assert await google_oauth.already_registered(second_db, token)
