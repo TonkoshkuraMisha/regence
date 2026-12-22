@@ -155,8 +155,8 @@ without leaving the site unanswered (task 39.113). It may run at any time, a run
 second API from the new image beside the old one and stops the old one only when the new one is healthy and nginx has
 looked `api` up again (15 s more: nginx learns the new address only when its answer expires), then recreates the workers
 and `web`. New games pause only while the old API stops: a drain of a few seconds - players see "the server is
-restarting", an arena search waits through it and pairs right after, a round due meanwhile opens on the next minute's
-pass. Running games go on, and their players' sockets move to the new API (the client resends an unanswered move). A
+restarting", an arena search waits through it and pairs right after, a lobby search keeps its challenge and joins the
+queue again when the drain ends (task 39.130), a round due meanwhile opens on the next minute's pass. Running games go on, and their players' sockets move to the new API (the client resends an unanswered move). A
 new API that does not become healthy is removed and the old one keeps serving; whatever step fails, the script ends the
 drain on its way out and exits 1 - read its log, fix, run it again. Until 22.12.2026 the script drained before the
 migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as the arenas run around the clock, the
@@ -183,6 +183,11 @@ past 20 s of refused new games (`scripts/ci/redeploy_gap.sh`, `MAX_GAP_S` and `M
   script (`git diff --stat HEAD@{1} -- scripts/backup` after `git pull` lists it), first check that no snapshot or check
   is running (`docker compose logs --tail 20 backup`), then `docker compose up -d --force-recreate backup`. It does not
   touch the games. The 0.13.0 update needed it (task 51.9).
+- **The observability agent reads its changed config.** `ops/alloy` is mounted as a folder, so a pull changes
+  `config.alloy` under the running agent, which reads it only when it starts or on SIGHUP. `update.sh` sends it SIGHUP
+  after `web` is recreated - a reload, so the metrics have no gap (task 39.133; the 0.19.31 update needed it by hand:
+  `docker compose kill -s SIGHUP alloy`). The signal is not the proof: `docker compose logs --tail 5 alloy` says
+  "config reloaded"; a config the agent rejects leaves it on the previous one, with an error line instead.
 - **The manual drain** is for a planned stop of the whole site (a restart of `db` or Redis, a move to another server),
   never for an update: `docker compose exec api python scripts/deploy/drain.py start`, then `... drain.py wait` until
   the running games end, the work, and `... drain.py stop`.

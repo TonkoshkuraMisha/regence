@@ -96,6 +96,26 @@ def test_an_update_pauses_new_games_only_while_the_old_api_stops():
     assert '.get("drain"' in watch and 'http.get("/health")' in watch
 
 
+def test_an_update_makes_the_agent_read_its_changed_config():
+    """
+    Task 39.133: the observability agent reads ops/alloy/config.alloy only when it starts or on SIGHUP. Its folder is
+    mounted (a mount of the file alone would keep the old file after a pull), but `up -d` recreates a container only when
+    its compose entry changed, so the 0.19.31 update left the agent without TD-38's job "nginx". The update sends the
+    running agent SIGHUP after web is recreated - a reload, not a restart, so the metrics have no gap - and a failed
+    reload only warns: the site does not depend on the agent.
+    """
+    script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
+    reload_line = next(line for line in script.splitlines() if "compose kill -s SIGHUP alloy" in line)
+    assert "|| echo" in reload_line
+    assert '"$(compose ps -q --status running alloy 2>/dev/null)"' in script     # skipped where the profile is off
+    assert script.index("compose up -d --no-deps web") < script.index("compose kill -s SIGHUP alloy") < script.index(
+        "\nfinished=1\n")
+    compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    alloy = compose[compose.index("\n  alloy:\n"):]
+    assert "- ./ops/alloy:/etc/alloy:ro" in alloy[:alloy.index("\n\n")]
+    assert '"run", "/etc/alloy/config.alloy"' in alloy[:alloy.index("\n\n")]
+
+
 def test_the_old_api_stops_only_after_nginx_has_looked_the_new_one_up():
     """
     Task 39.114: nginx learns the new API's address only when it looks `api` up again - after the resolver's `valid`

@@ -14,6 +14,8 @@
 #    restart (worker_shutdown_timeout in frontend/nginx-main.conf). A plain `up -d` here recreated the one-shot migrate
 #    too, and `web` started only after the chain migrate -> api healthy had been waited for again (measured: 5-6 s
 #    without an answer). migrate is left as step 2 ran it.
+# 6. The observability agent, when it runs, re-reads its config (SIGHUP, task 39.133): a pull changes the mounted
+#    ops/alloy/config.alloy, which `up -d` does not notice.
 # The handover inside step 4: only while the old API stops does no new game start (a drain of a few seconds,
 # scripts/deploy/drain.py), so no start is cut off midway on the API that stops - a game row committed with no live state
 # behind it. Running games go on: their state is in Redis, and their players' sockets reconnect to the new API (the
@@ -102,5 +104,14 @@ echo "the old API is gone; new games start again"
 compose up -d --no-deps $(compose config --services | grep -vxE 'api|web|migrate')
 echo "recreating web"
 compose up -d --no-deps web
+# The observability agent reads ops/alloy/config.alloy only when it starts or on SIGHUP (task 39.133). Its folder is
+# mounted, so the pull changed the file under it, but `up -d` recreates a container only when its compose entry changed:
+# the 0.19.31 update left the agent on its old config, without the job "nginx" of TD-38. A reload keeps it running - no
+# gap in the metrics - and the site does not depend on the agent, so a failed reload only warns.
+if [ -n "$(compose ps -q --status running alloy 2>/dev/null)" ]; then
+  compose kill -s SIGHUP alloy >/dev/null || echo "WARNING: the agent did not reload its config: docker compose restart alloy"
+else
+  echo "no running observability agent: no config to reload"
+fi
 finished=1
 compose ps --format '{{.Service}} {{.Status}}'

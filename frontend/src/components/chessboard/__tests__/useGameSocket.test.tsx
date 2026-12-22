@@ -6,7 +6,8 @@
 import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
-    CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, opponentGoneOnDrop, POLL_TIMEOUT_MS, reconciledClock, useGameSocket,
+    CLOCK_RECONCILE_MS, DRAIN_PATIENCE, DRAIN_REJOIN_MS, IDLE_POLL_EVERY_MS, opponentGoneOnDrop, POLL_TIMEOUT_MS,
+    reconciledClock, useGameSocket,
 } from '../hooks/useGameSocket';
 import type {UseGameSocketOptions} from '../hooks/useGameSocket';
 import {setToken} from '../../../services/authToken';
@@ -138,7 +139,9 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(20);   // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17, action_expired in 39.71
+        // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17, action_expired in 39.71,
+        // server_drain_ended in 39.130
+        expect(socket.handlers.size).toBe(21);
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -676,7 +679,8 @@ describe('useGameSocket: game events', () => {
 
     it('an unrelated refusal leaves the challenge in the lobby; only a refusal of the challenge itself ends it (task 41.26)', async () => {
         vi.useFakeTimers({shouldAdvanceTime: true});
-        const {opts} = mount();
+        stubFetch();
+        const {opts, result} = mount();
         await flush();
         for (const code of ['internal_error', 'invalid_message', 'unknown_action', 'chat_kid_mode', 'db_busy', 'players_busy']) {
             await emit('error', {code});
@@ -686,7 +690,14 @@ describe('useGameSocket: game events', () => {
         });
         expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
         expect(socket.send).not.toHaveBeenCalledWith('leave_queue', expect.anything());
-        for (const code of ['rating_out_of_range', 'invalid_time_control', 'server_draining']) {
+        // server_draining only pauses the search since 39.130 (owner decision of 22.12.2026: an update must not make
+        // players wait); its own tests are under "player actions".
+        await emit('error', {code: 'server_draining'});
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        // A refusal of the challenge itself answers the join this tab sent (task 39.132: the refusal names no action and
+        // reaches every tab of the player).
+        for (const code of ['invalid_time_control', 'self_in_game']) {
+            await act(async () => result.current.startMatchmaking());
             opts.setIsSearching.mockClear();
             await emit('error', {code});
             expect(opts.setIsSearching).toHaveBeenCalledWith(false);
@@ -694,8 +705,10 @@ describe('useGameSocket: game events', () => {
     });
 
     it('server errors: a code leaves the search, "you are already playing" during a game is not an error, a move with a position returns the board', async () => {
-        const {opts} = mount();
+        stubFetch();
+        const {opts, result} = mount();
         await flush();
+        await act(async () => result.current.startMatchmaking());
         await emit('error', {code: 'self_in_game'});
         expect(opts.setIsSearching).toHaveBeenCalledWith(false);
         opts.setIsSearching.mockClear();
@@ -995,6 +1008,29 @@ describe('useGameSocket: player actions', () => {
         socket.isOnline.mockReturnValue(true);
     });
 
+    it("offline, the HTTP join's own refusal of the challenge ends the search with its text; a drain's leaves it on (39.132)", async () => {
+        // The join endpoint answers a refusal of the join as 409 {detail: {code, params, message}} (src/api/profile.py).
+        let refusal = 'invalid_time_control';
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            if (String(url).endsWith('/matchmaking/join') && init?.method === 'POST') {
+                return {ok: false, status: 409, json: async () => ({detail: {code: refusal, params: {}, message: 'x'}})} as Response;
+            }
+            const body = String(url).includes('/my-active') ? {active: false} : String(url).includes('matchmaking/queue') ? [] : {};
+            return {ok: true, status: 200, json: async () => body} as Response;
+        }));
+        socket.isOnline.mockReturnValue(false);
+        const {opts, result} = mount();
+        await flush();
+        await act(async () => result.current.startMatchmaking());
+        expect(opts.setIsSearching).toHaveBeenLastCalledWith(false);
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'serverErrors.invalid_time_control'}));
+
+        refusal = 'server_draining';                           // the socket's reconnect joins again after the drain
+        await act(async () => result.current.startMatchmaking());
+        expect(opts.setIsSearching).toHaveBeenLastCalledWith(true);
+        socket.isOnline.mockReturnValue(true);
+    });
+
     it('a search without minutes of increment and a casual one; offline, an HTTP failure is ignored', async () => {
         const {opts, result} = mount({effectiveIncSeconds: 0, ratedChoice: false});
         await flush();
@@ -1058,6 +1094,220 @@ describe('useGameSocket: player actions', () => {
             await vi.advanceTimersByTimeAsync(6000);
         });
         expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/matchmaking/join'))).toBe(false);
+        vi.useRealTimers();
+    });
+
+    // An update's handover (39.129) pauses new games for a few seconds while the old API stops; the player's socket comes back
+    // on the new API and puts the challenge back (connected) during that pause. The refusal used to end the search. It is
+    // sent exactly so (websockets.ActionContext.error): no action, no game - every tab of the player gets it.
+    const SEARCH_TERMS = {base_time_ms: 180000, increment_ms: 2000, rated: true};
+    const DRAINING = {event: 'error', code: 'server_draining', params: {},
+        message: 'The server is restarting - new games start again shortly'};
+    const joinsSent = () => socket.send.mock.calls.filter(([action]) => action === 'join_queue').length;
+    const searchHeldInQueue = async (result: {current: ReturnType<typeof useGameSocket>}) => {
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());
+        await emit('queue_joined', {});
+        socket.send.mockClear();
+    };
+
+    it("a search-ending refusal of another request leaves a held search on; the refusal of this tab's join ends it (39.132)", async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await searchHeldInQueue(result);                       // this tab's challenge waits in the lobby
+        opts.setIsSearching.mockClear();
+        // Another tab's join refused, an invitation refused, an accept refused for the rating range: the shape
+        // ActionContext.error sends to every tab of the player, with no action named.
+        for (const code of ['invalid_time_control', 'self_in_game', 'rating_out_of_range']) {
+            await emit('error', {event: 'error', code, params: {}, message: 'x'});
+        }
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        expect(socket.send).not.toHaveBeenCalledWith('leave_queue', expect.anything());
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'serverErrors.rating_out_of_range'}));
+
+        await emit('connected', {});                           // a reconnect joins again: now this tab's join waits
+        expect(joinsSent()).toBe(1);
+        await emit('error', {event: 'error', code: 'rating_out_of_range', params: {}, message: 'x'});
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);   // an accept's refusal, still not the join's
+        await emit('error', {event: 'error', code: 'invalid_time_control', params: {}, message: 'x'});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        vi.useRealTimers();
+    });
+
+    it('a search outlasts an update: refused for the drain it stays on and joins again when the drain ends (39.130)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await searchHeldInQueue(result);
+        opts.setIsSearching.mockClear();
+        await emit('connected', {});                           // the socket is back, on the new API
+        expect(socket.send).toHaveBeenCalledWith('join_queue', SEARCH_TERMS);
+        await emit('error', DRAINING);
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'serverErrors.server_draining'}));
+        socket.send.mockClear();
+        await emit('server_drain_ended', {event: 'server_drain_ended'});
+        expect(socket.send).toHaveBeenCalledWith('join_queue', SEARCH_TERMS);
+        expect(joinsSent()).toBe(1);
+        await emit('queue_joined', {});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(60_000);         // the queue took it: nothing is repeated
+        });
+        expect(joinsSent()).toBe(1);
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        vi.useRealTimers();
+    });
+
+    it('Play pressed during the pause: the search waits and its join is repeated 2 s later (39.130)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());
+        expect(joinsSent()).toBe(1);
+        await emit('error', DRAINING);                         // the answer to that very join
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(DRAIN_REJOIN_MS);
+        });
+        expect(joinsSent()).toBe(2);
+        vi.useRealTimers();
+    });
+
+    it('the end of the drain heard before the refusal: the join is repeated 2 s after the refusal (39.130)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {result} = mount();
+        await searchHeldInQueue(result);
+        await emit('connected', {});
+        await emit('server_drain_ended', {event: 'server_drain_ended'});   // the broadcast overtook the join's answer
+        await emit('error', DRAINING);
+        expect(joinsSent()).toBe(1);                           // the reconnect's own
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(DRAIN_REJOIN_MS);
+        });
+        expect(joinsSent()).toBe(2);
+        vi.useRealTimers();
+    });
+
+    it('a drain whose end never arrives: the join is repeated every 2 s for a minute, then the search ends like a cancel (39.130)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await searchHeldInQueue(result);
+        opts.setIsSearching.mockClear();
+        await emit('connected', {});
+        socket.send.mockClear();
+        await emit('error', DRAINING);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(DRAIN_REJOIN_MS - 1);
+        });
+        expect(joinsSent()).toBe(0);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(joinsSent()).toBe(1);                           // the end was missed (a socket that came back after it)
+        for (let refusal = 2; refusal <= DRAIN_PATIENCE; refusal++) {
+            await emit('error', DRAINING);
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(DRAIN_REJOIN_MS);
+            });
+        }
+        expect(joinsSent()).toBe(DRAIN_PATIENCE);
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        await emit('error', DRAINING);                         // longer than an update drains: the whole site is stopping
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        expect(socket.send).toHaveBeenCalledWith('leave_queue', {});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(10 * DRAIN_REJOIN_MS);
+        });
+        expect(joinsSent()).toBe(DRAIN_PATIENCE);
+        vi.useRealTimers();
+    });
+
+    it('a drain refusal of something else leaves a held search alone, in this tab and in another (39.130)', async () => {
+        // The search is in the queue (no join waits for an answer) and the player accepts a challenge, or another tab
+        // joins: the drain refusal of that reaches this tab too and must neither pause nor end its search.
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await searchHeldInQueue(result);
+        opts.setIsSearching.mockClear();
+        await emit('error', DRAINING);
+        await emit('server_drain_ended', {event: 'server_drain_ended'});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(10 * DRAIN_REJOIN_MS);
+        });
+        expect(joinsSent()).toBe(0);
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'serverErrors.server_draining'}));
+
+        // This tab's join is refused and its repeat is due; another tab's drain refusal a second later is not this
+        // tab's answer and does not put the repeat off.
+        await emit('connected', {});
+        await emit('error', DRAINING);
+        socket.send.mockClear();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(DRAIN_REJOIN_MS / 2);
+        });
+        await emit('error', DRAINING);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(DRAIN_REJOIN_MS / 2);
+        });
+        expect(joinsSent()).toBe(1);
+        vi.useRealTimers();
+    });
+
+    it('a search the queue holds is not joined again: neither by a pending repeat nor by the end of a drain (39.130)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {result} = mount();
+        await searchHeldInQueue(result);
+        await emit('server_drain_ended', {event: 'server_drain_ended'});   // a search that was never refused
+        expect(joinsSent()).toBe(0);
+        await emit('connected', {});
+        await emit('error', DRAINING);                         // a repeat is due in 2 s...
+        await emit('connected', {});                           // ...but another reconnect's join lands after the drain
+        await emit('queue_joined', {});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(5 * DRAIN_REJOIN_MS);
+        });
+        await emit('server_drain_ended', {event: 'server_drain_ended'});
+        expect(joinsSent()).toBe(2);                           // only the two reconnects'
+        vi.useRealTimers();
+    });
+
+    it('a search cancelled or matched during the pause is not joined again (39.130)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());   // its join waits for an answer
+        await emit('error', DRAINING);
+        await act(async () => result.current.cancelMatchmaking());
+        socket.send.mockClear();
+        await emit('server_drain_ended', {event: 'server_drain_ended'});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(5 * DRAIN_REJOIN_MS);
+        });
+        expect(joinsSent()).toBe(0);
+
+        await act(async () => result.current.startMatchmaking());
+        await emit('error', DRAINING);
+        await emit('match_found', MATCH);                      // a challenge accepted on the old API just before it stopped
+        socket.send.mockClear();
+        await emit('server_drain_ended', {event: 'server_drain_ended'});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(5 * DRAIN_REJOIN_MS);
+        });
+        expect(joinsSent()).toBe(0);
         vi.useRealTimers();
     });
 
