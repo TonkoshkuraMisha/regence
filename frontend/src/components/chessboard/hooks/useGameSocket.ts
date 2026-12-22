@@ -921,7 +921,7 @@ export function useGameSocket({
                     // search with its text, as over the socket - while it is still the search this join was for (a
                     // cancel or a newer search meanwhile is left alone, task 39.123). Any other code, a drain's included,
                     // leaves the search on: the socket's reconnect joins again.
-                    const detail = (await res.json().catch(() => null))?.detail;
+                    const detail = (await res.json().catch(quietFailure('read the refusal of the HTTP join')))?.detail;
                     const code = typeof detail?.code === 'string' ? detail.code : null;
                     if (code && SEARCH_ENDING_CODES.has(code) && isSearchingRef.current && searchParamsRef.current === terms) {
                         const message = serverErrorMessage(code, detail.params, detail.message);
