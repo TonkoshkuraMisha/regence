@@ -91,7 +91,7 @@ from src.models.game_outcome import FINISHED_RESULTS, PGN_TERMINATION, GameResul
 from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
-from src.services import openings, product_metrics, rating_ledger
+from src.services import league, openings, product_metrics, rating_ledger
 from src.services.anticheat import evaluate_game_telemetry, trusted_premove
 from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-exported for tests)
     FLAG_DRAW_TERMINATION,
@@ -1777,12 +1777,20 @@ class GameStateManager:
 
     async def _after_finish(self, game_id: int, rated: bool) -> None:
         """
-        The work that may wait until the result is broadcast: the telemetry anti-cheat (rated games), the next Swiss
-        round (17.2) and queuing the analysis. Its own session: the caller's one is released before network I/O. Each
-        step is logged and skipped on failure - the result is already recorded (a background task must never fail
-        silently, task 43.13).
+        The work that may wait until the result is broadcast: the team league's standing and the telemetry anti-cheat
+        (rated games), the next Swiss round (17.2) and queuing the analysis. Its own session: the caller's one is
+        released before network I/O. Each step is logged and skipped on failure - the result is already recorded (a
+        background task must never fail silently, task 43.13).
         """
         from src.services import arena as arena_service
+        if rated:
+            # After the commit, so the raised version never hides this game (TD-36). Its own short session: a failed
+            # read cannot leave the steps below in a broken transaction.
+            try:
+                async with AsyncSessionLocal() as league_db:
+                    await league.note_game_finished(league_db, game_id)
+            except Exception as league_err:
+                logger.error("League standing refresh failed after game %s: %s", game_id, league_err)
         async with AsyncSessionLocal() as db:
             if rated:
                 try:
