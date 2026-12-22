@@ -54,7 +54,7 @@ import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGa
 import {pickFirstOpponent} from '../services/onboarding';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
-    BOARD_WINDOW_MARGIN_PX, boardAxes, calculateMaterialBalance, drawnBoardPx, windowWidth, cloneChessInstance, colorLetter, customStartFen, FILES,
+    BOARD_WINDOW_MARGIN_PX, boardAxes, calculateMaterialBalance, drawnBoardPx, windowWidth, colorLetter, customStartFen, FILES,
     finishedPositionResult, getDefaultBoardSize, getMaxViewportBoardSize, isDarkSquare, isPromotionMove,
     MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
     takeBackPosition, tryMove, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
@@ -499,59 +499,52 @@ export default function Chessboard() {
         }
 
         const chosenPromotion: PromotionPiece = explicitPromotion || 'q';
-
-        try {
-            const nextGame = cloneChessInstance(game);
-            const move = nextGame.move({
-                from,
-                to,
-                ...(isPawnPromotion ? {promotion: chosenPromotion} : {})
-            });
-
-            if (move) {
-                const timeTaken = isPremoveMove ? 0 : Math.max(0, performance.now() - moveStartTime.current);
-                const uciMove = moveUci(move);
-                const newHistory = nextGame.history({verbose: true});
-
-                if (activeBot) {
-                    applyIncrement(myColor, effectiveIncSeconds);
-                }
-
-                setPendingPromotion(null);
-                setGame(nextGame);
-                setHistory(newHistory);
-                setViewIndex(-1);
-                if (!gameId && !nextGame.isGameOver()) {
-                    // In PvP the move sound is played by applyMoveMadeSnapshot when the server echoes
-                    // move_made (both players receive it); otherwise one's own move sounds
-                    // twice: at once here and again from the echo. On the final move (mate/stalemate)
-                    // only the outcome is played: the sound of the move itself would be a redundant duplicate.
-                    playAudio(resolveMoveSound(move.san));
-                }
-                moveStartTime.current = performance.now();
-                if (!gameId && !isRatedBotGame && !nextGame.isGameOver()) {
-                    coachOnPlayerMove(game, game.fen(), uciMove, nextGame.fen());
-                }
-
-                if (gameId) {
-                    gameSocket.send('make_move', moveMessage({
-                        gameId, move: uciMove, stateVersion: stateVersionRef.current, fen: game.fen(),
-                        timeTakenMs: timeTaken, windowBlurred: document.hidden, isPremove: isPremoveMove,
-                    }));
-                } else if (activeBot && nextGame.isGameOver()) {
-                    const result = finishedPositionResult(nextGame);
-                    concludeBotGame(activeBot, myColor, result, botGameOverStatus(botNameParam(activeBot), result, !guest),
-                        nextGame);
-                }
-                setSelectedSquare(null);
-                setDragState(null);
-                return true;
-            }
-        } catch {
+        // An illegal move is dropped (tryMove: null instead of chess.js's exception, 48.13 step 99); only the move itself
+        // is guarded - an error in what follows it is a defect to see, not a refused move.
+        const played = tryMove(game, {from, to, ...(isPawnPromotion ? {promotion: chosenPromotion} : {})});
+        if (!played) {
             setSelectedSquare(null);
+            setDragState(null);
+            return false;
         }
+        const {next: nextGame, move} = played;
+        const timeTaken = isPremoveMove ? 0 : Math.max(0, performance.now() - moveStartTime.current);
+        const uciMove = moveUci(move);
+        const newHistory = nextGame.history({verbose: true});
+
+        if (activeBot) {
+            applyIncrement(myColor, effectiveIncSeconds);
+        }
+
+        setPendingPromotion(null);
+        setGame(nextGame);
+        setHistory(newHistory);
+        setViewIndex(-1);
+        if (!gameId && !nextGame.isGameOver()) {
+            // In PvP the move sound is played by applyMoveMadeSnapshot when the server echoes
+            // move_made (both players receive it); otherwise one's own move sounds
+            // twice: at once here and again from the echo. On the final move (mate/stalemate)
+            // only the outcome is played: the sound of the move itself would be a redundant duplicate.
+            playAudio(resolveMoveSound(move.san));
+        }
+        moveStartTime.current = performance.now();
+        if (!gameId && !isRatedBotGame && !nextGame.isGameOver()) {
+            coachOnPlayerMove(game, game.fen(), uciMove, nextGame.fen());
+        }
+
+        if (gameId) {
+            gameSocket.send('make_move', moveMessage({
+                gameId, move: uciMove, stateVersion: stateVersionRef.current, fen: game.fen(),
+                timeTakenMs: timeTaken, windowBlurred: document.hidden, isPremove: isPremoveMove,
+            }));
+        } else if (activeBot && nextGame.isGameOver()) {
+            const result = finishedPositionResult(nextGame);
+            concludeBotGame(activeBot, myColor, result, botGameOverStatus(botNameParam(activeBot), result, !guest),
+                nextGame);
+        }
+        setSelectedSquare(null);
         setDragState(null);
-        return false;
+        return true;
     }, [game, gameId, activeBot, spectatingGameId, myColor, boardTakesMoves, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, isRatedBotGame, coachOnPlayerMove, botNameParam, guest]);
 
     const {premove, premoves, premoveView, setPremove, scheduleOrPromotePremove} = usePremoves({
