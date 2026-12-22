@@ -658,7 +658,10 @@ For each section: what it does → files → where the data comes from → how i
   Participants write (rate-limited, civility filter, chat ban); a child gets no chat; a block hides the other side's
   lines; a report on a line is checked against the stream (`moderation.report`, context `arena:<id>`).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
-  (`league.py`): a season is a calendar month, points are for games between players of different teams.
+  (`league.py`): a season is a calendar month, points are for games between players of different teams. The standing
+  of a season is cached in Redis with the league's version (TD-36, `league:standing:<season>`, 300 s): a rated game
+  between two teams and every roster change raise the version after their commit, so the table is never older than
+  the last such commit; Redis down - computed on every request.
 - **Sign-in with Google** (task 23.4; `google_oauth.py`, routes `src/api/oauth.py`, table `oauth_identities`; client
   `services/oauth.ts`, `auth/GoogleSignupModal.tsx`, `auth/ConsentFields.tsx`, `settings/SignInMethodsSection.tsx`).
   OpenID Connect code flow with PKCE, state (Redis + a Lax cookie) and nonce; the ID token is verified by Google's JWKS
