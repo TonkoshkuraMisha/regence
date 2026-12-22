@@ -38,7 +38,8 @@ import type {
 import {ladderOpponentName} from '../../config/players';
 import {Diploma} from './Diploma';
 import {tournamentRows, tournamentStats, tournamentSummary} from '../../services/tournamentResults';
-import {markCelebrated, shouldCelebrate, TournamentCelebration} from './TournamentCelebration';
+import {TournamentCelebration} from './TournamentCelebration';
+import {markCelebrated, shouldCelebrate} from './celebrationMarks';
 import {tournamentTitle} from './TournamentGameBar';
 import {Career} from './Career';
 import {GuestNotice} from '../GuestNotice';
