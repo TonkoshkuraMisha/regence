@@ -183,6 +183,10 @@ past 20 s of refused new games (`scripts/ci/redeploy_gap.sh`, `MAX_GAP_S` and `M
   script (`git diff --stat HEAD@{1} -- scripts/backup` after `git pull` lists it), first check that no snapshot or check
   is running (`docker compose logs --tail 20 backup`), then `docker compose up -d --force-recreate backup`. It does not
   touch the games. The 0.13.0 update needed it (task 51.9).
+- **The observability agent reads its changed config.** `ops/alloy` is mounted as a folder, so a pull changes
+  `config.alloy` under the running agent, which reads it only when it starts or on SIGHUP. `update.sh` sends it SIGHUP
+  after `web` is recreated - a reload, so the metrics have no gap (task 39.133; the 0.19.31 update needed it by hand:
+  `docker compose kill -s SIGHUP alloy`, and the agent's log says "config reloaded").
 - **The manual drain** is for a planned stop of the whole site (a restart of `db` or Redis, a move to another server),
   never for an update: `docker compose exec api python scripts/deploy/drain.py start`, then `... drain.py wait` until
   the running games end, the work, and `... drain.py stop`.
