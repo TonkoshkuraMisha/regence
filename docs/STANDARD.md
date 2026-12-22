@@ -1449,6 +1449,18 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 22.12.2026 - A test run that breaks off without its summary is read by every `F` and `E` in its progress lines.
+  Name each one and run it again on its own; do not look only for the failure you expect. A local full run of train 157
+  broke off under swap. Its progress held two failures: the migration guard at 64% and the engine test, which needs a
+  binary this machine lacks, at 83%. Only the expected engine failure was read, so the train went to CI with the guard
+  failing. Found by CI of train 157. Guard: none - reading a cut-off run is the reader's own check; the complete green run
+  of the combined tree that a merge requires (`CLAUDE.md` 5.9) is what caught it.
+- 22.12.2026 - A time budget for pure computation is measured in the process's CPU time (`time.process_time()`), not
+  the wall clock: a busy or swapping machine stretched the 256-player Swiss round of a local full run past eight minutes
+  against its 30 s budget, though the round itself takes seconds. The wall clock stays for budgets that time a wait (a
+  network timeout, a call that must not block). Found while running train 157 locally. Guard: none - whether a timed
+  block computes or waits is a judgement no test can make; the two computing budgets (`tests/test_swiss_pairing.py`,
+  `tests/test_privacy_scrub.py`) read the CPU clock.
 - 22.12.2026 - A sign-in method linked through a secret must end when that secret changes: Google, linked through the
   confirmed address, outlived a password change, a reset and the owner taking the address back, so an intruder who had
   bound their mailbox kept signing in. Every writer of a password hash or an address now unlinks Google or names why
