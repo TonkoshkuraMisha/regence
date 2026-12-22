@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # First setup of a fresh Ubuntu 24.04 LTS server for regence (DEPLOY.md, section 0): system updates, daily unattended
-# security updates, UTC time, Docker Engine with the compose plugin from Docker's own signed repository
+# security updates, UTC time, the kernel's memory overcommit for Redis, Docker Engine with the compose plugin from
+# Docker's own signed repository
 # (docs.docker.com/engine/install/ubuntu), and the code cloned to REGENCE_DIR (default /opt/regence) from the release
 # branch (REGENCE_BRANCH, default master - the branch production runs). Run once as root on the server:
 #
@@ -12,6 +13,8 @@
 set -euo pipefail
 
 REGENCE_DIR="${REGENCE_DIR:-/opt/regence}"
+# The kernel settings of the host, in a file of their own that sysctl reads at every boot.
+SYSCTL_FILE=/etc/sysctl.d/90-regence.conf
 REGENCE_BRANCH="${REGENCE_BRANCH:-master}"
 REPO_URL="https://github.com/TonkoshkuraMisha/regence.git"
 DOCKER_KEY=/etc/apt/keyrings/docker.asc
@@ -37,6 +40,14 @@ systemctl enable --now unattended-upgrades
 
 echo "== time zone UTC (logs, backups and the game clocks are in UTC)"
 timedatectl set-timezone UTC
+
+echo "== memory overcommit for Redis ($SYSCTL_FILE)"
+# Redis writes its snapshots and rewrites its append-only file from a forked copy of itself. With the kernel's default
+# (vm.overcommit_memory = 0) such a fork may be refused under memory pressure - the server has no swap - and with
+# stop-writes-on-bgsave-error (Redis's default) a refused snapshot stops every write: no move, clock or chat line is
+# stored until a snapshot succeeds. Redis asks for 1 in its start-up log. Applied now and at every boot.
+echo "vm.overcommit_memory = 1" > "$SYSCTL_FILE"
+sysctl --quiet --load="$SYSCTL_FILE"
 
 echo "== Docker Engine and the compose plugin"
 if ! command -v docker >/dev/null 2>&1; then

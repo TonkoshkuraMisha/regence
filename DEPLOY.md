@@ -45,12 +45,18 @@ host with dedicated cores, then the database apart) is in `docs/owner-decisions/
 - **First release `dev` into `master`** (`WORKFLOW.md`, step 6): the server clones `master`, and an older `master` has
   neither the deploy scripts nor everything this guide describes (cold audit 06.12, task 39.33).
 - **Software: `scripts/deploy/bootstrap_ubuntu.sh`**, once, as root. It runs system updates and turns on daily
-  unattended security updates, sets UTC, installs Docker Engine and the compose plugin from Docker's own signed
-  repository, and clones the code to `/opt/regence` from `master` (the release branch). It is safe to rerun and leaves
-  SSH, the firewall and `.env` alone. Copy it over and run it:
+  unattended security updates, sets UTC, lets Redis fork for its snapshots (`vm.overcommit_memory = 1` in
+  `/etc/sysctl.d/90-regence.conf`: a refused fork stops every Redis write), installs Docker Engine and the compose plugin
+  from Docker's own signed repository, and clones the code to `/opt/regence` from `master` (the release branch). It is
+  safe to rerun and leaves SSH, the firewall and `.env` alone. Copy it over and run it:
 
       scp -P 2222 scripts/deploy/bootstrap_ubuntu.sh root@<server IP>:/root/
       ssh -p 2222 root@<server IP> bash /root/bootstrap_ubuntu.sh
+
+  A server set up before 22.12.2026 gets the overcommit by hand, once (it holds at once and after every reboot; Redis
+  then stops logging "Memory overcommit must be enabled"):
+
+      echo "vm.overcommit_memory = 1" > /etc/sysctl.d/90-regence.conf && sysctl --load=/etc/sysctl.d/90-regence.conf
 
   Then sections 1, 4 and 2: `.env`, the origin certificate, `up -d`.
 
