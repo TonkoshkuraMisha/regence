@@ -5,12 +5,13 @@ Postmark, Mailgun...) or your own server fits -- only the SMTP_* variables in .e
 not sent
 but written to the log together with the link: this is how development and tests work.
 
-The e-mail texts are here, in the three interface languages: an e-mail is read outside the client, the frontend catalogues
-are unavailable to it.
+The e-mail texts are here, in the two interface languages (en, uk): an e-mail is read outside the client, the frontend
+catalogues are unavailable to it.
 This is a deliberate exception to the rule "not a single player-facing string on the server".
 
-Who calls it: src/services/email_links.py -- address confirmation and password reset; it also issues the one-time link
-and passes it to the template. Settings (src/core/config.py): SMTP_HOST, SMTP_PORT, SMTP_STARTTLS, SMTP_USER,
+Who calls it: src/services/email_links.py -- address confirmation and password reset (it also issues the one-time link
+and passes it to the template), and the notice to the old address when a new one replaces it or it is unlinked (task
+39.126). Settings (src/core/config.py): SMTP_HOST, SMTP_PORT, SMTP_STARTTLS, SMTP_USER,
 SMTP_PASSWORD, MAIL_FROM.
 
 Delivery (task 41.1): password resets, address confirmations and guardian consents hang on these letters, so a letter is
@@ -44,7 +45,8 @@ logger = logging.getLogger(__name__)
 
 Language = Literal["en", "uk"]
 LANGUAGES: tuple[Language, ...] = ("en", "uk")
-Kind = Literal["verify", "reset", "club_consent", "club_table_consent", "guardian_code", "address_in_use"]
+Kind = Literal["verify", "reset", "club_consent", "club_table_consent", "guardian_code", "address_in_use",
+               "address_changed", "address_removed"]
 
 # E-mail kind -> language -> (subject, body). Template parameters: {username} -- the player's name, {link} -- the one-time
 # link,
@@ -52,6 +54,21 @@ Kind = Literal["verify", "reset", "club_consent", "club_table_consent", "guardia
 # the guardian's consents (tasks 36.2b, 41.34) also have {club}, {coach} and {days}; a new guardian code (task 41.11) -
 # {username}, {link} and {hours}.
 TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
+    # The account's address moved to another one (task 39.126): the old address hears of it, so an owner whose account an
+    # intruder moved to their own address learns it. {username} and {address} - the new address, masked. No link: the
+    # letter can be forwarded or read by anyone without giving them a way to act on the account.
+    "address_changed": {
+        "en": ("The e-mail of your regence account was changed",
+               "Hello, {username}!\n\nThe e-mail of your regence account was changed from this address to {address}. "
+               "If it was you, nothing needs to be done.\n\nIf it was not you, sign in, change your password at once "
+               "in the settings (this signs every other device out) and link your own address again. The account's "
+               "letters now go to the new address, so a password reset would not reach you here."),
+        "uk": ("E-mail вашого акаунта regence змінено",
+               "Вітаємо, {username}!\n\nE-mail вашого акаунта regence змінено з цієї адреси на {address}. Якщо це "
+               "були ви, нічого робити не треба.\n\nЯкщо ні, увійдіть, одразу змініть пароль у налаштуваннях (це "
+               "виведе всі інші пристрої) і знову прив'яжіть свою адресу. Листи акаунта тепер ідуть на нову адресу, "
+               "тож скидання пароля сюди вже не прийде."),
+    },
     # Someone asked to link an address that another account already uses (task 45.16, C-8): the answer on the site is
     # the same as for a free address, and the owner of the address is told here instead. No {username}: the asker's name
     # is not given to the address's owner.
@@ -64,6 +81,19 @@ TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
                "Вітаємо!\n\nХтось попросив прив'язати цей e-mail до акаунта regence, але він уже прив'язаний до іншого "
                "акаунта. Якщо це були ви, увійдіть у той акаунт («Забули пароль?» надішле посилання сюди). Якщо ні, просто "
                "проігноруйте лист: нічого не змінилося."),
+    },
+    # The account's address was unlinked (review of task 39.126): the same notice, so an intruder cannot remove the owner's
+    # address first and bind their own after it unheard. {username} only; no link.
+    "address_removed": {
+        "en": ("The e-mail of your regence account was unlinked",
+               "Hello, {username}!\n\nThis address was unlinked from your regence account. If it was you, nothing needs "
+               "to be done.\n\nIf it was not you, sign in, change your password at once in the settings (this signs "
+               "every other device out) and link this address again: without a linked address a forgotten password "
+               "cannot be reset by e-mail."),
+        "uk": ("E-mail вашого акаунта regence відв'язано",
+               "Вітаємо, {username}!\n\nЦю адресу відв'язано від вашого акаунта regence. Якщо це були ви, нічого "
+               "робити не треба.\n\nЯкщо ні, увійдіть, одразу змініть пароль у налаштуваннях (це виведе всі інші "
+               "пристрої) і знову прив'яжіть цю адресу: без прив'язаної адреси забутий пароль листом не скинути."),
     },
     "verify": {
         "en": ("Confirm your e-mail for regence",

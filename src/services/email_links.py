@@ -187,6 +187,9 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
     """
     Following the link from the e-mail: the address is written to the profile. An invalid, expired or already used
     link -- refusal. If another player confirmed the address before the link was followed -- refusal email_taken.
+    A new address that replaces a confirmed one is told to the old one (task 39.126, review of 39.116): an intruder who
+    followed a link before the owner shut them out has moved the account to their own address, and the owner learns it
+    there - the new address masked, no link, in the player's interface language.
     """
     row = await _consume(db, token, VERIFY)
     user = await db.get(User, row.user_id)
@@ -194,9 +197,32 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
         raise ApiError(400, "email_link_invalid")
     if await _taken(db, row.email, user.id):
         raise ApiError(409, "email_taken")
+    previous = user.email
     user.email = row.email
     await db.commit()
+    if previous and normalize(previous) != row.email:
+        await _tell_old_address(previous, user, "address_changed", address=masked(row.email))
     return user
+
+
+async def remove_address(db: AsyncSession, user: User) -> None:
+    """
+    Unbind the player's address (the caller checked the password or the guardian code): the reset and confirmation
+    letters already sent are spent (task 39.88), and the address hears of it (review of task 39.126) - else an intruder
+    could unlink the owner's address and bind their own after it with nobody told.
+    """
+    await spend_unused(db, user.id, RESET, VERIFY)
+    previous = user.email
+    user.email = None
+    await db.commit()
+    if previous:
+        await _tell_old_address(previous, user, "address_removed")
+
+
+async def _tell_old_address(previous: str, user: User, kind: mailer.Kind, **params: str) -> None:
+    """The notice to an address the account no longer has (task 39.126): no link, the player's interface language."""
+    subject, body = mailer.render(kind, user.language or "en", username=user.username, **params)
+    await mailer.send(previous, subject, body)
 
 
 async def request_reset_detached(email: str, language: str) -> None:
