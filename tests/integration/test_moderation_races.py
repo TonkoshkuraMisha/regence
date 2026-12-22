@@ -306,3 +306,70 @@ async def test_two_reports_about_a_podium_cheater_decided_at_once_rewrite_the_po
         awards = (await db.execute(select(ArenaAward.user_id).where(ArenaAward.arena_id == arena_id)
                                    .order_by(ArenaAward.place))).scalars().all()
     assert awards == podium
+
+
+async def test_two_cheater_decisions_sharing_an_arena_do_not_deadlock(pg, monkeypatch):
+    """
+    Task 39.111 (review of 39.110): A marks X, who took rating from V, so the ledger locks X and V; B marks Y, who played
+    in X's arena R. B locks R and writes the new podium, where V moves up: the award row's foreign key takes FOR KEY SHARE
+    on V's users row. With the ledger's FOR UPDATE that waited for A, while A waited for R - PostgreSQL broke the cycle
+    and one moderator got a 500. The ledger (and finish_game) lock players FOR NO KEY UPDATE now, which a foreign key
+    check does not wait for. B is held after locking R until A is queued on it, so the cycle is set up every time.
+    """
+    now = datetime.now(UTC)
+    async with pg() as db:
+        first = User(username="mod_g", hashed_password="x", **ACTING_MODERATOR)
+        second = User(username="mod_h", hashed_password="x", **ACTING_MODERATOR)
+        x = User(username="engine_x", hashed_password="x")
+        y = User(username="engine_y", hashed_password="x")
+        third = User(username="steady", hashed_password="x")
+        victim = User(username="robbed", hashed_password="x", blitz_rating=1490)
+        reporters = [User(username=f"onlooker_{n}", hashed_password="x") for n in range(2)]
+        arena = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(hours=2),
+                      ends_at=now - timedelta(hours=1), finished_at=now - timedelta(hours=1))
+        db.add_all([first, second, x, y, third, victim, *reporters, arena])
+        await db.flush()
+        for score, player in zip((9, 6, 4, 2), (y, x, third, victim), strict=True):
+            db.add(ArenaPlayer(arena_id=arena.id, user_id=player.id, score=score, games=3, wins=score // 2,
+                               rating=1500))
+        for place, player in enumerate((y, x, third), 1):
+            db.add(ArenaAward(arena_id=arena.id, place=str(place), user_id=player.id, category="blitz"))
+        db.add(Game(white_player_id=x.id, black_player_id=victim.id, status=GameStatus.COMPLETED, result="1-0",
+                    base_time_ms=180000, increment_ms=0, is_rated=True, white_rating_delta=10, black_rating_delta=-10))
+        reports = [Report(kind="player", reporter_id=reporters[0].id, target_id=x.id, reason="cheating"),
+                   Report(kind="player", reporter_id=reporters[1].id, target_id=y.id, reason="cheating")]
+        db.add_all(reports)
+        await db.commit()
+        arena_id, podium = arena.id, [third.id, victim.id]
+        mark_x, mark_y = (first.id, reports[0].id), (second.id, reports[1].id)
+
+    real = arena_awards._award
+    entered = asyncio.Event()
+    waited: list[bool] = []
+
+    async def hold_the_arena(db, arena, before):
+        # B, holding R, waits until A is queued on a lock (R) - A has locked X and V by then - and only then writes V's
+        # award, so the order that closed the cycle is the one the test runs.
+        if not entered.is_set():
+            entered.set()
+            waited.append(await _another_waits_on_a_lock(pg))
+        return await real(db, arena, before)
+
+    monkeypatch.setattr(arena_awards, "_award", hold_the_arena)
+
+    async def decide(moderator_id: int, report_id: int) -> str:
+        async with pg() as db:
+            await moderation.resolve(db, await db.get(User, moderator_id), report_id, "mark_cheater", "engine")
+            return "ok"
+
+    b = asyncio.create_task(decide(*mark_y))
+    await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
+    a = asyncio.create_task(decide(*mark_x))
+    assert await asyncio.gather(b, a) == ["ok", "ok"]
+    assert waited == [True]
+    async with pg() as db:
+        awards = (await db.execute(select(ArenaAward.user_id).where(ArenaAward.arena_id == arena_id)
+                                   .order_by(ArenaAward.place))).scalars().all()
+        refunded = await db.scalar(select(func.count()).select_from(RatingHistory).where(
+            RatingHistory.kind == "compensation", RatingHistory.user_id == podium[1]))
+    assert awards == podium and refunded == 1
