@@ -129,7 +129,11 @@ jobs:
           PGPASSWORD=ci_app_password psql -h localhost -U ci_app -d ci_migrations -c "SELECT count(*) FROM users"
           ! PGPASSWORD=ci_app_password psql -h localhost -U ci_app -d ci_migrations -v ON_ERROR_STOP=1               -c "CREATE TABLE intruder (id int)"
 
-      - name: Run pytest with coverage
+      # The tests run in three steps that add up to one coverage (22.12.2026: one process took 51-61 of this job's 75
+      # minutes). First the tests on real PostgreSQL and Redis (tests/integration): they share one database and one
+      # Redis database and recreate them per test, so they run in one process. Their coverage is kept for the next steps
+      # (--cov-report= writes no report, and the threshold is judged on the whole in the last one).
+      - name: Integration tests on real PostgreSQL and Redis, in one process
         env:
           REDIS_HOST: localhost
           REDIS_PORT: 6379
@@ -142,9 +146,43 @@ jobs:
           # Races against real PostgreSQL and Redis (tests/integration): FOR UPDATE, WATCH/MULTI.
           TEST_DATABASE_URL: postgresql+asyncpg://ci_user:ci_password@localhost:5432/ci_db
           TEST_REDIS_URL: redis://localhost:6379/15
+        run: |
+          python -m pytest -v tests/integration --cov --cov-report= --cov-fail-under=0
+
+      # Then the tests that assert a time budget (marker "serial"), also in one process: beside parallel workers they
+      # share a processor and count the neighbours' work as their own (22.12.2026: the Swiss round of 256 players took
+      # 30.7 s of its 30 there). tests/test_parallel_test_isolation.py requires the marker on every test that reads a
+      # measuring clock.
+      - name: Time budgets on a processor of their own, in one process
+        env:
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          SECRET_KEY: test_secret_key_for_ci_only
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_SERVER: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_DB: ci_db
+        run: |
+          python -m pytest -v -m serial --ignore=tests/integration --cov --cov-append --cov-report= --cov-fail-under=0
+
+      # Then the rest: each process has its own in-memory SQLite and Redis double (tests/conftest.py), so they run in a
+      # worker per processor (pytest-xdist), a whole file per worker at a time (--dist loadfile), and their coverage is
+      # appended to the first steps'. tests/test_parallel_test_isolation.py keeps the real services out of this step.
+      # The -m here replaces pytest.ini's, so it repeats "not perft_full" (the nightly perft set).
+      - name: Unit and API tests in parallel workers, with the coverage of both steps
+        env:
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          SECRET_KEY: test_secret_key_for_ci_only
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_SERVER: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_DB: ci_db
         # The coverage threshold (fail_under) is in pyproject.toml.
         run: |
-          python -m pytest -v --cov --cov-report=term --cov-report=json:coverage.json
+          python -m pytest -v -n auto --dist loadfile -m "not serial and not perft_full" --ignore=tests/integration --cov --cov-append --cov-report=term --cov-report=json:coverage.json
 
       # The total threshold hides a risk module losing its tests (task 43.17): each module of the risk zones keeps its
       # own floor, a ratchet in scripts/dev/coverage_floor.py.

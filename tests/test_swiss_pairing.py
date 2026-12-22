@@ -165,6 +165,7 @@ def test_the_tournament_rules_entry_point_still_gives_round_one_by_halves():
     assert rules.swiss_pairings([1, 2, 3, 4, 5, 6, 7, 8], []) == [(1, 5), (6, 2), (3, 7), (8, 4)]
 
 
+@pytest.mark.serial
 def test_a_round_of_256_players_is_quick_enough():
     # The largest custom Swiss (event_rules.FORMAT_MAX_PLAYERS); the round runs in a thread off the event loop.
     rng = random.Random(5)

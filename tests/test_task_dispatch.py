@@ -8,6 +8,8 @@ import asyncio
 import threading
 import time
 
+import pytest
+
 from src.services import task_dispatch
 from src.worker.tasks import analyze_game_task
 
@@ -37,6 +39,7 @@ async def test_publish_runs_in_a_thread(no_celery_publish):
     assert no_celery_publish == [7]
 
 
+@pytest.mark.serial
 async def test_slow_broker_does_not_block_event_loop(monkeypatch):
     release = threading.Event()
 
@@ -101,6 +104,7 @@ async def test_one_task_that_cannot_be_published_does_not_pause_the_others(monke
     task_dispatch.reset_broker_cooldown()
 
 
+@pytest.mark.serial
 async def test_background_scheduling_returns_immediately(monkeypatch):
     release = threading.Event()
     monkeypatch.setattr(task_dispatch, "_publish_analysis", lambda game_id: release.wait(5))

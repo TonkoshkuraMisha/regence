@@ -214,10 +214,16 @@ async def bot_users(db: AsyncSession, conferences: list[str]) -> dict[int, House
 class HouseBotRunner:
     """The loop that seats the bots in the arenas, pairs them and plays their moves (see the module description)."""
 
-    def __init__(self, rng: random.Random | None = None, think: ThinkFn = think_ms, worker_id: str = WORKER_ID):
-        """rng and think are replaced in tests (a fixed seed, no pauses); worker_id names this process for leadership."""
+    def __init__(self, rng: random.Random | None = None, think: ThinkFn = think_ms, worker_id: str = WORKER_ID,
+                 monotonic: Callable[[], float] = time.monotonic):
+        """
+        rng, think and monotonic are replaced in tests (a fixed seed, no pauses, a clock that stands still: a loaded
+        machine must not make the lead lapse while a bot thinks, CLAUDE.md 5.4); worker_id names this process for
+        leadership.
+        """
         self.rng = rng or random.Random()
         self.think = think
+        self.monotonic = monotonic
         self.worker_id = worker_id
         self._engine_slots = asyncio.Semaphore(BOT_ENGINE_SLOTS)
         # Until when (monotonic, s) this process may act as the leader: LEAD_FENCE_S after its last confirmed lead().
@@ -269,17 +275,17 @@ class HouseBotRunner:
         except Exception as exc:  # the bots' moves need Redis too: wait for it instead of playing blind
             logger.warning("House bots: leadership check failed, skipping a pass: %s", exc)
             held = False
-        self._lead_until = time.monotonic() + LEAD_FENCE_S if held else float("-inf")
+        self._lead_until = self.monotonic() + LEAD_FENCE_S if held else float("-inf")
         return held
 
     def leading(self) -> bool:
         """Whether the last confirmed lead is recent enough to act on (LEAD_FENCE_S)."""
-        return time.monotonic() < self._lead_until
+        return self.monotonic() < self._lead_until
 
     async def tick(self, now: datetime | None = None, mono: float | None = None) -> None:
         """One pass (see the module): refresh now and then, every open conference arena, then the bots' moves."""
         moment = now or datetime.now(UTC)
-        clock = time.monotonic() if mono is None else mono
+        clock = self.monotonic() if mono is None else mono
         # The moves come whatever happens to the pairing: a failure there must never leave a bot's clock running.
         try:
             await self._pairing_pass(moment, clock)
@@ -440,7 +446,7 @@ class HouseBotRunner:
         from src.services.engine_pool import engine_work
         from src.services.game_state import state_manager
 
-        started = time.monotonic()
+        started = self.monotonic()
         try:
             state = await state_manager.get_game_state(game_id)
             bot = self.bots.get(bot_id)
@@ -450,7 +456,7 @@ class HouseBotRunner:
             async with self._engine_slots:
                 with engine_work("bot_move"):
                     choice = await asyncio.to_thread(player.choose_move, str(state["board_fen"]))
-            spent_ms = (time.monotonic() - started) * 1000
+            spent_ms = (self.monotonic() - started) * 1000
             await asyncio.sleep(max(0.0, delay_ms - spent_ms) / 1000)
             if not self.leading():
                 self._thinking.pop(game_id, None)   # leadership lapsed while thinking: the leader plays this move
