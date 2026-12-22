@@ -351,6 +351,8 @@ export function useGameSocket({
     // sends nothing without a search, and the next search starts from zero.
     const drainRefusalsRef = useRef(0);
     const drainRepeatRef = useRef(0);
+    // This tab's join_queue went over the socket and has no answer yet (TabGames.joinPending, serverRefusal.ts).
+    const joinPendingRef = useRef(false);
     const settleDrainPause = () => {
         drainRefusalsRef.current = 0;
         drainRepeatRef.current += 1;
@@ -363,23 +365,34 @@ export function useGameSocket({
         setLobbyTab('lobby');
     }, [setIsSearching, setLobbyTab]);
     const stopSearching = useCallback(() => {
+        joinPendingRef.current = false;
         searchParamsRef.current = null;
         isSearchingRef.current = false;
         setIsSearching(false);
     }, [setIsSearching]);
+    // When the player last ended a search themselves (or a drain outlasted DRAIN_PATIENCE): a lobby poll already in flight
+    // may still list the withdrawn challenge, and resumeSearch must not bring it back. Monotonic (performance.now()),
+    // never ended before.
+    const searchEndedAtRef = useRef(Number.NEGATIVE_INFINITY);
     // Puts this very search back in the queue (a reconnect, the end of a drain); nothing once it ended or a game started.
     const rejoinSearch = useCallback(() => {
         const params = searchParamsRef.current;
-        if (params && isSearchingRef.current && !gameIdRef.current) gameSocket.send('join_queue', params);
+        if (!params || !isSearchingRef.current || gameIdRef.current) return;
+        joinPendingRef.current = true;
+        gameSocket.send('join_queue', params);
     }, [gameIdRef]);
-    // The server refused the join for a drain (SEARCH_PAUSING_CODES, task 39.130): the search stays on and joins again
-    // DRAIN_REJOIN_MS later unless the end of the drain (server_drain_ended) re-joined it first; past DRAIN_PATIENCE
-    // refusals in a row the whole site is stopping, and the search ends.
+    // The server refused this tab's join for a drain (SEARCH_PAUSING_CODES, task 39.130): the search stays on and joins
+    // again DRAIN_REJOIN_MS later unless the end of the drain (server_drain_ended) re-joined it first. Past DRAIN_PATIENCE
+    // refusals in a row the whole site is stopping: the search ends like a cancel - the server is told to drop any
+    // challenge it still holds, and a lobby poll still listing it does not bring it back (resumeSearch) - with the
+    // refusal's text left on the status line.
     const pauseSearchForDrain = useCallback(() => {
         if (!searchParamsRef.current || !isSearchingRef.current || gameIdRef.current) return;
         drainRefusalsRef.current += 1;
         if (drainRefusalsRef.current > DRAIN_PATIENCE) {
             stopSearching();
+            searchEndedAtRef.current = performance.now();
+            gameSocket.send('leave_queue', {});
             return;
         }
         const repeat = ++drainRepeatRef.current;
@@ -392,9 +405,6 @@ export function useGameSocket({
         settleDrainPause();
         rejoinSearch();
     }, [rejoinSearch]);
-    // When the player last ended a search themselves: a lobby poll already in flight may still list the withdrawn
-    // challenge, and resumeSearch must not bring it back. Monotonic (performance.now()), never ended before.
-    const searchEndedAtRef = useRef(Number.NEGATIVE_INFINITY);
     // How many polls in a row the server found no active game although one is running on screen (see MISSING_GAME_POLLS).
     const missingActivePollsRef = useRef(0);
 
@@ -681,6 +691,7 @@ export function useGameSocket({
 
         const handleQueueJoined = () => {
             queueAckRef.current = true;  // the socket delivered the join: no HTTP fallback (startMatchmaking)
+            joinPendingRef.current = false;
             settleDrainPause();          // the queue holds the challenge: a drain's pending repeat is not needed
         };
 
@@ -791,6 +802,7 @@ export function useGameSocket({
             const plan = refusalPlan(data, {
                 ownGame: gameIdRef.current, ownFinished: Boolean(gameOverResultRef.current), watching: spectatingRef.current,
                 askedToWatch: spectateAskedRef.current, shownVersion: stateVersionRef.current,
+                joinPending: joinPendingRef.current,
             });
             if (!plan) return;
             if (plan.showMessage && data.code) {
@@ -801,7 +813,10 @@ export function useGameSocket({
             if (plan.forgetWatchRequest) spectateAskedRef.current = null;
             if (plan.leaveWatchedGame) clearWatchedGame();
             if (plan.endSearch) stopSearching();
-            if (plan.pauseSearch) pauseSearchForDrain();
+            if (plan.pauseSearch) {
+                joinPendingRef.current = false;  // the refusal answered this tab's join
+                pauseSearchForDrain();
+            }
             if (plan.takeBackMove) {
                 clearPremove();
                 playAudio('illegal');
@@ -931,6 +946,7 @@ export function useGameSocket({
         // is gone (a sleeping laptop): if no game started and the search is still on after SOCKET_FALLBACK_MS, the join
         // goes over HTTP once (the server keeps one queue entry per player).
         if (gameSocket.isOnline()) {
+            joinPendingRef.current = true;
             gameSocket.send('join_queue', {...terms});
             queueAckRef.current = false;
             // Only while this very search is on (task 39.123): after a cancel, or a newer search - over HTTP too, which
