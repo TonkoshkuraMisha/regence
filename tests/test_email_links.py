@@ -430,3 +430,14 @@ async def test_an_address_letter_sent_before_log_out_everywhere_is_spent(client,
     assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
     await db_session.refresh(test_user_1)
     assert test_user_1.email == "alice@example.com"
+
+
+async def test_an_address_letter_sent_before_closing_the_account_is_spent(client, db_session, test_user_1,
+                                                                           token_user_1, outbox):
+    """Review of 39.116: closing the account after a leak ends the intruder's pending address as well."""
+    link = await _intruder_letter(client, db_session, test_user_1, token_user_1, outbox)
+    assert client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD}).status_code == 200
+    late = client.post(f"{API}/email/verify", json={"token": link})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.email == "alice@example.com"

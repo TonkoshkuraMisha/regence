@@ -95,6 +95,7 @@ from src.services import (
     account_names,
     auth_sessions,
     clubs,
+    email_links,
     google_oauth,
     league,
     mail_suppression,
@@ -475,6 +476,9 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     # The closed account's devices get no more notifications during the grace period (task 39.63); a restore lets the
     # player turn push on again.
     await web_push.forget_all(db, user.id)
+    # An address letter asked for before is spent (review of 39.116): an owner closing the account after a leak and
+    # restoring it later must not find an intruder's mailbox bound in between.
+    await email_links.spend_unused(db, user.id, email_links.VERIFY)
     await db.commit()
 
     # Fair-play sessions (ladder, tournament) and open WebSockets.
