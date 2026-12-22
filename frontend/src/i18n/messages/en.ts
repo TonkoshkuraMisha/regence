@@ -1813,6 +1813,7 @@ export const en = {
         oauth_expired: 'The sign-in took too long — please start again',
         oauth_account_closed: 'This account is closed or waiting for deletion',
         oauth_last_method: 'Add an e-mail first: without it you could not sign in after unlinking Google',
+        oauth_already_registered: 'This Google account already has an account here — sign in with Google',
         push_off: 'System notifications are not set up on this site',
         push_subscription_invalid: 'The browser gave an invalid push subscription',
         club_guardian_email_required: 'A child joins a club with a guardian’s consent: first link and confirm the guardian’s e-mail in Settings',
