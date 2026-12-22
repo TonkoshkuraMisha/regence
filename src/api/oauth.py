@@ -33,7 +33,7 @@ router = APIRouter(prefix="/auth/oauth", tags=["Authentication"],
                    dependencies=[Depends(rate_limit("oauth", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
 
 _CODES = {"oauth_off": status.HTTP_404_NOT_FOUND, "oauth_expired": status.HTTP_410_GONE,
-          "oauth_last_method": status.HTTP_409_CONFLICT}
+          "oauth_last_method": status.HTTP_409_CONFLICT, "oauth_already_registered": status.HTTP_409_CONFLICT}
 
 
 class SignupIn(AccountFields):
@@ -131,7 +131,10 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
     except DomainError as exc:
         await db.rollback()
         raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
-    await google_oauth.link(db, user, signup)
+    try:
+        await google_oauth.link(db, user, signup)
+    except DomainError as exc:
+        raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
     user = await registration.finish(db, user)
     # Ban evasion to a moderator, like a password registration (task 39.119: this channel used to skip it).
     await review_new_account(db, user, request)

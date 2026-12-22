@@ -44,6 +44,7 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core import constant_time
@@ -257,8 +258,19 @@ async def take_signup(token: str) -> JsonObject:
 
 
 async def link(db: AsyncSession, user: User, signup: JsonObject) -> None:
-    """Attach the Google identity of a completed sign-up to the new player (the caller commits)."""
+    """
+    Attach the Google identity of a completed sign-up to the new player (the caller commits). Written at once: another
+    sign-up of the same Google account (a second tab past Google's callback before either finished, task 39.121) meets
+    the one-account-one-player key here - it waits for the first to commit - and is refused oauth_already_registered
+    (the Google account has its player: sign in with Google) instead of username_taken at the commit. The new player is
+    already written (registration.create_account), so the key met here can only be the Google account's.
+    """
     db.add(OAuthIdentity(provider=PROVIDER, subject=signup["sub"], user_id=user.id))
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise DomainError("oauth_already_registered") from None
 
 
 async def free_email(db: AsyncSession, email: str) -> str | None:

@@ -289,3 +289,40 @@ async def test_a_google_sign_up_from_a_banned_players_address_is_reviewed(client
     new_id = (await db_session.execute(select(User.id).where(User.username == "fresh_face"))).scalar_one()
     reviews = (await db_session.execute(select(Report).where(Report.target_id == new_id))).scalars().all()
     assert [(r.kind, r.context) for r in reviews] == [("cheat_review", f"banned_same_address:{cheater.id}")]
+
+
+async def test_a_second_sign_up_of_the_same_google_account_is_told_to_sign_in(client, google, db_session):
+    """
+    Cold audit 22.12 (task 39.121): two tabs passed Google's callback before either finished signing up. The second
+    sign-up broke the one-Google-account-one-player key and was told username_taken - a code against its meaning.
+    """
+    tokens = []
+    for _ in range(2):
+        state, nonce = await _start(client)
+        google["id_token"] = _id_token(nonce)
+        tokens.append(_signup_token(_callback(client, state)))
+    first = client.post(f"{API}/google/signup", json={"token": tokens[0], "username": "annie", "accept_terms": True},
+                        cookies={google_oauth.SIGNUP_COOKIE: tokens[0]})
+    assert first.status_code == 200, first.text
+    second = client.post(f"{API}/google/signup", json={"token": tokens[1], "username": "annie2", "accept_terms": True},
+                         cookies={google_oauth.SIGNUP_COOKIE: tokens[1]})
+    assert second.status_code == 409 and second.json()["detail"]["code"] == "oauth_already_registered"
+
+
+async def test_a_sign_up_meeting_a_taken_address_at_its_write_is_told_email_taken(client, google, db_session,
+                                                                                  test_user_1, monkeypatch):
+    """Task 39.121: the address was free when checked and taken before the account was written (the race itself is
+    proved on PostgreSQL in tests/integration/test_google_signup_races.py); the refusal names the address."""
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    token = _signup_token(_callback(client, state))
+    test_user_1.email = "ann@example.org"
+    await db_session.commit()
+
+    async def checked_before_the_other_write(db, email):
+        return email
+
+    monkeypatch.setattr(google_oauth, "free_email", checked_before_the_other_write)
+    refused = client.post(f"{API}/google/signup", json={"token": token, "username": "annie", "accept_terms": True},
+                          cookies={google_oauth.SIGNUP_COOKIE: token})
+    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "email_taken"
