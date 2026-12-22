@@ -66,11 +66,30 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
+      # The Debian package is 64 MB (it carries the network). The runner's mirror usually sends it in seconds, but on
+      # 22.12.2026 it crawled at 48 kB/s twice - 22 and 19 minutes of a backend run. The .deb is kept in the Actions
+      # cache: a run on master saves it where every pull request reads it, so the mirror is asked only on a miss. A
+      # cached package that no longer installs (a new runner image) is fetched again; raise the key's suffix to save
+      # the new one.
+      - name: Cache the Stockfish package
+        uses: actions/cache@v6
+        with:
+          path: ~/stockfish-deb
+          key: stockfish-deb-${{ runner.os }}-${{ runner.arch }}-v1
+
       - name: Install Stockfish engine for Linux CI
         run: |
-          sudo apt-get update
-          sudo apt-get install -y stockfish
-          mkdir -p bin
+          mkdir -p ~/stockfish-deb bin
+          deb=$(ls ~/stockfish-deb/stockfish_*.deb 2>/dev/null | head -n 1)
+          if [ -z "$deb" ] || ! sudo apt-get install -y "$deb"; then
+            echo "Stockfish package: from the mirror"
+            rm -f ~/stockfish-deb/*.deb
+            sudo apt-get update
+            (cd ~/stockfish-deb && apt-get download stockfish)
+            sudo apt-get install -y ~/stockfish-deb/stockfish_*.deb
+          else
+            echo "Stockfish package: from the cache ($deb)"
+          fi
           if [ -f /usr/games/stockfish ]; then ln -sf /usr/games/stockfish bin/stockfish; fi
           if [ -f /usr/bin/stockfish ]; then ln -sf /usr/bin/stockfish bin/stockfish; fi
 
