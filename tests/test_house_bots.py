@@ -2,24 +2,39 @@
 House bots in the conference arenas (task 41.36, part 2; src/services/house_bots.py): the bots join a running arena, a
 person who found no one for HUMAN_WAIT_S gets the bot nearest to their rating through the arena's own pairing, the bot
 plays its move through the same make_move handler as a person, at most one bot-vs-bot game runs per conference, the
-"house_bots" switch stops new pairs, and a house bot's name cannot be registered.
+"house_bots" switch stops new pairs, and a house bot's name cannot be registered. A bot thinks by the rules of the bots'
+clock (src/services/bots/think_time.py, task 39.135): the game's control, its clock left, its rating and the position;
+when those rules say it runs out, it makes no move and the server's clock ends the game - its first move it always makes.
 """
 
 import random
 from datetime import UTC, datetime, timedelta
 
+import chess
 import pytest
 from sqlalchemy import func, select
 
 from src.models.active_game import ActiveGamePlayer
 from src.models.arena import Arena, ArenaGame, ArenaPlayer
+from src.models.game import Game
 from src.models.user import User
 from src.services import arena, house_bots, switches
+from src.services.bots.think_time import Clock, MoveSituation
 from src.services.game_state import state_manager
 
 
-def no_pause(ply: int, remaining_ms: int, increment_ms: int, rng: random.Random) -> int:
+def no_pause(situation: MoveSituation, clock: Clock, rating: int, rng: random.Random) -> int:
     return 0
+
+
+class Notifier:
+    """The timeout pass's notifier: the game_over sends go nowhere."""
+
+    async def send_personal_message(self, message, user_id):
+        return None
+
+    async def broadcast_to_spectators(self, game_id, message):
+        return None
 
 
 @pytest.fixture
@@ -71,13 +86,72 @@ def test_the_roster_and_the_choice_of_a_bot():
     assert len(set(house_bots.all_usernames())) == 30
 
 
-def test_thinking_time_follows_the_clock():
-    rng = random.Random(1)
-    assert all(700 <= house_bots.think_ms(4, 180_000, 2_000, rng) <= 2_500 for _ in range(20))
-    middle = [house_bots.think_ms(30, 120_000, 2_000, rng) for _ in range(50)]
-    assert all(house_bots.MIN_THINK_MS <= ms <= 30_000 for ms in middle)
-    assert all(250 <= house_bots.think_ms(40, 9_000, 2_000, rng) <= 900 for _ in range(20))   # time trouble
-    assert house_bots.think_ms(40, 20_000, 0, random.Random(3)) <= 5_000                    # never past a quarter
+async def test_a_bot_thinks_on_the_games_clock_by_its_rating_and_the_position(db_session, runner, running,
+                                                                              no_celery_publish):
+    """Task 39.135: the pause comes from the rules of the bots' clock, asked with the game's real terms."""
+    asked = []
+
+    def spy(situation, clock, rating, rng):
+        asked.append((situation, clock, rating))
+        return 0
+
+    sources = iter(["opening_book", "simulation"])
+
+    async def player(bot):
+        class Scripted:
+            def choose_move(self, fen):
+                board = chess.Board(fen)
+                return {"uci": next(iter(board.legal_moves)).uci(), "source": next(sources)}
+        return Scripted()
+
+    runner.think = spy
+    runner._player = player
+    await runner.tick(mono=0.0)                     # a bot-vs-bot game; white plays from its book
+    await runner.settle()
+    await runner.tick(mono=1.0)                     # black's own choice
+    await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    (white_move, white_clock, white_rating), (black_move, black_clock, black_rating) = asked
+    assert (white_rating, black_rating) == (runner.bots[game.white_id].rating, runner.bots[game.black_id].rating)
+    assert (white_clock.base_ms, white_clock.increment_ms) == (180_000, 2_000)
+    assert 170_000 < white_clock.left_ms <= 180_000 and 170_000 < black_clock.left_ms <= 180_000
+    assert (white_move.move_number, white_move.legal_moves, white_move.captures, white_move.book) == (1, 20, 0, True)
+    assert (black_move.move_number, black_move.book) == (1, False)
+
+
+async def test_a_bot_that_runs_out_makes_no_move_and_the_clock_ends_the_game(db_session, runner, running,
+                                                                             no_celery_publish):
+    """
+    Task 39.135: when the rules of the bots' clock say a bot runs out of time (as people of its strength sometimes do), it
+    makes no move, no later pass makes it for that position, and the server's clock gives the game to the opponent. Its
+    first move it makes anyway: a missing first move would abort the game, not lose it.
+    """
+    asked, slept = [], []
+
+    def past_the_clock(situation, clock, rating, rng):
+        asked.append(situation)
+        return clock.left_ms + 1
+
+    async def at_once(seconds):
+        slept.append(seconds)
+
+    runner.think = past_the_clock
+    runner.sleep = at_once                          # a pause past the clock must not be waited out by a move
+    for second in range(4):                         # white's and black's first moves, then white runs out
+        await runner.tick(mono=float(second))
+        await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    state = await state_manager.get_game_state(game.game_id)
+    assert len(state["moves_uci"].split()) == 2
+    assert state["status"] == "in_progress"
+    assert len(asked) == 3                          # the run-out position was asked once, not again on the next pass
+    assert slept == [0.0, 0.0]                      # the two first moves came at once, not after the model's pause
+
+    await state_manager.check_timeouts_once(Notifier(), now_ms=state_manager.clock.now_ms() + 10 * 60_000)
+    await state_manager.settle_followups()
+    row = await db_session.get(Game, game.game_id)
+    await db_session.refresh(row)
+    assert (row.result, row.termination) == ("0-1", "timeout")
 
 
 def test_bot_vs_bot_games_are_games_seen_twice():
