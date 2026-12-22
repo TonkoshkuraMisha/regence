@@ -16,27 +16,14 @@ from src.core.config import settings
 from src.core.errors import ApiError
 from src.models.user import User
 from src.services import account
+from tests.lock_probe import LOCK_WAIT_S, another_waits_on_a_lock
 
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set (real PostgreSQL required)"),
 ]
 
-LOCK_WAIT_S = 10.0     # how long a test waits to see the competing session queued on a lock
-LOCK_POLL_S = 0.05
 
-
-async def _another_waits_on_a_lock(pg) -> bool:
-    """Whether another session of this database is queued on a lock within LOCK_WAIT_S (pg_stat_activity)."""
-    from sqlalchemy import text
-
-    async with pg() as probe:
-        for _ in range(int(LOCK_WAIT_S / LOCK_POLL_S)):
-            if await probe.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                                       "AND datname = current_database()")):
-                return True
-            await asyncio.sleep(LOCK_POLL_S)
-    return False
 
 
 async def _due_account(pg, name: str) -> int:
@@ -83,7 +70,7 @@ async def test_a_restore_during_the_erasure_waits_and_is_refused(pg, monkeypatch
 
     async def hold_while_erasing(db, user, now=None):
         entered.set()
-        waited.append(await _another_waits_on_a_lock(pg))
+        waited.append(await another_waits_on_a_lock(pg))
         await real(db, user, now)
 
     monkeypatch.setattr(account, "anonymise", hold_while_erasing)

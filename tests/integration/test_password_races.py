@@ -15,32 +15,15 @@ import pytest
 from src.core.security import check_password, get_password_hash
 from src.models.user import User
 from src.services import auth_sessions, email_links
+from tests.lock_probe import another_waits_on_a_lock
 
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set (real PostgreSQL required)"),
 ]
 
-LOCK_WAIT_S = 10.0     # how long a test waits to see the competing session queued on a lock
-LOCK_POLL_S = 0.05
 OWNER_PASSWORD = "the-owners-fresh-pass"
 
-
-async def another_waits_on_a_lock(pg) -> bool:
-    """Whether another session of this database is queued on a lock within LOCK_WAIT_S (pg_stat_activity)."""
-    from sqlalchemy import text
-
-    async with pg() as probe:
-        for _ in range(int(LOCK_WAIT_S / LOCK_POLL_S)):
-            waiting = await probe.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                                              "AND datname = current_database()"))
-            # pg_stat_activity is read once per transaction: without ending it, a waiter that queues after the first
-            # look is never seen.
-            await probe.rollback()
-            if waiting:
-                return True
-            await asyncio.sleep(LOCK_POLL_S)
-    return False
 
 
 async def _player(pg, name: str) -> tuple[int, str, str]:
