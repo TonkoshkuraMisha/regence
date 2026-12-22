@@ -19,6 +19,7 @@ def test_client_retries_are_bounded_and_immediate():
     assert retry._backoff.compute(1) == 0
 
 
+@pytest.mark.serial
 async def test_unreachable_redis_fails_within_a_few_timeouts():
     with socket.socket() as probe:  # guaranteed free port
         probe.bind(("127.0.0.1", 0))

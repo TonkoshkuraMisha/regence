@@ -19,7 +19,10 @@ SIGNALS = (signals.setup_logging, signals.task_prerun, signals.task_postrun, sig
 
 
 def _our_tasks():
-    return [task for name, task in celery_app.tasks.items() if task.__module__.startswith("src.")]
+    # Sorted by name: the app registers some tasks in an order that changes with Python's string hashing, and every
+    # parallel worker (pytest-xdist, CI) must collect the same tests in the same order or the run stops before it starts.
+    tasks = [task for task in celery_app.tasks.values() if task.__module__.startswith("src.")]
+    return sorted(tasks, key=lambda task: task.name)
 
 
 def test_there_are_tasks_to_check():

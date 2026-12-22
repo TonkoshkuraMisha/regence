@@ -323,6 +323,7 @@ def test_finished_game_reports_no_motifs():
     assert facts.created == [] and facts.allowed == []
 
 
+@pytest.mark.serial
 def test_detection_is_fast_enough_for_every_move_of_a_game():
     """Game review calls the detector on every ply; in a busy position it finishes within a fraction of a second."""
     board = chess.Board("r1bq1rk1/pp2bppp/2n1pn2/2pp4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 8")
