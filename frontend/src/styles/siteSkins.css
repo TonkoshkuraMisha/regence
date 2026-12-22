@@ -1,0 +1,374 @@
+/* --- FILE: frontend/src/styles/siteSkins.css --- */
+/* The site skins (owner decision 14.12.2026; task 48.21 - six colour skins and, owner request 22.12.2026, seven style
+   skins that also set the headings' face and the corners' radius). config/siteSkin.ts loads this file as its own chunk
+   when a skin other than the default is chosen, and the settings load it for their previews; the default skin needs
+   nothing from here - its values are the @theme defaults of index.css. The base layer comes after Tailwind's theme
+   layer, so these values win over the defaults. siteSkin.test.ts checks that the classic block equals the @theme
+   defaults, that every skin repaints the same colour tokens, the room colours index.css keeps, and the contrast of
+   every text on every surface. */
+@layer base {
+    [data-skin="classic"] {
+        --color-boxwood-light: #F5DEB3;
+        --color-boxwood: #E6C998;
+        --color-boxwood-dark: #D0A972;
+        --color-acacia-light: #7A4B31;
+        --color-acacia: #5C3A21;
+        --color-acacia-dark: #3D2314;
+        --color-room-light: #4A3B32;
+        --color-room: #2C221C;
+        --color-room-dark: #1A120B;
+        --color-amber-50: oklch(98.7% 0.022 95.277);
+        --color-amber-100: oklch(96.2% 0.059 95.617);
+        --color-amber-200: oklch(92.4% 0.12 95.746);
+        --color-amber-300: oklch(87.9% 0.169 91.605);
+        --color-amber-400: oklch(82.8% 0.189 84.429);
+        --color-amber-500: oklch(76.9% 0.188 70.08);
+        --color-amber-600: oklch(66.6% 0.179 58.318);
+        --color-amber-700: oklch(55.5% 0.163 48.998);
+        --color-amber-800: oklch(47.3% 0.137 46.201);
+        --color-amber-900: oklch(41.4% 0.112 45.904);
+        --color-amber-950: oklch(27.9% 0.077 45.635);
+    }
+
+    /* "Calm charcoal" (owner, 13.12.2026: "more professional"): surfaces a warm charcoal instead of saturated brown, text
+       a warm ivory instead of wheat yellow, and the one accent brass instead of the orange-leaning amber - headings
+       (200-300) soft brass, links and active tabs (400-500) brass, filled buttons (600-700) deep brass. */
+    [data-skin="calm"] {
+        --color-boxwood-light: #EDE4D3;
+        --color-boxwood: #D2C4AC;
+        --color-boxwood-dark: #AE9F86;
+        --color-acacia-light: #3A3027;
+        --color-acacia: #241D17;
+        --color-acacia-dark: #15110D;
+        --color-room-light: #2E2720;
+        --color-room: #1A1612;
+        --color-room-dark: #110E0B;
+        --color-amber-50: #FBF7EC;
+        --color-amber-100: #F4EAD0;
+        --color-amber-200: #E9D6A8;
+        --color-amber-300: #DDBF7E;
+        --color-amber-400: #D0A85A;
+        --color-amber-500: #C0923F;
+        --color-amber-600: #A47A33;
+        --color-amber-700: #86622A;
+        --color-amber-800: #6A4D24;
+        --color-amber-900: #4F3A1E;
+        --color-amber-950: #2B1F11;
+    }
+
+    /* "Forest" (task 48.21, owner request 15.12.2026: 5-8 skins, each comfortable for long play and reading): dark green-grey
+       surfaces, a light sage-white text and a soft green accent - calm for the eyes at night. */
+    [data-skin="forest"] {
+        --color-boxwood-light: #E8EFE6;
+        --color-boxwood: #C9D5C6;
+        --color-boxwood-dark: #A3B2A0;
+        --color-acacia-light: #2D3B33;
+        --color-acacia: #1C2721;
+        --color-acacia-dark: #111A15;
+        --color-room-light: #24302A;
+        --color-room: #151D19;
+        --color-room-dark: #0E1411;
+        --color-amber-50: #F1F8EE;
+        --color-amber-100: #DDEFD6;
+        --color-amber-200: #BFE0B2;
+        --color-amber-300: #9CCD8B;
+        --color-amber-400: #7DB86B;
+        --color-amber-500: #62A052;
+        --color-amber-600: #4C8540;
+        --color-amber-700: #3B6B32;
+        --color-amber-800: #2E5427;
+        --color-amber-900: #23401F;
+        --color-amber-950: #142612;
+    }
+
+    /* "Slate" (48.21): a cool blue-grey - surfaces of slate, a light grey-blue text, a steel-blue accent. */
+    [data-skin="slate"] {
+        --color-boxwood-light: #E6EBF2;
+        --color-boxwood: #C3CCD8;
+        --color-boxwood-dark: #9AA6B5;
+        --color-acacia-light: #2A3542;
+        --color-acacia: #1A222C;
+        --color-acacia-dark: #10161D;
+        --color-room-light: #222B36;
+        --color-room: #141A22;
+        --color-room-dark: #0D1117;
+        --color-amber-50: #EEF5FC;
+        --color-amber-100: #D6E6F7;
+        --color-amber-200: #B0CEF0;
+        --color-amber-300: #88B4E6;
+        --color-amber-400: #6A9DDB;
+        --color-amber-500: #4F86CC;
+        --color-amber-600: #3E6EB0;
+        --color-amber-700: #335A91;
+        --color-amber-800: #2A4A77;
+        --color-amber-900: #223B5E;
+        --color-amber-950: #142338;
+    }
+
+    /* "Midnight" (48.21): deep navy surfaces with a warm ivory text and a gold accent - cool room, warm light. */
+    [data-skin="midnight"] {
+        --color-boxwood-light: #F1EBDD;
+        --color-boxwood: #D6CDBA;
+        --color-boxwood-dark: #ADA58F;
+        --color-acacia-light: #262E4E;
+        --color-acacia: #181E36;
+        --color-acacia-dark: #0E1222;
+        --color-room-light: #1E2440;
+        --color-room: #111527;
+        --color-room-dark: #0B0E1A;
+        --color-amber-50: #FDF8E8;
+        --color-amber-100: #F8EDC6;
+        --color-amber-200: #F0DB94;
+        --color-amber-300: #E6C665;
+        --color-amber-400: #D9B044;
+        --color-amber-500: #C49530;
+        --color-amber-600: #A67A26;
+        --color-amber-700: #87621F;
+        --color-amber-800: #6C4E1B;
+        --color-amber-900: #523C16;
+        --color-amber-950: #2E210B;
+    }
+
+    /* "High contrast" (48.21): black surfaces, white text, a bright yellow accent - every text token reaches WCAG AAA
+       (7:1) on every surface, for weak eyes and bright rooms. Filled buttons stay a dark olive so white text reads. */
+    [data-skin="contrast"] {
+        --color-boxwood-light: #FFFFFF;
+        --color-boxwood: #F2F2F2;
+        --color-boxwood-dark: #D9D9D9;
+        --color-acacia-light: #2E2E2E;
+        --color-acacia: #141414;
+        --color-acacia-dark: #050505;
+        --color-room-light: #1F1F1F;
+        --color-room: #0A0A0A;
+        --color-room-dark: #000000;
+        --color-amber-50: #FFFDE6;
+        --color-amber-100: #FFF8B8;
+        --color-amber-200: #FFF07A;
+        --color-amber-300: #FFE740;
+        --color-amber-400: #FFDD00;
+        --color-amber-500: #F0C800;
+        --color-amber-600: #8F7200;
+        --color-amber-700: #6B5500;
+        --color-amber-800: #574500;
+        --color-amber-900: #403300;
+        --color-amber-950: #241C00;
+    }
+
+    /* "Art Deco" (task 48.21, owner request 22.12.2026: at least ten skins in different design styles): onyx surfaces, ivory
+       text and a champagne-gold accent; headings in Playfair Display, a high-contrast display serif of the 1920s posters,
+       and nearly square corners - the sharp lines of the style. */
+    [data-skin="deco"] {
+        --color-boxwood-light: #F4EBDD;
+        --color-boxwood: #E2D3BA;
+        --color-boxwood-dark: #C7B492;
+        --color-acacia-light: #2F2B26;
+        --color-acacia: #1A1816;
+        --color-acacia-dark: #0F0E0D;
+        --color-room-light: #24211E;
+        --color-room: #121110;
+        --color-room-dark: #080807;
+        --color-amber-50: #FBF6E9;
+        --color-amber-100: #F5EACB;
+        --color-amber-200: #EBD8A2;
+        --color-amber-300: #E0C47C;
+        --color-amber-400: #D4AF5A;
+        --color-amber-500: #C39A42;
+        --color-amber-600: #A07E34;
+        --color-amber-700: #7E6328;
+        --color-amber-800: #634D1F;
+        --color-amber-900: #4A3A17;
+        --color-amber-950: #2A210D;
+        --font-serif: 'Playfair Display Variable', Georgia, 'Times New Roman', serif;
+        --radius: 1px;
+        --radius-xs: 0px;
+        --radius-sm: 1px;
+        --radius-md: 2px;
+        --radius-lg: 3px;
+        --radius-xl: 4px;
+        --radius-2xl: 6px;
+    }
+
+    /* "Bauhaus" (48.21, 22.12): graphite surfaces, off-white text and one signal red, as the school's posters; headings
+       in Jost, a geometric sans after Futura, and square corners - form follows function. */
+    [data-skin="bauhaus"] {
+        --color-boxwood-light: #F3F1EC;
+        --color-boxwood: #DEDBD3;
+        --color-boxwood-dark: #BDB9AF;
+        --color-acacia-light: #3A3A3C;
+        --color-acacia: #242426;
+        --color-acacia-dark: #171718;
+        --color-room-light: #2C2C2E;
+        --color-room: #18181A;
+        --color-room-dark: #0E0E0F;
+        --color-amber-50: #FFF4F0;
+        --color-amber-100: #FFE5DC;
+        --color-amber-200: #FFC9B8;
+        --color-amber-300: #FFA48A;
+        --color-amber-400: #FF8060;
+        --color-amber-500: #F05A35;
+        --color-amber-600: #D2401F;
+        --color-amber-700: #A93018;
+        --color-amber-800: #872714;
+        --color-amber-900: #661E10;
+        --color-amber-950: #3A1109;
+        --font-serif: 'Jost Variable', 'Century Gothic', 'Avenir Next', sans-serif;
+        --radius: 0px;
+        --radius-xs: 0px;
+        --radius-sm: 0px;
+        --radius-md: 0px;
+        --radius-lg: 0px;
+        --radius-xl: 0px;
+        --radius-2xl: 0px;
+    }
+
+    /* "Nordic" (48.21, 22.12): fjord blue-grey surfaces, frost-white text and a glacier-teal accent, with soft round
+       corners and the friendly rounded Nunito in the headings - Scandinavian calm. */
+    [data-skin="nordic"] {
+        --color-boxwood-light: #ECF1F4;
+        --color-boxwood: #CBD5DC;
+        --color-boxwood-dark: #A7B4BE;
+        --color-acacia-light: #34414C;
+        --color-acacia: #222C35;
+        --color-acacia-dark: #161D24;
+        --color-room-light: #2A343E;
+        --color-room: #172028;
+        --color-room-dark: #0F151B;
+        --color-amber-50: #EAFBF8;
+        --color-amber-100: #C9F2EC;
+        --color-amber-200: #9FE5DB;
+        --color-amber-300: #72D4C8;
+        --color-amber-400: #4EC0B3;
+        --color-amber-500: #35A497;
+        --color-amber-600: #2A8479;
+        --color-amber-700: #21675F;
+        --color-amber-800: #1B524C;
+        --color-amber-900: #153F3B;
+        --color-amber-950: #0B2522;
+        --font-serif: 'Nunito Variable', 'Segoe UI', system-ui, sans-serif;
+        --radius: 0.375rem;
+        --radius-xs: 0.25rem;
+        --radius-sm: 0.375rem;
+        --radius-md: 0.625rem;
+        --radius-lg: 0.875rem;
+        --radius-xl: 1.25rem;
+        --radius-2xl: 1.5rem;
+    }
+
+    /* "Ink and vermilion" (48.21, 22.12): the Japanese ink painting - warm ink-black surfaces, rice-paper text and a
+       vermilion seal accent; a quiet book serif (Lora) in the headings and small corners. */
+    [data-skin="sumi"] {
+        --color-boxwood-light: #F2ECE1;
+        --color-boxwood: #DCD3C3;
+        --color-boxwood-dark: #BBB09D;
+        --color-acacia-light: #3A3532;
+        --color-acacia: #24211F;
+        --color-acacia-dark: #171514;
+        --color-room-light: #2B2725;
+        --color-room: #191716;
+        --color-room-dark: #0F0E0D;
+        --color-amber-50: #FFF3EF;
+        --color-amber-100: #FFE1D6;
+        --color-amber-200: #FFC0AA;
+        --color-amber-300: #FF9C80;
+        --color-amber-400: #F67B5C;
+        --color-amber-500: #E05A3A;
+        --color-amber-600: #C2452A;
+        --color-amber-700: #9E3620;
+        --color-amber-800: #7E2B1A;
+        --color-amber-900: #5E2114;
+        --color-amber-950: #36130B;
+        --font-serif: 'Lora Variable', Georgia, serif;
+        --radius: 2px;
+        --radius-xs: 1px;
+        --radius-sm: 2px;
+        --radius-md: 3px;
+        --radius-lg: 4px;
+        --radius-xl: 6px;
+        --radius-2xl: 8px;
+    }
+
+    /* "Illuminated manuscript" (48.21, 22.12): oxblood surfaces, parchment text and a gold-leaf accent; headings in
+       Cormorant Garamond, a Renaissance book face. */
+    [data-skin="manuscript"] {
+        --color-boxwood-light: #F3E7CF;
+        --color-boxwood: #E2D0AE;
+        --color-boxwood-dark: #C8B28A;
+        --color-acacia-light: #5A2A2C;
+        --color-acacia: #3E1C1E;
+        --color-acacia-dark: #2A1213;
+        --color-room-light: #3A2224;
+        --color-room: #231415;
+        --color-room-dark: #160C0D;
+        --color-amber-50: #FFF9E5;
+        --color-amber-100: #FCEFC0;
+        --color-amber-200: #F6DE8A;
+        --color-amber-300: #EECB5A;
+        --color-amber-400: #E2B53A;
+        --color-amber-500: #C99A28;
+        --color-amber-600: #A67D20;
+        --color-amber-700: #81611A;
+        --color-amber-800: #654C15;
+        --color-amber-900: #4B3910;
+        --color-amber-950: #2A2009;
+        --font-serif: 'Cormorant Garamond Variable', Garamond, Georgia, serif;
+    }
+
+    /* "Terminal" (48.21, 22.12): a green-black screen, pale phosphor text and a phosphor-green accent; headings in
+       JetBrains Mono and square corners - the look of a console, with body text kept in the readable sans. */
+    [data-skin="terminal"] {
+        --color-boxwood-light: #E3F2E6;
+        --color-boxwood: #BFD8C4;
+        --color-boxwood-dark: #97B79E;
+        --color-acacia-light: #23332A;
+        --color-acacia: #142019;
+        --color-acacia-dark: #0B140F;
+        --color-room-light: #1A261F;
+        --color-room: #0C1510;
+        --color-room-dark: #060B08;
+        --color-amber-50: #EDFFF1;
+        --color-amber-100: #C9FFD5;
+        --color-amber-200: #98F7AE;
+        --color-amber-300: #66EB88;
+        --color-amber-400: #3ED968;
+        --color-amber-500: #22BD4E;
+        --color-amber-600: #1A983E;
+        --color-amber-700: #137531;
+        --color-amber-800: #0F5C27;
+        --color-amber-900: #0B441D;
+        --color-amber-950: #062610;
+        --font-serif: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace;
+        --radius: 0px;
+        --radius-xs: 0px;
+        --radius-sm: 0px;
+        --radius-md: 1px;
+        --radius-lg: 2px;
+        --radius-xl: 2px;
+        --radius-2xl: 3px;
+    }
+
+    /* "Royal velvet" (48.21, 22.12): deep purple velvet surfaces, lavender-white text and a warm gold accent; headings
+       in Playfair Display - a ceremonial hall. */
+    [data-skin="royal"] {
+        --color-boxwood-light: #F1EAF6;
+        --color-boxwood: #D9CCE3;
+        --color-boxwood-dark: #B7A6C6;
+        --color-acacia-light: #46305A;
+        --color-acacia: #2E1E3D;
+        --color-acacia-dark: #1F1329;
+        --color-room-light: #33233F;
+        --color-room: #1E1426;
+        --color-room-dark: #130C19;
+        --color-amber-50: #FFF8E6;
+        --color-amber-100: #FDEBC0;
+        --color-amber-200: #F8D88A;
+        --color-amber-300: #F1C25C;
+        --color-amber-400: #E7AB3A;
+        --color-amber-500: #D29227;
+        --color-amber-600: #AF761E;
+        --color-amber-700: #8A5C18;
+        --color-amber-800: #6C4814;
+        --color-amber-900: #50360F;
+        --color-amber-950: #2D1E08;
+        --font-serif: 'Playfair Display Variable', Georgia, serif;
+    }
+}

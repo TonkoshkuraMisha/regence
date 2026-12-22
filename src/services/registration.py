@@ -129,10 +129,24 @@ async def create_account(db: AsyncSession, fields: AccountFields, hashed_passwor
     try:
         await db.flush()
     except IntegrityError:
-        # Parallel registration of the same name (in another case) - the unique index in the DB.
+        # A parallel registration took the name (in another case) or the address meanwhile - the unique keys in the DB.
         await db.rollback()
-        raise ApiError(status.HTTP_400_BAD_REQUEST, "username_taken") from None
+        raise await _refusal_of_conflict(db, fields.username, email) from None
     return new_user
+
+
+async def _refusal_of_conflict(db: AsyncSession, username: str, email: str | None) -> ApiError:
+    """
+    The refusal for a new account that met a unique key of the users table (cold audit 22.12, task 39.121: every key
+    answered username_taken, an address taken by a parallel Google sign-up included). Read again after the rollback - the
+    other account is committed by then, it is what broke the key: email_taken when the name is still free and another
+    player now has the address; username_taken otherwise (a parallel registration of the same name).
+    """
+    address_taken = email is not None and not await name_taken(db, username) and await db.scalar(
+        select(User.id).where(User.email == email)) is not None
+    if address_taken:
+        return ApiError(status.HTTP_409_CONFLICT, "email_taken")    # the status the code has everywhere (email_links)
+    return ApiError(status.HTTP_400_BAD_REQUEST, "username_taken")
 
 
 async def finish(db: AsyncSession, user: User) -> User:
@@ -140,8 +154,9 @@ async def finish(db: AsyncSession, user: User) -> User:
     try:
         await db.commit()
     except IntegrityError:
+        username, email = user.username, user.email
         await db.rollback()
-        raise ApiError(status.HTTP_400_BAD_REQUEST, "username_taken") from None
+        raise await _refusal_of_conflict(db, username, email) from None
     await db.refresh(user)
     await product_metrics.record_event(db, user.id, product_metrics.REGISTERED)
     await db.commit()

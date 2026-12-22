@@ -29,8 +29,23 @@ authors and licences are as in its [COPYING.md](https://github.com/lichess-org/l
 | `shapes` | flugsio | CC-BY-SA-4.0 |
 | `lewis` | regence, own drawing inspired by the 12th-century Lewis chessmen (public domain); `scripts/build_lewis_pieces.py` | CC0-1.0 |
 
-Player avatars (task 18.4) are pieces of the `lewis` set on a coloured background (`frontend/src/components/PlayerAvatar.tsx`);
-the external avatar service (DiceBear) is no longer used.
+Player avatars (task 18.4; task 48.30) are pictures bundled with the site on a coloured background
+(`frontend/src/config/avatars.ts`, `frontend/src/components/PlayerAvatar.tsx`): a piece of any piece set above except
+`shapes` (licences as in the table), or an illustrated portrait. The portraits are drawn once from free avatar styles of
+DiceBear (`@dicebear/core`, MIT; `@dicebear/styles`, each style under its artist's licence, LICENSE.md of the package) by
+`frontend/scripts/build-avatars.mjs` and served from our own server; no outside avatar service is called and no player's
+name leaves the site.
+
+| Folder `frontend/public/assets/avatars/` | Style and artist | Licence |
+|---|---|---|
+| `lorelei/` | "Lorelei" by Lisa Wischofsky (https://www.figma.com/community/file/1198749693280469639) | CC0-1.0 |
+| `notionists/` | "Notionists" by Zoish (https://heyzoish.gumroad.com/l/notionists) | CC0-1.0 |
+| `peeps/` | "Open Peeps" by Pablo Stanley (https://www.openpeeps.com/) | CC0-1.0 |
+| `adventurer/` | "Adventurer" by Lisa Wischofsky (https://www.figma.com/community/file/1184595184137881796) | CC-BY-4.0 |
+| `micah/` | "Micah" (Avatar Illustration System) by Micah Lanier (https://www.figma.com/community/file/829741575478342595) | CC-BY-4.0 |
+
+The `adventurer/` and `micah/` portraits are remixes (a choice of their parts by `build-avatars.mjs`) of the works above,
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 
 App icons (task 24.2, `frontend/public/icons/`: `icon.svg`, PNG 192/512, maskable, `apple-touch-icon.png`) — the
 knight of the `rhosgfx` set (CC0-1.0) on regence's own background and frame; built by `scripts/dev/build_pwa_icons.mjs`.
@@ -151,7 +166,11 @@ Removed: `Move.mp3`, `Capture.mp3`, `GenericNotify.mp3` (lichess sounds that its
 Full lists — `uv.lock` and `frontend/package.json`. Main ones: FastAPI, SQLAlchemy, Pydantic, Celery,
 redis-py (MIT / BSD), NetworkX (BSD-3-Clause, the Swiss pairing matching); React, React Router, Tailwind CSS, Recharts, date-fns (MIT); lucide (ISC); chess.js
 (BSD-2-Clause); **python-chess (GPL-3.0)**. Interface font: Inter by Rasmus Andersson, bundled from
-`@fontsource-variable/inter` (SIL Open Font License 1.1).
+`@fontsource-variable/inter` (SIL Open Font License 1.1). Heading faces of the style skins (task 48.21; the font files
+download only when a page shows their skin or the skin previews), all under the SIL Open Font License 1.1 and bundled from
+`@fontsource-variable/*`: Playfair Display by Claus Eggers Sørensen (Art Deco, Royal velvet), Jost by Owen Earl
+(Bauhaus), Nunito by Vernon Adams, Cyreal and Jacques Le Bailly (Nordic), Lora by Cyreal (Ink and vermilion), Cormorant
+Garamond by Christian Thalmann (Illuminated manuscript), JetBrains Mono by JetBrains (Terminal).
 
 Information on the binary format of teaching databases (move encoding tables) for `src/services/cbh_reader.py` was
 taken from the open converter [cbh2pgn](https://github.com/asdfjkl/cbh2pgn) — © 2022 Dominik Klein, MIT licence. The

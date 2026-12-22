@@ -41,8 +41,13 @@ summary. During the beta, sign-up may need an invite code.
 - **Age.** Players aged 16 and older register themselves. A younger player is registered by a parent or guardian in
   **kid mode** (section 13), with a guardian code.
 - **Sign-in with Google** works when it is enabled on the site; an account with the same confirmed e-mail is linked
-  automatically.
-- **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered.
+  automatically. Changing or resetting the password, or changing or unlinking the e-mail, unlinks Google (yours too);
+  signing in with Google again links it back when Google's address is the account's. If someone else changed your
+  e-mail, put yours back: their Google is unlinked and cannot link again, while a password change alone would let it
+  link again through their address.
+- **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered. When a new address
+  replaces a confirmed one or is unlinked, the old address gets a letter saying so (no link; a new address is partly
+  hidden).
 - Two optional questions (how long you play, how strong you are) only set your starting point. Your starting rating
   is provisional for the first 30 games in each time control; until then it carries a "?" in the header, on the
   profile (yours and anyone's) beside each player's name in a game, on a lobby
@@ -349,6 +354,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 - **Profile** (`/profile/<name>`): ratings, games, trophies and achievements, the activity calendar. Marks after a
   name: a cup for a podium place in the last 24 hours, a wreath for a supporter.
+- **Avatar** (Settings -> Avatar): a "Pieces" tab - any piece of the site's illustrated piece sets - and a "People"
+  tab - illustrated portraits in five drawing styles (24 each); then one of eight background colours. Until you choose,
+  the avatar is a piece picked from your name. All pictures come from the site itself.
 - **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - on the site, blue -
   playing (a click opens the game to watch), a hollow ring - offline. Only signed-in players see the dots. Settings ->
   Avatar -> "Show my online status" hides yours from everyone else. It hides the dot only: a game you are playing is
@@ -394,7 +402,7 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 **Settings** (`/settings`):
 
-- **Appearance:** the site's colours - "Classic wood" (the default) or "Calm charcoal"; board colours and textures, piece sets, theme bundles, backgrounds, sounds; move list in letters or
+- **Appearance:** the site's colours - "Classic wood" (the default), "Calm charcoal", "Forest", "Slate", "Midnight", "High contrast", and seven style skins that also change the headings' typeface and the corners - "Art Deco", "Bauhaus", "Nordic", "Ink and vermilion", "Illuminated manuscript", "Terminal", "Royal velvet" (every text reaches at least WCAG AA on every surface, "High contrast" AAA); board colours and textures, piece sets, theme bundles, backgrounds, sounds; move list in letters or
   figurines.
 - **Language:** English or Ukrainian.
 - **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.

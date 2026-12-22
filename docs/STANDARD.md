@@ -1449,6 +1449,15 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 22.12.2026 - A sign-in method linked through a secret must end when that secret changes: Google, linked through the
+  confirmed address, outlived a password change, a reset and the owner taking the address back, so an intruder who had
+  bound their mailbox kept signing in. Every writer of a password hash or an address now unlinks Google or names why
+  not. (39.117, cold audit 22.12) Guard: `tests/test_secret_changes_unlink_google.py`.
+- 22.12.2026 - A single-page app serves the same index.html on every address: a page-specific tag written there (the
+  canonical address, hreflang) is wrong on every page but the home page, and a made-up address answers 200 with a copy
+  of the home page. Page tags are set per page by the client, and the web server must know the app's routes to answer
+  the rest with 404. (48.25, found by the owner on the live site 19.12) Guard: `tests/test_page_meta.py`,
+  `tests/test_spa_routes.py`.
 - 22.12.2026 - Two integration runs at once share TEST_DATABASE_URL: each recreates the schema, so they break each
   other with failures that look like a regression. Run one integration suite at a time per test database. (39.122)
   Guard: none - a local habit; CI runs one suite per job.

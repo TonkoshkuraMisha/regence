@@ -233,17 +233,6 @@ export interface UseBotGameResult {
     /** Bot name for the status line: translated at display time (for a workshop opponent, its own name). */
     botNameParam: (id: BotOpponentId) => StatusParam;
     /**
-     * Saves a finished game (POST /bots/save-game), once per game. The server replays the moves and
-     * determines the result itself. A game without moves is saved only if it counts (ladder, tournament).
-     */
-    saveBotGameToDatabase: (
-        botId: BotOpponentId,
-        playerColor: 'white' | 'black',
-        result: string,
-        completedGame: Chess,
-        termination?: 'resignation' | 'timeout' | 'draw_agreement',
-    ) => Promise<void>;
-    /**
      * Ends a bot game, one sequence for every end - mate or draw on the board, a flag, the player's resignation, an
      * accepted draw (step 83): the result, its status line, the session score, the outcome sound, then the one save.
      */
@@ -367,6 +356,9 @@ export function useBotGame({
         return messageParam(`bots.profiles.${id}.shortName`);
     }, []);
 
+    // Saves a finished game (POST /bots/save-game), once per game; only concludeBotGame calls it, so it is not part of
+    // the hook's result (task 39.124). The server replays the moves and determines the result itself. A game without
+    // moves is saved only if it counts (ladder, tournament).
     const saveBotGameToDatabase = useCallback(async (
         botId: BotOpponentId,
         playerColor: 'white' | 'black',
@@ -812,7 +804,7 @@ export function useBotGame({
 
     return {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
-        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, concludeBotGame, exitBotGame,
+        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, concludeBotGame, exitBotGame,
         isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
         resumeBotGame, botGameInfo, botGameGeneration,
     };

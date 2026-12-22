@@ -1,2 +1,5 @@
 User-agent: *
 Disallow: /api/
+
+# The list of public pages, built by the API (task 48.25).
+Sitemap: https://regence.club/sitemap.xml

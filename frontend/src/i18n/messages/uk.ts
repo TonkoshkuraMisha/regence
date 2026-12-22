@@ -130,6 +130,7 @@ export const uk: Messages = {
         classical: 'класика',
     },
     nav: {
+        homeTitle: 'regence chess — гра онлайн, задачі, історичні майстри',
         menu: 'Меню',
         back: {label: 'Назад', home: 'Головна'},
         activeGame: {title: 'Ваша партія триває', withOpponent: 'Ваша партія проти {opponent} триває', back: 'До дошки'},
@@ -414,6 +415,11 @@ export const uk: Messages = {
         board: 'Дошка',
         pieces: 'Фігури',
         avatar: 'Аватар',
+        avatarKinds: {pieces: 'Фігури', people: 'Люди'},
+        avatarSets: {
+            lorelei: 'Лінійні портрети', notionists: 'Ескізи', peeps: 'Персонажі', adventurer: 'Мандрівники',
+            micah: 'Кольорові портрети',
+        },
         boardPrefs: {
             title: 'Дошка',
             lastMove: {label: 'Хід суперника', highlight: 'Підсвітка полів', arrow: 'Стрілка', both: 'І те, і те'},
@@ -441,7 +447,21 @@ export const uk: Messages = {
         analysisSame: 'Як у грі',
         analysisCustom: 'Обрана в розборі',
         siteSkin: 'Кольори сайту',
-        siteSkins: {classic: 'Класичне дерево', calm: 'Спокійний вугільний'},
+        siteSkins: {
+            classic: 'Класичне дерево', calm: 'Спокійний вугільний', forest: 'Ліс', slate: 'Сланець', midnight: 'Північ',
+            contrast: 'Висока контрастність', deco: 'Ар-деко', bauhaus: 'Баугауз', nordic: 'Скандинавський',
+            sumi: 'Туш і кіновар', manuscript: 'Ілюмінований рукопис', terminal: 'Термінал', royal: 'Королівський оксамит',
+        },
+        siteSkinSample: 'Аа',
+        siteSkinNotes: {
+            classic: 'Тепле дерево й пшениця — первісний вигляд', calm: 'Тихий вугільний із латунню',
+            forest: 'Зелено-сірий, лагідний для очей уночі', slate: 'Холодний синьо-сірий зі сталлю',
+            midnight: 'Глибокий синій із золотом', contrast: 'Чорне, біле й жовте — найчіткіше читання',
+            deco: 'Плакати 1920-х: онікс, золото, гострі лінії', bauhaus: 'Графіт, один червоний, прямі кути',
+            nordic: 'Синь фіорду, льодовикова бірюза, м\'які кути', sumi: 'Живопис тушшю: рисовий папір і червона печатка',
+            manuscript: 'Бордо, пергамент і сусальне золото', terminal: 'Зелений екран консолі',
+            royal: 'Пурпуровий оксамит і золото',
+        },
         pageBackground: 'Тло сторінки',
         pagePatterns: {
             none: 'Без візерунка', celtic: 'Кельтський вузол', map: 'Старовинна мапа', manuscript: 'Рукопис', circuit: 'Друкована плата', bauhaus: 'Баугауз', marble: 'Мармур',
@@ -1847,6 +1867,7 @@ export const uk: Messages = {
         oauth_expired: 'Вхід тривав задовго — почніть знову',
         oauth_account_closed: 'Цей акаунт закрито або він чекає на видалення',
         oauth_last_method: 'Спершу додайте пошту: без неї ви не зможете увійти після відв’язування Google',
+        oauth_already_registered: 'Для цього акаунта Google на сайті вже є акаунт — увійдіть через Google',
         push_off: 'Системні сповіщення на цьому сайті не налаштовано',
         push_subscription_invalid: 'Браузер передав неправильну підписку на сповіщення',
         club_guardian_email_required: 'Дитина вступає до клубу зі згодою опікуна: спершу прив’яжіть і підтвердіть e-mail опікуна в налаштуваннях',

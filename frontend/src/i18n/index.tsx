@@ -76,8 +76,9 @@ function browserLanguages(): readonly string[] {
 }
 
 /**
- * The language a link asks for (?lang=uk, task 48.11): the hreflang alternates of index.html point at it, so a search
- * engine or a shared link shows that language. It never overrides the player's own stored choice and is not stored.
+ * The language a link asks for (?lang=uk, task 48.11): the hreflang alternates of every page point at it (PageHead,
+ * task 48.25), so a search engine or a shared link shows that language. It never overrides the player's own stored
+ * choice and is not stored.
  */
 function readUrlLanguage(): Language | null {
     if (typeof window === 'undefined') return null;

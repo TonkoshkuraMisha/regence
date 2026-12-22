@@ -41,7 +41,7 @@ from src.core.security import hash_password
 from src.db.session import AsyncSessionLocal, end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
-from src.services import kid_mode, mail_suppression, mailer, password_policy
+from src.services import google_oauth, kid_mode, mail_suppression, mailer, password_policy
 
 # Link purpose (email_tokens.purpose): address confirmation and password reset. A link of one purpose is not
 # accepted where the other is expected.
@@ -187,6 +187,9 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
     """
     Following the link from the e-mail: the address is written to the profile. An invalid, expired or already used
     link -- refusal. If another player confirmed the address before the link was followed -- refusal email_taken.
+    A new address that replaces a confirmed one is told to the old one (task 39.126, review of 39.116): an intruder who
+    followed a link before the owner shut them out has moved the account to their own address, and the owner learns it
+    there - the new address masked, no link, in the player's interface language.
     """
     row = await _consume(db, token, VERIFY)
     user = await db.get(User, row.user_id)
@@ -194,9 +197,39 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
         raise ApiError(400, "email_link_invalid")
     if await _taken(db, row.email, user.id):
         raise ApiError(409, "email_taken")
+    previous = user.email
     user.email = row.email
+    if previous and normalize(previous) != row.email:
+        await google_oauth.forget_identities(db, user.id)   # a change of the sign-in secrets (task 39.117)
     await db.commit()
+    if previous and normalize(previous) != row.email:
+        await _tell_old_address(previous, user, "address_changed", address=masked(row.email))
     return user
+
+
+async def remove_address(db: AsyncSession, user: User) -> None:
+    """
+    Unbind the player's address (the caller checked the password or the guardian code): the reset and confirmation
+    letters already sent are spent (task 39.88), and the address hears of it (review of task 39.126) - else an intruder
+    could unlink the owner's address and bind their own after it with nobody told.
+    """
+    await spend_unused(db, user.id, RESET, VERIFY)
+    previous = user.email
+    user.email = None
+    if user.kid_guardian_hash is None:
+        # The password proved it: a change of the sign-in secrets unlinks Google (task 39.117). On an account with a
+        # guardian code the code proved it, and a child's account made with Google knows no password - unlinked, it
+        # would keep no way in at all (review of 39.117), so Google stays there.
+        await google_oauth.forget_identities(db, user.id)
+    await db.commit()
+    if previous:
+        await _tell_old_address(previous, user, "address_removed")
+
+
+async def _tell_old_address(previous: str, user: User, kind: mailer.Kind, **params: str) -> None:
+    """The notice to an address the account no longer has (task 39.126): no link, the player's interface language."""
+    subject, body = mailer.render(kind, user.language or "en", username=user.username, **params)
+    await mailer.send(previous, subject, body)
 
 
 async def request_reset_detached(email: str, language: str) -> None:
@@ -269,6 +302,8 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     # The player's other reset links are no longer valid, nor an address letter asked for before the reset (task 39.116,
     # as revoke_everywhere): a reset answers a leak, and an intruder's pending address must not bind afterwards.
     await spend_unused(db, user.id, RESET, VERIFY)
+    # A Google account linked by an intruder's address no longer signs in (task 39.117, owner decision 22.12.2026).
+    await google_oauth.forget_identities(db, user.id)
     await db.commit()
     from src.services.connection_manager import manager
 
@@ -366,7 +401,8 @@ async def forget_unguarded_address(db: AsyncSession, user: User) -> None:
     letters (a forgotten guardian code, club consent). It is forgotten, and the account's still unused
     address-confirmation and club-consent links are spent, as migration d8a4c2e6f9b3 did once for the accounts of that
     day; so are guardian links left from an earlier code. The guardian binds their own address in Settings with the
-    guardian code. The caller commits.
+    guardian code. The caller commits. Google stays linked, as on every guardian-code account (remove_address, task
+    39.117): a child made with Google knows no password and would keep no way in.
 
     Order and form matter (review of 39.21): the player is locked first (_lock_player, as every link writer, review of
     39.122) - a confirmation racing this request locks the player before its link too, so it either finishes before

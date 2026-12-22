@@ -130,6 +130,7 @@ export const en = {
         classical: 'classical',
     },
     nav: {
+        homeTitle: 'regence chess — play online, puzzles, historical masters',
         menu: 'Menu',
         back: {label: 'Back', home: 'Home'},
         activeGame: {title: 'Your game is on', withOpponent: 'Your game against {opponent} is on', back: 'Back to the board'},
@@ -410,6 +411,11 @@ export const en = {
         board: 'Board',
         pieces: 'Pieces',
         avatar: 'Avatar',
+        avatarKinds: {pieces: 'Pieces', people: 'People'},
+        avatarSets: {
+            lorelei: 'Line portraits', notionists: 'Sketches', peeps: 'Characters', adventurer: 'Adventurers',
+            micah: 'Colour portraits',
+        },
         boardPrefs: {
             title: 'Board',
             lastMove: {label: 'Opponent\'s move', highlight: 'Highlight squares', arrow: 'Arrow', both: 'Both'},
@@ -437,7 +443,21 @@ export const en = {
         analysisSame: 'Same as in play',
         analysisCustom: 'Chosen in the review',
         siteSkin: 'Site colours',
-        siteSkins: {classic: 'Classic wood', calm: 'Calm charcoal'},
+        siteSkins: {
+            classic: 'Classic wood', calm: 'Calm charcoal', forest: 'Forest', slate: 'Slate', midnight: 'Midnight',
+            contrast: 'High contrast', deco: 'Art Deco', bauhaus: 'Bauhaus', nordic: 'Nordic', sumi: 'Ink and vermilion',
+            manuscript: 'Illuminated manuscript', terminal: 'Terminal', royal: 'Royal velvet',
+        },
+        siteSkinSample: 'Aa',
+        siteSkinNotes: {
+            classic: 'Warm wood and wheat — the original look', calm: 'Quiet charcoal with brass',
+            forest: 'Green-grey, gentle on the eyes at night', slate: 'Cool blue-grey with steel',
+            midnight: 'Deep navy with gold', contrast: 'Black, white and yellow for the sharpest reading',
+            deco: '1920s posters: onyx, gold, sharp lines', bauhaus: 'Graphite, one red, square corners',
+            nordic: 'Fjord blue, glacier teal, soft corners', sumi: 'Ink painting: rice paper and a red seal',
+            manuscript: 'Oxblood, parchment and gold leaf', terminal: 'A green console screen',
+            royal: 'Purple velvet with gold',
+        },
         pageBackground: 'Page background',
         pagePatterns: {
             none: 'None', celtic: 'Celtic knot', map: 'Old map', manuscript: 'Manuscript', circuit: 'Circuit board', bauhaus: 'Bauhaus', marble: 'Marble',
@@ -1813,6 +1833,7 @@ export const en = {
         oauth_expired: 'The sign-in took too long — please start again',
         oauth_account_closed: 'This account is closed or waiting for deletion',
         oauth_last_method: 'Add an e-mail first: without it you could not sign in after unlinking Google',
+        oauth_already_registered: 'This Google account already has an account here — sign in with Google',
         push_off: 'System notifications are not set up on this site',
         push_subscription_invalid: 'The browser gave an invalid push subscription',
         club_guardian_email_required: 'A child joins a club with a guardian’s consent: first link and confirm the guardian’s e-mail in Settings',

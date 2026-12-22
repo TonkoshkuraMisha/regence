@@ -236,6 +236,14 @@ jobs:
           headers=$(curl -fsSI http://localhost:8080/)
           echo "$headers" | grep -qi "content-security-policy"
           curl -fsS http://localhost:8080/game/123 | grep -q '<div id="root">'
+          # Search engines (task 48.25): an address the site does not have is 404 with the app's page and its headers; a
+          # client route is 200; the sitemap comes from the API as XML and lists the content files copied into its image.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/no-such-page)" = "404"
+          curl -s http://localhost:8080/no-such-page | grep -q '<div id="root">'
+          curl -sI http://localhost:8080/no-such-page | grep -qi "content-security-policy"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/learn/classics)" = "200"
+          curl -fsS -D - -o /dev/null http://localhost:8080/sitemap.xml | grep -qi "^content-type: application/xml"
+          curl -fsS http://localhost:8080/sitemap.xml | grep -q "/learn/classics/"
           curl -fsS -X POST http://localhost:8080/api/v1/auth/register \
             -H 'Content-Type: application/json' -d '{"username":"smoke_user","password":"smoke-pass-123","accept_terms":true}'
           token=$(curl -fsS -X POST http://localhost:8080/api/v1/auth/login \

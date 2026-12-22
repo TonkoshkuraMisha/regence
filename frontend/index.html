@@ -14,18 +14,18 @@
     <meta name="apple-mobile-web-app-title" content="regence" />
     <!-- This line forbids the browser to send the Referer and bypasses the Wikipedia blocking -->
     <meta name="referrer" content="no-referrer" />
-    <!-- What search engines and link previews show (task 48.11). The page is built in the browser, so these static tags are
-         the only ones a crawler or a messenger reads: in English, the site's default language; ?lang=uk is the Ukrainian
-         alternate. The tab title then follows the page and the language (components/nav/useDocumentTitle.ts). -->
-    <meta name="description" content="Play chess online for free: live games, arenas and tournaments open to everyone, puzzles, lessons and historical bots. In English and Ukrainian." />
-    <link rel="canonical" href="https://regence.club/" />
-    <link rel="alternate" hreflang="en" href="https://regence.club/?lang=en" />
-    <link rel="alternate" hreflang="uk" href="https://regence.club/?lang=uk" />
-    <link rel="alternate" hreflang="x-default" href="https://regence.club/" />
+    <!-- What search engines and link previews show (tasks 48.11, 48.25). The page is built in the browser, so these static
+         tags are all a messenger reads: in English, the site's default language; ?lang=uk is the Ukrainian alternate.
+         The canonical address, the hreflang alternates and robots of each page are set by the client on every address
+         (components/nav/pageLinks.ts): a static canonical here would name the home page on every address, as it did
+         until 22.12. The tab title then follows the page and the language (components/nav/useDocumentTitle.ts).
+         "Free for now": the price is not decided (owner, 06.12.2026). -->
+    <meta name="description" content="Play chess online, free for now: live games, arenas and tournaments open to everyone, puzzles, lessons and historical bots. In English and Ukrainian." />
+    <meta name="robots" content="max-image-preview:large" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="regence" />
-    <meta property="og:title" content="regence - play chess online" />
-    <meta property="og:description" content="Free chess for everyone: live games, open arenas and tournaments, puzzles, lessons and historical bots." />
+    <meta property="og:title" content="regence chess — play online, puzzles, historical masters" />
+    <meta property="og:description" content="Chess for everyone, free for now: live games, open arenas and tournaments, puzzles, lessons and historical bots." />
     <meta property="og:url" content="https://regence.club/" />
     <meta property="og:image" content="https://regence.club/screenshots/wide-hall.png" />
     <meta property="og:image:width" content="1280" />
@@ -33,10 +33,35 @@
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="uk_UA" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="regence - play chess online" />
-    <meta name="twitter:description" content="Free chess for everyone: live games, open arenas and tournaments, puzzles, lessons and historical bots." />
+    <meta name="twitter:title" content="regence chess — play online, puzzles, historical masters" />
+    <meta name="twitter:description" content="Chess for everyone, free for now: live games, open arenas and tournaments, puzzles, lessons and historical bots." />
     <meta name="twitter:image" content="https://regence.club/screenshots/wide-hall.png" />
-    <title>regence</title>
+    <!-- Structured data (task 48.25): the site and who runs it; sameAs lists the site's official pages elsewhere. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://regence.club/#website",
+            "url": "https://regence.club/",
+            "name": "regence",
+            "alternateName": ["regence.club", "regence chess"],
+            "inLanguage": ["en", "uk"],
+            "publisher": {"@id": "https://regence.club/#organization"}
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://regence.club/#organization",
+            "name": "regence",
+            "url": "https://regence.club/",
+            "logo": "https://regence.club/icons/icon-512.png",
+            "sameAs": ["https://t.me/regence_club"]
+          }
+        ]
+      }
+    </script>
+    <title>regence chess — play online, puzzles, historical masters</title>
   </head>
   <body>
     <div id="root"></div>
