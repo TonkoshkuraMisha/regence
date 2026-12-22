@@ -883,6 +883,9 @@ export function useGameSocket({
     const fallbackLater = useSocketFallback();
     // The server answered join_queue with queue_joined: the socket did deliver it, no HTTP repeat is needed.
     const queueAckRef = useRef(false);
+    // Each lobby action of the player - a search of their own, accepting a challenge - takes the next number: the delayed
+    // HTTP repeat of an accept acts only while that accept is still the latest one (task 39.128).
+    const lobbyActionRef = useRef(0);
 
     /**
      * The queue join over HTTP (no socket, or the socket did not deliver); a snapshot of an active game is applied.
@@ -905,6 +908,7 @@ export function useGameSocket({
     }, [applyMatchFoundSnapshot]);
 
     const startMatchmaking = useCallback(async () => {
+        lobbyActionRef.current += 1;  // an accept made before this search is left behind (acceptChallenge)
         if (spectatingRef.current) {
             // Searching for an opponent ends spectating of someone else's game: the board is needed for one's own.
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
@@ -991,13 +995,17 @@ export function useGameSocket({
     const acceptChallenge = useCallback(async (targetUserId: number) => {
         exitBotGame();
         dropMoveInHand();
+        lobbyActionRef.current += 1;
+        const action = lobbyActionRef.current;
 
         if (gameSocket.isOnline()) {  // one channel at a time, with the same delayed HTTP fallback as startMatchmaking
             gameSocket.send('accept_challenge', {target_user_id: targetUserId});
             // "No game started yet": gameIdRef keeps a finished game's id, so a finished game counts as none (task 39.100,
-            // as in the poll) - otherwise the fallback never ran after any game.
-            fallbackLater('accept_challenge', () => !gameIdRef.current || !!gameOverResultRef.current,
-                () => acceptOverHttp(targetUserId));
+            // as in the poll) - otherwise the fallback never ran after any game. And only while this accept is the
+            // player's latest lobby action (task 39.128): another accept or a search of their own since - over HTTP too,
+            // which sets no timer of its own - left it behind.
+            fallbackLater('accept_challenge', () => lobbyActionRef.current === action
+                && (!gameIdRef.current || !!gameOverResultRef.current), () => acceptOverHttp(targetUserId));
             return;
         }
         await acceptOverHttp(targetUserId);
