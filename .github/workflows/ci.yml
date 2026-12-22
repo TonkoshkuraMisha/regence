@@ -295,8 +295,16 @@ jobs:
             sleep 3
           done
           test "$ok" = 1
+          # The site's own port does not serve the page, and its port is not published at all.
           if curl -fsS http://localhost:8080/stub_status | grep -q "Active connections"; then
             echo "the status page is exposed through the published port"; exit 1
+          fi
+          # `compose port` exits 0 only for a published port ("no port 8081/tcp for container ..." otherwise).
+          if docker compose -f docker-compose.prod.yml port web 8081 >/dev/null 2>&1; then
+            echo "web publishes the status port"; exit 1
+          fi
+          if curl -fsS --max-time 3 http://localhost:8081/stub_status >/dev/null 2>&1; then
+            echo "the status page answers from outside the compose network"; exit 1
           fi
 
       # The API replaced on a deploy is reached through nginx within 5 s, even while Docker's DNS answers SERVFAIL for

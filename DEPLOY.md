@@ -638,7 +638,9 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 #### RegenceNginxStatusDown
 - **Players:** nothing; the connection counters are blind, so the warning above cannot fire.
 - **Check:** `docker compose ps web nginx-exporter`; `docker compose logs --tail 50 nginx-exporter` ("connection
-  refused" - web is down or was recreated without `frontend/nginx-status.conf`); inside the network
+  refused" - web is down or was recreated without `frontend/nginx-status.conf`; "403" - Docker gave the network an
+  address range the page's allow list does not hold: compare `docker network inspect regence_default` with the
+  `allow` lines and add the range there); inside the network
   `docker compose exec api python -c "import urllib.request as u; print(u.urlopen('http://web:8081/stub_status').read().decode())"`.
 - **Mitigate:** `docker compose up -d nginx-exporter`; if web lost the page, redeploy the web image.
 - **Follow-up:** none, unless it repeats.
