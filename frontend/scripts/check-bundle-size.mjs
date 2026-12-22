@@ -13,9 +13,11 @@ import {gzipSync} from 'node:zlib';
  * The gzip budget of the first load, KB - a ratchet: it only goes down. Measured 02.12.2026 at 326 KB (only English in it
  * since task 36.13); 12.12.2026 at 359 KB after the windows went lazy and the libraries got files of their own (task
  * 48.10), so the budget came down from 400 to 375 KB; 16.12.2026 at 365 KB after date-fns left the client (its patterns
- * are formatted by i18n/format.ts), so 370 KB.
+ * are formatted by i18n/format.ts), so 370 KB; 20.12.2026 at 363 KB after the arena pages left the board's first load
+ * (task 48.28), so 366 KB; 22.12.2026 at 361.7 KB, with the skins and avatars of release 0.19.29, after the tournament
+ * celebration became a chunk of its own (TournamentGameBar fetches it as soon as it shows), so 364 KB.
  */
-const FIRST_LOAD_BUDGET_KB = 366;
+const FIRST_LOAD_BUDGET_KB = 364;
 
 const DIST = join(import.meta.dirname, '..', 'dist');
 const html = readFileSync(join(DIST, 'index.html'), 'utf8');

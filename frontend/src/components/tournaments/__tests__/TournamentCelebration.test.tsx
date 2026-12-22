@@ -6,7 +6,8 @@ import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {soundEngine} from '../../../services/soundEngine';
-import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../TournamentCelebration';
+import {TournamentCelebration} from '../TournamentCelebration';
+import {markCelebrated, shouldCelebrate} from '../celebrationMarks';
 import {TournamentGameBar} from '../TournamentGameBar';
 import {TournamentView} from '../TournamentsPage';
 

@@ -766,7 +766,8 @@ For each section: what it does → files → where the data comes from → how i
 - **New releases** (`frontend/src/services/releaseCheck.ts`, `staleBundle.ts`): an open tab checks whether index.html names
   a newer entry script (tab shown again, every 10 min) and reloads quietly outside a live game; a lazily loaded part
   removed by a release reloads the page once (task 41.31, 41.35). Windows loaded on demand (sign-in, Google sign-up, new
-  terms, problem report) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
+  terms, problem report, and the tournament celebration on the board, which `TournamentGameBar` fetches as soon as it
+  shows) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
   is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a
   caught error through `services/renderErrors.ts`.
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
