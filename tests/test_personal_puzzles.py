@@ -1,6 +1,7 @@
 # --- FILE: tests/test_personal_puzzles.py ---
 """Puzzles from the player's own games (task 13.5): picking solvable moments, spaced repetition, API, background analysis."""
 
+import asyncio
 import datetime as dt
 import json
 
@@ -155,28 +156,26 @@ async def test_api(client, db_session, game, engine, token_user_1, token_user_2)
     assert client.get(f"{API}/personal/next", headers=auth).status_code == 404
 
 
-# How long the test waits for the background publish: it ends as soon as the publish happens, the limit only stops a hang.
-# A fixed 1 s failed on a loaded CI runner (train 148): the publish runs in a background task and then a pool thread.
-PUBLISH_WAIT_S = 10
+async def test_bot_game_is_analysed_in_the_background(token_user_1, no_celery_publish):
+    """
+    Saving a bot game queues its review. The request runs on the test's own event loop (an in-process ASGI client) and the
+    test awaits the background task the save started, not the clock: the test client's per-request loop could end with the
+    task still waiting, and a wall-clock wait failed beside parallel test workers (train 148 at 1 s; trial 3 of #1468 at
+    10 s). A publish that fails or times out still fails the test, with the dispatcher's error in the log.
+    """
+    from httpx import ASGITransport, AsyncClient
 
-
-def test_bot_game_is_analysed_in_the_background(client, token_user_1, no_celery_publish, monkeypatch):
-    import threading
-
+    from src.main import app
     from src.services import task_dispatch
 
-    published = threading.Event()
-
-    def publish(game_id: int) -> None:
-        no_celery_publish.append(game_id)
-        published.set()
-
-    monkeypatch.setattr(task_dispatch, "_publish_analysis", publish)
-    saved = client.post("/api/v1/bots/save-game", headers={"Authorization": f"Bearer {token_user_1}"}, json={
-        "bot_id": "morphy", "player_color": "white", "result": "0-1", "moves_uci": ["f2f3", "e7e5", "g2g4", "d8h4"],
-    })
+    before = set(task_dispatch._background_tasks)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        saved = await ac.post("/api/v1/bots/save-game", headers={"Authorization": f"Bearer {token_user_1}"}, json={
+            "bot_id": "morphy", "player_color": "white", "result": "0-1", "moves_uci": ["f2f3", "e7e5", "g2g4", "d8h4"],
+        })
     assert saved.status_code == 200
-    assert published.wait(PUBLISH_WAIT_S)
+    # The save's own background work; a task that already ended left the set (its publish has happened by then).
+    assert await asyncio.gather(*(task_dispatch._background_tasks - before)) in ([], [True])
     assert saved.json()["game_id"] in no_celery_publish
 
 
