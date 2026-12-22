@@ -621,7 +621,8 @@ For each section: what it does → files → where the data comes from → how i
 
 - **Players and notifications** (`src/api/social.py`, `notifications.py`): search, follows, a challenge to a game, the
   notification centre (a database record and delivery to open tabs over the WebSocket).
-- **Avatars** (18.4, 48.30; pure `src/services/avatars.py`, client `config/avatars.ts` + `components/PlayerAvatar.tsx`):
+- **Avatars** (18.4, 48.30; pure `src/services/avatars.py`, client `config/avatars.ts` + `components/PlayerAvatar.tsx`,
+  the settings' picker `components/AvatarPicker.tsx` in the lazy settings chunk):
   a picture bundled with the site - a piece of a free piece set or an illustrated portrait
   (`public/assets/avatars/<set>/`, drawn once by `frontend/scripts/build-avatars.mjs`) - on one of eight colours. The
   profile stores the code (`users.avatar`, `PATCH /profile/me/settings`); the server accepts only registered codes, and
