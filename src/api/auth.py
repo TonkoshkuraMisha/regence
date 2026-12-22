@@ -179,8 +179,9 @@ async def _check_login(db: AsyncSession, form_data: OAuth2PasswordRequestForm, o
         # A bcrypt hash from before task 35.13 (or older Argon2id parameters): the password is proven, store Argon2id.
         # Best effort: a busy hasher skips the upgrade (the next login does it) instead of refusing a correct password.
         try:
-            user.hashed_password = await hash_password(form_data.password)
-            await db.commit()
+            # Only over the hash just checked (task 39.122): a reset committed meanwhile is not undone.
+            await auth_sessions.write_password(db, user, user.hashed_password, await hash_password(form_data.password))
+            await db.commit()  # the new hash, or only the end of the lock (a rollback would expire `user`)
         except PasswordHasherBusyError:
             logger.info("Password rehash for user %s postponed: the hasher is busy", user.id)
     when = account_service.deletion_date(user)
@@ -363,7 +364,7 @@ async def change_password(
     failed logins to the account.
     """
     account = f"account:{current_user.username_key or username_key(current_user.username)}"
-    checked_hash = current_user.hashed_password
+    checked_hash, checked_version = current_user.hashed_password, current_user.token_version
     await end_reads(db)  # the read of get_current_user: no pool connection held across Redis and the hash
     async with account_attempt_guard(account, "too_many_password_attempts") as attempt:
         if not await check_password(payload.current_password, checked_hash):
@@ -374,7 +375,10 @@ async def change_password(
     new_hash = await hash_password(payload.new_password)
     # Written only over the hash just checked (task 39.122): a reset by e-mail committed while the hashes ran wins, and
     # the old password - maybe the leaked one - no longer counts, so the change is refused like a wrong one.
-    if not await auth_sessions.write_password(db, current_user, checked_hash, new_hash):
+    if not await auth_sessions.write_password(db, current_user, checked_hash, new_hash, checked_version):
+        # Revoked meanwhile ("log out everywhere"): this session is gone, as get_current_user would answer next time.
+        if await db.scalar(select(User.token_version).where(User.id == current_user.id)) != checked_version:
+            raise ApiError(status.HTTP_401_UNAUTHORIZED, "not_authenticated", headers={"WWW-Authenticate": "Bearer"})
         raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
     # A reset letter sent before the change must not undo it (task 39.88); committed with the revocation below, which
     # also spends the unconfirmed address letters (task 39.116).

@@ -26,7 +26,7 @@ LOCK_POLL_S = 0.05
 OWNER_PASSWORD = "the-owners-fresh-pass"
 
 
-async def _another_waits_on_a_lock(pg) -> bool:
+async def another_waits_on_a_lock(pg) -> bool:
     """Whether another session of this database is queued on a lock within LOCK_WAIT_S (pg_stat_activity)."""
     from sqlalchemy import text
 
@@ -89,7 +89,7 @@ async def test_a_reset_during_a_change_waits_and_wins(pg):
         await auth_sessions.bump_token_version(db, intruder)
         reset = asyncio.create_task(_reset(pg, link))
         try:
-            assert await _another_waits_on_a_lock(pg)
+            assert await another_waits_on_a_lock(pg)
         finally:
             await db.commit()  # on every path: the reset waits for this lock and would otherwise never end
             await reset
@@ -107,9 +107,41 @@ async def test_two_revocations_at_once_raise_the_version_twice(pg):
         assert await auth_sessions.bump_token_version(first, one) == 1
         later = asyncio.create_task(auth_sessions.bump_token_version(second, two))
         try:
-            assert await _another_waits_on_a_lock(pg)
+            assert await another_waits_on_a_lock(pg)
         finally:
             await first.commit()  # on every path: the second bump waits for this lock
             assert await later == 2
         await second.commit()
     assert (await _stored(pg, user_id))[1] == 2
+
+
+async def test_a_reset_meeting_a_change_never_deadlocks(pg):
+    """
+    Review of 39.122: the change holds the player and then spends the reset links; the reset used to mark its link and
+    then wait for the player - each waited for the other and PostgreSQL aborted one (40P01). Every writer now takes the
+    player first: the reset waits before touching its link, then finds it spent by the change (the owner asks again).
+    """
+    user_id, checked, link = await _player(pg, "deadlock_pair")
+    async with pg() as db:
+        intruder = await db.get(User, user_id)
+        assert intruder is not None
+        assert await auth_sessions.write_password(db, intruder, checked, get_password_hash("the-intruders-pass"))
+        reset = asyncio.create_task(_reset_outcome(pg, link))
+        try:
+            assert await another_waits_on_a_lock(pg)
+            await email_links.spend_unused(db, user_id, email_links.RESET)
+            await auth_sessions.bump_token_version(db, intruder)
+        finally:
+            await db.commit()
+    assert await reset == "email_link_invalid"
+    assert (await _stored(pg, user_id))[1] == 1
+
+
+async def _reset_outcome(pg, link: str) -> str:
+    from src.core.errors import ApiError
+
+    try:
+        await _reset(pg, link)
+        return "reset"
+    except ApiError as refused:
+        return refused.code

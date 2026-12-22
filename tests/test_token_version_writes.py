@@ -2,7 +2,8 @@
 Guard (task 39.122, cold audit 22.12): the token version is raised only by auth_sessions.bump_token_version, as
 `token_version + 1` in the database. Four places wrote `user.token_version = (user.token_version or 0) + 1` from the
 value the session once read; two revocations at once then wrote the same version and the tokens of the one in between
-stayed valid. Source: every `*.py` file under src/.
+stayed valid. Source: every `*.py` file under src/. It sees the forms the project writes - an attribute assignment and
+`.values(token_version=...)`; setattr, a dict of values or raw SQL would pass it (none exist).
 """
 
 import ast

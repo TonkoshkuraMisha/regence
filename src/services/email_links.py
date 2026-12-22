@@ -140,13 +140,30 @@ async def _valid_link(db: AsyncSession, token: str, purpose: str) -> EmailToken:
     return row
 
 
+async def _lock_player(db: AsyncSession, user_id: int) -> None:
+    """
+    The player's users row, locked until the commit (FOR NO KEY UPDATE, task 39.125) before any of their links is
+    marked used. Every writer here takes the player first and the links second (review of 39.122): a password change
+    holds the player and then spends the reset links, while a reset used to mark its link and then write the player - each
+    waited for the other and PostgreSQL aborted one of them (40P01). Inserting a link takes only FOR KEY SHARE on the
+    player, which this lock does not block.
+    """
+    await db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+
+
 async def _consume(db: AsyncSession, token: str, purpose: str) -> EmailToken:
     """
     Marks a link used and returns it (without commit -- the caller does that). An unknown, already used or expired link
     -- refusal 400 email_link_invalid. The mark is one conditional UPDATE (used_at IS NULL and not expired), not a read
     and a write: of two parallel uses of one link only the first finds the row, the second waits for its commit and then
-    finds it used (review of #532; it covers password reset and club consent too).
+    finds it used (review of #532; it covers password reset and club consent too). The link's player is locked first
+    (_lock_player: the player, then the links, in every writer).
     """
+    owner = await db.scalar(select(EmailToken.user_id).where(EmailToken.token_hash == _hash(token),
+                                                             EmailToken.purpose == purpose))
+    if owner is None:
+        raise ApiError(400, "email_link_invalid")
+    await _lock_player(db, owner)
     now = _now()
     row_id = await db.scalar(
         update(EmailToken)
@@ -209,8 +226,9 @@ async def request_reset(db: AsyncSession, email: str, language: str) -> None:
 async def spend_unused(db: AsyncSession, user_id: int, *purposes: str) -> None:
     """
     Spends the player's still unused links of these purposes (without commit): a letter sent before a password change or
-    before the address was unbound must not work after it (task 39.88).
+    before the address was unbound must not work after it (task 39.88). The player is locked first (_lock_player).
     """
+    await _lock_player(db, user_id)
     await db.execute(update(EmailToken).where(
         EmailToken.user_id == user_id, EmailToken.purpose.in_(purposes), EmailToken.used_at.is_(None),
     ).values(used_at=_now()).execution_options(synchronize_session=False))
