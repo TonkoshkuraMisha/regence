@@ -191,4 +191,4 @@ async def test_a_booking_holding_the_player_does_not_keep_a_reference_to_them_wa
         assert not booking.done()
     finally:
         release.set()
-    await booking
+        await booking  # awaited on every path, so a failure above leaves no task behind
