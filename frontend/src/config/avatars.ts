@@ -6,7 +6,9 @@
 //   scripts/build-avatars.mjs).
 // The code the profile stores is "<set>.<item>-<background>" ("fantasy.wN-3", "lorelei.07-2"); the short "wN-3" of task
 // 18.4 is a Lewis piece and stays valid. The server keeps the same registry (src/services/avatars.py) and refuses any
-// other code; tests/test_avatars.py checks that the two lists and the files agree. Pure data and parsing, no network.
+// other code; tests/test_avatars.py checks that the two lists and the files agree. Pure data and parsing, no network;
+// the picker's walk over the registry (the sets of a kind, the pictures of a set, the code of a picture) is
+// config/avatarChoice.ts.
 
 /** The kinds of pictures, in the picker's order: the categories of its tabs. */
 export const AVATAR_KINDS = ['pieces', 'people'] as const;
@@ -25,7 +27,7 @@ export const PORTRAIT_SETS = {lorelei: 24, notionists: 24, peeps: 24, adventurer
 export const AVATAR_BACKGROUNDS = ['#D0A972', '#7FA37A', '#7A9CC6', '#C98A7A', '#A58BC4', '#D6C26E', '#6FB0AA', '#B9B2A6'] as const;
 
 /** The set of the short code of task 18.4. */
-const SHORT_CODE_SET = PIECE_AVATAR_SETS[0];
+export const SHORT_CODE_SET = PIECE_AVATAR_SETS[0];
 
 export type AvatarSet = typeof PIECE_AVATAR_SETS[number] | keyof typeof PORTRAIT_SETS;
 
@@ -47,22 +49,6 @@ export const isPieceSet = (set: string): set is typeof PIECE_AVATAR_SETS[number]
     (PIECE_AVATAR_SETS as readonly string[]).includes(set);
 const isPortraitSet = (set: string): set is keyof typeof PORTRAIT_SETS => Object.hasOwn(PORTRAIT_SETS, set);
 
-/** The kind of pictures a set holds. */
-export function setKind(set: AvatarSet): AvatarKind {
-    return isPieceSet(set) ? 'pieces' : 'people';
-}
-
-/** The items of a set in the picker's order: the twelve pieces, or the portrait numbers "01".."NN". */
-export function setItems(set: AvatarSet): readonly string[] {
-    if (isPieceSet(set)) return AVATAR_PIECES;
-    return Array.from({length: PORTRAIT_SETS[set]}, (_, i) => String(i + 1).padStart(2, '0'));
-}
-
-/** The code of a picture: the short form for a Lewis piece (as task 18.4 stored it), the full form for the rest. */
-export function avatarCodeOf(set: AvatarSet, item: string, background: number): string {
-    return set === SHORT_CODE_SET ? `${item}-${background}` : `${set}.${item}-${background}`;
-}
-
 /** Reads a code; null for anything that is not a picture of a registered set on a registered background. */
 export function parseAvatar(code: string | null | undefined): AvatarPicture | null {
     if (!code) return null;
@@ -80,9 +66,4 @@ export function parseAvatar(code: string | null | undefined): AvatarPicture | nu
         return {kind: 'people', set, item, background: index, src: `/assets/avatars/${set}/${item}.svg`};
     }
     return null;
-}
-
-/** All sets of a kind, in the picker's order. */
-export function setsOfKind(kind: AvatarKind): readonly AvatarSet[] {
-    return kind === 'pieces' ? PIECE_AVATAR_SETS : (Object.keys(PORTRAIT_SETS) as (keyof typeof PORTRAIT_SETS)[]);
 }

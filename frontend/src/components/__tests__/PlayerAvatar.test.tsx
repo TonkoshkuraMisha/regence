@@ -3,7 +3,8 @@
 
 import {fireEvent, render, screen} from '@testing-library/react';
 import {describe, expect, it, vi} from 'vitest';
-import {AvatarPicker, PlayerAvatar, avatarCode} from '../PlayerAvatar';
+import {AvatarPicker} from '../AvatarPicker';
+import {PlayerAvatar, avatarCode} from '../PlayerAvatar';
 
 describe('avatars', () => {
     it('by name — stable and without external addresses; the chosen one — as chosen; junk — by name', () => {
