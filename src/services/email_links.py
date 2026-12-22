@@ -41,7 +41,7 @@ from src.core.security import hash_password
 from src.db.session import AsyncSessionLocal, end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
-from src.services import kid_mode, mail_suppression, mailer, password_policy
+from src.services import google_oauth, kid_mode, mail_suppression, mailer, password_policy
 
 # Link purpose (email_tokens.purpose): address confirmation and password reset. A link of one purpose is not
 # accepted where the other is expected.
@@ -199,6 +199,8 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
         raise ApiError(409, "email_taken")
     previous = user.email
     user.email = row.email
+    if previous and normalize(previous) != row.email:
+        await google_oauth.forget_identities(db, user.id)   # a change of the sign-in secrets (task 39.117)
     await db.commit()
     if previous and normalize(previous) != row.email:
         await _tell_old_address(previous, user, "address_changed", address=masked(row.email))
@@ -214,6 +216,11 @@ async def remove_address(db: AsyncSession, user: User) -> None:
     await spend_unused(db, user.id, RESET, VERIFY)
     previous = user.email
     user.email = None
+    if user.kid_guardian_hash is None:
+        # The password proved it: a change of the sign-in secrets unlinks Google (task 39.117). On an account with a
+        # guardian code the code proved it, and a child's account made with Google knows no password - unlinked, it
+        # would keep no way in at all (review of 39.117), so Google stays there.
+        await google_oauth.forget_identities(db, user.id)
     await db.commit()
     if previous:
         await _tell_old_address(previous, user, "address_removed")
@@ -295,6 +302,8 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     # The player's other reset links are no longer valid, nor an address letter asked for before the reset (task 39.116,
     # as revoke_everywhere): a reset answers a leak, and an intruder's pending address must not bind afterwards.
     await spend_unused(db, user.id, RESET, VERIFY)
+    # A Google account linked by an intruder's address no longer signs in (task 39.117, owner decision 22.12.2026).
+    await google_oauth.forget_identities(db, user.id)
     await db.commit()
     from src.services.connection_manager import manager
 
@@ -392,7 +401,8 @@ async def forget_unguarded_address(db: AsyncSession, user: User) -> None:
     letters (a forgotten guardian code, club consent). It is forgotten, and the account's still unused
     address-confirmation and club-consent links are spent, as migration d8a4c2e6f9b3 did once for the accounts of that
     day; so are guardian links left from an earlier code. The guardian binds their own address in Settings with the
-    guardian code. The caller commits.
+    guardian code. The caller commits. Google stays linked, as on every guardian-code account (remove_address, task
+    39.117): a child made with Google knows no password and would keep no way in.
 
     Order and form matter (review of 39.21): the player is locked first (_lock_player, as every link writer, review of
     39.122) - a confirmation racing this request locks the player before its link too, so it either finishes before

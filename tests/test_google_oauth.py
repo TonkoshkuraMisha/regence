@@ -8,6 +8,7 @@ expired start, a wrong nonce, a closed account, the cancel button; unlinking nee
 in the export and is erased with the account.
 """
 
+import re
 import time
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
@@ -350,3 +351,121 @@ async def test_a_second_tab_meeting_its_google_address_at_the_write_is_told_to_s
     second = client.post(f"{API}/google/signup", json={"token": tokens[1], "username": "annie2", "accept_terms": True},
                          cookies={google_oauth.SIGNUP_COOKIE: tokens[1]})
     assert second.status_code == 409 and second.json()["detail"]["code"] == "oauth_already_registered"
+
+
+# --- Task 39.117 (cold audit 22.12, owner decision 22.12.2026): a change of the sign-in secrets unlinks Google -------
+
+OWNER_PASSWORD = "owner-pass-1"
+
+
+async def _linked_by_address(client, google, db_session, user, monkeypatch) -> list:
+    """The player (a password, a confirmed address) signs in with Google: Google is linked by the address. Returns the
+    letters the site sends from then on."""
+    from src.core.security import get_password_hash
+    from src.services import mailer
+
+    letters: list = []
+
+    async def capture(to, subject, body):
+        letters.append((to, subject, body))
+
+    monkeypatch.setattr(mailer, "send", capture)
+    user.email, user.hashed_password = "ann@example.org", get_password_hash(OWNER_PASSWORD)
+    await db_session.commit()
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    _callback(client, state)
+    assert (await db_session.execute(select(OAuthIdentity))).scalar_one().user_id == user.id
+    return letters
+
+
+async def _google_links(db_session) -> list:
+    db_session.expire_all()
+    return list((await db_session.execute(select(OAuthIdentity))).scalars().all())
+
+
+async def test_a_password_change_unlinks_google(client, google, db_session, test_user_1, token_user_1, monkeypatch):
+    """
+    An intruder who once bound their address and signed in with Google kept that way in after the owner changed the
+    password: nothing removed the link. The owner chose to unlink (22.12.2026); signing in with Google again links it
+    back only through the address the account has then.
+    """
+    await _linked_by_address(client, google, db_session, test_user_1, monkeypatch)
+    changed = client.post("/api/v1/auth/change-password", headers={"Authorization": f"Bearer {token_user_1}"},
+                          json={"current_password": OWNER_PASSWORD, "new_password": "another-strong-pass-77"})
+    assert changed.status_code == 200, changed.text
+    assert await _google_links(db_session) == []
+
+
+async def test_a_reset_unlinks_google(client, google, db_session, test_user_1, monkeypatch):
+    letters = await _linked_by_address(client, google, db_session, test_user_1, monkeypatch)
+    asked = client.post("/api/v1/account/password-reset", json={"email": "ann@example.org", "language": "en"})
+    assert asked.status_code == 202
+    token = parse_qs(urlparse(re.search(r"https?://\S+", letters[-1][2]).group(0)).query)["token"][0]
+    assert client.post("/api/v1/account/password-reset/confirm",
+                       json={"token": token, "new_password": "brand-new-pass-77"}).status_code == 204
+    assert await _google_links(db_session) == []
+
+
+async def test_a_replaced_address_unlinks_google(client, google, db_session, test_user_1, token_user_1, monkeypatch):
+    letters = await _linked_by_address(client, google, db_session, test_user_1, monkeypatch)
+    asked = client.post("/api/v1/account/email", headers={"Authorization": f"Bearer {token_user_1}"},
+                        json={"email": "new@example.org", "password": OWNER_PASSWORD, "language": "en"})
+    assert asked.status_code == 202, asked.text
+    token = parse_qs(urlparse(re.search(r"https?://\S+", letters[-1][2]).group(0)).query)["token"][0]
+    assert client.post("/api/v1/account/email/verify", json={"token": token}).status_code == 200
+    assert await _google_links(db_session) == []
+
+
+async def test_an_unlinked_address_unlinks_google(client, google, db_session, test_user_1, token_user_1, monkeypatch):
+    await _linked_by_address(client, google, db_session, test_user_1, monkeypatch)
+    removed = client.post("/api/v1/account/email/remove", headers={"Authorization": f"Bearer {token_user_1}"},
+                          json={"password": OWNER_PASSWORD})
+    assert removed.status_code == 204, removed.text
+    assert await _google_links(db_session) == []
+
+
+async def test_after_the_address_is_replaced_the_old_google_account_cannot_link_again(client, google, db_session,
+                                                                                      test_user_1, token_user_1,
+                                                                                      monkeypatch):
+    """What closes the way in for good: the owner takes the address back, and Google's address matches nobody now."""
+    letters = await _linked_by_address(client, google, db_session, test_user_1, monkeypatch)
+    client.post("/api/v1/account/email", headers={"Authorization": f"Bearer {token_user_1}"},
+                json={"email": "new@example.org", "password": OWNER_PASSWORD, "language": "en"})
+    token = parse_qs(urlparse(re.search(r"https?://\S+", letters[-1][2]).group(0)).query)["token"][0]
+    assert client.post("/api/v1/account/email/verify", json={"token": token}).status_code == 200
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)                      # the same Google account, ann@example.org
+    assert "oauth_signup=" in _callback(client, state).headers["location"]   # a new sign-up, not this account
+    assert await _google_links(db_session) == []
+
+
+async def test_after_a_password_change_google_links_again_only_through_the_accounts_address(
+        client, google, db_session, test_user_1, token_user_1, monkeypatch):
+    """
+    Review of 39.117, pinned on purpose: the password change unlinks Google, but while the account's address is still
+    Google's, signing in with Google links it again - the owner's own way back. An intruder whose address is still on
+    the account gets back in the same way, so recovering an account means taking the address back (the test above).
+    """
+    await _linked_by_address(client, google, db_session, test_user_1, monkeypatch)
+    player_id = test_user_1.id
+    client.post("/api/v1/auth/change-password", headers={"Authorization": f"Bearer {token_user_1}"},
+                json={"current_password": OWNER_PASSWORD, "new_password": "another-strong-pass-77"})
+    assert await _google_links(db_session) == []
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    assert _callback(client, state).headers["location"] == "https://regence.test/puzzles"
+    assert [link.user_id for link in await _google_links(db_session)] == [player_id]
+
+
+async def test_a_guardian_unlinking_a_childs_address_keeps_google(db_session, test_user_1):
+    """Review of 39.117: a child's account made with Google knows no password; unlinking the guardian's address with
+    the guardian code must not take Google away too, or nothing could sign in to it."""
+    from src.core.security import get_password_hash
+    from src.services import email_links
+
+    test_user_1.email, test_user_1.kid_guardian_hash = "guardian@example.org", get_password_hash("guardian-code-42")
+    db_session.add(OAuthIdentity(provider=google_oauth.PROVIDER, subject="g-child", user_id=test_user_1.id))
+    await db_session.commit()
+    await email_links.remove_address(db_session, test_user_1)
+    assert [link.subject for link in await _google_links(db_session)] == ["g-child"]
