@@ -358,6 +358,14 @@ export function useGameSocket({
     useEffect(() => {
         isSearchingRef.current = isSearching;
     }, [isSearching]);
+    // Each choice of what the board shows next - a search of one's own, accepting a challenge or an invitation, watching
+    // a game - takes the next number: the delayed HTTP repeat of an accept acts only while that accept is still the
+    // latest such choice (task 39.128). A bot game started since is one too, read from activeBotRef.
+    const lobbyActionRef = useRef(0);
+    const activeBotRef = useRef(activeBot);
+    useEffect(() => {
+        activeBotRef.current = activeBot;
+    }, [activeBot]);
     // Parameters of the current search, to put the challenge back in the lobby after a WebSocket reconnect.
     const searchParamsRef = useRef<SearchTerms | null>(null);
     // The search starts and ends here only: its terms, the ref the socket handlers read and the screen change together,
@@ -849,6 +857,7 @@ export function useGameSocket({
     useEffect(() => {
         if (!inviteCode || !getToken()) return;
         const timer = setTimeout(() => {
+            lobbyActionRef.current += 1;  // an earlier accept is left behind (acceptChallenge)
             gameSocket.send('accept_invite', {code: inviteCode});
             navigate('/', {replace: true});
         }, 450);
@@ -883,9 +892,6 @@ export function useGameSocket({
     const fallbackLater = useSocketFallback();
     // The server answered join_queue with queue_joined: the socket did deliver it, no HTTP repeat is needed.
     const queueAckRef = useRef(false);
-    // Each lobby action of the player - a search of their own, accepting a challenge - takes the next number: the delayed
-    // HTTP repeat of an accept acts only while that accept is still the latest one (task 39.128).
-    const lobbyActionRef = useRef(0);
 
     /**
      * The queue join over HTTP (no socket, or the socket did not deliver); a snapshot of an active game is applied.
@@ -1002,9 +1008,10 @@ export function useGameSocket({
             gameSocket.send('accept_challenge', {target_user_id: targetUserId});
             // "No game started yet": gameIdRef keeps a finished game's id, so a finished game counts as none (task 39.100,
             // as in the poll) - otherwise the fallback never ran after any game. And only while this accept is the
-            // player's latest lobby action (task 39.128): another accept or a search of their own since - over HTTP too,
-            // which sets no timer of its own - left it behind.
-            fallbackLater('accept_challenge', () => lobbyActionRef.current === action
+            // player's latest choice of what the board shows (task 39.128): another accept or an invitation, a search
+            // of their own - over HTTP too, which sets no timer of its own - a watched game or a bot game since left it
+            // behind.
+            fallbackLater('accept_challenge', () => lobbyActionRef.current === action && !activeBotRef.current
                 && (!gameIdRef.current || !!gameOverResultRef.current), () => acceptOverHttp(targetUserId));
             return;
         }
@@ -1012,6 +1019,7 @@ export function useGameSocket({
     }, [exitBotGame, dropMoveInHand, fallbackLater, acceptOverHttp, gameIdRef, gameOverResultRef]);
 
     const handleSpectateGame = useCallback((targetGameId: number) => {
+        lobbyActionRef.current += 1;                 // an earlier accept is left behind (acceptChallenge)
         spectateAskedRef.current = targetGameId;     // its refusal is shown in this tab (handleServerError)
         gameSocket.send('spectate_game', {game_id: targetGameId});
     }, []);

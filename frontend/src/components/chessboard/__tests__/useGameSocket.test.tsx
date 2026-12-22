@@ -1056,6 +1056,38 @@ describe('useGameSocket: player actions', () => {
         expect(accepts(9)).toHaveLength(0);
     });
 
+    it('an accept is left behind by an invitation, a watched game or a bot game too (review of 39.128)', async () => {
+        vi.useFakeTimers();
+        const fetchMock = stubFetch();
+        const {opts, result, rerender} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        const acceptsOfX = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/matchmaking/accept/9'));
+        const acceptX = () => act(async () => result.current.acceptChallenge(9));  // into a half-open socket
+        const waitPastTheFallback = () => act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+
+        await acceptX();
+        opts.inviteCode = 'INVITE42';                                  // the player opens an invitation link
+        rerender();
+        await waitPastTheFallback();
+        expect(socket.send).toHaveBeenCalledWith('accept_invite', {code: 'INVITE42'});
+        expect(acceptsOfX(), 'an invitation').toHaveLength(0);
+
+        await acceptX();
+        await act(async () => result.current.handleSpectateGame(7));  // the player starts watching a game
+        await waitPastTheFallback();
+        expect(acceptsOfX(), 'a watched game').toHaveLength(0);
+
+        await acceptX();
+        opts.activeBot = 'capablanca';                                // the player starts a bot game
+        rerender();
+        await waitPastTheFallback();
+        expect(acceptsOfX(), 'a bot game').toHaveLength(0);
+    });
+
     it('accepting a challenge online sends only the WebSocket message (review 2, C-15)', async () => {
         const fetchMock = stubFetch();
         const {result} = mount();
