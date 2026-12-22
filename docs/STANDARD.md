@@ -1449,6 +1449,9 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 22.12.2026 - Two integration runs at once share TEST_DATABASE_URL: each recreates the schema, so they break each
+  other with failures that look like a regression. Run one integration suite at a time per test database. (39.122)
+  Guard: none - a local habit; CI runs one suite per job.
 - 22.12.2026 - Shutting an intruder out (a password change, a reset, "log out everywhere") must also spend every
   pending link that can still change who owns the account - not only the tokens and the reset letters. An unclicked
   letter binding the intruder's mailbox outlived the password change and then took the account through a reset to that
