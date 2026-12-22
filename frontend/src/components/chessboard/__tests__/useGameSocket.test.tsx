@@ -399,6 +399,31 @@ describe('useGameSocket: game events', () => {
         expect(opts.setDrawOfferStatus).not.toHaveBeenCalled();
     });
 
+    it('a declined draw is a passing notice: three seconds later it clears, unless another line replaced it (48.13 step 100)', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));  // no poll answers: only the event writes
+        const {opts} = mount({gameIdRef: {current: 5}});
+        await flush();
+        opts.setDrawOfferStatus.mockClear();
+        await emit('draw_declined', {game_id: 5});
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(1);
+        expect(opts.setDrawOfferStatus.mock.calls[0][0]).toMatchObject({key: 'status.drawDeclined'});
+        expect(opts.playAudio).toHaveBeenCalledWith('decline');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(2999);
+        });
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(1);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(2);
+        const clear = opts.setDrawOfferStatus.mock.calls[1][0] as (shown: unknown) => unknown;
+        expect(clear({key: 'status.drawDeclined'})).toBeNull();          // still shown: cleared
+        const offered = {key: 'status.drawOffered'};
+        expect(clear(offered)).toBe(offered);                             // a new offer came meanwhile: kept
+        expect(clear(null)).toBeNull();
+    });
+
     it('connected returns the challenge to the lobby if a search is on', async () => {
         const {opts, result} = mount();
         await flush();

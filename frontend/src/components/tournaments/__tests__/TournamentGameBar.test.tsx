@@ -63,6 +63,26 @@ describe('tournament game bar', () => {
         expect(screen.getByTestId('tournament-standings-overlay').querySelectorAll('tr')).toHaveLength(4);
     });
 
+    it('the end of the tournament opens the celebration from its own chunk, once per tournament (task 48.10)', async () => {
+        localStorage.removeItem('regence_celebrated_7');
+        stub({'/tournaments/7': () => tournament([game(31, 1, 1, 2, '1-0')], 3, {status: 'finished',
+            finished_at: '2026-11-17T12:00:00Z', players: [player(1, 'user', {place: 1}),
+                player(2, 'bot', {bot_key: 'morphy', place: 2}), player(3, 'bot', {bot_key: 'anderssen', place: 3}),
+                player(4, 'bot', {bot_key: 'philidor', place: 4})]})});
+        const first = render(<MemoryRouter><TournamentGameBar tournamentId={7} tournamentGameId={31} gameOver/></MemoryRouter>);
+        fireEvent.click(await screen.findByTestId('celebration-close'));
+        expect(screen.queryByTestId('celebration-close')).toBeNull();
+        expect(localStorage.getItem('regence_celebrated_7')).toBe('1');
+        first.unmount();
+        render(<MemoryRouter><TournamentGameBar tournamentId={7} tournamentGameId={31} gameOver/></MemoryRouter>);
+        await screen.findByTestId('tournament-bar');
+        await act(async () => {
+            await Promise.resolve();
+        });
+        expect(screen.queryByTestId('celebration-close')).toBeNull();     // shown once per tournament
+        localStorage.removeItem('regence_celebrated_7');
+    });
+
     it('after the game: waits for the round, then "Next game" starts it on the board', async () => {
         vi.useFakeTimers({shouldAdvanceTime: true});
         let round = 1;

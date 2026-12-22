@@ -38,11 +38,14 @@ def test_ordinary_text_stays(plain):
 
 
 def test_long_text_is_masked_in_linear_time():
-    """Review of #513: the first e-mail pattern rescanned to the end of every run - a 120 KB line took seconds."""
-    started = time.perf_counter()
+    """Review of #513: the first e-mail pattern rescanned to the end of every run - a 120 KB line took seconds.
+
+    Timed in CPU time of this process: the budget is the patterns' own work, which a busy machine must not inflate.
+    """
+    started = time.process_time()
     for text in ("ab-" * 40_000, "a@" + "b." * 40_000, "x" * 200_000):
         scrub_text(text)
-    assert time.perf_counter() - started < 1.0
+    assert time.process_time() - started < 1.0
 
 
 def test_values_under_secret_keys_go_whole():

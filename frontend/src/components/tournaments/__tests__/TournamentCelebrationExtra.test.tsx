@@ -5,7 +5,8 @@
 import {act, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {soundEngine} from '../../../services/soundEngine';
-import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../TournamentCelebration';
+import {TournamentCelebration} from '../TournamentCelebration';
+import {markCelebrated, shouldCelebrate} from '../celebrationMarks';
 
 const ROWS = [
     {key: 1, place: 1, name: 'Morphy, Paul', rating: 2100, score: '2', mine: false, detail: '2/0/0'},

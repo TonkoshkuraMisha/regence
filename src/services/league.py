@@ -10,25 +10,32 @@ between humans from DIFFERENT teams played in the season (the team roster is the
 Ratings are at the start of the game (games.white_initial_rating / black_initial_rating); if the rating is not recorded in
 the game,
 1200 is used. A game belongs to a season by its end time (games.finished_at). There are no points tables: points
-are computed on every request from the games table and the current rosters (teams, team_members), so a player's move to
-another team carries their season points with them. The season key and its bounds (season_bounds) are also used by the
-Conference
-Cup (src/services/conferences.py).
+are computed from the games table and the current rosters (teams, team_members), so a player's move to another team
+carries their season points with them. The computed standing of a season is cached in Redis with the league's version
+(TD-36, cached_season_points): a rated game between two teams (game_state._after_finish, note_game_finished) and every
+roster change (create_team, join_team, leave_team, the account erasure) raise the version after their commit, and a
+standing of an older version is computed again. Redis unavailable - computed on every request, as before the cache. The
+season key and its bounds (season_bounds) are also used by the Conference Cup (src/services/conferences.py).
 """
 
+import json
+import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import ColumnElement, SQLColumnExpression, and_, func, select
+from sqlalchemy import ColumnElement, SQLColumnExpression, and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.types import JsonObject
+from src.db import redis as redis_module
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import FINISHED_RESULTS, GameResult
 from src.models.team import Team, TeamMember
 from src.models.user import User
 from src.services import civility, moderation
+
+logger = logging.getLogger(__name__)
 
 # A draw against an opponent stronger by this many rating points or more brings 2 points instead of 1.
 DRAW_BONUS_GAP = 200
@@ -49,8 +56,10 @@ def draw_points(mine: int, opponent: int) -> int:
     return 2 if opponent - mine >= DRAW_BONUS_GAP else 1
 
 
-# A season key in requests: "YYYY-MM" (season_bounds); the team league and the legends season table accept it.
-SEASON_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+# A season key in requests: "YYYY-MM" (season_bounds), the one pattern of every route that takes a season (the team
+# league, the legends season, the conferences and the arena league). The years are 1900-2099: "0000-01" and "9999-12"
+# matched four digits but have no month bounds (datetime refuses year 0 and 10000), so they were a 500, not a 422.
+SEASON_PATTERN = r"^(19|20)\d{2}-(0[1-9]|1[0-2])$"
 
 
 def season_bounds(season: str | None = None, now: datetime | None = None) -> tuple[str, datetime, datetime]:
@@ -115,6 +124,7 @@ async def create_team(db: AsyncSession, user: User, name: str) -> Team:
         # the unique name or the one-team-per-player key refused it. The answer says which, instead of a 500.
         await db.rollback()
         raise DomainError("team_already_member" if await team_of(db, user_id) is not None else "team_name_taken") from None
+    await standing_changed()    # the creator's season games now count for the new team
     await db.refresh(team)
     return team
 
@@ -135,6 +145,7 @@ async def join_team(db: AsyncSession, user: User, team_id: int) -> Team:
         # this one (the foreign key) - the matching refusal instead of a 500.
         await db.rollback()
         raise DomainError("team_already_member" if await team_of(db, user_id) is not None else "team_not_found") from None
+    await standing_changed()
     return team
 
 
@@ -147,13 +158,15 @@ async def leave_team(db: AsyncSession, user: User) -> None:
     if not await remove_member(db, user.id):
         raise DomainError("team_not_member")
     await db.commit()
+    await standing_changed()
 
 
 async def remove_member(db: AsyncSession, user_id: int) -> bool:
     """
     Takes the player out of their team without committing - leave_team, and the account erasure (task 45.14, which used
     to delete the membership row and leave the team with an erased owner and its name taken forever). The last member
-    takes the team with them; an owner hands it to the member who joined earliest. False - the player has no team.
+    takes the team with them; an owner hands it to the member who joined earliest. False - the player has no team. The
+    caller raises the league's version after its commit (standing_changed), never before it.
     """
     # Under a row lock (task 45.17, B-10): a second leave at the same moment waits and then finds no membership,
     # instead of deleting the same row twice (a StaleDataError - a 500).
@@ -210,9 +223,79 @@ async def season_points(db: AsyncSession, season: str | None = None) -> tuple[st
     return key, teams, players
 
 
+# The cached standing of a season (TD-36): the points of season_points, with the league's version they were computed at.
+STANDING_KEY = "league:standing:{season}"
+# The league's version: raised after every commit that can change season points (standing_changed).
+STANDING_VERSION_KEY = "league:standing_version"
+# A backstop for a lost raise - Redis down at that moment, or a process that died between a commit and its raise: no
+# cached standing is served longer than this, seconds.
+STANDING_TTL_S = 300
+
+
+async def cached_season_points(db: AsyncSession,
+                               season: str | None = None) -> tuple[str, dict[int, int], dict[int, int]]:
+    """
+    season_points from the season's cached standing when it was computed at the league's current version, otherwise
+    computed and stored with the version read before computing (TD-36). A reader that computed before a raise stores
+    its standing under the old version, which no later reader accepts, so a raise after a commit is never hidden. An
+    empty standing is not stored: a season without games costs little to compute, and the seasons anyone may name must
+    not fill Redis, which refuses writes when full (noeviction, docker-compose.prod.yml). Redis unavailable - computed,
+    as before the cache; the cache is an optimisation, not a condition of operation.
+    """
+    key = season_bounds(season)[0]
+    cache_key = STANDING_KEY.format(season=key)
+    version: str | None = None
+    try:
+        raw_version, cached = await redis_module.redis_client.mget([STANDING_VERSION_KEY, cache_key])
+        version = str(int(raw_version or 0))
+        if cached:
+            stored = json.loads(cached)
+            if stored.get("version") == version:
+                return (key, {int(team): points for team, points in stored["teams"]},
+                        {int(user): points for user, points in stored["players"]})
+    except Exception as exc:
+        logger.warning("League standing cache unavailable: %s", exc)
+    result = await season_points(db, key)
+    _, team_points, player_points = result
+    if version is not None and (team_points or player_points):
+        standing = {"version": version, "teams": list(team_points.items()), "players": list(player_points.items())}
+        try:
+            await redis_module.redis_client.set(cache_key, json.dumps(standing), ex=STANDING_TTL_S)
+        except Exception as exc:
+            logger.warning("League standing cache unavailable: %s", exc)
+    return result
+
+
+async def standing_changed() -> None:
+    """
+    Raises the league's version after a commit that can change season points (TD-36), so every season's cached standing
+    is computed again. Only after the commit: a raise before it could let a reader cache the old points under the new
+    version. Redis unavailable - logged; a cached standing then lives out its STANDING_TTL_S.
+    """
+    try:
+        await redis_module.redis_client.incr(STANDING_VERSION_KEY)
+    except Exception as exc:
+        logger.warning("League standing version not raised: %s", exc)
+
+
+async def note_game_finished(db: AsyncSession, game_id: int) -> None:
+    """
+    A rated game has just been recorded (game_state._after_finish, after its commit): when its players belong to two
+    different teams, the season points changed (TD-36). A game with a player outside the teams, or within one team,
+    changes nothing.
+    """
+    teams = (await db.execute(
+        select(TeamMember.team_id).join(Game, or_(Game.white_player_id == TeamMember.user_id,
+                                                  Game.black_player_id == TeamMember.user_id))
+        .where(Game.id == game_id)
+    )).scalars().all()
+    if len(teams) == 2 and teams[0] != teams[1]:
+        await standing_changed()
+
+
 async def table(db: AsyncSession, season: str | None = None) -> JsonObject:
     """The league table for a season: teams by descending points, with the number of members and the place."""
-    key, team_points, _ = await season_points(db, season)
+    key, team_points, _ = await cached_season_points(db, season)
     rows = (await db.execute(
         select(Team.id, Team.name, func.count(TeamMember.id)).join(TeamMember, TeamMember.team_id == Team.id)
         .group_by(Team.id, Team.name)
@@ -229,7 +312,7 @@ async def team_view(db: AsyncSession, team_id: int, season: str | None = None) -
     team = await db.get(Team, team_id)
     if team is None:
         raise DomainError("team_not_found")
-    key, team_points, player_points = await season_points(db, season)
+    key, team_points, player_points = await cached_season_points(db, season)
     members = (await db.execute(
         select(User.id, User.username).join(TeamMember, TeamMember.user_id == User.id)
         .where(TeamMember.team_id == team_id).order_by(User.username)

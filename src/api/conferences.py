@@ -17,11 +17,12 @@ from src.db.session import get_db
 from src.models.user import User
 from src.services import arena as arena_service
 from src.services import conferences as service
+from src.services import league
 from src.services.arena_schedule import CONFERENCE_ZONES
 
 router = APIRouter(dependencies=[Depends(section_limit("conferences"))])
 
-SEASON = r"^\d{4}-(0[1-9]|1[0-2])$"
+SEASON = league.SEASON_PATTERN
 _CODES = {"country_unknown": status.HTTP_400_BAD_REQUEST}
 
 
