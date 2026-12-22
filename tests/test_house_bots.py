@@ -31,7 +31,9 @@ async def runner(monkeypatch):
     monkeypatch.setattr(arena, "ensure_schedule", no_schedule)
     monkeypatch.setattr("src.services.arena_schedule.settings.ARENA_CONFERENCES", "central")
     switches.forget_cache()
-    runner = house_bots.HouseBotRunner(rng=random.Random(7), think=no_pause)
+    # A clock that stands still: the lead the runner takes here never lapses while a bot thinks, however slow the machine
+    # (it lapsed beside parallel test workers - the bot's move was dropped). Tests that need a lapse set _lead_until.
+    runner = house_bots.HouseBotRunner(rng=random.Random(7), think=no_pause, monotonic=lambda: 1_000.0)
     assert await runner.lead()             # the only process here: it leads
     return runner
 
