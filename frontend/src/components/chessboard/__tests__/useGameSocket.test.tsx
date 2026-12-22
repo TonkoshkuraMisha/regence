@@ -1008,6 +1008,29 @@ describe('useGameSocket: player actions', () => {
         socket.isOnline.mockReturnValue(true);
     });
 
+    it("offline, the HTTP join's own refusal of the challenge ends the search with its text; a drain's leaves it on (39.132)", async () => {
+        // The join endpoint answers a refusal of the join as 409 {detail: {code, params, message}} (src/api/profile.py).
+        let refusal = 'invalid_time_control';
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            if (String(url).endsWith('/matchmaking/join') && init?.method === 'POST') {
+                return {ok: false, status: 409, json: async () => ({detail: {code: refusal, params: {}, message: 'x'}})} as Response;
+            }
+            const body = String(url).includes('/my-active') ? {active: false} : String(url).includes('matchmaking/queue') ? [] : {};
+            return {ok: true, status: 200, json: async () => body} as Response;
+        }));
+        socket.isOnline.mockReturnValue(false);
+        const {opts, result} = mount();
+        await flush();
+        await act(async () => result.current.startMatchmaking());
+        expect(opts.setIsSearching).toHaveBeenLastCalledWith(false);
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'serverErrors.invalid_time_control'}));
+
+        refusal = 'server_draining';                           // the socket's reconnect joins again after the drain
+        await act(async () => result.current.startMatchmaking());
+        expect(opts.setIsSearching).toHaveBeenLastCalledWith(true);
+        socket.isOnline.mockReturnValue(true);
+    });
+
     it('a search without minutes of increment and a casual one; offline, an HTTP failure is ignored', async () => {
         const {opts, result} = mount({effectiveIncSeconds: 0, ratedChoice: false});
         await flush();

@@ -54,6 +54,7 @@ import type {SnapshotFields} from '../gameSnapshot';
 import {controlFields} from '../../../config/timeControls';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
+import {SEARCH_ENDING_CODES} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
 import {describeGameOver, describeNoShow, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
@@ -95,6 +96,11 @@ export const DRAIN_REJOIN_MS = 2000;
  * (scripts/deploy/update.sh, HANDOVER_DRAIN_S). A longer drain is a stop of the whole site: the search ends with its text.
  */
 export const DRAIN_PATIENCE = 30;
+/**
+ * The HTTP status of a refusal of the join itself (src/api/profile.py: MatchmakingError.to_http(409), the body
+ * {detail: {code, params, message}}).
+ */
+const JOIN_REFUSED_STATUS = 409;
 /** The terms of a lobby search, as join_queue and POST /profile/matchmaking/join take them. */
 export type SearchTerms = {
     base_time_ms: number;
@@ -910,12 +916,24 @@ export function useGameSocket({
                     if (data && data.active && data.game_id) {
                         applyMatchFoundSnapshot(data);
                     }
+                } else if (res.status === JOIN_REFUSED_STATUS) {
+                    // The join's own refusal, this tab's answer (task 39.132, review): a search-ending code ends this
+                    // search with its text, as over the socket - while it is still the search this join was for (a
+                    // cancel or a newer search meanwhile is left alone, task 39.123). Any other code, a drain's included,
+                    // leaves the search on: the socket's reconnect joins again.
+                    const detail = (await res.json().catch(() => null))?.detail;
+                    const code = typeof detail?.code === 'string' ? detail.code : null;
+                    if (code && SEARCH_ENDING_CODES.has(code) && isSearchingRef.current && searchParamsRef.current === terms) {
+                        const message = serverErrorMessage(code, detail.params, detail.message);
+                        if (message) setDrawOfferStatus(message);
+                        stopSearching();
+                    }
                 }
             } catch {
                 // A failed HTTP join leaves the search on: the socket's reconnect sends the queue again
             }
         }
-    }, [applyMatchFoundSnapshot]);
+    }, [applyMatchFoundSnapshot, setDrawOfferStatus, stopSearching]);
 
     const startMatchmaking = useCallback(async () => {
         lobbyActionRef.current += 1;  // an accept made before this search is left behind (acceptChallenge)
