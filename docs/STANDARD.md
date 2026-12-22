@@ -1449,6 +1449,10 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 22.12.2026 - A pattern checks the shape of a value, not its range: `SEASON_PATTERN` admitted "0000-01" and
+  "9999-12", whose month bounds `datetime` refuses, so five routes answered such a season with a 500 instead of a 422.
+  A value the server turns into a date, a number or an index is validated against what that conversion accepts, at
+  both edges. (Found while caching the team league, TD-36.) Guard: `tests/test_season_pattern.py`.
 - 22.12.2026 - A test run that breaks off without its summary is read by every `F` and `E` in its progress lines.
   Name each one and run it again on its own; do not look only for the failure you expect. A local full run of train 157
   broke off under swap. Its progress held two failures: the migration guard at 64% and the engine test, which needs a
