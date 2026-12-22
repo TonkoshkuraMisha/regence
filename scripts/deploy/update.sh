@@ -17,9 +17,10 @@
 # A new API that does not become healthy within HEALTH_WAIT_S is removed and the script fails: the old API keeps serving.
 # Whatever step fails, the drain is ended on the way out, so new games start again on the API still serving.
 #
-# For HEALTH_WAIT_S at most two API versions serve side by side: a release must read the Redis keys and pub/sub messages
-# of the previous one (DEPLOY.md). Their database pools fit max_connections only because the overlap comes during the
-# drain (pools open connections on demand); a new API that cannot connect is not healthy and is removed as above.
+# For at most HEALTH_WAIT_S + NGINX_RESOLVE_WAIT_S two API versions serve side by side: a release must read the Redis
+# keys and pub/sub messages of the previous one (DEPLOY.md). Their database pools fit max_connections only because the
+# overlap comes during the drain (pools open connections on demand); a new API that cannot connect is not healthy and is
+# removed as above.
 #
 # Usage on the server: cd /opt/regence && git pull && bash scripts/deploy/update.sh
 # .env names the compose files (COMPOSE_FILE); CI sets it in the environment instead. SKIP_BUILD=1 skips step 1.
@@ -27,11 +28,12 @@ set -euo pipefail
 
 HEALTH_WAIT_S=${HEALTH_WAIT_S:-180}
 STOP_GRACE_S=30      # the old API's uvicorn finishes its requests (the drain has already ended the games)
-# nginx looks `api` up again only when its answer expires: the resolver's valid=10s plus resolver_timeout 2s for a
-# lookup that fails (frontend/nginx.conf). A new API healthy sooner than that may be unknown to nginx; stopping the old
-# one then left nginx with no address but a dead one - 4.5 s of 502 in CI (release 0.19.27, task 39.114).
-# tests/test_deploy_commands.py keeps this at least the sum of the two.
-NGINX_RESOLVE_WAIT_S=13
+# nginx looks `api` up again only when its answer expires: the resolver's valid=10s, plus resolver_timeout 2s for each
+# lookup that fails - Docker's DNS answers SERVFAIL while a container is replaced (frontend/nginx.conf). A new API
+# healthy sooner than that may be unknown to nginx; stopping the old one then left nginx with no address but a dead one
+# - 4.5 s of 502 in CI (release 0.19.27, task 39.114). A fixed wait, not a check: nginx does not say what it resolved.
+# tests/test_deploy_commands.py keeps it above valid plus two failed lookups.
+NGINX_RESOLVE_WAIT_S=15
 
 compose() { docker compose "$@"; }
 finished=""
@@ -79,6 +81,7 @@ docker stop -t "$STOP_GRACE_S" "$old" >/dev/null
 docker rm "$old" >/dev/null
 # shellcheck disable=SC2046  # one argument per service name
 compose up -d --no-deps $(compose config --services | grep -vxE 'api|web|migrate')
+echo "recreating web"
 compose up -d --no-deps web
 compose exec -T api python scripts/deploy/drain.py stop
 finished=1

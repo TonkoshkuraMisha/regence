@@ -6,8 +6,9 @@
 # API path through nginx every PROBE_S: the API answers 404 for it, anything else (a 502 from nginx, no connection while
 # `web` restarts) is a gap. A player's WebSocket is held open through nginx all along (scripts/ci/ws_holder.py): an open
 # socket is what keeps the old nginx alive on its graceful stop. It fails when the longest gap is longer than MAX_GAP_S,
-# when nginx answered 502 at all (it had no API to reach), when the API or web container was not replaced or no socket
-# was held (the check would prove nothing), or when the update leaves more than one API or the drain on. The 0.19.26 deploy, with a plain `up -d`, had a 17 s gap.
+# when nginx answered 502 before `web` was recreated (it had no API to reach during the API swap), when the API or web
+# container was not replaced or no socket was held (the check would prove nothing), or when the update leaves more
+# than one API or the drain on. The 0.19.26 deploy, with a plain `up -d`, had a 17 s gap.
 #
 # Usage (from the repository root, the stack up on BASE_URL): bash scripts/ci/redeploy_gap.sh
 set -euo pipefail
@@ -19,12 +20,13 @@ PROBE="$BASE_URL/api/v1/redeploy-probe"
 export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.prod.yml}
 
 log=$(mktemp)
+web_mark=$(mktemp)   # when the update starts recreating `web`: a new nginx's first lookup may 502, the swap may not
 probe_pid=""
 holder=""
 cleanup() {
   [ -n "$probe_pid" ] && kill "$probe_pid" 2>/dev/null
   [ -n "$holder" ] && docker rm -f "$holder" >/dev/null 2>&1
-  rm -f "$log"
+  rm -f "$log" "$web_mark"
 }
 trap cleanup EXIT
 
@@ -50,7 +52,10 @@ docker logs "$holder" 2>&1 | grep -qx open || { echo "no WebSocket could be held
   done ) > "$log" &
 probe_pid=$!
 
-SKIP_BUILD=1 bash scripts/deploy/update.sh
+SKIP_BUILD=1 bash scripts/deploy/update.sh | while IFS= read -r line; do
+  printf '%s\n' "$line"
+  if [ "$line" = "recreating web" ]; then date +%s%3N > "$web_mark"; fi
+done
 sleep 3
 kill "$probe_pid"; probe_pid=""
 
@@ -69,10 +74,12 @@ read -r gap_ms bad <<<"$(awk '
   { down = 1; bad++ }
   END { if (down) worst = -1; print worst + 0, bad + 0 }' "$log")"
 [ "$gap_ms" -ge 0 ] || { echo "the API did not answer again after the update"; tail -20 "$log"; exit 1; }
-echo "probes without an API answer: $bad; longest gap: ${gap_ms} ms (limit ${MAX_GAP_S} s)"
-awk '$2 != "404"' "$log" | head -40
-[ "$gap_ms" -le $(( MAX_GAP_S * 1000 )) ]
 # A 502 is nginx with no API it can reach: with the old and the new API both known to it, the swap gives none. The
 # release 0.19.27 run had 4.5 s of them - the old API stopped before nginx had looked the new one up (task 39.114).
-bad_gateway=$(grep -c ' 502$' "$log" || true)
-[ "$bad_gateway" -eq 0 ] || { echo "nginx answered 502 $bad_gateway times: it lost every API during the swap"; exit 1; }
+[ -s "$web_mark" ] || { echo "the update never reached the web step"; exit 1; }
+swap_502=$(awk -v until="$(cat "$web_mark")" '$1 < until && $2 == "502"' "$log" | wc -l)
+echo "probes without an API answer: $bad; longest gap: ${gap_ms} ms (limit ${MAX_GAP_S} s)"
+echo "502 answers while the API was swapped: $swap_502"
+awk '$2 != "404"' "$log" | head -40
+[ "$swap_502" -eq 0 ] || { echo "nginx answered 502 while the API was swapped: it knew no live API"; exit 1; }
+[ "$gap_ms" -le $(( MAX_GAP_S * 1000 )) ] || { echo "the site was without an API answer too long"; exit 1; }

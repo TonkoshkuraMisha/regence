@@ -47,7 +47,8 @@ def test_the_update_is_the_rolling_script_and_ci_runs_it():
     assert script.index("--scale api=2") < script.index('docker stop -t "$STOP_GRACE_S" "$old"') < script.index(
         "compose up -d --no-deps web") < script.rindex("drain.py stop")
     assert "trap end_drain_on_failure EXIT" in script          # a failed update never leaves the drain on
-    assert script.index('sleep "$NGINX_RESOLVE_WAIT_S"') < script.index('docker stop -t "$STOP_GRACE_S" "$old"')
+    assert script.index('until [ "$(health "$new")" = healthy ]') < script.index(
+        '\nsleep "$NGINX_RESOLVE_WAIT_S"\n') < script.index('docker stop -t "$STOP_GRACE_S" "$old"')
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "bash scripts/ci/redeploy_gap.sh" in ci[ci.index("name: Production images smoke test"):]
     assert "SKIP_BUILD=1 bash scripts/deploy/update.sh" in (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(
@@ -57,7 +58,8 @@ def test_the_update_is_the_rolling_script_and_ci_runs_it():
 def test_the_old_api_stops_only_after_nginx_has_looked_the_new_one_up():
     """
     Task 39.114: nginx learns the new API's address only when it looks `api` up again - after the resolver's `valid`
-    time, or `resolver_timeout` later when a lookup fails. The release 0.19.27 run had a new API healthy before that; the
+    time, or `resolver_timeout` later for each lookup that fails (Docker's DNS answers SERVFAIL while a container is
+    replaced). The release 0.19.27 run had a new API healthy before that; the
     old one stopped, nginx was left with a dead address and answered 502 for 4.5 s. The update waits at least that long
     between "healthy" and stopping the old API, so a change of either nginx setting has to raise the wait too.
     """
@@ -66,4 +68,4 @@ def test_the_old_api_stops_only_after_nginx_has_looked_the_new_one_up():
     timeout_s = int(re.search(r"^resolver_timeout (\d+)s;", nginx, re.M).group(1))
     script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
     wait_s = int(re.search(r"^NGINX_RESOLVE_WAIT_S=(\d+)$", script, re.M).group(1))
-    assert wait_s > valid_s + timeout_s
+    assert wait_s > valid_s + 2 * timeout_s
