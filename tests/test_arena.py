@@ -366,3 +366,68 @@ def test_versus_score_counts_only_the_pair_s_finished_games():
     assert arena.versus_score(games, 2, 1) == (1.5, 1.5)
     assert arena.versus_score(games, 1, 3) == (0.0, 1.0)
     assert arena.versus_score([], 1, 2) == (0.0, 0.0)
+
+
+async def test_a_play_during_an_update_handover_keeps_both_searching_and_the_pair_starts_after(
+        client, db_session, running, test_user_1, test_user_2, token_user_1, token_user_2):
+    """
+    Owner decision of 22.12.2026: an update must not stop a tournament. While the update hands the old API over
+    (scripts/deploy/update.sh: a drain of a few seconds), a "Play" neither fails nor takes anyone off the line: both stay
+    waiting, the page repeats "Play" every WAIT_POLL_MS, and the first repeat after the drain pairs them. Until then the
+    presser got server_draining and the page stopped searching - a player had to notice and press "Play" again.
+    """
+    from src.services import drain
+    from src.services.connection_manager import manager
+
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    await drain.start(manager, 60)
+    try:
+        assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json() == {"waiting": True}
+        assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+        assert await arena.waiting_ids(running.id) == {test_user_1.id, test_user_2.id}
+    finally:
+        await drain.stop(manager)
+    started = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()
+    assert "game_id" in started
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"game_id": started["game_id"]}
+
+
+async def test_a_drain_that_begins_while_a_pair_starts_leaves_both_searching(
+        client, db_session, running, test_user_1, test_user_2, token_user_1, token_user_2, monkeypatch):
+    """
+    The race behind that check: the drain begins after "Play" saw none, so the start itself refuses. The presser is told
+    to wait, the opponent goes back to the line, and no next waiting player is tried - the drain refuses every pair alike.
+    """
+    from src.core.security import create_user_token
+    from src.models.user import User
+    from src.services import drain
+    from src.services.connection_manager import manager
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    third = User(username="player3", hashed_password="fakehash", bullet_rating=1200, blitz_rating=1200,
+                 rapid_rating=1200, classical_rating=1200)
+    db_session.add(third)
+    await db_session.commit()
+    token_third = create_user_token(third)
+    for token in (token_user_1, token_user_2, token_third):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    # Two players wait side by side, as after a drain: their presses came while it was on.
+    await drain.start(manager, 60)
+    try:
+        for token in (token_user_1, token_third):
+            assert client.post(f"{API}/{running.id}/ready", headers=auth(token)).json() == {"waiting": True}
+    finally:
+        await drain.stop(manager)
+    starts = []
+
+    async def start_meets_the_drain(*args, **kwargs):
+        starts.append(args[:2])
+        raise MatchmakingError(drain.DRAINING_CODE)
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", start_meets_the_drain)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json() == {"waiting": True}
+    assert len(starts) == 1
+    # Both waiting ones keep their place; the presser's page repeats "Play" and joins the line again.
+    assert await arena.waiting_ids(running.id) == {test_user_1.id, third.id}

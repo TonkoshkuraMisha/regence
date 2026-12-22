@@ -3,8 +3,9 @@
 #   rule_files: ["/etc/prometheus/alerts.yml"]
 # Every alert has runbook_url: its runbook is a section of DEPLOY.md ("Runbooks", task 35.17).
 # Metrics - src/core/observability.py (api:8000, worker:9101, worker-simulation:9101, worker-notify:9101, job_name
-# "regence") and the standard
-# node_exporter (job_name "node") for CPU. Thresholds leave headroom for a single server; tune them to the load.
+# "regence"), the standard
+# node_exporter (job_name "node") for CPU and nginx's connection counters (nginx-exporter:9113, job_name "nginx", TD-38).
+# Thresholds leave headroom for a single server; tune them to the load.
 # File check: docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" prom/prometheus check rules /r/alerts.yml
 groups:
   - name: regence-availability
@@ -139,6 +140,32 @@ groups:
           summary: "{{ $labels.instance }} has {{ $value | printf \"%.0f\" }}% of its memory available"
           description: "Look at docker stats: engine workers and Redis are the usual cause."
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#hostmemorylow"
+
+      - alert: RegenceNginxConnectionsHigh
+        # TD-38: nginx's client connections (job "nginx", the stub_status page of frontend/nginx-status.conf) against the
+        # ceiling of frontend/nginx-main.conf: 4 workers (one per CPU of the server) x 16384 worker_connections = 65536,
+        # and a proxied client holds two of them (its own and the upstream to the API), so about 32768 clients. The
+        # counter is a total and the kernel does not spread clients evenly over the workers, so the warning comes at
+        # half of that. Past the ceiling nginx refuses every new connection, sign-in and /health included.
+        expr: max(nginx_connections_active{job="nginx"}) > 16384
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "nginx holds {{ $value }} client connections, half of its ceiling"
+          description: "Raise worker_connections and worker_rlimit_nofile in frontend/nginx-main.conf together, or add a server, before the ceiling refuses players."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencenginxconnectionshigh"
+
+      - alert: RegenceNginxStatusDown
+        # TD-38: the exporter cannot read web's status page (nginx_up 0) or is down itself (up 0) - the connection counters
+        # are blind and RegenceNginxConnectionsHigh cannot fire. The site itself is watched from outside (the uptime check,
+        # DEPLOY.md section 6).
+        expr: max(nginx_up{job="nginx"}) == 0 or max(up{job="nginx"}) == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "nginx's connection counters are not collected"
+          description: "Check docker compose ps web nginx-exporter and the exporter's log; the page is web:8081/stub_status inside the compose network."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencenginxstatusdown"
 
   - name: regence-correctness
     rules:

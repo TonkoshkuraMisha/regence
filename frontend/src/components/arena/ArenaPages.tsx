@@ -1,6 +1,8 @@
 // --- FILE: frontend/src/components/arena/ArenaPages.tsx ---
 // Arenas (task 17.2): /arenas shows current and upcoming arenas; /arenas/:id shows the table, joining and "Play". While the player waits for
-// a pair, the page shows the "Pairing - be ready" banner with its "Pause" and repeats "Play" every WAIT_POLL_MS; a paused player
+// a pair, the page shows the "Pairing - be ready" banner with its "Pause" and repeats "Play" every WAIT_POLL_MS - an answer
+// that only means the server is away for a moment (an update restarting nginx, SEARCH_PAUSE_KEYS) does not end the search
+// unless SEARCH_PATIENCE_TICKS of them come in a row, so an update does not stop a tournament (22.12.2026); a paused player
 // (that "Pause" or the game's own) sees a note until "Play"; as soon as a game is created, a jump to the main board (it
 // picks up the game in progress by itself). Arenas run on the conference
 // schedule (33.4): the name includes the conference; for an arena that has not started, "remind before the start". Conference standings
@@ -46,6 +48,17 @@ import {TOURNAMENT_PAGE_WIDTH} from '../nav/pageWidths';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
+// An answer that means "the server is not there right now", not "you may not" (owner decision of 22.12.2026, an update
+// must not stop a tournament): no connection and a gateway error without the server's code - an update restarts nginx
+// (scripts/deploy/update.sh) - the server busy, too many requests (task 43.12) and an update's handover. The search
+// goes on through it: the next tick asks again.
+const SEARCH_PAUSE_KEYS: ReadonlySet<string> = new Set([
+    'common.noConnection', 'common.networkError', 'serverErrors.db_busy', 'serverErrors.rate_limited',
+    'serverErrors.server_draining',
+]);
+// How many such answers in a row the search outlasts (about a minute at WAIT_POLL_MS): an update's gap is a few seconds
+// (CI's production stack job holds it under 5 s), a server away for longer ends the search with the error.
+export const SEARCH_PATIENCE_TICKS = 30;
 // Refresh period of the arena page (ms): the table, the clock and the status.
 const REFRESH_MS = 5000;
 
@@ -218,12 +231,13 @@ export function ArenaPage() {
     useEffect(() => {
         if (!searching) return;
         searchingRef.current = true;
+        let pausedTicks = 0;
         const tick = () => arenasApi.ready(id).then((r) => {
+            pausedTicks = 0;
             if (r.game_id && searchingRef.current) navigate('/');
         }).catch((err) => {
             const message = errorMessage(err, 'common.networkError');
-            // "Too many requests" (task 43.12) is a pause, not the end of the search: the next tick asks again.
-            if ('key' in message && message.key === 'serverErrors.rate_limited') return;
+            if ('key' in message && SEARCH_PAUSE_KEYS.has(message.key) && ++pausedTicks <= SEARCH_PATIENCE_TICKS) return;
             setSearching(false);
             setError(message);
         });

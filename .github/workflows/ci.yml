@@ -66,11 +66,30 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
+      # The Debian package is 64 MB (it carries the network). The runner's mirror usually sends it in seconds, but on
+      # 22.12.2026 it crawled at 48 kB/s twice - 22 and 19 minutes of a backend run. The .deb is kept in the Actions
+      # cache: a run on master saves it where every pull request reads it, so the mirror is asked only on a miss. A
+      # cached package that no longer installs (a new runner image) is fetched again; raise the key's suffix to save
+      # the new one.
+      - name: Cache the Stockfish package
+        uses: actions/cache@v6
+        with:
+          path: ~/stockfish-deb
+          key: stockfish-deb-${{ runner.os }}-${{ runner.arch }}-v1
+
       - name: Install Stockfish engine for Linux CI
         run: |
-          sudo apt-get update
-          sudo apt-get install -y stockfish
-          mkdir -p bin
+          mkdir -p ~/stockfish-deb bin
+          deb=$(ls ~/stockfish-deb/stockfish_*.deb 2>/dev/null | head -n 1)
+          if [ -z "$deb" ] || ! sudo apt-get install -y "$deb"; then
+            echo "Stockfish package: from the mirror"
+            rm -f ~/stockfish-deb/*.deb
+            sudo apt-get update
+            (cd ~/stockfish-deb && apt-get download stockfish)
+            sudo apt-get install -y ~/stockfish-deb/stockfish_*.deb
+          else
+            echo "Stockfish package: from the cache ($deb)"
+          fi
           if [ -f /usr/games/stockfish ]; then ln -sf /usr/games/stockfish bin/stockfish; fi
           if [ -f /usr/bin/stockfish ]; then ln -sf /usr/bin/stockfish bin/stockfish; fi
 
@@ -199,6 +218,16 @@ jobs:
           docker compose -f docker-compose.prod.yml config --quiet
           docker compose -f docker-compose.prod.yml -f docker-compose.tls.yml config --quiet
 
+      - name: Alert rules and their unit tests
+        # promtool parses every rule and replays ops/prometheus/alerts_test.yml - series over time in, the alerts that
+        # fire at each moment out - so a threshold and its `for` are proved past their end, not only parsed (TD-38).
+        # The image is pinned by digest here (Dependabot does not read images inside workflow steps).
+        env:
+          PROMETHEUS_IMAGE: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" "$PROMETHEUS_IMAGE" check rules /r/alerts.yml
+          docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" "$PROMETHEUS_IMAGE" test rules /r/alerts_test.yml
+
       - name: Build images
         run: docker compose -f docker-compose.prod.yml build
 
@@ -269,6 +298,32 @@ jobs:
           docker compose -f docker-compose.prod.yml exec -T api python -c "import urllib.request as u; b = u.urlopen('http://127.0.0.1:8000/metrics').read().decode(); assert 'route=\"/api/v1/auth/login\"' in b, b[:3000]"
           if curl -fsS http://localhost:8080/metrics | grep -q "regence_"; then
             echo "/metrics is exposed through nginx"; exit 1
+          fi
+
+      # nginx's connection counters (TD-38): the exporter of the observability profile reads web's status page inside the
+      # compose network and serves the counters there; the published port never shows the page.
+      - name: nginx's connection counters reach the agent's network, not the outside
+        run: |
+          set -e
+          docker compose -f docker-compose.prod.yml --profile observability up -d --no-deps nginx-exporter
+          ok=0
+          for i in $(seq 1 20); do
+            if docker compose -f docker-compose.prod.yml exec -T api python -c "import urllib.request as u; b = u.urlopen('http://nginx-exporter:9113/metrics', timeout=5).read().decode(); assert 'nginx_up 1' in b and 'nginx_connections_active' in b"; then
+              ok=1; break
+            fi
+            sleep 3
+          done
+          test "$ok" = 1
+          # The site's own port does not serve the page, and its port is not published at all.
+          if curl -fsS http://localhost:8080/stub_status | grep -q "Active connections"; then
+            echo "the status page is exposed through the published port"; exit 1
+          fi
+          # `compose port` exits 0 only for a published port ("no port 8081/tcp for container ..." otherwise).
+          if docker compose -f docker-compose.prod.yml port web 8081 >/dev/null 2>&1; then
+            echo "web publishes the status port"; exit 1
+          fi
+          if curl -fsS --max-time 3 http://localhost:8081/stub_status >/dev/null 2>&1; then
+            echo "the status page answers from outside the compose network"; exit 1
           fi
 
       # The API replaced on a deploy is reached through nginx within 5 s, even while Docker's DNS answers SERVFAIL for

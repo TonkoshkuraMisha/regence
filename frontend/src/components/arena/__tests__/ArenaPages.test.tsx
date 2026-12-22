@@ -5,7 +5,7 @@ import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {clock, controlLabel, secondsUntil} from '../../../services/arenas';
-import {ArenaPage, ArenasPage, WAIT_POLL_MS} from '../ArenaPages';
+import {ArenaPage, ArenasPage, SEARCH_PATIENCE_TICKS, WAIT_POLL_MS} from '../ArenaPages';
 import {ArenaBanner} from '../ArenaNow';
 import {notificationText} from '../../social/SocialHeader';
 import {notificationLink} from '../../../services/social';
@@ -115,6 +115,78 @@ describe('arenas', () => {
         });
         expect(await screen.findByTestId('probe')).toHaveTextContent('/');
         expect(readyCalls).toBeGreaterThanOrEqual(2);
+    });
+
+    it('a server update\'s seconds without an answer pause the search instead of ending it (22.12.2026)', async () => {
+        // The update restarts nginx: one "Play" finds no connection, the next a gateway error without the server's code,
+        // and the one after that is paired - the player never had to press "Play" again.
+        let readyCalls = 0;
+        const fetchMock = vi.fn(async (url: string) => {
+            const u = String(url);
+            if (u.endsWith('/ready')) {
+                readyCalls += 1;
+                if (readyCalls === 1) throw new TypeError('Failed to fetch');
+                if (readyCalls === 2) {
+                    return {ok: false, status: 502, json: async () => { throw new SyntaxError('not JSON'); }} as unknown as Response;
+                }
+                return {ok: true, status: 200, json: async () => ({game_id: 77})} as unknown as Response;
+            }
+            const body = {...RUNNING, standings: [], me: {joined: true, waiting: false, current_game_id: null}};
+            return {ok: true, status: 200, json: async () => body} as unknown as Response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        routes('/arenas/3');
+        fireEvent.click(await screen.findByTestId('arena-play'));
+        expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        await act(async () => {
+            vi.advanceTimersByTime(WAIT_POLL_MS + 100);
+        });
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByTestId('arena-searching')).toBeInTheDocument();
+        await act(async () => {
+            vi.advanceTimersByTime(WAIT_POLL_MS);
+        });
+        expect(await screen.findByTestId('probe')).toHaveTextContent('/');
+        expect(readyCalls).toBe(3);
+    });
+
+    it('a server that stays away ends the search with the error after SEARCH_PATIENCE_TICKS failed asks in a row', async () => {
+        // One answer in between starts the count again: SEARCH_PATIENCE_TICKS failures, a "waiting", then as many again.
+        let readyCalls = 0;
+        const fetchMock = vi.fn(async (url: string) => {
+            const u = String(url);
+            if (u.endsWith('/ready')) {
+                readyCalls += 1;
+                if (readyCalls === SEARCH_PATIENCE_TICKS + 1) {
+                    return {ok: true, status: 200, json: async () => ({waiting: true})} as unknown as Response;
+                }
+                throw new TypeError('Failed to fetch');
+            }
+            const body = {...RUNNING, standings: [], me: {joined: true, waiting: false, current_game_id: null}};
+            return {ok: true, status: 200, json: async () => body} as unknown as Response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        routes('/arenas/3');
+        fireEvent.click(await screen.findByTestId('arena-play'));
+        expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        // One tick at a time, each answer in before the next ask - as two seconds apart they are.
+        for (let tick = 0; tick < 2 * SEARCH_PATIENCE_TICKS; tick += 1) {
+            await act(async () => {
+                vi.advanceTimersByTime(WAIT_POLL_MS);
+            });
+        }
+        expect(readyCalls).toBe(2 * SEARCH_PATIENCE_TICKS + 1);
+        expect(screen.getByTestId('arena-searching')).toBeInTheDocument();
+        await act(async () => {
+            vi.advanceTimersByTime(WAIT_POLL_MS);
+        });
+        expect(await screen.findByRole('alert')).toHaveTextContent('No connection to the server');
+        expect(screen.queryByTestId('arena-searching')).toBeNull();
+        const asked = readyCalls;
+        await act(async () => {
+            vi.advanceTimersByTime(3 * WAIT_POLL_MS);
+        });
+        expect(readyCalls).toBe(asked);
     });
 
     it('a closed page leaves the waiting line at once, with a request that outlives the page (task 41.38)', async () => {

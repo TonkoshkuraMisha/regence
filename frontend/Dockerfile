@@ -22,6 +22,8 @@ FROM nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126
 # The main config only sets the connection limits on top of the stock file (TD-38); the site is default.conf.
 COPY nginx-main.conf /etc/nginx/nginx.conf
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+# nginx's connection counters on an unpublished port, for the metrics (TD-38): read by the nginx-exporter service.
+COPY nginx-status.conf /etc/nginx/conf.d/status.conf
 # .inc, not .conf: the stock nginx.conf includes only conf.d/*.conf, and this file
 # is included manually inside server and location.
 COPY security_headers.inc /etc/nginx/conf.d/security_headers.inc

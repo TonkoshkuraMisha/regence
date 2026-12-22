@@ -3,7 +3,8 @@ Every process's database pool fits PostgreSQL's max_connections (task 43.6, cold
 (WEB_CONCURRENCY x DB_POOL_SIZE + DB_MAX_OVERFLOW), the workers and beat (their own smaller pools, docker-compose.prod.yml
 x-worker-db, each process of each worker's concurrency) and the one-off jobs and the backup, with PostgreSQL's reserved
 superuser connections - read from the compose file and the settings' defaults, so raising a pool or a concurrency without
-raising max_connections fails here. And the session limits reach every connection the application opens.
+raising max_connections fails here. An update runs two APIs side by side (scripts/deploy/update.sh): their steady pools
+fit too. And the session limits reach every connection the application opens.
 """
 
 import re
@@ -27,12 +28,17 @@ def _default(text: str) -> int:
     return int(found.group(1) if found else text)
 
 
-def test_every_pool_fits_max_connections():
+def _budget() -> dict[str, int]:
+    """
+    The connections each part may hold: api - one API container at its full pools (DB_POOL_SIZE + DB_MAX_OVERFLOW per
+    process), api_steady - the same at DB_POOL_SIZE (what a pool keeps open; the overflow opens only under load), others
+    - the workers, beat, a one-off job and the reserved ones; limit - max_connections.
+    """
     compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     services = compose["services"]
     defaults = Settings.model_fields
-    api_pool = defaults["DB_POOL_SIZE"].default + defaults["DB_MAX_OVERFLOW"].default
-    api = _default(str(services["api"]["environment"]["WEB_CONCURRENCY"])) * api_pool
+    processes = _default(str(services["api"]["environment"]["WEB_CONCURRENCY"]))
+    api = processes * (defaults["DB_POOL_SIZE"].default + defaults["DB_MAX_OVERFLOW"].default)
     worker_env = compose["x-worker-db"]
     worker_pool = int(worker_env["DB_POOL_SIZE"]) + int(worker_env["DB_MAX_OVERFLOW"])
     workers = 0
@@ -44,8 +50,27 @@ def test_every_pool_fits_max_connections():
     beat = worker_pool
     db_command = " ".join(str(part) for part in services["db"]["command"])
     limit = _default(re.search(r"max_connections=(\S+)", db_command).group(1))
-    needed = api + workers + beat + ONE_OFF + RESERVED
-    assert needed <= limit, f"pools need {needed} connections, max_connections is {limit}"
+    return {"api": api, "api_steady": processes * defaults["DB_POOL_SIZE"].default,
+            "others": workers + beat + ONE_OFF + RESERVED, "limit": limit}
+
+
+def test_every_pool_fits_max_connections():
+    budget = _budget()
+    needed = budget["api"] + budget["others"]
+    assert needed <= budget["limit"], f"pools need {needed} connections, max_connections is {budget['limit']}"
+
+
+def test_two_apis_of_an_update_fit_with_their_steady_pools():
+    """
+    An update starts the new API beside the old one and stops the old one once nginx knows the new one: up to
+    HEALTH_WAIT_S + NGINX_RESOLVE_WAIT_S + STOP_GRACE_S (scripts/deploy/update.sh), and since 22.12.2026 with games going
+    on - before, that overlap came during the drain. The pools of both stay open beside everything else; both bursting to
+    their overflow at once would not fit (161 of 120 then) and is not expected: the traffic is split between the two, and
+    10 of 120 connections were in use on 22.12.2026. A pool or a concurrency raised past even this fails here.
+    """
+    budget = _budget()
+    needed = 2 * budget["api_steady"] + budget["others"]
+    assert needed <= budget["limit"], f"two APIs' steady pools need {needed} connections, max_connections is {budget['limit']}"
 
 
 def test_the_workers_and_jobs_get_their_limits():

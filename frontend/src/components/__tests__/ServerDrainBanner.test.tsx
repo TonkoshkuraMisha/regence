@@ -1,4 +1,4 @@
-// The "server restarts soon" notice (task 35.10): shown on server_draining, gone on server_drain_ended or when the
+// The "server is restarting" notice (task 35.10): shown on server_draining, gone on server_drain_ended or when the
 // drain deadline passes.
 import {act, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
