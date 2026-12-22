@@ -349,6 +349,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 - **Profile** (`/profile/<name>`): ratings, games, trophies and achievements, the activity calendar. Marks after a
   name: a cup for a podium place in the last 24 hours, a wreath for a supporter.
+- **Avatar** (Settings -> Avatar): a "Pieces" tab - any piece of the site's illustrated piece sets - and a "People"
+  tab - illustrated portraits in five drawing styles (24 each); then one of eight background colours. Until you choose,
+  the avatar is a piece picked from your name. All pictures come from the site itself.
 - **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - on the site, blue -
   playing (a click opens the game to watch), a hollow ring - offline. Only signed-in players see the dots. Settings ->
   Avatar -> "Show my online status" hides yours from everyone else. It hides the dot only: a game you are playing is

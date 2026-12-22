@@ -410,6 +410,11 @@ export const en = {
         board: 'Board',
         pieces: 'Pieces',
         avatar: 'Avatar',
+        avatarKinds: {pieces: 'Pieces', people: 'People'},
+        avatarSets: {
+            lorelei: 'Line portraits', notionists: 'Sketches', peeps: 'Characters', adventurer: 'Adventurers',
+            micah: 'Colour portraits',
+        },
         boardPrefs: {
             title: 'Board',
             lastMove: {label: 'Opponent\'s move', highlight: 'Highlight squares', arrow: 'Arrow', both: 'Both'},

@@ -414,6 +414,11 @@ export const uk: Messages = {
         board: 'Дошка',
         pieces: 'Фігури',
         avatar: 'Аватар',
+        avatarKinds: {pieces: 'Фігури', people: 'Люди'},
+        avatarSets: {
+            lorelei: 'Лінійні портрети', notionists: 'Ескізи', peeps: 'Персонажі', adventurer: 'Мандрівники',
+            micah: 'Кольорові портрети',
+        },
         boardPrefs: {
             title: 'Дошка',
             lastMove: {label: 'Хід суперника', highlight: 'Підсвітка полів', arrow: 'Стрілка', both: 'І те, і те'},

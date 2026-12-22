@@ -621,6 +621,11 @@ For each section: what it does → files → where the data comes from → how i
 
 - **Players and notifications** (`src/api/social.py`, `notifications.py`): search, follows, a challenge to a game, the
   notification centre (a database record and delivery to open tabs over the WebSocket).
+- **Avatars** (18.4, 48.30; pure `src/services/avatars.py`, client `config/avatars.ts` + `components/PlayerAvatar.tsx`):
+  a picture bundled with the site - a piece of a free piece set or an illustrated portrait
+  (`public/assets/avatars/<set>/`, drawn once by `frontend/scripts/build-avatars.mjs`) - on one of eight colours. The
+  profile stores the code (`users.avatar`, `PATCH /profile/me/settings`); the server accepts only registered codes, and
+  `tests/test_avatars.py` keeps both registries and the files in step.
 - **Status dot** (44.1, `presence.py` + pure `presence_rules.py`; `GET /social/presence`): online / playing / offline
   for up to 100 names in two Redis round trips (`connection_manager.online_among`, `game_state.active_games_of`); a child
   is seen only by the players the child follows, `users.show_presence` off hides the dot from everyone else. Client -
