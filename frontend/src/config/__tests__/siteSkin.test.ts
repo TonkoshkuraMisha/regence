@@ -5,9 +5,10 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
-import {DEFAULT_SITE_SKIN, SITE_SKINS, applySiteSkin, getSavedSiteSkin} from '../siteSkin';
+import {DEFAULT_SITE_SKIN, SITE_SKINS, SKIN_FONTS, applySiteSkin, getSavedSiteSkin} from '../siteSkin';
 
-const css = readFileSync(resolve(__dirname, '../../index.css'), 'utf8');
+const indexCss = readFileSync(resolve(__dirname, '../../index.css'), 'utf8');
+const css = readFileSync(resolve(__dirname, '../../styles/siteSkins.css'), 'utf8');
 const tailwindTheme = readFileSync(resolve(__dirname, '../../../node_modules/tailwindcss/theme.css'), 'utf8');
 
 /** The colour tokens a block declares: name -> value. */
@@ -15,14 +16,22 @@ function tokens(block: string): Map<string, string> {
     return new Map([...block.matchAll(/(--color-[a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 }
 
-function block(selector: string): string {
-    const start = css.indexOf(`${selector} {`);
+/** Every custom property a block declares (colours and the style tokens): name -> value. */
+function declarations(block: string): Map<string, string> {
+    return new Map([...block.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+}
+
+/** A block of the skins' stylesheet, or (source = indexCss) of index.css. */
+function block(selector: string, source = css): string {
+    const start = source.indexOf(`${selector} {`);
     expect(start, selector).toBeGreaterThanOrEqual(0);
-    return css.slice(start, css.indexOf('}', start));
+    return source.slice(start, source.indexOf('}', start));
 }
 
 /** The tokens a skin repaints (text, surfaces, room, accent); the board squares and the paper stay the same. */
 const SKIN_TOKEN = /^--color-(boxwood|acacia|room|amber)/;
+// What a style skin may set besides the colours (22.12.2026): the headings' face and the corners' radius.
+const STYLE_TOKEN = /^--(font-serif|radius(-(xs|sm|md|lg|xl|2xl))?)$/;
 
 /** Linear sRGB of a colour written as #RRGGBB or oklch(L% C H) (the two forms index.css and Tailwind use). */
 function linearRgb(value: string): number[] {
@@ -86,13 +95,40 @@ describe('site skin choice', () => {
 });
 
 describe('site skin palettes in index.css', () => {
-    const theme = tokens(block('@theme'));
+    const theme = tokens(block('@theme', indexCss));
 
-    it('every skin has its block, and all of them repaint the same tokens', () => {
-        const names = SITE_SKINS.map((skin) => [...tokens(block(`[data-skin="${skin}"]`)).keys()].sort());
+    it('index.css keeps each skin\'s room colour - the page background before the skins\' stylesheet arrives', () => {
+        for (const skin of SITE_SKINS) {
+            expect(tokens(block(`[data-skin="${skin}"]`, indexCss)).get('--color-room'), skin)
+                .toBe(tokens(block(`[data-skin="${skin}"]`)).get('--color-room'));
+        }
+    });
+
+    it('every skin has its block, and all of them repaint the same colour tokens', () => {
+        const names = SITE_SKINS.map((skin) => [...tokens(block(`[data-skin="${skin}"]`)).keys()]
+            .filter((name) => SKIN_TOKEN.test(name)).sort());
         expect(names[0].length).toBeGreaterThan(0);
         for (const list of names) expect(list).toEqual(names[0]);
-        expect(names[0].every((name) => SKIN_TOKEN.test(name))).toBe(true);
+        for (const skin of SITE_SKINS) {
+            const extra = [...declarations(block(`[data-skin="${skin}"]`)).keys()].filter((name) => !SKIN_TOKEN.test(name));
+            expect(extra.filter((name) => !STYLE_TOKEN.test(name)), skin).toEqual([]);
+        }
+    });
+
+    it('a skin with its own heading face names the font its loader brings, and only such a skin sets one', () => {
+        for (const skin of SITE_SKINS) {
+            const face = declarations(block(`[data-skin="${skin}"]`)).get('--font-serif');
+            expect(Boolean(face), skin).toBe(skin in SKIN_FONTS);
+            if (face) expect(face.split(',')[0], skin).toMatch(/^'[A-Za-z ]+ Variable'$/);
+        }
+        // The skins players had before 22.12 keep their headings: no face of their own.
+        for (const skin of ['classic', 'calm'] as const) expect(skin in SKIN_FONTS).toBe(false);
+    });
+
+    it('choosing a style skin loads its heading face', async () => {
+        const loaders = Object.keys(SKIN_FONTS);
+        expect(loaders.length).toBeGreaterThanOrEqual(7);
+        await expect(Promise.all(Object.values(SKIN_FONTS).map((load) => load!()))).resolves.toBeDefined();
     });
 
     it('the defaults of @theme are the classic skin: the palette before 13.12.2026', () => {

@@ -5,10 +5,11 @@
 @theme {
     /* Site colours are skins (owner decision 14.12.2026; config/siteSkin.ts, chosen in the settings). The values here are
        the default skin "classic wood" - the palette before 13.12.2026: wheat text, acacia-brown surfaces, Tailwind's amber
-       accent. The skin blocks under @layer base below repeat them for [data-skin="classic"] (so a preview tile can show
+       accent. The skin blocks (styles/siteSkins.css, a lazy chunk) repeat them for [data-skin="classic"] (so a preview tile can show
        this skin inside the other one) and give [data-skin="calm"] the quieter palette of 13.12.2026 and the skins of task
-       48.21 (forest, slate, midnight, high contrast) their own. The token names stay, so every page follows the chosen
-       skin. */
+       48.21 (forest, slate, midnight, high contrast; and on 22.12 seven style skins - Art Deco, Bauhaus, Nordic, ink and
+       vermilion, manuscript, terminal, royal velvet - which also set the headings' face and the corners' radius) their own.
+       The token names stay, so every page follows the chosen skin. */
 
     /* Text (Indian boxwood): primary, secondary, muted. */
     --color-boxwood-light: #F5DEB3;
@@ -63,156 +64,31 @@
 }
 
 /* Site skins (owner decision 14.12.2026, config/siteSkin.ts): the attribute data-skin on <html> picks the palette for the
-   whole page; on any other element (a preview tile in the settings) it paints that element only. The base layer comes
-   after Tailwind's theme layer, so these values win over the defaults in @theme. A test (siteSkin.test.ts) checks that
-   the classic block equals the @theme defaults. */
+   whole page; on any other element (a preview tile in the settings) it paints that element only. The full blocks live
+   in styles/siteSkins.css, a chunk of its own that loads only for a skin other than the default (task 48.21: thirteen
+   skins would add 3 KB to every first load); the page waits for it before its first render (main.tsx), so nothing
+   flickers. Only each skin's room colour stays here: the page's background before that chunk arrives. A test
+   (siteSkin.test.ts) checks these equal the full blocks. */
 @layer base {
-    [data-skin="classic"] {
-        --color-boxwood-light: #F5DEB3;
-        --color-boxwood: #E6C998;
-        --color-boxwood-dark: #D0A972;
-        --color-acacia-light: #7A4B31;
-        --color-acacia: #5C3A21;
-        --color-acacia-dark: #3D2314;
-        --color-room-light: #4A3B32;
-        --color-room: #2C221C;
-        --color-room-dark: #1A120B;
-        --color-amber-50: oklch(98.7% 0.022 95.277);
-        --color-amber-100: oklch(96.2% 0.059 95.617);
-        --color-amber-200: oklch(92.4% 0.12 95.746);
-        --color-amber-300: oklch(87.9% 0.169 91.605);
-        --color-amber-400: oklch(82.8% 0.189 84.429);
-        --color-amber-500: oklch(76.9% 0.188 70.08);
-        --color-amber-600: oklch(66.6% 0.179 58.318);
-        --color-amber-700: oklch(55.5% 0.163 48.998);
-        --color-amber-800: oklch(47.3% 0.137 46.201);
-        --color-amber-900: oklch(41.4% 0.112 45.904);
-        --color-amber-950: oklch(27.9% 0.077 45.635);
-    }
+    [data-skin="classic"] { --color-room: #2C221C; }
+    [data-skin="calm"] { --color-room: #1A1612; }
+    [data-skin="forest"] { --color-room: #151D19; }
+    [data-skin="slate"] { --color-room: #141A22; }
+    [data-skin="midnight"] { --color-room: #111527; }
+    [data-skin="contrast"] { --color-room: #0A0A0A; }
+    [data-skin="deco"] { --color-room: #121110; }
+    [data-skin="bauhaus"] { --color-room: #18181A; }
+    [data-skin="nordic"] { --color-room: #172028; }
+    [data-skin="sumi"] { --color-room: #191716; }
+    [data-skin="manuscript"] { --color-room: #231415; }
+    [data-skin="terminal"] { --color-room: #0C1510; }
+    [data-skin="royal"] { --color-room: #1E1426; }
+}
 
-    /* "Calm charcoal" (owner, 13.12.2026: "more professional"): surfaces a warm charcoal instead of saturated brown, text
-       a warm ivory instead of wheat yellow, and the one accent brass instead of the orange-leaning amber - headings
-       (200-300) soft brass, links and active tabs (400-500) brass, filled buttons (600-700) deep brass. */
-    [data-skin="calm"] {
-        --color-boxwood-light: #EDE4D3;
-        --color-boxwood: #D2C4AC;
-        --color-boxwood-dark: #AE9F86;
-        --color-acacia-light: #3A3027;
-        --color-acacia: #241D17;
-        --color-acacia-dark: #15110D;
-        --color-room-light: #2E2720;
-        --color-room: #1A1612;
-        --color-room-dark: #110E0B;
-        --color-amber-50: #FBF7EC;
-        --color-amber-100: #F4EAD0;
-        --color-amber-200: #E9D6A8;
-        --color-amber-300: #DDBF7E;
-        --color-amber-400: #D0A85A;
-        --color-amber-500: #C0923F;
-        --color-amber-600: #A47A33;
-        --color-amber-700: #86622A;
-        --color-amber-800: #6A4D24;
-        --color-amber-900: #4F3A1E;
-        --color-amber-950: #2B1F11;
-    }
-
-    /* "Forest" (task 48.21, owner request 15.12.2026: 5-8 skins, each comfortable for long play and reading): dark green-grey
-       surfaces, a light sage-white text and a soft green accent - calm for the eyes at night. */
-    [data-skin="forest"] {
-        --color-boxwood-light: #E8EFE6;
-        --color-boxwood: #C9D5C6;
-        --color-boxwood-dark: #A3B2A0;
-        --color-acacia-light: #2D3B33;
-        --color-acacia: #1C2721;
-        --color-acacia-dark: #111A15;
-        --color-room-light: #24302A;
-        --color-room: #151D19;
-        --color-room-dark: #0E1411;
-        --color-amber-50: #F1F8EE;
-        --color-amber-100: #DDEFD6;
-        --color-amber-200: #BFE0B2;
-        --color-amber-300: #9CCD8B;
-        --color-amber-400: #7DB86B;
-        --color-amber-500: #62A052;
-        --color-amber-600: #4C8540;
-        --color-amber-700: #3B6B32;
-        --color-amber-800: #2E5427;
-        --color-amber-900: #23401F;
-        --color-amber-950: #142612;
-    }
-
-    /* "Slate" (48.21): a cool blue-grey - surfaces of slate, a light grey-blue text, a steel-blue accent. */
-    [data-skin="slate"] {
-        --color-boxwood-light: #E6EBF2;
-        --color-boxwood: #C3CCD8;
-        --color-boxwood-dark: #9AA6B5;
-        --color-acacia-light: #2A3542;
-        --color-acacia: #1A222C;
-        --color-acacia-dark: #10161D;
-        --color-room-light: #222B36;
-        --color-room: #141A22;
-        --color-room-dark: #0D1117;
-        --color-amber-50: #EEF5FC;
-        --color-amber-100: #D6E6F7;
-        --color-amber-200: #B0CEF0;
-        --color-amber-300: #88B4E6;
-        --color-amber-400: #6A9DDB;
-        --color-amber-500: #4F86CC;
-        --color-amber-600: #3E6EB0;
-        --color-amber-700: #335A91;
-        --color-amber-800: #2A4A77;
-        --color-amber-900: #223B5E;
-        --color-amber-950: #142338;
-    }
-
-    /* "Midnight" (48.21): deep navy surfaces with a warm ivory text and a gold accent - cool room, warm light. */
-    [data-skin="midnight"] {
-        --color-boxwood-light: #F1EBDD;
-        --color-boxwood: #D6CDBA;
-        --color-boxwood-dark: #ADA58F;
-        --color-acacia-light: #262E4E;
-        --color-acacia: #181E36;
-        --color-acacia-dark: #0E1222;
-        --color-room-light: #1E2440;
-        --color-room: #111527;
-        --color-room-dark: #0B0E1A;
-        --color-amber-50: #FDF8E8;
-        --color-amber-100: #F8EDC6;
-        --color-amber-200: #F0DB94;
-        --color-amber-300: #E6C665;
-        --color-amber-400: #D9B044;
-        --color-amber-500: #C49530;
-        --color-amber-600: #A67A26;
-        --color-amber-700: #87621F;
-        --color-amber-800: #6C4E1B;
-        --color-amber-900: #523C16;
-        --color-amber-950: #2E210B;
-    }
-
-    /* "High contrast" (48.21): black surfaces, white text, a bright yellow accent - every text token reaches WCAG AAA
-       (7:1) on every surface, for weak eyes and bright rooms. Filled buttons stay a dark olive so white text reads. */
-    [data-skin="contrast"] {
-        --color-boxwood-light: #FFFFFF;
-        --color-boxwood: #F2F2F2;
-        --color-boxwood-dark: #D9D9D9;
-        --color-acacia-light: #2E2E2E;
-        --color-acacia: #141414;
-        --color-acacia-dark: #050505;
-        --color-room-light: #1F1F1F;
-        --color-room: #0A0A0A;
-        --color-room-dark: #000000;
-        --color-amber-50: #FFFDE6;
-        --color-amber-100: #FFF8B8;
-        --color-amber-200: #FFF07A;
-        --color-amber-300: #FFE740;
-        --color-amber-400: #FFDD00;
-        --color-amber-500: #F0C800;
-        --color-amber-600: #8F7200;
-        --color-amber-700: #6B5500;
-        --color-amber-800: #574500;
-        --color-amber-900: #403300;
-        --color-amber-950: #241C00;
-    }
+/* Headings take the skin's display face (--font-serif): the style skins of task 48.21 set it (their fonts load only when
+   the skin is chosen, config/siteSkin.ts SKIN_FONTS); the other skins leave it Inter, so their headings stay as they were. */
+h1, h2, h3 {
+    font-family: var(--font-serif);
 }
 
 html, body {

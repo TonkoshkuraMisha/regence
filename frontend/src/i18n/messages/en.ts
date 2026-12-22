@@ -439,7 +439,18 @@ export const en = {
         siteSkin: 'Site colours',
         siteSkins: {
             classic: 'Classic wood', calm: 'Calm charcoal', forest: 'Forest', slate: 'Slate', midnight: 'Midnight',
-            contrast: 'High contrast',
+            contrast: 'High contrast', deco: 'Art Deco', bauhaus: 'Bauhaus', nordic: 'Nordic', sumi: 'Ink and vermilion',
+            manuscript: 'Illuminated manuscript', terminal: 'Terminal', royal: 'Royal velvet',
+        },
+        siteSkinSample: 'Aa',
+        siteSkinNotes: {
+            classic: 'Warm wood and wheat — the original look', calm: 'Quiet charcoal with brass',
+            forest: 'Green-grey, gentle on the eyes at night', slate: 'Cool blue-grey with steel',
+            midnight: 'Deep navy with gold', contrast: 'Black, white and yellow for the sharpest reading',
+            deco: '1920s posters: onyx, gold, sharp lines', bauhaus: 'Graphite, one red, square corners',
+            nordic: 'Fjord blue, glacier teal, soft corners', sumi: 'Ink painting: rice paper and a red seal',
+            manuscript: 'Oxblood, parchment and gold leaf', terminal: 'A green console screen',
+            royal: 'Purple velvet with gold',
         },
         pageBackground: 'Page background',
         pagePatterns: {
