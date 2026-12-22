@@ -1,5 +1,5 @@
 """
-Guard (task 39.116, after 39.111): no server module locks a users row with a plain FOR UPDATE.
+Guard (task 39.125, after 39.111): no server module locks a users row with a plain FOR UPDATE.
 
 A plain FOR UPDATE on a player's row also blocks FOR KEY SHARE - the lock every insert or update of a row that refers to
 the player takes for its foreign key check (an award, a notification, a game). A transaction holding the player's row

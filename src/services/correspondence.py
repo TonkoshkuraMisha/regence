@@ -558,7 +558,7 @@ async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime 
     moment = now or _now()
     # The player's row is locked first: two requests at once (a double click, two tabs) are checked one after the
     # other, so they cannot both pass the checks below and book more than the allowance. FOR NO KEY UPDATE (task
-    # 39.116): it orders these bookings all the same, and a row elsewhere that merely refers to the player is not kept
+    # 39.125): it orders these bookings all the same, and a row elsewhere that merely refers to the player is not kept
     # waiting.
     await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     if await vacation_until(db, user.id, moment) is not None:

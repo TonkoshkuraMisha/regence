@@ -82,7 +82,7 @@ async def create(db: AsyncSession, host: User, *, boards: int, host_color: str) 
     """Open a simul; the host may have only one that is open or running."""
     if not MIN_BOARDS <= boards <= MAX_BOARDS:
         raise DomainError("simul_boards_invalid", min=MIN_BOARDS, max=MAX_BOARDS)
-    # The host's row lock makes "has none open, then opens one" atomic for one host (FOR NO KEY UPDATE, task 39.116: it
+    # The host's row lock makes "has none open, then opens one" atomic for one host (FOR NO KEY UPDATE, task 39.125: it
     # still orders two opens, and an insert that only refers to the host does not wait for it).
     await db.execute(select(User.id).where(User.id == host.id).with_for_update(key_share=True))
     if await _open_simul_of(db, host.id) is not None:

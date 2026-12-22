@@ -110,7 +110,7 @@ async def test_an_accept_racing_a_withdrawal_never_both_succeed(pg, gate):
 
 async def test_a_double_click_on_vacation_books_it_once(pg, monkeypatch):
     """
-    Task 39.116: the player's row orders two bookings (FOR NO KEY UPDATE now, as FOR UPDATE before). Each booking is held
+    Task 39.125: the player's row orders two bookings (FOR NO KEY UPDATE now, as FOR UPDATE before). Each booking is held
     after its lock at the vacation check until the other arrives (GATE_S): without the lock both see no vacation and
     book two.
     """
@@ -153,7 +153,7 @@ async def test_a_double_click_on_vacation_books_it_once(pg, monkeypatch):
 
 async def test_a_booking_holding_the_player_does_not_keep_a_reference_to_them_waiting(pg, monkeypatch):
     """
-    Task 39.116: while a booking holds the player's row, another transaction inserts a row that refers to the player (a
+    Task 39.125: while a booking holds the player's row, another transaction inserts a row that refers to the player (a
     challenge from them) - its foreign key check takes FOR KEY SHARE, which FOR UPDATE made wait until the booking
     committed (the half of a 40P01 cycle 39.111 met) and FOR NO KEY UPDATE does not.
     """
