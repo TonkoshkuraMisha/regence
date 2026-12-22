@@ -174,6 +174,68 @@ describe('useGameSocket: game events', () => {
         expect(result.current.earlyDrawPlies).toBe(0);
     });
 
+    it('match_found: berserk and the hourglass of the game shown stay when a snapshot does not name them; a new game resets them (48.13 step 102)', async () => {
+        const {opts, result} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, white_berserk: true});
+        expect(result.current.berserk).toEqual({allowed: true, white: true, black: false});
+        opts.setHourglass.mockClear();
+        const bare = {game_id: 5, color: 'black', state_version: 3, fen: AFTER_E4};  // a poll's snapshot: no marks
+        await emit('match_found', bare);
+        expect(result.current.berserk).toEqual({allowed: true, white: true, black: false});
+        expect(opts.setHourglass).not.toHaveBeenCalled();
+        expect(opts.setIsRatedGame).toHaveBeenLastCalledWith(true);             // rated unless the server says it is not
+        await emit('match_found', {...bare, game_id: 6});                        // a new game without them: none
+        expect(result.current.berserk).toEqual({allowed: false, white: false, black: false});
+        expect(opts.setHourglass).toHaveBeenLastCalledWith(false);
+        expect(result.current.earlyDrawPlies).toBe(0);
+    });
+
+    it('match_found of a fresh game: the start line of the player\'s colour goes after three seconds, unless another replaced it (48.13 step 102)', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));  // no poll answers: only the event writes
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, color: 'white', draw_offer_from: null});
+        const shown = opts.setDrawOfferStatus.mock.lastCall?.[0];
+        expect(shown).toEqual(status('status.gameStartedWhite'));
+        expect(opts.playAudio).toHaveBeenCalledWith('start');
+        const calls = opts.setDrawOfferStatus.mock.calls.length;
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(2999);
+        });
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(calls);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1);
+        });
+        const clear = opts.setDrawOfferStatus.mock.lastCall?.[0] as (prev: unknown) => unknown;
+        expect(clear(shown)).toBeNull();                                         // still shown: it goes
+        const other = status('status.drawOffered');
+        expect(clear(other)).toBe(other);                                        // another line took its place: it stays
+    });
+
+    it('match_found of a fresh game with the opponent\'s standing offer shows the offer, still with the start sound (48.13 step 102)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', MATCH);                                        // black, no move yet, offer from 9 = the opponent
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(status('status.drawOffered'));
+        expect(opts.playAudio).toHaveBeenCalledWith('start');
+    });
+
+    it('match_found of a game in progress: a standing offer is shown, and an offer that no longer stands is taken away (48.13 step 102)', async () => {
+        const {opts} = mount();
+        await flush();
+        const inProgress = {...MATCH, pgn: '1. e4 e5', fen: undefined};
+        await emit('match_found', inProgress);
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(status('status.drawOffered'));
+        expect(opts.playAudio).not.toHaveBeenCalledWith('start');
+        await emit('match_found', {...inProgress, draw_offer_from: null, state_version: 3});
+        const update = opts.setDrawOfferStatus.mock.lastCall?.[0] as (prev: unknown) => unknown;
+        expect(update(status('status.drawOffered'))).toBeNull();                 // the offer no longer stands
+        const other = status('status.gameStartedBlack');
+        expect(update(other)).toBe(other);                                       // any other line stays
+    });
+
     it('match_found puts the game on the board: colour, clocks, players, position, draw offer', async () => {
         const {opts, result} = mount();
         await flush();
