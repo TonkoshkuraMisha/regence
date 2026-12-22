@@ -5,6 +5,7 @@
 // by the caller: here it is only cleaned of curly braces and inserted after the move.
 
 import {Chess} from 'chess.js';
+import {uciMove} from './uci';
 
 /** Initial position of standard chess: for it the SetUp and FEN tags are not written to the PGN. */
 export const STANDARD_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -80,7 +81,7 @@ export function buildPgn({headers = {}, startFen, moves, result}: PgnInput): str
 /** SAN of the line's moves from position startFen; an illegal move — a chess.js exception. */
 export function sansOf(startFen: string, uciMoves: string[]): string[] {
     const game = new Chess(startFen);
-    return uciMoves.map((uci) => game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]}).san);
+    return uciMoves.map((uci) => game.move(uciMove(uci)).san);
 }
 
 /** Hand the text to the browser as a downloadable PGN file (a temporary Blob link). */

@@ -39,6 +39,31 @@ def test_every_table_referring_to_a_player_is_erased_or_kept_with_a_reason():
     assert all(reason.strip() for reason in account.KEPT_TABLES.values())
 
 
+def test_no_restrict_under_the_erasure_cascade_is_left_unhandled():
+    """
+    Task 39.96: anonymise deletes the PERSONAL_TABLES and SOCIAL_TABLES rows; ON DELETE CASCADE takes more tables with
+    them. A foreign key with RESTRICT (or NO ACTION) into any of those, from a table the erasure leaves, makes the delete
+    fail - the erasure is then retried every day and never completes. Every such key must be named, with how anonymise
+    avoids it, in account.ERASURE_CASCADE_RESTRICTS.
+    """
+    erased = {model.__table__.name for model, _ in account.PERSONAL_TABLES} | {
+        model.__table__.name for model, _ in account.SOCIAL_TABLES}
+    reached = set(erased)
+    grew = True
+    while grew:
+        grew = False
+        for table in Base.metadata.sorted_tables:
+            if table.name not in reached and any(fk.column.table.name in reached and (fk.ondelete or "").upper() == "CASCADE"
+                                                 for fk in table.foreign_keys):
+                reached.add(table.name)
+                grew = True
+    blocking = {(table.name, fk.column.table.name) for table in Base.metadata.sorted_tables if table.name not in reached
+                for fk in table.foreign_keys
+                if fk.column.table.name in reached and (fk.ondelete or "NO ACTION").upper() in ("RESTRICT", "NO ACTION")}
+    assert blocking == set(account.ERASURE_CASCADE_RESTRICTS)
+    assert all(reason.strip() for reason in account.ERASURE_CASCADE_RESTRICTS.values())
+
+
 async def _count(db, model, *where) -> int:
     return int(await db.scalar(select(func.count()).select_from(model).where(*where)) or 0)
 
@@ -102,3 +127,35 @@ async def test_the_players_own_report_comments_go_while_the_reports_stay(db_sess
 
     kept = await db_session.get(Report, report_id, populate_existing=True)
     assert kept is not None and kept.comment is None
+
+
+async def test_a_tournament_kept_for_its_forfeit_is_closed_and_keeps_no_own_bot_name(db_session):
+    """
+    Task 39.96 (the RESTRICT itself is proved on PostgreSQL, tests/integration/test_account_erasure_forfeit_pg.py): the
+    tournament of a forfeit stays, closed as a withdrawal, and a seat of the player's own personality loses its name and
+    setup; a tournament without a ledger row still goes.
+    """
+    from src.models.rating_history import RatingHistory
+    from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
+    leaver = User(username="forfeit_quitter", hashed_password="x")
+    db_session.add(leaver)
+    await db_session.commit()
+    kept, plain = (Tournament(owner_id=leaver.id, format="round_robin", size=4, base_time_ms=300_000) for _ in range(2))
+    db_session.add_all([kept, plain])
+    await db_session.commit()
+    game = TournamentGame(tournament_id=kept.id, round=1, board=1, white_seat=1, black_seat=2, base_time_ms=300_000)
+    db_session.add_all([game, TournamentPlayer(tournament_id=kept.id, seat=2, kind="personality", rating=1400,
+                                               personality_name="My grandpa", config_json="{}")])
+    await db_session.commit()
+    db_session.add(RatingHistory(tournament_game_id=game.id, user_id=leaver.id, kind="forfeit", category="blitz",
+                                 rating_before=1500, rating_after=1490, delta=-10))
+    await db_session.commit()
+    kept_id, plain_id = kept.id, plain.id
+    await account.anonymise(db_session, leaver)
+    await db_session.commit()
+    db_session.expire_all()
+    closed = await db_session.get(Tournament, kept_id)
+    assert closed.status == "finished" and closed.withdrawn_at is not None
+    assert await db_session.get(Tournament, plain_id) is None
+    seat = (await db_session.execute(select(TournamentPlayer))).scalar_one()
+    assert seat.personality_name is None and seat.config_json is None

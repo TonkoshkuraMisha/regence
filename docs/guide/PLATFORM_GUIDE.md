@@ -44,7 +44,9 @@ summary. During the beta, sign-up may need an invite code.
   automatically.
 - **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered.
 - Two optional questions (how long you play, how strong you are) only set your starting point. Your starting rating
-  is provisional for the first 30 games in each time control.
+  is provisional for the first 30 games in each time control; until then it carries a "?" in the header, on the
+  profile (yours and anyone's) beside each player's name in a game, on a lobby
+  challenge, in the list of games being played now, in the leaderboard and in an arena's table.
 
 ### First steps
 
@@ -79,6 +81,9 @@ Board pages never need scrolling: the board always fits the window.
 The **Play** menu has three sections: **Play now** (a new game), **Tournaments** (with people first, then with bots) and
 **Other modes**. The four tournament pages share a strip of tabs at the top, **With people** (arenas, tournaments by
 players) and **With bots** (tournaments with bots, the time machine), so you move between them in one click.
+The other long menus have headings too: **Puzzles** - Practice, Every day, Defense; **School** - Courses, Masters;
+**Trainers** - Every day, Your level; **Community** - Rankings, Together. A menu's overview page stands last, below a
+line: **All lessons**, **All trainers**, **Support the project**. **Watch** and **Tools** are short lists without headings.
 
 | Menu | Page | Address | What you can do there |
 |---|---|---|---|
@@ -99,6 +104,7 @@ players) and **With bots** (tournaments with bots, the time machine), so you mov
 | Trainers | Daily workout, programmes, diagnostic exam | `/workout`, `/programs`, `/exam` | Your personal training plan |
 | Trainers | Opening repertoire | `/repertoire` | Build and drill your openings |
 | Trainers | Coaches' games, all trainers | `/train/games`, `/train` | Vision, memory and calculation trainers, mini-games |
+| Trainers | Mating technique in the endgame | `/train/mating` | Won endings to mate and draws to hold, a new setup each time |
 | Watch | Live games, game library | `/watch`, `/library` | Watch games in progress; the archive and the library |
 | Community | Leaderboard, conferences, teams | `/leaderboard`, `/conferences`, `/teams` | Rankings and team competitions |
 | Community | Clubs and coaches | `/clubs` | Coaching clubs with homework |
@@ -123,9 +129,11 @@ On **Play → New game** (`/`):
 - **The New game window** opens straight from the menu and starts with four choices: **Quick game** (a player of your
   time control), **With a friend** (the invitation link or challenge), **A bot** and **Tournament now** (the current or
   nearest arena in one click). Your last choice is remembered, so next time the window opens at its start step.
-- **Your activity.** Signed in, you see your last three months in the left column: one square per day, greener for
-  more games, plus today's games, how many days in a row you have played and your best run of the year. A day not yet played does not
-  break the run; the day changes at 00:00 UTC. The calendar hides while a game is on; the whole year is in your profile.
+- **Your activity.** Signed in, you see a two-line strip at the top of the left column: your games of the last three
+  months and of today, one square for each day of the last two weeks (greener for more games), how many days in a row you
+  have played and your best run of the year. The arrow on the right opens the whole quarter, one square per day; the
+  strip or the quarter is remembered for your next visit. A day not yet played does not break the run; the day changes
+  at 00:00 UTC. The calendar hides while a game is on and while your own challenge waits; the whole year is in your profile.
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
   rated or casual. Click a challenge to accept it.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
@@ -133,7 +141,8 @@ On **Play → New game** (`/`):
   withdrawn).
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
   **Cancel** next to the link withdraws it: nobody can accept it any more.
-- **Challenge a player** from their profile. The card of your challenge has **Cancel** until the player answers.
+- **Challenge a player** from their profile. The card of your challenge has **Cancel** until the player answers;
+  a cancelled challenge also disappears from the player's notifications.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
   does not change ratings; its rematch keeps the same odds for the same player, who then plays the other colour.
 
@@ -175,9 +184,14 @@ arena game against a house bot do change them, like any rated game.
 
 Equal places are decided the same way every time, in each table:
 - the rating leaderboard: more games in the category, then the earlier account;
-- arena places: performance in the arena, then fewer games, then the earlier joiner;
+- arena places: performance in the arena, then fewer games, then the earlier joiner; a custom Swiss first applies the
+  tie-breaks its organiser chose;
+- a bot tournament: in a round robin the games between the tied players, then Sonneborn–Berger, then the starting number;
+  in a Swiss, Buchholz, then Sonneborn–Berger, then the starting number;
 - the season league: the best single arena, then fewer arenas, then the name;
 - the timed puzzle tables: equal results share a place.
+
+The tournament and arena pages name this order in a line under their table.
 
 ### 5.3 Bots
 
@@ -220,6 +234,14 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
 - **All trainers** (`/train`) - board vision, memory, calculation, "plan in this position", "recognise the
   structure", mini-games; some can be played with a friend by link.
+- **Mating technique in the endgame** (`/train/mating`) - two dozen endings to mate against the computer: king and
+  pawn, queen, rook, two rooks, two bishops, bishop and knight against a king; the queen against a rook, minor pieces
+  and a pawn; rook and bishop against rook; exotic wins longer than 50 moves (two knights against a pawn, two bishops
+  against a knight). The "Hold the draw" section turns it round: you are the weaker side (knight or bishop against a
+  rook, a lone king against a pawn...). Every opening and **New setup** deals another position of the same pieces,
+  checked by the endgame tables. Pick the computer's level - novice, club player, strong or perfect; the 50-move rule
+  is counted on screen but does not stop the game. The endgame trainer of the School has the same level choice
+  (perfect until you pick another).
 
 ---
 
@@ -242,8 +264,10 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 ## 9. Events
 
 - **Arenas** (`/arenas`): play game after game during a set time. A win is 2 points, a draw 1; two wins in a row
-  double your points. A decisive game shorter than 10 half-moves and an agreed draw before move 10 bring no points to
-  either side; until then a note under "Draw" (and in an incoming draw offer) says so. **Berserk** before your first move: half the time, no increment, an extra point for a win.
+  double your points. An agreed draw before move 10 brings no points to either side; until then a note under "Draw"
+  (and in an incoming draw offer) says so. A decisive game shorter than 10 half-moves counts the first time two players
+  have one; a second one between them brings no points to either side (a short game the opponent left or lost for fair
+  play always counts). **Berserk** before your first move: half the time, no increment, an extra point for a win.
   Swiss arenas are played in rounds; a player still in another game when a round starts loses that round, and the
   opponent scores as for a bye. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
@@ -257,9 +281,16 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   returns you while entry is open (a conference match board cannot be left). The table comes first on the arena page,
   your row is marked and your place is named above it. After an arena game the board takes you back to the table by itself
   in five seconds (the big **Back to the tournament** button under the result counts them down and goes at once), opens it
-  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game. You may
+  at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game.
+  **Pause** under that button takes you to the table without looking for an opponent: you play on when you press **Play**.
+  While the arena page looks for your opponent, a banner above the table says **Pairing — be ready!**: the game opens by
+  itself as soon as an opponent is found; its **Pause** stops the search, and the page says you are paused until **Play**.
+  During an arena game and after it the column beside the board shows the tournament instead of the hall: its name and
+  time, your place, your score against this opponent in the tournament, the table around you (the leaders, your
+  neighbours and your opponent's row) and, in a second tab, the tournament chat; each player's place stands under their
+  name as "#N". You may
   play another game while you are in an arena: the New game window and the pages of tournaments with bots then remind you
-  that a game there pauses the arena (no new opponent comes until you are back) and offer the way back. Under the table is the **tournament chat**: the participants write, anyone
+  that a game there pauses the arena (no new opponent comes until you are back) and offer the way back. Under the table (beside it on a wide screen, where it stays in view while the table scrolls) is the **tournament chat**: the participants write, anyone
   signed in reads, and a line can be reported with its flag (it is off in kid mode).
 - **Tournaments by players** (`/events`; the menu item and the card on `/tournaments` appear once the site turns the
   feature on): any signed-in player may organise an arena (20-180 minutes) or a Swiss (3-15 rounds) with the wizard at
@@ -323,7 +354,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   Avatar -> "Show my online status" hides yours from everyone else. It hides the dot only: a game you are playing is
   still listed among the live games and in tournament tables.
 - **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
-  conversation's header). A block in either direction closes challenges, simuls and clubs between you. If you blocked
+  conversation's header). A block in either direction closes challenges, simuls and clubs between you, and the host's joint review room to
+  the other player; two players in one room with a block between them do not see each other's chat lines. If you blocked
   the player yourself, the refusal says so (unblock them first); the player you blocked is not told about the block.
   A club you have already joined still brings its coach's homework after you block the coach; leave the club to
   stop it.
@@ -396,7 +428,7 @@ follow the other player first. A child can still block a player, and unblock the
 they may watch the child's live games or see them in the list of games in progress. To everyone else the child's
 profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, and in
 the games of others, in the game cards of messages and posts, and in the tables of arenas, leagues, legends weeks,
-timed puzzles, teams, the lobby and a joint review room the child appears as "Hidden player" in their own place; a
+timed puzzles, teams, the lobby, a joint review room and a club's student list (the coach sees the name) the child appears as "Hidden player" in their own place; a
 stranger cannot attach the child's game in progress. In a joint review room the child sees no chat and reads the host's
 question text only from a host the child follows - from anyone else the question shows as "Choose an answer" with
 numbered options, and the child can still answer it. A room holds at most 100 players at once. Only the guardian code turns kid mode off. A child joins only the club of a coach the
@@ -419,7 +451,7 @@ support. The link sets a new code; kid mode stays on.
 - Using outside help (an engine, another person) in a game against a person is forbidden.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
-  back.
+  back: a notification says how much, and the rating chart shows the point.
 - A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
   link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a

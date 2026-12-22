@@ -11,8 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, optional_user, refuse_kid_mode
 from src.api.rate_limit import rate_limit
+from src.api.route_params import RowId
 from src.api.social import _player
 from src.core.errors import DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
@@ -50,13 +52,14 @@ class CommentIn(BaseModel):
 
 
 @router.get("", response_model=None)
-async def following_feed(before_id: int | None = Query(None, ge=1), db: AsyncSession = Depends(get_db),
+async def following_feed(before_id: int | None = Query(None, ge=1, le=MAX_NUMERIC_ID), db: AsyncSession = Depends(get_db),
                          user: User = Depends(get_current_user)) -> JsonObject:
     return {"posts": await feed.following_feed(db, user, before_id), "page": feed.PAGE}
 
 
 @router.get("/user/{username}", response_model=None)
-async def user_feed(username: str, before_id: int | None = Query(None, ge=1), db: AsyncSession = Depends(get_db),
+async def user_feed(username: str, before_id: int | None = Query(None, ge=1, le=MAX_NUMERIC_ID),
+                    db: AsyncSession = Depends(get_db),
                     viewer: User | None = Depends(optional_user)) -> JsonObject:
     author = await _player(db, username, viewer)   # a hidden child's feed is unknown (task 44.5)
     return {"posts": await feed.user_feed(db, author, viewer, before_id), "page": feed.PAGE}
@@ -73,7 +76,7 @@ async def create_post(payload: PostIn, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/posts/{post_id}", response_model=None)
-async def get_post(post_id: int, db: AsyncSession = Depends(get_db),
+async def get_post(post_id: RowId, db: AsyncSession = Depends(get_db),
                    viewer: User | None = Depends(optional_user)) -> JsonObject:
     try:
         return {"post": await feed.get(db, post_id, viewer), "comments": await feed.comments(db, post_id, viewer)}
@@ -82,7 +85,8 @@ async def get_post(post_id: int, db: AsyncSession = Depends(get_db),
 
 
 @router.delete("/posts/{post_id}", response_model=None)
-async def delete_post(post_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
+async def delete_post(post_id: RowId, db: AsyncSession = Depends(get_db),
+                      user: User = Depends(get_current_user)) -> JsonObject:
     try:
         await feed.remove(db, post_id, user)
     except DomainError as exc:
@@ -91,7 +95,7 @@ async def delete_post(post_id: int, db: AsyncSession = Depends(get_db), user: Us
 
 
 @router.post("/posts/{post_id}/like", response_model=None)
-async def like(post_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
+async def like(post_id: RowId, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return await feed.set_like(db, post_id, user, True)
     except DomainError as exc:
@@ -99,7 +103,7 @@ async def like(post_id: int, db: AsyncSession = Depends(get_db), user: User = De
 
 
 @router.delete("/posts/{post_id}/like", response_model=None)
-async def unlike(post_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
+async def unlike(post_id: RowId, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return await feed.set_like(db, post_id, user, False)
     except DomainError as exc:
@@ -107,7 +111,7 @@ async def unlike(post_id: int, db: AsyncSession = Depends(get_db), user: User = 
 
 
 @router.post("/posts/{post_id}/comments", response_model=None, status_code=status.HTTP_201_CREATED)
-async def add_comment(post_id: int, payload: CommentIn, db: AsyncSession = Depends(get_db),
+async def add_comment(post_id: RowId, payload: CommentIn, db: AsyncSession = Depends(get_db),
                       user: User = Depends(get_current_user)) -> JsonObject:
     """A comment on a post; the post author gets a notification (except for their own comments)."""
     try:
@@ -120,7 +124,7 @@ async def add_comment(post_id: int, payload: CommentIn, db: AsyncSession = Depen
 
 
 @router.delete("/comments/{comment_id}", response_model=None)
-async def delete_comment(comment_id: int, db: AsyncSession = Depends(get_db),
+async def delete_comment(comment_id: RowId, db: AsyncSession = Depends(get_db),
                          user: User = Depends(get_current_user)) -> JsonObject:
     try:
         await feed.remove_comment(db, comment_id, user)

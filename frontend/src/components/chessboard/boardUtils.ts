@@ -1,14 +1,70 @@
 // --- FILE: frontend/src/components/chessboard/boardUtils.ts ---
 // Constants and pure functions of the board (extracted from Chessboard.tsx): board size by window, material
-// advantage, a copy of the chess.js game, a game's starting position, FEN validation, laying moves out in pairs. No server needed:
+// advantage, a copy of the chess.js game, a game's starting position, FEN validation, laying moves out in pairs, a pawn move
+// that promotes, the result of a finished position (48.13 step 32), the board's axes by orientation and the squares a piece
+// can go to (step 34: one rule for the play board, the auxiliary board and the puzzle board), a square's shade (step 45), the position after a take-back (step 48), the side to move and the other colour (step 51). No server needed:
 // the chess rules are the chess.js library, the texts are the message catalog (board.* keys).
 
-import {Chess} from 'chess.js';
+import {Chess, type Move} from 'chess.js';
 import {t} from '../../i18n';
 
 /** Files left to right and ranks top to bottom, as White sees them. */
 export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 export const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+/** The ranks top to bottom and the files left to right as drawn: White's view, or Black's (flipped). */
+export function boardAxes(flipped: boolean): { ranks: string[]; files: string[] } {
+    return flipped ? {ranks: [...RANKS].reverse(), files: [...FILES].reverse()} : {ranks: RANKS, files: FILES};
+}
+
+/** The colour a player asks for before a game: one side, or the server's / the board's random draw (task 48.13, step 80). */
+export type ColorPref = 'white' | 'black' | 'random';
+
+/** A colour as chess.js names it in a FEN and on a piece: 'w' or 'b' (task 48.13, step 69). */
+export function colorLetter(color: 'white' | 'black'): 'w' | 'b' {
+    return color === 'white' ? 'w' : 'b';
+}
+
+/** The colour name of chess.js's letter ('w' is white, anything else black - the FEN's side-to-move field) (step 69). */
+export function letterColor(letter: string): 'white' | 'black' {
+    return letter === 'w' ? 'white' : 'black';
+}
+
+/** The side to move in a position, as a colour name (task 48.13, step 51: one rule instead of a dozen inline copies). */
+export function turnColor(position: Pick<Chess, 'turn'>): 'white' | 'black' {
+    return letterColor(position.turn());
+}
+
+/** The other side's colour: the opponent's, the flipped orientation (step 51). */
+export function otherColor(color: 'white' | 'black'): 'white' | 'black' {
+    return color === 'white' ? 'black' : 'white';
+}
+
+/**
+ * The position after a take-back (task 48.13, step 48): on the free board one half-move goes; in a bot game the bot's
+ * reply goes too, so the turn comes back to the player (no second undo when the player's own move was the only one). A
+ * copy - the given game is not changed.
+ */
+export function takeBackPosition(source: Chess, botGame: boolean, myColor: 'white' | 'black'): Chess {
+    const next = cloneChessInstance(source);
+    next.undo();
+    if (botGame && next.history().length > 0 && turnColor(next) !== myColor) next.undo();
+    return next;
+}
+
+/** A dark square: a1 is dark, and the shade alternates along files and ranks. */
+export function isDarkSquare(square: string): boolean {
+    return (FILES.indexOf(square[0]) + Number(square[1])) % 2 === 1;
+}
+
+/** The squares the piece on `square` can legally go to (the hint dots); none for an empty or invalid square. */
+export function moveTargets(position: Chess, square: string): Set<string> {
+    try {
+        return new Set(position.moves({square: square as never, verbose: true}).map((m) => m.to as string));
+    } catch {
+        return new Set();
+    }
+}
 
 /** Board side limits in pixels (the size slider and the resize corner). */
 export const MIN_BOARD_SIZE = 280;
@@ -29,6 +85,9 @@ export const WIDE_LAYOUT_QUERY = `(min-width: ${WIDE_LAYOUT_MIN_WIDTH}px)`;
  * window height: the larger it is, the larger the pieces (a smaller board than on other chess sites was a complaint, 29.11).
  */
 export const BOARD_VERTICAL_CHROME_PX = 148;
+
+/** The game page's side margins a narrow window leaves around the board, px (the board is never wider than the rest). */
+export const BOARD_WINDOW_MARGIN_PX = 24;
 
 /**
  * The same on the wide layout, where the player bars are beside the board: the site header (53), the page padding
@@ -66,6 +125,22 @@ function promotionOption(type: PromotionPiece): { type: PromotionPiece; readonly
 }
 
 /** Pieces to choose on pawn promotion, in display order (PromotionDialog). */
+/** A pawn going to the last rank (8th for White, 1st for Black) promotes: the board asks which piece it becomes. */
+export function isPromotionMove(piece: { type: string; color: string }, to: string): boolean {
+    return piece.type === 'p' && to[1] === (piece.color === 'w' ? '8' : '1');
+}
+
+/** The result where `color` wins, as a PGN result (task 48.13, step 72). */
+export function winFor(color: 'white' | 'black'): '1-0' | '0-1' {
+    return color === 'white' ? '1-0' : '0-1';
+}
+
+/** The result of a position where the game is over: mate - the side that gave it won, otherwise a draw. */
+export function finishedPositionResult(position: Chess): '1-0' | '0-1' | '1/2-1/2' {
+    if (!position.isCheckmate()) return '1/2-1/2';
+    return winFor(otherColor(turnColor(position)));
+}
+
 export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; readonly label: string }> = [
     promotionOption('q'),
     promotionOption('n'),
@@ -86,9 +161,26 @@ export function getMaxViewportBoardSize(): number {
     const availableHeight = window.innerHeight - (wide ? BOARD_WIDE_VERTICAL_CHROME_PX : BOARD_VERTICAL_CHROME_PX);
     const availableWidth = wide
         ? window.innerWidth - (window.innerWidth >= WIDER_COLUMNS_MIN_WIDTH ? BOARD_SIDE_COLUMNS_2XL_PX : BOARD_SIDE_COLUMNS_PX)
-        : window.innerWidth - 24;
+        : window.innerWidth - BOARD_WINDOW_MARGIN_PX;
     const limit = Math.min(availableHeight, availableWidth, MAX_BOARD_SIZE);
-    return Math.max(MIN_BOARD_SIZE, Math.min(limit, window.innerWidth - 24));
+    return Math.max(MIN_BOARD_SIZE, Math.min(limit, window.innerWidth - BOARD_WINDOW_MARGIN_PX));
+}
+
+/**
+ * The size a board is drawn at (task 48.13, step 74: the game page and the game viewer): the chosen size, no wider than
+ * the window less the page's margins (when there is a window), and - once the free height is measured
+ * (useBoardHeightFit) - no taller than it, though never below MIN_BOARD_SIZE.
+ */
+export function drawnBoardPx(
+    boardSize: number, windowWidth: number | null, marginPx: number, heightFitPx: number | null,
+): number {
+    const widthFitPx = windowWidth === null ? boardSize : Math.min(boardSize, windowWidth - marginPx);
+    return heightFitPx === null ? widthFitPx : Math.min(widthFitPx, Math.max(heightFitPx, MIN_BOARD_SIZE));
+}
+
+/** The window's width for drawnBoardPx: null outside a browser. */
+export function windowWidth(): number | null {
+    return typeof window !== 'undefined' ? window.innerWidth : null;
 }
 
 /**
@@ -205,6 +297,20 @@ export function cloneChessInstance(source: Chess): Chess {
         copy.load(source.fen());
     }
     return copy;
+}
+
+/**
+ * The move played on a copy of the game (48.13 step 94): the new position and the move, or null when the move is not
+ * legal there. chess.js throws on an illegal move; a caller that took the move from the server or probes a promotion
+ * gets null instead, so it is never interrupted half-way. The given game is not changed.
+ */
+export function tryMove(source: Chess, move: string | {from: string; to: string; promotion?: string}): {next: Chess; move: Move} | null {
+    const next = cloneChessInstance(source);
+    try {
+        return {next, move: next.move(move)};
+    } catch {
+        return null;
+    }
 }
 
 export const STANDARD_START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';

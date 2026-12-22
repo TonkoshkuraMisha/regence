@@ -5,7 +5,7 @@ import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
-    STANDARD_START_FEN, validateFen,
+    STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, tryMove, turnColor, otherColor, colorLetter, letterColor, winFor, drawnBoardPx,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
 
@@ -186,5 +186,155 @@ describe('getMaxViewportBoardSize — the board takes the window height left aft
         expect(getMaxViewportBoardSize()).toBe(1600 - BOARD_SIDE_COLUMNS_2XL_PX);
         windowOf(1535, 1200);
         expect(getMaxViewportBoardSize()).toBe(1535 - BOARD_SIDE_COLUMNS_PX);
+    });
+});
+
+describe('isPromotionMove (48.13 step 32)', () => {
+    it('a pawn reaching the last rank promotes, for its own colour only', () => {
+        expect(isPromotionMove({type: 'p', color: 'w'}, 'e8')).toBe(true);
+        expect(isPromotionMove({type: 'p', color: 'b'}, 'a1')).toBe(true);
+        expect(isPromotionMove({type: 'p', color: 'w'}, 'e1')).toBe(false);
+        expect(isPromotionMove({type: 'p', color: 'b'}, 'a8')).toBe(false);
+        expect(isPromotionMove({type: 'p', color: 'w'}, 'e7')).toBe(false);
+        expect(isPromotionMove({type: 'q', color: 'w'}, 'e8')).toBe(false);
+    });
+});
+
+describe('finishedPositionResult (48.13 step 32)', () => {
+    it('mate is won by the side that gave it', () => {
+        const mated = new Chess();
+        ['f3', 'e5', 'g4', 'Qh4#'].forEach((san) => mated.move(san));
+        expect(finishedPositionResult(mated)).toBe('0-1');
+        expect(finishedPositionResult(new Chess('7k/6Q1/6K1/8/8/8/8/8 b - - 0 1'))).toBe('1-0');
+    });
+
+    it('any other finished position is a draw', () => {
+        expect(finishedPositionResult(new Chess('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1'))).toBe('1/2-1/2');   // stalemate
+    });
+});
+
+describe('boardAxes (48.13 step 34)', () => {
+    it("White's view: rank 8 on top, file a on the left; flipped - the reverse", () => {
+        expect(boardAxes(false)).toEqual({ranks: RANKS, files: FILES});
+        expect(boardAxes(true)).toEqual({ranks: ['1', '2', '3', '4', '5', '6', '7', '8'], files: ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a']});
+        expect(FILES[0]).toBe('a');                                   // the shared constants are not reversed in place
+        expect(RANKS[0]).toBe('8');
+    });
+});
+
+describe('moveTargets (48.13 step 34)', () => {
+    it("the squares the piece can go to; none for an empty square or a piece not on move", () => {
+        const start = new Chess();
+        expect(moveTargets(start, 'g1')).toEqual(new Set(['f3', 'h3']));
+        expect(moveTargets(start, 'e2')).toEqual(new Set(['e3', 'e4']));
+        expect(moveTargets(start, 'e4').size).toBe(0);
+        expect(moveTargets(start, 'e7').size).toBe(0);
+    });
+
+    it('an invalid square gives no targets instead of an error', () => {
+        expect(moveTargets(new Chess(), 'z9').size).toBe(0);
+    });
+});
+
+describe('isDarkSquare (48.13 step 45)', () => {
+    it('a1 and h8 are dark, h1 and a8 light, and the shade alternates', () => {
+        expect(isDarkSquare('a1')).toBe(true);
+        expect(isDarkSquare('h8')).toBe(true);
+        expect(isDarkSquare('h1')).toBe(false);
+        expect(isDarkSquare('a8')).toBe(false);
+        expect(isDarkSquare('e4')).toBe(false);
+        expect(isDarkSquare('d4')).toBe(true);
+    });
+
+    it('half of the 64 squares are dark', () => {
+        const dark = FILES.flatMap((f) => RANKS.map((r) => `${f}${r}`)).filter(isDarkSquare);
+        expect(dark).toHaveLength(32);
+    });
+});
+
+describe('tryMove (48.13 step 94)', () => {
+    it('a legal move: the new position on a copy, the original unchanged', () => {
+        const g = new Chess();
+        const played = tryMove(g, {from: 'e2', to: 'e4'});
+        expect(played?.move.san).toBe('e4');
+        expect(played?.next.history()).toEqual(['e4']);
+        expect(g.history()).toEqual([]);
+        expect(tryMove(g, 'Nf3')?.move.san).toBe('Nf3');
+    });
+
+    it('an illegal move gives null instead of throwing, and the original stays as it was', () => {
+        const g = new Chess();
+        g.move('e4');
+        expect(tryMove(g, {from: 'e2', to: 'e4'})).toBeNull();
+        expect(tryMove(g, 'Qh5')).toBeNull();
+        expect(g.history()).toEqual(['e4']);
+    });
+
+    it('a promotion probe: legal onto the last rank, null when the pawn cannot go there', () => {
+        const g = new Chess('8/4P3/8/8/8/8/8/k6K w - - 0 1');
+        expect(tryMove(g, {from: 'e7', to: 'e8', promotion: 'q'})?.move.promotion).toBe('q');
+        expect(tryMove(g, {from: 'e7', to: 'd8', promotion: 'q'})).toBeNull();
+    });
+});
+
+describe('takeBackPosition (48.13 step 48)', () => {
+    const played = (sans: string[]) => {
+        const g = new Chess();
+        sans.forEach((san) => g.move(san));
+        return g;
+    };
+
+    it('the free board takes back one half-move and leaves the game as it was', () => {
+        const g = played(['e4', 'e5']);
+        expect(takeBackPosition(g, false, 'white').history()).toEqual(['e4']);
+        expect(g.history()).toEqual(['e4', 'e5']);
+    });
+
+    it("a bot game takes back the bot's reply too, so the player is to move", () => {
+        expect(takeBackPosition(played(['e4', 'e5']), true, 'white').history()).toEqual([]);
+        expect(takeBackPosition(played(['e4', 'e5', 'Nf3']), true, 'black').history()).toEqual(['e4']);
+    });
+
+    it("one half-move when the bot has not replied yet, or the player's move was the only one", () => {
+        expect(takeBackPosition(played(['e4', 'e5', 'Nf3']), true, 'white').history()).toEqual(['e4', 'e5']);
+        expect(takeBackPosition(played(['e4']), true, 'black').history()).toEqual([]);
+    });
+});
+
+describe('turnColor and otherColor (48.13 step 51)', () => {
+    it('names the side to move and the other colour', () => {
+        const g = new Chess();
+        expect(turnColor(g)).toBe('white');
+        g.move('e4');
+        expect(turnColor(g)).toBe('black');
+        expect(otherColor('white')).toBe('black');
+        expect(otherColor('black')).toBe('white');
+    });
+});
+
+describe('colorLetter and letterColor (48.13 step 69)', () => {
+    it("turn a colour into chess.js's letter and back; any other letter reads as black, as the FEN field did", () => {
+        expect(colorLetter('white')).toBe('w');
+        expect(colorLetter('black')).toBe('b');
+        expect(letterColor('w')).toBe('white');
+        expect(letterColor('b')).toBe('black');
+        expect(letterColor('')).toBe('black');
+    });
+});
+
+describe('winFor (48.13 step 72)', () => {
+    it("is the PGN result of the colour's win", () => {
+        expect(winFor('white')).toBe('1-0');
+        expect(winFor('black')).toBe('0-1');
+    });
+});
+
+describe('drawnBoardPx (48.13 step 74)', () => {
+    it('keeps the chosen size inside the window less its margins, and inside the measured height above the minimum', () => {
+        expect(drawnBoardPx(600, null, 24, null)).toBe(600);
+        expect(drawnBoardPx(600, 500, 24, null)).toBe(476);
+        expect(drawnBoardPx(600, 1000, 24, 450)).toBe(450);
+        expect(drawnBoardPx(600, 1000, 24, 100)).toBe(MIN_BOARD_SIZE);
+        expect(drawnBoardPx(200, 1000, 24, 100)).toBe(200);
     });
 });

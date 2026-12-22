@@ -1,6 +1,6 @@
 // --- FILE: frontend/src/components/tournaments/TournamentsPage.tsx ---
 // Tournaments (task 15.3): /tournaments - own tournaments and creating a new one; /tournaments/:id - a tournament: table or bracket,
-// games by round, "Play my game", prize-winner diploma. Games between bots are played by the server - the page
+// games by round (beside the table on a wide window, owner request 19.12), "Play my game", prize-winner diploma. Games between bots are played by the server - the page
 // refreshes the state while they are in progress.
 // List layout (owner plan 18.11, shared components): header, "Arenas" and "Time Machine" cards - and "Tournaments by
 // players" with the way to organise one while the server has them on (CUSTOM_EVENTS_ENABLED, owner 13.12: the option must
@@ -15,7 +15,7 @@ import {CalendarDays, Hourglass, Swords, Trophy} from 'lucide-react';
 import {Badge, ButtonLink, Card, CardGrid, EmptyState, Page, PageHeader, Section} from '../ui';
 import {useLoadedSiteConfig} from '../../services/beta';
 import {renderUiMessage, useI18n} from '../../i18n';
-import type {UiMessage} from '../../i18n';
+import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {HISTORICAL_BOTS_LIST} from '../../config/champions';
 import {ALL_TIME_CONTROLS} from '../../config/timeControls';
@@ -265,6 +265,27 @@ function knockoutRoundName(t: ReturnType<typeof useI18n>['t'], size: number, rou
     return t(`tournaments.knockoutRounds.${fromEnd === 0 ? 'final' : fromEnd === 1 ? 'semifinal' : 'quarterfinal'}`);
 }
 
+/**
+ * Under a table: how equal points are decided, in the server's order (task 46.6). A code the catalog does not know is left
+ * out rather than shown raw.
+ */
+function TiebreakNote({codes}: {codes?: string[]}) {
+    const {t} = useI18n();
+    // Own keys only: `in` also sees the prototype's ("constructor"), which would reach t() as undefined (task 39.94).
+    const known = (codes ?? []).filter((code) => Object.hasOwn(TIEBREAK_NAMES, code));
+    if (!known.length) return null;
+    return (
+        <p className="mt-2 text-xs text-boxwood/80" data-testid="tournament-tiebreaks">
+            {t('tournaments.tiebreakNote', {list: known.map((code) => t(TIEBREAK_NAMES[code])).join(', ')})}
+        </p>
+    );
+}
+
+const TIEBREAK_NAMES: Record<string, MessageKey> = {
+    direct_encounter: 'tournaments.tiebreaks.direct_encounter', sonneborn_berger: 'tournaments.tiebreaks.sonneborn_berger',
+    buchholz: 'tournaments.tiebreaks.buchholz', seed: 'tournaments.tiebreaks.seed',
+};
+
 /** Single tournament page: table (round robin, Swiss) or bracket, round schedule, player actions, diploma and celebration. */
 export function TournamentView() {
     const {t, date} = useI18n();
@@ -376,7 +397,7 @@ export function TournamentView() {
     };
 
     return (
-        <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="tournament-view">
+        <div className="w-full max-w-5xl xl:max-w-7xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="tournament-view">
             <nav className="text-sm">
                 {historic
                     ? <Link to="/time-machine" className="underline text-amber-300">{t('timeMachine.title')}</Link>
@@ -404,6 +425,11 @@ export function TournamentView() {
                                     className={buttonClasses('primary', 'lg')}>
                                 {t('tournaments.playMyGame')}
                             </button>
+                            {/* Said before the game, not only after it (task 46.6): help during a tournament game is a
+                                loss (src/api/bots.py, tournament_forfeit). */}
+                            <p className="basis-full order-last text-xs text-boxwood/80" data-testid="tournament-fair-rule">
+                                {t('tournaments.fairRule')}
+                            </p>
                         </>
                     ) : botGamesRunning(tournament) && <span className="animate-pulse">{t('tournaments.botsPlaying')}</span>}
                     {!tournament.withdrawn && (
@@ -440,6 +466,10 @@ export function TournamentView() {
                 <p className="text-lg text-amber-200" data-testid="tournament-winner">{t('tournaments.winner', {name: name(winner.seat)})}</p>
             )}
 
+            {/* A wide window puts the table (or the bracket) and the games side by side, so both are seen without
+                scrolling the page (owner request 19.12); a narrow one keeps them one under the other. */}
+            <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start"
+                 data-testid="tournament-body">
             {tournament.format === 'round_robin' ? (
                 <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                     <h2 className="font-bold text-amber-200 mb-2">{t('tournaments.crosstable')}</h2>
@@ -476,6 +506,7 @@ export function TournamentView() {
                             ))}
                         </tbody>
                     </table>
+                    <TiebreakNote codes={tournament.tiebreaks}/>
                 </section>
             ) : tournament.format === 'swiss' ? (
                 <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
@@ -502,6 +533,7 @@ export function TournamentView() {
                             ))}
                         </tbody>
                     </table>
+                    <TiebreakNote codes={tournament.tiebreaks}/>
                 </section>
             ) : (
                 <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto" data-testid="bracket">
@@ -561,6 +593,7 @@ export function TournamentView() {
                     </details>
                 ))}
             </section>
+            </div>
 
             {historic && tournament.event_key && (
                 <RealResult eventKey={tournament.event_key} finished={tournament.status === 'finished'} myPlace={me?.place ?? null}/>

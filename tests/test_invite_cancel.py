@@ -73,3 +73,90 @@ async def test_only_the_authors_withdrawal_stops_a_put_back(test_user_1, test_us
     await matchmaker._put_back_invite(invite["code"], held["_raw"])
 
     assert await matchmaker.get_private_invite(invite["code"]) is not None
+
+
+async def test_a_withdrawn_challenge_leaves_the_addressees_bell(client, db_session, test_user_1, test_user_2,
+                                                                token_user_1, token_user_2):
+    """48.6: the challenge notification goes with the link; another notification of the addressee stays."""
+    from src.services import notifications
+
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+    sent = client.post(f"/api/v1/social/challenge/{test_user_2.username}", headers=_auth(token_user_1),
+                       json={"code": invite["code"]})
+    assert sent.status_code == 200, sent.text
+    await notifications.record(db_session, test_user_2.id, "challenge", {"from": "someone", "code": "OTHER123"},
+                               actor_id=test_user_1.id)
+
+    def challenge_codes() -> list[str]:
+        bell = client.get("/api/v1/social/notifications", headers=_auth(token_user_2)).json()
+        return [n["payload"].get("code") for n in bell["items"] if n["kind"] == "challenge"]
+
+    assert set(challenge_codes()) == {invite["code"], "OTHER123"}
+    assert client.post(f"{API}/matchmaking/invite/{invite['code']}/cancel",
+                       headers=_auth(token_user_1)).status_code == 200
+    assert challenge_codes() == ["OTHER123"]
+
+
+async def test_someone_elses_withdrawal_removes_nothing(client, db_session, test_user_1, test_user_2, token_user_2):
+    from src.services import direct_challenge, notifications
+
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+    await matchmaker.address_invite(invite["code"], test_user_1.id, test_user_2.id)
+    await notifications.record(db_session, test_user_2.id, "challenge", {"from": "x", "code": invite["code"]},
+                               actor_id=test_user_1.id)
+
+    assert await direct_challenge.withdraw(db_session, test_user_2.id, invite["code"]) is False
+    assert (await notifications.latest(db_session, test_user_2.id))["unread"] == 1
+
+
+async def test_past_the_cap_the_oldest_links_are_withdrawn_and_the_newest_stay(test_user_1, test_user_2):
+    """
+    Task 39.108 (cold audit 21.12): every link lived its full 15 minutes, so one account could hold ~1800 of them in a
+    Redis without eviction. Past INVITE_MAX_LIVE the oldest are withdrawn - nothing is refused, and another author's
+    links are not touched.
+    """
+    from src.services.matchmaker import INVITE_MAX_LIVE
+
+    other = await matchmaker.create_private_invite(test_user_2.id, test_user_2.username, 1500, *TC)
+    codes = [(await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC))["code"]
+             for _ in range(INVITE_MAX_LIVE + 3)]
+
+    assert [await matchmaker.get_private_invite(code) is not None for code in codes] == \
+        [False] * 3 + [True] * INVITE_MAX_LIVE
+    assert await matchmaker.accept_private_invite(codes[0], test_user_2.id) is None
+    assert await matchmaker.get_private_invite(other["code"]) is not None
+
+
+async def test_expired_links_leave_the_index_on_the_next_link(test_user_1, monkeypatch):
+    """
+    39.108: the eviction takes the lowest scores, so an expired link always goes before a live one; the expired also
+    leave the index on the next link, so it does not keep up to INVITE_MAX_LIVE dead codes.
+    """
+    from src.services.matchmaker import INVITE_MAX_LIVE, INVITE_TTL_S
+
+    now = [1_000_000.0]
+    monkeypatch.setattr(matchmaker, "clock", lambda: now[0])
+    for _ in range(INVITE_MAX_LIVE):
+        await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+    now[0] += INVITE_TTL_S + 1
+    fresh = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+
+    assert await matchmaker.redis.zrange(f"invites_by:{test_user_1.id}", 0, -1) == [fresh["code"]]
+
+
+async def test_accepted_and_withdrawn_links_leave_the_count_at_once(test_user_1, test_user_2):
+    """39.108 (review): used links took places until they expired, so the next link withdrew a live one."""
+    from src.services.matchmaker import INVITE_MAX_LIVE
+
+    async def link() -> str:
+        return (await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC))["code"]
+
+    shared = await link()
+    used = [await link() for _ in range(INVITE_MAX_LIVE - 1)]
+    for code in used[:-1]:
+        assert await matchmaker.accept_private_invite(code, test_user_2.id) is not None
+    assert await matchmaker.cancel_private_invite(used[-1], test_user_1.id)
+    await link()
+
+    assert await matchmaker.get_private_invite(shared) is not None
+    assert await matchmaker.redis.zcard(f"invites_by:{test_user_1.id}") == 2

@@ -2,10 +2,10 @@
 // The pure rules of reading a server game snapshot (task 48.13): the version step, the clocks and their fallbacks, the
 // player bars, a draw offer still in force and the status a move leaves.
 
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {
-    FALLBACK_BASE_TIME_MS, drawStatusAfterMove, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers,
-    versionStep,
+    FALLBACK_BASE_TIME_MS, activePollStep, drawStatusAfterMove, eventPlayer, incomingDrawOffer, matchSnapshotStep, snapshotArena, snapshotClocks, snapshotPlayers,
+    missedGameResult, pollDue, versionStep,
 } from '../gameSnapshot';
 import {status} from '../status';
 
@@ -35,6 +35,93 @@ describe('snapshotClocks', () => {
     });
 });
 
+describe('activePollStep (48.13 step 61)', () => {
+    const none = () => false;
+
+    it('a server game other than the shown one goes on the board', () => {
+        expect(activePollStep({active: true, game_id: 9, state_version: 1}, null, 0, false, none)).toBe('newGame');
+        expect(activePollStep({active: true, game_id: '9'}, 5, 3, true, none)).toBe('newGame');
+    });
+
+    it('the shown game: newer - catch up; same and running - correct the clocks unless an own move is on its way', () => {
+        expect(activePollStep({active: true, game_id: 5, state_version: 4}, 5, 3, false, none)).toBe('catchUp');
+        expect(activePollStep({active: true, game_id: 5, state_version: 3}, 5, 3, false, none)).toBe('reconcileClocks');
+        const unanswered = vi.fn((id: number) => id === 5);
+        expect(activePollStep({active: true, game_id: 5, state_version: 3}, 5, 3, false, unanswered)).toBe('inSync');
+        expect(unanswered).toHaveBeenCalledWith(5);
+        expect(activePollStep({active: true, game_id: 5, state_version: 3}, 5, 3, true, none)).toBe('inSync');
+        expect(activePollStep({active: true, game_id: 5, state_version: 2}, 5, 3, false, none)).toBe('inSync');
+        expect(activePollStep({active: true, game_id: 5}, 5, 0, false, none)).toBe('reconcileClocks');
+    });
+
+    it('asks about an unanswered move only for the same version of a running game; reads a string version', () => {
+        const unanswered = vi.fn(() => false);
+        activePollStep({active: true, game_id: 9}, 5, 3, false, unanswered);
+        activePollStep({active: true, game_id: 5, state_version: 4}, 5, 3, false, unanswered);
+        activePollStep({active: true, game_id: 5, state_version: 3}, 5, 3, true, unanswered);
+        expect(unanswered).not.toHaveBeenCalled();
+        expect(activePollStep({active: true, game_id: 5, state_version: '4'}, 5, 3, false, unanswered)).toBe('catchUp');
+        expect(activePollStep({active: true, game_id: 5, state_version: 'x'}, 5, 0, false, unanswered)).toBe('inSync');
+    });
+
+    it('no active game: missing while one runs on screen, otherwise nothing', () => {
+        expect(activePollStep({active: false, game_id: 5}, 5, 3, false, none)).toBe('missing');
+        expect(activePollStep(null, 5, 3, false, none)).toBe('missing');
+        expect(activePollStep({active: true}, 5, 3, false, none)).toBe('missing');
+        expect(activePollStep(null, 5, 3, true, none)).toBe('noGame');
+        expect(activePollStep(null, null, 0, false, none)).toBe('noGame');
+    });
+});
+
+describe('matchSnapshotStep (48.13 step 58)', () => {
+    const none = () => false;
+
+    it('ignores a snapshot without a game, and sends a Fischer Random game to its own page', () => {
+        expect(matchSnapshotStep({}, null, 0, none)).toEqual({kind: 'ignore'});
+        expect(matchSnapshotStep({game_id: 0}, null, 0, none)).toEqual({kind: 'ignore'});
+        expect(matchSnapshotStep({game_id: 3, variant: 'chess960'}, null, 0, none)).toEqual({kind: 'chess960'});
+    });
+
+    it('a new game applies fresh whatever its version, without asking about an unanswered move', () => {
+        const unanswered = vi.fn(() => true);
+        expect(matchSnapshotStep({game_id: '7', state_version: 2}, 5, 9, unanswered))
+            .toEqual({kind: 'apply', gameId: 7, version: 2, isNewMatch: true, keepBoard: false});
+        expect(unanswered).not.toHaveBeenCalled();
+    });
+
+    it('the shown game: an older snapshot is ignored, a newer one applies, one without a version counts as 0', () => {
+        expect(matchSnapshotStep({game_id: 5, state_version: 3}, 5, 4, none)).toEqual({kind: 'ignore'});
+        expect(matchSnapshotStep({game_id: 5, state_version: 6}, 5, 4, none))
+            .toEqual({kind: 'apply', gameId: 5, version: 6, isNewMatch: false, keepBoard: false});
+        expect(matchSnapshotStep({game_id: 5}, 5, 4, none))
+            .toEqual({kind: 'apply', gameId: 5, version: 0, isNewMatch: false, keepBoard: false});
+    });
+
+    it('reads a version sent as a string, and a null version as 0', () => {
+        expect(matchSnapshotStep({game_id: 5, state_version: '6'}, 5, 4, () => false))
+            .toEqual({kind: 'apply', gameId: 5, version: 6, isNewMatch: false, keepBoard: false});
+        expect(matchSnapshotStep({game_id: 5, state_version: null as unknown as undefined}, 5, 4, () => false))
+            .toEqual({kind: 'ignore'});
+    });
+
+    it('the same version keeps the board only while the own move from it is unanswered', () => {
+        const unanswered = vi.fn((id: number) => id === 5);
+        expect(matchSnapshotStep({game_id: 5, state_version: 4}, 5, 4, unanswered))
+            .toEqual({kind: 'apply', gameId: 5, version: 4, isNewMatch: false, keepBoard: true});
+        expect(unanswered).toHaveBeenCalledWith(5);
+        expect(matchSnapshotStep({game_id: 5, state_version: 4}, 5, 4, none)).toMatchObject({kind: 'apply', keepBoard: false});
+    });
+});
+
+describe('eventPlayer (48.13 step 50)', () => {
+    it('reads one side of an event, with an empty name and the fallback rating when missing', () => {
+        expect(eventPlayer('black', {black_username: 'bo', black_rating: 1610, black_bot: true, black_podium: 1}))
+            .toEqual({username: 'bo', rating: '1610', sponsor: false, podium: 1, bot: true});
+        expect(eventPlayer('white', {})).toEqual({username: '', rating: '1200', sponsor: false, podium: null, bot: false});
+        expect(eventPlayer('white', {white_username: 'new', white_provisional: true}).provisional).toBe(true);
+    });
+});
+
 describe('snapshotPlayers', () => {
     it('builds the bars the snapshot names and leaves the others', () => {
         expect(snapshotPlayers({white_username: 'ann', white_rating: 1510, white_sponsor: true, white_podium: 2}))
@@ -43,6 +130,8 @@ describe('snapshotPlayers', () => {
             .toEqual({username: 'house', rating: '1200', sponsor: false, podium: null, bot: true});
         expect(snapshotPlayers({white_username: '', black_username: 'bo', black_rating: 0}))
             .toEqual({white: null, black: {username: 'bo', rating: '1200', sponsor: false, podium: null, bot: false}});
+        // Task 46.6: a provisional rating is marked, so the bar can show "?".
+        expect(snapshotPlayers({white_username: 'new', white_rating: 1200, white_provisional: true}).white?.provisional).toBe(true);
     });
 });
 
@@ -85,5 +174,39 @@ describe('snapshotArena', () => {
     it('a broken id is not an arena', () => {
         expect(snapshotArena({arena_id: 'x'}, null, true)).toBeNull();
         expect(snapshotArena({arena_id: 0}, null, true)).toBeNull();
+    });
+});
+
+describe('missedGameResult (48.13 step 78)', () => {
+    it('waits while the game is not recorded as over', () => {
+        expect(missedGameResult({status: 'IN_PROGRESS', result: '1-0'})).toBeNull();
+        expect(missedGameResult({})).toBeNull();
+    });
+
+    it("takes the written result of a finished game, '*' when none, and '*' for an aborted one", () => {
+        expect(missedGameResult({status: 'COMPLETED', result: '0-1'})).toBe('0-1');
+        expect(missedGameResult({status: 'COMPLETED', result: null})).toBe('*');
+        expect(missedGameResult({status: 'COMPLETED', result: ''})).toBe('*');
+        expect(missedGameResult({status: 'ABORTED', result: '1-0'})).toBe('*');
+    });
+});
+
+describe('pollDue (48.13 step 78)', () => {
+    const IDLE = 6000;
+
+    it('asks for everything on the first tick (never asked before)', () => {
+        expect(pollDue(0, false, false, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, IDLE))
+            .toEqual({activeDue: true, lobbyDue: true});
+    });
+
+    it('when idle, asks again only once the idle period has passed', () => {
+        expect(pollDue(10_000 + IDLE - 1, false, false, 10_000, 10_000, IDLE)).toEqual({activeDue: false, lobbyDue: false});
+        expect(pollDue(10_000 + IDLE, false, false, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: true});
+    });
+
+    it('asks for the own game on every tick of a live game, and for both on every tick of a search', () => {
+        expect(pollDue(10_001, true, false, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: false});
+        expect(pollDue(10_001, false, true, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: true});
+        expect(pollDue(10_001, true, true, 10_000, 10_000, IDLE)).toEqual({activeDue: true, lobbyDue: true});
     });
 });

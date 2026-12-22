@@ -55,3 +55,11 @@ def test_new_account_rating_is_provisional(client):
     me = client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {token}"}).json()
     assert me["blitz_rating"] == 1200
     assert me["provisional"] == ["bullet", "blitz", "rapid", "classical"]
+
+
+async def test_anyones_profile_says_which_ratings_are_provisional(client, db_session, test_user_1):
+    # Task 46.6: the public profile marks the same categories as one's own (rating.provisional_categories).
+    test_user_1.blitz_games_played = 30
+    await db_session.commit()
+    profile = client.get(f"/api/v1/profile/{test_user_1.username}").json()
+    assert profile["provisional"] == ["bullet", "rapid", "classical"]

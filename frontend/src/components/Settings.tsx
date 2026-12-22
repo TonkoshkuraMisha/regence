@@ -14,13 +14,9 @@ import {
     BOARD_THEMES,
     PIECE_SETS,
     getPieceSvgUrl,
-    getSavedBoardThemeKey,
-    getSavedPieceSetKey,
     hasAnalysisAppearance,
     getAnalysisBoardThemeKey,
     setAnalysisAppearance,
-    saveBoardThemeKey,
-    savePieceSetKey,
     boardThemeOf,
 } from '../config/boardAppearance';
 import {errorMessage} from '../services/apiErrors';
@@ -36,6 +32,7 @@ import {setBoardPref, useBoardPrefs} from '../config/boardPrefs';
 import type {BoardPrefs} from '../config/boardPrefs';
 import type {SoundSetId} from '../services/soundEngine';
 import {gameSocket, withSessionsRevoked} from '../services/gameSocket';
+import {useBoardLook} from '../hooks/useBoardLook';
 import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine} from '../services/soundEngine';
 import {useI18n} from '../i18n';
@@ -89,7 +86,8 @@ const optionClass = (active: boolean) =>
 /** Settings page; server sections are shown only when signed in. */
 export default function Settings({token, username, onTokenChange, onLogoutEverywhere, onAccountDeleted}: SettingsProps) {
     const {t, language} = useI18n();
-    const [boardThemeKey, setBoardThemeKey] = useState(() => getSavedBoardThemeKey());
+    const boardLook = useBoardLook();
+    const boardThemeKey = boardLook.themeKey;
     // Page background (task 18.1): a pattern and a palette.
     const [pagePattern, setPagePattern] = useState<PagePattern>(() => getSavedPagePattern());
     const [pagePalette, setPagePalette] = useState<PagePalette>(() => getSavedPagePalette());
@@ -98,7 +96,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
         setPagePalette(palette);
         applyPageBackground(pattern, palette, true);
     };
-    const [pieceSetKey, setPieceSetKey] = useState(() => getSavedPieceSetKey());
+    const pieceSetKey = boardLook.pieceSetKey;
     // A separate theme for game review (task 18.3): a set (board and pieces) or "as in the game".
     const [analysisPreset, setAnalysisPreset] = useState<string>(() => (hasAnalysisAppearance()
         ? THEME_PRESETS.find((p) => p.board === getAnalysisBoardThemeKey())?.id ?? 'custom' : 'same'));
@@ -119,8 +117,8 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
         && p.pattern === pagePattern && p.palette === pagePalette && p.sound === soundSet);
     const choosePreset = (preset: ThemePreset) => {
         applyPreset(preset);
-        setBoardThemeKey(preset.board);
-        setPieceSetKey(preset.pieces);
+        boardLook.chooseTheme(preset.board);
+        boardLook.choosePieceSet(preset.pieces);
         setPagePattern(preset.pattern);
         setPagePalette(preset.palette);
         setSoundSetState(preset.sound);
@@ -243,14 +241,10 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
         }
     };
 
-    const selectBoardTheme = (themeId: string) => {
-        setBoardThemeKey(themeId);
-        saveBoardThemeKey(themeId);
-    };
+    const selectBoardTheme = boardLook.chooseTheme;
 
     const selectPieceSet = (setId: string) => {
-        setPieceSetKey(setId);
-        savePieceSetKey(setId);
+        boardLook.choosePieceSet(setId);
         soundEngine.play('move');
     };
 

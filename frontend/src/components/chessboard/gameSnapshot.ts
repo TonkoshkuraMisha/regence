@@ -32,11 +32,14 @@ export interface SnapshotFields {
     white_sponsor?: boolean;
     white_podium?: number | null;
     white_bot?: boolean;
+    /** The rating in this game's category is still provisional (task 46.6): the bar shows "?" after it. */
+    white_provisional?: boolean;
     black_username?: string;
     black_rating?: number | string;
     black_sponsor?: boolean;
     black_podium?: number | null;
     black_bot?: boolean;
+    black_provisional?: boolean;
     draw_offer_from?: number | string | null;
     opponent_id?: number | string;
     arena_id?: number | string | null;
@@ -49,6 +52,79 @@ export function versionStep(data: SnapshotFields, shown: number): { apply: boole
     return version <= shown ? {apply: false, version: shown} : {apply: true, version};
 }
 
+/** What a match_found snapshot (over the socket or HTTP) does on the board. */
+export type MatchSnapshotStep =
+    /** No game in it, or an older snapshot of the game already shown: nothing changes. */
+    | { kind: 'ignore' }
+    /** A Fischer Random game: it runs on its own page (chess.js cannot replay 960 castling). */
+    | { kind: 'chess960' }
+    | {
+        kind: 'apply';
+        gameId: number;
+        version: number;
+        /** Another game than the one shown (or none was): the board starts it fresh. */
+        isNewMatch: boolean;
+        /** The shown position stays: the player's own move from this version is still on its way to the server. */
+        keepBoard: boolean;
+    };
+
+/**
+ * The rule for a match_found snapshot (task 48.13, step 58, from useGameSocket.applyMatchFoundSnapshot). An older snapshot
+ * of the game already on the board (task 43.13, P2-08: a reconnect's snapshot arriving after a newer move_made) is
+ * ignored; the same or a newer one applies. Accepted risk (review of #828): a game recovered from the database after a
+ * Redis loss may carry a lower version than the screen; its moves then come back through the polls once the version
+ * passes the shown one. When it is of the same version and the player's move sent from that version
+ * is unanswered (task 39.67: gameSocket resends it on the new socket), the board keeps the move instead of taking it back
+ * and redoing it a moment later. unansweredMove is asked only then.
+ */
+export function matchSnapshotStep(data: SnapshotFields & { game_id?: number | string | null; variant?: string },
+                                  shownGame: number | null, shownVersion: number,
+                                  unansweredMove: (gameId: number) => boolean): MatchSnapshotStep {
+    if (!data.game_id) return {kind: 'ignore'};
+    if (data.variant === 'chess960') return {kind: 'chess960'};
+    const gameId = Number(data.game_id);
+    const version = Number(data.state_version || 0);
+    const isNewMatch = shownGame !== gameId;
+    if (!isNewMatch && data.state_version !== undefined && version < shownVersion) return {kind: 'ignore'};
+    const keepBoard = !isNewMatch && version === shownVersion && unansweredMove(gameId);
+    return {kind: 'apply', gameId, version, isNewMatch, keepBoard};
+}
+
+/**
+ * What the board does with the answer of the my-active poll (GET /profile/games/my-active), the WebSocket's safety net
+ * (task 48.13, step 61, from useGameSocket's poll):
+ * - newGame: the server's active game is not the one shown - it goes on the board (applyMatchFoundSnapshot);
+ * - catchUp: the shown game is at a newer version on the server - its moves are caught up with (applyMoveMadeSnapshot);
+ * - reconcileClocks: the same position of a running game - its clocks correct a drifted screen (CLOCK_RECONCILE_MS), but
+ *   not while the player's own move is on its way: the server still counts the mover's time;
+ * - inSync: nothing to do;
+ * - missing: the screen shows a running game the server no longer has active (a game_over lost with a dropped socket);
+ *   the board counts such answers and finishes the game by its summary after a few in a row (MISSING_GAME_POLLS);
+ * - noGame: no active game, and none running on screen.
+ * unansweredMove is asked only for the same version of a running game.
+ */
+export type ActivePollStep = 'newGame' | 'catchUp' | 'reconcileClocks' | 'inSync' | 'missing' | 'noGame';
+
+/** The my-active answer's fields the poll reads. */
+export interface ActiveGameAnswer {
+    active?: unknown;
+    game_id?: number | string | null;
+    state_version?: number | string | null;
+}
+
+export function activePollStep(active: ActiveGameAnswer | null | undefined,
+                               shownGame: number | null, shownVersion: number, finished: boolean,
+                               unansweredMove: (gameId: number) => boolean): ActivePollStep {
+    if (active && active.active && active.game_id) {
+        if (shownGame !== Number(active.game_id)) return 'newGame';
+        const version = Number(active.state_version || 0);
+        if (version > shownVersion) return 'catchUp';
+        if (version === shownVersion && !finished && !unansweredMove(shownGame ?? 0)) return 'reconcileClocks';
+        return 'inSync';
+    }
+    return shownGame && !finished ? 'missing' : 'noGame';
+}
+
 /** Both clocks of a snapshot, ms. */
 export function snapshotClocks(data: SnapshotFields): { white: number; black: number } {
     const base = Number(data.base_time_ms || FALLBACK_BASE_TIME_MS);
@@ -58,13 +134,22 @@ export function snapshotClocks(data: SnapshotFields): { white: number; black: nu
     };
 }
 
-function player(side: 'white' | 'black', data: SnapshotFields): GamePlayer | null {
-    const username = data[`${side}_username`];
-    if (!username) return null;
+/**
+ * One side's player bar as an event names it (task 48.13, step 50: a snapshot and the start of watching read it alike):
+ * the name ('' - unknown, the bar then says the colour), the rating (FALLBACK_RATING when missing), the sponsor and podium
+ * marks, a house bot.
+ */
+export function eventPlayer(side: 'white' | 'black', data: SnapshotFields): GamePlayer {
     return {
-        username, rating: String(data[`${side}_rating`] || FALLBACK_RATING), sponsor: Boolean(data[`${side}_sponsor`]),
-        podium: data[`${side}_podium`] ?? null, bot: Boolean(data[`${side}_bot`]),
+        username: data[`${side}_username`] || '', rating: String(data[`${side}_rating`] || FALLBACK_RATING),
+        sponsor: Boolean(data[`${side}_sponsor`]), podium: data[`${side}_podium`] ?? null, bot: Boolean(data[`${side}_bot`]),
+        // Only a provisional rating is marked: a settled player's bar keeps the shape it had (task 46.6).
+        ...(data[`${side}_provisional`] ? {provisional: true} : {}),
     };
+}
+
+function player(side: 'white' | 'black', data: SnapshotFields): GamePlayer | null {
+    return data[`${side}_username`] ? eventPlayer(side, data) : null;
 }
 
 /** The player bars a snapshot names; null - the snapshot says nothing of that side (the bar stays as it is). */
@@ -93,4 +178,34 @@ export function snapshotArena(data: SnapshotFields, shown: number | null, isNewM
     const named = data.arena_id == null ? NaN : Number(data.arena_id);
     if (Number.isInteger(named) && named > 0) return named;
     return isNewMatch ? null : shown;
+}
+
+/** The fields of GET /profile/games/{id}/summary the missed-game rule reads. */
+export interface GameSummaryFields {
+    status?: string | null;
+    result?: string | null;
+}
+
+/**
+ * The result of one's own game that ended on the server while its game_over did not reach the board (task 48.13, step
+ * 78, from useGameSocket.concludeMissedGame): null while the game is not recorded as over (ask again later); '*' for an
+ * aborted game or a finished one with no result written.
+ */
+export function missedGameResult(summary: GameSummaryFields): string | null {
+    if (summary.status !== 'COMPLETED' && summary.status !== 'ABORTED') return null;
+    return summary.status === 'ABORTED' ? '*' : (summary.result || '*');
+}
+
+/**
+ * Which parts a poll tick asks for (step 78): one's own active game (my-active) on every tick of a live game or a search,
+ * otherwise once per idleEveryMs; the lobby and Live lists on every tick of a search, otherwise once per idleEveryMs.
+ * The last times are performance.now() values (-Infinity - never asked, so the first tick asks at once).
+ */
+export function pollDue(
+    now: number, inGame: boolean, searching: boolean, lastActiveAt: number, lastLobbyAt: number, idleEveryMs: number,
+): { activeDue: boolean; lobbyDue: boolean } {
+    return {
+        activeDue: inGame || searching || now - lastActiveAt >= idleEveryMs,
+        lobbyDue: searching || now - lastLobbyAt >= idleEveryMs,
+    };
 }

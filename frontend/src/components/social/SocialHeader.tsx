@@ -69,6 +69,10 @@ export function notificationText(n: AppNotification, t: ReturnType<typeof useI18
         if (p.action === 'clear_cheater') return t('social.notify.fairPlayCleared');
         return t('social.notify.fairPlayFlagged', {note: String(p.note ?? '')});
     }
+    if (n.kind === 'rating_returned') {
+        return t('social.notify.ratingReturned', {points: Number(p.points),
+            category: t(`ratingCategoryInline.${String(p.category)}` as MessageKey)});
+    }
     return t('social.notify.reportAnswer');
 }
 

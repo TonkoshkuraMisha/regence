@@ -60,7 +60,10 @@ const GAMES_PAGE_SIZE = 30;
 export interface RatingChartPoint extends AxisPoint {
     /** Position on the horizontal axis: one step per game (ratingChartAxis.ts labels it). */
     seq: number;
-    game_id: number;
+    /** null - a forfeit (no game): the point leads to its tournament instead. */
+    game_id: number | null;
+    /** The tournament of a forfeit point. */
+    tournament_id?: number;
     rating: number;
     delta: number;
     /** Tooltip: the date and time the game finished. */
@@ -74,6 +77,7 @@ export function toRatingChartPoint(
     return {
         seq,
         game_id: point.game_id,
+        ...(point.kind === 'forfeit' && point.tournament_id !== undefined ? {tournament_id: point.tournament_id} : {}),
         rating: point.rating,
         delta: point.delta,
         dayKey: dayKey(point.finished_at),
@@ -98,7 +102,10 @@ export function RatingTooltip({active, payload}: {
             <div className="font-bold text-amber-400 font-mono">
                 {point.rating} <span className={deltaColor}>({formatRatingDelta(point.delta)})</span>
             </div>
-            <div className="text-[12px] text-boxwood/50 mt-0.5">{t('profile.chartOpenHint')}</div>
+            {point.game_id === null && <div className="text-[12px] text-boxwood-light" data-testid="chart-forfeit">{t('profile.chartForfeit')}</div>}
+            <div className="text-[12px] text-boxwood/50 mt-0.5">
+                {t(point.game_id === null ? 'profile.chartOpenTournament' : 'profile.chartOpenHint')}
+            </div>
         </div>
     );
 }
@@ -107,16 +114,21 @@ export function RatingTooltip({active, payload}: {
  * A graph point from which a game can be opened. Recharts passes into its point element
  * the coordinates and point data (payload).
  */
-export function RatingDot({cx, cy, payload, r = 4, active = false, onSelect}: {
+export function RatingDot({cx, cy, payload, r = 4, active = false, onSelect, onSelectTournament}: {
     cx?: number;
     cy?: number;
     payload?: RatingChartPoint;
     r?: number;
     active?: boolean;
     onSelect: (gameId: number) => void;
+    /** A forfeit point (no game) opens its tournament. */
+    onSelectTournament?: (tournamentId: number) => void;
 }) {
     const {t} = useI18n();
     if (cx === undefined || cy === undefined || !payload) return null;
+    const {game_id: gameId, tournament_id: tournamentId} = payload;
+    const select = gameId !== null ? () => onSelect(gameId)
+        : tournamentId !== undefined ? () => onSelectTournament?.(tournamentId) : undefined;
     return (
         <circle
             cx={cx}
@@ -127,9 +139,10 @@ export function RatingDot({cx, cy, payload, r = 4, active = false, onSelect}: {
             strokeWidth={2}
             style={{cursor: 'pointer'}}
             role="link"
-            aria-label={t('profile.chartPoint', {date: payload.fullDate, rating: payload.rating})}
-            data-game-id={payload.game_id}
-            onClick={() => onSelect(payload.game_id)}
+            aria-label={t(gameId === null ? 'profile.chartPointForfeit' : 'profile.chartPoint',
+                {date: payload.fullDate, rating: payload.rating})}
+            data-game-id={gameId ?? undefined}
+            onClick={select}
         />
     );
 }
@@ -263,6 +276,7 @@ export default function Profile() {
     const chartData = ratingPoints.map((point, seq) => toRatingChartPoint(point, language, seq));
     const axis = ratingAxis(chartData);
     const openGame = (gameId: number) => navigate(`/game/${gameId}`);
+    const openTournament = (tournamentId: number) => navigate(`/tournaments/${tournamentId}`);
     const totalPages = Math.max(1, Math.ceil(gamesTotal / GAMES_PAGE_SIZE));
 
     return (
@@ -297,7 +311,11 @@ export default function Profile() {
                                 <div className="text-boxwood/60 text-[12px] mb-0.5 flex items-center gap-1">
                                     <Trophy size={11}/> {t(`ratingCategory.${category}`)}
                                 </div>
-                                <div className="text-2xl font-mono font-bold text-amber-400">{profile[key]}</div>
+                                {/* "?" while the rating is provisional (task 46.6), as in the header. */}
+                                <div className="text-2xl font-mono font-bold text-amber-400" data-testid={`profile-rating-${category}`}
+                                     title={profile.provisional?.includes(category) ? t('nav.provisional') : undefined}>
+                                    {profile[key]}{profile.provisional?.includes(category) ? '?' : ''}
+                                </div>
                             </div>
                         ))}
                     </div>
@@ -407,8 +425,9 @@ export default function Profile() {
                                 <Tooltip content={<RatingTooltip/>}/>
                                 <Line type="monotone" dataKey="rating" stroke="#fbbf24" strokeWidth={3}
                                       isAnimationActive={false}
-                                      dot={<RatingDot r={4} onSelect={openGame}/>}
-                                      activeDot={<RatingDot r={6} active onSelect={openGame}/>}/>
+                                      dot={<RatingDot r={4} onSelect={openGame} onSelectTournament={openTournament}/>}
+                                      activeDot={<RatingDot r={6} active onSelect={openGame}
+                                                            onSelectTournament={openTournament}/>}/>
                             </LineChart>
                         </ResponsiveContainer>
                     ) : (

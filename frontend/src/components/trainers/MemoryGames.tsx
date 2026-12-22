@@ -19,6 +19,7 @@ import {useClassics} from './trainerGame';
 import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /** Positions in one "Restore the position" attempt. */
 export const MEMORY_ROUNDS = 3;
@@ -180,7 +181,7 @@ export function RecallGame({level, seed, onFinish}: TrainerGameProps) {
 
     const fenAfter = (count: number) => {
         const board = new Chess();
-        for (const uci of moves.slice(0, count)) board.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+        for (const uci of moves.slice(0, count)) board.move(uciMove(uci));
         return board.fen();
     };
 
@@ -211,7 +212,7 @@ export function RecallGame({level, seed, onFinish}: TrainerGameProps) {
         else setMisses((m) => m + 1);
     };
 
-    const last = (count: number) => (count > 0 ? {from: moves[count - 1].slice(0, 2), to: moves[count - 1].slice(2, 4)} : null);
+    const last = (count: number) => (count > 0 ? uciSquares(moves[count - 1]) : null);
     return (
         <div className="flex flex-col gap-3" data-testid="recall-game">
             <ReservedSlot lines={3.5} className="flex flex-col gap-1">

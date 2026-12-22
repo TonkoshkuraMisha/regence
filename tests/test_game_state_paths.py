@@ -198,11 +198,13 @@ async def test_timeouts_loop_runs_pass_survives_errors_and_sleeps(monkeypatch):
         calls.append("reconcile")
 
     sleeps = {"n": 0}
+    real_sleep = gs.asyncio.sleep
 
     class Stop(BaseException):
         pass
 
     async def fake_sleep(seconds):
+        await real_sleep(0)  # the reconciliation is its own task (task 39.105): it runs while the loop sleeps
         sleeps["n"] += 1
         if sleeps["n"] >= 2:
             raise Stop
@@ -214,6 +216,7 @@ async def test_timeouts_loop_runs_pass_survives_errors_and_sleeps(monkeypatch):
     with pytest.raises(Stop):
         await state_manager.check_timeouts_loop(Recorder())
     assert calls == ["leader", "once", "leader", "once", "reconcile"]
+    assert state_manager._reconcile_task is not None and state_manager._reconcile_task.done()
 
 
 async def test_maybe_reconcile_is_throttled(monkeypatch):
@@ -338,8 +341,14 @@ async def test_finish_pending_game_without_state_just_drops_registry_entry():
     assert await state_manager.redis.zcard(PENDING_FINISH_KEY) == 0
 
 
-async def test_notify_reconciled_without_manager_is_silent():
-    await state_manager._notify_reconciled(None, {"white_id": "1", "black_id": "2"}, {"game_id": 1})
+async def test_game_over_without_a_manager_only_runs_the_follow_up():
+    ran: list[str] = []
+
+    async def then():
+        ran.append("then")
+
+    await state_manager._deliver_game_over(None, 1, (1, 2), {"event": "game_over", "game_id": 1}, then)
+    assert ran == ["then"]
 
 
 # --- Restoring from the DB and the game result ---------------------------------------------------

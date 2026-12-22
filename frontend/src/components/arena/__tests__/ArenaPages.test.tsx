@@ -5,7 +5,8 @@ import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {clock, controlLabel, secondsUntil} from '../../../services/arenas';
-import {ArenaBanner, ArenaPage, ArenasPage, WAIT_POLL_MS} from '../ArenaPages';
+import {ArenaPage, ArenasPage, WAIT_POLL_MS} from '../ArenaPages';
+import {ArenaBanner} from '../ArenaNow';
 import {notificationText} from '../../social/SocialHeader';
 import {notificationLink} from '../../../services/social';
 import type {AppNotification} from '../../../services/social';
@@ -187,6 +188,20 @@ describe('fair end of the arena (33.1)', () => {
 });
 
 describe('a custom Swiss\'s tie-breaks (47.3)', () => {
+    it('a provisional rating in the table carries "?" (task 46.6)', async () => {
+        const standings = [
+            {place: 1, username: 'anna', score: 4, games: 2, wins: 2, fire: false, rating: 1500, provisional: true},
+            {place: 2, username: 'bob', score: 2, games: 2, wins: 1, fire: false, rating: 1700, provisional: false},
+        ];
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
+            json: async () => ({...RUNNING, standings, me: null})} as Response)));
+        routes('/arenas/3');
+        const table = await screen.findByTestId('arena-standings');
+        expect(table).toHaveTextContent('1500?');
+        expect(table).not.toHaveTextContent('1700?');
+        expect(screen.getAllByTitle('Provisional rating: it settles after the first 30 games.')).toHaveLength(1);
+    });
+
     it('the table shows a column per tie-break in the organiser\'s order; a site arena none', async () => {
         const standings = [
             {place: 1, username: 'anna', score: 3, games: 2, wins: 1, fire: false, rating: 1500, tiebreaks: {sonneborn_berger: 1.75, wins: 1}},
@@ -199,6 +214,11 @@ describe('a custom Swiss\'s tie-breaks (47.3)', () => {
         expect(screen.getByTestId('arena-tb-sonneborn_berger-bob')).toHaveTextContent('0.75');
         const headers = Array.from(screen.getByTestId('arena-standings').querySelectorAll('th')).map((th) => th.textContent);
         expect(headers.indexOf('SB')).toBeLessThan(headers.indexOf('W'));
+        // A wide window: the standings beside a side column that stays in view, rows a third lower (owner request 19.12).
+        expect(screen.getByTestId('arena-body').className).toContain('xl:grid-cols-');
+        expect(screen.getByTestId('arena-body')).toContainElement(screen.getByTestId('arena-standings'));
+        expect(screen.getByTestId('arena-side')).toHaveClass('xl:sticky');
+        expect(screen.getByTestId('arena-standings')).toHaveClass('data-table-compact');
         view.unmount();
 
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
@@ -206,6 +226,25 @@ describe('a custom Swiss\'s tie-breaks (47.3)', () => {
         routes('/arenas/3');
         expect(await screen.findByTestId('arena-standings')).toBeInTheDocument();
         expect(screen.queryByTestId('arena-tb-sonneborn_berger-anna')).toBeNull();
+    });
+});
+
+describe('equal points (46.6)', () => {
+    it('under the table the order that decides equal points is named; an unknown code is left out', async () => {
+        const standings = [{place: 1, username: 'anna', score: 3, games: 2, wins: 1, fire: false, rating: 1500}];
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({...RUNNING, standings, me: null,
+            tiebreaks: ['sonneborn_berger', 'performance', 'fewer_games', 'joined_first', 'unknown', 'constructor', 'toString']})} as Response)));
+        routes('/arenas/3');
+        expect((await screen.findByTestId('arena-tiebreaks')).textContent).toBe(
+            'Equal points are decided by: Sonneborn–Berger, performance in this arena, fewer games, the earlier entry.');
+    });
+
+    it('an empty table says nothing about equal points', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({...RUNNING, standings: [], me: null,
+            tiebreaks: ['performance']})} as Response)));
+        routes('/arenas/3');
+        expect(await screen.findByText('Nobody has joined yet.')).toBeInTheDocument();
+        expect(screen.queryByTestId('arena-tiebreaks')).toBeNull();
     });
 });
 
@@ -243,6 +282,8 @@ describe('conference schedule and reminders (33.4)', () => {
         expect(screen.queryByTestId('arena-5-place')).toBeNull();
         // Grouped by status: running ones under "Now", the scheduled one under "Next".
         expect(screen.getByTestId('arenas-group-now')).toContainElement(screen.getByTestId('arena-3'));
+        // Two columns of arenas on a wide window (owner request 19.12).
+        expect(screen.getByTestId('arenas-group-now-list')).toHaveClass('xl:grid-cols-2');
         expect(screen.getByTestId('arenas-group-next')).toContainElement(screen.getByTestId('arena-4'));
         expect(screen.getByTestId('arenas-conference-note')).toHaveTextContent('five world conferences');
     });
@@ -595,10 +636,33 @@ describe('the standings are the main content (owner request 13.12.2026)', () => 
         expect(ready.length).toBeGreaterThanOrEqual(2);
     });
 
+    it('the search is a "be ready" banner whose Pause leaves the line until Play', async () => {
+        const ready = serveCountingReady({});
+        openFromGame({fromGame: true, autoSearch: true});
+        const banner = await screen.findByTestId('arena-ready-banner');
+        expect(banner).toHaveTextContent('Pairing — be ready!');
+        expect(banner).toHaveTextContent('The game opens by itself as soon as an opponent is found.');
+        expect(screen.queryByTestId('arena-paused')).toBeNull();
+        fireEvent.click(screen.getByTestId('arena-pause-search'));
+        expect(screen.queryByTestId('arena-ready-banner')).toBeNull();
+        expect(screen.getByTestId('arena-paused')).toHaveTextContent('Paused: no new opponent until you press Play.');
+        const leaves = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/leave-waiting'));
+        expect(leaves.length).toBeGreaterThanOrEqual(1);
+        const asked = ready.length;
+        await act(async () => { await vi.advanceTimersByTimeAsync(3 * WAIT_POLL_MS); });
+        expect(ready.length).toBe(asked);                     // paused: no more asking
+        fireEvent.click(screen.getByTestId('arena-play'));
+        expect(await screen.findByTestId('arena-ready-banner')).toBeInTheDocument();
+        expect(screen.queryByTestId('arena-paused')).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
+        expect(ready.length).toBeGreaterThan(asked);
+    });
+
     it('back from a game by the button alone (no autoSearch), the page only shows the place', async () => {
         const ready = serveCountingReady({});
         openFromGame({fromGame: true});
         expect(await screen.findByTestId('arena-play')).toBeInTheDocument();
+        expect(screen.getByTestId('arena-paused')).toBeInTheDocument();
         await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_POLL_MS + 100); });
         expect(ready).toEqual([]);
     });

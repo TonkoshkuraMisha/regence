@@ -51,7 +51,8 @@ async def test_pairing_and_scores(client, db_session, running, test_user_1, test
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
     view = client.get(f"{API}/{running.id}", headers=auth(token_user_1)).json()
     assert view["me"] == {"username": test_user_1.username, "joined": True, "withdrawn": False, "waiting": True,
-                          "current_game_id": None, "division_arena_id": None, "reminder": False, "podium_place": None}
+                          "current_game_id": None, "versus": None, "division_arena_id": None, "reminder": False,
+                          "podium_place": None}
 
     started = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()
     game_id = started["game_id"]
@@ -72,6 +73,10 @@ async def test_pairing_and_scores(client, db_session, running, test_user_1, test
     table = client.get(f"{API}/{running.id}").json()["standings"]
     winner = "player1" if record.white_id == test_user_1.id else "player2"
     assert table[0]["username"] == winner and table[0]["score"] == 2 and table[1]["score"] == 0
+    # Beside the board, each player sees the score against this opponent in the arena (owner request 19.12.2026).
+    won = record.white_id == test_user_1.id
+    versus = client.get(f"{API}/{running.id}", headers=auth(token_user_1)).json()["me"]["versus"]
+    assert versus == {"username": "player2", "mine": 1.0 if won else 0.0, "theirs": 0.0 if won else 1.0}
 
 
 async def test_a_long_draw_counts_its_half_moves_from_the_game_not_the_telemetry(client, db_session, running,
@@ -99,7 +104,7 @@ async def test_fire_doubles_after_two_wins(db_session, running, test_user_1, tes
         await arena.join(db_session, running, user)
     from src.models.game import Game, GameStatus
     for _ in range(3):
-        game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED)
+        game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED, result="1-0")
         db_session.add(game)
         await db_session.flush()
         db_session.add(ArenaGame(arena_id=running.id, game_id=game.id, white_id=test_user_1.id, black_id=test_user_2.id))
@@ -109,6 +114,20 @@ async def test_fire_doubles_after_two_wins(db_session, running, test_user_1, tes
     table, _ = await arena.results(db_session, running.id, with_summary=False)
     assert (table[0]["score"], table[0]["wins"], table[0]["fire"]) == (2 + 2 + 4, 3, True)
     assert await arena.on_game_finished(db_session, 999_999, "1-0") is False
+
+
+async def test_the_table_says_whose_rating_is_provisional(db_session, running, test_user_1, test_user_2):
+    # Task 46.6: in the arena's category (3+2 is blitz); a house bot is never marked.
+    test_user_1.blitz_games_played = 30
+    for user in (test_user_1, test_user_2):
+        await arena.join(db_session, running, user)
+    await db_session.commit()
+    table, _ = await arena.results(db_session, running.id, with_summary=False)
+    assert {row["username"]: row["provisional"] for row in table} == {test_user_1.username: False,
+                                                                      test_user_2.username: True}
+    test_user_2.is_bot = True
+    await db_session.commit()
+    assert await arena.provisional_ids(db_session, running.id, [test_user_1.id, test_user_2.id]) == set()
 
 
 async def test_finished_arena_rejects_join_and_play(client, db_session, token_user_1):
@@ -331,3 +350,19 @@ async def test_one_press_tries_a_bounded_number_of_opponents(client, db_session,
     monkeypatch.setattr(matchmaker, "is_engaged", engaged)
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
     assert len(tried) == len(set(tried)) == attempts
+
+
+async def test_the_page_says_how_equal_points_are_decided(client, running):
+    # Task 46.6: after points every arena orders by performance, fewer games, the earlier entry (arena.ARENA_TIEBREAKS);
+    # the page sends that order so the table can name it.
+    assert client.get(f"{API}/{running.id}").json()["tiebreaks"] == ["performance", "fewer_games", "joined_first"]
+
+
+def test_versus_score_counts_only_the_pair_s_finished_games():
+    # Game points, not arena points: a win 1, a draw a half; a running or voided game and another pair's game count for
+    # nobody (owner request 19.12.2026, the score beside the board).
+    games = [(1, 2, "1-0"), (2, 1, "1/2-1/2"), (1, 2, None), (2, 1, "*"), (1, 3, "0-1"), (2, 1, "1-0")]
+    assert arena.versus_score(games, 1, 2) == (1.5, 1.5)
+    assert arena.versus_score(games, 2, 1) == (1.5, 1.5)
+    assert arena.versus_score(games, 1, 3) == (0.0, 1.0)
+    assert arena.versus_score([], 1, 2) == (0.0, 0.0)

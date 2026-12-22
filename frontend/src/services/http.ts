@@ -114,14 +114,24 @@ export async function apiFetch(path: string, init: RequestInit = {}, fallback: F
     return res;
 }
 
-/** Round trip to the server's /health (outside /api/v1) in ms, for the profile menu; -1 - no connection. */
+/** How long pingServer waits for /health, ms: a hung request is "no connection", not a menu that waits for ever. */
+export const PING_TIMEOUT_MS = 5000;
+
+/**
+ * Round trip to the server's /health (outside /api/v1) in ms, for the profile menu; -1 - no connection or no answer within
+ * PING_TIMEOUT_MS. Measured on the monotonic performance.now(): a jump of the device clock is not latency (task 39.100).
+ */
 export async function pingServer(): Promise<number> {
-    const start = Date.now();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), PING_TIMEOUT_MS);
+    const start = performance.now();
     try {
-        await fetch(`${API_BASE_URL}/health`);
-        return Date.now() - start;
+        await fetch(`${API_BASE_URL}/health`, {signal: abort.signal});
+        return Math.round(performance.now() - start);
     } catch {
         return -1;
+    } finally {
+        clearTimeout(timer);
     }
 }
 

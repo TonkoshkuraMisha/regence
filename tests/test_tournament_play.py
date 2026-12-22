@@ -329,3 +329,12 @@ async def test_a_tournament_game_can_be_aborted_until_the_players_first_move(cli
     await ladder._store(test_user_1.id, session, "tournament")
     late = client.post(f"{API}/{t['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
     assert late.status_code == 409 and late.json()["detail"]["code"] == "abort_too_late"
+
+
+def test_the_table_says_how_equal_points_are_decided(client, token_user_1):
+    # Task 46.6: the order the table uses (tournament_rules.TIEBREAKS) is sent, so the page can name it.
+    from tests.test_tournaments import body, eight
+
+    assert create(client, token_user_1)["tiebreaks"] == ["direct_encounter", "sonneborn_berger", "seed"]
+    swiss = client.post(API, headers=auth(token_user_1), json=body("swiss", 8, eight())).json()
+    assert swiss["tiebreaks"] == ["buchholz", "sonneborn_berger", "seed"]

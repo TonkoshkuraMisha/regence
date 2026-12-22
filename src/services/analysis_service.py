@@ -5,7 +5,9 @@ Engine analysis of a game: evaluation of every move, classification, accuracy of
 How it is computed: the game is walked move by move, the position before and after the move is evaluated by Stockfish from the
 pool
 (src/services/engine_pool.py; depth 10, at most 0.06 s per position, the evaluation is clamped to +-2000 centipawns);
-if the binary is missing or fails to start — by the static evaluator (static_board_eval_cp from bots/base.py). The
+if the binary is missing or fails to start — by the static evaluator (static_board_eval_cp from bots/base.py). An engine
+that fails in the middle of the pass fails the whole review with EngineFailedError (a 503 or a retried task, task 39.97):
+a review partly computed by the static evaluator is never labelled with the engine's name or saved. The
 move's loss in centipawns gives a class: up to 10 or the move matched the engine's first line — best, up to 45 — good, up to 95
 —
 inaccuracy (?!), up to 199 — mistake (?), from 200 — blunder (??). A side's accuracy (0-100 %) is the mean of the accuracies of
@@ -33,6 +35,7 @@ from typing import Any, TypeGuard
 import chess
 import chess.engine
 import chess.pgn
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,7 +47,13 @@ from src.models.user import User
 from src.services import move_check
 from src.services.bots.base import resolve_stockfish_path, static_board_eval_cp
 from src.services.coach import comment_for_move
-from src.services.engine_pool import EngineUnavailableError, get_engine_pool, is_light_analysis
+from src.services.engine_pool import (
+    ENGINE_FAILURES,
+    EngineFailedError,
+    EngineUnavailableError,
+    get_engine_pool,
+    is_light_analysis,
+)
 from src.services.game_engine import board_from_start_fen, read_pgn_game
 
 logger = logging.getLogger(__name__)
@@ -146,7 +155,7 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
     """
     Synchronous pass over all positions of the game with Stockfish or the static fallback evaluator; called in a separate
     thread (evaluate_pgn). The engine is taken from the pool once for the whole game and returned to the pool when the pass
-    ends.
+    ends; one that failed on a position is terminated by the pool instead, and the pass raises EngineFailedError.
     Returns a report: format version, engine name, side totals ("white", "black") and a list of moves ("moves") with the
     evaluation
     after the move, loss, class, phase and coach comment. An unreadable PGN — DomainValueError pgn_parse_failed.
@@ -182,10 +191,11 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
     def eval_single_board(b: chess.Board) -> tuple[int, int | None, str | None]:
         """
         Evaluation of one position for White: centipawns, "mate in N" (or None) and the best move. Mate and game end are
-        determined
-        without the engine (mate on the board — +-10000 and "mate" +-1, draw — 0); otherwise the engine computes, and without
-        it or on its failure
-        at this position — the static evaluator (the best move is the one after which the static evaluation is higher).
+        determined without the engine (mate on the board — +-10000 and "mate" +-1, draw — 0); otherwise the engine
+        computes, and without an engine at all - the static evaluator (the best move is the one after which the static
+        evaluation is higher). An engine that fails on a position ends the pass with EngineFailedError (task 39.97): its
+        scores are not comparable with the static evaluator's, so a mix would invent mistakes, and the review would be
+        saved under the engine's name.
         """
         if b.is_checkmate():
             mate_val = -1 if b.turn == chess.WHITE else 1
@@ -206,8 +216,9 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
                 pv = info.get("pv")
                 best_uci = pv[0].uci() if pv else None
                 return cp, mate, best_uci
-            except Exception as exc:  # any engine failure on one position: that position falls back to the static evaluator
-                logger.warning("Engine evaluation failed, static fallback for %s: %r", b.fen(), exc)
+            except Exception as exc:  # a dead, hung or confused engine: the whole review is retried with a fresh one
+                logger.warning("Engine evaluation failed mid-review at %s: %r", b.fen(), exc)
+                raise EngineFailedError("Engine failed during the review") from exc
 
         # Fallback without the Stockfish binary
         best_uci = None
@@ -224,7 +235,9 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
         white_cp = max(-2000, min(2000, white_cp))
         return white_cp, None, best_uci
 
-    try:
+    # The with block (not try/finally close()) hands a failure to the pool's acquire(), which then terminates the engine
+    # instead of putting a process stopped mid-command back in the pool (task 39.97).
+    with engine_stack:
         cp0, mate0, best0 = eval_single_board(board)
         evals_white_cp.append(cp0)
         mates_white.append(mate0)
@@ -249,8 +262,6 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
             evals_white_cp.append(cp_i)
             mates_white.append(mate_i)
             best_moves_uci.append(best_i)
-    finally:
-        engine_stack.close()  # returns the engine to the pool
 
     moves_report: list[JsonObject] = []
     white_losses: list[int] = []
@@ -419,8 +430,8 @@ class AnalysisService:
         White and
         the best move. The first unreadable or impossible move ends the list — the position before it is evaluated. Computed by
         Stockfish from the pool (depth 10, up to 0.1 s); without the engine — a static evaluation without a best move. A busy
-        pool
-        (EngineBusyError) is not caught — the route responds with a refusal. The db parameter is not used.
+        pool (EngineBusyError) or an engine failing on this position (EngineFailedError) is not caught — the route
+        responds with 503 engine_busy. The db parameter is not used.
         """
         board = board_from_start_fen(start_fen)  # InvalidStartPositionError for an impossible position
         # Up to a thousand moves are replayed: CPU work in a worker thread, not on the event loop (task 45.18, D-9).
@@ -433,7 +444,10 @@ class AnalysisService:
         if sf_path and not board.is_game_over():  # resolve_stockfish_path has already checked the file
             def _run_pos() -> tuple[int, str | None]:
                 with get_engine_pool(sf_path).acquire() as eng:
-                    info = eng.analyse(board, chess.engine.Limit(depth=10, time=0.1))
+                    try:
+                        info = eng.analyse(board, chess.engine.Limit(depth=10, time=0.1))
+                    except ENGINE_FAILURES as exc:  # 503 engine_busy, the engine dropped (39.97 follow-up, 39.98)
+                        raise EngineFailedError("Engine failed during a position evaluation") from exc
                     if isinstance(info, list):
                         info = info[0]
                     cp = info["score"].white().score(mate_score=10000) or 0
@@ -502,6 +516,8 @@ class AnalysisService:
             try:
                 game.analysis_json = json.dumps(report, ensure_ascii=False)
                 await db.commit()
+            except SoftTimeLimitExceeded:
+                raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
             except Exception as exc:
                 await db.rollback()
                 logger.warning("Failed to save the analysis cache to the DB: %s", exc)

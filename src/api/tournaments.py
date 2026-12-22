@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import rate_limit, section_limit
+from src.api.route_params import BodyInt, RowId
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -39,7 +40,7 @@ _CONFLICTS = {"tournament_active_exists", "tournament_game_closed"}
 
 class ParticipantIn(BaseModel):
     kind: Literal["bot", "archetype", "personality"]
-    id: str | int = Field(..., description="Bot id, archetype id or the player's personality id")
+    id: str | BodyInt = Field(..., description="Bot id, archetype id or the player's personality id")
 
 
 class TournamentCreate(BaseModel):
@@ -113,6 +114,8 @@ class TournamentOut(BaseModel):
     players: list[PlayerOut]
     games: list[GameOut]
     standings: list[StandingOut]
+    # How equal points are decided, in order (tournament_rules.TIEBREAKS); empty for a knockout (task 46.6).
+    tiebreaks: list[str] = []
 
 
 class TournamentSummary(BaseModel):
@@ -175,6 +178,7 @@ async def view(db: AsyncSession, tournament: Tournament, user: User) -> Tourname
         withdrawn=tournament.withdrawn_at is not None, career_stage=tournament.career_stage,
         event_key=tournament.event_key,
         players=[_player(p) for p in players], games=[_game(g) for g in games], standings=standings,
+        tiebreaks=list(rules.TIEBREAKS.get(tournament.format, ())),
     )
 
 
@@ -322,7 +326,7 @@ async def start_time_machine(event_key: str, payload: TimeMachineStart, db: Asyn
 
 
 @router.get("/{tournament_id}", response_model=TournamentOut)
-async def get_tournament(tournament_id: int, db: AsyncSession = Depends(get_db),
+async def get_tournament(tournament_id: RowId, db: AsyncSession = Depends(get_db),
                          user: User = Depends(get_current_user)) -> TournamentOut:
     tournament = await owned(db, tournament_id, user)
     # Bot games that nobody is counting (the broker was unavailable, the worker crashed) are queued again.
@@ -345,7 +349,7 @@ class StartGameOut(BaseModel):
 
 @router.post("/{tournament_id}/games/{game_id}/start", response_model=StartGameOut)
 async def start_my_game(
-        tournament_id: int, game_id: int, if_started: Literal["report", "forfeit"] = "forfeit",
+        tournament_id: RowId, game_id: RowId, if_started: Literal["report", "forfeit"] = "forfeit",
         db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> StartGameOut:
     """
@@ -371,7 +375,7 @@ async def start_my_game(
 
 
 @router.post("/{tournament_id}/games/{game_id}/abort", response_model=None)
-async def abort_my_game(tournament_id: int, game_id: int, db: AsyncSession = Depends(get_db),
+async def abort_my_game(tournament_id: RowId, game_id: RowId, db: AsyncSession = Depends(get_db),
                         user: User = Depends(get_current_user)) -> JsonObject:
     """
     Cancel one's own tournament game before one's first move (task 44.7): it becomes unstarted again - no result, no
@@ -386,7 +390,7 @@ async def abort_my_game(tournament_id: int, game_id: int, db: AsyncSession = Dep
 
 @router.post("/{tournament_id}/withdraw", response_model=TournamentOut)
 async def withdraw_from_tournament(
-        tournament_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+        tournament_id: RowId, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> TournamentOut:
     """Withdraw from the tournament (task A.3): the player's unplayed games are losses, bots finish their games."""
     tournament = await owned(db, tournament_id, user)

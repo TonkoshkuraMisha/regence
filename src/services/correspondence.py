@@ -39,6 +39,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,6 +114,8 @@ async def _each_game(db: AsyncSession, games: Sequence[CorrespondenceGame], outb
         try:
             async with db.begin_nested():
                 acted = await work(game)
+        except SoftTimeLimitExceeded:
+            raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
         except Exception:
             del outbox.items[mark:]
             logger.exception("correspondence %s skipped game %s; the batch goes on", label, game_id)

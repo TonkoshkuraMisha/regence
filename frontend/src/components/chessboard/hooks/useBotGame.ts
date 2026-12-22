@@ -27,8 +27,10 @@ import {HISTORICAL_BOTS} from '../../../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../../config/champions';
 import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
-import {cloneChessInstance, customStartFen} from '../boardUtils';
+import {customStartFen, finishedPositionResult, otherColor, tryMove, turnColor, winFor} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
+import {moveUci, uciMove} from '../../../services/uci';
+import {controlFields} from '../../../config/timeControls';
 import {botClockStarted, clocksAfterGap} from '../../../services/botGameSnapshot';
 import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
@@ -39,6 +41,8 @@ import type {MessageKey} from '../../../i18n';
 import {botGameOverStatus, messageParam, status} from '../status';
 import type {GameStatus, StatusParam} from '../status';
 import {getToken} from '../../../services/authToken';
+import type {RematchStatus} from '../GameControlsPanel';
+import type {ColorPref} from '../boardUtils';
 
 // Pauses between retries of the bot move request; after the fourth attempt, every 8 s while the game is in progress.
 const BOT_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
@@ -53,6 +57,36 @@ export function botRetryDelayMs(attempt: number, response: Response | null): num
     const retryAfterS = Number(response?.headers.get('Retry-After'));
     if (retryAfterS > 0) return Math.min(retryAfterS, 10) * 1000;
     return BOT_RETRY_DELAYS_MS[Math.min(attempt, BOT_RETRY_DELAYS_MS.length - 1)];
+}
+
+/** The bot's "thinking" time when the server names none, and the shortest pause before its move, ms. */
+const DEFAULT_BOT_THINK_MS = 600;
+const MIN_BOT_MOVE_DELAY_MS = 80;
+
+/**
+ * How long the board still waits before it plays the bot's move (task 48.13, step 63): the thinking time the server
+ * named (thinking_time_ms, DEFAULT_BOT_THINK_MS when absent) minus the time the request took, never below
+ * MIN_BOT_MOVE_DELAY_MS - so a slow network does not make the bot answer slower, and a move never lands instantly.
+ */
+export function botMoveDelayMs(thinkingTimeMs: unknown, requestMs: number): number {
+    const target = typeof thinkingTimeMs === 'number' ? thinkingTimeMs : DEFAULT_BOT_THINK_MS;
+    return Math.max(MIN_BOT_MOVE_DELAY_MS, target - requestMs);
+}
+
+/**
+ * The bot move request (step 63): a catalog bot by its id on /bots/move; a custom opponent on /bots/custom-move by its
+ * saved personality, or else by its configuration. seen - the game's positions since its last irreversible move, so a
+ * winning bot does not repeat one into a draw (task 41.45).
+ */
+export function botMoveRequest(botId: string, custom: CustomOpponent | null, fen: string, seen: string[]):
+    { path: string; body: Record<string, unknown> } {
+    if (!custom) return {path: '/bots/move', body: {bot_id: botId, fen, seen_positions: seen}};
+    return {
+        path: '/bots/custom-move',
+        body: custom.personalityId
+            ? {fen, personality_id: custom.personalityId, seen_positions: seen}
+            : {fen, config: custom.config, seen_positions: seen},
+    };
 }
 
 /**
@@ -93,7 +127,7 @@ export interface UseBotGameOptions {
     setGameOverResult: (r: string | null) => void;
     setRatingInfo: (r: RatingChange | null) => void;
     setDrawOfferStatus: (s: GameStatus | null) => void;
-    setRematchStatus: (s: 'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined') => void;
+    setRematchStatus: (s: RematchStatus) => void;
     setWhiteTimeMs: (ms: number) => void;
     setBlackTimeMs: (ms: number) => void;
     resetLowTimeWarning: () => void;
@@ -178,12 +212,12 @@ export interface UseBotGameResult {
      * startFen starts the game from this position instead of the ordinary setup (a handicap is then not applied).
      */
     startHistoricalBotGame: (
-        botId: BotOpponentId, colorPref?: 'white' | 'black' | 'random', startFen?: string | null,
+        botId: BotOpponentId, colorPref?: ColorPref, startFen?: string | null,
         options?: BotGameStartOptions,
     ) => void;
     /** Game with a workshop opponent (a personality with sliders). */
     startCustomBotGame: (
-        opponent: CustomOpponent, colorPref?: 'white' | 'black' | 'random', startFen?: string | null,
+        opponent: CustomOpponent, colorPref?: ColorPref, startFen?: string | null,
         options?: BotGameStartOptions,
     ) => void;
     /** A club ladder game is in progress (or was just played). */
@@ -206,6 +240,18 @@ export interface UseBotGameResult {
         botId: BotOpponentId,
         playerColor: 'white' | 'black',
         result: string,
+        completedGame: Chess,
+        termination?: 'resignation' | 'timeout' | 'draw_agreement',
+    ) => Promise<void>;
+    /**
+     * Ends a bot game, one sequence for every end - mate or draw on the board, a flag, the player's resignation, an
+     * accepted draw (step 83): the result, its status line, the session score, the outcome sound, then the one save.
+     */
+    concludeBotGame: (
+        botId: BotOpponentId,
+        playerColor: 'white' | 'black',
+        result: string,
+        statusLine: GameStatus,
         completedGame: Chess,
         termination?: 'resignation' | 'timeout' | 'draw_agreement',
     ) => Promise<void>;
@@ -335,7 +381,7 @@ export function useBotGame({
         // Without moves only a counted game is saved (ladder, tournament): resigning before the first move is also a result.
         if (verboseMoves.length === 0 && !ladderRef.current && !tournamentGameRef.current) return;
         botGameSavedRef.current = true;
-        const movesUci = verboseMoves.map((m) => `${m.from}${m.to}${m.promotion || ''}`);
+        const movesUci = verboseMoves.map(moveUci);
         const saveId = newSaveId();
         const body = JSON.stringify({
             bot_id: botId, player_color: playerColor, result,
@@ -356,8 +402,7 @@ export function useBotGame({
             termination: termination ?? null, moves_uci: movesUci,
             // A game from a custom position: the server checks the moves from the same position.
             start_fen: customStartFen(completedGame),
-            base_time_ms: Math.round(effectiveWhiteBaseMinutes * 60 * 1000),
-            increment_ms: Math.round(effectiveIncSeconds * 1000),
+            ...controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds),
             // The save's own id (task 41.44): a repeat of it gets the game already written, never a second one.
             save_id: saveId,
         });
@@ -407,6 +452,21 @@ export function useBotGame({
             setDrawOfferStatus(ladderOutcomeMessage(data.ladder));
         }
     }, [effectiveWhiteBaseMinutes, effectiveIncSeconds, setGameOverResult, setDrawOfferStatus, isAssisted, currentUsername]);
+
+    const concludeBotGame = useCallback((
+        botId: BotOpponentId,
+        playerColor: 'white' | 'black',
+        result: string,
+        statusLine: GameStatus,
+        completedGame: Chess,
+        termination?: 'resignation' | 'timeout' | 'draw_agreement',
+    ) => {
+        setGameOverResult(result);
+        setDrawOfferStatus(statusLine);
+        updateSessionStats(result);
+        playOutcomeSound(result, playerColor);
+        return saveBotGameToDatabase(botId, playerColor, result, completedGame, termination);
+    }, [setGameOverResult, setDrawOfferStatus, updateSessionStats, playOutcomeSound, saveBotGameToDatabase]);
 
     // A save put aside by an earlier visit (task 41.44): sent again once the player is known, with its own save_id - the
     // server answers a repeat with the game already written.
@@ -465,7 +525,7 @@ export function useBotGame({
         setRematchStatus('none');
         setWhiteTimeMs(whiteStartMs);
         setBlackTimeMs(blackStartMs);
-        moveStartTime.current = Date.now();
+        moveStartTime.current = performance.now();
 
         if (chosenColor === 'white') {
             setWhitePlayer({username: currentUsername, rating: String(currentUserRating)});
@@ -485,7 +545,7 @@ export function useBotGame({
 
     const startHistoricalBotGame = useCallback((
         botId: BotOpponentId,
-        colorPref: 'white' | 'black' | 'random' = 'random',
+        colorPref: ColorPref = 'random',
         startFen: string | null = null,
         options: BotGameStartOptions = {},
     ) => {
@@ -549,7 +609,7 @@ export function useBotGame({
 
     const startCustomBotGame = useCallback((
         opponent: CustomOpponent,
-        colorPref: 'white' | 'black' | 'random' = 'random',
+        colorPref: ColorPref = 'random',
         startFen: string | null = null,
         options: BotGameStartOptions = {},
     ) => {
@@ -563,7 +623,7 @@ export function useBotGame({
     useEffect(() => {
         if (!activeBot || gameOverResult || game.isGameOver() || holdBot) return;
 
-        const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
+        const currentTurnColor = turnColor(game);
         if (currentTurnColor === myColor) return;
 
         let isCancelled = false;
@@ -572,14 +632,7 @@ export function useBotGame({
         const botName = botNameParam(activeBot);
         const requestStartedAt = Date.now();
         const custom = activeBot === 'custom' ? customOpponentRef.current : null;
-        const movePath = custom ? '/bots/custom-move' : '/bots/move';
-        // The game's positions since its last irreversible move: a winning bot does not repeat one into a draw (task 41.45).
-        const seen = positionsSinceIrreversible(game);
-        const moveBody = (fen: string) => (custom
-            ? (custom.personalityId
-                ? {fen, personality_id: custom.personalityId, seen_positions: seen}
-                : {fen, config: custom.config, seen_positions: seen})
-            : {bot_id: activeBot, fen, seen_positions: seen});
+        const request = botMoveRequest(activeBot, custom, game.fen(), positionsSinceIrreversible(game));
 
         (async () => {
             try {
@@ -590,9 +643,9 @@ export function useBotGame({
                 let response: Response | null = null;
                 for (let attempt = 0; !isCancelled; attempt++) {
                     try {
-                        response = await apiResponse(movePath, {
+                        response = await apiResponse(request.path, {
                             method: 'POST',
-                            body: JSON.stringify(moveBody(game.fen())),
+                            body: JSON.stringify(request.body),
                         });
                     } catch {
                         response = null;
@@ -619,30 +672,27 @@ export function useBotGame({
                 const data = await response.json();
                 if (isCancelled) return;
 
-                const targetThinkMs = typeof data.thinking_time_ms === 'number' ? data.thinking_time_ms : 600;
-                const networkElapsed = Date.now() - requestStartedAt;
-                const remainingDelay = Math.max(80, targetThinkMs - networkElapsed);
+                const remainingDelay = botMoveDelayMs(data.thinking_time_ms, Date.now() - requestStartedAt);
 
                 delayTimer = setTimeout(() => {
                     if (isCancelled) return;
 
-                    const from = data.uci.slice(0, 2);
-                    const to = data.uci.slice(2, 4);
-                    const promotion = data.uci.length > 4 ? data.uci.slice(4, 5) : 'q';
+                    // A move the shown position does not allow (the server answered for another position) is not
+                    // played: the board keeps its position and the mark below is cleared (48.13 step 94).
+                    const played = tryMove(game, uciMove(data.uci, 'q'));
+                    if (!played) console.error('The bot move does not fit the board:', data.uci);
 
-                    const nextGame = cloneChessInstance(game);
-                    const moveObj = nextGame.move({from, to, promotion});
-
-                    if (moveObj) {
+                    if (played) {
+                        const {next: nextGame, move: moveObj} = played;
                         const newHistory = nextGame.history({verbose: true});
-                        const botColor: 'white' | 'black' = myColor === 'white' ? 'black' : 'white';
+                        const botColor: 'white' | 'black' = otherColor(myColor);
 
                         applyIncrement(botColor, effectiveIncSeconds);
                         setGame(nextGame);
                         setHistory(newHistory);
                         setViewIndex(-1);
                         setBotComment(botCommentMessage(data.comment));
-                        moveStartTime.current = Date.now();
+                        moveStartTime.current = performance.now();
 
                         // On the final move only the outcome (win/loss/draw) is played:
                         // the sound of the move itself ("check" etc.) would be a redundant duplicate before it.
@@ -651,16 +701,10 @@ export function useBotGame({
                         }
 
                         if (nextGame.isGameOver()) {
-                            let result = '1/2-1/2';
-                            if (nextGame.isCheckmate()) {
-                                result = nextGame.turn() === 'w' ? '0-1' : '1-0';
-                            }
+                            const result = finishedPositionResult(nextGame);
                             clearPremove();
-                            setGameOverResult(result);
-                            setDrawOfferStatus(botGameOverStatus(botName, result, Boolean(getToken())));
-                            updateSessionStats(result);
-                            playOutcomeSound(result, myColor);
-                            saveBotGameToDatabase(activeBot, myColor, result, nextGame);
+                            concludeBotGame(activeBot, myColor, result,
+                                botGameOverStatus(botName, result, Boolean(getToken())), nextGame);
                         }
                     }
                     setIsBotThinking(false);
@@ -680,7 +724,7 @@ export function useBotGame({
             // during the bot's turn left "thinking" on and the buttons disabled. The next bot turn sets it again.
             setIsBotThinking(false);
         };
-    }, [activeBot, game, myColor, gameOverResult, holdBot, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, setGame, setHistory, setViewIndex, clearPremove, setGameOverResult, setDrawOfferStatus, moveStartTime, botNameParam]);
+    }, [activeBot, game, myColor, gameOverResult, holdBot, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, setGame, setHistory, setViewIndex, clearPremove, moveStartTime, botNameParam]);
 
     // Loss on time in a bot game: time ran out for either side (the bot's clock runs too while it is "thinking").
     // The result here is preliminary; the final one is returned by the server on saving.
@@ -688,17 +732,14 @@ export function useBotGame({
         if (!activeBot || gameOverResult) return;
 
         if (whiteTimeMs <= 0 || blackTimeMs <= 0) {
-            const flagWinner = whiteTimeMs <= 0 ? '0-1' : '1-0';
+            const flagWinner = winFor(whiteTimeMs <= 0 ? 'black' : 'white');
             const botName = botNameParam(activeBot);
             clearPremove();
             setPendingPromotion(null);
-            setGameOverResult(flagWinner);
-            setDrawOfferStatus(status('status.botFlagFell', {bot: botName, result: flagWinner}));
-            updateSessionStats(flagWinner);
-            playOutcomeSound(flagWinner, myColor);
-            saveBotGameToDatabase(activeBot, myColor, flagWinner, game, 'timeout');
+            concludeBotGame(activeBot, myColor, flagWinner,
+                status('status.botFlagFell', {bot: botName, result: flagWinner}), game, 'timeout');
         }
-    }, [whiteTimeMs, blackTimeMs, activeBot, gameOverResult, myColor, game, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, clearPremove, setPendingPromotion, setGameOverResult, setDrawOfferStatus, botNameParam]);
+    }, [whiteTimeMs, blackTimeMs, activeBot, gameOverResult, myColor, game, concludeBotGame, clearPremove, setPendingPromotion, botNameParam]);
 
     const exitBotGame = useCallback(() => {
         ladderRef.current = false;
@@ -733,7 +774,7 @@ export function useBotGame({
         const custom = activeBot === 'custom' ? customOpponentRef.current : null;
         const myColorNow = myColorRef.current;
         const body = {
-            fen: game.fen(), bot_id: activeBot, bot_color: myColorNow === 'white' ? 'black' : 'white',
+            fen: game.fen(), bot_id: activeBot, bot_color: otherColor(myColorNow),
             ...(custom ? (custom.personalityId ? {personality_id: custom.personalityId} : {config: custom.config}) : {}),
         };
         setDrawOfferStatus(status('status.drawOfferSent'));
@@ -758,17 +799,12 @@ export function useBotGame({
                 setDrawOfferStatus(status('status.botDrawDeclined', {bot: botNameParam(activeBot)}));
                 return;
             }
-            const result = '1/2-1/2';
-            setGameOverResult(result);
-            setDrawOfferStatus(status('status.botDrawAccepted', {bot: botNameParam(activeBot)}));
-            updateSessionStats(result);
-            playOutcomeSound(result, myColorNow);
-            await saveBotGameToDatabase(activeBot, myColorNow, result, liveGameRef.current.game, 'draw_agreement');
+            await concludeBotGame(activeBot, myColorNow, '1/2-1/2',
+                status('status.botDrawAccepted', {bot: botNameParam(activeBot)}), liveGameRef.current.game, 'draw_agreement');
         } catch {
             if (sameGameRunning()) setDrawOfferStatus(status('status.botDrawFailed'));
         }
-    }, [activeBot, gameOverResult, game, setDrawOfferStatus, setGameOverResult, updateSessionStats, playOutcomeSound,
-        saveBotGameToDatabase, botNameParam, myColorRef]);
+    }, [activeBot, gameOverResult, game, setDrawOfferStatus, concludeBotGame, botNameParam, myColorRef]);
 
     // Which bot game this is: changes whenever a bot game is entered or left (saveGenerationRef). A handler that waits on the
     // player compares it before and after, so two games against the same bot are told apart (task 39.68).
@@ -776,7 +812,7 @@ export function useBotGame({
 
     return {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
-        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, exitBotGame,
+        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, concludeBotGame, exitBotGame,
         isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
         resumeBotGame, botGameInfo, botGameGeneration,
     };

@@ -26,6 +26,7 @@ from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, Field
 
 from src.api.rate_limit import client_ip, try_consume
+from src.api.route_params import BodyInt
 from src.core.config import settings
 from src.core.logging_setup import REQUEST_ID_PATTERN, bind_log_context
 from src.core.types import JsonObject
@@ -38,14 +39,18 @@ MAX_MESSAGE = 500
 MAX_STACK = 4000
 MAX_URL = 300
 MAX_BREADCRUMBS = 30
+# Number.MAX_SAFE_INTEGER: the largest whole number a page's clock (Date.now(), milliseconds) can send.
+MAX_TIME_MS = 2**53 - 1
+# The largest HTTP status a breadcrumb can carry (frontend/src/services/http.ts sends res.status).
+MAX_HTTP_STATUS = 999
 
 
 class Breadcrumb(BaseModel):
     """One event before a failure: an API request (with its id), a WebSocket message, a page change."""
-    t: int = Field(..., description="Unix time in milliseconds")
+    t: int = Field(..., ge=0, le=MAX_TIME_MS, description="Unix time in milliseconds")
     kind: Literal["request", "socket", "route", "reload"]
     name: str = Field(..., max_length=120)
-    status: int | None = None
+    status: int | None = Field(None, ge=0, le=MAX_HTTP_STATUS)
     request_id: str | None = Field(None, max_length=64)
 
 
@@ -56,7 +61,7 @@ class ClientErrorIn(BaseModel):
     stack: str | None = Field(None, max_length=MAX_STACK)
     url: str = Field(..., max_length=MAX_URL)
     release: str | None = Field(None, max_length=40)
-    game_id: int | None = None
+    game_id: BodyInt | None = None
     breadcrumbs: list[Breadcrumb] = Field(default_factory=list, max_length=MAX_BREADCRUMBS)
 
 

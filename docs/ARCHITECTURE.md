@@ -41,7 +41,10 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    request number, but the status is read by the caller (401 — refresh the session, 5xx — retry the bot move). The only
    other `fetch` is in `services/authToken.ts` (the refresh and logout requests carry the cookie, and `http.ts` reads the
    token from that module).
-2. The route in `src/api/<section>.py` checks the input (`src/api/deps.py`), the request rate limit
+2. The route in `src/api/<section>.py` checks the input (`src/api/deps.py`; a record's number in a path is
+   `src/api/route_params.RowId`, a number in a request body `BodyInt` / `BodyCount`, all within PostgreSQL's INTEGER, and
+   `tests/test_route_int_bounds.py` fails on an integer path or query parameter or request-body field without an upper
+   bound, tasks 39.93 and 39.95), the request rate limit
    (`src/api/rate_limit.py`; every route has one - a section's default `section_limit` sits on its router, and
    `tests/test_route_limits.py` fails on a route without a limit or a named reason, task 43.12) and, if the endpoint returns an evaluation or an engine move, the fair play rule
    (`src/api/fair_play.py`).
@@ -140,6 +143,8 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `src/services/civility_lexicon.txt` | Dictionary of the insult filter | by hand |
 | `src/services/username_lexicon.txt` | Nickname dictionary: strong roots, refused words, allowed harmless words, staff words | by hand |
 | `frontend/src/content/endgames.json` | Exercises of the endgame trainer, checked against tablebases | `scripts/build_endgames.py` |
+| `frontend/src/content/matingTechnique.json` | Position pools of the mating-technique trainer, checked against tablebases | `scripts/dev/build_mating_pool.py` |
+| `frontend/src/content/matingTechniqueNames.json` | The names of the mating-technique classes in English and Ukrainian (lazy content, out of the first load) | by hand |
 | `frontend/src/content/lessons/*.json` | School lessons in two languages (en, uk) | by hand; checked by `validate.ts` and `scripts/verify_lessons.py` |
 | `frontend/src/i18n/messages/{en,uk}.ts` | All interface texts in two languages (en, uk); English is in the first bundle, every other catalog is a chunk loaded for its language (`CATALOG_LOADERS`, task 36.13) | by hand; keys are checked by a test |
 
@@ -229,7 +234,8 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
-  `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
+  `components/chessboard/hooks/` (`useGameSocket.ts` with its server poll `useServerPoll.ts` and the invitation link `useInviteLink.ts`, `useClock.ts`,
+  `usePremoves.ts`).
 - **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_SOCKETS_PER_USER` sockets;
   every event of the game goes to all of them, and a move may come from any - the server applies the first for a
   half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
@@ -268,7 +274,9 @@ For each section: what it does → files → where the data comes from → how i
 - **End of the game.** Every finished game carries a (result, termination) pair from one registry, `src/models/game_outcome.py` (task 35.3): services validate it before writing and a CHECK on `games` and `correspondence_games` refuses any other pair; fivefold repetition and the 75-move rule have their own reasons, and repetitions are found from the UCI move list kept in the Redis state (`moves_uci`). Checkmate, stalemate and draws by the rules are determined by `game_engine.py`; the flag, a
   no-show for the first move (30 s) and an abandoned game (the player disconnected for 3 minutes in bullet and blitz, 5 in rapid, 10 in classical -
   `abandon_timeout_ms`, task 41.33) are handled by the
-  `check_timeouts_loop` cycle, run by a single leader process; before that the remaining player may claim a win or a
+  `check_timeouts_loop` cycle, run by a single leader process (at most `TIMEOUT_PASS_MAX_GAMES` due games a pass, oldest
+  first; the `game_over` sends, the next Swiss round and the Redis/DB reconciliation run off the pass, so a stuck tab never
+  delays another game's flag - task 39.105); before that the remaining player may claim a win or a
   draw (WebSocket `claim_abandoned`, reason `abandoned_draw` for a draw) once the opponent has been gone 30 s in bullet
   and blitz or 60 s in rapid and classical (`game_state.abandon_claim`, task 41.4). Only one of the claimants can finish the game
   (`claim_game_end`). The result is written by `finish_game`: rating (with its `rating_history` ledger rows in the same transaction — task 35.4; a moderator's cheater mark compensates the victims, `rating_ledger.py`), archive, anti-cheat telemetry, arena points,
@@ -324,7 +332,10 @@ For each section: what it does → files → where the data comes from → how i
   more than `ENGINE_POOL_SIZE` processes; a request over the limit waits and gets a "pool busy" refusal, not a new
   process. The refusal reaches the caller - 503 `engine_busy` with `Retry-After` at the API (one handler in `src/main.py`),
   a retry in the worker (a simulated tournament game is released for it) - and never a silently weaker answer; every
-  search carries a time limit (a guard test, task 45.8). Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
+  search carries a time limit (a guard test, task 45.8). An engine that dies or hangs mid-search is the same refusal:
+  every engine call in `src/services` enters `engine_failure_is_busy` inside the pool's with block (or catches
+  `ENGINE_FAILURES` itself), so the pool terminates the process and the caller gets `EngineFailedError`, a kind of
+  "pool busy" (a guard test, tasks 39.97, 39.98, 39.103). Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
   hash, and the background review runs lighter while more than `ENGINE_FUSE_QUEUE` reviews wait (task 41.13).
 - **Who uses it.** A bot's move, game review, the mentor, "find the mate", tournament simulation, puzzle checking.
   Working time by kind — the metric `regence_engine_seconds_total{kind}`.
@@ -428,6 +439,18 @@ For each section: what it does → files → where the data comes from → how i
   rating, games, moves from `arena_games.plies`, white and black wins, draws, berserk share). For every visitor of a
   finished arena the client shows the podium (`arena/ArenaPodium.tsx`: three trophies of `tournaments/Trophy.tsx`, the
   winner in the middle, each prize winner's performance, games, win and berserk shares) beside the summary.
+- **The tournament beside an arena game** (owner request 19.12.2026): while the board shows the player's own arena game,
+  running or just over, its left column holds `arena/ArenaGamePanel.tsx` (a lazy chunk, with `ArenaReturnButton`)
+  instead of the hall: the arena's name and time, the place, `me.versus` of `GET /arenas/{id}` (the score against the
+  latest opponent in game points, `arena.versus` / pure `arena.versus_score`), the rows around the player and the
+  opponent, and the tournament chat; the player bars show the places as "#N". It polls the arena page every 10 s, every
+  3 s after the game. Every game snapshot names its arena (`game_state.berserk_fields`, the HTTP poll included), which
+  the board's way back depends on.
+- **"Pairing - be ready" and the pause on the arena page** (owner request 19.12.2026): while the page asks `ready`, a
+  banner above the table says so with its "Pause" (it leaves the line, `leave-waiting`); a paused player - that
+  "Pause" or the game's own - sees a note until "Play". The pieces other pages show (`ArenaBanner`, `TournamentNowCard`,
+  `ArenaPauseNotice`, `arenaName` / `timing` / `useNow`) are `arena/ArenaNow.tsx`, the board's first load; the pages
+  themselves (`ArenaPages.tsx`) load with their routes.
 - **Monthly league** (`arena_league.py`, `GET /arenas/league`, the block under the list on `/arenas`): the sum of arena
   points in a season (a UTC calendar month) per time-control category; Swiss arenas are not included, the categories
   are those where the schedule creates arenas (bullet, blitz). Order: points, best arena, fewer arenas. It is computed
@@ -514,6 +537,14 @@ For each section: what it does → files → where the data comes from → how i
   of master-game positions with three concrete plans (category + first move); the set is mined and checked by the
   engine offline (`scripts/dev/build_position_plans.py`), the client only shows it (`frontend/src/trainers/positionPlans.ts`,
   `components/trainers/PositionPlanQuiz.tsx`).
+- **Endgame trainers against the tablebases** (task 14.4, levels and mating technique - 48.26): the School's endgame
+  trainer (`frontend/src/content/endgames.json`) and the mating-technique trainer `/train/mating`
+  (`frontend/src/content/matingTechnique.json` - classes with pools of verified positions, a random new setup each
+  time; built offline by `scripts/dev/build_mating_pool.py`) share `EndgamePlay`
+  (`components/learn/EndgameTrainer.tsx`). Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
+  answers cached in Redis): the verdict on the player's move and the computer's reply at the chosen level - picked
+  from the tablebase's move list by `src/services/endgame_opponent.py` (the best move with the level's probability,
+  else another of the same result; no engine time). The mating trainer leaves the 50-move rule out (`ignore_fifty`).
 - **Trainers for vision, memory and calculation** are computed on the client (`frontend/src/trainers/`), the server
   stores the results (`src/api/trainers.py`, the `trainer_results` table); educational mini-games — `mini_games.py`;
   with a friend by link — the rooms of `mini_game_rooms.py` (Redis, polling once a second,

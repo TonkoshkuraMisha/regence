@@ -2,6 +2,8 @@
 // Leaderboard (/leaderboard): the best players in each time control category: bullet, blitz, rapid, classical.
 // Data is GET /api/v1/profile/leaderboard (src/api/profile.py): the top 50 by the category's current rating; bots,
 // archive players, deleted accounts and players with the unfair play flag are not in it. Route is App.tsx.
+// A wide window shows the list in two tables side by side (places 1-25 and 26-50) with compact rows, so about four
+// times as many players are seen without scrolling (owner request 19.12); a narrow one keeps a single column.
 
 import {useState, useEffect} from 'react';
 import {PlayerMarks} from './PlayerMarks';
@@ -19,6 +21,15 @@ import {NAME_WRAP} from './PlayerNameLink';
 
 /** How many top players the table shows. */
 const LEADERBOARD_SIZE = 50;
+/** From this many players the list splits into two tables side by side on a wide window; fewer stay one column. */
+const SPLIT_FROM = 12;
+
+/** The list as the columns a wide window shows: two halves (the first one longer), or one column when it is short. */
+export function leaderboardColumns<T>(players: T[]): T[][] {
+    if (players.length < SPLIT_FROM) return [players];
+    const half = Math.ceil(players.length / 2);
+    return [players.slice(0, half), players.slice(half)];
+}
 
 
 // Order of category tabs in the interface.
@@ -83,7 +94,7 @@ export default function Leaderboard() {
     };
 
     return (
-        <div className="w-full max-w-5xl flex flex-col gap-6 font-serif">
+        <div className="w-full max-w-5xl xl:max-w-7xl flex flex-col gap-4 font-serif">
             <PageHeader
                 icon={<Trophy size={24}/>}
                 title={t('leaderboard.title')}
@@ -126,18 +137,20 @@ export default function Leaderboard() {
                         <span className="font-bold">{t('leaderboard.loading')}</span>
                     </div>
                 ) : (
-                    <div className="overflow-x-auto">
+                    <div className="grid xl:grid-cols-2 xl:divide-x divide-amber-900/40" data-testid="leaderboard-columns">
+                    {leaderboardColumns(players).map((rows, column) => (
+                    <div key={column} className="overflow-x-auto min-w-0">
                         <table className="w-full text-left text-sm font-sans whitespace-nowrap">
                             <thead
-                                className="bg-room-dark text-boxwood/60 text-xs border-b border-amber-900/50">
+                                className={`bg-room-dark text-boxwood/60 text-xs border-b border-amber-900/50 ${column > 0 ? 'hidden xl:table-header-group' : ''}`}>
                             <tr>
-                                <th className="px-2 sm:px-5 py-4 font-medium w-10 sm:w-20">{t('leaderboard.place')}</th>
-                                <th className="px-2 sm:px-5 py-4 font-medium">{t('leaderboard.player')}</th>
-                                <th className="px-2 sm:px-5 py-4 font-medium text-right whitespace-normal sm:whitespace-nowrap">{t('leaderboard.elo')}</th>
+                                <th className="px-2 sm:px-4 py-2.5 font-medium w-10 sm:w-20">{t('leaderboard.place')}</th>
+                                <th className="px-2 sm:px-4 py-2.5 font-medium">{t('leaderboard.player')}</th>
+                                <th className="px-2 sm:px-4 py-2.5 font-medium text-right whitespace-normal sm:whitespace-nowrap">{t('leaderboard.elo')}</th>
                             </tr>
                             </thead>
                             <tbody className="divide-y divide-amber-900/20 text-boxwood-light">
-                            {players.length === 0 ? (
+                            {rows.length === 0 ? (
                                 <tr>
                                     <td colSpan={3}
                                         className="px-6 py-12 text-center text-boxwood/50 font-serif text-base">
@@ -145,20 +158,20 @@ export default function Leaderboard() {
                                     </td>
                                 </tr>
                             ) : (
-                                players.map((player) => (
+                                rows.map((player) => (
                                     <tr
                                         key={player.username}
                                         onClick={() => navigate(`/profile/${encodeURIComponent(player.username)}`)}
                                         className="hover:bg-black/30 transition cursor-pointer group"
                                     >
-                                        <td className="px-2 sm:px-5 py-3.5">
+                                        <td className="px-2 sm:px-4 py-1.5">
                                             {renderRankBadge(player.rank)}
                                         </td>
-                                        <td className="px-2 sm:px-5 py-3.5">
+                                        <td className="px-2 sm:px-4 py-1.5">
                                             <div className="flex items-center gap-2 sm:gap-3">
                                                 <PlayerAvatar username={player.username} avatar={player.avatar} alt={player.username}
                                                               sponsor={player.sponsor} presence
-                                                              className="w-9 h-9 shrink-0 rounded border border-amber-900/50 shadow"/>
+                                                              className="w-8 h-8 shrink-0 rounded border border-amber-900/50 shadow"/>
                                                 {/* The name is the link to the profile (keyboard and screen readers reach it);
                                                     the whole row stays clickable for the mouse. It replaced a separate
                                                     "Open" button in every row (visual pass, step 10). On a phone the
@@ -173,10 +186,12 @@ export default function Leaderboard() {
                                                 <PlayerMarks sponsor={player.sponsor} podium={player.podium}/>
                                             </div>
                                         </td>
-                                        <td className="px-2 sm:px-5 py-3.5 text-right">
+                                        <td className="px-2 sm:px-4 py-1.5 text-right">
                                             <span
                                                 className="font-mono font-extrabold text-base text-amber-400 px-2.5 py-1 rounded bg-black/40 border border-amber-800/40">
-                                                {player.rating}
+                                                {player.rating}{player.provisional && (
+                                                    <span title={t('nav.provisional')}>?</span>
+                                                )}
                                             </span>
                                         </td>
                                     </tr>
@@ -184,6 +199,8 @@ export default function Leaderboard() {
                             )}
                             </tbody>
                         </table>
+                    </div>
+                    ))}
                     </div>
                 )}
             </div>

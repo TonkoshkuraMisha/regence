@@ -17,6 +17,7 @@ from src.api.deps import get_current_user
 from src.api.fair_play import forbid_engine_help_during_game
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError, DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
@@ -29,7 +30,7 @@ from src.services.repertoire_starters import BY_ID, STARTERS
 
 router = APIRouter(dependencies=[Depends(rate_limit("repertoire", "RATE_LIMIT_PUZZLES"))])
 
-RepertoireId = Path(..., ge=1)
+RepertoireId = Path(..., ge=1, le=MAX_NUMERIC_ID)
 
 
 class CreateIn(BaseModel):
@@ -266,7 +267,7 @@ async def drill_focus(payload: FocusIn, repertoire_id: int = RepertoireId, db: A
 
 
 @router.get("/game/{game_id}/deviations", response_model=None)
-async def game_deviations(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db),
+async def game_deviations(game_id: int = Path(..., ge=1, le=MAX_NUMERIC_ID), db: AsyncSession = Depends(get_db),
                           user: User = Depends(get_current_user)) -> JsonObject:
     """Where a played game left the player's repertoires of its colour (task 20.3). Only one's own finished games."""
     game = await db.get(Game, game_id)

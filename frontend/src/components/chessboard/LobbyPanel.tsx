@@ -9,11 +9,13 @@
 // Under the tabs is the filter by game type (time-control category and rated/casual, rules in lobbyFilter.ts); it
 // applies to both lists, and the tab counters show what passes it. Under the games a link leads to the Watch page, where
 // the games of players against bots are shown (they have no game id to spectate by; owner's report of 11.12.2026).
+// Rows are one line where the column allows (owner bug report 19.12.2026: two-line cards left a laptop screen one row
+// of the list), so as many challenges and games as possible are in view without scrolling.
 
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Radio, Play, Eye, Swords} from 'lucide-react';
-import {ArenaBanner} from '../arena/ArenaPages';
+import {ArenaBanner} from '../arena/ArenaNow';
 import {BotMark} from '../PlayerMarks';
 import type {LiveGameItem, QueuePlayer} from './types';
 import {useI18n} from '../../i18n';
@@ -22,7 +24,7 @@ import {
     saveLobbyFilter, type LobbyFilter,
 } from './lobbyFilter';
 
-const CHIP = 'px-2 py-0.5 rounded text-xs font-bold transition cursor-pointer';
+const CHIP = 'px-1.5 py-0.5 rounded text-xs font-bold transition cursor-pointer';
 const CHIP_ON = 'bg-amber-700 text-amber-100';
 const CHIP_OFF = 'bg-black/30 text-boxwood/70 hover:text-amber-200';
 
@@ -30,7 +32,7 @@ const CHIP_OFF = 'bg-black/30 text-boxwood/70 hover:text-amber-200';
 function LobbyFilterBar({filter, onChange}: {filter: LobbyFilter; onChange: (next: LobbyFilter) => void}) {
     const {t} = useI18n();
     return (
-        <div className="flex flex-col gap-1 mb-2 shrink-0" role="group" aria-label={t('lobby.filter')}>
+        <div className="flex flex-col gap-1 mb-1.5 shrink-0" role="group" aria-label={t('lobby.filter')}>
             <div className="flex flex-wrap gap-1">
                 {LOBBY_CATEGORIES.map((category) => (
                     <button
@@ -99,14 +101,15 @@ export function LobbyPanel({
         </div>
     );
     return (
-        <div className="flex-1 min-h-0 bg-acacia-dark rounded-md border border-amber-900/50 p-2.5 flex flex-col shadow-inner">
+        <div className="flex-1 min-h-0 bg-acacia-dark rounded-md border border-amber-900/50 p-2 flex flex-col shadow-inner">
             {/* Arena announcement (17.2). */}
             <ArenaBanner/>
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/40 rounded border border-amber-900/40 mb-2 shrink-0">
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/40 rounded border border-amber-900/40 mb-1.5 shrink-0">
                 <button
                     type="button"
                     onClick={() => onLobbyTabChange('lobby')}
-                    className={`py-1.5 px-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    data-testid="lobby-tab-lobby"
+                    className={`py-1 px-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition cursor-pointer ${
                         lobbyTab === 'lobby'
                             ? 'bg-amber-700 text-amber-100 shadow'
                             : 'text-boxwood/70 hover:text-amber-200'
@@ -119,7 +122,8 @@ export function LobbyPanel({
                 <button
                     type="button"
                     onClick={() => onLobbyTabChange('live')}
-                    className={`py-1.5 px-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    data-testid="lobby-tab-live"
+                    className={`py-1 px-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 transition cursor-pointer ${
                         lobbyTab === 'live'
                             ? 'bg-amber-700 text-amber-100 shadow'
                             : 'text-boxwood/70 hover:text-amber-200'
@@ -133,11 +137,11 @@ export function LobbyPanel({
             <LobbyFilterBar filter={filter} onChange={changeFilter}/>
 
             <div
-                className="flex-1 min-h-0 overflow-y-auto space-y-2 text-sm [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
+                className="flex-1 min-h-0 overflow-y-auto space-y-1 text-sm [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
                 {lobbyTab === 'lobby' && ownEntry && (
                     <div data-testid="lobby-own-challenge"
-                         className="p-2.5 bg-emerald-950/40 rounded-md border border-emerald-600/60">
-                        <div className="text-emerald-300 text-xs font-bold">{t('lobby.ownChallenge')}</div>
+                         className="px-2 py-1 bg-emerald-950/40 rounded-md border border-emerald-600/60 flex flex-wrap items-baseline gap-x-2">
+                        <span className="text-emerald-300 text-xs font-bold">{t('lobby.ownChallenge')}</span>
                         <span className="text-amber-300 font-bold text-sm">
                             {ownEntry.username || t('lobby.unknownPlayer')} ({t('lobby.you')})
                         </span>
@@ -168,13 +172,14 @@ export function LobbyPanel({
                         shownPlayers.map((p) => (
                             <div
                                 key={p.user_id}
-                                className="p-2.5 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center hover:border-amber-500/60 transition"
+                                className="px-2 py-1 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center gap-2 hover:border-amber-500/60 transition"
                             >
-                                <div>
-                                    <span className="text-amber-300 font-bold text-sm">{p.hidden ? t('common.hiddenPlayer') : (p.username || t('lobby.unknownPlayer'))}</span>
+                                <div className="min-w-0 flex flex-wrap items-baseline gap-x-2">
+                                    <span className="text-amber-300 font-bold text-sm wrap-anywhere">{p.hidden ? t('common.hiddenPlayer') : (p.username || t('lobby.unknownPlayer'))}</span>
                                     <div className="text-xs text-boxwood/75 font-mono">
                                         {t('lobby.challengeLine', {
-                                            rating: p.rating ?? '?',
+                                            // A hidden child's rating is "?" alone; a provisional one is the number and "?" (46.6).
+                                            rating: p.rating == null ? '?' : `${p.rating}${p.provisional ? '?' : ''}`,
                                             base: Math.round(p.base_time_ms / 60000),
                                             inc: (p.increment_ms || 0) / 1000,
                                         })}
@@ -189,7 +194,7 @@ export function LobbyPanel({
                                     type="button"
                                     disabled={!!gameId && !gameOverResult}
                                     onClick={() => onAcceptChallenge(p.user_id)}
-                                    className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 disabled:opacity-40 text-emerald-100 rounded text-xs font-bold transition flex items-center gap-1.5 shadow cursor-pointer"
+                                    className="px-2.5 py-1 bg-emerald-800 hover:bg-emerald-700 disabled:opacity-40 text-emerald-100 rounded text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow cursor-pointer"
                                 >
                                     <Play size={13}/> {t('lobby.accept')}
                                 </button>
@@ -205,9 +210,9 @@ export function LobbyPanel({
                         shownGames.map((lg) => (
                             <div
                                 key={lg.game_id}
-                                className="p-2.5 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center hover:border-amber-500/60 transition gap-2"
+                                className="px-2 py-1 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center hover:border-amber-500/60 transition gap-2"
                             >
-                                <div className="min-w-0">
+                                <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 leading-snug">
                                     <div className="text-boxwood/50 font-bold wrap-anywhere text-sm">
                                         {rich('board.versus', {
                                             white: <span key="white" className="text-amber-200">{lg.white_username || t('common.white')}{lg.white_bot && <> <BotMark size={13} label={t('common.botMark')}/></>}</span>,
@@ -228,7 +233,7 @@ export function LobbyPanel({
                                     type="button"
                                     disabled={!!gameId && !gameOverResult}
                                     onClick={() => onSpectateGame(lg.game_id)}
-                                    className="px-3 py-1.5 bg-amber-800 hover:bg-amber-700 disabled:opacity-40 text-amber-100 rounded text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow cursor-pointer"
+                                    className="px-2.5 py-1 bg-amber-800 hover:bg-amber-700 disabled:opacity-40 text-amber-100 rounded text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow cursor-pointer"
                                 >
                                     <Eye size={13}/> {t('lobby.watch')}
                                 </button>

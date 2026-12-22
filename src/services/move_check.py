@@ -17,7 +17,9 @@ one cannot warn about "blunders" on it. Advice and a hint without the engine wor
 Data in Redis: ``engine:eval:{engine}:{depth}:{position}`` - the evaluation cache (JSON PositionEval, lives
 CACHE_TTL_S). The engine's own name and version (its UCI ``id name``, task 35.19) is part of the key, so an engine
 upgrade never serves the old build's evaluations; until this process has started the engine once its version is
-unknown, and the cache is skipped for that first evaluation.
+unknown, and the cache is skipped for that first evaluation. Only an evaluation that reached ENGINE_DEPTH (or found a
+mate) is cached (TD-37): on a starved CPU the time limit ends the search earlier, and that shallow answer serves only the
+request that computed it, not every mentor and draw-offer caller for CACHE_TTL_S under a key that names the full depth.
 ``coach:disputes`` - the queue of disputed evaluations (a list of JSON, the last DISPUTES_KEEP). The
 module writes nothing to the database. Routes - src/api/analysis.py; all are covered by the fair-play rule (unavailable
 during one's own game with a human).
@@ -27,7 +29,7 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import chess
 import chess.engine
@@ -37,7 +39,7 @@ from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.services.bots.base import resolve_stockfish_path
 from src.services.coach import HINT_STEPS, advice_for_position, comment_for_move, hint_for_position
-from src.services.engine_pool import EngineUnavailableError, get_engine_pool
+from src.services.engine_pool import ENGINE_FAILURES, EngineFailedError, EngineUnavailableError, get_engine_pool
 from src.services.game_engine import board_from_start_fen, legal_move
 
 logger = logging.getLogger(__name__)
@@ -72,6 +74,9 @@ class PositionEval:
     cp_white: int
     mate: int | None
     best_uci: str | None
+    # The time limit ended the search before ENGINE_DEPTH without a mate in sight (TD-37): the evaluation is used for the
+    # request that computed it, never cached and never stored (not part of the cache JSON or of equality).
+    shallow: bool = field(default=False, compare=False)
 
 
 # The engine name and version (UCI "id name") of each binary this process has started, by path: part of the cache key.
@@ -103,7 +108,12 @@ def engine_evaluate(board: chess.Board) -> PositionEval | None:
         return None
     with get_engine_pool(sf_path).acquire() as engine:
         _ENGINE_VERSIONS[sf_path] = str(engine.id.get("name") or "unknown")
-        info = engine.analyse(board, chess.engine.Limit(depth=ENGINE_DEPTH, time=ENGINE_TIME_S))
+        try:
+            info = engine.analyse(board, chess.engine.Limit(depth=ENGINE_DEPTH, time=ENGINE_TIME_S))
+        except ENGINE_FAILURES as exc:
+            # A dead or hung engine (task 39.98): raised inside the with block, so the pool drops it, and as a kind of
+            # EngineBusyError, so the mentor and /bots/draw-offer answer 503 engine_busy instead of a 500.
+            raise EngineFailedError("Engine failed during a position check") from exc
     if isinstance(info, list):
         info = info[0]
     score = info["score"].white()
@@ -112,14 +122,17 @@ def engine_evaluate(board: chess.Board) -> PositionEval | None:
         cp_white=int(score.score(mate_score=MATE_CP) or 0),
         mate=score.mate(),
         best_uci=pv[0].uci() if pv else None,
+        shallow=score.mate() is None and int(info.get("depth") or 0) < ENGINE_DEPTH,
     )
 
 
 async def evaluate_cached(board: chess.Board) -> PositionEval | None:
     """
-    Evaluation from the cache or from the engine (written to the cache). Redis unavailable - just compute. None - no engine
+    Evaluation from the cache or from the engine (written to the cache unless it is shallow, TD-37). Redis unavailable -
+    just compute. None - no engine
     (EngineUnavailableError); a refusal is not written to the cache. A pool that stays busy raises EngineBusyError to the
-    caller (503 engine_busy at the API, src/main.py). The calculation runs in a separate thread.
+    caller, an engine that dies or hangs on this position its kind EngineFailedError (task 39.98) - 503 engine_busy at
+    the API (src/main.py) either way. The calculation runs in a separate thread.
     """
     version = engine_version()
     if version is not None:
@@ -135,9 +148,10 @@ async def evaluate_cached(board: chess.Board) -> PositionEval | None:
         logger.warning("Stockfish unavailable for move check: %s", exc)
         return None
     version = engine_version()  # known now if the engine has just run
-    if result is not None and version is not None:
+    if result is not None and not result.shallow and version is not None:
+        stored = {key: value for key, value in asdict(result).items() if key != "shallow"}
         try:
-            await redis_module.redis_client.set(_cache_key(board, version), json.dumps(asdict(result)), ex=CACHE_TTL_S)
+            await redis_module.redis_client.set(_cache_key(board, version), json.dumps(stored), ex=CACHE_TTL_S)
         except Exception as exc:
             logger.warning("Evaluation cache unavailable: %s", exc)
     return result

@@ -19,6 +19,8 @@ import {miniRoomsApi} from '../../services/miniGameRooms';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {uciSquares} from '../../services/uci';
+import {letterColor, winFor} from '../chessboard/boardUtils';
 
 /** Game codes - the same as the server knows (src/services/mini_games.py); order is the order of the cards. */
 export const MINI_GAMES = ['pawn_war', 'king_pawns', 'queen_vs_pawns', 'rook_vs_pawns', 'capture_flag'] as const;
@@ -91,14 +93,14 @@ export function MiniGamePage() {
             postMiniGame(`/${id}/bot-first`, {fen: START[id]}).then((r) => {
                 setFen(r.fen);
                 setResult(r.result);
-                if (r.bot_move) setLast({from: r.bot_move.slice(0, 2), to: r.bot_move.slice(2, 4)});
+                if (r.bot_move) setLast(uciSquares(r.bot_move));
             }).catch((err) => setError(errorMessage(err, 'common.networkError'))).finally(() => setBusy(false));
         }
     };
     useEffect(() => restart('bot-white'), [id]); // eslint-disable-line react-hooks/exhaustive-deps -- restarts once per mini-game
 
     if (!id) return <p className="p-4 text-rose-300">{t('miniGames.notFound')}</p>;
-    const turn = fen.split(' ')[1] === 'w' ? 'white' : 'black';
+    const turn = letterColor(fen.split(' ')[1]);
     const mySide = mode === 'bot-black' ? 'black' : 'white';
     const canMove = !result && !busy && (mode === 'hotseat' || turn === mySide);
 
@@ -121,10 +123,10 @@ export function MiniGamePage() {
             setResult(r.result);
             // A win over the bot counts the course and programme step (auto-credit, services/courseProgress.ts).
             const token = getToken();
-            if (token && mode !== 'hotseat' && r.result === (mySide === 'white' ? '1-0' : '0-1')) {
+            if (token && mode !== 'hotseat' && r.result === winFor(mySide)) {
                 saveLessonProgress(token, miniProgressId(id), {step: 0, steps_total: 1, completed: true}).catch(showFailure('learn.progressNotSaved'));
             }
-            setLast(r.bot_move ? {from: r.bot_move.slice(0, 2), to: r.bot_move.slice(2, 4)} : {from: move.slice(0, 2), to: move.slice(2, 4)});
+            setLast(r.bot_move ? uciSquares(r.bot_move) : uciSquares(move));
         }).catch((err) => setError(errorMessage(err, 'common.networkError'))).finally(() => setBusy(false));
     };
 

@@ -34,6 +34,8 @@ export interface UserProfile {
     blitz_rating: number;
     rapid_rating: number;
     classical_rating: number;
+    /** The categories still provisional, fewer than 30 rated games (src/services/rating.provisional_categories, task 46.6). */
+    provisional?: string[];
     created_at: string;
     /** Club ladder: a separate rating of games against bots without hints and takebacks. */
     ladder?: { rating: number; games: number; step: number; total: number };
@@ -87,10 +89,15 @@ export interface ProfileGamesPage {
 
 /** Rating after a game and its change from that game (GET /rating-history). */
 export interface RatingPoint {
-    game_id: number;
+    /** null - a forfeit in a tournament with bots: no game exists (kind "forfeit", cold audit 16.12.2026, item 5). */
+    game_id: number | null;
     finished_at: string;
     rating: number;
     delta: number;
+    /** What changed the rating: a game, a compensation after a cheater, a tournament forfeit. */
+    kind?: 'game' | 'compensation' | 'forfeit';
+    /** The tournament of a forfeit (kind "forfeit"). */
+    tournament_id?: number;
 }
 
 /** Leaderboard row. */
@@ -103,6 +110,8 @@ export interface LeaderboardEntry {
     podium?: number | null;
     username: string;
     rating: number;
+    /** The rating is still provisional in this category: "?" after it (task 46.6). */
+    provisional?: boolean;
 }
 
 /**
@@ -113,6 +122,7 @@ export const isUserProfile: Guard<UserProfile> = shape<UserProfile>(
     {id: isNumber, username: isString, bullet_rating: isNumber, blitz_rating: isNumber, rapid_rating: isNumber,
         classical_rating: isNumber},
     {avatar: nullable(isString), sponsor: isBoolean, podium: nullable(isNumber), kid_mode: isBoolean, created_at: isString,
+        provisional: arrayOf(isString),
         ladder: shape({rating: isNumber, games: isNumber, step: isNumber, total: isNumber}),
         arena_trophies: shape({gold: isNumber, silver: isNumber, bronze: isNumber})},
 );
@@ -132,13 +142,14 @@ export const isProfileGamesPage: Guard<ProfileGamesPage> = shape<ProfileGamesPag
 
 /** The rating chart's points (GET /profile/{username}/rating-history). */
 export const isRatingHistory: Guard<{ points: RatingPoint[] }> = shape<{ points: RatingPoint[] }>({
-    points: arrayOf(shape<RatingPoint>({game_id: isNumber, rating: isNumber, delta: isNumber}, {finished_at: isString})),
+    points: arrayOf(shape<RatingPoint>({game_id: nullable(isNumber), rating: isNumber, delta: isNumber},
+        {finished_at: isString, tournament_id: isNumber})),
 });
 
 /** The leaderboard (GET /profile/leaderboard): rank, name and rating of each row. */
 export const isLeaderboard: Guard<LeaderboardEntry[]> = arrayOf(shape<LeaderboardEntry>(
     {rank: isNumber, username: isString, rating: isNumber},
-    {avatar: nullable(isString), sponsor: isBoolean, podium: nullable(isNumber)},
+    {avatar: nullable(isString), sponsor: isBoolean, podium: nullable(isNumber), provisional: isBoolean},
 ));
 
 /** Player profile path: the name is encoded (master names may contain spaces and commas). */

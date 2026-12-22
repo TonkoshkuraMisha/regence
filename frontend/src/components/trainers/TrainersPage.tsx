@@ -3,8 +3,8 @@
 // the result (score, time, mistakes, record) and a chart of the latest attempts.
 // Data: services/trainers.ts (records, history and saving an attempt; server - src/api/trainers.py, table trainer_results). Games are scored on the client:
 // components live in neighbouring files, pure rules and task generators in frontend/src/trainers/. Without sign-in, results are not saved.
-// The top of the page links to the daily workout, then the other sections (SECTIONS: programmes, exam, repertoire,
-// Chess960, mini-games) two to a row, then the drills under their own heading. Wired up in App.tsx.
+// The top of the page links to the daily workout, then the other sections (SECTIONS: programmes, exam, repertoire, the
+// mating-technique trainer, Chess960, mini-games) two to a row, then the drills under their own heading. Wired up in App.tsx.
 
 import {useEffect, useRef, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
@@ -39,6 +39,7 @@ const SECTIONS = [
     {to: '/exam', testId: 'trainer-exam', key: 'exam'},
     {to: '/repertoire', testId: 'trainer-repertoire', key: 'repertoire'},
     {to: '/play/960', testId: 'trainer-chess960', key: 'chess960'},
+    {to: '/train/mating', testId: 'trainer-mating', key: 'mating'},
     {to: '/train/games', testId: 'trainer-mini-games', key: 'miniGames'},
 ] as const;
 

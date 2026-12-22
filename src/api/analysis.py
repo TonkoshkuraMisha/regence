@@ -34,9 +34,10 @@ from src.api.deps import optional_user
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.ladder import note_ladder_analysis
 from src.api.rate_limit import DailyQuota, rate_limit, section_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError, DomainValueError
 from src.core.types import JsonObject
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.game import Game
 from src.schemas.analysis import (
     AdviceRequest,
@@ -49,7 +50,7 @@ from src.schemas.analysis import (
     MoveCheckResponse,
     PositionAnalysisRequest,
 )
-from src.services import mate_finder, move_check, opening_explorer, tablebase
+from src.services import endgame_opponent, mate_finder, move_check, opening_explorer, tablebase
 from src.services.analysis_service import (
     GameDataNotFoundError,
     GameNotFinishedError,
@@ -68,6 +69,10 @@ router = APIRouter(prefix="/analysis", tags=["Game Analysis"])
 
 class TablebaseRequest(BaseModel):
     fen: str = Field(..., max_length=120)
+    # The trainers' computer side (task 48.26): its strength, then "best" is its reply; none - the tablebase's best move.
+    level: endgame_opponent.Level | None = None
+    # Leave the 50-move rule out (the mating-technique trainer plays on past it).
+    ignore_fifty: bool = False
 
 
 class FindMateRequest(BaseModel):
@@ -160,11 +165,12 @@ async def probe_tablebase(request: TablebaseRequest) -> JsonObject:
     answers with it). This is an exact evaluation - under the fair-play rule, like analysis. If the tablebase server is
     unavailable -
     Stockfish from the pool answers (source="engine", see src/services/tablebase.py); all engines busy - 503 engine_busy.
+    With a level (task 48.26) "best" is the computer side's reply at that strength (src/services/endgame_opponent.py).
     """
     try:
         board = board_from_start_fen(request.fen)
         with engine_work("analysis"):
-            return await tablebase.probe(board)
+            return await tablebase.probe(board, request.level, request.ignore_fifty)
     except InvalidStartPositionError as exc:
         raise exc.to_http(400) from exc
     except EngineBusyError:
@@ -315,7 +321,7 @@ async def check_player_move(request: MoveCheckRequest, http: Request) -> JsonObj
 @router.get("/game/{game_id}", response_model=FullGameAnalysisResponse | None,
             dependencies=[Depends(section_limit("analysis_read"))])
 async def get_cached_game_analysis(
-        game_id: int,
+        game_id: RowId,
         db: AsyncSession = Depends(get_db),
 ) -> JsonObject | None:
     """
@@ -352,7 +358,7 @@ async def get_cached_game_analysis(
                   Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check)],
 )
 async def analyze_full_game_endpoint(
-        game_id: int,
+        game_id: RowId,
         http: Request,
         force: bool = Query(default=False, description="Force recomputing the analysis"),
         db: AsyncSession = Depends(get_db),
@@ -371,6 +377,9 @@ async def analyze_full_game_endpoint(
         game = await db.get(Game, game_id)
         if game is not None and not may_recompute(await optional_user(http, db), game):
             raise DomainError("not_a_player").to_http(status.HTTP_403_FORBIDDEN)
+    # The wait for the lock can last as long as another request's whole review: the reads above (the game, the player)
+    # must not keep a pool connection meanwhile (task 39.98).
+    await end_reads(db)
     async with _game_analysis_lock(game_id):
         try:
             with engine_work("analysis"):

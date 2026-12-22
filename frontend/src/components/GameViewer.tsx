@@ -23,29 +23,25 @@ import {Chess} from 'chess.js';
 import {ArrowLeft, Download, Loader2, Sword, Palette, Cpu, Sparkles, Volume2, VolumeX, Crown, Share2} from 'lucide-react';
 import {gameDisplayDate} from '../services/gameDates';
 import {
-    MIN_BOARD_SIZE,
-    getMaxViewportBoardSize,
-    getDefaultBoardSize
-} from './Chessboard';
-import {fittedBoardSize, savedBoardSize, saveBoardSize} from './chessboard/boardUtils';
+    boardAxes, customStartFen, drawnBoardPx, FILES, isDarkSquare, pairHalfMoves, RANKS, windowWidth,
+} from './chessboard/boardUtils';
+import {useBoardSize} from './chessboard/hooks/useBoardSize';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
 import {analysisApi} from '../services/analysis';
-import {positionWords, squareLabel, pieceName} from '../services/a11y/speech';
-import type {Translate, BoardPiece} from '../services/a11y/speech';
+import {positionWords, squareLabel} from '../services/a11y/speech';
+import type {Translate} from '../services/a11y/speech';
 import type {GameSource} from '../services/analysis';
 import {useSoundToggle} from '../hooks/useSoundToggle';
+import {useEscapeKey} from '../hooks/useEscapeKey';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
-import {customStartFen, pairHalfMoves} from './chessboard/boardUtils';
 import type {SoundEventType} from '../services/soundEngine';
 import {
     getAnalysisBoardThemeKey,
     getAnalysisPieceSetKey,
     hasAnalysisAppearance,
     setAnalysisAppearance,
-    getPieceSvgUrl,
-    getHarmoniousPieceStyle,
     lastMoveColor,
     saveBoardThemeKey,
     savePieceSetKey,
@@ -53,11 +49,13 @@ import {
 } from '../config/boardAppearance';
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
+import {PieceImage} from './chessboard/PieceImage';
+import {SquareCoordinates} from './chessboard/SquareCoordinates';
+import {CoachArrowsOverlay} from './chessboard/CoachArrowsOverlay';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
 import {PlayerNameLink} from './PlayerNameLink';
 import {coachArrows, coachHighlights, coachText} from '../services/coach';
-import type {CoachArrowKind} from '../services/coach';
 import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
 import {isSummaryKind} from '../services/gameSummary';
 import {XrayOverlay} from './xray/XrayOverlay';
@@ -76,7 +74,7 @@ import type {LibraryAnnotation} from '../services/library';
 import {LibraryAnnotationPanel} from './library/LibraryAnnotationPanel';
 
 import {
-    COACH_ARROW_COLORS, FILES, RANKS, annotatedMoves, chartPoints, computeStaticWhiteEvalCp, evalCpToWhitePercentage,
+    annotatedMoves, chartPoints, computeStaticWhiteEvalCp, evalCpToWhitePercentage,
 } from './gameViewer/viewerModel';
 import type {FullGameAnalysisReport} from './gameViewer/viewerModel';
 import {CoachCommentBox, CriticalMoments, EvalChart, SideStatsCard} from './gameViewer/AnalysisSummary';
@@ -88,6 +86,11 @@ import {useKidMode} from '../services/kidMode';
 import {quietFailure} from '../services/failures';
 import {isStale, useRequestEpoch} from '../services/staleGuard';
 import {buttonClasses} from './ui/Button';
+import {moveUci} from '../services/uci';
+
+// The viewer page's side margins a narrow window leaves around the board, px: wider than the game page's
+// (BOARD_WINDOW_MARGIN_PX), its column has padding of its own.
+const VIEWER_WINDOW_MARGIN_PX = 56;
 
 /**
  * library is a library game (task 27.1): PGN from /library, no engine review, no "Guess the move" and no own mistakes,
@@ -139,11 +142,12 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const [boardThemeKey, setBoardThemeKey] = useState<string>(() => getAnalysisBoardThemeKey());
     const [pieceSetKey, setPieceSetKey] = useState<string>(() => getAnalysisPieceSetKey());
 
-    // The same board side as on the game page: set smaller by hand, otherwise the largest that fits (boardUtils).
-    const [boardSize, setBoardSize] = useState<number>(() => fittedBoardSize(savedBoardSize()));
-    const [isResizing, setIsResizing] = useState(false);
+    // The same board side as on the game page and the same ways to change it (hooks/useBoardSize.ts): set smaller by
+    // hand, otherwise the largest that fits; stretched by the corner, back to the default on a double click.
+    const {
+        boardSize, isResizing, onResizePointerDown: handleResizePointerDown, onResizeDoubleClick: handleResizeDoubleClick,
+    } = useBoardSize();
     const [heightFitPx, boardRef] = useBoardHeightFit();
-    const resizeStartRef = useRef<{ startX: number; startY: number; startSize: number } | null>(null);
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<UiMessage | null>(null);
@@ -156,12 +160,6 @@ export default function GameViewer({library = false, imported = false, gameId: r
         soundEngine.play(type);
     }, []);
 
-    useEffect(() => {
-        const handleWindowResize = () => setBoardSize(fittedBoardSize(savedBoardSize()));
-        window.addEventListener('resize', handleWindowResize);
-        return () => window.removeEventListener('resize', handleWindowResize);
-    }, []);
-
     const handleThemeChange = (themeId: string) => {
         setBoardThemeKey(themeId);
         if (hasAnalysisAppearance()) setAnalysisAppearance(themeId, pieceSetKey);
@@ -172,64 +170,6 @@ export default function GameViewer({library = false, imported = false, gameId: r
         setPieceSetKey(setId);
         if (hasAnalysisAppearance()) setAnalysisAppearance(boardThemeKey, setId);
         else savePieceSetKey(setId);
-    };
-
-    useEffect(() => {
-        if (!isResizing) return;
-
-        const prevCursor = document.body.style.cursor;
-        const prevUserSelect = document.body.style.userSelect;
-        document.body.style.cursor = 'nwse-resize';
-        document.body.style.userSelect = 'none';
-
-        const handleResizeMove = (e: PointerEvent) => {
-            if (!resizeStartRef.current) return;
-            const {startX, startY, startSize} = resizeStartRef.current;
-            const deltaX = e.clientX - startX;
-            const deltaY = e.clientY - startY;
-            const delta = Math.round((deltaX + deltaY) / 2);
-
-            const dynamicMax = getMaxViewportBoardSize();
-            const nextSize = Math.min(Math.max(startSize + delta, MIN_BOARD_SIZE), dynamicMax);
-            setBoardSize(nextSize);
-            saveBoardSize(nextSize, dynamicMax);
-        };
-
-        const handleResizeEnd = () => {
-            setIsResizing(false);
-            resizeStartRef.current = null;
-        };
-
-        window.addEventListener('pointermove', handleResizeMove);
-        window.addEventListener('pointerup', handleResizeEnd);
-        window.addEventListener('pointercancel', handleResizeEnd);
-
-        return () => {
-            document.body.style.cursor = prevCursor;
-            document.body.style.userSelect = prevUserSelect;
-            window.removeEventListener('pointermove', handleResizeMove);
-            window.removeEventListener('pointerup', handleResizeEnd);
-            window.removeEventListener('pointercancel', handleResizeEnd);
-        };
-    }, [isResizing]);
-
-    const handleResizePointerDown = (e: React.PointerEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        resizeStartRef.current = {
-            startX: e.clientX,
-            startY: e.clientY,
-            startSize: boardSize
-        };
-        setIsResizing(true);
-    };
-
-    const handleResizeDoubleClick = (e: React.MouseEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const defaultSize = getDefaultBoardSize();
-        setBoardSize(defaultSize);
-        saveBoardSize(defaultSize);
     };
 
     useEffect(() => {
@@ -311,15 +251,11 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const navigationRef = useRef({history, viewIndex});
     navigationRef.current = {history, viewIndex};
 
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
-            clearNotes();
-            setShowAppearancePanel(false);
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [clearNotes]);
+    // Esc clears the player's marks and closes the appearance panel (hooks/useEscapeKey.ts).
+    useEscapeKey(() => {
+        clearNotes();
+        setShowAppearancePanel(false);
+    });
 
     // Paging from the keyboard: the shared keys (useMoveNavigationKeys). setViewIndex takes a ready value, not an
     // updater function: React StrictMode calls such a function twice, and its sound would play twice.
@@ -401,20 +337,9 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     const chartData = useMemo(() => chartPoints(analysisReport), [analysisReport]);
 
-    const renderPieceSvg = (piece: { type: string; color: string }) => {
-        const styleProps = getHarmoniousPieceStyle(pieceSetKey, boardThemeKey, piece.color);
-        return (
-            <div className="relative w-full h-full pointer-events-none flex items-center justify-center">
-                <img loading="eager"
-                    src={getPieceSvgUrl(pieceSetKey, piece.color, piece.type)}
-                    className="object-contain select-none"
-                    style={styleProps}
-                    draggable={false}
-                    alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
-                />
-            </div>
-        );
-    };
+    const renderPieceSvg = (piece: { type: string; color: string }) => (
+        <PieceImage piece={piece} pieceSet={pieceSetKey} boardTheme={boardThemeKey}/>
+    );
 
     // Names of bots and archetypes from the archive are in the player's language; PGN headers are as recorded.
     const whiteName = displayPlayerName(gameDataFromState?.white_username, t) || pgnHeaders.White || t('common.white');
@@ -423,8 +348,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const blackRating = gameDataFromState?.black_rating || pgnHeaders.BlackElo || '?';
     const resultStr = gameDataFromState?.result || pgnHeaders.Result || '*';
 
-    const displayedRanks = isFlipped ? [...RANKS].reverse() : RANKS;
-    const displayedFiles = isFlipped ? [...FILES].reverse() : FILES;
+    const {ranks: displayedRanks, files: displayedFiles} = boardAxes(isFlipped);
 
     const topName = isFlipped ? whiteName : blackName;
     const topRating = isFlipped ? whiteRating : blackRating;
@@ -439,17 +363,6 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     const displayDate = gameDisplayDate(gameDataFromState?.pgn_date || pgnHeaders.Date, gameDataFromState?.finished_at,
         language) ?? t('viewer.archivedGame');
-
-    const squareToSvgCoords = (sq: string): { x: number; y: number } | null => {
-        if (!sq || sq.length < 2) return null;
-        const fIdx = displayedFiles.indexOf(sq[0]);
-        const rIdx = displayedRanks.indexOf(sq[1]);
-        if (fIdx === -1 || rIdx === -1) return null;
-        return {
-            x: (fIdx + 0.5) * 12.5,
-            y: (rIdx + 0.5) * 12.5
-        };
-    };
 
     if (loading) {
         return (
@@ -485,8 +398,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     // The player bars stand above and below the board here, so the game page's constants are not enough: the board is
     // also capped by the measured free height (useBoardHeightFit), so the whole board and its bars are always on screen.
-    const widthFitPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 56) : boardSize;
-    const responsiveBoardPx = heightFitPx === null ? widthFitPx : Math.min(widthFitPx, Math.max(heightFitPx, MIN_BOARD_SIZE));
+    const responsiveBoardPx = drawnBoardPx(boardSize, windowWidth(), VIEWER_WINDOW_MARGIN_PX, heightFitPx);
 
     return (
         <div
@@ -568,8 +480,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 displayedFiles.map((file) => {
                                     const rIdx = RANKS.indexOf(rank);
                                     const fIdx = FILES.indexOf(file);
-                                    const isDark = (rIdx + fIdx) % 2 !== 0;
                                     const squareId = `${file}${rank}`;
+                                    const isDark = isDarkSquare(squareId);
                                     const piece = boardState[rIdx][fIdx];
 
                                     const lastMove = viewIndex >= 0 ? history[viewIndex] : null;
@@ -607,22 +519,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                                 </div>
                                             )}
 
-                                            {file === displayedFiles[0] && (
-                                                <span
-                                                    style={{color: isDark ? activeTheme.coordDark : activeTheme.coordLight}}
-                                                    className="absolute top-0.5 left-1 text-xs font-sans font-bold opacity-90 z-20 pointer-events-none leading-none"
-                                                >
-                                                    {rank}
-                                                </span>
-                                            )}
-                                            {rank === displayedRanks[7] && (
-                                                <span
-                                                    style={{color: isDark ? activeTheme.coordDark : activeTheme.coordLight}}
-                                                    className="absolute bottom-0.5 right-1 text-xs font-sans font-bold opacity-90 z-20 pointer-events-none leading-none"
-                                                >
-                                                    {file}
-                                                </span>
-                                            )}
+                                            <SquareCoordinates file={file} rank={rank} files={displayedFiles} ranks={displayedRanks}
+                                                               isDark={isDark} theme={activeTheme}/>
                                         </div>
                                     );
                                 })
@@ -632,40 +530,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 <XrayOverlay fen={currentGame.fen()} flipped={isFlipped} modes={xray.modes}
                                              side={xray.forOpponent ? (currentGame.turn() === 'w' ? 'b' : 'w') : currentGame.turn()}/>
                             )}
-                            {visibleCoachArrows.length > 0 && (
-                                <svg
-                                    viewBox="0 0 100 100"
-                                    className="absolute inset-0 w-full h-full z-30 pointer-events-none"
-                                >
-                                    <defs>
-                                        {(Object.keys(COACH_ARROW_COLORS) as CoachArrowKind[]).map((kind) => (
-                                            <marker key={kind} id={`coach-arrowhead-${kind}`} markerWidth="3.5"
-                                                    markerHeight="3.5" refX="2.3" refY="1.75" orient="auto">
-                                                <polygon points="0 0, 3.5 1.75, 0 3.5" fill={COACH_ARROW_COLORS[kind]}/>
-                                            </marker>
-                                        ))}
-                                    </defs>
-                                    {visibleCoachArrows.map((arr, idx) => {
-                                        const start = squareToSvgCoords(arr.from);
-                                        const end = squareToSvgCoords(arr.to);
-                                        if (!start || !end) return null;
-                                        return (
-                                            <line
-                                                key={`coach-${arr.kind}-${arr.from}-${arr.to}-${idx}`}
-                                                data-testid={`coach-arrow-${arr.kind}`}
-                                                x1={start.x}
-                                                y1={start.y}
-                                                x2={end.x}
-                                                y2={end.y}
-                                                stroke={COACH_ARROW_COLORS[arr.kind]}
-                                                strokeWidth="2.1"
-                                                strokeLinecap="round"
-                                                markerEnd={`url(#coach-arrowhead-${arr.kind})`}
-                                            />
-                                        );
-                                    })}
-                                </svg>
-                            )}
+                            <CoachArrowsOverlay arrows={visibleCoachArrows} flipped={isFlipped}/>
                             <AnnotationsOverlay arrows={notes.arrows} squares={notes.squares} flipped={isFlipped}
                                                 idPrefix="viewer-notes"/>
                         </div>
@@ -878,9 +743,9 @@ export default function GameViewer({library = false, imported = false, gameId: r
                     )}
                     {showExplorer && !startFen && (
                         <>
-                            <OpeningExplorer moves={history.slice(0, viewIndex + 1).map((m) => `${m.from}${m.to}${m.promotion ?? ''}`)}/>
+                            <OpeningExplorer moves={history.slice(0, viewIndex + 1).map(moveUci)}/>
                             {viewIndex >= 0 && (
-                                <AddToRepertoire moves={history.slice(0, Math.min(viewIndex + 1, 40)).map((m) => `${m.from}${m.to}${m.promotion ?? ''}`)}/>
+                                <AddToRepertoire moves={history.slice(0, Math.min(viewIndex + 1, 40)).map(moveUci)}/>
                             )}
                         </>
                     )}

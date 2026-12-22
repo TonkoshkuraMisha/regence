@@ -3,7 +3,9 @@
 Moderation (task 17.4).
 
 * Report: against a player (reason: unfair play, abuse, spam, other) or against a chat message (a copy of the text).
-  One open report from one player against another; against oneself - not allowed.
+  One open report from one player against another; against oneself - not allowed. Every request a player files
+  (reports, appeals, translation suggestions; sponsors.claim too) takes the player's advisory lock
+  (REQUEST_LOCK_NAMESPACE) before its "already open?" check, so a double click or two tabs open one (39.93, 39.98).
 * The unfair-play flag is set ONLY by a moderator (task 35.5, owner decision 7.5: a false ban is worse than a missed
   cheater). The automation (src/services/anticheat.py) only files a review request (cheat_review) into the queue; a
   flagged player can file an appeal (one open at a time).
@@ -55,11 +57,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db.dialect import dialect_insert
+from src.db.dialect import dialect_insert, xact_lock
 from src.models.arena import Arena
 from src.models.base import Base
 from src.models.club import Club, ClubAssignment, ClubMember
-from src.models.moderation import OPEN_CHEAT_REVIEW_WHERE, OWNER_ACTIONS, ModerationLogEntry, Report
+from src.models.moderation import (
+    OPEN_CHEAT_REVIEW_WHERE,
+    OWNER_ACTIONS,
+    REQUEST_LOCK_NAMESPACE,
+    ModerationLogEntry,
+    Report,
+)
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.team import Team
 from src.models.user import User
@@ -105,6 +113,9 @@ RESTORED_TRUST = 100  # trust after the flag is removed: not lower than the star
 # takes back the rating of the player's victims, so it is never set without a written "why" (task 35.5).
 NOTE_REQUIRED = ("mark_cheater",)
 NOTE_MAX = 300  # the longest moderator note (moderation_actions.note)
+# How many open requests one queue answer lists, the oldest first (task 39.93: every held text adds one, so the list
+# had no bound); the moderator sees the total and the next ones once these are decided.
+QUEUE_PAGE = 100
 # Decisions on the fair-play flag: the player is told either way, with the moderator's note (task 36.5).
 FLAG_ACTIONS = ("mark_cheater", "clear_cheater")
 FAIR_PLAY_NOTICE = "fair_play_flag"
@@ -152,7 +163,8 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
                  arena_id: int | None = None) -> Report:
     """
     A report against a player or a chat message. One cannot report oneself; from one player against another there is one open
-    report (an open request of any kind counts, including a report on their text). The comment and the copy of the message
+    report (an open request of any kind counts, including a report on their text; two reports from one reporter at once
+    are serialized by an advisory lock, so they do not both pass the check). The comment and the copy of the message
     are truncated to 300 characters. A message report is checked against the server's copy of the game chat
     (game_chat_log, task 39.14): message_verified is true only when the reported player wrote exactly this text in that
     game; a text the server never relayed is kept but marked unverified, so it cannot pass for the player's words.
@@ -165,10 +177,6 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
         raise DomainError("report_invalid")
     if target.id == reporter.id:
         raise DomainError("report_self")
-    exists = await db.scalar(select(Report.id).where(
-        Report.reporter_id == reporter.id, Report.target_id == target.id, Report.status == "open"))
-    if exists is not None:
-        raise DomainError("report_duplicate")
     text = (message_text or "")[:300] or None
     if arena_id is not None:
         # One chat per tournament: a division's page reports into its root's chat.
@@ -184,6 +192,15 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
             verified = await arena_chat.said(arena_id, target.id, message_text or "")
         else:
             verified = game_id is not None and await game_chat_log.said(game_id, target.id, message_text or "")
+    # One reporter's reports one at a time until the commit (task 39.93): a double click or two tabs each found no open
+    # report and both added one. An advisory lock, not the reporter's row: a row lock could deadlock against a moderator's
+    # decision that locks the same players by id (rating_ledger), and it is taken after the Redis checks above, so it is
+    # held only for the check and the insert.
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, reporter.id)
+    exists = await db.scalar(select(Report.id).where(
+        Report.reporter_id == reporter.id, Report.target_id == target.id, Report.status == "open"))
+    if exists is not None:
+        raise DomainError("report_duplicate")
     item = Report(kind=kind, reporter_id=reporter.id, target_id=target.id, reason=reason,
                   comment=" ".join((comment or "").split())[:300] or None,
                   message_text=text, message_verified=verified, game_id=game_id,
@@ -260,6 +277,7 @@ async def suggest_translation(db: AsyncSession, user: User, language: str, key: 
     if language not in LANGUAGES or not key or not suggestion:
         raise DomainError("report_invalid")
     subject = f"{language}:{key}"[:200]
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, user.id)  # a double click opens one request (task 39.98)
     exists = await db.scalar(select(Report.id).where(
         Report.reporter_id == user.id, Report.kind == "translation", Report.subject == subject, Report.status == "open"))
     if exists is not None:
@@ -276,6 +294,7 @@ async def appeal(db: AsyncSession, user: User, comment: str | None) -> Report:
     """Appeal of a player flagged for unfair play; one can be open at a time."""
     if not user.is_cheater:
         raise DomainError("appeal_not_flagged")
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, user.id)  # a double click opens one appeal (task 39.98)
     exists = await db.scalar(select(Report.id).where(
         Report.target_id == user.id, Report.kind == "appeal", Report.status == "open"))
     if exists is not None:
@@ -307,6 +326,7 @@ async def decision_appeal(db: AsyncSession, user: User, report_id: int, comment:
             or decision.resolved_at is None or _aware(decision.resolved_at) + window < (now or _now()):
         raise DomainError("decision_appeal_invalid")
     subject = f"report:{decision.id}"
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, user.id)  # only the target appeals: one lock per player (task 39.98)
     exists = await db.scalar(select(Report.id).where(Report.kind == DECISION_APPEAL, Report.subject == subject))
     if exists is not None:
         raise DomainError("report_duplicate")
@@ -344,19 +364,21 @@ async def _overturn(db: AsyncSession, decision: Report, target: User | None) -> 
     decision.action = "overturn"
 
 
-async def queue(db: AsyncSession) -> list[JsonObject]:
+async def queue(db: AsyncSession) -> tuple[list[JsonObject], int]:
     """
-    Open requests, oldest first; each with the names and the total number of reports against that player: reports against
-    the player, against a message and against a text over all time, open and closed (automation requests about unfair play,
-    appeals and translation suggestions are not counted).
+    The oldest QUEUE_PAGE open requests and the number of all open ones; each request with the names and the total number
+    of reports against that player: reports against the player, against a message and against a text over all time, open
+    and closed (automation requests about unfair play, appeals and translation suggestions are not counted).
     """
-    open_reports = select(Report).where(Report.status == "open").order_by(Report.created_at, Report.id)
+    open_reports = select(Report).where(Report.status == "open").order_by(Report.created_at, Report.id).limit(QUEUE_PAGE)
     rows = (await db.execute(open_reports)).scalars().all()
+    total = await db.scalar(select(func.count()).select_from(Report).where(Report.status == "open")) or 0
     names = {u.id: u for u in (await db.execute(
         select(User).where(User.id.in_({r.target_id for r in rows} | {r.reporter_id for r in rows if r.reporter_id}))
     )).scalars()}
     counts: dict[int, int] = {target: count for target, count in (await db.execute(
-        select(Report.target_id, func.count()).where(Report.kind.in_(("player", "message", *TEXT_KINDS)))
+        select(Report.target_id, func.count()).where(Report.kind.in_(("player", "message", *TEXT_KINDS)),
+                                                     Report.target_id.in_({r.target_id for r in rows}))
         .group_by(Report.target_id)
     )).all()}
     result = []
@@ -373,7 +395,7 @@ async def queue(db: AsyncSession) -> list[JsonObject]:
             "target_trust": target.trust_factor if target else None,
             "reports_on_target": counts.get(r.target_id, 0),
         })
-    return result
+    return result, total
 
 
 def _closed_with(item: Report, action: str) -> list[ColumnElement[bool]]:
@@ -439,6 +461,7 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     if decision is not None and decision.moderator_id == moderator.id:
         raise DomainError("appeal_same_moderator")  # another person reviews an objection (the Terms, section 8)
     target = await db.get(User, item.target_id)
+    returned: list[tuple[int, JsonObject | None]] = []
     if decision is not None and action == "overturn":
         await _overturn(db, decision, target)
     if target is not None:
@@ -450,7 +473,12 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
             # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows). The ledger
             # locks this player and the victims together in id order first, and only then is the mark written: a
             # write before it would lock this player's row early and could deadlock with a finishing game (review 2).
-            await rating_ledger.compensate_cheater_victims(db, target.id)
+            refunds = await rating_ledger.compensate_cheater_victims(db, target.id)
+            # Each of them is told, in this same transaction (task 46.6); delivered after the commit below.
+            for refund in refunds:
+                returned.append((refund.user_id, await notifications.record(
+                    db, refund.user_id, "rating_returned",
+                    {"category": refund.category, "points": refund.points, "username": refund.username}, commit=False)))
             target.is_cheater = True
             # Their arena places go to the others (task 41.5): the podiums are written again without them.
             await db.flush()
@@ -476,6 +504,8 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     db.add(ModerationLogEntry(moderator_id=moderator.id, report_id=item.id, target_id=item.target_id, action=action,
                               note=note, created_at=item.resolved_at))
     await db.commit()
+    for user_id, notice in returned:
+        await notifications.deliver(user_id, notice)
     if item.reporter_id is not None:
         await notifications.push(db, item.reporter_id, "report_answer", {"report_id": item.id, "action": action})
     if action in PENALTIES and item.kind in CONDUCT_KINDS and target is not None and target.id != item.reporter_id:
@@ -618,6 +648,9 @@ async def report_text(db: AsyncSession, reporter: User, subject: str, reason: st
         raise DomainError("report_not_found")
     kind, key = _parse_subject(subject)
     normalized = f"{kind}:{key}"
+    # The same lock as report (task 39.98): a double click opens one request, and a report on the player and one on
+    # their text are ordered, so whichever comes second sees the first.
+    await xact_lock(db, REQUEST_LOCK_NAMESPACE, reporter.id)
     exists = await db.scalar(select(Report.id).where(
         Report.reporter_id == reporter.id, Report.subject == normalized, Report.status == "open"))
     if exists is not None:

@@ -5,7 +5,7 @@
 import {act, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {ArenaPauseNotice} from '../ArenaPages';
+import {ArenaPauseNotice} from '../ArenaNow';
 import {TournamentTabs} from '../../nav/TournamentTabs';
 import {clearToken, setToken} from '../../../services/authToken';
 import {mockFetchRouter} from '../../../test/mocks';

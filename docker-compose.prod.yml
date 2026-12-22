@@ -28,6 +28,23 @@ x-job-db: &job-db
   DB_STATEMENT_TIMEOUT_MS: "0"
   DB_IDLE_TX_TIMEOUT_MS: "0"
 
+# The privileges of the containers that run the postgres image (db, backup, backup-restore; task 39.104): every
+# capability dropped but the ones its entrypoint and the backup drill use as root before they become postgres.
+x-postgres-privileges: &postgres_privileges
+  cap_drop: ["ALL"]
+  cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"]
+  security_opt: ["no-new-privileges:true"]
+
+# Container console of every service (cold audit 20.12.2026, task 39.101): the json-file driver keeps 5 files of 20 MB and
+# rotates them itself. Docker's default keeps one file without a limit, on the disk that also holds PostgreSQL, its WAL
+# archive and the backups - nginx's access log alone (a line per request) would fill it. Every service below takes this
+# anchor (tests/test_container_limits.py checks it); the backend's lines are the json of src/core/logging_setup.py.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
 x-backend: &backend
   build: .
   image: regence-backend:latest
@@ -44,15 +61,11 @@ x-backend: &backend
   cap_drop: ["ALL"]
   security_opt: ["no-new-privileges:true"]
   pids_limit: 512
-  # Container console - json lines from src/core/logging_setup.py; the driver keeps 5 files of 20 MB and rotates them itself.
-  logging:
-    driver: json-file
-    options:
-      max-size: 20m
-      max-file: "5"
+  logging: *logging
 
 services:
   db:
+    logging: *logging
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     # Point-in-time recovery (task 35.11, DEPLOY.md section 5): every finished WAL segment is archived into
     # BACKUP_DIR/wal, at least every WAL_ARCHIVE_TIMEOUT_S seconds; a segment is copied under a temporary name and renamed,
@@ -97,9 +110,14 @@ services:
     mem_limit: ${DB_MEM_LIMIT:-2g}
     pids_limit: 512
     oom_score_adj: -500
+    # Only the capabilities the image's entrypoint uses as root before it becomes postgres (cold audit 20.12, task
+    # 39.104): chown and chmod of the data and archive folders (CHOWN, FOWNER, DAC_OVERRIDE) and su-exec (SETUID,
+    # SETGID). The same set serves the backup containers below, whose drill starts a side server the same way.
+    <<: *postgres_privileges
     restart: unless-stopped
 
   redis:
+    logging: *logging
     image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     # AOF: the state of running games and the Celery queue survive a Redis restart.
     # Every write reaches the disk before Redis replies (appendfsync always): an acknowledged move survives a crash
@@ -121,6 +139,12 @@ services:
     mem_limit: ${REDIS_MEM_LIMIT:-1g}
     pids_limit: 128
     oom_score_adj: -500
+    # The image's entrypoint walks /data as root (DAC_READ_SEARCH: the AOF folder is the redis user's, mode 700), gives
+    # anything else to that user (CHOWN) and drops to it with su-exec (SETUID, SETGID) - task 39.104; without the walk
+    # Redis did not start again on its own data (checked on the server with a throwaway container).
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "DAC_READ_SEARCH", "SETUID", "SETGID"]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   # One-off service: applies migrations before the API and workers start (re-running is safe).
@@ -255,13 +279,17 @@ services:
   # 6 hours, arena start reminders every minute. One beat process for the whole stack.
   beat:
     <<: *backend
-    command: ["celery", "-A", "src.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    # The schedule file keeps each task's last run on the beat_state volume: a recreated beat (every deploy) runs once
+    # what it missed while it was down (review 2, F-15; src/worker/celery_app.py).
+    command: ["celery", "-A", "src.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/var/lib/regence-beat/celerybeat-schedule"]
+    volumes:
+      - beat_state:/var/lib/regence-beat
     environment:
       <<: [*backend-env, *app-db, *worker-db]
-    # beat's health (task 43.7): it rewrites its schedule file every few minutes while it runs (the file may get a
-    # suffix from the dbm backend); older than 10 minutes - beat is stuck. RegenceBeatStopped watches the tasks it sends.
+    # beat's health (task 43.7): it rewrites its schedule file after every task it sends (the file may get a suffix
+    # from the dbm backend); older than 10 minutes - beat is stuck. RegenceBeatStopped watches the tasks it sends.
     healthcheck:
-      test: ["CMD", "python", "-c", "import glob, os, sys, time; files = glob.glob('/tmp/celerybeat-schedule*'); sys.exit(0 if files and time.time() - max(map(os.path.getmtime, files)) < 600 else 1)"]
+      test: ["CMD", "python", "-c", "import glob, os, sys, time; files = glob.glob('/var/lib/regence-beat/celerybeat-schedule*'); sys.exit(0 if files and time.time() - max(map(os.path.getmtime, files)) < 600 else 1)"]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -278,6 +306,7 @@ services:
   # host folder BACKUP_DIR; copies older than BACKUP_KEEP_DAYS days are deleted; the restore drill every
   # BACKUP_DRILL_EVERY_DAYS days (DEPLOY.md, section 5). The db volume is mounted only for pitr-restore.
   backup:
+    logging: *logging
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
     command: ["loop"]
@@ -302,12 +331,14 @@ services:
     cpus: "1.0"
     mem_limit: 1g
     pids_limit: 256
+    <<: *postgres_privileges
     restart: unless-stopped
 
   # The only service that may write the live database files: pitr-restore (DEPLOY.md, section 5). It runs on demand
   # under the `restore` profile; the everyday `backup` service no longer mounts them, so a mistake in a routine backup
   # step cannot touch the live database (review 2, C-11).
   backup-restore:
+    logging: *logging
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     profiles: ["restore"]
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
@@ -322,21 +353,33 @@ services:
       - ./scripts/backup/pg_backup.sh:/usr/local/bin/pg_backup.sh:ro
       - ${BACKUP_DIR:-./backups}:/backups
       - postgres_data:/pgdata
+    <<: *postgres_privileges
 
   # Off-server copy of snapshots (rclone: S3, Backblaze B2, Google Drive, SFTP, etc.). Enabled by a profile:
   #   docker compose -f docker-compose.prod.yml --profile offsite up -d
-  # The `offsite` remote is described by RCLONE_CONFIG_OFFSITE_* variables in .env (DEPLOY, section 5); until they exist,
+  # The `offsite` remote is described by RCLONE_CONFIG_OFFSITE_* variables in .env.offsite (DEPLOY, section 5); until they exist,
   # the service is not needed. Snapshots, base backups and archived WAL are copied every BACKUP_OFFSITE_INTERVAL_MIN
   # minutes (5): rclone sends only new files, and the WAL makes the off-server copy at most that old (RPO, DEPLOY.md);
   # `.partial`/`.tmp` and service files are skipped.
   backup-offsite:
+    logging: *logging
     image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
     profiles: ["offsite"]
     # The copy and the daily retention check: scripts/backup/offsite.sh (old files are deleted by the storage's
     # lifecycle rule, so the key needs no delete right - task 45.20).
     entrypoint: ["sh", "/usr/local/bin/offsite.sh"]
     command: ["loop"]
-    env_file: .env
+    # Only what offsite.sh and rclone read (cold audit 20.12, task 39.104): its BACKUP_* settings from .env, and the
+    # remote's RCLONE_CONFIG_OFFSITE_* from their own file .env.offsite (DEPLOY.md, section 5). The whole .env gave a
+    # third-party image SECRET_KEY, the database passwords and every other secret.
+    environment:
+      BACKUP_OFFSITE_PATH: ${BACKUP_OFFSITE_PATH:-}
+      BACKUP_OFFSITE_INTERVAL_MIN: ${BACKUP_OFFSITE_INTERVAL_MIN:-5}
+      BACKUP_OFFSITE_KEEP_DAYS: ${BACKUP_OFFSITE_KEEP_DAYS:-30}
+      BACKUP_ALERT_WEBHOOK_URL: ${BACKUP_ALERT_WEBHOOK_URL:-}
+    env_file:
+      - path: .env.offsite
+        required: false
     volumes:
       - ./scripts/backup/offsite.sh:/usr/local/bin/offsite.sh:ro
       - ${BACKUP_DIR:-./backups}:/backups:ro
@@ -344,9 +387,16 @@ services:
       - backup
     mem_limit: 256m
     pids_limit: 64
+    # rclone runs as root and reads /backups, whose base backups are postgres's folders of mode 700, and may write a local
+    # or mounted remote owned by another user (CI's folder): DAC_OVERRIDE, nothing else (task 39.104; without it both
+    # were refused - checked on the server with a throwaway container).
+    cap_drop: ["ALL"]
+    cap_add: ["DAC_OVERRIDE"]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   web:
+    logging: *logging
     build:
       context: ./frontend
       args:
@@ -364,6 +414,11 @@ services:
         condition: service_healthy
     mem_limit: 256m
     pids_limit: 128
+    # nginx's master binds port 80 (NET_BIND_SERVICE), owns its cache folders (CHOWN) and starts workers as the nginx
+    # user (SETUID, SETGID); nothing else (task 39.104).
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "NET_BIND_SERVICE", "SETUID", "SETGID"]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   # The observability agent (owner decision 09.12.2026, DEPLOY.md section 6 "Grafana Cloud"): metrics of the API, the
@@ -372,6 +427,7 @@ services:
   # Docker's log files and the host's /proc and /sys read-only (no Docker socket, not the host's root: task 51.12); the
   # config is ops/alloy/config.alloy.
   alloy:
+    logging: *logging
     image: grafana/alloy:v1.9.2@sha256:5039cc7a3cbde07120e757decc40f8f55f82c9bd0db45892a8b0e0c9a3371f4b
     profiles: ["observability"]
     # --disable-reporting: no anonymous usage statistics to Grafana (only what the config sends leaves the server).
@@ -420,5 +476,7 @@ secrets:
 volumes:
   postgres_data:
   redis_data:
+  # beat's schedule file (the last run of each task), so a recreated beat catches up what it missed (F-15).
+  beat_state:
   web_previous_assets:
   alloy_data:

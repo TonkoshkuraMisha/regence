@@ -67,7 +67,7 @@ async def test_a_chat_report_is_checked_against_the_servers_copy(client, db_sess
     from src.services import game_chat_log
 
     _, mod_token = moderator
-    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED)
+    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED, result="1-0")
     db_session.add(game)
     await db_session.commit()
     await game_chat_log.remember(game.id, test_user_2.id, "you play like a bot")
@@ -359,3 +359,18 @@ def test_account_grace_outlives_the_game_chat_copy():
 
     assert ACCOUNT_DELETION_MIN_GRACE_DAYS * 24 * 60 * 60 > game_chat_log.TTL_S
     assert Settings.model_fields["ACCOUNT_DELETION_GRACE_DAYS"].metadata[0].ge == ACCOUNT_DELETION_MIN_GRACE_DAYS
+
+
+async def test_the_queue_lists_a_page_of_the_oldest_and_counts_all(client, db_session, monkeypatch, test_user_1, test_user_2,
+                                                                    moderator):
+    """Task 39.93: every held text adds a request, so the queue answers QUEUE_PAGE of the oldest and the total of all open."""
+    _mod, mod_token = moderator
+    monkeypatch.setattr(moderation, "QUEUE_PAGE", 2)
+    db_session.add_all([Report(kind="held", reporter_id=None, target_id=test_user_2.id, reason="auto", subject=f"dm:{i}")
+                        for i in range(1, 4)])
+    db_session.add(Report(kind="player", reporter_id=test_user_2.id, target_id=test_user_1.id, reason="spam",
+                          status="resolved"))
+    await db_session.commit()
+    answer = client.get(f"{API}/queue", headers=auth(mod_token)).json()
+    assert answer["total"] == 3 and [r["subject"] for r in answer["reports"]] == ["dm:1", "dm:2"]
+    assert {r["reports_on_target"] for r in answer["reports"]} == {3}

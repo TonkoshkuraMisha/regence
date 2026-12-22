@@ -6,7 +6,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {UiError} from '../apiErrors';
 import {setToken} from '../authToken';
-import {apiChecked, apiRequest, apiResponse, isSignInPath, pingServer, readChecked} from '../http';
+import {apiChecked, apiRequest, apiResponse, isSignInPath, PING_TIMEOUT_MS, pingServer, readChecked} from '../http';
 import {getBreadcrumbs} from '../breadcrumbs';
 import {isNumber, shape} from '../responseShape';
 import type {MessageKey} from '../../i18n';
@@ -23,6 +23,7 @@ function stubFetch(response: Partial<Response> | Error) {
 afterEach(() => {
     setToken(null);
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();       // a Date.now spy of a failed clock-jump test does not leak into the next one
 });
 
 describe('apiRequest', () => {
@@ -103,6 +104,29 @@ describe('pingServer', () => {
         expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toMatch(/\/health$/);
         stubFetch(new TypeError('offline'));
         expect(await pingServer()).toBe(-1);
+    });
+
+    it('measures on the monotonic clock and gives up after PING_TIMEOUT_MS (task 39.100)', async () => {
+        vi.useFakeTimers();
+        try {
+            const wall = Date.now();
+            vi.stubGlobal('fetch', vi.fn(async () => {
+                vi.spyOn(Date, 'now').mockReturnValue(wall + 3_600_000);  // the clock jumps during the request
+                vi.advanceTimersByTime(40);
+                return {ok: true, status: 200} as Response;
+            }));
+            expect(await pingServer()).toBe(40);
+            vi.mocked(Date.now).mockRestore();
+
+            vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => reject(new DOMException('timed out', 'TimeoutError')));
+            })));
+            const pending = pingServer();
+            await vi.advanceTimersByTimeAsync(PING_TIMEOUT_MS);
+            expect(await pending).toBe(-1);                            // a hung request no longer keeps the menu waiting
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
 

@@ -42,6 +42,8 @@ async def _make_game(db_session, status: GameStatus, pgn: str = FOUR_PLY_PGN, an
         white_player_id=white.id,
         black_player_id=black.id,
         status=status,
+        # A finished game has a result (ck_games_status_outcome, task 42.17); the PGN's own is "*".
+        result="*" if status == GameStatus.COMPLETED else None,
         base_time_ms=180000,
         increment_ms=0,
         is_rated=True,
@@ -116,6 +118,47 @@ def test_engine_busy_maps_to_503(client, monkeypatch):
     res = client.post("/api/v1/analysis/position", json={"moves": []})
     assert res.status_code == 503
     assert "Retry-After" in res.headers
+
+
+async def test_an_engine_dying_mid_review_answers_503_and_saves_nothing(client, db_session, monkeypatch):
+    """
+    Task 39.97, the player's path: the review used to finish on the static evaluator once the engine died, under the
+    engine's name, and was stored in games.analysis_json for good. Now the request answers 503 engine_busy with
+    Retry-After, nothing is stored, and the broken engine leaves the pool.
+    """
+    from src.services import analysis_service as analysis_module
+
+    game = await _make_game(db_session, GameStatus.COMPLETED)
+    dropped: list[type[BaseException]] = []
+
+    class _DyingEngine:
+        id = {"name": "Stockfish 17"}
+        calls = 0
+
+        def analyse(self, board, limit):
+            self.calls += 1
+            if self.calls > 2:
+                raise chess.engine.EngineTerminatedError("engine process died unexpectedly (exit code: -9)")
+            return {"score": chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE), "pv": []}
+
+    @contextmanager
+    def acquire(*args, **kwargs):
+        try:
+            yield _DyingEngine()
+        except BaseException as exc:          # what EnginePool.acquire sees: a failed engine is not handed out again
+            dropped.append(type(exc))
+            raise
+
+    monkeypatch.setattr(analysis_module, "resolve_stockfish_path", lambda *a, **k: __file__)
+    monkeypatch.setattr(analysis_module, "get_engine_pool", lambda path: SimpleNamespace(acquire=acquire))
+
+    res = client.post(f"/api/v1/analysis/game/{game.id}")
+
+    assert res.status_code == 503
+    assert res.json()["detail"]["code"] == "engine_busy" and "Retry-After" in res.headers
+    assert dropped == [engine_pool.EngineFailedError]
+    await db_session.refresh(game)
+    assert game.analysis_json is None
 
 
 def test_bot_list_does_not_leak_engine_path(client):

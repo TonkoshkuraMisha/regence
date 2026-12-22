@@ -246,6 +246,22 @@ describe('tournament', () => {
         expect(state.tournamentGame.custom).toMatchObject({archetypeId: 'combinator', config: {target_elo: 2200}});
     });
 
+    it('before the game the player is told that help during it is a loss (task 46.6)', async () => {
+        const t = roundRobin({games: [game(1, 1, 1, 4, 2), game(2, 1, 2, 1, 3)] as Tournament['games']});
+        stub({'/tournaments/7': () => t, '/profile/me': () => ({username: 'Alice'})});
+        renderView();
+        await screen.findByRole('button', {name: 'Play my game'});
+        expect(screen.getByTestId('tournament-fair-rule').textContent).toMatch(/engine.*coach.*take-backs.*loss/);
+    });
+
+    it('under the table the order that decides equal points is named (task 46.6)', async () => {
+        stub({'/tournaments/7': () => roundRobin({tiebreaks: ['direct_encounter', 'sonneborn_berger', 'seed', 'unknown', 'constructor', 'toString']}),
+            '/profile/me': () => ({username: 'Alice'})});
+        renderView();
+        expect((await screen.findByTestId('tournament-tiebreaks')).textContent).toBe(
+            'Equal points are decided by: the games between them, Sonneborn–Berger (SB), the starting number.');
+    });
+
     it('while the bots play — the page refreshes by itself', async () => {
         vi.useFakeTimers({shouldAdvanceTime: true});
         const running = roundRobin({games: [game(1, 1, 1, 1, 4, '0-1'), game(2, 1, 2, 2, 3)] as Tournament['games']});

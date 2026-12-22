@@ -13,6 +13,7 @@
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
+import {colorLetter, isPromotionMove, turnColor} from '../boardUtils';
 import type {PromotionPiece} from '../boardUtils';
 import type {SoundEventType} from '../../../services/soundEngine';
 
@@ -150,16 +151,13 @@ export function usePremoves({
         if (from === to) return;
         // The piece comes from the square where it will be after the already placed premoves (a chain: Nf3, then Ng5).
         const piece = premoveView.get(from as never);
-        const myColorChar = myColor === 'white' ? 'w' : 'b';
+        const myColorChar = colorLetter(myColor);
         if (!piece || piece.color !== myColorChar) {
             clearSelection();
             return;
         }
 
-        const targetRank = to[1];
-        const isPawnPromotion =
-            piece.type === 'p' &&
-            ((piece.color === 'w' && targetRank === '8') || (piece.color === 'b' && targetRank === '1'));
+        const isPawnPromotion = isPromotionMove(piece, to);
 
         if (isPawnPromotion && !explicitPromotion) {
             openPromotionDialog({from, to, color: myColorChar, isPremove: true});
@@ -179,7 +177,7 @@ export function usePremoves({
         if (premoves.length === 0 || gameOverResult || viewIndex !== -1 || !isOpponentControlled) return;
         if (!ownerRef.current) return;  // a sibling tab owns the queue and executes it (41.8)
 
-        const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
+        const currentTurnColor = turnColor(game);
         if (currentTurnColor !== myColor) return;
 
         // The first premove is executed; if it became impossible (the opponent replied differently), the whole queue is cleared:

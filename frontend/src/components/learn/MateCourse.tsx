@@ -33,6 +33,7 @@ import {sanMoves} from '../puzzles/puzzleNotation';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
+import {uciMove, uciSquares} from '../../services/uci';
 
 /** Lesson identifier with the final check result; a new attempt updates the record on the server. */
 export const EXAM_PROGRESS_ID = 'mates-exam';
@@ -92,7 +93,7 @@ export function CoursePuzzle({puzzle, onDone, children}: {
     const {t} = useI18n();
     const start = useMemo(() => {
         const game = new Chess(puzzle.fen);
-        const move = game.move({from: puzzle.first_move.slice(0, 2), to: puzzle.first_move.slice(2, 4), promotion: puzzle.first_move[4]});
+        const move = game.move(uciMove(puzzle.first_move));
         return {fen: game.fen(), last: {from: move.from, to: move.to}};
     }, [puzzle]);
     const [fen, setFen] = useState(start.fen);
@@ -109,7 +110,7 @@ export function CoursePuzzle({puzzle, onDone, children}: {
 
     const apply = (position: string, uci: string) => {
         const game = new Chess(position);
-        game.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+        game.move(uciMove(uci));
         return game.fen();
     };
 
@@ -139,10 +140,10 @@ export function CoursePuzzle({puzzle, onDone, children}: {
             }
             let next = apply(fen, uci);
             setMark({square: uci.slice(2, 4), ok: true});
-            setLastMove({from: uci.slice(0, 2), to: uci.slice(2, 4)});
+            setLastMove(uciSquares(uci));
             if (res.reply) {
                 next = apply(next, res.reply);
-                setLastMove({from: res.reply.slice(0, 2), to: res.reply.slice(2, 4)});
+                setLastMove(uciSquares(res.reply));
             }
             setFen(next);
             if (res.done) finish(true);
@@ -172,7 +173,7 @@ export function CoursePuzzle({puzzle, onDone, children}: {
                              lastMove={replay ? replay.lastMove : explorer.active ? explorer.lastMove : lastMove}
                              mark={replay || explorer.active ? null : mark}
                              arrows={replay ? replay.arrows : solution && !explorer.active
-                                 ? [{from: solution[0].slice(0, 2), to: solution[0].slice(2, 4), color: 'green'}] : []}/>
+                                 ? [{...uciSquares(solution[0]), color: 'green'}] : []}/>
                 <ExplorerControls explorer={explorer}/>
             </div>
             <div className="flex-1 flex flex-col gap-2 min-w-0">

@@ -35,9 +35,8 @@ import {
     boardThemeOf,
 } from '../../config/boardAppearance';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
+import {boardAxes, FILES, isDarkSquare, moveTargets} from '../chessboard/boardUtils';
 
-/** File letters left to right (to convert a square to coordinates). */
-const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 /** Pieces offered on promotion, in display order. */
 const PROMOTIONS = ['q', 'r', 'b', 'n'] as const;
 /** Pointer travel after which a press counts as a drag, not a click. */
@@ -158,11 +157,8 @@ export function PuzzleBoard({
     const themeKey = getSavedBoardThemeKey();
     const pieceSet = getSavedPieceSetKey();
     const theme = boardThemeOf(themeKey);
-    const ranks = orientation === 'white' ? ['8', '7', '6', '5', '4', '3', '2', '1'] : ['1', '2', '3', '4', '5', '6', '7', '8'];
-    const files = orientation === 'white' ? FILES : [...FILES].reverse();
-    const targets = useMemo(() => new Set(
-        selected ? game.moves({square: selected as never, verbose: true}).map((m) => m.to as string) : [],
-    ), [game, selected]);
+    const {ranks, files} = boardAxes(orientation === 'black');
+    const targets = useMemo(() => (selected ? moveTargets(game, selected) : new Set<string>()), [game, selected]);
 
     // Move sound: the position changed by the move lastMove from the previous position (one's own move, the opponent's reply, a lesson move).
     // A new puzzle or a jump to another step is not a move: no sound.
@@ -272,7 +268,7 @@ export function PuzzleBoard({
                 {ranks.map((rank) => files.map((file) => {
                     const square = `${file}${rank}`;
                     const piece = game.get(square as never);
-                    const dark = (FILES.indexOf(file) + Number(rank)) % 2 === 1;
+                    const dark = isDarkSquare(`${file}${rank}`);
                     const isLast = lastMove && (lastMove.from === square || lastMove.to === square);
                     const isHint = hint && (hint.from === square || hint.to === square);
                     const lifted = Boolean(drag?.moved && drag.from === square);

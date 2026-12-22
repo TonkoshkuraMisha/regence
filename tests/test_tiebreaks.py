@@ -143,3 +143,7 @@ async def test_a_custom_swiss_is_ranked_by_its_tiebreaks_and_a_site_arena_by_per
             assert values[a] == {"sonneborn_berger": 1.75}
         else:
             assert values == {}                                            # the site's Swiss keeps its own rule
+    # Task 46.6: the page names the whole order - the organiser's tie-breaks first, then every arena's own.
+    assert await arena.tiebreak_codes(db_session, rows["custom"].id) == [
+        "sonneborn_berger", "performance", "fewer_games", "joined_first"]
+    assert await arena.tiebreak_codes(db_session, rows["site"].id) == list(arena.ARENA_TIEBREAKS)

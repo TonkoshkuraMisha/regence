@@ -67,7 +67,7 @@ async def test_the_arena_page_shows_score_lines_and_the_summary(client, db_sessi
         db_session.add(ArenaPlayer(arena_id=item.id, user_id=user.id, rating=rating))
     game_ids = []
     for white, black, berserk in ((test_user_1, test_user_2, True), (test_user_2, test_user_1, False)):
-        game = Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED)
+        game = Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED, result="1-0")
         db_session.add(game)
         await db_session.flush()
         db_session.add(ArenaGame(arena_id=item.id, game_id=game.id, white_id=white.id, black_id=black.id,
@@ -132,7 +132,7 @@ async def test_a_requested_bye_adds_its_half_point_to_the_score_line(client, db_
                  ends_at=now + timedelta(minutes=10), format="swiss", rounds=5, current_round=4)
     db_session.add(item)
     await db_session.flush()
-    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED)
+    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED, result="1-0")
     db_session.add(game)
     await db_session.flush()
     db_session.add(ArenaGame(arena_id=item.id, game_id=game.id, white_id=test_user_1.id, black_id=test_user_2.id,

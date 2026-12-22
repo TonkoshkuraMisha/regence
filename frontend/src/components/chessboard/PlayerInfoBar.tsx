@@ -36,6 +36,8 @@ export interface PlayerInfoBarProps {
     timeMs: number;
     /** This side's clock is running now (task 36.9): low time then pulses, unless the player asked for less motion. */
     running?: boolean;
+    /** The player's place in the tournament of an arena game, shown as "#N" (owner request 19.12.2026); null - none. */
+    arenaPlace?: number | null;
 }
 
 /**
@@ -47,7 +49,7 @@ export const COMPACT_BAR_PX = 420;
 
 export function PlayerInfoBar({
     boardWidthPx, isResizing, botProfile, isWhiteSide, idleLabel, showGameInfo, playerInfo,
-    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, running = false, berserk = false,
+    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, running = false, berserk = false, arenaPlace = null,
 }: PlayerInfoBarProps) {
     const {t} = useI18n();
     const low = showGameInfo && isLowTime(timeMs);
@@ -56,8 +58,10 @@ export function PlayerInfoBar({
     const compact = boardWidthPx !== undefined && boardWidthPx < COMPACT_BAR_PX;
     const ratingBadge = showGameInfo && (
         <span
-            className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono shrink-0">
-            {playerInfo.rating}
+            className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono shrink-0"
+            title={playerInfo.provisional ? t('nav.provisional') : undefined}>
+            {/* "?" while the rating is provisional (task 46.6), as in the header and on the profile. */}
+            {playerInfo.rating}{playerInfo.provisional ? '?' : ''}
             {hasRatingInfo && typeof ratingDelta === 'number' && (
                 <span className={Number(ratingDelta) >= 0 ? 'text-emerald-400' : 'text-red-400'}>
                     ({Number(ratingDelta) >= 0 ? `+${ratingDelta}` : ratingDelta})
@@ -113,6 +117,11 @@ export function PlayerInfoBar({
                     </div>
                     <div className="flex items-center gap-1.5 text-xs text-amber-200/90 min-h-[14px] leading-none">
                         {compact && ratingBadge}
+                        {/* On the second line, so the name keeps its room next to the rating and its change. */}
+                        {showGameInfo && arenaPlace !== null && (
+                            <span title={t('arenas.placeTitle')} data-testid="player-bar-place"
+                                  className="font-mono font-bold text-amber-300 shrink-0">#{arenaPlace}</span>
+                        )}
                         <span className="tracking-tight truncate">{capturedSymbols.join('')}</span>
                         {advantage > 0 && (
                             <span className="text-[12px] font-mono font-bold px-1.5 rounded bg-amber-900/60 text-amber-300">

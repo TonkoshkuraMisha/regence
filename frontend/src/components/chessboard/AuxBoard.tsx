@@ -8,7 +8,7 @@ import {useEffect, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent, ReactNode} from 'react';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
-import {FILES} from './boardUtils';
+import {boardAxes, isDarkSquare, moveTargets} from './boardUtils';
 import type {PromotionPiece} from './boardUtils';
 import {PromotionDialog} from './PromotionDialog';
 import type {PendingPromotion} from './types';
@@ -69,11 +69,8 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
     const board = new Chess(sourceFen);
     for (const san of moves) board.move(san);
 
-    const ranks = flipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
-    const files = flipped ? [...FILES].reverse() : FILES;
-    const targets = new Set(
-        selected ? board.moves({square: selected as never, verbose: true}).map((m) => m.to as string) : [],
-    );
+    const {ranks, files} = boardAxes(flipped);
+    const targets = selected ? moveTargets(board, selected) : new Set<string>();
 
     const resetTo = (nextFen: string) => {
         setSourceFen(nextFen);
@@ -170,7 +167,7 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
                 {ranks.map((rank) => files.map((file) => {
                     const square = `${file}${rank}`;
                     const piece = board.get(square as never);
-                    const isDark = (FILES.indexOf(file) + Number(rank)) % 2 === 1;
+                    const isDark = isDarkSquare(`${file}${rank}`);
                     return (
                         <div key={square} data-aux-square={square} onClick={() => click(square)}
                              {...boardKeys.squareProps(square)}

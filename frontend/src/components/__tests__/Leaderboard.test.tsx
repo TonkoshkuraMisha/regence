@@ -4,7 +4,7 @@
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useParams} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import Leaderboard from '../Leaderboard';
+import Leaderboard, {leaderboardColumns} from '../Leaderboard';
 
 const TOP_BY_CATEGORY: Record<string, Array<{ rank: number; username: string; rating: number }>> = {
     blitz: [
@@ -48,6 +48,16 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+describe('leaderboardColumns (owner request 19.12: two tables side by side on a wide window)', () => {
+    it('a long list splits in two halves, the first one longer; a short one stays one column', () => {
+        const fifty = Array.from({length: 50}, (_, i) => i + 1);
+        expect(leaderboardColumns(fifty).map((column) => [column[0], column.at(-1)])).toEqual([[1, 25], [26, 50]]);
+        expect(leaderboardColumns([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]).map((column) => column.length)).toEqual([7, 6]);
+        expect(leaderboardColumns([1, 2, 3])).toEqual([[1, 2, 3]]);
+        expect(leaderboardColumns([])).toEqual([[]]);
+    });
+});
+
 describe('Leaderboard', () => {
     it('by default shows blitz and all players with a rating', async () => {
         const fetchMock = stubLeaderboardFetch((category) => okJson(TOP_BY_CATEGORY[category] ?? []));
@@ -60,6 +70,17 @@ describe('Leaderboard', () => {
         expect(screen.getByText('4')).toBeInTheDocument();
         expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('category=blitz'), expect.anything());
         expect(screen.getByText(/by Elo rating — blitz/)).toBeInTheDocument();
+    });
+
+    it('a provisional rating carries "?" with its explanation (task 46.6)', async () => {
+        stubLeaderboardFetch(() => okJson([{rank: 1, username: 'Magnus', rating: 2100},
+            {rank: 2, username: 'Newcomer', rating: 1600, provisional: true}]));
+        renderLeaderboard();
+
+        expect(await screen.findByText('2100')).toBeInTheDocument();
+        const mark = screen.getByTitle('Provisional rating: it settles after the first 30 games.');
+        expect(mark.parentElement).toHaveTextContent(/^1600\?$/);
+        expect(screen.getAllByText('?')).toHaveLength(1);
     });
 
     it('a category tab reloads the list', async () => {

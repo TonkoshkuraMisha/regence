@@ -113,7 +113,9 @@ You must change in `.env`:
 
 **Limits and self-healing (task 43.8).** Every long-running service has a memory cap (`*_MEM_LIMIT` in `.env`; a
 container over it is restarted) and a process cap; PostgreSQL and Redis are the last the host's OOM killer picks
-(`oom_score_adj`); the backend containers run without Linux capabilities (`cap_drop: ALL`, `no-new-privileges`). The
+(`oom_score_adj`); every container drops all Linux capabilities and cannot gain new privileges (`cap_drop: ALL`,
+`no-new-privileges`) - the backend keeps none, the postgres, Redis and nginx images only the few their entrypoints use
+as root before they drop to their own user (task 39.104, `tests/test_container_limits.py`). The
 API's health check (`scripts/api_healthcheck.py`) restarts an API that has not answered `/health/live` for a minute -
 Docker alone never restarts a merely "unhealthy" container; a database or Redis outage only marks it unhealthy. A
 restart shows in `docker compose ps` (the uptime resets) and in the API log as
@@ -135,17 +137,25 @@ database are not added twice):
 > **Once, with task 43.6:** the first update that brings PostgreSQL's `max_connections` (`DB_MAX_CONNECTIONS`) restarts
 > the `db` container - a few seconds without the database. Drain first (below); the data is safe (named volume, WAL
 > archive). A migration that cannot get its lock in 5 s is retried five times; if `migrate` still exits 1, the old API
-> and workers keep running - drain, then `docker compose run --rm migrate` and `docker compose up -d`.
+> and workers keep running and the update script ends the drain - run `bash scripts/deploy/update.sh` again.
 
-An update restarts the API, so it is done without losing games (task 35.10): first a drain - no new live games, every
-player sees "the server restarts soon", the running games finish - then the restart.
+An update replaces the API without losing games (task 35.10) and without leaving the site unanswered (task 39.113):
 
     git pull
-    docker compose build
-    docker compose exec api python scripts/deploy/drain.py start
-    docker compose exec api python scripts/deploy/drain.py wait   # exit 0: no games left
-    docker compose up -d
-    docker compose exec api python scripts/deploy/drain.py stop
+    bash scripts/deploy/update.sh
+
+`scripts/deploy/update.sh` builds the images, drains (no new live games, every player sees "the server restarts soon",
+the running games finish), runs the migrations, starts a second API from the new image beside the old one and stops
+the old one only when the new one is healthy (nginx resolves `api` to both), then recreates `web` and the workers and
+ends the drain. A new API that does not become healthy is removed and the old one keeps serving; whatever step fails,
+the script ends the drain on its way out and exits 1 - read its log, fix, run it again. For up to a few minutes two API
+versions serve side by side, so a release must read the Redis keys and pub/sub messages of the previous one (a change
+of their shape goes out in two releases: first read both, then write the new one). With
+a plain `docker compose up -d` the 0.19.26 deploy left the site without an API answer for 17 s: the old API stopped
+first, and `web` waited for the new one to be healthy (measured on the production stack: 12.7 s with `up -d`, 1.8-3.4 s
+with the script; `proxy_connect_timeout 1s` in `frontend/nginx.conf` keeps a request to the stopped API's address from
+hanging). CI's production stack job runs this script on the running stack
+and fails past 5 s without an answer (`scripts/ci/redeploy_gap.sh`).
 
 - **The `backup` container keeps the old backup script after an update.** It runs `postgres:16-alpine` with
   `scripts/backup/pg_backup.sh` mounted as a file, so `docker compose build` and `up -d` leave it as it is, and `git pull`
@@ -212,7 +222,8 @@ attempts and on engine requests are counted by client IP.
    rule. This rule is the origin's only guard: nginx itself serves any address that reaches it (TD-25), so never widen
    it to "any".
 6. **Cache.** Rules → Cache Rules: a rule "`/api/*` — Bypass cache" (and everything with authorization); cache only
-   the frontend static files (`/assets/*` is already served with `immutable`). Cloudflare itself prepends its own lines to
+   the frontend static files (the build's hashed files directly in `/assets/` are served with `immutable`, the unhashed
+   pieces and textures in its subfolders for an hour - `frontend/nginx_locations.inc`). Cloudflare itself prepends its own lines to
    `robots.txt` (AI bots: search and agents allowed, training blocked); our own `frontend/public/robots.txt` blocks `/api/`.
 7. **Do not enable** without agreement Bot Fight Mode (on Free it breaks API clients and webhooks), Under Attack and Development
    Mode. To protect login and registration, use Rate Limiting rules on `/api/v1/auth/*` instead of Bot Fight Mode; DNSSEC —
@@ -289,8 +300,12 @@ on the live server with the same oid.
 
     docker compose --profile offsite up -d
 
-The storage is described in `.env`: `BACKUP_OFFSITE_PATH=offsite:<bucket>` and the `RCLONE_CONFIG_OFFSITE_*` variables (an example
-for an S3-compatible one is in `.env.example`; the list of storage types is in the rclone documentation). Every `BACKUP_OFFSITE_INTERVAL_MIN`
+The storage is described by `BACKUP_OFFSITE_PATH=offsite:<bucket>` in `.env` and by the `RCLONE_CONFIG_OFFSITE_*`
+variables in their own file **`.env.offsite`** next to it (an example for an S3-compatible one is in `.env.example`; the list
+of storage types is in the rclone documentation). The rclone container gets only that file and its `BACKUP_*` settings,
+never the whole `.env` with `SECRET_KEY` and the database passwords (task 39.104); `.env.offsite` is ignored by git like `.env`.
+**Upgrading from 0.19.10 or older:** move the `RCLONE_CONFIG_OFFSITE_*` lines from `.env` into `.env.offsite` before
+`up -d`, or the copy fails (and alerts). The optional `env_file` entry needs Docker Compose 2.24 or newer. Every `BACKUP_OFFSITE_INTERVAL_MIN`
 minutes (5) the new snapshots, base backups and archived WAL are copied (rclone sends only new files;
 `scripts/backup/offsite.sh`). Old files are deleted by the storage's own **lifecycle rule**, set to
 `BACKUP_OFFSITE_KEEP_DAYS` days (30; at least `BACKUP_KEEP_DAYS`, so `base/` and its `wal/` age out together) - not by the
@@ -417,7 +432,8 @@ duration), player actions over WebSocket as `ws_action`, connection and closing 
 code distinguishes a page reload from a network drop), worker tasks as `task_started` / `task_finished` /
 `task_failed`. The page sends error reports (`client_error`: a render error, an unhandled exception,
 a page reload with the trail of events before it) — `src/api/client_errors.py`. There are no passwords, tokens or request bodies in the log.
-The container console is rotated by the Docker driver (5 files of 20 MB). Analysis by a key:
+The console of every container (the backend, `db`, `redis`, `web`, the backups and `alloy`) is rotated by the Docker driver (5 files of
+20 MB, the `x-logging` anchor of `docker-compose.prod.yml`). Analysis by a key:
 
     docker compose logs --no-log-prefix api worker \
       | python scripts/trace_logs.py game_id=20767          # or request_id=…, user_id=…, tournament_id=…
@@ -469,6 +485,7 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_db_sync_pending_games`, `regence_db_sync_failures_total` | games whose `games` row lags behind Redis after a failed write, and such failures (task 35.1; should be zero) |
 | `regence_engine_seconds_total{kind}`       | time the Stockfish engines are busy: `bot_move`, `analysis`, `coach`, `simulation`, `puzzles`, `other` |
 | `regence_engine_acquire_wait_seconds{kind}`, `regence_engine_busy_total{kind}` | waiting for a free engine and "pool busy" refusals |
+| `regence_engine_failures_total{kind}`      | engines that died, hung or broke the protocol while in use (the request got 503 `engine_busy`; should be about zero) |
 | `regence_active_players_today`             | players who logged in during the UTC day (HyperLogLog in Redis) |
 | `regence_celery_queue_length{queue}`       | messages in the Celery queue (`analysis`, `simulation`, `notify`) not yet taken by a worker |
 | `regence_moves_rejected_total{reason}`     | moves refused by the game state: `version_mismatch`, `ply_mismatch`, `not_your_turn`, `illegal_move`, `game_inactive` (task 35.17) |
@@ -712,8 +729,17 @@ CI prints the same report after its small load test (`--report-only`: a CI runne
 - **Monitoring:** `GET /health/ready` (old name `/health`) returns 503 if the DB or Redis is unavailable; `GET /health/live`
   only says the process answers.
 - **API documentation** (`/docs`) is disabled in production.
+- **nginx connection limits** (TD-38): `frontend/nginx-main.conf` (the image's `/etc/nginx/nginx.conf`) gives each
+  worker 16 384 connections (`worker_connections`; a live game holds two - the WebSocket and its upstream) and 40 000
+  open files (`worker_rlimit_nofile`), one worker per CPU. The master raises the workers' file limit up to the
+  container's hard limit (`ulimit -Hn` inside `web`; Docker's default is 524 288 - if a host sets it lower than 40 000,
+  workers log `setrlimit(RLIMIT_NOFILE...) failed` and keep the lower limit). Past the ceiling nginx refuses every new
+  connection, sign-in and `/health` included: raise both numbers together before a load far above a few thousand players.
 - **Recreating the API does not require restarting nginx:** the `api` address is re-read from Docker DNS
-  every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`).
+  every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`). While the old container is gone and the new one is not
+  up yet, the server's Docker DNS answers SERVFAIL; nginx keeps the old address and asks again after
+  `resolver_timeout 2s` (task 39.109: with nginx's default 30 s the 0.19.25 deploy answered 502 for 27 s after the new
+  API was ready). CI's production stack job checks the switch (`scripts/ci/nginx_dns_failover.sh`, at most 5 s).
 - **The Celery worker** is required for background game analysis; without it the analysis is still
   computed on demand from the game page button.
 - **The simulation worker** (`worker-simulation`) is required for tournaments: bot-vs-bot games are played
@@ -856,6 +882,12 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 
 There must be exactly one beat process per stack: two processes will send every task twice.
 
+**Missed tasks are caught up (review 2, F-15).** beat keeps the last run of every task in its schedule file on the
+`beat_state` volume (`/var/lib/regence-beat`), written after every task it sends. A task whose time passed while beat
+was down - a deploy, a crash, a stopped stack - runs once when beat starts again; a task that already ran is not
+repeated. Removing the volume (`docker volume rm regence_beat_state`) only loses this memory: the next start begins a
+fresh schedule and skips what was missed before it.
+
 **Time limits (task 43.9).** Every task has a soft and a hard time limit (`CELERY_TASK_SOFT_TIME_LIMIT_S` 600 s,
 `CELERY_TASK_TIME_LIMIT_S` 900 s; the long ones - self-play 55/60 min, a tournament game of two bots and the daily
 batches 25/30 min, `LONG_TASK_LIMITS`): a hung task is stopped and its worker child replaced instead of holding the
@@ -927,7 +959,7 @@ section 3). Revoke the old value at its issuer only after the new one works.
 | `TURNSTILE_SECRET_KEY` | "Rotate secret key" in the Cloudflare dashboard (the old one keeps working for a grace period), `.env`, `up -d` | nothing |
 | `SENTRY_DSN` | a new client key in the Sentry project, `.env`, `up -d`, then disable the old key | nothing |
 | `PATREON_WEBHOOK_SECRET` | regenerate it in the Patreon webhook settings, `.env`, `up -d` | nothing |
-| `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env`, `up -d backup-offsite`, then delete the old key | nothing |
+| `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env.offsite`, `up -d backup-offsite`, then delete the old key | nothing |
 | `WEB_PUSH_PRIVATE_KEY` | only if it leaked: `scripts/dev/make_vapid_keys.py`, `.env`, `up -d` | every push subscription ends; players turn notifications on again |
 | `BREVO_WEBHOOK_TOKEN` | a new random value in `.env`, `up -d`, then the same value in the Brevo webhook address | nothing (bounces sent meanwhile are refused and retried by Brevo) |
 | Grafana Cloud tokens (`GRAFANA_CLOUD_TOKEN_FILE`; `GRAFANA_ALERTING_TOKEN_FILE` is a service account token) | a new access policy token in Grafana Cloud, write it to the file, `up -d alloy`, then delete the old token | nothing (metrics and logs pause for a minute) |

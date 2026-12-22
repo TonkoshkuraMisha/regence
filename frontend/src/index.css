@@ -290,6 +290,11 @@ body {
         vertical-align: middle;
         border-bottom: 1px solid color-mix(in oklab, var(--color-acacia-light) 55%, transparent);
     }
+    /* A long table read at a glance (an arena's standings, owner request 19.12): rows a third lower, so more players
+       are seen without scrolling. Opt in with class="data-table data-table-compact". */
+    .data-table-compact td {
+        padding-block: 0.25rem;
+    }
     .data-table tbody tr:last-child td {
         border-bottom: 0;
     }

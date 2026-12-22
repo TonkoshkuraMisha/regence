@@ -21,6 +21,8 @@ import {useClassics} from './trainerGame';
 import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
+import {uciSquares} from '../../services/uci';
+import {letterColor} from '../chessboard/boardUtils';
 
 /** Questions in one QuizGame attempt; 10 points for a correct answer. */
 export const QUIZ_ROUNDS = 10;
@@ -54,7 +56,7 @@ function makeQuiz(kind: QuizKind, games: ClassicGame[], pool: string[], seed: nu
         const q = exchangeQuestion(pool, seed * 97 + index);
         if (!q) return null;
         return {
-            fen: q.fen, orientation: q.fen.split(' ')[1] === 'w' ? 'white' : 'black', highlights: [q.square],
+            fen: q.fen, orientation: letterColor(q.fen.split(' ')[1]), highlights: [q.square],
             prompt: 'trainers.calc.exchangePrompt', params: {square: q.square}, answer: q.answer,
             options: (['win', 'equal', 'lose'] as const).map((id) => ({id, label: `trainers.calc.exchange.${id}` as MessageKey})),
         };
@@ -226,10 +228,10 @@ export function ChecksGame({seed, onFinish}: Omit<TrainerGameProps, 'level'>) {
         setReview(null);
     };
     const arrows: BoardArrow[] = review
-        ? [...review.found.map((m) => ({from: m.slice(0, 2), to: m.slice(2, 4), color: 'green' as const})),
-            ...review.missed.map((m) => ({from: m.slice(0, 2), to: m.slice(2, 4), color: 'yellow' as const})),
-            ...review.wrong.map((m) => ({from: m.slice(0, 2), to: m.slice(2, 4), color: 'red' as const}))]
-        : marked.map((m) => ({from: m.slice(0, 2), to: m.slice(2, 4), color: 'blue' as const}));
+        ? [...review.found.map((m) => ({...uciSquares(m), color: 'green' as const})),
+            ...review.missed.map((m) => ({...uciSquares(m), color: 'yellow' as const})),
+            ...review.wrong.map((m) => ({...uciSquares(m), color: 'red' as const}))]
+        : marked.map((m) => ({...uciSquares(m), color: 'blue' as const}));
 
     return (
         <div className="flex flex-col gap-3" data-testid="checks-game">

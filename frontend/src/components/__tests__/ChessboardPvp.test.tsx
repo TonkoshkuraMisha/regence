@@ -78,7 +78,8 @@ async function emitAct(event: string, data: any) {
     });
 }
 
-function renderBoard(fetchHandlers: Record<string, () => unknown> = {}) {
+// Spectating starts as the board's own request (the "Viewing" page's route state): only the asking tab takes spectate_started (39.99).
+function renderBoard(fetchHandlers: Record<string, () => unknown> = {}, routeState: unknown = null) {
     vi.stubGlobal('fetch', mockFetchRouter({
         '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
         '/profile/matchmaking/queue': () => [],
@@ -87,7 +88,7 @@ function renderBoard(fetchHandlers: Record<string, () => unknown> = {}) {
         ...fetchHandlers,
     }));
     return render(
-        <MemoryRouter initialEntries={['/']}>
+        <MemoryRouter initialEntries={[{pathname: '/', state: routeState}]}>
             <Chessboard/>
         </MemoryRouter>,
     );
@@ -530,10 +531,10 @@ describe('game chat height (task 44.3)', () => {
         expect(screen.getByPlaceholderText('Write a message…')).toBeInTheDocument();
     });
 
-    it('no blank strip above the chat: the empty premove bar keeps its place on the Moves tab only (owner request 09.12)', async () => {
+    it('no blank strip above the moves or the chat while no premove is set (owner requests 09.12 and 19.12)', async () => {
         renderBoard();
         await emitAct('match_found', MATCH);
-        expect(screen.getByTestId('premove-bar')).toHaveClass('invisible');     // Moves: the place is kept
+        expect(screen.queryByTestId('premove-bar')).toBeNull();                 // Moves: the list takes the place
         fireEvent.click(screen.getByTestId('side-tab-chat'));
         expect(screen.queryByTestId('premove-bar')).toBeNull();
         // The wide chat reads at 16 px (owner request 09.12); the feed and the input both.
@@ -551,7 +552,7 @@ describe('spectator', () => {
     };
 
     it('cannot write in the chat, move pieces and does not see the sandbox buttons', async () => {
-        renderBoard();
+        renderBoard({}, {spectate: SPECTATE.game_id});
         await emitAct('spectate_started', SPECTATE);
 
         expect(screen.getByText('Spectators can only read the chat.')).toBeInTheDocument();
@@ -566,7 +567,7 @@ describe('spectator', () => {
     });
 
     it('the start of one\'s own game ends spectating on the server', async () => {
-        renderBoard();
+        renderBoard({}, {spectate: SPECTATE.game_id});
         await emitAct('spectate_started', SPECTATE);
         await emitAct('match_found', MATCH);
 
@@ -832,6 +833,61 @@ describe('back to the tournament after an arena game (owner request 13.12.2026)'
         const link = screen.getByTestId('back-to-arena');
         expect(link).toHaveAttribute('href', '/arenas/12');
         expect(link).toHaveTextContent('Back to the tournament');
+    });
+
+    // Owner request 19.12.2026 (after the reference sites): during and after an arena game the column beside the board
+    // shows the tournament - its place, the score against this opponent, the standings - and the bars the places.
+    it('an arena game shows its tournament instead of the lobby, and the places beside the names', async () => {
+        const now = Date.now();
+        const arena12 = {
+            id: 12, status: 'running', format: 'arena', base_time_ms: 180_000, increment_ms: 2000,
+            starts_at: new Date(now - 600_000).toISOString(), ends_at: new Date(now + 1_800_000).toISOString(),
+            standings: [
+                {place: 1, username: 'Leader', score: 8, games: 4, wins: 4, fire: true, rating: 1900},
+                {place: 2, username: 'Rival', score: 4, games: 3, wins: 2, fire: false, rating: 1510},
+                {place: 3, username: 'TestPlayer', score: 2, games: 2, wins: 1, fire: false, rating: 1500},
+            ],
+            me: {username: 'TestPlayer', joined: true, waiting: false, current_game_id: 5,
+                versus: {username: 'Rival', mine: 1, theirs: 0.5}},
+        };
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true}), '/arenas/12': () => arena12});
+        await emitAct('match_found', {...MATCH, arena_id: 12});
+
+        const panel = await screen.findByTestId('arena-game-panel');
+        expect(screen.queryByTestId('lobby-tab-lobby')).toBeNull();
+        expect(screen.getByTestId('arena-game-panel-link')).toHaveAttribute('href', '/arenas/12');
+        expect(screen.getByTestId('arena-game-panel-place')).toHaveTextContent('Your place: 3 of 3, 2 pts');
+        expect(screen.getByTestId('arena-game-panel-versus')).toHaveTextContent('Against Rival in this tournament: 1 : ½');
+        expect(screen.getByTestId('arena-game-panel-my-row')).toHaveTextContent('TestPlayer');
+        expect(screen.getByTestId('arena-game-panel-opponent-row')).toHaveTextContent('Rival');
+        expect(panel).toHaveTextContent('Leader');
+        expect(screen.getAllByTestId('player-bar-place').map((el) => el.textContent).sort()).toEqual(['#2', '#3']);
+
+        // After the game: the way back, and "Pause" - the same table without looking for the next opponent.
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+        expect(screen.getByTestId('arena-game-panel')).toBeInTheDocument();
+        expect(screen.getByTestId('arena-pause')).toHaveAttribute('href', '/arenas/12');
+    });
+
+    it('"Pause" goes back to the table without a search for the next opponent', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [], '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({...MATCH, active: true}),
+        }));
+        const ArenaRoute = () => <div data-testid="arena-route">{JSON.stringify(useLocation().state)}</div>;
+        render(
+            <MemoryRouter initialEntries={['/']}>
+                <Routes>
+                    <Route path="/" element={<Chessboard/>}/>
+                    <Route path="/arenas/:arenaId" element={<ArenaRoute/>}/>
+                </Routes>
+            </MemoryRouter>,
+        );
+        await emitAct('match_found', {...MATCH, arena_id: 12});
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+        await act(async () => { fireEvent.click(screen.getByTestId('arena-pause')); });
+        expect(JSON.parse(screen.getByTestId('arena-route').textContent ?? '')).toEqual({fromGame: true});
     });
 
     it('a game outside an arena has no such link', async () => {

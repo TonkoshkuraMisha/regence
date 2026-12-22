@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.fair_play import forbid_engine_help_during_game
 from src.api.rate_limit import rate_limit, section_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -108,13 +109,13 @@ async def _archive_record(game_id: int, db: AsyncSession) -> c960.Record:
 
 
 @router.get("/archive/{game_id}", response_model=None, dependencies=SECTION_LIMIT)
-async def archive_game(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def archive_game(game_id: RowId, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A finished Fischer game for the archive viewer: positions after every ply (Shredder-FEN), moves and the result."""
     return (await _archive_record(game_id, db)).view(game_id)
 
 
 @router.get("/archive/{game_id}/analysis", response_model=None, dependencies=BOT_DEPENDENCIES)
-async def archive_analysis(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def archive_analysis(game_id: RowId, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Engine evaluation of every position of a finished Fischer game (centipawns for White). Engine work: the same limit as
     /bots/move and the fair-play rule; engine busy or unavailable - 503.

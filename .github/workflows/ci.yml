@@ -246,6 +246,13 @@ jobs:
             "from src.services.bots.base import resolve_stockfish_path as r; assert r(), 'no stockfish'; print(r())"
           docker compose -f docker-compose.prod.yml ps worker | grep -q "Up"
           docker compose -f docker-compose.prod.yml ps worker-notify | grep -q "Up"   # letters and Web Push (39.22)
+          # beat keeps its schedule on the beat_state volume (F-15): it is up and the unprivileged process wrote the file.
+          docker compose -f docker-compose.prod.yml ps beat | grep -q "Up"
+          for i in $(seq 1 20); do
+            docker compose -f docker-compose.prod.yml exec -T beat sh -c 'ls /var/lib/regence-beat/celerybeat-schedule*' && break
+            sleep 3
+          done
+          docker compose -f docker-compose.prod.yml exec -T beat sh -c 'ls /var/lib/regence-beat/celerybeat-schedule*'
           # The puzzle import runs beside the site, nothing waits for it (45.20); it still has to succeed.
           docker compose -f docker-compose.prod.yml wait puzzles
           test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose -f docker-compose.prod.yml ps -a -q puzzles)")" = "0"
@@ -255,6 +262,16 @@ jobs:
           if curl -fsS http://localhost:8080/metrics | grep -q "regence_"; then
             echo "/metrics is exposed through nginx"; exit 1
           fi
+
+      # The API replaced on a deploy is reached through nginx within 5 s, even while Docker's DNS answers SERVFAIL for
+      # the name (task 39.109: nginx's default resolver_timeout kept the old address for 27 s on the 0.19.25 deploy).
+      - name: nginx reaches a replaced API quickly
+        run: bash scripts/ci/nginx_dns_failover.sh
+
+      # The server's update script on the running stack, with new image ids for the API and web: the site answers again
+      # within 5 s (task 39.113: a plain `up -d` left it 17 s without an answer on the 0.19.26 deploy).
+      - name: An update keeps the site answering
+        run: bash scripts/ci/redeploy_gap.sh
 
       # The backup service takes a DB snapshot at start; an on-demand snapshot and its restore into a throwaway side
       # server must pass - otherwise broken backups would only be discovered on the day of an outage.

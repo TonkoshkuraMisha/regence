@@ -6,6 +6,7 @@
 import {Chess} from 'chess.js';
 import type {Square} from 'chess.js';
 import {rng} from './vision';
+import {uciMove} from '../services/uci';
 
 export const VALUES: Record<string, number> = {p: 100, n: 300, b: 300, r: 500, q: 900, k: 20000};
 
@@ -245,7 +246,7 @@ export function compareQuestion(
         if (best !== stop.move || others.length === 0) continue;
         const [other, otherCp] = others[Math.floor(next() * others.length)];
         const board = new Chess();
-        for (const uci of game.moves.slice(0, stop.ply)) board.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+        for (const uci of game.moves.slice(0, stop.ply)) board.move(uciMove(uci));
         const options: [string, string] = next() < 0.5 ? [best, other] : [other, best];
         return {fen: board.fen(), best, other, bestCp, otherCp, options};
     }
@@ -254,7 +255,7 @@ export function compareQuestion(
 
 /** SAN of UCI move in FEN position. */
 export function sanOf(fen: string, uci: string): string {
-    return new Chess(fen).move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]}).san;
+    return new Chess(fen).move(uciMove(uci)).san;
 }
 
 export function evalQuestion(games: { moves: string[]; evals: number[] }[], seed: number): EvalQuestion | null {
@@ -266,7 +267,7 @@ export function evalQuestion(games: { moves: string[]; evals: number[] }[], seed
         const answer = evalVerdict(game.evals[ply - 1]);
         if (!answer) continue;
         const board = new Chess();
-        for (const uci of game.moves.slice(0, ply)) board.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+        for (const uci of game.moves.slice(0, ply)) board.move(uciMove(uci));
         return {fen: board.fen(), cp: game.evals[ply - 1], answer};
     }
     return null;

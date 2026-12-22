@@ -16,7 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import enforce_rate_limit, rate_limit
+from src.api.route_params import BodyInt, RowId
 from src.core.errors import ApiError, DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.moderation import Report
@@ -42,11 +44,11 @@ class ReportIn(BaseModel):
     reason: str = Field(..., pattern="^(cheating|abuse|spam|other)$")
     comment: str | None = Field(None, max_length=300)
     message_text: str | None = Field(None, max_length=300)
-    game_id: int | None = None
+    game_id: BodyInt | None = None
     # A message in a study room (task 46.2): the room code (study_room.create) instead of a game id.
     study_code: str | None = Field(None, pattern=r"^[A-Za-z0-9]{8}$")
     # A line of a tournament chat (13.12.2026): the arena whose chat it is (src/services/arena_chat.py).
-    arena_id: int | None = Field(None, ge=1)
+    arena_id: int | None = Field(None, ge=1, le=MAX_NUMERIC_ID)
 
 
 class TranslationIn(BaseModel):
@@ -62,7 +64,7 @@ class AppealIn(BaseModel):
 
 
 class DecisionAppealIn(BaseModel):
-    report_id: int
+    report_id: BodyInt
     comment: str | None = Field(None, max_length=300)
 
 
@@ -113,7 +115,7 @@ async def _report_limit(user: User) -> None:
 
 
 @router.get("/transparency", response_model=None)
-async def transparency_report(days: int = Query(moderation_report.TRANSPARENCY_PERIODS[0]),
+async def transparency_report(days: int = Query(moderation_report.TRANSPARENCY_PERIODS[0], le=MAX_NUMERIC_ID),
                               db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     The anonymous moderation report (DSA arts. 15, 24) for one of moderation_report.TRANSPARENCY_PERIODS (30 or 365
@@ -187,7 +189,8 @@ async def create_decision_appeal(payload: DecisionAppealIn, db: AsyncSession = D
 @router.get("/queue", response_model=None)
 async def review_queue(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     _moderator(user)
-    return {"reports": await moderation.queue(db)}
+    reports, total = await moderation.queue(db)
+    return {"reports": reports, "total": total}
 
 
 @router.get("/log", response_model=None)
@@ -221,7 +224,7 @@ async def product_report(days: int = Query(30, ge=1, le=METRICS_MAX_DAYS), db: A
 
 
 @router.post("/reports/{report_id}/resolve", response_model=None)
-async def resolve_report(report_id: int, payload: ResolveIn, db: AsyncSession = Depends(get_db),
+async def resolve_report(report_id: RowId, payload: ResolveIn, db: AsyncSession = Depends(get_db),
                          user: User = Depends(get_current_user)) -> JsonObject:
     try:
         item = await moderation.resolve(db, user, report_id, payload.action, payload.note)

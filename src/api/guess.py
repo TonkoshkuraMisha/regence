@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import rate_limit
+from src.api.route_params import RowId
 from src.core.errors import ApiError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -59,21 +60,21 @@ async def next_position(
 
 
 @router.get("/position/{position_id}", response_model=None)
-async def get_position(position_id: int, candidates: bool = Query(default=False),
+async def get_position(position_id: RowId, candidates: bool = Query(default=False),
                        db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A position by id (a jump from the game viewer); candidates - add options to choose from."""
     return await guess_service.payload(db, await _position(db, position_id), candidates)
 
 
 @router.get("/game/{game_id}", response_model=None)
-async def positions_of_game(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def positions_of_game(game_id: RowId, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The selected moments of a game - for the "Guess the move" button in the game viewer; an empty list means no button."""
     positions = await guess_service.game_positions(db, game_id)
     return {"positions": [{"id": p.id, "ply": p.ply, "series_id": p.series_id} for p in positions]}
 
 
 @router.get("/game/{game_id}/quiz", response_model=None)
-async def game_quiz(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def game_quiz(game_id: RowId, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Questions after a "whole" game (who won, the key moment, the mate): option codes without answers."""
     quiz = await guess_service.game_quiz(db, game_id)
     if quiz is None:
@@ -82,7 +83,7 @@ async def game_quiz(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObj
 
 
 @router.post("/game/{game_id}/quiz", response_model=None)
-async def check_game_quiz(game_id: int, payload: QuizRequest, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def check_game_quiz(game_id: RowId, payload: QuizRequest, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Checking the answers to the post-game questions: the score, what is correct and the correct answers."""
     quiz = await guess_service.game_quiz(db, game_id)
     if quiz is None:
@@ -102,7 +103,7 @@ async def games_with_positions(
 
 
 @router.get("/position/{position_id}/hint", response_model=None)
-async def get_hint(position_id: int, step: int = Query(default=1, ge=1, le=3),
+async def get_hint(position_id: RowId, step: int = Query(default=1, ge=1, le=3),
                    db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A tiered hint (1 - a nudge, 2 - the piece, 3 - the arrow of the master's move); each one costs a penalty in the
     answer."""
@@ -110,7 +111,8 @@ async def get_hint(position_id: int, step: int = Query(default=1, ge=1, le=3),
 
 
 @router.post("/position/{position_id}/answer", response_model=None)
-async def answer(position_id: int, payload: AnswerRequest, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def answer(position_id: RowId, payload: AnswerRequest, request: Request,
+                 db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The player's answer; the answer of a logged-in player changes the position rating (src/services/guess.py)."""
     position = await _position(db, position_id)
     board = chess.Board(position.fen)

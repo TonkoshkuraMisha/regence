@@ -222,7 +222,7 @@ async def test_old_cached_analysis_is_not_served(client, db_session):
     db_session.add_all([white, black])
     await db_session.commit()
     old = {"engine": "x", "white": {}, "black": {}, "moves": [{"ply": 1}, {"ply": 2}]}
-    game = Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED,
+    game = Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED, result="*",
                 pgn='[Result "*"]\n\n1. e4 e5 *', analysis_json=json.dumps(old))
     db_session.add(game)
     await db_session.commit()

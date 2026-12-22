@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/components/watch/WatchPage.tsx ---
 // "Watch" (task 16.3): "Game of the day", games in progress (watch - spectator mode on the main board), masters'
-// archive with filters by player, years, opening and result, "fun collections".
+// archive with filters by player, years, opening and result, "fun collections". A wide window gets the whole width: games
+// between people in two columns, more bot diagrams in a row (owner request 19.12: lists seen without scrolling).
 // Data - services/watch.ts (/api/v1/watch/* and /profile/games/live; open without sign-in). Route /watch (App.tsx);
 // the "Watch" button opens the main board with state.spectate = the game id.
 // Internal blocks: Live - games in progress between people (loaded once) and against bots (a live diagram of each,
@@ -125,10 +126,12 @@ function PeopleGames({noBots}: { noBots: boolean }) {
         return noBots ? <p className="text-sm text-boxwood/70" data-testid="watch-live-empty">{t('watch.noLive')}</p> : null;
     }
     return (
-        <ul className="flex flex-col gap-1" data-testid="watch-live">
+        <ul className="grid gap-1 xl:grid-cols-2" data-testid="watch-live">
             {games.map((g) => (
                 <li key={g.game_id} className="flex flex-wrap items-center justify-between gap-2 bg-black/30 rounded px-3 py-2 text-sm">
-                    <span>{g.white_username} ({g.white_rating}) — {g.black_username} ({g.black_rating})</span>
+                    <span>
+                        {g.white_username} ({g.white_rating}{g.white_provisional ? '?' : ''}) — {g.black_username} ({g.black_rating}{g.black_provisional ? '?' : ''})
+                    </span>
                     <span className="flex items-center gap-3">
                         <span className="text-xs text-boxwood/70">{Math.round(g.base_time_ms / 60000)}+{Math.round(g.increment_ms / 1000)} · <Eye size={12} className="inline"/> {g.spectators_count}</span>
                         <button type="button" onClick={() => navigate('/', {state: {spectate: g.game_id}})}
@@ -240,7 +243,7 @@ export function WatchPage() {
     }, []);
 
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="watch-page">
+        <div className="w-full max-w-4xl xl:max-w-7xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="watch-page">
             <header className="flex items-center gap-2">
                 <Eye className="text-amber-400"/>
                 <h1 className="text-2xl font-bold text-amber-200">{t('watch.title')}</h1>

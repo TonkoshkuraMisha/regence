@@ -34,6 +34,8 @@ import smtplib
 from email.message import EmailMessage
 from typing import Literal
 
+from celery.exceptions import SoftTimeLimitExceeded
+
 from src.core.config import settings
 from src.core.executors import run_network
 from src.db.session import AsyncSessionLocal
@@ -218,6 +220,8 @@ async def _suppressed(to: str) -> bool:
     try:
         async with AsyncSessionLocal() as db:
             return await mail_suppression.is_suppressed(db, to)
+    except SoftTimeLimitExceeded:
+        raise  # a Celery task's time is up (task 39.98): not this step's failure to carry on past
     except Exception:  # noqa: BLE001 - logged; the letter is sent unchecked rather than lost
         logger.exception("mail suppression check failed; sending unchecked")
         return False

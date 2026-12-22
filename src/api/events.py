@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
+from src.api.route_params import BodyCount, BodyInt, RowId
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -57,31 +58,31 @@ class EventIn(BaseModel):
     format: event_rules.EventFormat
     title: str = Field(..., max_length=event_rules.TITLE_LENGTH[1] * 2)
     description: str = Field("", max_length=event_rules.DESCRIPTION_MAX * 2)
-    base_time_ms: int = Field(..., ge=0)
-    increment_ms: int = Field(0, ge=0)
+    base_time_ms: BodyCount
+    increment_ms: BodyCount = 0
     starts_at: datetime
-    max_players: int = Field(..., ge=0)
-    minutes: int = Field(0, ge=0)
-    rounds: int = Field(0, ge=0)
+    max_players: BodyCount
+    minutes: BodyCount = 0
+    rounds: BodyCount = 0
     audience: Literal["open", "club", "team", "invited", "code"] = "open"
-    audience_ref: int | None = None
+    audience_ref: BodyInt | None = None
     invites: list[Annotated[str, Field(max_length=64)]] = Field([], max_length=max(event_rules.FORMAT_MAX_PLAYERS.values()))
-    checkin_minutes: int = Field(0, ge=0)
-    late_rounds: int | None = Field(None, ge=0)
-    round_gap_s: int = Field(0, ge=0)
+    checkin_minutes: BodyCount = 0
+    late_rounds: BodyCount | None = None
+    round_gap_s: BodyCount = 0
     tiebreaks: list[Annotated[str, Field(max_length=32)]] = Field([], max_length=8)
 
 
 class RemoveIn(BaseModel):
     """The organiser removes a player: their entry (from GET /players) and the reason code (events.REMOVE_REASONS)."""
-    entry: int
+    entry: BodyInt
     reason: str = Field(..., max_length=16)
 
 
 class PairIn(BaseModel):
     """Two entries (from GET /players) the organiser keeps apart or lets meet again (task 47.3c)."""
-    first: int
-    second: int
+    first: BodyInt
+    second: BodyInt
 
 
 class JoinIn(BaseModel):
@@ -112,7 +113,7 @@ async def listing(scope: Literal["open", "for_me", "mine"] = Query("open"), user
 
 
 @router.post("/{event_id}/cancel", response_model=None)
-async def cancel(event_id: int, user: User = Depends(get_current_user),
+async def cancel(event_id: RowId, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The organiser cancels the tournament before its start; its players are told (task 47.5)."""
     try:
@@ -122,7 +123,7 @@ async def cancel(event_id: int, user: User = Depends(get_current_user),
 
 
 @router.post("/{event_id}/remove", response_model=None)
-async def remove(event_id: int, payload: RemoveIn, user: User = Depends(get_current_user),
+async def remove(event_id: RowId, payload: RemoveIn, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The organiser removes a player with a reason; the action goes to the log the players see (task 47.5)."""
     try:
@@ -132,7 +133,7 @@ async def remove(event_id: int, payload: RemoveIn, user: User = Depends(get_curr
 
 
 @router.get("/{event_id}/players", response_model=None)
-async def players(event_id: int, user: User = Depends(get_current_user),
+async def players(event_id: RowId, user: User = Depends(get_current_user),
                   db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The organiser's list of entered players, to remove one (task 47.5)."""
     try:
@@ -142,7 +143,7 @@ async def players(event_id: int, user: User = Depends(get_current_user),
 
 
 @router.post("/{event_id}/forbidden-pairs", response_model=None)
-async def forbid_pair(event_id: int, payload: PairIn, user: User = Depends(get_current_user),
+async def forbid_pair(event_id: RowId, payload: PairIn, user: User = Depends(get_current_user),
                       db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The organiser keeps two players of their Swiss apart (task 47.3c); returns the organiser's list."""
     try:
@@ -152,7 +153,7 @@ async def forbid_pair(event_id: int, payload: PairIn, user: User = Depends(get_c
 
 
 @router.post("/{event_id}/forbidden-pairs/remove", response_model=None)
-async def allow_pair(event_id: int, payload: PairIn, user: User = Depends(get_current_user),
+async def allow_pair(event_id: RowId, payload: PairIn, user: User = Depends(get_current_user),
                      db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The organiser lets two players of their Swiss meet again (task 47.3c); returns the organiser's list."""
     try:
@@ -162,7 +163,7 @@ async def allow_pair(event_id: int, payload: PairIn, user: User = Depends(get_cu
 
 
 @router.get("/{event_id}/log", response_model=None)
-async def log(event_id: int, user: User = Depends(get_current_user),
+async def log(event_id: RowId, user: User = Depends(get_current_user),
               db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The organiser's log, for the organiser and the tournament's players (task 47.5)."""
     try:
@@ -172,7 +173,7 @@ async def log(event_id: int, user: User = Depends(get_current_user),
 
 
 @router.get("/{event_id}", response_model=None)
-async def card(event_id: int, user: User | None = Depends(optional_user),
+async def card(event_id: RowId, user: User | None = Depends(optional_user),
                db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The card of a tournament, open to guests too; a signed-in viewer also learns whether they may enter."""
     try:
@@ -182,7 +183,7 @@ async def card(event_id: int, user: User | None = Depends(optional_user),
 
 
 @router.post("/{event_id}/join", response_model=None)
-async def join(event_id: int, payload: JoinIn | None = None, user: User = Depends(get_current_user),
+async def join(event_id: RowId, payload: JoinIn | None = None, user: User = Depends(get_current_user),
                db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Enter a tournament its audience lets in (task 47.2)."""
     try:
@@ -192,7 +193,7 @@ async def join(event_id: int, payload: JoinIn | None = None, user: User = Depend
 
 
 @router.post("/{event_id}/check-in", response_model=None)
-async def check_in(event_id: int, user: User = Depends(get_current_user),
+async def check_in(event_id: RowId, user: User = Depends(get_current_user),
                    db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Confirm presence before the start of a tournament with check-in (task 47.4)."""
     try:
@@ -202,7 +203,7 @@ async def check_in(event_id: int, user: User = Depends(get_current_user),
 
 
 @router.post("/{event_id}/leave", response_model=None)
-async def leave(event_id: int, user: User = Depends(get_current_user),
+async def leave(event_id: RowId, user: User = Depends(get_current_user),
                 db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Leave a tournament: before the start the seat is freed, after it no new pairing (task 47.4)."""
     try:
@@ -212,7 +213,7 @@ async def leave(event_id: int, user: User = Depends(get_current_user),
 
 
 @router.post("/{event_id}/skip", response_model=None)
-async def skip(event_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def skip(event_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Sit out the next round of a Swiss for half a point (task 47.4b)."""
     try:
         return await service.skip(db, event_id, user, True)
@@ -221,7 +222,7 @@ async def skip(event_id: int, user: User = Depends(get_current_user), db: AsyncS
 
 
 @router.delete("/{event_id}/skip", response_model=None)
-async def unskip(event_id: int, user: User = Depends(get_current_user),
+async def unskip(event_id: RowId, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Take back the request to sit out the next round."""
     try:

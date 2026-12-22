@@ -101,6 +101,28 @@ export const ALL_TIME_CONTROLS: TimeControlOption[] = TIME_CONTROLS.flatMap(g =>
 export const DEFAULT_TIME_CONTROL: TimeControlOption =
     ALL_TIME_CONTROLS.find(o => o.id === 'blitz-3+2') || ALL_TIME_CONTROLS[0];
 
+/** Milliseconds in a minute and in a second, for a control given in minutes and seconds. */
+const MS_PER_MINUTE = 60_000;
+const MS_PER_SECOND = 1000;
+
+/**
+ * A control given in minutes and seconds (the board's choice, a wizard's form) as the server's whole milliseconds
+ * (task 48.13, step 49: the board, a tournament game's check, the manual option's category and the event wizard each
+ * converted it by hand).
+ */
+export function controlMs(baseMinutes: number, incSeconds: number): { baseMs: number; incrementMs: number } {
+    return {baseMs: Math.round(baseMinutes * MS_PER_MINUTE), incrementMs: Math.round(incSeconds * MS_PER_SECOND)};
+}
+
+/**
+ * The same control as the server's request fields base_time_ms and increment_ms (task 48.13, step 75): a saved bot game,
+ * a private invitation, a custom tournament.
+ */
+export function controlFields(baseMinutes: number, incSeconds: number): { base_time_ms: number; increment_ms: number } {
+    const {baseMs, incrementMs} = controlMs(baseMinutes, incSeconds);
+    return {base_time_ms: baseMs, increment_ms: incrementMs};
+}
+
 /**
  * Control category - the same rule as on the server (src/services/rating.classify_time_control): duration estimate
  * "base + 40 x increment"; bullet - up to 3 minutes, blitz - up to 8, rapid - up to 25, beyond that classical.

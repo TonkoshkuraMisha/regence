@@ -17,6 +17,7 @@ import type {UiMessage} from '../../i18n';
 import {ladderOpponentName} from '../../config/players';
 import {getToken} from '../../services/authToken';
 import {buttonClasses} from '../ui/Button';
+import type {ColorPref} from './boardUtils';
 
 export interface LadderPanelProps {
     /** A game (against a human or a bot) is already in progress: a new one cannot be started. */
@@ -54,7 +55,7 @@ export function LadderPanel({playDisabled, onStart, lastOutcome}: LadderPanelPro
         load();
     }, [load, lastOutcome]);
 
-    const start = async (color: 'white' | 'black' | 'random') => {
+    const start = async (color: ColorPref) => {
         if (!token) return;
         setStarting(true);
         try {

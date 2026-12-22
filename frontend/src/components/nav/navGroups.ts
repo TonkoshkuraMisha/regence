@@ -9,6 +9,11 @@
 // "Tournaments" (with people - arenas and player tournaments; with bots - bot tournaments and the time machine) and "Other
 // modes". Every page keeps its address; only the order and the headings changed. The tournament pages share a tab strip
 // with the same two sides (TournamentTabs.tsx, built from the `tab` of these items).
+// Every group of six pages or more has headings since 16.12.2026 (owner decision, option "a": the Play group alone had
+// them, which read as asymmetric): Puzzles - Practice, Every day, Defence; School - Courses, Masters; Trainers - Every
+// day, Your level; Community - Rankings, Together. A group's own overview page ("All lessons", "All trainers", "Support
+// the project") stands last without a heading, below a rule. Watch (2 pages) and Tools (3) stay plain lists: a heading
+// over two rows is noise.
 // Pure data without network or state; drawn by MainNav.tsx (desktop dropdowns and the mobile panel).
 
 import type {GlyphName} from '../ui/glyphs/glyphArt';
@@ -35,20 +40,30 @@ export interface NavItem {
     noKid?: boolean;
     /** Shown only while the server has the feature switched on (GET /beta/config; custom tournaments, sprint 47). */
     feature?: keyof NavFeatures;
-    /** The heading the item stands under in its group (the Play group's three sections); none - the group has no headings. */
+    /** The heading the item stands under in its group; none - no heading (a plain group, or the overview page at its end). */
     section?: NavSectionId;
     /** A tournament page: the side of the tournament tab strip it belongs to (TournamentTabs.tsx). */
     tab?: TournamentSide;
 }
 
-/** The sections of the Play group, in display order (task 48.24). */
-export type NavSectionId = 'now' | 'tournaments' | 'other';
+/** The sections of the menu groups (Play since task 48.24, the other groups of six or more pages since 16.12.2026). */
+export type NavSectionId = 'now' | 'tournaments' | 'other' | 'practice' | 'puzzlesDaily' | 'defence' | 'courses'
+    | 'masters' | 'trainDaily' | 'level' | 'rankings' | 'together';
 
 /** The heading of each section. */
 export const NAV_SECTION_LABELS: Record<NavSectionId, MessageKey> = {
     now: 'nav.sections.now',
     tournaments: 'nav.sections.tournaments',
     other: 'nav.sections.other',
+    practice: 'nav.sections.practice',
+    puzzlesDaily: 'nav.sections.everyDay',
+    defence: 'nav.sections.defence',
+    courses: 'nav.sections.courses',
+    masters: 'nav.sections.masters',
+    trainDaily: 'nav.sections.everyDay',
+    level: 'nav.sections.level',
+    rankings: 'nav.sections.rankings',
+    together: 'nav.sections.together',
 };
 
 /** The two sides of the tournaments: against people, against bots. */
@@ -99,38 +114,39 @@ export const NAV_GROUPS: NavGroup[] = [
         id: 'puzzles', label: 'nav.groups.puzzles', glyph: 'burst',
         prefixes: ['/puzzles'],
         items: [
-            {to: '/puzzles', label: 'puzzles.modes.rated', glyph: MODE_GLYPHS.rated, state: {mode: 'rated'}},
-            {to: '/puzzles', label: 'puzzles.modes.daily', glyph: MODE_GLYPHS.daily, state: {mode: 'daily'}},
-            {to: '/puzzles', label: 'puzzles.modes.timed', glyph: MODE_GLYPHS.timed, state: {mode: 'timed'}, signedIn: true},
-            {to: '/puzzles', label: 'puzzles.modes.themes', glyph: MODE_GLYPHS.themes, state: {mode: 'themes'}},
-            {to: '/puzzles', label: 'puzzles.modes.defense', glyph: MODE_GLYPHS.defense, state: {mode: 'defense'}, signedIn: true},
-            {to: '/puzzles', label: 'puzzles.modes.save', glyph: MODE_GLYPHS.save, state: {mode: 'save'}},
-            {to: '/puzzles', label: 'puzzles.modes.personal', glyph: MODE_GLYPHS.personal, state: {mode: 'personal'}, signedIn: true},
+            {to: '/puzzles', label: 'puzzles.modes.rated', glyph: MODE_GLYPHS.rated, state: {mode: 'rated'}, section: 'practice'},
+            {to: '/puzzles', label: 'puzzles.modes.timed', glyph: MODE_GLYPHS.timed, state: {mode: 'timed'}, signedIn: true, section: 'practice'},
+            {to: '/puzzles', label: 'puzzles.modes.themes', glyph: MODE_GLYPHS.themes, state: {mode: 'themes'}, section: 'practice'},
+            {to: '/puzzles', label: 'puzzles.modes.daily', glyph: MODE_GLYPHS.daily, state: {mode: 'daily'}, section: 'puzzlesDaily'},
+            {to: '/puzzles', label: 'puzzles.modes.personal', glyph: MODE_GLYPHS.personal, state: {mode: 'personal'}, signedIn: true, section: 'puzzlesDaily'},
+            {to: '/puzzles', label: 'puzzles.modes.defense', glyph: MODE_GLYPHS.defense, state: {mode: 'defense'}, signedIn: true, section: 'defence'},
+            {to: '/puzzles', label: 'puzzles.modes.save', glyph: MODE_GLYPHS.save, state: {mode: 'save'}, section: 'defence'},
         ],
     },
     {
         id: 'learn', label: 'nav.groups.learn', glyph: 'chalkboard',
         prefixes: ['/learn', '/guess', '/champions'],
         items: [
-            {to: '/learn/course', label: 'nav.items.course', glyph: 'books'},
-            {to: '/learn/basics', label: 'nav.items.basics', glyph: 'block'},
-            {to: '/learn/mates', label: 'nav.items.mates', glyph: 'mate'},
-            {to: '/learn/endgames', label: 'nav.items.endgames', glyph: 'finish'},
-            {to: '/learn/classics', label: 'nav.items.classics', glyph: 'scroll'},
-            {to: '/guess', label: 'nav.items.guess', glyph: 'thought'},
-            {to: '/champions', label: 'nav.legends', glyph: 'laurel'},
-            {to: '/learn', label: 'learn.title', glyph: 'chalkboard'},
+            {to: '/learn/course', label: 'nav.items.course', glyph: 'books', section: 'courses'},
+            {to: '/learn/basics', label: 'nav.items.basics', glyph: 'block', section: 'courses'},
+            {to: '/learn/mates', label: 'nav.items.mates', glyph: 'mate', section: 'courses'},
+            {to: '/learn/endgames', label: 'nav.items.endgames', glyph: 'finish', section: 'courses'},
+            {to: '/learn/classics', label: 'nav.items.classics', glyph: 'scroll', section: 'masters'},
+            {to: '/guess', label: 'nav.items.guess', glyph: 'thought', section: 'masters'},
+            {to: '/champions', label: 'nav.legends', glyph: 'laurel', section: 'masters'},
+            {to: '/learn', label: 'nav.items.allLessons', glyph: 'chalkboard'},
         ],
     },
     {
         id: 'train', label: 'nav.groups.train', glyph: 'stairs',
         prefixes: ['/train', '/workout', '/programs', '/exam', '/repertoire'],
         items: [
-            {to: '/workout', label: 'nav.items.workout', glyph: 'clipboard'},
-            {to: '/programs', label: 'nav.items.programs', glyph: 'map'},
-            {to: '/exam', label: 'nav.items.exam', glyph: 'exam'},
-            {to: '/repertoire', label: 'nav.items.repertoire', glyph: 'tree'},
-            {to: '/train/games', label: 'nav.items.coachGames', glyph: 'whistle'},
+            {to: '/workout', label: 'nav.items.workout', glyph: 'clipboard', section: 'trainDaily'},
+            {to: '/programs', label: 'nav.items.programs', glyph: 'map', section: 'trainDaily'},
+            {to: '/exam', label: 'nav.items.exam', glyph: 'exam', section: 'level'},
+            {to: '/repertoire', label: 'nav.items.repertoire', glyph: 'tree', section: 'level'},
+            {to: '/train/games', label: 'nav.items.coachGames', glyph: 'whistle', section: 'level'},
+            {to: '/train/mating', label: 'nav.items.matingTechnique', glyph: 'finish', section: 'level'},
             {to: '/train', label: 'nav.items.allTrainers', glyph: 'stairs'},
         ],
     },
@@ -146,12 +162,12 @@ export const NAV_GROUPS: NavGroup[] = [
         id: 'community', label: 'nav.groups.community', glyph: 'pawns',
         prefixes: ['/leaderboard', '/teams', '/clubs', '/feed', '/messages', '/support'],
         items: [
-            {to: '/leaderboard', label: 'nav.items.leaderboard', glyph: 'ranking'},
-            {to: '/conferences', label: 'nav.items.conferences', glyph: 'flags'},
-            {to: '/teams', label: 'nav.items.teams', glyph: 'crest'},
-            {to: '/clubs', label: 'nav.items.clubs', glyph: 'clubhouse'},
-            {to: '/feed', label: 'nav.items.feed', glyph: 'feed', signedIn: true, noKid: true},
-            {to: '/messages', label: 'nav.items.messages', glyph: 'bubble', signedIn: true, noKid: true},
+            {to: '/leaderboard', label: 'nav.items.leaderboard', glyph: 'ranking', section: 'rankings'},
+            {to: '/conferences', label: 'nav.items.conferences', glyph: 'flags', section: 'rankings'},
+            {to: '/teams', label: 'nav.items.teams', glyph: 'crest', section: 'together'},
+            {to: '/clubs', label: 'nav.items.clubs', glyph: 'clubhouse', section: 'together'},
+            {to: '/feed', label: 'nav.items.feed', glyph: 'feed', signedIn: true, noKid: true, section: 'together'},
+            {to: '/messages', label: 'nav.items.messages', glyph: 'bubble', signedIn: true, noKid: true, section: 'together'},
             {to: '/support', label: 'nav.items.support', glyph: 'heart'},
         ],
     },

@@ -9,19 +9,28 @@ site's one rule of trust for a child (owner decision 9.1); from anyone else the 
 (text_hidden: the client shows "Find the move" / numbered options) and the kid still answers it (task 43.2). The names in
 the room (host, present players, answers, chat authors) of a child the viewer may not see are masked as in the site's
 tables (kid_mode.mask_hidden_players).
+Blocks (task 39.92, as every other channel): a block between a participant and the host closes the room to that
+participant - a poll, a chat line or an answer is study_room_not_found, which does not reveal the block, or
+contact_you_blocked to the one who blocked the host - checked before the room marks them present (a refused poll also
+drops them from those present); the host has no other way to remove a participant. Two participants with a block
+between them stay in the room but do not read each other's chat lines, and the host gets no answer of a player with a
+block between them (contact_rules.blocked_among, as the arena chat). The list of those present is not filtered, as an
+arena's is not.
 """
 
 import json
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, Strict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
+from src.api.route_params import BodyInt, RowId
 from src.core.errors import ApiError, DomainError
+from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.study import StudyMaterial
@@ -36,17 +45,25 @@ _ROOM_NAME_KEYS = ("host", "participants", "name", "from")
 MAX_LESSON_BYTES = 200_000
 MAX_STEPS = 60
 _CODES = {"study_room_not_found": status.HTTP_404_NOT_FOUND, "study_host_only": status.HTTP_403_FORBIDDEN,
-          "chat_kid_mode": status.HTTP_403_FORBIDDEN,
+          "chat_kid_mode": status.HTTP_403_FORBIDDEN, "contact_you_blocked": status.HTTP_403_FORBIDDEN,
           "writing_banned": status.HTTP_403_FORBIDDEN, "study_room_full": status.HTTP_409_CONFLICT}
 
 
 async def _shown(db: AsyncSession, user: User, data: JsonObject) -> JsonObject:
     """
-    The room as this player may see it (every answer carries the whole room, not only the poll - task 39.15): a child
+    The room as this player may see it (every answer carries the whole room, not only the poll - task 39.15): no chat
+    line or answer of a player with a block between them and the viewer (task 39.92; the author's id never leaves); a child
     gets no chat and, from a host the child does not follow, the question without its text (task 43.2); the name of a
     child the viewer may not see is masked wherever the room shows one. host_id never leaves the server.
     """
     host_id = data.pop("host_id", None)
+    chat = data.get("chat", [])
+    # The host's answers are keyed by the player's id (study_room.answer) until they are re-keyed by position below.
+    authors = {line["from_id"] for line in chat} | {int(player) for player in data.get("answers", {})}
+    blocked = await contact_rules.blocked_among(db, user.id, authors - {user.id, None})
+    data["chat"] = [{k: v for k, v in line.items() if k != "from_id"} for line in chat if line["from_id"] not in blocked]
+    if "answers" in data:
+        data["answers"] = {player: item for player, item in data["answers"].items() if int(player) not in blocked}
     if kid_mode.is_kid(user):
         data = {**data, "chat": []}
         question = data.get("question")
@@ -66,6 +83,23 @@ async def _shown(db: AsyncSession, user: User, data: JsonObject) -> JsonObject:
     return data
 
 
+async def _refuse_blocked(db: AsyncSession, user: User, host_id: int) -> None:
+    """
+    Task 39.92: a block between a participant and the host closes the room to the participant - study_room_not_found
+    (the block stays unsaid) or contact_you_blocked to the one who blocked the host. The host is never refused.
+    """
+    if host_id == user.id:
+        return
+    refusal = await contact_rules.block_refusal(db, user.id, host_id, "study_room_not_found")
+    if refusal is not None:
+        raise DomainError(refusal)
+
+
+async def _admit(db: AsyncSession, user: User, code: str) -> None:
+    """_refuse_blocked before a participant writes (a chat line, an answer); the poll runs it on the room it loads."""
+    await _refuse_blocked(db, user, await room.host_of(code))
+
+
 def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST))
 
@@ -83,17 +117,22 @@ class ChatIn(BaseModel):
     text: str = Field(..., max_length=room.MAX_TEXT)
 
 
+# A choice's index or an answer as a whole JSON number (not "1" or 1.0), within PostgreSQL's INTEGER (task 39.95).
+StrictBodyInt = Annotated[BodyInt, Strict()]
+
+
 class QuestionIn(BaseModel):
     kind: str = Field(..., pattern="^(move|choice)$")
     prompt: str = Field("", max_length=room.MAX_TEXT)
     options: list[str] = Field(default_factory=list, max_length=room.MAX_OPTIONS)
-    correct: int | list[str]
+    # A choice's index, or the right moves in UCI - as many as a position can have legal moves (task 39.93).
+    correct: StrictBodyInt | Annotated[list[Annotated[str, Field(max_length=5)]], Field(max_length=room.MAX_CORRECT_MOVES)]
     seconds: int = Field(60, ge=10, le=600)
 
 
 class AnswerIn(BaseModel):
     # A choice's index or a UCI move - the service checks it against the question and the board (task 39.62).
-    answer: StrictInt | Annotated[str, Field(max_length=5)]
+    answer: StrictBodyInt | Annotated[str, Field(max_length=5)]
 
 
 class MaterialIn(BaseModel):
@@ -130,7 +169,7 @@ async def save_material(payload: MaterialIn, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/materials/{material_id}", response_model=None)
-async def get_material(material_id: int, db: AsyncSession = Depends(get_db),
+async def get_material(material_id: RowId, db: AsyncSession = Depends(get_db),
                        user: User = Depends(get_current_user)) -> JsonObject:
     material = await db.get(StudyMaterial, material_id)
     if material is None or material.owner_id != user.id:
@@ -139,11 +178,12 @@ async def get_material(material_id: int, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/{code}", response_model=None)
-async def poll_room(code: str, response: Response, since: int = Query(0, ge=0),
+async def poll_room(code: str, response: Response, since: int = Query(0, ge=0, le=MAX_NUMERIC_ID),
                     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject | None:
     """The room state; version unchanged - 204 without a body (participants poll once a second)."""
     try:
-        data = await room.poll(code, user.id, user.username, since)
+        data = await room.poll(code, user.id, user.username, since,
+                               admit=lambda host_id: _refuse_blocked(db, user, host_id))
     except DomainError as exc:
         raise _http(exc) from None
     if data is None:
@@ -170,6 +210,7 @@ async def chat(code: str, payload: ChatIn, user: User = Depends(get_current_user
         # chat is not stored, so an insulting line is refused with text_offensive and can be rewritten).
         moderation.ensure_may_write(user)
         civility.refuse_offensive(payload.text)
+        await _admit(db, user, code)
         return await _shown(db, user, await room.say(code, user.id, user.username, payload.text))
     except DomainError as exc:
         raise _http(exc) from None
@@ -194,6 +235,7 @@ async def ask(code: str, payload: QuestionIn, user: User = Depends(get_current_u
 async def answer(code: str, payload: AnswerIn, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
+        await _admit(db, user, code)
         return await _shown(db, user, await room.answer(code, user.id, user.username, payload.answer))
     except DomainError as exc:
         raise _http(exc) from None

@@ -6,6 +6,9 @@
 // tablebases cover is rejected by the server with code tablebase_too_many_pieces. An unavailable tablebase service is replaced by a Stockfish
 // evaluation (source: 'engine', dtm and dtz — null, maybe-* categories — a disputed evaluation); with no engine either —
 // tablebase_unavailable. The trainer's verdict on the answer — trainerVerdict.
+// The trainers' computer side at a chosen strength (task 48.26): with a level, best is its reply
+// (src/services/endgame_opponent.py); with ignoreFifty the 50-move rule is left out (the clock is zeroed for the
+// lookup, "cursed" categories come back as plain wins and losses).
 
 import {apiRequest} from './http';
 
@@ -47,7 +50,21 @@ export function trainerVerdict(probe: TablebaseProbe, winning: boolean): 'contin
     return category === 'win' || category === 'maybe-win' ? 'drawLost' : 'continue';
 }
 
+/** Strengths of the trainers' computer side, weakest first: the server plays the tablebase's best move with the level's
+ * probability, otherwise another move of the same result (src/services/endgame_opponent.py, LEVELS). */
+export const OPPONENT_LEVELS = ['novice', 'club', 'strong', 'perfect'] as const;
+export type OpponentLevel = typeof OPPONENT_LEVELS[number];
+
+/** Options of a trainer's query: the computer side's level and whether the 50-move rule is left out. */
+export interface ProbeOptions {
+    level?: OpponentLevel;
+    ignoreFifty?: boolean;
+}
+
 /** Tablebase query by position (FEN). A server refusal, including the ban during a game, is a UiError with text by code. */
-export function probeTablebase(fen: string): Promise<TablebaseProbe> {
-    return apiRequest<TablebaseProbe>('/analysis/tablebase', {method: 'POST', body: JSON.stringify({fen})});
+export function probeTablebase(fen: string, options: ProbeOptions = {}): Promise<TablebaseProbe> {
+    const body: Record<string, unknown> = {fen};
+    if (options.level) body.level = options.level;
+    if (options.ignoreFifty) body.ignore_fifty = true;
+    return apiRequest<TablebaseProbe>('/analysis/tablebase', {method: 'POST', body: JSON.stringify(body)});
 }
