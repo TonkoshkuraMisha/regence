@@ -146,7 +146,8 @@ An update replaces the API without losing games (task 35.10) and without leaving
 
 `scripts/deploy/update.sh` builds the images, drains (no new live games, every player sees "the server restarts soon",
 the running games finish), runs the migrations, starts a second API from the new image beside the old one and stops
-the old one only when the new one is healthy (nginx resolves `api` to both), then recreates `web` and the workers and
+the old one only when the new one is healthy and nginx has looked `api` up again (13 s: nginx learns the new address
+only when its answer expires), then recreates `web` and the workers and
 ends the drain. A new API that does not become healthy is removed and the old one keeps serving; whatever step fails,
 the script ends the drain on its way out and exits 1 - read its log, fix, run it again. For up to a few minutes two API
 versions serve side by side, so a release must read the Redis keys and pub/sub messages of the previous one (a change

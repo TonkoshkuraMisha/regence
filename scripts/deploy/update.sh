@@ -5,7 +5,8 @@
 # 2. A drain: no new live game, the running ones finish (scripts/deploy/drain.py).
 # 3. The migrations run from the new image (the migrate service; alembic upgrade is idempotent).
 # 4. A rolling API: a second API container from the new image starts beside the old one; nginx resolves `api` to both
-#    (frontend/nginx.conf, `server api:8000 resolve`). Only when the new one is healthy is the old one stopped. With a
+#    (frontend/nginx.conf, `server api:8000 resolve`). Only when the new one is healthy, and nginx has looked `api` up
+#    again since (NGINX_RESOLVE_WAIT_S), is the old one stopped. With a
 #    plain `up -d` the old API stopped first and the new one took ~10 s to listen - the 0.19.26 deploy answered 502 and
 #    then, while `web` waited for the API to be healthy (depends_on), nothing at all for 15 s.
 # 5. The other services from the new images, without their dependencies; then `web` alone, so it is down only for its own
@@ -26,6 +27,11 @@ set -euo pipefail
 
 HEALTH_WAIT_S=${HEALTH_WAIT_S:-180}
 STOP_GRACE_S=30      # the old API's uvicorn finishes its requests (the drain has already ended the games)
+# nginx looks `api` up again only when its answer expires: the resolver's valid=10s plus resolver_timeout 2s for a
+# lookup that fails (frontend/nginx.conf). A new API healthy sooner than that may be unknown to nginx; stopping the old
+# one then left nginx with no address but a dead one - 4.5 s of 502 in CI (release 0.19.27, task 39.114).
+# tests/test_deploy_commands.py keeps this at least the sum of the two.
+NGINX_RESOLVE_WAIT_S=13
 
 compose() { docker compose "$@"; }
 finished=""
@@ -65,6 +71,8 @@ until [ "$(health "$new")" = healthy ]; do
   sleep 2
 done
 
+echo "the new API is healthy; waiting ${NGINX_RESOLVE_WAIT_S} s for nginx to look it up"
+sleep "$NGINX_RESOLVE_WAIT_S"
 # The drain again, from now: the health wait may have outlasted it, and no game may start on the API that stops.
 compose exec -T api python scripts/deploy/drain.py start
 docker stop -t "$STOP_GRACE_S" "$old" >/dev/null

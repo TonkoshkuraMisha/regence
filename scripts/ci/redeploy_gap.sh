@@ -6,8 +6,8 @@
 # API path through nginx every PROBE_S: the API answers 404 for it, anything else (a 502 from nginx, no connection while
 # `web` restarts) is a gap. A player's WebSocket is held open through nginx all along (scripts/ci/ws_holder.py): an open
 # socket is what keeps the old nginx alive on its graceful stop. It fails when the longest gap is longer than MAX_GAP_S,
-# when the API or web container was not replaced or no socket was held (the check would prove nothing), or when the
-# update leaves more than one API or the drain on. The 0.19.26 deploy, with a plain `up -d`, had a 17 s gap.
+# when nginx answered 502 at all (it had no API to reach), when the API or web container was not replaced or no socket
+# was held (the check would prove nothing), or when the update leaves more than one API or the drain on. The 0.19.26 deploy, with a plain `up -d`, had a 17 s gap.
 #
 # Usage (from the repository root, the stack up on BASE_URL): bash scripts/ci/redeploy_gap.sh
 set -euo pipefail
@@ -72,3 +72,7 @@ read -r gap_ms bad <<<"$(awk '
 echo "probes without an API answer: $bad; longest gap: ${gap_ms} ms (limit ${MAX_GAP_S} s)"
 awk '$2 != "404"' "$log" | head -40
 [ "$gap_ms" -le $(( MAX_GAP_S * 1000 )) ]
+# A 502 is nginx with no API it can reach: with the old and the new API both known to it, the swap gives none. The
+# release 0.19.27 run had 4.5 s of them - the old API stopped before nginx had looked the new one up (task 39.114).
+bad_gateway=$(grep -c ' 502$' "$log" || true)
+[ "$bad_gateway" -eq 0 ] || { echo "nginx answered 502 $bad_gateway times: it lost every API during the swap"; exit 1; }
