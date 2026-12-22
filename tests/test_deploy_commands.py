@@ -6,6 +6,7 @@ COMPOSE_FILE with both files, and the bootstrap script must make the Cloudflare 
 """
 
 import importlib.util
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,3 +33,39 @@ def test_bootstrap_makes_the_cloudflare_include_the_tls_override_mounts():
     script = (ROOT / "scripts" / "deploy" / "bootstrap_ubuntu.sh").read_text(encoding="utf-8")
     assert "cloudflare_ips.sh nginx" in script
     assert "cloudflare_real_ip.inc" in (ROOT / "docker-compose.tls.yml").read_text(encoding="utf-8")
+
+
+def test_the_update_is_the_rolling_script_and_ci_runs_it():
+    """
+    Task 39.113: a plain `docker compose up -d` stopped the old API first and `web` waited for the new one to be healthy -
+    17 s without an answer on the 0.19.26 deploy. DEPLOY.md runs scripts/deploy/update.sh (a second API beside the old
+    one, the old one stopped when the new one is healthy), and CI's production stack job runs that script on the stack.
+    """
+    script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
+    assert "bash scripts/deploy/update.sh" in DEPLOY
+    assert "--scale api=2" in script and "drain.py start" in script and "drain.py stop" in script
+    assert script.index("--scale api=2") < script.index('docker stop -t "$STOP_GRACE_S" "$old"') < script.index(
+        "compose up -d --no-deps web") < script.rindex("drain.py stop")
+    assert "trap end_drain_on_failure EXIT" in script          # a failed update never leaves the drain on
+    assert script.index('until [ "$(health "$new")" = healthy ]') < script.index(
+        '\nsleep "$NGINX_RESOLVE_WAIT_S"\n') < script.index('docker stop -t "$STOP_GRACE_S" "$old"')
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "bash scripts/ci/redeploy_gap.sh" in ci[ci.index("name: Production images smoke test"):]
+    assert "SKIP_BUILD=1 bash scripts/deploy/update.sh" in (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(
+        encoding="utf-8")
+
+
+def test_the_old_api_stops_only_after_nginx_has_looked_the_new_one_up():
+    """
+    Task 39.114: nginx learns the new API's address only when it looks `api` up again - after the resolver's `valid`
+    time, or `resolver_timeout` later for each lookup that fails (Docker's DNS answers SERVFAIL while a container is
+    replaced). The release 0.19.27 run had a new API healthy before that; the
+    old one stopped, nginx was left with a dead address and answered 502 for 4.5 s. The update waits at least that long
+    between "healthy" and stopping the old API, so a change of either nginx setting has to raise the wait too.
+    """
+    nginx = (ROOT / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+    valid_s = int(re.search(r"^resolver [^;]*valid=(\d+)s", nginx, re.M).group(1))
+    timeout_s = int(re.search(r"^resolver_timeout (\d+)s;", nginx, re.M).group(1))
+    script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
+    wait_s = int(re.search(r"^NGINX_RESOLVE_WAIT_S=(\d+)$", script, re.M).group(1))
+    assert wait_s > valid_s + 2 * timeout_s

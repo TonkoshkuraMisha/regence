@@ -3,8 +3,10 @@
 # known vulnerabilities in the locked Python and npm dependencies (pip-audit, npm audit) and static analysis (CodeQL).
 # Runs where ci.yml runs - merge trains into dev, the release into master, pushes to master, by hand - and weekly (new
 # advisories appear without code changes); a task's own pull request runs nothing (owner decision of 13.12.2026). These
-# jobs are not yet required for merging: a fresh advisory in a dependency must not block an unrelated fix; a red job is
-# fixed in its own pull request (often a Dependabot one, .github/dependabot.yml).
+# jobs are required for merging into dev and master (the ruleset "protect dev and master"): a fresh advisory blocks
+# every train until it is fixed - an upgrade, usually a Dependabot pull request (.github/dependabot.yml) - or, when no
+# fixed version exists yet and the vulnerable code is not reachable, ignored by its id below with the reason and the
+# ToDo task that removes the ignore.
 name: Security
 
 on:
@@ -55,7 +57,11 @@ jobs:
       - name: Audit the locked packages
         run: |
           uv export --frozen --format requirements-txt --no-emit-project --no-hashes > requirements-audit.txt
-          uvx pip-audit --requirement requirements-audit.txt --progress-spinner off
+          # CVE-2026-137940 (22.12.2026): Pillow's ImageMath integer divide/modulo crashes on INT32_MIN / -1. No fixed
+          # Pillow exists yet (13.0.0 is the latest); Pillow is used only by two developer scripts
+          # (scripts/dev/build_error_pages.py, scripts/download_champions.py), never by the server, and nothing calls
+          # ImageMath. Removed when a fixed Pillow is released (ToDo, task 39.115).
+          uvx pip-audit --requirement requirements-audit.txt --progress-spinner off --ignore-vuln CVE-2026-137940
 
   npm-deps:
     name: npm dependencies (npm audit)

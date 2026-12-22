@@ -11,11 +11,12 @@ victims of a cheater.
   second application.
 - compensate_cheater_victims: when a moderator marks a player as a cheater (src/services/moderation.py), every opponent
   who lost rating to that player in a rated game gets the lost points back - a "compensation" row and the same change of
-  the current rating. Idempotent: a game already compensated for that opponent is skipped (and the unique key refuses a
-  duplicate anyway). History is never rewritten; a later appeal that clears the player does not take compensations back
-  (owner decision 7.5: a false ban must not harm the victims twice). It returns the refunds summed per opponent and
-  rating category, so the caller can tell each opponent (task 46.6: a rating that changes without a word is a silent
-  rule).
+  the current rating. Idempotent: a game already compensated for that opponent is skipped - read after the players are
+  locked, so two decisions about one player at once give back once and both succeed (task 39.107); the unique key
+  refuses a duplicate anyway. History is never rewritten; a later appeal that clears the player does not take
+  compensations back (owner decision 7.5: a false ban must not harm the victims twice). It returns the refunds summed per
+  opponent and rating category, so the caller can tell each opponent (task 46.6: a rating that changes without a word is
+  a silent rule).
 Pure arithmetic only; the caller commits.
 """
 
@@ -83,9 +84,6 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> list[
     ).order_by(Game.id))).scalars().all()
     if not games:
         return []
-    done = set((await db.execute(select(RatingHistory.game_id, RatingHistory.user_id).where(
-        RatingHistory.kind == "compensation", RatingHistory.game_id.in_([g.id for g in games]),
-    ))).all())
 
     def victim_of(game: Game) -> int:
         return game.black_player_id if game.white_player_id == cheater_id else game.white_player_id
@@ -98,6 +96,11 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> list[
         select(User).where(User.id.in_([*victim_ids, cheater_id])).order_by(User.id).with_for_update()
         .execution_options(populate_existing=True))).scalars()}
     victims = {uid: locked[uid] for uid in victim_ids if uid in locked}
+    # Read after the lock (task 39.107): a second decision about the same player waits on it and then sees the rows the
+    # first committed. Read before it, the second added the same rows and failed on the unique key - a 500.
+    done = set((await db.execute(select(RatingHistory.game_id, RatingHistory.user_id).where(
+        RatingHistory.kind == "compensation", RatingHistory.game_id.in_([g.id for g in games]),
+    ))).all())
 
     added: dict[tuple[int, str], int] = {}
     for game in games:
