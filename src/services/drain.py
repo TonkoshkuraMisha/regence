@@ -1,12 +1,14 @@
 # --- FILE: src/services/drain.py ---
 """
-Deploy without losing games (task 35.10): the drain mode before a restart.
+Deploy without losing games (task 35.10): the drain mode around a restart.
 
-While the server drains, no new live game starts - the lobby, challenges, invitations, rematches and arena pairing
-are refused with server_draining (matchmaker and arena call ensure_accepting_games), round tournaments wait with
-their next round - and every connected player gets the server_draining event (the client shows a banner). Running
-games go on; the deploy waits until active_games() is zero or the deadline passes (scripts/deploy/drain.py, steps
-in DEPLOY.md). Stopping the drain sends server_drain_ended.
+While the server drains, no new live game starts - the lobby, challenges, invitations and rematches are refused with
+server_draining (matchmaker calls ensure_accepting_games), an arena search keeps its players waiting until the drain
+ends, round tournaments wait with their next round - and every connected player gets the server_draining event (the
+client shows a banner). Running games go on. An update drains only for the few seconds its old API stops
+(scripts/deploy/update.sh; owner decision of 22.12.2026 - an update must not stop a tournament); a planned stop of the
+whole site may also wait until active_games() is zero or the deadline passes (scripts/deploy/drain.py, DEPLOY.md).
+Stopping the drain sends server_drain_ended.
 
 Where the data lives: the Redis key server:drain ({"since_ms", "deadline_ms"}) with a TTL of the drain length, so a
 drain nobody stopped ends by itself (setting DRAIN_MAX_S); active games are the table active_game_players (35.6).
@@ -28,6 +30,9 @@ if TYPE_CHECKING:  # only for the annotations: connection_manager is not importe
     from src.services.connection_manager import ConnectionManager
 
 DRAIN_KEY = "server:drain"
+# The refusal of a new game during a drain - a code for the client (src/core/errors.py); the arena keeps a player's search
+# waiting on it, a round tournament defers its round (src/services/arena.py).
+DRAINING_CODE = "server_draining"
 DRAINING_EVENT = "server_draining"
 DRAIN_ENDED_EVENT = "server_drain_ended"
 
@@ -61,7 +66,7 @@ async def ensure_accepting_games() -> None:
     """Refuses a new live game during a drain: MatchmakingError server_draining (a code for the client)."""
     from src.services.matchmaker import MatchmakingError
     if await is_draining():
-        raise MatchmakingError("server_draining")
+        raise MatchmakingError(DRAINING_CODE)
 
 
 def draining_event(drain: JsonObject) -> JsonObject:

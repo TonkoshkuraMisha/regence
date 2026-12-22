@@ -79,7 +79,7 @@ from src.models.arena import ARENA_FORMATS, Arena, ArenaGame, ArenaPlayer, Arena
 from src.models.event import Event, EventAction, EventForbiddenPair
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
-from src.services import arena_results, arena_schedule, contact_rules, event_rules, player_kinds, tiebreaks
+from src.services import arena_results, arena_schedule, contact_rules, drain, event_rules, player_kinds, tiebreaks
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control, provisional_after
 from src.services.tournament_rules import GameRecord
@@ -128,8 +128,10 @@ WAIT_KEY_TTL_S = 2 * WAIT_TTL_S
 # the line on its own when it is closed (pagehide, a keepalive leave-waiting).
 PAGE_PRESENT_S = 10
 # Refusals of a pair's start that are about the moment, not the arena (task 42.7): the presser keeps waiting, and the
-# opponent too unless they are the busy one (OPPONENT_BUSY). Any other refusal goes to the presser as before.
-RETRY_PAIRING_CODES = frozenset({"players_busy", "opponent_in_game"})
+# opponent too unless they are the busy one (OPPONENT_BUSY). Any other refusal goes to the presser as before. The drain
+# is one of them (owner decision of 22.12.2026): an update refuses new games for the few seconds its old API stops
+# (scripts/deploy/update.sh), and a search must outlast that, not end on it.
+RETRY_PAIRING_CODES = frozenset({"players_busy", "opponent_in_game", drain.DRAINING_CODE})
 OPPONENT_BUSY = "opponent_in_game"
 # A reservation clash (task 42.7): either player may be the one being started into another game right now.
 PLAYERS_BUSY = "players_busy"
@@ -592,6 +594,10 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
             return {"game_id": live}
         raise MatchmakingError(SELF_BUSY)
     await _mark_waiting(arena.id, user.id, str(_now().timestamp()))
+    # During a drain no pair can start: the presser stays on the line and their page repeats "Play", so the first repeat
+    # after it pairs them - nobody is taken off the line for a start bound to fail.
+    if await drain.is_draining():
+        return {"waiting": True}
     # partners: a house bot pairs only with the one it was sent to (task 41.36); a person - with anyone waiting.
     # Only those whose page is still asking (PAGE_PRESENT_S, task 41.38).
     others = [uid for uid in await waiting_ids(arena.id, PAGE_PRESENT_S)
@@ -653,8 +659,9 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
             if exc.code not in RETRY_PAIRING_CODES:
                 raise
             # A reservation clash is the presser's own when they still hold someone else's reservation (a parallel
-            # press is starting their game): no next opponent then, the repeat finds that game.
-            if exc.code == PLAYERS_BUSY and await matchmaker.is_engaged(user_id):
+            # press is starting their game): no next opponent then, the repeat finds that game. A drain that began
+            # after the check above refuses every pair alike: no next opponent either.
+            if exc.code == drain.DRAINING_CODE or (exc.code == PLAYERS_BUSY and await matchmaker.is_engaged(user_id)):
                 return {"waiting": True}
             continue
         return {"game_id": started["game_id"]}
@@ -915,7 +922,7 @@ class RoundDeferred(Exception):  # noqa: N818 - a signal, not an error: the roun
 
 
 # The refusal of a pair's start that defers the whole round instead of scoring the pair as a draw without play.
-DEFERS_ROUND = "server_draining"
+DEFERS_ROUND = drain.DRAINING_CODE
 
 
 async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = None) -> None:

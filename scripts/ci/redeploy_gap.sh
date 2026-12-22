@@ -10,23 +10,34 @@
 # container was not replaced or no socket was held (the check would prove nothing), or when the update leaves more
 # than one API or the drain on. The 0.19.26 deploy, with a plain `up -d`, had a 17 s gap.
 #
+# It also reads the drain every 0.25 s straight from the API over the stack's network (scripts/ci/drain_watch.py - nginx
+# limits /health to 30 requests a minute) and fails when new games were refused (the drain on) longer than MAX_PAUSE_S
+# at a stretch, or when no drain was seen at all (the measurement would prove nothing): an update must not stop play
+# (owner decision of 22.12.2026). The update's drain then began before the migrations and waited for every running
+# game, and as the site's arenas run around the clock the 0.19.30 update refused every new game for 10 minutes; its
+# only drain now covers the old API's stop (a few seconds).
+#
 # Usage (from the repository root, the stack up on BASE_URL): bash scripts/ci/redeploy_gap.sh
 set -euo pipefail
 
 BASE_URL=${BASE_URL:-http://localhost:8080}
 MAX_GAP_S=${MAX_GAP_S:-5}
+MAX_PAUSE_S=${MAX_PAUSE_S:-20}
 PROBE_S=0.25
 PROBE="$BASE_URL/api/v1/redeploy-probe"
 export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.prod.yml}
 
 log=$(mktemp)
+drain_log=$(mktemp)  # "<ms> draining|off|unknown" from the API (drain_watch.py); an empty state is no answer
 web_mark=$(mktemp)   # when the update starts recreating `web`: a new nginx's first lookup may 502, the swap may not
 probe_pid=""
 holder=""
+watcher=""
 cleanup() {
   [ -n "$probe_pid" ] && kill "$probe_pid" 2>/dev/null
   [ -n "$holder" ] && docker rm -f "$holder" >/dev/null 2>&1
-  rm -f "$log" "$web_mark"
+  [ -n "$watcher" ] && docker rm -f "$watcher" >/dev/null 2>&1
+  rm -f "$log" "$drain_log" "$web_mark"
 }
 trap cleanup EXIT
 
@@ -45,6 +56,10 @@ holder=$(MSYS_NO_PATHCONV=1 docker run -d --network "$network" -v "$ci_dir:/ci:r
   /ci/ws_holder.py http://web)
 for _ in $(seq 1 60); do docker logs "$holder" 2>&1 | grep -qx open && break; sleep 0.5; done
 docker logs "$holder" 2>&1 | grep -qx open || { echo "no WebSocket could be held open"; docker logs "$holder"; exit 1; }
+watcher=$(MSYS_NO_PATHCONV=1 docker run -d --network "$network" -v "$ci_dir:/ci:ro" --entrypoint python regence-backend:latest \
+  /ci/drain_watch.py http://api:8000)
+for _ in $(seq 1 60); do docker logs "$watcher" 2>&1 | grep -q ' off$' && break; sleep 0.5; done
+docker logs "$watcher" 2>&1 | grep -q ' off$' || { echo "the API's drain state could not be read"; docker logs "$watcher" | tail -5; exit 1; }
 
 ( while true; do
     printf '%s %s\n' "$(date +%s%3N)" "$(curl -s -o /dev/null -w '%{http_code}' -m 2 "$PROBE" || true)"
@@ -58,6 +73,7 @@ SKIP_BUILD=1 bash scripts/deploy/update.sh | while IFS= read -r line; do
 done
 sleep 3
 kill "$probe_pid"; probe_pid=""
+docker logs "$watcher" > "$drain_log" 2>&1
 
 [ "$(docker compose ps -q api)" != "$api_before" ] || { echo "the API container was not replaced"; exit 1; }
 [ "$(docker compose ps -q web)" != "$web_before" ] || { echo "the web container was not replaced"; exit 1; }
@@ -82,4 +98,16 @@ echo "probes without an API answer: $bad; longest gap: ${gap_ms} ms (limit ${MAX
 echo "502 answers while the API was swapped: $swap_502"
 awk '$2 != "404"' "$log" | head -40
 [ "$swap_502" -eq 0 ] || { echo "nginx answered 502 while the API was swapped: it knew no live API"; exit 1; }
+
+# The longest stretch of refused starts: from a first "draining" to the first "off" after it (a probe without an
+# answer, or "unknown", is neither, so it does not cut a stretch short). The states are src/main.py's _drain_state.
+read -r pause_ms on_probes <<<"$(awk '
+  $2 == "draining" { if (!on) { since = $1; on = 1 } seen++; next }
+  $2 == "off" { if (on) { if ($1 - since > worst) worst = $1 - since; on = 0 } }
+  END { if (on) worst = -1; print worst + 0, seen + 0 }' "$drain_log")"
+echo "new games refused (the drain on) for ${pause_ms} ms at most, over ${on_probes} probes (limit ${MAX_PAUSE_S} s)"
+[ "$pause_ms" -ge 0 ] || { echo "the drain was still on when the update ended"; tail -5 "$drain_log"; exit 1; }
+# The handover drain lasts at least the old API's stop and two short commands: a check that saw none measured nothing.
+[ "$on_probes" -ge 1 ] || { echo "no drain was seen during the update: the measurement proves nothing"; exit 1; }
+[ "$pause_ms" -le $(( MAX_PAUSE_S * 1000 )) ] || { echo "the update refused new games too long: it must not stop play"; exit 1; }
 [ "$gap_ms" -le $(( MAX_GAP_S * 1000 )) ] || { echo "the site was without an API answer too long"; exit 1; }

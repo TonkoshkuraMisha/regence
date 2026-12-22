@@ -1,0 +1,86 @@
+# --- FILE: ops/prometheus/alerts_test.yml ---
+# promtool unit tests of the alert rules in alerts.yml: series over time go in, the alerts that fire at each moment come
+# out, so a threshold and its `for` are proved past their end, not only parsed (TD-38 brought the first ones, for
+# nginx's connection counters). CI's production stack job runs them; by hand:
+#   docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" prom/prometheus test rules /r/alerts_test.yml
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Half the connection ceiling held for five minutes warns; a shorter stretch above it does not.
+  - interval: 1m
+    input_series:
+      - series: 'nginx_connections_active{job="nginx", instance="nginx-exporter:9113"}'
+        values: '100x4 16385x11'
+      - series: 'nginx_up{job="nginx", instance="nginx-exporter:9113"}'
+        values: '1x15'
+      - series: 'up{job="nginx", instance="nginx-exporter:9113"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RegenceNginxConnectionsHigh
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: RegenceNginxConnectionsHigh
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: RegenceNginxConnectionsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "nginx holds 16385 client connections, half of its ceiling"
+              description: "Raise worker_connections and worker_rlimit_nofile in frontend/nginx-main.conf together, or add a server, before the ceiling refuses players."
+              runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencenginxconnectionshigh"
+      - eval_time: 11m
+        alertname: RegenceNginxStatusDown
+        exp_alerts: []
+
+  # Exactly at half the ceiling is not above it.
+  - interval: 1m
+    input_series:
+      - series: 'nginx_connections_active{job="nginx", instance="nginx-exporter:9113"}'
+        values: '16384x15'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RegenceNginxConnectionsHigh
+        exp_alerts: []
+
+  # The exporter cannot read the status page (nginx_up 0) for ten minutes: the counters are blind.
+  - interval: 1m
+    input_series:
+      - series: 'nginx_up{job="nginx", instance="nginx-exporter:9113"}'
+        values: '1x2 0x14'
+      - series: 'up{job="nginx", instance="nginx-exporter:9113"}'
+        values: '1x16'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RegenceNginxStatusDown
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: RegenceNginxStatusDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "nginx's connection counters are not collected"
+              description: "Check docker compose ps web nginx-exporter and the exporter's log; the page is web:8081/stub_status inside the compose network."
+              runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencenginxstatusdown"
+
+  # The exporter itself is down (the agent's scrape fails, up 0, and its nginx_up goes stale): the same warning.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="nginx", instance="nginx-exporter:9113"}'
+        values: '1x2 0x14'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: RegenceNginxStatusDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "nginx's connection counters are not collected"
+              description: "Check docker compose ps web nginx-exporter and the exporter's log; the page is web:8081/stub_status inside the compose network."
+              runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencenginxstatusdown"

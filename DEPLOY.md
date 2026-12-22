@@ -45,12 +45,18 @@ host with dedicated cores, then the database apart) is in `docs/owner-decisions/
 - **First release `dev` into `master`** (`WORKFLOW.md`, step 6): the server clones `master`, and an older `master` has
   neither the deploy scripts nor everything this guide describes (cold audit 06.12, task 39.33).
 - **Software: `scripts/deploy/bootstrap_ubuntu.sh`**, once, as root. It runs system updates and turns on daily
-  unattended security updates, sets UTC, installs Docker Engine and the compose plugin from Docker's own signed
-  repository, and clones the code to `/opt/regence` from `master` (the release branch). It is safe to rerun and leaves
-  SSH, the firewall and `.env` alone. Copy it over and run it:
+  unattended security updates, sets UTC, lets Redis fork for its snapshots (`vm.overcommit_memory = 1` in
+  `/etc/sysctl.d/90-regence.conf`: a refused fork stops every Redis write), installs Docker Engine and the compose plugin
+  from Docker's own signed repository, and clones the code to `/opt/regence` from `master` (the release branch). It is
+  safe to rerun and leaves SSH, the firewall and `.env` alone. Copy it over and run it:
 
       scp -P 2222 scripts/deploy/bootstrap_ubuntu.sh root@<server IP>:/root/
       ssh -p 2222 root@<server IP> bash /root/bootstrap_ubuntu.sh
+
+  A server set up before 22.12.2026 gets the overcommit by hand, once (it holds at once and after every reboot; Redis
+  then stops logging "Memory overcommit must be enabled"):
+
+      echo "vm.overcommit_memory = 1" > /etc/sysctl.d/90-regence.conf && sysctl --load=/etc/sysctl.d/90-regence.conf
 
   Then sections 1, 4 and 2: `.env`, the origin certificate, `up -d`.
 
@@ -135,28 +141,41 @@ database are not added twice):
 ## 3. Updating
 
 > **Once, with task 43.6:** the first update that brings PostgreSQL's `max_connections` (`DB_MAX_CONNECTIONS`) restarts
-> the `db` container - a few seconds without the database. Drain first (below); the data is safe (named volume, WAL
-> archive). A migration that cannot get its lock in 5 s is retried five times; if `migrate` still exits 1, the old API
-> and workers keep running and the update script ends the drain - run `bash scripts/deploy/update.sh` again.
+> the `db` container - a few seconds without the database. Drain first (the manual drain below); the data is safe
+> (named volume, WAL archive). A migration that cannot get its lock in 5 s is retried five times; if `migrate` still
+> exits 1, the old API and workers keep running - run `bash scripts/deploy/update.sh` again.
 
-An update replaces the API without losing games (task 35.10) and without leaving the site unanswered (task 39.113):
+An update replaces the API without stopping play (owner decision of 22.12.2026), without losing games (task 35.10) and
+without leaving the site unanswered (task 39.113). It may run at any time, a running tournament included:
 
     git pull
     bash scripts/deploy/update.sh
 
-`scripts/deploy/update.sh` builds the images, drains (no new live games, every player sees "the server restarts soon",
-the running games finish), runs the migrations, starts a second API from the new image beside the old one and stops
-the old one only when the new one is healthy and nginx has looked `api` up again (15 s more with the drain on: nginx learns
-the new address only when its answer expires), then recreates `web` and the workers and
-ends the drain. A new API that does not become healthy is removed and the old one keeps serving; whatever step fails,
-the script ends the drain on its way out and exits 1 - read its log, fix, run it again. For up to a few minutes two API
-versions serve side by side, so a release must read the Redis keys and pub/sub messages of the previous one (a change
-of their shape goes out in two releases: first read both, then write the new one). With
+`scripts/deploy/update.sh` builds the images, runs the migrations while the old API serves and games go on, starts a
+second API from the new image beside the old one and stops the old one only when the new one is healthy and nginx has
+looked `api` up again (15 s more: nginx learns the new address only when its answer expires), then recreates the workers
+and `web`. New games pause only while the old API stops: a drain of a few seconds - players see "the server is
+restarting", an arena search waits through it and pairs right after, a round due meanwhile opens on the next minute's
+pass. Running games go on, and their players' sockets move to the new API (the client resends an unanswered move). A
+new API that does not become healthy is removed and the old one keeps serving; whatever step fails, the script ends the
+drain on its way out and exits 1 - read its log, fix, run it again. Until 22.12.2026 the script drained before the
+migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as the arenas run around the clock, the
+0.19.30 update refused every new game for 10 minutes before it was stopped by hand.
+
+- **Migrations run with games going on.** A migration that holds a lock on a table players write (games, arena players,
+  users) for long stalls their moves and game starts meanwhile: add a column as nullable or with a constant default,
+  build an index `CONCURRENTLY`, backfill in batches.
+- **Clocks.** A socket moved to the new API reconnects within a second or two, and the clock runs on meanwhile: the
+  outage compensation (35.2) covers a stop of every API, not a rolling update (`ToDo.md`, the follow-up of 22.12.2026).
+
+For up to a few minutes two API versions serve side by side, so a release must read the Redis keys and pub/sub messages
+of the previous one (a change of their shape goes out in two releases: first read both, then write the new one), and
+both keep their database pools open (`tests/test_db_budget.py`: the steady pools of both fit `max_connections`). With
 a plain `docker compose up -d` the 0.19.26 deploy left the site without an API answer for 17 s: the old API stopped
 first, and `web` waited for the new one to be healthy (measured on the production stack: 12.7 s with `up -d`, 1.8-3.4 s
 with the script; `proxy_connect_timeout 1s` in `frontend/nginx.conf` keeps a request to the stopped API's address from
-hanging). CI's production stack job runs this script on the running stack
-and fails past 5 s without an answer (`scripts/ci/redeploy_gap.sh`).
+hanging). CI's production stack job runs this script on the running stack and fails past 5 s without an answer or
+past 20 s of refused new games (`scripts/ci/redeploy_gap.sh`, `MAX_GAP_S` and `MAX_PAUSE_S`).
 
 - **The `backup` container keeps the old backup script after an update.** It runs `postgres:16-alpine` with
   `scripts/backup/pg_backup.sh` mounted as a file, so `docker compose build` and `up -d` leave it as it is, and `git pull`
@@ -164,6 +183,9 @@ and fails past 5 s without an answer (`scripts/ci/redeploy_gap.sh`).
   script (`git diff --stat HEAD@{1} -- scripts/backup` after `git pull` lists it), first check that no snapshot or check
   is running (`docker compose logs --tail 20 backup`), then `docker compose up -d --force-recreate backup`. It does not
   touch the games. The 0.13.0 update needed it (task 51.9).
+- **The manual drain** is for a planned stop of the whole site (a restart of `db` or Redis, a move to another server),
+  never for an update: `docker compose exec api python scripts/deploy/drain.py start`, then `... drain.py wait` until
+  the running games end, the work, and `... drain.py stop`.
 - `wait` gives up after `DRAIN_MAX_S` seconds (exit code 1, the number of games still running is printed): restart
   anyway or wait more. A game caught by a restart is not lost - its state is in Redis, the clocks are compensated for
   the downtime (35.2), the players reconnect by themselves.
@@ -417,7 +439,8 @@ limited to 0.25 CPU and 256 MB. Setup, once:
    account (WORKFLOW.md section 6).
 
 The agent checks: `docker compose logs alloy` (no "error" lines; "connection refused" means a wrong address), and in
-Grafana Cloud `up{job="regence"}` is 1 for four targets.
+Grafana Cloud `up{job="regence"}` is 1 for four targets and `nginx_up{job="nginx"}` is 1 (the `nginx-exporter`
+service, TD-38).
 
 **At launch, before Prometheus** (cold audit 06.12, task 39.36; still true until the Grafana Cloud setup above is done):
 the stack has no Prometheus or Alertmanager of its own, so the alerts in `ops/prometheus/alerts.yml` fire only once one
@@ -624,6 +647,26 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Mitigate:** fewer engine processes or workers; restart the container that grows.
 - **Follow-up:** memory limits per container (`mem_limit`, task 43.8) that add up below the host's memory.
 
+#### RegenceNginxConnectionsHigh
+- **Players:** nothing yet; at the ceiling (4 workers x 16 384 connections, two per proxied player) nginx refuses every
+  new connection - the site, sign-in and `/health` stop answering new visitors while open games go on.
+- **Check:** Grafana Explore: `nginx_connections_active{job="nginx"}` next to `sum(regence_ws_connections)` - a real
+  crowd raises both, a flood of connections that never reach the API raises only nginx's; `docker compose logs --tail
+  200 web` for `worker_connections are not enough`.
+- **Mitigate:** a flood - Cloudflare's "Under Attack" mode or a rate rule; a real crowd - raise `worker_connections`
+  and `worker_rlimit_nofile` in `frontend/nginx-main.conf` together (section 8, "nginx connection limits") and deploy.
+- **Follow-up:** a load test at the new size (section 7); a second server if one is not enough.
+
+#### RegenceNginxStatusDown
+- **Players:** nothing; the connection counters are blind, so the warning above cannot fire.
+- **Check:** `docker compose ps web nginx-exporter`; `docker compose logs --tail 50 nginx-exporter` ("connection
+  refused" - web is down or was recreated without `frontend/nginx-status.conf`; "403" - Docker gave the network an
+  address range the page's allow list does not hold: compare `docker network inspect regence_default` with the
+  `allow` lines and add the range there); inside the network
+  `docker compose exec api python -c "import urllib.request as u; print(u.urlopen('http://web:8081/stub_status').read().decode())"`.
+- **Mitigate:** `docker compose up -d nginx-exporter`; if web lost the page, redeploy the web image.
+- **Follow-up:** none, unless it repeats.
+
 #### RegenceTimeoutChecksFailing
 - **Players:** flags, no-shows and abandoned games may not end on time.
 - **Check:** the api log for `timeout`; Redis health; who holds `timeouts:leader`.
@@ -736,6 +779,9 @@ CI prints the same report after its small load test (`--report-only`: a CI runne
   container's hard limit (`ulimit -Hn` inside `web`; Docker's default is 524 288 - if a host sets it lower than 40 000,
   workers log `setrlimit(RLIMIT_NOFILE...) failed` and keep the lower limit). Past the ceiling nginx refuses every new
   connection, sign-in and `/health` included: raise both numbers together before a load far above a few thousand players.
+  How near the ceiling is: `nginx_connections_active{job="nginx"}` in Grafana Cloud - web's status page on the
+  unpublished port 8081 (`frontend/nginx-status.conf`), read by the `nginx-exporter` service (profile `observability`);
+  the alert `RegenceNginxConnectionsHigh` fires at half the ceiling.
 - **Recreating the API does not require restarting nginx:** the `api` address is re-read from Docker DNS
   every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`). While the old container is gone and the new one is not
   up yet, the server's Docker DNS answers SERVFAIL; nginx keeps the old address and asks again after
@@ -787,7 +833,7 @@ Without a deploy or a restart (task 41.10, `src/services/switches.py`):
 `status` lists the switches (`game_analysis`, `game_import`, `arenas`, `house_bots`), the announced maintenance and how
 many tasks wait in the Celery queues. A paused feature answers 503 `feature_paused` within a few seconds on every process; the rest
 of the site keeps working. The announcement shows a banner on every page in the player's language until the moment
-passes. Before the deploy itself use the drain mode (section 3).
+passes. Before a planned stop of the whole site use the manual drain (section 3); an update needs none.
 
 **House bots** (task 41.36, `src/services/house_bots.py`). With `HOUSE_BOTS=true` in `.env` (and `docker compose up -d`)
 six bots per conference (`PawnBot_C` 750 for newcomers ... `KingBot_C` 2000, measured; the letter is the conference) sit in every conference
@@ -947,8 +993,8 @@ push works only in the site installed to the home screen (iOS 16.4+).
 
 Rotate a secret on a schedule the owner sets, and **at once** if it may have leaked (a lost laptop, a log or chat that
 showed it, someone who had access leaves). Secrets live only in the server's `.env`; after editing it, recreate the
-services that read it: `docker compose up -d` (an update restarts the API with a drain,
-section 3). Revoke the old value at its issuer only after the new one works.
+services that read it: `bash scripts/deploy/update.sh` (section 3: the API is replaced with play going on; a plain
+`docker compose up -d` stops it first). Revoke the old value at its issuer only after the new one works.
 
 | Secret | How to rotate | What players notice |
 |---|---|---|

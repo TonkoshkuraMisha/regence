@@ -116,8 +116,9 @@ def test_every_job_an_alert_names_is_a_job_the_agent_sends():
     alerts = (ROOT / "ops/prometheus/alerts.yml").read_text(encoding="utf-8")
     alloy = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
     wanted = set(re.findall(r'job="([^"]+)"', alerts))
-    assert wanted == {"regence", "node"}
+    assert wanted == {"regence", "node", "nginx"}
     relabelled = set(re.findall(r'target_label\s*=\s*"job"\s*\n\s*replacement\s*=\s*"([^"]+)"', alloy))
-    own_targets = {"regence"}  # prometheus.scrape "regence" lists its targets itself, so its job_name holds
+    # prometheus.scrape "regence" and "nginx" (TD-38) list their targets themselves, so their job_name holds.
+    own_targets = {"regence", "nginx"}
     assert wanted <= relabelled | own_targets
     assert "targets         = discovery.relabel.host.output" in alloy

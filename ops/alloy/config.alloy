@@ -7,6 +7,9 @@
 // * Metrics: the API's /metrics (a sum over its uvicorn processes) and each Celery worker's :9101/metrics, scraped
 //   inside the compose network (nginx never exposes them) every SCRAPE_INTERVAL and written to Grafana Cloud's
 //   Prometheus (remote_write). The alert rules of ops/prometheus/alerts.yml are loaded there (DEPLOY.md, section 6).
+// * nginx's connection counters (job "nginx", TD-38): the nginx-exporter service reads web's stub_status page and the
+//   agent keeps only its nginx_ series (the alert RegenceNginxConnectionsHigh watches the ceiling of
+//   frontend/nginx-main.conf).
 // * Host metrics for the CPU, memory and disk alerts (job "node", like node_exporter): a small set of collectors from
 //   the host's /proc and /sys (read-only mounts), so the free tier's series budget is enough. The disk is measured
 //   without mounting the host's root (task 51.12), see rootfs_path below.
@@ -36,6 +39,26 @@ prometheus.scrape "regence" {
   job_name        = "regence"
   scrape_interval = "30s"
   forward_to      = [prometheus.relabel.server.receiver]
+}
+
+// nginx's connection counters (TD-38). A job of its own, so RegenceTargetDown stays about the API and the workers and the
+// exporter has its own alert (RegenceNginxStatusDown).
+prometheus.scrape "nginx" {
+  targets         = [{"__address__" = "nginx-exporter:9113", "service" = "nginx"}]
+  job_name        = "nginx"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.nginx_only.receiver]
+}
+
+// Only the counters and the scrape's own `up`: the exporter also serves about 50 series of its Go runtime, which would
+// spend the free tier's series budget for nothing.
+prometheus.relabel "nginx_only" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "nginx_(connections_[a-z]+|http_requests_total|up)|up"
+    action        = "keep"
+  }
+  forward_to = [prometheus.relabel.server.receiver]
 }
 
 prometheus.exporter.unix "host" {

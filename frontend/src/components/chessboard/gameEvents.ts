@@ -6,7 +6,8 @@
 // the snapshot helpers (gameSnapshot.ts SnapshotFields, serverRefusal.ts ServerPosition, offerEvents.ts
 // OpponentGoneFields). Every field is optional: each event carries only its own; the handlers still check what they
 // read, as before. One side's rating change and the player's own result line (sideRatingChange, ownRatingLine) are
-// read here too (48.13 step 39).
+// read here too (48.13 step 39), and the berserk marks of match_found, spectate_started and berserk (berserkFrom, step
+// 101).
 
 import type {SnapshotFields} from './gameSnapshot';
 
@@ -74,4 +75,16 @@ export function sideRatingChange(change: RatingChange | null, side: 'white' | 'b
 export function ownRatingLine(change: RatingChange | null, side: 'white' | 'black', rated: boolean): { rating: number; delta: number } | null {
     const {delta, rating} = sideRatingChange(change, side);
     return rated && typeof rating === 'number' && typeof delta === 'number' ? {rating, delta} : null;
+}
+
+/** "Berserk" in an arena game (33.3): whether it is available in the game and who played it. */
+export interface BerserkState {
+    allowed: boolean;
+    white: boolean;
+    black: boolean;
+}
+
+/** The berserk marks of an event (match_found, spectate_started, berserk); an absent field means "no". */
+export function berserkFrom(data: GameEvent): BerserkState {
+    return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }

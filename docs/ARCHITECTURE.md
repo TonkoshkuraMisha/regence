@@ -117,7 +117,7 @@ drill — `docs/RESEARCH.md#chess-data-how-games-positions-and-players-are-store
 | Lobby and private challenges | `queue:prefs:{id}` and the queue keys | `matchmaker.py` |
 | Games of players against bots for spectators (the position after the bot's last reply, 5 minutes without a bot move — off the list; owner's report of 11.12.2026) | `live_bot_game:{user_id}`, `live_bot_games` | `live_bot_games.py` (from `/bots/move`, `/bots/custom-move`; `/bots/save-game` removes) |
 | Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels, `broadcast:all` (a message for every player) | `connection_manager.py` |
-| The drain before a restart (no new live games; ends by itself after `DRAIN_MAX_S` — task 35.10) | `server:drain` | `drain.py`, `scripts/deploy/drain.py` |
+| The drain around a restart (no new live games; an update holds it only while its old API stops; ends by itself after `DRAIN_MAX_S` — task 35.10) | `server:drain` | `drain.py`, `scripts/deploy/drain.py` |
 | Incident switches (paused heavy features) and the announced maintenance (task 41.10) | `switches:paused`, `site:maintenance_at` | `switches.py`, `scripts/site_switches.py` |
 | Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
 | Long-lived sign-in | `refresh:<hash>` | `auth_sessions.py` |
@@ -235,8 +235,9 @@ For each section: what it does → files → where the data comes from → how i
   games, puzzles, ladder - are named systems of `elo.py`),
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts` with its server poll `useServerPoll.ts`, the invitation link `useInviteLink.ts`
-  and the pure rules it applies - `chessboard/gameSnapshot.ts`, `serverRefusal.ts` and `offerEvents.ts`, the plan of the opponent's
-  offers and presence; `useClock.ts`, `usePremoves.ts`).
+  and the pure rules it applies - `chessboard/gameSnapshot.ts`, `serverRefusal.ts`, `offerEvents.ts`, the plan of the opponent's
+  offers and presence, `watchStart.ts`, what the start of watching a game sets on the board, and `matchStart.ts`, what a snapshot
+  of one's own game sets beside its position; `useClock.ts`, `usePremoves.ts`).
 - **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_SOCKETS_PER_USER` sockets;
   every event of the game goes to all of them, and a move may come from any - the server applies the first for a
   half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
@@ -248,10 +249,13 @@ For each section: what it does → files → where the data comes from → how i
   opened at once one resumes the game and the other says it is open elsewhere; a tab that plays its own bot game without
   the lock leaves the other tab's snapshot alone (otherwise a tournament or ladder result could be reported twice, or a
   game in progress lost on reload).
-- **Deploy without losing games (task 35.10).** Before a restart the server drains (`src/services/drain.py`): matchmaker
-  and arena refuse new games with `server_draining`, round tournaments wait with the next round, every player sees
-  `ServerDrainBanner.tsx`; the running games finish, then the API restarts (`DEPLOY.md`, section 3). On SIGTERM the game
-  sockets close with 1012 and the clients reconnect. Probes: `/health/live` (the process) and `/health/ready` (the
+- **Deploy without stopping play (task 35.10; owner decision of 22.12.2026).** An update (`scripts/deploy/update.sh`)
+  starts the new API beside the old one and drains (`src/services/drain.py`) only while the old one stops - a few
+  seconds: the matchmaker refuses new games with `server_draining`, an arena search keeps its players waiting
+  (`arena.ready`) and the page outlasts a moment without the server (`SEARCH_PATIENCE_TICKS`), round tournaments wait
+  with the next round, every player sees `ServerDrainBanner.tsx`; running games go on. CI fails an update that refuses
+  new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`). A planned stop of the whole site may also wait for
+  the running games (`DEPLOY.md`, section 3). On SIGTERM the game sockets close with 1012 and the clients reconnect. Probes: `/health/live` (the process) and `/health/ready` (the
   database and Redis; the engine and the drain only reported). Risky changes ship behind `src/core/feature_flags.py`; during an incident the owner pauses a heavy feature or announces
   maintenance without a deploy (`src/services/switches.py`, `scripts/site_switches.py`, task 41.10).
 - **Accessibility of a game (task 36.9).** Low time (`LOW_TIME_MS`, 10 s, `useClock.ts`) is heard and seen: the clock in

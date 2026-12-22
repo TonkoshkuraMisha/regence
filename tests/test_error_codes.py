@@ -77,7 +77,13 @@ def _codes_used_in_source() -> set[str]:
     for path in (ROOT / "src").rglob("*.py"):
         if path.name == "errors.py":
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        # Module constants that name a code (drain.DRAINING_CODE = "server_draining"): an error raised with the name
+        # emits its value.
+        named = {node.targets[0].id: node.value.value for node in tree.body
+                 if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                 and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)}
+        for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 func = node.func
                 name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
@@ -92,6 +98,8 @@ def _codes_used_in_source() -> set[str]:
                         arg = arg.args[1]
                     if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                         used.add(arg.value)
+                    elif isinstance(arg, ast.Name) and arg.id in named:
+                        used.add(named[arg.id])
                 for keyword in node.keywords:
                     if keyword.arg == "reason" and isinstance(keyword.value, ast.Constant) and name == "SkippedPersonality":
                         used.add(keyword.value.value)
