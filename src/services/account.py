@@ -48,6 +48,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
+from sqlalchemy.orm.attributes import set_committed_value
 
 from src.core.config import settings
 from src.core.errors import ApiError
@@ -95,6 +96,7 @@ from src.services import (
     account_names,
     auth_sessions,
     clubs,
+    email_links,
     google_oauth,
     league,
     mail_suppression,
@@ -471,10 +473,13 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     await _ensure_not_in_game(db, user)
     requested = now or datetime.now(UTC)
     user.deletion_requested_at = requested
-    user.token_version = (user.token_version or 0) + 1
+    await auth_sessions.bump_token_version(db, user)
     # The closed account's devices get no more notifications during the grace period (task 39.63); a restore lets the
     # player turn push on again.
     await web_push.forget_all(db, user.id)
+    # An address letter asked for before is spent (review of 39.116): an owner closing the account after a leak and
+    # restoring it later must not find an intruder's mailbox bound in between.
+    await email_links.spend_unused(db, user.id, email_links.VERIFY)
     await db.commit()
 
     # Fair-play sessions (ladder, tournament) and open WebSockets.
@@ -494,10 +499,18 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
 
 
 async def restore(db: AsyncSession, user: User) -> None:
-    """Cancels a requested deletion; the caller has checked the password. An anonymised account is not touched."""
-    if user.deleted_at is None:
-        user.deletion_requested_at = None
-        await db.commit()
+    """
+    Cancels a requested deletion; the caller has checked the password. One conditional UPDATE (task 39.118): the daily
+    purge locks the row while it anonymises it, so a restore at that moment waits and then finds the account erased -
+    refused like any sign-in to an erased account (401 login_failed), never a session for a row that is gone.
+    """
+    restored = await db.scalar(update(User).where(User.id == user.id, User.deleted_at.is_(None))
+                               .values(deletion_requested_at=None).returning(User.id)
+                               .execution_options(synchronize_session=False))
+    await db.commit()
+    if restored is None:
+        raise ApiError(401, "login_failed")
+    set_committed_value(user, "deletion_requested_at", None)
 
 
 async def _anonymous_name(db: AsyncSession, user_id: int) -> str:
@@ -588,8 +601,28 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     # anonymising transaction holds its locks (review 2, C-14).
     user.hashed_password = ANONYMISED_PASSWORD_MARKER
     user.deleted_at = now or datetime.now(UTC)
-    user.token_version = (user.token_version or 0) + 1
+    await auth_sessions.bump_token_version(db, user)
     await db.commit()
+
+
+def _due(cutoff: datetime) -> tuple[ColumnElement[bool], ...]:
+    """The accounts whose grace period ended by `cutoff` and that are not erased yet."""
+    return User.deletion_requested_at.is_not(None), User.deletion_requested_at <= cutoff, User.deleted_at.is_(None)
+
+
+async def _lock_due(db: AsyncSession, user_id: int, cutoff: datetime) -> User | None:
+    """
+    The account locked for its erasure and read afresh (a rollback of a failed one expires every object the session
+    holds), or None when it is no longer due. The list of due accounts is read without a lock, so a player may restore
+    in between (task 39.118): the conditions are checked again under the lock, and a restore that comes later waits for
+    the erasure's commit. FOR NO KEY UPDATE, like every users lock (task 39.125); populate_existing - a player already
+    in the session is re-read, so the erasure sees the current profile. The erasure's own UPDATE of the unique name
+    raises the lock to FOR UPDATE at its flush, as it did before this lock existed: an insert referring to the player
+    in that moment waits for the commit.
+    """
+    user: User | None = await db.scalar(select(User).where(User.id == user_id, *_due(cutoff))
+                                        .with_for_update(key_share=True).execution_options(populate_existing=True))
+    return user
 
 
 async def purge_due(db: AsyncSession, now: datetime | None = None) -> int:
@@ -599,19 +632,17 @@ async def purge_due(db: AsyncSession, now: datetime | None = None) -> int:
     """
     moment = now or datetime.now(UTC)
     cutoff = moment - timedelta(days=settings.ACCOUNT_DELETION_GRACE_DAYS)
-    # populate_existing: a player already in the session is re-read, so the erasure sees the current profile.
-    due_ids = list((await db.execute(select(User.id).where(
-        User.deletion_requested_at.is_not(None), User.deletion_requested_at <= cutoff, User.deleted_at.is_(None),
-    ))).scalars())
+    due_ids = list((await db.execute(select(User.id).where(*_due(cutoff)))).scalars())
     done = 0
     for user_id in due_ids:
-        # Each account is read afresh: a rollback of a failed one expires every object the session holds.
-        user = await db.get(User, user_id, populate_existing=True)
-        if user is None or user.deleted_at is not None:
+        user = await _lock_due(db, user_id, cutoff)
+        if user is None:
+            await db.rollback()  # restored (or erased) since the list was read: nothing to do, the lock ends
             continue
         try:
             await _ensure_not_in_game(db, user)
         except ApiError:
+            await db.rollback()
             logger.info("account purge postponed: a game is in progress", extra={"user_id": user_id})
             continue
         try:

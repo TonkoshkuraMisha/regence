@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import func, select
 
 from src.core.errors import DomainError
-from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame
+from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, CorrespondenceVacation
 from src.models.user import User
 from src.services import correspondence
 
@@ -106,3 +106,89 @@ async def test_an_accept_racing_a_withdrawal_never_both_succeed(pg, gate):
     accepted, withdrawn = await asyncio.gather(_accept(pg, player, challenge_id), _withdraw(pg, author_id, challenge_id))
     assert sorted((accepted, withdrawn)) in (["accepted", "challenge_gone"], ["challenge_gone", "withdrawn"])
     assert await _games(pg) == (1 if accepted == "accepted" else 0)
+
+
+async def test_a_double_click_on_vacation_books_it_once(pg, monkeypatch):
+    """
+    Task 39.125: the player's row orders two bookings (FOR NO KEY UPDATE now, as FOR UPDATE before). Each booking is held
+    after its lock at the vacation check until the other arrives (GATE_S): without the lock both see no vacation and
+    book two.
+    """
+    async with pg() as db:
+        player = User(username="tired_player", hashed_password="pw")
+        db.add(player)
+        await db.commit()
+        player_id = player.id
+    arrived: list[int] = []
+    both = asyncio.Event()
+    original = correspondence.vacation_until
+
+    async def gated(db, user_id, now):
+        arrived.append(user_id)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+        return await original(db, user_id, now)
+
+    monkeypatch.setattr(correspondence, "vacation_until", gated)
+
+    async def book() -> str:
+        async with pg() as db:
+            try:
+                await correspondence.start_vacation(db, await db.get(User, player_id), 3)
+                await db.commit()
+                return "ok"
+            except DomainError as refused:
+                return refused.code
+
+    assert sorted(await asyncio.gather(book(), book())) == ["ok", "vacation_active"]
+    async with pg() as db:
+        booked = await db.scalar(select(func.count(CorrespondenceVacation.id)).where(
+            CorrespondenceVacation.user_id == player_id))
+    assert booked == 1
+
+
+async def test_a_booking_holding_the_player_does_not_keep_a_reference_to_them_waiting(pg, monkeypatch):
+    """
+    Task 39.125: while a booking holds the player's row, another transaction inserts a row that refers to the player (a
+    challenge from them) - its foreign key check takes FOR KEY SHARE, which FOR UPDATE made wait until the booking
+    committed (the half of a 40P01 cycle 39.111 met) and FOR NO KEY UPDATE does not.
+    """
+    async with pg() as db:
+        player = User(username="busy_player", hashed_password="pw")
+        db.add(player)
+        await db.commit()
+        player_id = player.id
+    holding = asyncio.Event()
+    release = asyncio.Event()
+    original = correspondence.vacation_until
+
+    async def hold(db, user_id, now):
+        holding.set()
+        await asyncio.wait_for(release.wait(), GATE_S * 10)
+        return await original(db, user_id, now)
+
+    monkeypatch.setattr(correspondence, "vacation_until", hold)
+
+    async def book() -> None:
+        async with pg() as db:
+            await correspondence.start_vacation(db, await db.get(User, player_id), 2)
+            await db.commit()
+
+    booking = asyncio.create_task(book())
+    try:
+        await asyncio.wait_for(holding.wait(), GATE_S * 5)
+
+        async def refer() -> None:
+            async with pg() as db:
+                db.add(CorrespondenceChallenge(from_id=player_id, to_id=None, days_per_move=3, color="random"))
+                await db.commit()
+
+        await asyncio.wait_for(refer(), GATE_S * 2)  # a TimeoutError here is the old FOR UPDATE wait
+        assert not booking.done()
+    finally:
+        release.set()
+        await booking  # awaited on every path, so a failure above leaves no task behind

@@ -267,3 +267,25 @@ async def test_google_unreachable_returns_the_player_with_an_error_not_a_500(cli
     response = _callback(client, state)
     assert response.status_code == 303
     assert parse_qs(urlparse(response.headers["location"]).query)["oauth_error"] == ["oauth_failed"]
+
+
+async def test_a_google_sign_up_from_a_banned_players_address_is_reviewed(client, google, db_session):
+    """
+    Task 39.119 (cold audit 22.12): only the password registration sent ban evasion to a moderator; a marked cheater
+    signing up again through Google from the same address went unnoticed. Both channels take the same step now.
+    """
+    from src.api import fair_play
+    from src.models.moderation import Report
+
+    cheater = User(username="old_cheater", hashed_password="x", is_cheater=True)
+    db_session.add(cheater)
+    await db_session.commit()
+    await fair_play.remember_player_ip(cheater.id, "testclient")
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    token = _signup_token(_callback(client, state))
+    done = client.post(f"{API}/google/signup", json={"token": token, "username": "fresh_face", "accept_terms": True})
+    assert done.status_code == 200, done.text
+    new_id = (await db_session.execute(select(User.id).where(User.username == "fresh_face"))).scalar_one()
+    reviews = (await db_session.execute(select(Report).where(Report.target_id == new_id))).scalars().all()
+    assert [(r.kind, r.context) for r in reviews] == [("cheat_review", f"banned_same_address:{cheater.id}")]

@@ -13,11 +13,18 @@ arena_awards
 announced end, and awarded once (an arena that already has records is skipped). place_of is the player's place from
 the same records: the arena page uses it to show the podium celebration. When a moderator marks a player for unfair
 play, or clears the mark, the podiums of that player's finished arenas are written again (revise_for_player, task 41.5).
+
+Both writers lock the arena row (task 39.112): award_finished one arena at a time, re-reading the awards under the lock
+and committing each arena; revise_for_player every arena of the player that has awards or may get them. So a decision
+either sees the podium award_finished committed and rewrites it, or holds the arena until it commits, and award_finished
+then reads the table with the mark in it - a cheater never stays on a podium written in the moment of the decision. Two
+award_finished runs at once award an arena once: the second finds the first's awards under the lock.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.arena import Arena, ArenaAward, ArenaPlayer
@@ -33,23 +40,40 @@ LOOKBACK = timedelta(days=3)
 MEDALS = {"1": "gold", "2": "silver", "3": "bronze"}
 
 
-async def award_finished(db: AsyncSession, now: datetime | None = None) -> int:
-    """Awards all arenas with final results that have not been awarded yet; returns the number of new awards (with commit)."""
-    now = now or datetime.now(UTC)
-    candidates = (await db.execute(select(Arena).where(
-        or_(Arena.ends_at <= now, Arena.finished_at.is_not(None)),
+def _may_be_awarded(now: datetime) -> tuple[ColumnElement[bool], ...]:
+    """The arenas award_finished awards, now or once they end: the site's individual arenas still in the look-back."""
+    return (
         Arena.ends_at > now - LOOKBACK,
         Arena.format != "match",  # conference match is a team format: no trophies for an individual place in it
         arena_service.site_arena(),  # the site's trophies: a custom tournament (sprint 47) would let friends farm them
-        ~exists().where(ArenaAward.arena_id == Arena.id),
-    ).order_by(Arena.id))).scalars().all()
+    )
+
+
+async def _lock(db: AsyncSession, arena_ids: Sequence[int]) -> Sequence[Arena]:
+    """Locks the arena rows in id order (the order every writer of this module takes) and reads them afresh."""
+    return (await db.execute(select(Arena).where(Arena.id.in_(arena_ids)).order_by(Arena.id).with_for_update()
+                             .execution_options(populate_existing=True))).scalars().all()
+
+
+async def award_finished(db: AsyncSession, now: datetime | None = None) -> int:
+    """
+    Awards all arenas with final results that have not been awarded yet; returns the number of new awards. Each arena
+    is locked, checked again under the lock (another run, or a decision's revise_for_player, may have written it since
+    the list was read) and committed on its own, so the lock is held for one arena only.
+    """
+    now = now or datetime.now(UTC)
+    candidates = (await db.execute(select(Arena).where(
+        or_(Arena.ends_at <= now, Arena.finished_at.is_not(None)), *_may_be_awarded(now),
+        ~exists().where(ArenaAward.arena_id == Arena.id)).order_by(Arena.id))).scalars().all()
+    finished_ids = [arena.id for arena in candidates
+                    if arena_service.status(arena, now, await arena_service.open_games(db, arena.id)) == "finished"]
     added = 0
-    for arena in candidates:
-        open_games = await arena_service.open_games(db, arena.id)
-        if arena_service.status(arena, now, open_games) != "finished":
-            continue
-        added += await _award(db, arena, {})
-    await db.commit()
+    for arena_id in finished_ids:  # only these are locked: an arena whose games still run is left alone
+        locked = await _lock(db, [arena_id])
+        awarded = await db.scalar(select(exists().where(ArenaAward.arena_id == arena_id)))
+        if locked and not awarded:
+            added += await _award(db, locked[0], {})
+        await db.commit()  # writes the podium, or only ends the lock
     return added
 
 
@@ -83,21 +107,31 @@ async def revise_for_player(db: AsyncSession, user_id: int) -> int:
     player already marked (no row update) and without victim games (no ledger lock), so nothing else orders them -
     rewrote one podium side by side, each delete missed the other's new rows and the second insert failed on the award
     keys. The second now waits and rewrites what the first left. A decision locks requests, then users (the ledger),
-    then arenas. Only finished arenas have awards, so no game or join holds these rows.
+    then arenas.
+
+    Locked are the arenas with awards and every arena award_finished may award, now or once it ends (task 39.112) - not
+    only ended ones: an arena that ends while this decision is open would otherwise be awarded from the table without
+    the mark. A podium award_finished is writing right now is not visible yet, so the awards are read again under the
+    lock - an arena awarded meanwhile is rewritten, one not awarded yet is held until this decision commits and then
+    awarded from the table with the mark in it. The lock is held for the decision's short transaction; a join or a Swiss
+    round opening in a running arena of this player waits for it, games do not (they lock no arena row).
     """
-    arena_ids = (await db.execute(select(ArenaPlayer.arena_id).where(
+    now = datetime.now(UTC)
+    arena_ids = (await db.execute(select(ArenaPlayer.arena_id).join(Arena, Arena.id == ArenaPlayer.arena_id).where(
         ArenaPlayer.user_id == user_id, ArenaPlayer.games > 0,
-        exists().where(ArenaAward.arena_id == ArenaPlayer.arena_id)))).scalars().all()
+        or_(exists().where(ArenaAward.arena_id == ArenaPlayer.arena_id), and_(*_may_be_awarded(now)))))).scalars().all()
     if not arena_ids:
         return 0
-    arenas = (await db.execute(select(Arena).where(Arena.id.in_(arena_ids)).order_by(Arena.id).with_for_update()
-                               .execution_options(populate_existing=True))).scalars().all()
-    for arena in arenas:
+    revised = 0
+    for arena in await _lock(db, arena_ids):
         before = {uid: place for uid, place in (await db.execute(
             select(ArenaAward.user_id, ArenaAward.place).where(ArenaAward.arena_id == arena.id))).all()}
+        if not before:
+            continue  # not awarded yet: award_finished waits on this lock and reads the decision when it commits
         await db.execute(delete(ArenaAward).where(ArenaAward.arena_id == arena.id))
         await _award(db, arena, before)
-    return len(arenas)
+        revised += 1
+    return revised
 
 
 async def trophies(db: AsyncSession, user_id: int) -> dict[str, int]:

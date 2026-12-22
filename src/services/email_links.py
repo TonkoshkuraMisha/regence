@@ -8,7 +8,8 @@ Player e-mail and password reset (task 17.5).
   this way.
 * Password reset: a one-time link valid for an hour is sent to a confirmed address. The response to the request is always the
   same --
-  it does not reveal whether such an address exists. A new password revokes all tokens and other reset links.
+  it does not reveal whether such an address exists. A new password revokes all tokens, other reset links and unconfirmed
+  address letters (task 39.116; "log out everywhere" and a password change spend those too, auth_sessions).
 * A forgotten guardian code (task 41.11): a link to set a new one goes to the guardian's address (see
   request_guardian_code).
 
@@ -139,13 +140,33 @@ async def _valid_link(db: AsyncSession, token: str, purpose: str) -> EmailToken:
     return row
 
 
+async def _lock_player(db: AsyncSession, user_id: int) -> None:
+    """
+    The player's users row, locked until the commit (FOR NO KEY UPDATE, task 39.125) before any of their links is
+    marked used. Every writer here takes the player first and the links second (review of 39.122): a password change
+    holds the player and then spends the reset links, while a reset used to mark its link and then write the player - each
+    waited for the other and PostgreSQL aborted one of them (40P01). Inserting a link takes only FOR KEY SHARE on the
+    player, which this lock does not block. The row is read afresh (populate_existing; pending changes are flushed
+    first): a player object the session loaded before waiting - confirm_reset reads it before the hash - must not answer
+    the checks after the lock with what it said before.
+    """
+    await db.execute(select(User).where(User.id == user_id).with_for_update(key_share=True)
+                     .execution_options(populate_existing=True))
+
+
 async def _consume(db: AsyncSession, token: str, purpose: str) -> EmailToken:
     """
     Marks a link used and returns it (without commit -- the caller does that). An unknown, already used or expired link
     -- refusal 400 email_link_invalid. The mark is one conditional UPDATE (used_at IS NULL and not expired), not a read
     and a write: of two parallel uses of one link only the first finds the row, the second waits for its commit and then
-    finds it used (review of #532; it covers password reset and club consent too).
+    finds it used (review of #532; it covers password reset and club consent too). The link's player is locked first
+    (_lock_player: the player, then the links, in every writer).
     """
+    owner = await db.scalar(select(EmailToken.user_id).where(EmailToken.token_hash == _hash(token),
+                                                             EmailToken.purpose == purpose))
+    if owner is None:
+        raise ApiError(400, "email_link_invalid")
+    await _lock_player(db, owner)
     now = _now()
     row_id = await db.scalar(
         update(EmailToken)
@@ -208,8 +229,9 @@ async def request_reset(db: AsyncSession, email: str, language: str) -> None:
 async def spend_unused(db: AsyncSession, user_id: int, *purposes: str) -> None:
     """
     Spends the player's still unused links of these purposes (without commit): a letter sent before a password change or
-    before the address was unbound must not work after it (task 39.88).
+    before the address was unbound must not work after it (task 39.88). The player is locked first (_lock_player).
     """
+    await _lock_player(db, user_id)
     await db.execute(update(EmailToken).where(
         EmailToken.user_id == user_id, EmailToken.purpose.in_(purposes), EmailToken.used_at.is_(None),
     ).values(used_at=_now()).execution_options(synchronize_session=False))
@@ -237,16 +259,17 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
         raise ApiError(400, "email_link_invalid")
     if user.email is None or normalize(user.email) != row.email:
         raise ApiError(400, "email_link_invalid")
+    from src.services import auth_sessions, web_push
+
     user.hashed_password = hashed
-    user.token_version = (user.token_version or 0) + 1
+    await auth_sessions.bump_token_version(db, user)  # one more than the stored version, not the read one (39.122)
     # A reset after a leak signs every device out - their push subscriptions too (task 39.63).
-    from src.services import web_push
 
     await web_push.forget_all(db, user.id)
-    # The player's other reset links are no longer valid.
-    await spend_unused(db, user.id, RESET)
+    # The player's other reset links are no longer valid, nor an address letter asked for before the reset (task 39.116,
+    # as revoke_everywhere): a reset answers a leak, and an intruder's pending address must not bind afterwards.
+    await spend_unused(db, user.id, RESET, VERIFY)
     await db.commit()
-    from src.services import auth_sessions
     from src.services.connection_manager import manager
 
     await manager.revoke_sessions(user.id)
@@ -327,8 +350,10 @@ async def consume_club_table_consent(db: AsyncSession, token: str) -> EmailToken
 async def spend_club_table_links(db: AsyncSession, user_id: int) -> None:
     """
     Spends the player's still unused club-table consent links (task 39.51): a kid-mode period ended or began, and a letter
-    sent in the earlier one - maybe to another guardian - must not give consent in this one. The caller commits.
+    sent in the earlier one - maybe to another guardian - must not give consent in this one. The caller commits. The
+    player is locked first (_lock_player).
     """
+    await _lock_player(db, user_id)
     await db.execute(update(EmailToken).where(
         EmailToken.user_id == user_id, EmailToken.used_at.is_(None), EmailToken.purpose == CLUB_TABLE,
     ).values(used_at=_now()).execution_options(synchronize_session=False))
@@ -343,11 +368,13 @@ async def forget_unguarded_address(db: AsyncSession, user: User) -> None:
     day; so are guardian links left from an earlier code. The guardian binds their own address in Settings with the
     guardian code. The caller commits.
 
-    Order and form matter (review of 39.21): the links are spent first - a confirmation racing this request holds its
-    link row, so it either finishes before (and its address is erased below) or finds the link used - and the address
-    is erased by a plain UPDATE of the row, not through the loaded object, which may still say None from before a
-    confirmation that committed meanwhile (the ORM would then write nothing).
+    Order and form matter (review of 39.21): the player is locked first (_lock_player, as every link writer, review of
+    39.122) - a confirmation racing this request locks the player before its link too, so it either finishes before
+    (and its address is erased below) or finds the link used - and the address is erased by a plain UPDATE of the row,
+    not through the loaded object, which may still say None from before a confirmation that committed meanwhile (the
+    ORM would then write nothing).
     """
+    await _lock_player(db, user.id)
     await db.execute(update(EmailToken).where(
         EmailToken.user_id == user.id, EmailToken.used_at.is_(None), EmailToken.purpose.in_((VERIFY, CLUB, GUARDIAN)),
     ).values(used_at=_now()).execution_options(synchronize_session=False))
@@ -398,8 +425,6 @@ async def confirm_guardian_code(db: AsyncSession, token: str, new_code: str) -> 
     if user.email is None or normalize(user.email) != row.email:
         raise ApiError(400, "email_link_invalid")
     kid_mode.set_guardian_code(user, hashed)
-    await db.execute(update(EmailToken).where(
-        EmailToken.user_id == user.id, EmailToken.purpose == GUARDIAN, EmailToken.used_at.is_(None),
-    ).values(used_at=_now()))
+    await spend_unused(db, user.id, GUARDIAN)
     await db.commit()
     return user

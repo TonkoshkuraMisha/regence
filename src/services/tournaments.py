@@ -576,8 +576,11 @@ async def _owner_bot_game_moments(db: AsyncSession, owner_id: int) -> list[Queue
 
 
 async def _lock_owner(db: AsyncSession, owner_id: int) -> None:
-    """The owner's users row, locked until the commit: queue decisions for one owner are taken one after another."""
-    await db.execute(select(User.id).where(User.id == owner_id).with_for_update())
+    """
+    The owner's users row, locked until the commit: queue decisions for one owner are taken one after another. FOR NO KEY
+    UPDATE (task 39.125) orders them all the same and does not keep a foreign key check on the owner waiting.
+    """
+    await db.execute(select(User.id).where(User.id == owner_id).with_for_update(key_share=True))
 
 
 async def mark_for_queue(db: AsyncSession, tournament: Tournament) -> list[int]:

@@ -379,3 +379,112 @@ async def test_the_browser_that_resets_the_password_stays_a_known_device(client,
     await db_session.refresh(test_user_1)
     key = test_user_1.username_key or test_user_1.username.casefold()
     assert mark and known_device.device_of(mark, key, token_version=test_user_1.token_version) is not None
+
+
+async def _intruder_letter(client, db_session, user, token, outbox) -> str:
+    """
+    Task 39.116 (cold audit 22.12): the owner's address is confirmed; someone who knows the leaked password asks to bind
+    their own mailbox and keeps the letter. Returns the letter's link.
+    """
+    await verified(client, db_session, user, token, outbox)
+    assert client.post(f"{API}/email", headers=auth(token),
+                       json={"email": "intruder@example.com", "password": PASSWORD, "language": "en"}).status_code == 202
+    assert outbox[-1][0] == "intruder@example.com"
+    return link_token(outbox[-1][2])
+
+
+def _address_unchanged_after(client, link: str, token: str) -> None:
+    late = client.post(f"{API}/email/verify", json={"token": link})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    assert client.get("/api/v1/profile/me", headers=auth(token)).json()["email"] == "alice@example.com"
+
+
+async def test_an_address_letter_sent_before_a_password_change_is_spent(client, db_session, test_user_1, token_user_1,
+                                                                         outbox):
+    """Task 39.116: the change answers a leak, so the intruder's pending address no longer binds (then a reset took all)."""
+    link = await _intruder_letter(client, db_session, test_user_1, token_user_1, outbox)
+    changed = client.post("/api/v1/auth/change-password", headers=auth(token_user_1),
+                          json={"current_password": PASSWORD, "new_password": "owner-new-pass-1"})
+    assert changed.status_code == 200
+    _address_unchanged_after(client, link, changed.json()["access_token"])
+
+
+async def test_an_address_letter_sent_before_a_password_reset_is_spent(client, db_session, test_user_1, token_user_1,
+                                                                        outbox):
+    """Task 39.116: a reset by e-mail spends the pending address letters as well as the other reset letters."""
+    link = await _intruder_letter(client, db_session, test_user_1, token_user_1, outbox)
+    assert client.post(f"{API}/password-reset", json={"email": "alice@example.com", "language": "en"}).status_code == 202
+    assert _reset_with(client, link_token(outbox[-1][2])).status_code == 204
+    late = client.post(f"{API}/email/verify", json={"token": link})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.email == "alice@example.com"
+
+
+async def test_an_address_letter_sent_before_log_out_everywhere_is_spent(client, db_session, test_user_1,
+                                                                          token_user_1, outbox):
+    """Task 39.116: "log out everywhere" is how the owner shuts an intruder out; their pending address goes with them."""
+    link = await _intruder_letter(client, db_session, test_user_1, token_user_1, outbox)
+    assert client.post("/api/v1/auth/logout-all", headers=auth(token_user_1)).status_code == 204
+    late = client.post(f"{API}/email/verify", json={"token": link})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.email == "alice@example.com"
+
+
+async def test_an_address_letter_sent_before_closing_the_account_is_spent(client, db_session, test_user_1,
+                                                                           token_user_1, outbox):
+    """Review of 39.116: closing the account after a leak ends the intruder's pending address as well."""
+    link = await _intruder_letter(client, db_session, test_user_1, token_user_1, outbox)
+    assert client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD}).status_code == 200
+    late = client.post(f"{API}/email/verify", json={"token": link})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.email == "alice@example.com"
+
+
+async def test_a_password_change_racing_a_reset_is_refused(client, db_session, test_user_1, token_user_1, monkeypatch):
+    """
+    Task 39.122: the owner's reset by e-mail commits while the change (which proved the old, leaked password) hashes its
+    new one - the change is refused and the reset's password stands.
+    """
+    from src.api import auth as auth_routes
+
+    await with_password(db_session, test_user_1)
+    real = auth_routes.hash_password
+    owner_hash = get_password_hash("the-owners-reset-pass")
+
+    async def reset_meanwhile(password: str) -> str:
+        await db_session.execute(update(User).where(User.id == test_user_1.id).values(hashed_password=owner_hash))
+        await db_session.commit()
+        return await real(password)
+
+    monkeypatch.setattr(auth_routes, "hash_password", reset_meanwhile)
+    refused = client.post("/api/v1/auth/change-password", headers=auth(token_user_1),
+                          json={"current_password": PASSWORD, "new_password": "the-intruders-new-pass"})
+    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "wrong_current_password"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.hashed_password == owner_hash
+
+
+async def test_a_password_change_after_log_out_everywhere_is_refused(client, db_session, test_user_1, token_user_1,
+                                                                     monkeypatch):
+    """
+    Review of 39.122: "log out everywhere" lands while the change hashes its new password - the session asking for the
+    change is revoked, so it gets no new password and no fresh session (401, as get_current_user answers next).
+    """
+    from src.api import auth as auth_routes
+
+    await with_password(db_session, test_user_1)
+    real = auth_routes.hash_password
+
+    async def revoked_meanwhile(password: str) -> str:
+        await db_session.execute(update(User).where(User.id == test_user_1.id)
+                                 .values(token_version=User.token_version + 1))
+        await db_session.commit()
+        return await real(password)
+
+    monkeypatch.setattr(auth_routes, "hash_password", revoked_meanwhile)
+    refused = client.post("/api/v1/auth/change-password", headers=auth(token_user_1),
+                          json={"current_password": PASSWORD, "new_password": "a-late-new-pass-1"})
+    assert refused.status_code == 401 and refused.json()["detail"]["code"] == "not_authenticated"

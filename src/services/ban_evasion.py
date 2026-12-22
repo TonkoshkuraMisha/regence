@@ -5,8 +5,9 @@ under a chat ban gets a review request (moderation.flag_for_review, context "ban
 refused - a school, a family or a cafe shares one address - a moderator looks and decides.
 
 The addresses are the ones the fair-play rule already keeps for a while (src/api/fair_play.py, players_seen_at: the
-sorted set fairplay:ip_seen:<address>, PLAYER_IP_TTL_S), so no new personal data is stored. Called by src/api/auth.py
-after the account is committed; a failure here is logged and never stops a registration.
+sorted set fairplay:ip_seen:<address>, PLAYER_IP_TTL_S), so no new personal data is stored. Called after the account
+is committed by src/api/signup.py review_new_account - the step every sign-up channel takes (the password registration
+and the Google sign-up, task 39.119); a failure here is logged and never stops a registration.
 """
 
 import logging
