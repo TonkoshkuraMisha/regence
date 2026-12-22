@@ -196,8 +196,8 @@ For each section: what it does → files → where the data comes from → how i
   `components/settings/KidModeSection.tsx`, `components/EmailLinkPages.tsx`.
 - **How.** A short-lived access token (15 minutes) lives only in the page's memory; the long-lived sign-in keeps a
   refresh token in an HttpOnly cookie, and only its hash is stored in Redis. Every refresh rotates it (task 36.12): the
-  replaced token works only for a 60-second grace (another tab), and its later use closes that device's session as
-  stolen. Settings lists the signed-in devices (`GET /auth/sessions`: browser and system codes, dates) and signs any of
+  replaced token works only for a 60-second grace (another tab) and only while that device is still signed in (task
+  39.120), and its later use closes that device's session as stolen. Settings lists the signed-in devices (`GET /auth/sessions`: browser and system codes, dates) and signs any of
   them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`); at most `SESSION_DEVICES_MAX` (30)
   devices, a sign-in past it signs the least recently used one out (task 39.88). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:

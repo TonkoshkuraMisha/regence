@@ -148,6 +148,37 @@ def test_refresh_rotates_the_token_and_a_late_replay_closes_the_device(client, m
     assert _use(client, second).status_code == 401
 
 
+def test_a_device_signed_out_within_the_grace_gets_nothing_for_its_replaced_cookie(client, monkeypatch):
+    """
+    Cold audit 22.12 (task 39.120): a sign-out deleted only the device's current token; the replaced one kept its grace
+    mark and for up to GRACE_S still bought a full access token. The grace now needs the device still signed in.
+    """
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    _login(client)
+    replaced = _cookie(client)
+    assert client.post(REFRESH).status_code == 200            # rotated: the cookie holds the new token
+    assert client.post(LOGOUT).status_code == 204              # the player signs this device out
+    clock[0] += 1
+    assert _use(client, replaced).status_code == 401
+
+
+def test_a_device_signed_out_from_the_list_within_the_grace_gets_nothing_for_its_replaced_cookie(client, monkeypatch):
+    """Task 39.120: the same for a device signed out from another device's list of sessions."""
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    headers = {"Authorization": f"Bearer {_login(client).json()['access_token']}"}
+    this_device = _cookie(client)
+    client.post(LOGIN, data={"username": "Sessioner", "password": PASSWORD})   # a second device
+    replaced = _cookie(client)
+    assert client.post(REFRESH).status_code == 200            # the second device rotates its token
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, this_device, path="/api/v1/auth")
+    other = [s for s in client.get("/api/v1/auth/sessions", headers=headers).json()["sessions"] if not s["current"]]
+    assert client.delete(f"/api/v1/auth/sessions/{other[0]['id']}", headers=headers).status_code == 204
+    clock[0] += 1
+    assert _use(client, replaced).status_code == 401
+
+
 async def test_a_legacy_record_is_read_and_rotated():
     from src.db import redis as redis_module
     await redis_module.redis_client.set(auth_sessions._key("legacy"), "5:2")
