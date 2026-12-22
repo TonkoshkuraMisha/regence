@@ -49,8 +49,10 @@ def draw_points(mine: int, opponent: int) -> int:
     return 2 if opponent - mine >= DRAW_BONUS_GAP else 1
 
 
-# A season key in requests: "YYYY-MM" (season_bounds); the team league and the legends season table accept it.
-SEASON_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+# A season key in requests: "YYYY-MM" (season_bounds), the one pattern of every route that takes a season (the team
+# league, the legends season, the conferences and the arena league). The years are 1900-2099: "0000-01" and "9999-12"
+# matched four digits but have no month bounds (datetime refuses year 0 and 10000), so they were a 500, not a 422.
+SEASON_PATTERN = r"^(19|20)\d{2}-(0[1-9]|1[0-2])$"
 
 
 def season_bounds(season: str | None = None, now: datetime | None = None) -> tuple[str, datetime, datetime]:
