@@ -36,6 +36,12 @@ location ~ ^/api/v1/(auth/(login|register|restore|change-password|oauth/google/s
     include /etc/nginx/conf.d/api_proxy.inc;
 }
 
+# The sitemap of search engines (task 48.25): built by the API (src/api/sitemap.py) at the site root, so this one address
+# goes there; the API limits it per address.
+location = /sitemap.xml {
+    include /etc/nginx/conf.d/api_proxy.inc;
+}
+
 # /health (old name of readiness), /health/live and /health/ready (task 35.10) - for an external uptime check.
 location ~ ^/health(/live|/ready)?$ {
     limit_req zone=health burst=10 nodelay;
@@ -97,9 +103,21 @@ location = /manifest.webmanifest {
     try_files $uri =404;
 }
 
-# SPA: any client routes (/game/123, /profile/...) return index.html.
+# SPA (task 48.25): an address the build has a file for gets the file; any other goes to @app. Headers "always": the
+# app's page also leaves here with 404.
 location / {
     include /etc/nginx/conf.d/security_headers.inc;
-    add_header Cache-Control "no-cache";
-    try_files $uri $uri/ /index.html;
+    add_header Cache-Control "no-cache" always;
+    try_files $uri $uri/ @app;
+}
+
+# A route of the client (map $spa_route in nginx.conf: /game/123, /profile/...) gets index.html with 200; any other
+# address the same index.html with 404, so a visitor still sees the app's "not found" page and a search engine drops
+# the address instead of indexing a copy of the home page (the "soft 404" found on the live site 19.12).
+location @app {
+    error_page 404 /index.html;
+    if ($spa_route = 0) {
+        return 404;
+    }
+    rewrite ^ /index.html last;
 }

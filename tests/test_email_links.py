@@ -488,3 +488,40 @@ async def test_a_password_change_after_log_out_everywhere_is_refused(client, db_
     refused = client.post("/api/v1/auth/change-password", headers=auth(token_user_1),
                           json={"current_password": PASSWORD, "new_password": "a-late-new-pass-1"})
     assert refused.status_code == 401 and refused.json()["detail"]["code"] == "not_authenticated"
+
+
+async def test_a_new_address_is_told_to_the_old_one(client, db_session, test_user_1, token_user_1, outbox):
+    """
+    Task 39.126 (review of 39.116): an intruder who followed a confirmation link before the owner shut them out has
+    already moved the account to their address - the owner learns it at the old one: a notice with the new address
+    masked and no link (nothing in it can be used to act on the account).
+    """
+    await verified(client, db_session, test_user_1, token_user_1, outbox)
+    assert len(outbox) == 1                                       # the first address: nobody else to tell
+    assert client.post(f"{API}/email", headers=auth(token_user_1),
+                       json={"email": "new@example.com", "password": PASSWORD, "language": "en"}).status_code == 202
+    assert client.post(f"{API}/email/verify", json={"token": link_token(outbox[-1][2])}).status_code == 200
+    to, subject, body = outbox[-1]
+    assert to == "alice@example.com"
+    assert "ne***@example.com" in body and "new@example.com" not in body
+    assert "http" not in body and "token=" not in body
+
+
+async def test_an_unlinked_address_is_told(client, db_session, test_user_1, token_user_1, outbox):
+    """Review of 39.126: unlinking the owner's address first and binding one's own after it is told too."""
+    await verified(client, db_session, test_user_1, token_user_1, outbox)
+    assert client.post(f"{API}/email/remove", headers=auth(token_user_1),
+                       json={"password": PASSWORD}).status_code == 204
+    to, subject, body = outbox[-1]
+    assert to == "alice@example.com" and subject == mailer.TEMPLATES["address_removed"]["en"][0]
+    assert "http" not in body and "token=" not in body
+
+
+async def test_the_notice_is_in_the_players_language(client, db_session, test_user_1, token_user_1, outbox):
+    await verified(client, db_session, test_user_1, token_user_1, outbox)
+    test_user_1.language = "uk"
+    await db_session.commit()
+    assert client.post(f"{API}/email", headers=auth(token_user_1),
+                       json={"email": "new@example.com", "password": PASSWORD, "language": "uk"}).status_code == 202
+    assert client.post(f"{API}/email/verify", json={"token": link_token(outbox[-1][2])}).status_code == 200
+    assert outbox[-1][1] == mailer.TEMPLATES["address_changed"]["uk"][0]

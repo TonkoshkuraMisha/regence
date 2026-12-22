@@ -131,3 +131,14 @@ async def test_a_refresh_of_a_stale_version_writes_nothing_on_real_redis(real_re
     assert await auth_sessions.rotate(token, None, version=1) is None
     assert sorted(await real_redis.keys("*")) == before
     assert len(await real_redis.hgetall(auth_sessions._sessions_key(11))) == 1
+
+
+async def test_a_replaced_token_of_a_signed_out_device_gets_nothing_within_its_grace(real_redis):
+    # Task 39.120 on a real Redis: the grace answers a second tab only while the device is still in the player's list.
+    token = await auth_sessions.issue(9, 0, None)
+    rotated = await auth_sessions.rotate(token, None, version=0)
+    assert rotated is not None and rotated[2]
+    assert await auth_sessions.rotate(token, None, version=0) == (9, 0, None)     # a second tab: the grace answer
+    sid = next(iter(await real_redis.hgetall(auth_sessions._sessions_key(9))))
+    assert await auth_sessions.revoke_session(9, sid) is True
+    assert await auth_sessions.rotate(token, None, version=0) is None

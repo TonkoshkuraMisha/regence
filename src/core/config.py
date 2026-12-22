@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.19.28"
+    VERSION: str = "0.19.29"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -321,7 +321,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_STARTTLS: bool = True
     MAIL_FROM: str = "regence <noreply@localhost>"
-    # The site address for links in e-mails.
+    # The site address for links in e-mails and for the addresses of /sitemap.xml (task 48.25).
     PUBLIC_BASE_URL: str = "http://localhost:5173"
     EMAIL_VERIFY_TTL_S: int = 24 * 3600
     PASSWORD_RESET_TTL_S: int = 3600

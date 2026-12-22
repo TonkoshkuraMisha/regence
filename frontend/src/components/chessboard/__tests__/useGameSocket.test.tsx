@@ -98,6 +98,9 @@ beforeEach(() => {
     socket.on.mockClear();
     socket.send.mockClear();
     socket.connect.mockClear();
+    // A test that took the socket offline and failed before putting it back must not leave the next ones offline
+    // (restoreAllMocks does not reset a vi.fn's return value; review of 39.123).
+    socket.isOnline.mockReturnValue(true);
     setToken('jwt');
     stubFetch();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -952,6 +955,34 @@ describe('useGameSocket: player actions', () => {
         vi.useRealTimers();
     });
 
+    it('the HTTP fallback of a cancelled search never joins with its terms over a newer search (task 39.123)', async () => {
+        // Cold audit 22.12: search A went into a socket that looked open but was dead; the player cancelled, the socket was
+        // seen offline, and search B with other terms went over HTTP. A's fallback timer still fired, found a search on with
+        // no socket answer and joined with A's terms - the server keeps one entry per player, so B was replaced.
+        vi.useFakeTimers();
+        const fetchMock = stubFetch();
+        const {opts, result, rerender} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        fetchMock.mockClear();
+        await act(async () => result.current.startMatchmaking());  // A: 3+2 rated, into a half-open socket
+        await act(async () => result.current.cancelMatchmaking());
+        socket.isOnline.mockReturnValue(false);
+        opts.effectiveIncSeconds = 0;
+        opts.ratedChoice = false;
+        rerender();
+        await act(async () => result.current.startMatchmaking());  // B: 3+0 casual, over HTTP
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+        const joins = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/matchmaking/join'));
+        expect(joins.map(([, init]) => JSON.parse(String((init as RequestInit).body))))
+            .toEqual([{base_time_ms: 180000, increment_ms: 0, rated: false}]);
+        socket.isOnline.mockReturnValue(true);
+        vi.useRealTimers();
+    });
+
     it('accepting a challenge offline: HTTP; an answer with a snapshot puts the game, an HTTP failure is written to the console', async () => {
         stubFetch((url) => (url.includes('/matchmaking/accept/') ? {...MATCH} : undefined));
         socket.isOnline.mockReturnValue(false);
@@ -992,6 +1023,69 @@ describe('useGameSocket: player actions', () => {
             await vi.advanceTimersByTimeAsync(5100);
         });
         expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/accept/'))).toBe(false);
+    });
+
+    it('the HTTP fallback of an accept never acts after the player moved on: another accept or an own search (task 39.128)', async () => {
+        // Found with 39.123: the accept of X went into a half-open socket; the socket was seen offline, and within
+        // SOCKET_FALLBACK_MS the player accepted Y over HTTP (Y was gone) or started a search of their own. X's timer
+        // asked only "no game yet?" and accepted X over HTTP - an action the player had left behind.
+        vi.useFakeTimers();
+        const fetchMock = stubFetch();
+        const {result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        const accepts = (id: number) => fetchMock.mock.calls.filter(([url]) => String(url).includes(`/matchmaking/accept/${id}`));
+
+        await act(async () => result.current.acceptChallenge(9));    // X, into a half-open socket
+        socket.isOnline.mockReturnValue(false);
+        await act(async () => result.current.acceptChallenge(10));   // Y over HTTP: gone, the answer has no game
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+        expect(accepts(9)).toHaveLength(0);
+        expect(accepts(10)).toHaveLength(1);
+
+        socket.isOnline.mockReturnValue(true);
+        await act(async () => result.current.acceptChallenge(9));    // X again, into a half-open socket
+        socket.isOnline.mockReturnValue(false);
+        await act(async () => result.current.startMatchmaking());    // a search of one's own, over HTTP
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+        expect(accepts(9)).toHaveLength(0);
+    });
+
+    it('an accept is left behind by an invitation, a watched game or a bot game too (review of 39.128)', async () => {
+        vi.useFakeTimers();
+        const fetchMock = stubFetch();
+        const {opts, result, rerender} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        const acceptsOfX = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/matchmaking/accept/9'));
+        const acceptX = () => act(async () => result.current.acceptChallenge(9));  // into a half-open socket
+        const waitPastTheFallback = () => act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+
+        await acceptX();
+        opts.inviteCode = 'INVITE42';                                  // the player opens an invitation link
+        rerender();
+        await waitPastTheFallback();
+        expect(socket.send).toHaveBeenCalledWith('accept_invite', {code: 'INVITE42'});
+        expect(acceptsOfX(), 'an invitation').toHaveLength(0);
+
+        await acceptX();
+        await act(async () => result.current.handleSpectateGame(7));  // the player starts watching a game
+        await waitPastTheFallback();
+        expect(acceptsOfX(), 'a watched game').toHaveLength(0);
+
+        await acceptX();
+        opts.activeBot = 'capablanca';                                // the player starts a bot game
+        rerender();
+        await waitPastTheFallback();
+        expect(acceptsOfX(), 'a bot game').toHaveLength(0);
     });
 
     it('accepting a challenge online sends only the WebSocket message (review 2, C-15)', async () => {

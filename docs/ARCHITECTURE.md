@@ -196,9 +196,9 @@ For each section: what it does → files → where the data comes from → how i
   `components/settings/KidModeSection.tsx`, `components/EmailLinkPages.tsx`.
 - **How.** A short-lived access token (15 minutes) lives only in the page's memory; the long-lived sign-in keeps a
   refresh token in an HttpOnly cookie, and only its hash is stored in Redis. Every refresh rotates it (task 36.12): the
-  replaced token works only for a 60-second grace (another tab), and its later use closes that device's session as
-  stolen. Settings lists the signed-in devices (`GET /auth/sessions`: browser and system codes, dates) and signs any of
-  them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`); at most `SESSION_DEVICES_MAX` (30)
+  replaced token works only for a 60-second grace (another tab) and only while that device is still signed in (task
+  39.120), and its later use closes that device's session as stolen. Settings lists the signed-in devices
+  (`GET /auth/sessions`: browser and system codes, dates) and signs any of them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`); at most `SESSION_DEVICES_MAX` (30)
   devices, a sign-in past it signs the least recently used one out (task 39.88). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:
   `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (hashed like a password).
@@ -666,7 +666,11 @@ For each section: what it does → files → where the data comes from → how i
   player; otherwise a sign-up form asks for the name and the consent by the same rules as a password registration
   (`registration.py`, shared); once the account is committed both sign-up routes take the same step,
   `src/api/signup.py` `review_new_account` (the ban evasion review, task 39.119; guard `tests/test_signup_channels.py`).
-  The callback sets the refresh cookie and returns to the page. Off while
+  The callback sets the refresh cookie and returns to the page. A change of the sign-in secrets (the password changed
+  or reset, the confirmed address replaced or unlinked) unlinks Google (`forget_identities`, task 39.117, owner
+  decision 22.12.2026; not on a guardian-code account unlinking its address, whose Google-made child knows no
+  password), and a link by the address is made under the player's row; taking the address back is what closes an
+  intruder's Google for good. Off while
   `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET` are empty (`/beta/config` says `google_sign_in`).
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
@@ -926,9 +930,17 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   (the main board and the 960 game); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
   `content/` — educational content; `trainers/` — trainer logic.
 - `i18n/` — the message catalogs, the translation functions and the one date and number formatter (`format.ts`); a link
-  may ask for a language (`?lang=uk`, the hreflang alternates of `index.html`), and the tab title follows the page and
-  the language (`components/nav/useDocumentTitle.ts`, names from the menu registry, task 48.11); `test/` — shared test
-  fixtures.
+  may ask for a language (`?lang=uk`), and the tab title follows the page and the language
+  (`components/nav/useDocumentTitle.ts`, names from the menu registry, task 48.11); `test/` — shared test fixtures.
+- **Search engines** (task 48.25): every page names its own canonical address, the hreflang alternates of its language
+  versions (the plain address is English, `?lang=uk` Ukrainian) and `noindex` for the player's own pages
+  (`components/nav/pageLinks.ts` - the rules, `PageHead.tsx` - React 19 puts them into the head); `index.html` keeps
+  only what is the same on every address (description, previews, robots, JSON-LD of the site). nginx answers 200 only
+  to the client's routes (`map $spa_route` in `frontend/nginx.conf`, checked against `App.tsx` by
+  `tests/test_spa_routes.py`) and 404 with the app's "not found" page to the rest. `/sitemap.xml` is built by the API
+  (`src/services/sitemap.py`, `src/api/sitemap.py`): the public pages, the mate course and the client's content files
+  (classic games, endgame exercises, lessons - copied into the API image) in both languages, `lastmod` from the
+  content file's time; `robots.txt` names it.
 
 ## 7. Rules that must not be broken, and how they are checked
 

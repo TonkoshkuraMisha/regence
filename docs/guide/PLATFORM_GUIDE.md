@@ -41,8 +41,13 @@ summary. During the beta, sign-up may need an invite code.
 - **Age.** Players aged 16 and older register themselves. A younger player is registered by a parent or guardian in
   **kid mode** (section 13), with a guardian code.
 - **Sign-in with Google** works when it is enabled on the site; an account with the same confirmed e-mail is linked
-  automatically.
-- **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered.
+  automatically. Changing or resetting the password, or changing or unlinking the e-mail, unlinks Google (yours too);
+  signing in with Google again links it back when Google's address is the account's. If someone else changed your
+  e-mail, put yours back: their Google is unlinked and cannot link again, while a password change alone would let it
+  link again through their address.
+- **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered. When a new address
+  replaces a confirmed one or is unlinked, the old address gets a letter saying so (no link; a new address is partly
+  hidden).
 - Two optional questions (how long you play, how strong you are) only set your starting point. Your starting rating
   is provisional for the first 30 games in each time control; until then it carries a "?" in the header, on the
   profile (yours and anyone's) beside each player's name in a game, on a lobby

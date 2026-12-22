@@ -15,8 +15,12 @@ env
 .env.*
 !.env.example
 
-# The frontend is built by its own image (frontend/Dockerfile)
+# The frontend is built by its own image (frontend/Dockerfile); the API takes only the content files its sitemap lists
+# (src/services/sitemap.py, task 48.25).
 frontend
+!frontend/src/content/classics/*.json
+!frontend/src/content/endgames.json
+!frontend/src/content/lessons/*.json
 
 # Windows Stockfish binaries: the engine is installed into the image from Debian packages
 bin

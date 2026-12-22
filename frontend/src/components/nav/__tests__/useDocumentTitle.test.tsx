@@ -1,6 +1,6 @@
 // --- FILE: frontend/src/components/nav/__tests__/useDocumentTitle.test.tsx ---
 // The browser tab title (task 48.11): it names the page from the menu registry, follows a sub-page to its section, and
-// changes with the language; a path outside the menu shows the site name alone.
+// changes with the language; a path outside the menu shows the site name alone, the home page its own title (48.25).
 
 import {act, render} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useNavigate} from 'react-router-dom';
@@ -52,5 +52,13 @@ describe('useDocumentTitle', () => {
 
         await act(async () => go('/no-such-page-anywhere'));
         expect(document.title).toBe(SITE_NAME);
+    });
+
+    it('the home page has the site\'s own title, not the bare name (task 48.25)', async () => {
+        mount('/');
+        expect(document.title).toBe(translate('en', 'nav.homeTitle'));
+        expect(document.title.startsWith('regence chess')).toBe(true);
+        await act(async () => setLanguage('uk', {persist: false}));
+        expect(document.title).toBe(translate('uk', 'nav.homeTitle'));
     });
 });
