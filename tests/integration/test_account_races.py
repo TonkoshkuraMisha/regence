@@ -88,12 +88,16 @@ async def test_a_restore_during_the_erasure_waits_and_is_refused(pg, monkeypatch
 
     monkeypatch.setattr(account, "anonymise", hold_while_erasing)
     purge = asyncio.create_task(_purge(pg))
+    restore: asyncio.Task[str] | None = None
     try:
         await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
         restore = asyncio.create_task(_restore(pg, user_id))
+        outcome = (await purge, await restore)
     finally:
-        done = await purge
-    assert (done, await restore) == (1, "login_failed")
+        for task in (purge, restore):  # a failure above leaves no task running into the next test
+            if task is not None and not task.done():
+                task.cancel()
+    assert outcome == (1, "login_failed")
     assert waited == [True]
     _, deleted_at, email = await _state(pg, user_id)
     assert deleted_at is not None and email is None

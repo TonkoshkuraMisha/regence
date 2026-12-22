@@ -615,7 +615,10 @@ async def _lock_due(db: AsyncSession, user_id: int, cutoff: datetime) -> User | 
     The account locked for its erasure and read afresh (a rollback of a failed one expires every object the session
     holds), or None when it is no longer due. The list of due accounts is read without a lock, so a player may restore
     in between (task 39.118): the conditions are checked again under the lock, and a restore that comes later waits for
-    the erasure's commit. FOR NO KEY UPDATE, like every users lock (task 39.125).
+    the erasure's commit. FOR NO KEY UPDATE, like every users lock (task 39.125); populate_existing - a player already
+    in the session is re-read, so the erasure sees the current profile. The erasure's own UPDATE of the unique name
+    raises the lock to FOR UPDATE at its flush, as it did before this lock existed: an insert referring to the player
+    in that moment waits for the commit.
     """
     user: User | None = await db.scalar(select(User).where(User.id == user_id, *_due(cutoff))
                                         .with_for_update(key_share=True).execution_options(populate_existing=True))
@@ -629,7 +632,6 @@ async def purge_due(db: AsyncSession, now: datetime | None = None) -> int:
     """
     moment = now or datetime.now(UTC)
     cutoff = moment - timedelta(days=settings.ACCOUNT_DELETION_GRACE_DAYS)
-    # populate_existing: a player already in the session is re-read, so the erasure sees the current profile.
     due_ids = list((await db.execute(select(User.id).where(*_due(cutoff)))).scalars())
     done = 0
     for user_id in due_ids:
