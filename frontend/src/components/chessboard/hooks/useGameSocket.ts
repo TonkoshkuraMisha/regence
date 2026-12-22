@@ -934,8 +934,11 @@ export function useGameSocket({
         if (gameSocket.isOnline()) {
             gameSocket.send('join_queue', {...terms});
             queueAckRef.current = false;
-            fallbackLater('join_queue', () => !gameIdRef.current && isSearchingRef.current && !queueAckRef.current,
-                () => joinOverHttp(terms));
+            // Only while this very search is on (task 39.123): after a cancel, or a newer search - over HTTP too, which
+            // sets no timer of its own - a late repeat with these terms would replace that search on the server (one
+            // queue entry per player). startSearching keeps the current search's own terms object in searchParamsRef.
+            fallbackLater('join_queue', () => !gameIdRef.current && isSearchingRef.current
+                && searchParamsRef.current === terms && !queueAckRef.current, () => joinOverHttp(terms));
             return;
         }
         await joinOverHttp(terms);
