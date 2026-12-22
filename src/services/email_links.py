@@ -8,7 +8,8 @@ Player e-mail and password reset (task 17.5).
   this way.
 * Password reset: a one-time link valid for an hour is sent to a confirmed address. The response to the request is always the
   same --
-  it does not reveal whether such an address exists. A new password revokes all tokens and other reset links.
+  it does not reveal whether such an address exists. A new password revokes all tokens, other reset links and unconfirmed
+  address letters (task 39.116; "log out everywhere" and a password change spend those too, auth_sessions).
 * A forgotten guardian code (task 41.11): a link to set a new one goes to the guardian's address (see
   request_guardian_code).
 
@@ -243,8 +244,9 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     from src.services import web_push
 
     await web_push.forget_all(db, user.id)
-    # The player's other reset links are no longer valid.
-    await spend_unused(db, user.id, RESET)
+    # The player's other reset links are no longer valid, nor an address letter asked for before the reset (task 39.116,
+    # as revoke_everywhere): a reset answers a leak, and an intruder's pending address must not bind afterwards.
+    await spend_unused(db, user.id, RESET, VERIFY)
     await db.commit()
     from src.services import auth_sessions
     from src.services.connection_manager import manager

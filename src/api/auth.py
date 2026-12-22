@@ -373,7 +373,8 @@ async def change_password(
 
     password_policy.ensure_acceptable(payload.new_password, current_user.username)  # task 41.30
     current_user.hashed_password = await hash_password(payload.new_password)
-    # A reset letter sent before the change must not undo it (task 39.88); committed with the revocation below.
+    # A reset letter sent before the change must not undo it (task 39.88); committed with the revocation below, which
+    # also spends the unconfirmed address letters (task 39.116).
     await email_links.spend_unused(db, current_user.id, email_links.RESET)
     await auth_sessions.revoke_everywhere(db, current_user)
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.

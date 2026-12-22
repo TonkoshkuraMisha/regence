@@ -43,6 +43,7 @@ from src.core.config import settings
 from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.user import User
+from src.services import email_links
 
 logger = logging.getLogger(__name__)
 
@@ -417,10 +418,9 @@ def _token_key_of(entry: str | None) -> str | None:
 async def revoke_everywhere(db: AsyncSession, user: User) -> None:
     """
     Revoke every token of the player: token_version goes up (access and refresh tokens of the old version stop
-    working), their push subscriptions are deleted in the same commit, their open WebSockets are closed and the device
-    list is emptied. Used by "log out everywhere", a password
-    change and turning two-step sign-in on (task 39.4); the caller gives the current client a new session if it should
-    stay signed in.
+    working), their push subscriptions and their unconfirmed address letters are spent in the same commit, their open
+    WebSockets are closed and the device list is emptied. Used by "log out everywhere", a password change and turning
+    two-step sign-in on (task 39.4); the caller gives the current client a new session if it should stay signed in.
     """
     from src.services import web_push
     from src.services.connection_manager import manager
@@ -429,6 +429,10 @@ async def revoke_everywhere(db: AsyncSession, user: User) -> None:
     # The browsers' push subscriptions go too (cold audit 10.12, task 39.63): a device signed out everywhere, or
     # after a password change because of a leak, used to keep receiving the player's notifications.
     await web_push.forget_all(db, user.id)
+    # An address letter asked for before is spent too (cold audit 22.12, task 39.116): an intruder with the leaked
+    # password asked to bind their own mailbox and kept the letter; after the owner shut them out, following it made
+    # the intruder's address the account's, and a password reset to it took the account back.
+    await email_links.spend_unused(db, user.id, email_links.VERIFY)
     await db.commit()
     await manager.revoke_sessions(user.id)
     await forget_all_after_revoke(user.id)             # the listed devices' refresh keys too (task 51.8)

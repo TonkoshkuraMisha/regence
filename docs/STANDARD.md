@@ -1449,6 +1449,10 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 22.12.2026 - Shutting an intruder out (a password change, a reset, "log out everywhere") must also spend every
+  pending link that can still change who owns the account - not only the tokens and the reset letters. An unclicked
+  letter binding the intruder's mailbox outlived the password change and then took the account through a reset to that
+  address. (39.116, cold audit 22.12) Guard: `tests/test_email_links.py`.
 - 21.12.2026 - chess.js 1.x `move()`, `load()` and `loadPgn()` throw on bad input; they never return null. Code written
   as `if (move)` around a position or move from the server died half-way through a handler or a timer: `match_found`
   set the game id but not the board, and an unplayable bot move left "thinking" on with the buttons disabled. Read

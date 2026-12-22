@@ -379,3 +379,54 @@ async def test_the_browser_that_resets_the_password_stays_a_known_device(client,
     await db_session.refresh(test_user_1)
     key = test_user_1.username_key or test_user_1.username.casefold()
     assert mark and known_device.device_of(mark, key, token_version=test_user_1.token_version) is not None
+
+
+async def _intruder_letter(client, db_session, user, token, outbox) -> str:
+    """
+    Task 39.116 (cold audit 22.12): the owner's address is confirmed; someone who knows the leaked password asks to bind
+    their own mailbox and keeps the letter. Returns the letter's link.
+    """
+    await verified(client, db_session, user, token, outbox)
+    assert client.post(f"{API}/email", headers=auth(token),
+                       json={"email": "intruder@example.com", "password": PASSWORD, "language": "en"}).status_code == 202
+    assert outbox[-1][0] == "intruder@example.com"
+    return link_token(outbox[-1][2])
+
+
+def _address_unchanged_after(client, link: str, token: str) -> None:
+    late = client.post(f"{API}/email/verify", json={"token": link})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    assert client.get("/api/v1/profile/me", headers=auth(token)).json()["email"] == "alice@example.com"
+
+
+async def test_an_address_letter_sent_before_a_password_change_is_spent(client, db_session, test_user_1, token_user_1,
+                                                                         outbox):
+    """Task 39.116: the change answers a leak, so the intruder's pending address no longer binds (then a reset took all)."""
+    link = await _intruder_letter(client, db_session, test_user_1, token_user_1, outbox)
+    changed = client.post("/api/v1/auth/change-password", headers=auth(token_user_1),
+                          json={"current_password": PASSWORD, "new_password": "owner-new-pass-1"})
+    assert changed.status_code == 200
+    _address_unchanged_after(client, link, changed.json()["access_token"])
+
+
+async def test_an_address_letter_sent_before_a_password_reset_is_spent(client, db_session, test_user_1, token_user_1,
+                                                                        outbox):
+    """Task 39.116: a reset by e-mail spends the pending address letters as well as the other reset letters."""
+    link = await _intruder_letter(client, db_session, test_user_1, token_user_1, outbox)
+    assert client.post(f"{API}/password-reset", json={"email": "alice@example.com", "language": "en"}).status_code == 202
+    assert _reset_with(client, link_token(outbox[-1][2])).status_code == 204
+    late = client.post(f"{API}/email/verify", json={"token": link})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.email == "alice@example.com"
+
+
+async def test_an_address_letter_sent_before_log_out_everywhere_is_spent(client, db_session, test_user_1,
+                                                                          token_user_1, outbox):
+    """Task 39.116: "log out everywhere" is how the owner shuts an intruder out; their pending address goes with them."""
+    link = await _intruder_letter(client, db_session, test_user_1, token_user_1, outbox)
+    assert client.post("/api/v1/auth/logout-all", headers=auth(token_user_1)).status_code == 204
+    late = client.post(f"{API}/email/verify", json={"token": link})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.email == "alice@example.com"
