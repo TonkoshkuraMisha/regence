@@ -98,6 +98,9 @@ beforeEach(() => {
     socket.on.mockClear();
     socket.send.mockClear();
     socket.connect.mockClear();
+    // A test that took the socket offline and failed before putting it back must not leave the next ones offline
+    // (restoreAllMocks does not reset a vi.fn's return value; review of 39.123).
+    socket.isOnline.mockReturnValue(true);
     setToken('jwt');
     stubFetch();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -949,6 +952,34 @@ describe('useGameSocket: player actions', () => {
             await vi.advanceTimersByTimeAsync(6000);
         });
         expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/matchmaking/join'))).toBe(false);
+        vi.useRealTimers();
+    });
+
+    it('the HTTP fallback of a cancelled search never joins with its terms over a newer search (task 39.123)', async () => {
+        // Cold audit 22.12: search A went into a socket that looked open but was dead; the player cancelled, the socket was
+        // seen offline, and search B with other terms went over HTTP. A's fallback timer still fired, found a search on with
+        // no socket answer and joined with A's terms - the server keeps one entry per player, so B was replaced.
+        vi.useFakeTimers();
+        const fetchMock = stubFetch();
+        const {opts, result, rerender} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        fetchMock.mockClear();
+        await act(async () => result.current.startMatchmaking());  // A: 3+2 rated, into a half-open socket
+        await act(async () => result.current.cancelMatchmaking());
+        socket.isOnline.mockReturnValue(false);
+        opts.effectiveIncSeconds = 0;
+        opts.ratedChoice = false;
+        rerender();
+        await act(async () => result.current.startMatchmaking());  // B: 3+0 casual, over HTTP
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+        const joins = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/matchmaking/join'));
+        expect(joins.map(([, init]) => JSON.parse(String((init as RequestInit).body))))
+            .toEqual([{base_time_ms: 180000, increment_ms: 0, rated: false}]);
+        socket.isOnline.mockReturnValue(true);
         vi.useRealTimers();
     });
 
