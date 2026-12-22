@@ -603,6 +603,8 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     user.deleted_at = now or datetime.now(UTC)
     await auth_sessions.bump_token_version(db, user)
     await db.commit()
+    # The player left their team (_leave_shared): the league's cached standing goes after the commit (TD-36).
+    await league.standing_changed()
 
 
 def _due(cutoff: datetime) -> tuple[ColumnElement[bool], ...]:

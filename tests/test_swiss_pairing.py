@@ -172,6 +172,8 @@ def test_a_round_of_256_players_is_quick_enough():
     games: list[Played] = []
     for _ in range(3):                                      # a later round: groups thin, rematches to avoid
         games += [Played(w, b, rng.choice((1.0, 0.5, 0.0))) for w, b in sp.pair_round(seats, games)]
-    started = time.perf_counter()
+    # CPU time of this process, not the wall clock: the budget is the matching's own work, and a busy or swapping machine
+    # (another test run, a browser) must not fail it - on 22.12.2026 a local run under swap spent minutes here.
+    started = time.process_time()
     assert len(sp.pair_round(seats, games)) == 128
-    assert time.perf_counter() - started < 30
+    assert time.process_time() - started < 30

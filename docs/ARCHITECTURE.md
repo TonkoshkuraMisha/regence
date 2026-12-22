@@ -234,8 +234,9 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
-  `components/chessboard/hooks/` (`useGameSocket.ts` with its server poll `useServerPoll.ts` and the invitation link `useInviteLink.ts`, `useClock.ts`,
-  `usePremoves.ts`).
+  `components/chessboard/hooks/` (`useGameSocket.ts` with its server poll `useServerPoll.ts`, the invitation link `useInviteLink.ts`
+  and the pure rules it applies - `chessboard/gameSnapshot.ts`, `serverRefusal.ts` and `offerEvents.ts`, the plan of the opponent's
+  offers and presence; `useClock.ts`, `usePremoves.ts`).
 - **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_SOCKETS_PER_USER` sockets;
   every event of the game goes to all of them, and a move may come from any - the server applies the first for a
   half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
@@ -664,7 +665,10 @@ For each section: what it does → files → where the data comes from → how i
   Participants write (rate-limited, civility filter, chat ban); a child gets no chat; a block hides the other side's
   lines; a report on a line is checked against the stream (`moderation.report`, context `arena:<id>`).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
-  (`league.py`): a season is a calendar month, points are for games between players of different teams.
+  (`league.py`): a season is a calendar month, points are for games between players of different teams. The standing
+  of a season is cached in Redis with the league's version (TD-36, `league:standing:<season>`, 300 s): a rated game
+  between two teams and every roster change raise the version after their commit, so the table is never older than
+  the last such commit; Redis down - computed on every request.
 - **Sign-in with Google** (task 23.4; `google_oauth.py`, routes `src/api/oauth.py`, table `oauth_identities`; client
   `services/oauth.ts`, `auth/GoogleSignupModal.tsx`, `auth/ConsentFields.tsx`, `settings/SignInMethodsSection.tsx`).
   OpenID Connect code flow with PKCE, state (Redis + a Lax cookie) and nonce; the ID token is verified by Google's JWKS
@@ -766,7 +770,8 @@ For each section: what it does → files → where the data comes from → how i
 - **New releases** (`frontend/src/services/releaseCheck.ts`, `staleBundle.ts`): an open tab checks whether index.html names
   a newer entry script (tab shown again, every 10 min) and reloads quietly outside a live game; a lazily loaded part
   removed by a release reloads the page once (task 41.31, 41.35). Windows loaded on demand (sign-in, Google sign-up, new
-  terms, problem report) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
+  terms, problem report, and the tournament celebration on the board, which `TournamentGameBar` fetches as soon as it
+  shows) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
   is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a
   caught error through `services/renderErrors.ts`.
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the

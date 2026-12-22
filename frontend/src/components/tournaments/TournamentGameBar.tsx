@@ -6,7 +6,9 @@
 // Data: services/tournaments.ts - getTournament (polled every BAR_POLL_MS while we wait for the game result and the bots finish
 // the round), playMyGame (the server starts the game itself; one started before is resumed from this browser's snapshot or,
 // confirmed by the player, counted as a loss - task 41.41), listTournaments (for
-// ContinueTournaments). Rendered in Chessboard.tsx; the prize-winner celebration - TournamentCelebration.tsx.
+// ContinueTournaments). Rendered in Chessboard.tsx; the prize-winner celebration - TournamentCelebration.tsx, a chunk of its
+// own (lazyWindow, task 48.10): only a tournament game needs it, so the bar fetches it as soon as it shows, and the first
+// load of every other page is smaller by it.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
@@ -24,10 +26,15 @@ import {tournamentGameHeldHere} from '../../services/pendingBotSave';
 import type {Tournament, TournamentSummary} from '../../services/tournaments';
 import {eventTitle} from '../../services/timeMachine';
 import {tournamentRows, tournamentStats, tournamentSummary} from '../../services/tournamentResults';
-import {markCelebrated, shouldCelebrate, TournamentCelebration} from './TournamentCelebration';
+import {markCelebrated, shouldCelebrate} from './celebrationMarks';
+import {lazyWindow} from '../ui/lazyWindow';
 import {quietFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {buttonClasses} from '../ui/Button';
+
+const loadCelebration = () => import('./TournamentCelebration');
+const TournamentCelebration = lazyWindow(
+    () => loadCelebration().then((m) => ({default: m.TournamentCelebration})), 'onClose');
 
 // Server polling period (ms) while after the game we wait for the result to be recorded and the bots to finish the round.
 export const BAR_POLL_MS = 3000;
@@ -109,6 +116,11 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
         const timer = window.setTimeout(() => void load(), BAR_POLL_MS);
         return () => window.clearTimeout(timer);
     }, [waiting, tournament, failedPolls, load]);
+
+    // The celebration's chunk comes while the game is played, so the window opens at once when the tournament ends.
+    useEffect(() => {
+        loadCelebration().catch(quietFailure('tournament celebration preload'));
+    }, []);
 
     // The last game is played, the tournament is over - the results screen right at the board (once per tournament).
     const myPlace = tournament?.players.find((p) => p.seat === tournament.my_seat)?.place ?? null;
