@@ -29,8 +29,23 @@ authors and licences are as in its [COPYING.md](https://github.com/lichess-org/l
 | `shapes` | flugsio | CC-BY-SA-4.0 |
 | `lewis` | regence, own drawing inspired by the 12th-century Lewis chessmen (public domain); `scripts/build_lewis_pieces.py` | CC0-1.0 |
 
-Player avatars (task 18.4) are pieces of the `lewis` set on a coloured background (`frontend/src/components/PlayerAvatar.tsx`);
-the external avatar service (DiceBear) is no longer used.
+Player avatars (task 18.4; task 48.30) are pictures bundled with the site on a coloured background
+(`frontend/src/config/avatars.ts`, `frontend/src/components/PlayerAvatar.tsx`): a piece of any piece set above except
+`shapes` (licences as in the table), or an illustrated portrait. The portraits are drawn once from free avatar styles of
+DiceBear (`@dicebear/core`, MIT; `@dicebear/styles`, each style under its artist's licence, LICENSE.md of the package) by
+`frontend/scripts/build-avatars.mjs` and served from our own server; no outside avatar service is called and no player's
+name leaves the site.
+
+| Folder `frontend/public/assets/avatars/` | Style and artist | Licence |
+|---|---|---|
+| `lorelei/` | "Lorelei" by Lisa Wischofsky (https://www.figma.com/community/file/1198749693280469639) | CC0-1.0 |
+| `notionists/` | "Notionists" by Zoish (https://heyzoish.gumroad.com/l/notionists) | CC0-1.0 |
+| `peeps/` | "Open Peeps" by Pablo Stanley (https://www.openpeeps.com/) | CC0-1.0 |
+| `adventurer/` | "Adventurer" by Lisa Wischofsky (https://www.figma.com/community/file/1184595184137881796) | CC-BY-4.0 |
+| `micah/` | "Micah" (Avatar Illustration System) by Micah Lanier (https://www.figma.com/community/file/829741575478342595) | CC-BY-4.0 |
+
+The `adventurer/` and `micah/` portraits are remixes (a choice of their parts by `build-avatars.mjs`) of the works above,
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 
 App icons (task 24.2, `frontend/public/icons/`: `icon.svg`, PNG 192/512, maskable, `apple-touch-icon.png`) — the
 knight of the `rhosgfx` set (CC0-1.0) on regence's own background and frame; built by `scripts/dev/build_pwa_icons.mjs`.

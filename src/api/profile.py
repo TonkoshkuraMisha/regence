@@ -32,7 +32,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import ColumnElement, and_, asc, case, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -57,6 +57,7 @@ from src.models.tournament import TournamentGame
 from src.models.user import RatingCategory, User
 from src.schemas.user import username_key
 from src.services import account_state, activity, arena_awards, kid_mode, legal, player_kinds, player_marks, sponsors
+from src.services.avatars import AVATAR_MAX_LENGTH, is_valid_avatar
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
@@ -257,8 +258,16 @@ class SettingsIn(BaseModel):
     language: Literal["en", "uk"] | None = None
     translation_helper: bool | None = None
     theme_preset: str | None = Field(None, min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")
-    avatar: str | None = Field(None, pattern=r"^[wb][KQRBNP]-[0-7]$")
+    avatar: str | None = Field(None, max_length=AVATAR_MAX_LENGTH)
     show_presence: bool | None = None
+
+    @field_validator("avatar")
+    @classmethod
+    def _known_avatar(cls, value: str | None) -> str | None:
+        """Only a picture of a set bundled with the site (src/services/avatars.py); anything else is a 422, as before."""
+        if value is not None and not is_valid_avatar(value):
+            raise ValueError("unknown avatar")
+        return value
 
 
 @router.patch("/me/settings", response_model=None)

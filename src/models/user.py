@@ -158,8 +158,9 @@ class User(Base):
     # Appearance (task 18.3): the chosen theme set (a code from frontend/src/config/themePresets.ts) - moves between
     # devices; a guest keeps it in the browser.
     theme_preset: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    # An avatar (task 18.4) from the own set: the "Lewis" piece and a background colour, for example "wN-3"; none - by name.
-    avatar: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # An avatar (task 18.4; task 48.30): a picture of a set bundled with the site and a background colour, for example
+    # "wN-3" (a Lewis piece), "fantasy.wQ-2" or "lorelei.07-5"; none - chosen by name. Codes: src/services/avatars.py.
+    avatar: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # Who can write direct messages (task 30.1): all | following (only those I follow) | nobody.
     dm_policy: Mapped[str] = mapped_column(String(16), default="all", server_default="all", nullable=False)
     # Whether others see my online status dot (task 44.1, src/services/presence.py): off - nobody sees the dot, the
