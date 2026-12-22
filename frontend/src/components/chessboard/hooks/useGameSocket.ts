@@ -28,7 +28,8 @@
 // The pure rules of reading a snapshot (the version step, clocks, player bars, a pending draw offer and the status after
 // a move) are chessboard/gameSnapshot.ts (task 48.13), tested on their own; what the opponent's offers and presence do
 // (draw_*, rematch_*, opponent_*) is the plan of chessboard/offerEvents.ts (step 100), and what the start of watching
-// sets on the board is chessboard/watchStart.ts (step 101): the hook only applies them.
+// sets on the board is chessboard/watchStart.ts (step 101), and what a snapshot of one's own game sets beside its position
+// (the colour, the marks, the line under the board) is chessboard/matchStart.ts (step 102): the hook only applies them.
 
 import type {OddsChoice} from '../odds';
 import {useCallback, useEffect, useRef, useState} from 'react';
@@ -44,7 +45,7 @@ import {otherColor, turnColor} from '../boardUtils';
 import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
-    drawStatusAfterMove, incomingDrawOffer, matchSnapshotStep,
+    drawStatusAfterMove, matchSnapshotStep,
     missedGameResult, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
@@ -70,6 +71,7 @@ export {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock
 export {opponentGoneOnDrop} from '../offerEvents';
 import {berserkFrom} from '../gameEvents';
 import type {BerserkState, GameEvent, RatingChange} from '../gameEvents';
+import {matchStart} from '../matchStart';
 import {watchStart} from '../watchStart';
 import type {Move} from 'chess.js';
 import type {RematchStatus} from '../GameControlsPanel';
@@ -437,7 +439,12 @@ export function useGameSocket({
             return;
         }
         const {gameId: incomingGid, version: ver, isNewMatch, keepBoard} = step;
-        const assignedColor: 'white' | 'black' = data.color === 'black' ? 'black' : 'white';
+        // The position: the PGN with its moves, else the FEN (loadSnapshot, the rule of the other snapshots); one that does not
+        // load gives the starting position instead of throwing half-way through this handler (48.13 step 92). keepBoard:
+        // the shown position stays - the move on it is on its way to the server.
+        const restoredGame = keepBoard ? new Chess() : (loadSnapshot(data, false) ?? new Chess());
+        // The colour, the marks and the line under the board are matchStart's (matchStart.ts, 48.13 step 102).
+        const start = matchStart(data, isNewMatch, restoredGame.history().length);
 
         if (spectatingRef.current) {
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
@@ -460,11 +467,11 @@ export function useGameSocket({
         setGameId(incomingGid);
         // The chat so far (task 44.8): after a reload or a reconnect the dialogue comes back from the server.
         requestChatHistory(incomingGid);
-        setIsRatedGame(data.is_rated !== false);
-        // A snapshot of the same game without berserk fields (an HTTP poll) does not erase what is already known.
-        if (isNewMatch || data.berserk_allowed !== undefined) setBerserk(berserkFrom(data));
-        if (isNewMatch || data.early_draw_plies !== undefined) setEarlyDrawPlies(Number(data.early_draw_plies ?? 0));
-        if (isNewMatch || data.hourglass !== undefined) setHourglass(data.hourglass === true);
+        setIsRatedGame(start.rated);
+        // A snapshot of the same game without these marks (an HTTP poll) does not erase what is already known.
+        if (start.berserk) setBerserk(start.berserk);
+        if (start.earlyDrawPlies !== undefined) setEarlyDrawPlies(start.earlyDrawPlies);
+        if (start.hourglass !== undefined) setHourglass(start.hourglass);
         setArenaId((shown) => snapshotArena(data, shown, isNewMatch));
         // The opponent dropped out before this snapshot (task 41.4): the claim panel comes back - from a reconnect's
         // match_found and from an HTTP snapshot alike (task 51.3). Only the socket's match_found (or a new game) clears
@@ -472,8 +479,8 @@ export function useGameSocket({
         // poll only ever sets the panel; its clearing stays with the socket events.
         const gone = opponentGoneFrom(data);
         if (gone || fromSocket || isNewMatch) setOpponentGone(gone);
-        myColorRef.current = assignedColor;
-        setMyColor(assignedColor);
+        myColorRef.current = start.color;
+        setMyColor(start.color);
         stateVersionRef.current = ver;
 
         const clocks = snapshotClocks(data);
@@ -484,28 +491,21 @@ export function useGameSocket({
         if (players.white) setWhitePlayer(players.white);
         if (players.black) setBlackPlayer(players.black);
 
-        // The position: the PGN with its moves, else the FEN (loadSnapshot, the rule of the other snapshots); one that does not
-        // load gives the starting position instead of throwing half-way through this handler (48.13 step 92). keepBoard:
-        // the shown position stays - the move on it is on its way to the server.
-        const restoredGame = keepBoard ? new Chess() : (loadSnapshot(data, false) ?? new Chess());
-
         if (!keepBoard) {
             showLivePosition(restoredGame);
         }
         moveStartTime.current = performance.now();
 
-        // A draw offer made before a page reload or a connection drop is still in force.
-        const hasIncomingDrawOffer = incomingDrawOffer(data);
-
-        // "Game started" - its sound and status - only for a game with no move yet (task 39.60, owner report 09.12): after a
-        // page reload a game in progress is new to this page too, and it used to sound like a fresh start mid-game.
-        if (isNewMatch && restoredGame.history().length === 0) {
-            const startMessage = status(assignedColor === 'white' ? 'status.gameStartedWhite' : 'status.gameStartedBlack');
-            setDrawOfferStatus(hasIncomingDrawOffer ? DRAW_OFFER_INCOMING : startMessage);
+        // "Game started" - its sound and status - only for a game with no move yet (task 39.60, owner report 09.12); a draw
+        // offer made before a page reload or a connection drop is still in force (matchStart).
+        const line = start.status;
+        if (line.kind === 'started') {
+            const {startMessage} = line;
+            setDrawOfferStatus(line.status);
             playAudio('start');
             // We remove only our own message: within 3 s another status could have taken its place.
             later(() => setDrawOfferStatus(prev => (prev === startMessage ? null : prev)), NOTICE_SHOW_MS);
-        } else if (hasIncomingDrawOffer) {
+        } else if (line.kind === 'drawOffered') {
             setDrawOfferStatus(DRAW_OFFER_INCOMING);
         } else {
             setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOffered') ? null : prev));
