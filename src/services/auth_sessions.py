@@ -19,8 +19,9 @@ Previously the JWT lived a day in localStorage — any script injected into the 
 Absolute lifetime (task 43.15): a sign-in ends REFRESH_SESSION_MAX_DAYS after it began, however often it is refreshed
 (the device's first sign-in time "c" in its entry); the next refresh answers "no session".
 Rotation (task 36.12): every refresh gives a new token; the replaced one is still accepted for GRACE_S without a new
-cookie, so a second tab refreshing at the same moment is not logged out (tabs share the cookie). A replaced token used
-after its grace means someone copied the cookie: that device's session is closed. The swap is one WATCH/MULTI
+cookie, so a second tab refreshing at the same moment is not logged out (tabs share the cookie) - while that device is
+still signed in: a device signed out within the grace gets nothing for its replaced token (task 39.120). A replaced
+token used after its grace means someone copied the cookie: that device's session is closed. The swap is one WATCH/MULTI
 transaction (task 42.10: a sign-out racing a refresh can no longer bring the token back), and an unreachable Redis is
 SessionStoreUnavailable - the refresh route answers 503 and keeps the cookie (task 42.3), never "no session". The
 player sees the signed-in devices (browser and system names only, never the User-Agent itself) and can sign any of them
@@ -227,8 +228,9 @@ async def rotate(token: str | None, user_agent: str | None = None, *,
                  version: int) -> tuple[int, int, str | None] | None:
     """
     A refresh: (user_id, token_version, the new token) - or None for the new token when this one was replaced moments ago
-    (within GRACE_S: the cookie already holds the new one). None - no session (never issued, signed out, revoked); a
-    replaced token used after its grace closes the device's session (theft).
+    (within GRACE_S while the device is still signed in: the cookie already holds the new one). None - no session (never
+    issued, signed out - within the grace too, task 39.120 - or revoked); a replaced token used after its grace closes
+    the device's session (theft).
     version - the player's current users.token_version: a record of another version is refused before anything is
     written (task 51.8: the rotation used to run first and wrote a fresh 30-day token and the device's entry back for a
     device just signed out everywhere; the route only then compared versions and answered 401, leaving a phantom device
@@ -263,7 +265,7 @@ async def _rotate(redis: Any, token: str, user_agent: str | None, now: int,
             if record is None or record["v"] != version:
                 return None                                   # never issued, signed out or revoked
             if "g" in record:
-                return await _replaced(record, now)           # another tab has just rotated it
+                return await _replaced(pipe, record, now)     # another tab has just rotated it
             user_id, version = record["u"], record["v"]
             sid = record.get("s") or secrets.token_hex(8)
             known = await pipe.hget(_sessions_key(user_id), sid)
@@ -295,7 +297,7 @@ async def _rotate(redis: Any, token: str, user_agent: str | None, now: int,
     if record is None or record["v"] != version:
         return None                                       # deleted meanwhile: signed out
     if "g" in record:
-        return await _replaced(record, now)
+        return await _replaced(redis, record, now)
     # Still current after every attempt - nothing known for sure: 503, the cookie stays and the client retries.
     raise SessionStoreUnavailable("the token kept changing during the refresh")
 
@@ -308,10 +310,19 @@ def _created_at(entry: str | None) -> int | None:
         return None
 
 
-async def _replaced(record: JsonObject, now: int) -> tuple[int, int, str | None] | None:
-    """A replaced token: valid without a new cookie within its grace; after it - theft, the device's session closes."""
+async def _replaced(redis: Any, record: JsonObject, now: int) -> tuple[int, int, str | None] | None:
+    """
+    A replaced token: valid without a new cookie within its grace while its device is still signed in; after the grace -
+    theft, the device's session closes. A sign-out deletes only the device's current token and its entry in the list, so
+    a device signed out within the grace (a logout, a revoke from the device list) is found by its missing entry and its
+    replaced token gives nothing (cold audit 22.12, task 39.120: the grace answered from the record alone and handed a
+    signed-out device an access token for up to GRACE_S). redis - the client, or the rotation's pipeline before MULTI.
+    """
     if record["g"] >= now:
-        return record["u"], record["v"], None
+        sid = record.get("s")
+        if sid and await redis.hget(_sessions_key(record["u"]), sid) is not None:
+            return record["u"], record["v"], None
+        return None                                           # signed out within the grace
     logger.warning("A replaced refresh token was used again: the session of user %s is closed", record["u"])
     if record.get("s"):
         await revoke_session(record["u"], record["s"])
