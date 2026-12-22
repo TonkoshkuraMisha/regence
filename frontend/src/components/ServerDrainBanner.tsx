@@ -1,8 +1,8 @@
 // --- FILE: frontend/src/components/ServerDrainBanner.tsx ---
-// The "server restarts soon" notice (task 35.10). Before a deploy the server drains: running games go on, new ones are
-// refused (server_draining) - and every connected player gets the server_draining event, also on connecting during
-// the drain; server_drain_ended (or the drain deadline passing) removes the notice. Server side -
-// src/services/drain.py. It floats at the bottom of the window, so nothing on the page - the board least of all -
+// The "server is restarting" notice (task 35.10). While the server drains - for the few seconds an update stops its old
+// API (scripts/deploy/update.sh), or before a planned stop of the whole site - running games go on, new ones are refused
+// (server_draining), and every connected player gets the server_draining event, also on connecting during the drain;
+// server_drain_ended (or the drain deadline passing) removes the notice. Server side - src/services/drain.py. It floats at the bottom of the window, so nothing on the page - the board least of all -
 // moves when it appears; a polite live region, so a screen reader hears it too.
 
 import {useEffect, useState} from 'react';

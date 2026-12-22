@@ -10,8 +10,9 @@ Deploy without losing games (task 35.10): the drain before a restart, run inside
 start - no new live games from now on, every connected player sees the warning (src/services/drain.py); wait - polls
 the number of running games (table active_game_players) every WAIT_POLL_S seconds until it is zero (exit code 0) or
 the timeout passes (exit code 1: the operator decides - restart anyway, the clocks of the rest are compensated by
-35.2, or wait more); stop - new games start again. The drain ends by itself after DRAIN_MAX_S. The full deploy order -
-DEPLOY.md.
+35.2, or wait more); stop - new games start again. The drain ends by itself after DRAIN_MAX_S. An update
+(scripts/deploy/update.sh) runs only start --seconds and stop, around its old API's stop, so play goes on through it;
+start, wait and stop together are for a planned stop of the whole site (DEPLOY.md).
 """
 
 import argparse

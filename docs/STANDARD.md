@@ -1449,6 +1449,16 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 22.12.2026 - An operations check proves only what it measures. CI's update check proved that the site keeps
+  answering and that a held socket survives, while the update's drain refused every new game from before the
+  migrations to its end, waiting up to 15 minutes for the running games - and the site's arenas run around the clock:
+  the 0.19.30 update stopped a running arena for 10 minutes before it was stopped by hand (the owner's report). The rule
+  that should have caught it: quality gate 6, "a deploy with a running game" - the proof had no game starting during the
+  update. The drain now covers only the old API's stop, an arena search waits through it and outlasts an update's
+  seconds without the server, and the check measures the refused stretch (`MAX_PAUSE_S`). Its first version looked for
+  a state "on" that /health never reports ("draining") and so could not fail: a check reads the values as the code that
+  produces them names them, and a test ties the two. Guard: `tests/test_deploy_commands.py`, `tests/test_arena.py`,
+  `frontend/src/components/arena/__tests__/ArenaPages.test.tsx`.
 - 22.12.2026 - A mutation counts as caught only when the unmodified code passes the same run first and the failing
   test is named and is the one meant to catch it. In TD-36 a later change (an empty standing is no longer stored) broke
   both integration tests; the next mutation run was not preceded by a clean run, so the broken lifetime test failing
