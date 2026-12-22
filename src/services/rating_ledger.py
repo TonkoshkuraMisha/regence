@@ -90,10 +90,12 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> list[
 
     # The cheater and every victim are locked at once, in id order - the order finish_game locks players in - so a game
     # finishing meanwhile cannot deadlock with this transaction (review 2, C-07). The caller writes nothing about these
-    # players before this call (moderation.resolve sets the mark after it).
+    # players before this call (moderation.resolve sets the mark after it). FOR NO KEY UPDATE, like finish_game: it
+    # still orders the rating writers, but a foreign key check (an arena award or a notification for a victim, written
+    # by another decision) does not wait for it - with FOR UPDATE that closed a cycle with an arena lock (task 39.111).
     victim_ids = sorted({victim_of(g) for g in games})
     locked = {user.id: user for user in (await db.execute(
-        select(User).where(User.id.in_([*victim_ids, cheater_id])).order_by(User.id).with_for_update()
+        select(User).where(User.id.in_([*victim_ids, cheater_id])).order_by(User.id).with_for_update(key_share=True)
         .execution_options(populate_existing=True))).scalars()}
     victims = {uid: locked[uid] for uid in victim_ids if uid in locked}
     # Read after the lock (task 39.107): a second decision about the same player waits on it and then sees the rows the
