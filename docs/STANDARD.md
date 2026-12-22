@@ -1449,6 +1449,12 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 22.12.2026 - A mutation counts as caught only when the unmodified code passes the same run first and the failing
+  test is named and is the one meant to catch it. In TD-36 a later change (an empty standing is no longer stored) broke
+  both integration tests; the next mutation run was not preceded by a clean run, so the broken lifetime test failing
+  under every mutation read as "caught" for the ordering mutation, which nothing caught. Found by the local full run of
+  train 158. Guard: none - how mutations are run and read is the runner's habit; the complete run of the combined tree
+  before a train (`CLAUDE.md` 5.9) is what caught it.
 - 22.12.2026 - A pattern checks the shape of a value, not its range: `SEASON_PATTERN` admitted "0000-01" and
   "9999-12", whose month bounds `datetime` refuses, so five routes answered such a season with a 500 instead of a 422.
   A value the server turns into a date, a number or an index is validated against what that conversion accepts, at
