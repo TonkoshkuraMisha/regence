@@ -37,6 +37,7 @@ def test_ordinary_text_stays(plain):
     assert scrub_text(plain) == plain
 
 
+@pytest.mark.serial
 def test_long_text_is_masked_in_linear_time():
     """Review of #513: the first e-mail pattern rescanned to the end of every run - a 120 KB line took seconds.
 

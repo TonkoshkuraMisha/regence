@@ -3,9 +3,10 @@ Local run of the CI checks (.github/workflows/ci.yml) for the days when GitHub A
 when the month's Actions minutes are used up. It repeats the two main jobs on this machine, in the same order:
 
 * backend: ruff, mypy, migrations on an empty database (alembic upgrade head, check, downgrade base, upgrade head),
-  pytest with coverage in the job's two steps: the integration tests against real PostgreSQL and Redis
-  (tests/integration) in one process, then the rest in PYTEST_WORKERS parallel workers with the coverage appended, the
-  fail_under threshold of pyproject.toml judged on the whole;
+  pytest with coverage in the job's three steps: the integration tests against real PostgreSQL and Redis
+  (tests/integration) in one process, the tests that assert a time budget (marker "serial") in one process, then the
+  rest in PYTEST_WORKERS parallel workers with the coverage appended, the fail_under threshold of pyproject.toml judged
+  on the whole;
 * frontend: oxlint, vitest with coverage (VITEST_WORKERS parallel workers), the production build.
 
 With --images it also builds the production images and validates the compose file and the nginx config (the first
@@ -98,10 +99,16 @@ def backend_steps() -> list[tuple[str, bool, float]]:
                                   f"@{settings.POSTGRES_SERVER}:{settings.POSTGRES_PORT}/{TESTS_DB}"),
             "TEST_REDIS_URL": f"redis://{settings.REDIS_HOST}:{settings.REDIS_PORT}/{LOCAL_CI_REDIS_DB}",
         }
-        # The two steps of the CI job: the shared real services in one process, then the rest in parallel workers.
+        # The three steps of the CI job: the shared real services in one process, the time budgets in one process (a
+        # processor of their own), then the rest in parallel workers. A command-line -m replaces pytest.ini's, so the
+        # last step repeats "not perft_full".
         results.append(run("pytest (integration)", python + ["pytest", "-q", "tests/integration", "--cov",
                                                              "--cov-report=", "--cov-fail-under=0"], env=tests_env))
+        results.append(run("pytest (budgets)", python + ["pytest", "-q", "-m", "serial", "--ignore=tests/integration",
+                                                         "--cov", "--cov-append", "--cov-report=",
+                                                         "--cov-fail-under=0"], env=tests_env))
         results.append(run("pytest (parallel)", python + ["pytest", "-q", "-n", str(PYTEST_WORKERS), "--dist", "loadfile",
+                                                          "-m", "not serial and not perft_full",
                                                           "--ignore=tests/integration", "--cov", "--cov-append",
                                                           "--cov-report=term"], env=tests_env))
     finally:
