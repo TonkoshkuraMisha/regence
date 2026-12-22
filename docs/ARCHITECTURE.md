@@ -140,6 +140,7 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `src/services/data/level_exams.json` | Level exams of the Grand Course | `scripts/build_level_exams.py` (strategy branch: quiet moves from library games; rest: puzzles) |
 | `src/services/bots/books/*.json` (22) | Bot opening books from masters' games | `scripts/build_opening_books.py`, `build_master_books.py` |
 | `src/services/bots/calibration.json` | Measured bot strength | `scripts/calibrate_bots.py` |
+| `src/services/bots/time_use.json` | How people spend their clock per time control, rating, move and clock left - the bots' thinking time on a clock (`think_time.py`, task 39.134) | `scripts/build_time_use.py` (Lichess open database, CC0) |
 | `src/services/civility_lexicon.txt` | Dictionary of the insult filter | by hand |
 | `src/services/username_lexicon.txt` | Nickname dictionary: strong roots, refused words, allowed harmless words, staff words | by hand |
 | `frontend/src/content/endgames.json` | Exercises of the endgame trainer, checked against tablebases | `scripts/build_endgames.py` |
