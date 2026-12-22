@@ -666,7 +666,9 @@ For each section: what it does → files → where the data comes from → how i
   player; otherwise a sign-up form asks for the name and the consent by the same rules as a password registration
   (`registration.py`, shared); once the account is committed both sign-up routes take the same step,
   `src/api/signup.py` `review_new_account` (the ban evasion review, task 39.119; guard `tests/test_signup_channels.py`).
-  The callback sets the refresh cookie and returns to the page. Off while
+  The callback sets the refresh cookie and returns to the page. A change of the sign-in secrets (the password changed
+  or reset, the confirmed address replaced or unlinked) unlinks Google (`forget_identities`, task 39.117, owner
+  decision 22.12.2026), and a link by the address is made under the player's row. Off while
   `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET` are empty (`/beta/config` says `google_sign_in`).
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join

@@ -22,6 +22,9 @@ Flow.
    A closed account (waiting for deletion or deleted) does not sign in this way.
 
 Unlinking (unlink) is allowed only when the player can still sign in: they have a confirmed e-mail (for a password reset).
+A change of the sign-in secrets - the password (a change, a reset) or the confirmed address (replaced, unlinked) -
+unlinks Google (forget_identities; task 39.117, owner decision 22.12.2026), and a link by the address is made under the
+player's row, so it cannot outlive such a change racing it.
 
 Settings: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET (both empty - the sign-in is off and the button is hidden),
 GOOGLE_OAUTH_REDIRECT_URI (empty - PUBLIC_BASE_URL + CALLBACK_PATH), PUBLIC_BASE_URL (where the player returns). Table
@@ -226,8 +229,7 @@ async def resolve(db: AsyncSession, claims: JsonObject, next_path: str) -> Outco
     if user is None and verified:
         user = await db.scalar(select(User).where(User.email == email))
         if user is not None and not account_state.is_closed(user):
-            db.add(OAuthIdentity(provider=PROVIDER, subject=subject, user_id=user.id))
-            await db.commit()
+            user = await _link_by_address(db, user.id, subject, email)
     if user is not None:
         if account_state.is_closed(user):
             raise DomainError("oauth_account_closed")
@@ -237,6 +239,36 @@ async def resolve(db: AsyncSession, claims: JsonObject, next_path: str) -> Outco
         "sub": subject, "email": email if verified else "", "username": suggest_username(claims), "next": next_path,
     }), ex=SIGNUP_TTL_S)
     return Outcome(next_path=next_path, signup_token=token)
+
+
+async def _link_by_address(db: AsyncSession, user_id: int, subject: str, email: str) -> User | None:
+    """
+    Link the Google account to the player whose confirmed address it carries, under the player's row (FOR NO KEY UPDATE,
+    task 39.117): a password or address change holding the row either finishes first - and the address, read again
+    here, decides - or waits for this link and removes it (forget_identities). None - the address left the player
+    meanwhile, so this Google account matches nobody now; a player closed meanwhile is returned unlinked (the caller
+    refuses it).
+    """
+    user = await db.scalar(select(User).where(User.id == user_id, User.email == email)
+                           .with_for_update(key_share=True).execution_options(populate_existing=True))
+    if user is None:
+        await db.rollback()
+        return None
+    if not account_state.is_closed(user):
+        db.add(OAuthIdentity(provider=PROVIDER, subject=subject, user_id=user.id))
+    await db.commit()
+    return user
+
+
+async def forget_identities(db: AsyncSession, user_id: int) -> None:
+    """
+    Unlink Google from the player when the sign-in secrets change (cold audit 22.12, task 39.117; owner decision
+    22.12.2026): the password (a change, a reset) or the confirmed address (replaced, unlinked). A Google account an
+    intruder linked through their address while they held the account stops signing in; the owner's own links back by
+    signing in with Google, through the address the account has then (_link_by_address). The caller holds the player's
+    row and commits, so a link racing this one either is removed here or sees the new address.
+    """
+    await db.execute(delete(OAuthIdentity).where(OAuthIdentity.user_id == user_id, OAuthIdentity.provider == PROVIDER))
 
 
 async def signup_info(token: str) -> JsonObject:

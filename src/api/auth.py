@@ -53,6 +53,7 @@ from src.services import account as account_service
 from src.services import (
     auth_sessions,
     email_links,
+    google_oauth,
     known_device,
     password_policy,
     registration,
@@ -383,6 +384,8 @@ async def change_password(
     # A reset letter sent before the change must not undo it (task 39.88); committed with the revocation below, which
     # also spends the unconfirmed address letters (task 39.116).
     await email_links.spend_unused(db, current_user.id, email_links.RESET)
+    # A Google account linked by an intruder's address no longer signs in (task 39.117, owner decision 22.12.2026).
+    await google_oauth.forget_identities(db, current_user.id)
     await auth_sessions.revoke_everywhere(db, current_user)
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.
     auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version,

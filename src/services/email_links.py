@@ -41,7 +41,7 @@ from src.core.security import hash_password
 from src.db.session import AsyncSessionLocal, end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
-from src.services import kid_mode, mail_suppression, mailer, password_policy
+from src.services import google_oauth, kid_mode, mail_suppression, mailer, password_policy
 
 # Link purpose (email_tokens.purpose): address confirmation and password reset. A link of one purpose is not
 # accepted where the other is expected.
@@ -199,6 +199,8 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
         raise ApiError(409, "email_taken")
     previous = user.email
     user.email = row.email
+    if previous and normalize(previous) != row.email:
+        await google_oauth.forget_identities(db, user.id)   # a change of the sign-in secrets (task 39.117)
     await db.commit()
     if previous and normalize(previous) != row.email:
         await _tell_old_address(previous, user, "address_changed", address=masked(row.email))
@@ -214,6 +216,7 @@ async def remove_address(db: AsyncSession, user: User) -> None:
     await spend_unused(db, user.id, RESET, VERIFY)
     previous = user.email
     user.email = None
+    await google_oauth.forget_identities(db, user.id)   # a change of the sign-in secrets (task 39.117)
     await db.commit()
     if previous:
         await _tell_old_address(previous, user, "address_removed")
@@ -295,6 +298,8 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     # The player's other reset links are no longer valid, nor an address letter asked for before the reset (task 39.116,
     # as revoke_everywhere): a reset answers a leak, and an intruder's pending address must not bind afterwards.
     await spend_unused(db, user.id, RESET, VERIFY)
+    # A Google account linked by an intruder's address no longer signs in (task 39.117, owner decision 22.12.2026).
+    await google_oauth.forget_identities(db, user.id)
     await db.commit()
     from src.services.connection_manager import manager
 
