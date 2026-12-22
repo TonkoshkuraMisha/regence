@@ -65,6 +65,7 @@ from src.api import (
     repertoire,
     simuls,
     site_status,
+    sitemap,
     skills,
     social,
     study,
@@ -188,7 +189,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     """
     Assembles the application: CORS, HTTP metrics, a single format of request validation errors and the routes of all sections.
-    All routes live under the /api/v1 prefix (settings.API_V1_STR); outside it - only /health and /metrics.
+    All routes live under the /api/v1 prefix (settings.API_V1_STR); outside it - only /health, /metrics and the
+    /sitemap.xml of search engines (task 48.25).
     """
     # The API documentation is not published in production: it reveals all endpoints and schemas.
     docs_enabled = not settings.is_production
@@ -296,6 +298,7 @@ def create_app() -> FastAPI:
     app.include_router(exam.router, prefix="/api/v1/exam", tags=["training"])
     app.include_router(account.router, prefix=settings.API_V1_STR)
     app.include_router(client_errors.router, prefix=settings.API_V1_STR)
+    app.include_router(sitemap.router)   # /sitemap.xml at the site root (task 48.25)
 
     return app
 

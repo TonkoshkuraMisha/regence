@@ -130,6 +130,7 @@ export const en = {
         classical: 'classical',
     },
     nav: {
+        homeTitle: 'regence chess — play online, puzzles, historical masters',
         menu: 'Menu',
         back: {label: 'Back', home: 'Home'},
         activeGame: {title: 'Your game is on', withOpponent: 'Your game against {opponent} is on', back: 'Back to the board'},

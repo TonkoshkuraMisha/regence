@@ -37,6 +37,11 @@ COPY data/puzzles ./data/puzzles
 COPY data/drills ./data/drills
 # The common passwords refused for a new password (src/services/password_policy.py, task 41.30).
 COPY data/security ./data/security
+# The client's content files the sitemap lists (src/services/sitemap.py, task 48.25): classic games, endgame exercises,
+# lessons - only their JSON (.dockerignore), not the client's code.
+COPY frontend/src/content/classics ./frontend/src/content/classics
+COPY frontend/src/content/endgames.json ./frontend/src/content/endgames.json
+COPY frontend/src/content/lessons ./frontend/src/content/lessons
 COPY src ./src
 
 # Not root: if the app is compromised, the process has no rights over the container system.

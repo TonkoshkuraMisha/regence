@@ -45,6 +45,7 @@ import {BackBar, BackProvider} from './components/nav/BackBar';
 import {ActiveGameBar} from './components/nav/ActiveGameBar';
 import {TournamentTabs} from './components/nav/TournamentTabs';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
+import {PageHead} from './components/nav/PageHead';
 import {everyWhileVisible} from './hooks/useTick';
 import {useClickOutside} from './hooks/useClickOutside';
 import {NotFoundPage} from './components/NotFoundPage';
@@ -618,6 +619,8 @@ export default function App() {
             {/* The way back from every page that is not a menu entry (owner rule 13.12.2026, nav/backTrail.ts); the board
                 screens keep their height for the board. */}
             {/* A live game is one click away from every other page (task 48.24, owner decision 16.12.2026). */}
+            {/* The canonical address, hreflang alternates and robots of the page, placed into the head (task 48.25). */}
+            <PageHead/>
             {token && userProfile && <ActiveGameBar/>}
             {!isSingleScreenRoute && <BackBar/>}
             {/* The four tournament pages share one tab strip: with people, with bots (task 48.24). */}
