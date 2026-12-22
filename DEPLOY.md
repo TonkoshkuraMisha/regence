@@ -155,8 +155,8 @@ without leaving the site unanswered (task 39.113). It may run at any time, a run
 second API from the new image beside the old one and stops the old one only when the new one is healthy and nginx has
 looked `api` up again (15 s more: nginx learns the new address only when its answer expires), then recreates the workers
 and `web`. New games pause only while the old API stops: a drain of a few seconds - players see "the server is
-restarting", an arena search waits through it and pairs right after, a round due meanwhile opens on the next minute's
-pass. Running games go on, and their players' sockets move to the new API (the client resends an unanswered move). A
+restarting", an arena search waits through it and pairs right after, a lobby search keeps its challenge and joins the
+queue again when the drain ends (task 39.130), a round due meanwhile opens on the next minute's pass. Running games go on, and their players' sockets move to the new API (the client resends an unanswered move). A
 new API that does not become healthy is removed and the old one keeps serving; whatever step fails, the script ends the
 drain on its way out and exits 1 - read its log, fix, run it again. Until 22.12.2026 the script drained before the
 migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as the arenas run around the clock, the

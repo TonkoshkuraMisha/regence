@@ -9,7 +9,8 @@ import type {TabGames} from '../serverRefusal';
 const tab = (over: Partial<TabGames> = {}): TabGames => ({
     ownGame: null, ownFinished: false, watching: null, askedToWatch: null, shownVersion: 0, ...over,
 });
-const nothing = {showMessage: false, forgetWatchRequest: false, leaveWatchedGame: false, endSearch: false, takeBackMove: false};
+const nothing = {showMessage: false, forgetWatchRequest: false, leaveWatchedGame: false, endSearch: false,
+    pauseSearch: false, takeBackMove: false};
 
 describe('refusalPlan', () => {
     it("ignores a refusal naming another tab's game, and 'already playing' while the own game runs", () => {
@@ -31,6 +32,8 @@ describe('refusalPlan', () => {
 
     it('a coded refusal ends the search only for a search-ending code', () => {
         expect(refusalPlan({code: 'rating_out_of_range'}, tab())).toEqual({...nothing, showMessage: true, endSearch: true});
+        // A drain only pauses the search (task 39.130): it is shown, and the search joins again after it.
+        expect(refusalPlan({code: 'server_draining'}, tab())).toEqual({...nothing, showMessage: true, pauseSearch: true});
         expect(refusalPlan({code: 'rate_limited'}, tab())).toEqual({...nothing, showMessage: true});
     });
 

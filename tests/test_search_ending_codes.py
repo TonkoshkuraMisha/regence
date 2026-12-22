@@ -1,6 +1,7 @@
 """
-The client ends a lobby search only on SEARCH_ENDING_CODES (task 41.26, frontend/src/components/chessboard/types.ts):
-each must be a registered code the matchmaker really answers join_queue with, or the list silently stops working.
+The client ends a lobby search only on SEARCH_ENDING_CODES (task 41.26, frontend/src/components/chessboard/types.ts)
+and pauses it on SEARCH_PAUSING_CODES (task 39.130): each must be a registered code the matchmaker really answers
+join_queue with, or the list silently stops working, and no code may both end and pause a search.
 """
 
 import re
@@ -20,11 +21,23 @@ def _raised(code: str) -> bool:
     return f'MatchmakingError("{code}"' in MATCHMAKING or any(f"MatchmakingError({name})" in MATCHMAKING for name in names)
 
 
-def test_every_search_ending_code_is_a_real_matchmaking_refusal():
-    block = re.search(r"SEARCH_ENDING_CODES[^=]*= new Set\(\[(.*?)\]\)", TYPES, re.S)
-    assert block, "SEARCH_ENDING_CODES not found"
+def _codes_of(name: str) -> list[str]:
+    block = re.search(rf"export const {name}[^=]*= new Set\(\[(.*?)\]\)", TYPES, re.S)
+    assert block, f"{name} not found"
     codes = re.findall(r"'([a-z_]+)'", block.group(1))
     assert codes
-    for code in codes:
+    return codes
+
+
+def test_every_search_ending_code_is_a_real_matchmaking_refusal():
+    for code in _codes_of("SEARCH_ENDING_CODES"):
         assert code in ERROR_MESSAGES, code
         assert _raised(code) or code == "self_in_game", code
+
+
+def test_every_search_pausing_code_is_a_real_refusal_that_does_not_also_end_the_search():
+    pausing = _codes_of("SEARCH_PAUSING_CODES")
+    assert set(pausing).isdisjoint(_codes_of("SEARCH_ENDING_CODES"))
+    for code in pausing:
+        assert code in ERROR_MESSAGES, code
+        assert _raised(code), code
