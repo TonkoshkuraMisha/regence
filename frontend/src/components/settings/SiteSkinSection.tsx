@@ -3,14 +3,14 @@
 // 13.12.2026 and the default, "calm charcoal", the palette of 13.12.2026, and the skins of task 48.21 (forest, slate,
 // midnight, high contrast, and the style skins of 22.12.2026 - Art Deco, Bauhaus, Nordic, ink and vermilion, manuscript,
 // terminal, royal velvet). Each option shows a small preview painted by the skin itself (the tile carries data-skin, so
-// index.css gives it that skin's colours, heading face - the "Aa" - and corners) and a one-line note on its idea. The
-// heading faces load when this section opens (config/siteSkin.ts SKIN_FONTS). The choice lives in this browser
-// (localStorage) and the page changes at once.
+// styles/siteSkins.css gives it that skin's colours, heading face - the "Aa" - and corners) and a one-line note on its
+// idea. The skins' chunk - their stylesheet and heading faces (styles/siteSkinAssets.ts) - loads when this section
+// opens. The choice lives in this browser (localStorage) and the page changes at once.
 
 import {useEffect, useState} from 'react';
 import {Paintbrush} from 'lucide-react';
 import {useI18n} from '../../i18n';
-import {SITE_SKINS, applySiteSkin, getSavedSiteSkin, loadSkinFont, loadSkinStyles} from '../../config/siteSkin';
+import {SITE_SKINS, applySiteSkin, getSavedSiteSkin, loadSkinStyles} from '../../config/siteSkin';
 import type {SiteSkin} from '../../config/siteSkin';
 
 interface Props {
@@ -26,7 +26,6 @@ export function SiteSkinSection({sectionClass, headingClass, optionClass}: Props
     // section (once; the browser caches them).
     useEffect(() => {
         void loadSkinStyles();
-        SITE_SKINS.forEach(loadSkinFont);
     }, []);
     const choose = (next: SiteSkin) => {
         void applySiteSkin(next, true);

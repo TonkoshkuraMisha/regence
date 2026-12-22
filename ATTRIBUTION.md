@@ -166,8 +166,8 @@ Removed: `Move.mp3`, `Capture.mp3`, `GenericNotify.mp3` (lichess sounds that its
 Full lists — `uv.lock` and `frontend/package.json`. Main ones: FastAPI, SQLAlchemy, Pydantic, Celery,
 redis-py (MIT / BSD), NetworkX (BSD-3-Clause, the Swiss pairing matching); React, React Router, Tailwind CSS, Recharts, date-fns (MIT); lucide (ISC); chess.js
 (BSD-2-Clause); **python-chess (GPL-3.0)**. Interface font: Inter by Rasmus Andersson, bundled from
-`@fontsource-variable/inter` (SIL Open Font License 1.1). Heading faces of the style skins (task 48.21; each loads only
-when its skin is chosen or the skin previews are shown), all under the SIL Open Font License 1.1 and bundled from
+`@fontsource-variable/inter` (SIL Open Font License 1.1). Heading faces of the style skins (task 48.21; the font files
+download only when a page shows their skin or the skin previews), all under the SIL Open Font License 1.1 and bundled from
 `@fontsource-variable/*`: Playfair Display by Claus Eggers Sørensen (Art Deco, Royal velvet), Jost by Owen Earl
 (Bauhaus), Nunito by Vernon Adams, Cyreal and Jacques Le Bailly (Nordic), Lora by Cyreal (Ink and vermilion), Cormorant
 Garamond by Christian Thalmann (Illuminated manuscript), JetBrains Mono by JetBrains (Terminal).
