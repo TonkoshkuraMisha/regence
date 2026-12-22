@@ -1323,6 +1323,37 @@ describe('continuing a game with a bot after a reload', () => {
         expect(squareEl('e2').querySelector('img,svg,[data-piece]')).toBeNull();
     });
 
+    it.each([
+        ['hourglass', null],
+        ['time', {base_ms: 60_000, increment_ms: 2_000}],
+    ] as const)('a resumed game with the %s handicap asks the bot with the clock it started with (task 39.134)',
+        async (kind, clock) => {
+            vi.stubGlobal('fetch', mockFetchRouter({
+                '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+                '/profile/matchmaking/queue': () => [],
+                '/profile/games/live': () => [],
+                '/profile/games/my-active': () => ({active: false}),
+                '/bots/move': () => new Promise(() => {}),
+                '/bots/save-game': () => ({game_id: 1, status: 'finished', result: '1-0'}),
+            }));
+            // The player (White) gives nothing, the bot gives the handicap; the bot is to move after 1. e4.
+            saveBotGameSnapshot({
+                username: 'TestPlayer', botId: 'philidor', custom: null, color: 'white', pgn: '1. e4',
+                whiteTimeMs: 175000, blackTimeMs: 58000, baseMinutes: 3, incrementSeconds: 2,
+                odds: {kind, giver: 'opponent'}, ladder: false, tournamentGameId: null, tournamentId: null,
+            });
+            renderChessboard();
+            const asked = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/bots/move'));
+            await waitFor(() => expect(asked()).toHaveLength(1));
+            const body = JSON.parse(String((asked()[0][1] as RequestInit).body)) as {clock?: Record<string, number>};
+            if (clock === null) {
+                expect(body).not.toHaveProperty('clock');
+            } else {
+                expect(body.clock).toMatchObject(clock);
+                expect(body.clock?.bot_ms).toBeLessThanOrEqual(58_000);
+            }
+        });
+
     it("a game saved before the player's first move keeps its whole clock however long the break (task 44.7)", async () => {
         vi.stubGlobal('fetch', mockFetchRouter({
             '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
