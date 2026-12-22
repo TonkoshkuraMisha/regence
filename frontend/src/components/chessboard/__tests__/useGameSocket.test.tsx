@@ -10,6 +10,7 @@ import {
 } from '../hooks/useGameSocket';
 import type {UseGameSocketOptions} from '../hooks/useGameSocket';
 import {setToken} from '../../../services/authToken';
+import {status} from '../status';
 
 const socket = vi.hoisted(() => {
     // Every subscriber of an event, like the real socket: two hooks mounted at once are two tabs of one player (51.3).
@@ -494,6 +495,24 @@ describe('useGameSocket: game events', () => {
         act(() => result.current.handleSpectateGame(9));
         await emit('spectate_started', {game_id: 9, fen: START_FEN});
         expect(opts.playAudio).toHaveBeenCalledWith('start');
+    });
+
+    it('spectate_started puts the watched game\'s own version, clocks, marks and players on the board (48.13 step 101)', async () => {
+        const {opts, result} = mount();
+        await flush();
+        act(() => result.current.handleSpectateGame(8));
+        await emit('spectate_started', {game_id: 8, state_version: 12, white_username: 'W', white_rating: 1800,
+            black_username: 'B', black_rating: 1750, white_time_ms: 61000, black_time_ms: 0, base_time_ms: 180000,
+            hourglass: true, berserk_allowed: true, black_berserk: true, fen: START_FEN});
+        expect(opts.stateVersionRef.current).toBe(12);
+        expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(61000);
+        expect(opts.setBlackTimeMs).toHaveBeenCalledWith(0);          // a clock at zero stays at zero
+        expect(opts.setIsRatedGame).toHaveBeenCalledWith(true);       // rated unless the server says it is not
+        expect(opts.setHourglass).toHaveBeenCalledWith(true);
+        expect(opts.setWhitePlayer).toHaveBeenCalledWith(expect.objectContaining({username: 'W', rating: '1800'}));
+        expect(opts.setBlackPlayer).toHaveBeenCalledWith(expect.objectContaining({username: 'B', rating: '1750'}));
+        expect(result.current.berserk).toEqual({allowed: true, white: false, black: true});
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(status('status.spectating', {white: 'W', black: 'B'}));
     });
 
     it('spectate_started asked for by another tab of the player leaves this tab alone (task 39.99)', async () => {

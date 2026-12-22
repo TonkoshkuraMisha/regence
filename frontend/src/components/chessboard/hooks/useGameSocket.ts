@@ -27,7 +27,8 @@
 // The source of truth for position, clocks and result is the server: the hook puts on the board what it sent.
 // The pure rules of reading a snapshot (the version step, clocks, player bars, a pending draw offer and the status after
 // a move) are chessboard/gameSnapshot.ts (task 48.13), tested on their own; what the opponent's offers and presence do
-// (draw_*, rematch_*, opponent_*) is the plan of chessboard/offerEvents.ts (step 100), which the hook only applies.
+// (draw_*, rematch_*, opponent_*) is the plan of chessboard/offerEvents.ts (step 100), and what the start of watching
+// sets on the board is chessboard/watchStart.ts (step 101): the hook only applies them.
 
 import type {OddsChoice} from '../odds';
 import {useCallback, useEffect, useRef, useState} from 'react';
@@ -43,7 +44,7 @@ import {otherColor, turnColor} from '../boardUtils';
 import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
-    drawStatusAfterMove, eventPlayer, FALLBACK_BASE_TIME_MS, incomingDrawOffer, matchSnapshotStep,
+    drawStatusAfterMove, incomingDrawOffer, matchSnapshotStep,
     missedGameResult, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
@@ -67,7 +68,9 @@ import {useSocketFallback} from './useSocketFallback';
 export {CLOCK_RECONCILE_MS, IDLE_POLL_EVERY_MS, POLL_TIMEOUT_MS, reconciledClock} from './useServerPoll';
 // The claim panel's drop rule, moved to offerEvents.ts (48.13 step 100), kept importable from here for the hook's tests.
 export {opponentGoneOnDrop} from '../offerEvents';
-import type {GameEvent, RatingChange} from '../gameEvents';
+import {berserkFrom} from '../gameEvents';
+import type {BerserkState, GameEvent, RatingChange} from '../gameEvents';
+import {watchStart} from '../watchStart';
 import type {Move} from 'chess.js';
 import type {RematchStatus} from '../GameControlsPanel';
 import type {ColorPref} from '../boardUtils';
@@ -158,13 +161,6 @@ export interface UseGameSocketOptions {
     updateSessionStats: (result: string) => void;
 }
 
-/** "Berserk" in an arena game (33.3): whether it is available in the game and who played it. */
-export interface BerserkState {
-    allowed: boolean;
-    white: boolean;
-    black: boolean;
-}
-
 const NO_BERSERK: BerserkState = {allowed: false, white: false, black: false};
 
 /**
@@ -185,12 +181,6 @@ export function loadSnapshot(data: {pgn?: string; fen?: string | null}, chess960
     if (chess960) return data.fen ? attempt((game) => game.load(displayFen(data.fen as string))) : null;
     const fromPgn = data.pgn ? attempt((game) => game.loadPgn(data.pgn as string)) : null;
     return fromPgn ?? (data.fen ? attempt((game) => game.load(data.fen as string)) : null);
-}
-
-// Berserk fields from a server event (match_found, spectate_started, berserk): berserk_allowed, white_berserk,
-// black_berserk; an absent field means "no".
-function berserkFrom(data: GameEvent): BerserkState {
-    return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }
 
 /**
@@ -662,35 +652,34 @@ export function useGameSocket({
                 gameSocket.send('leave_spectate', {game_id: data.game_id});
                 return;
             }
+            // What the watched game sets on the board is watchStart's (watchStart.ts, task 48.13, step 101); what a
+            // spectator never inherits is the hook's own, in the order it always had.
+            const start = watchStart(data);
             exitBotGame();
             gameIdRef.current = null;
             setGameId(null);
-            spectatingRef.current = Number(data.game_id);
-            setSpectatingGameId(Number(data.game_id));
+            spectatingRef.current = start.gameId;
+            setSpectatingGameId(start.gameId);
             // The watched game's own version: move events older than it are ignored (applyMoveMadeSnapshot).
-            const watchedVersion = Number(data.state_version ?? 0);
-            stateVersionRef.current = watchedVersion;
-            setIsRatedGame(data.is_rated !== false);
-            setBerserk(berserkFrom(data));
+            stateVersionRef.current = start.stateVersion;
+            setIsRatedGame(start.rated);
+            setBerserk(start.berserk);
             setEarlyDrawPlies(0);  // a spectator offers no draw
-            setHourglass(data.hourglass === true);
+            setHourglass(start.hourglass);
             setArenaId(null);      // a watched game leads nowhere back: the button is the players' own
             // A spectator always watches from White's side and does not inherit the state of a previous game.
             myColorRef.current = 'white';
             setMyColor('white');
             forgetPreviousGame();
-            setWhitePlayer(eventPlayer('white', data));
-            setBlackPlayer(eventPlayer('black', data));
-            setWhiteTimeMs(Number(data.white_time_ms ?? data.base_time_ms ?? FALLBACK_BASE_TIME_MS));
-            setBlackTimeMs(Number(data.black_time_ms ?? data.base_time_ms ?? FALLBACK_BASE_TIME_MS));
+            setWhitePlayer(start.white);
+            setBlackPlayer(start.black);
+            setWhiteTimeMs(start.whiteTimeMs);
+            setBlackTimeMs(start.blackTimeMs);
 
-            spectatingChess960Ref.current = data.variant === 'chess960';
-            const restored = loadSnapshot(data, spectatingChess960Ref.current) ?? new Chess();
+            spectatingChess960Ref.current = start.chess960;
+            const restored = loadSnapshot(data, start.chess960) ?? new Chess();
             showLivePosition(restored);
-            setDrawOfferStatus(status('status.spectating', {
-                white: data.white_username || messageParam('common.white'),
-                black: data.black_username || messageParam('common.black'),
-            }));
+            setDrawOfferStatus(start.status);
             playAudio('start');
         };
 
