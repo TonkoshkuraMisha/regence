@@ -40,10 +40,9 @@ LOOKBACK = timedelta(days=3)
 MEDALS = {"1": "gold", "2": "silver", "3": "bronze"}
 
 
-def _awardable(now: datetime) -> tuple[ColumnElement[bool], ...]:
-    """The arenas award_finished may award at `now` (whether they already have awards aside)."""
+def _may_be_awarded(now: datetime) -> tuple[ColumnElement[bool], ...]:
+    """The arenas award_finished awards, now or once they end: the site's individual arenas still in the look-back."""
     return (
-        or_(Arena.ends_at <= now, Arena.finished_at.is_not(None)),
         Arena.ends_at > now - LOOKBACK,
         Arena.format != "match",  # conference match is a team format: no trophies for an individual place in it
         arena_service.site_arena(),  # the site's trophies: a custom tournament (sprint 47) would let friends farm them
@@ -63,14 +62,17 @@ async def award_finished(db: AsyncSession, now: datetime | None = None) -> int:
     the list was read) and committed on its own, so the lock is held for one arena only.
     """
     now = now or datetime.now(UTC)
-    candidate_ids = (await db.execute(select(Arena.id).where(
-        *_awardable(now), ~exists().where(ArenaAward.arena_id == Arena.id)).order_by(Arena.id))).scalars().all()
+    candidates = (await db.execute(select(Arena).where(
+        or_(Arena.ends_at <= now, Arena.finished_at.is_not(None)), *_may_be_awarded(now),
+        ~exists().where(ArenaAward.arena_id == Arena.id)).order_by(Arena.id))).scalars().all()
+    finished_ids = [arena.id for arena in candidates
+                    if arena_service.status(arena, now, await arena_service.open_games(db, arena.id)) == "finished"]
     added = 0
-    for arena_id in candidate_ids:
-        (arena,) = await _lock(db, [arena_id])
+    for arena_id in finished_ids:  # only these are locked: an arena whose games still run is left alone
+        locked = await _lock(db, [arena_id])
         awarded = await db.scalar(select(exists().where(ArenaAward.arena_id == arena_id)))
-        if not awarded and arena_service.status(arena, now, await arena_service.open_games(db, arena_id)) == "finished":
-            added += await _award(db, arena, {})
+        if locked and not awarded:
+            added += await _award(db, locked[0], {})
         await db.commit()  # writes the podium, or only ends the lock
     return added
 
@@ -105,16 +107,19 @@ async def revise_for_player(db: AsyncSession, user_id: int) -> int:
     player already marked (no row update) and without victim games (no ledger lock), so nothing else orders them -
     rewrote one podium side by side, each delete missed the other's new rows and the second insert failed on the award
     keys. The second now waits and rewrites what the first left. A decision locks requests, then users (the ledger),
-    then arenas. Only ended arenas are locked, so no game or join holds these rows.
+    then arenas.
 
-    Locked are the arenas with awards and those award_finished may still award (task 39.112): a podium it is writing
-    right now is not visible yet, so the awards are read again under the lock - an arena awarded meanwhile is rewritten,
-    one not awarded yet is held until this decision commits and then awarded from the table with the mark in it.
+    Locked are the arenas with awards and every arena award_finished may award, now or once it ends (task 39.112) - not
+    only ended ones: an arena that ends while this decision is open would otherwise be awarded from the table without
+    the mark. A podium award_finished is writing right now is not visible yet, so the awards are read again under the
+    lock - an arena awarded meanwhile is rewritten, one not awarded yet is held until this decision commits and then
+    awarded from the table with the mark in it. The lock is held for the decision's short transaction; a join or a Swiss
+    round opening in a running arena of this player waits for it, games do not (they lock no arena row).
     """
     now = datetime.now(UTC)
     arena_ids = (await db.execute(select(ArenaPlayer.arena_id).join(Arena, Arena.id == ArenaPlayer.arena_id).where(
         ArenaPlayer.user_id == user_id, ArenaPlayer.games > 0,
-        or_(exists().where(ArenaAward.arena_id == ArenaPlayer.arena_id), and_(*_awardable(now)))))).scalars().all()
+        or_(exists().where(ArenaAward.arena_id == ArenaPlayer.arena_id), and_(*_may_be_awarded(now)))))).scalars().all()
     if not arena_ids:
         return 0
     revised = 0

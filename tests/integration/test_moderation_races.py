@@ -375,16 +375,19 @@ async def test_two_cheater_decisions_sharing_an_arena_do_not_deadlock(pg, monkey
     assert awards == podium and refunded == 1
 
 
-async def _finished_arena_with_a_cheater_on_top(pg, name: str) -> tuple[int, int, int, list[int]]:
-    """A finished arena not awarded yet, where `name` (soon marked) leads; returns moderator, report, arena, podium."""
-    now = datetime.now(UTC)
+async def _finished_arena_with_a_cheater_on_top(pg, name: str, running: bool = False) -> tuple[int, int, int, list[int]]:
+    """
+    A finished arena not awarded yet (running - one that ends in an hour), where `name` (soon marked) leads; returns
+    moderator, report, arena, podium.
+    """
+    now = datetime.now(UTC) + (timedelta(hours=2) if running else timedelta())
     async with pg() as db:
         moderator = User(username=f"mod_{name}", hashed_password="x", **ACTING_MODERATOR)
         cheater = User(username=name, hashed_password="x")
         others = [User(username=f"{name}_rival_{n}", hashed_password="x") for n in range(3)]
         reporter = User(username=f"{name}_spotter", hashed_password="x")
         arena = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(hours=2),
-                      ends_at=now - timedelta(hours=1), finished_at=now - timedelta(hours=1))
+                      ends_at=now - timedelta(hours=1), finished_at=None if running else now - timedelta(hours=1))
         db.add_all([moderator, cheater, *others, reporter, arena])
         await db.flush()
         for score, player in zip((9, 6, 4, 2), (cheater, *others), strict=True):
@@ -408,9 +411,9 @@ async def _mark(pg, moderator_id: int, report_id: int) -> str:
         return "ok"
 
 
-async def _award_all(pg) -> int:
+async def _award_all(pg, now: datetime | None = None) -> int:
     async with pg() as db:
-        return await arena_awards.award_finished(db)
+        return await arena_awards.award_finished(db, now)
 
 
 async def test_a_decision_during_the_award_run_rewrites_the_podium_it_writes(pg, monkeypatch):
@@ -491,3 +494,30 @@ async def test_two_award_runs_at_once_award_an_arena_once(pg, monkeypatch):
     assert sorted(await asyncio.gather(first, second)) == [0, 3]
     assert waited == [True]
     assert await _podium(pg, arena_id) == [leader, *rivals[:2]]
+
+
+async def test_an_arena_that_ends_during_a_decision_is_awarded_with_the_mark(pg, monkeypatch):
+    """
+    Review of 39.112: the decision locked only arenas already ended when it read the time, so one that ended while the
+    decision was open was awarded from the table without the uncommitted mark. It locks every arena of the player still
+    in the look-back now. The award run comes "after the end" (its now is two hours on) while the decision holds the
+    still-running arena; it waits, then leaves the cheater out.
+    """
+    moderator_id, report_id, arena_id, podium = await _finished_arena_with_a_cheater_on_top(pg, "ending_engine", True)
+    real = arena_awards.revise_for_player
+    entered = asyncio.Event()
+    waited: list[bool] = []
+
+    async def hold_after_revising(db, user_id):
+        revised = await real(db, user_id)
+        entered.set()
+        waited.append(await _another_waits_on_a_lock(pg))
+        return revised
+
+    monkeypatch.setattr(arena_awards, "revise_for_player", hold_after_revising)
+    decision = asyncio.create_task(_mark(pg, moderator_id, report_id))
+    await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
+    run = asyncio.create_task(_award_all(pg, datetime.now(UTC) + timedelta(hours=2)))
+    assert await asyncio.gather(decision, run) == ["ok", 3]
+    assert waited == [True]
+    assert await _podium(pg, arena_id) == podium
