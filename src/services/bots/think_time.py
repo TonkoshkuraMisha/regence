@@ -18,12 +18,15 @@ The rules (think_ms):
    data it depends on rating only at the edges (bullet, and the 2400+ band in blitz) - times the rating factor (flag_factor):
    the owner's rule of 23.12.2026, the stronger the bot the rarer its loss on time, while no bot is more careless than
    people. A bot that runs out "thinks" past its clock, and the client's clock flags it.
-4. A move takes at least MIN_THINK_MS and, unless the bot runs out, leaves its reserve on the clock (reserve_ms):
-   CLOCK_RESERVE_MS and a share of the base for the moves to come - none for a bot as careless as people, up to
-   KEEP_SHARE for the strongest. Where the increment does not pay for a move, a bot also spreads its clock: one move
-   takes at most 1 / (1 + (1 - flag_factor) x KEEP_MOVES) of it (share_cap). Both serve the same owner's rule: people's
-   pace alone brings a strong bot into time trouble as often as anyone (its games are longer), and a long game without
-   an increment runs any clock down to the shortest move.
+4. A move takes at least MIN_THINK_MS and, unless the bot runs out, leaves its reserve on the clock (reserve_ms)
+   CLOCK_RESERVE_MS and a share of the base for the moves to come. Where the increment does not pay for a move, a bot
+   also spreads its clock: one move takes at most 1 / (1 + strength x KEEP_MOVES) of it (share_cap). The strength
+   (keep_strength) grows straight from none at FLAG_REFERENCE_RATING, a bot as careless as people, to all of it at
+   KEEP_FULL_RATING: the share kept reaches KEEP_SHARE there. Both serve the same owner's rule: people's pace alone
+   brings a strong bot into time trouble as often as anyone (its games are longer).
+   The limit: a clock that cannot pay MIN_THINK_MS and the reserve pays MIN_THINK_MS a move - about the move request
+   itself, the client cannot make the move sooner - so in sudden death a long enough game runs any clock out (in 1+0 a
+   strong bot past about 70-80 own moves; docs/RESEARCH.md names how rare such games are).
 The client keeps the pause and runs the bot's clock meanwhile (frontend useBotGame.ts); the server only names it.
 """
 
@@ -59,12 +62,12 @@ USUAL_CAPTURES = 2
 MIN_THINK_MS = 500
 # The clock a bot keeps when it does not run out, ms: a request slower than its pause still finds time on the clock.
 CLOCK_RESERVE_MS = 600
-# The share of its base a bot keeps for the moves to come, at the most (a bot with flag_factor 0); a bot as careless as
-# people (flag_factor 1) keeps none.
+# The share of its base a bot of KEEP_FULL_RATING and above keeps for the moves to come (rule 4); a bot as careless as
+# people (FLAG_REFERENCE_RATING and below) keeps none, and one between keeps a part by keep_strength.
 KEEP_SHARE = 0.05
-# Where the increment does not pay for a move (it is below MIN_THINK_MS), the fewest moves the strongest bot spreads its
-# clock over: one move takes at most 1 / (1 + (1 - flag_factor) x KEEP_MOVES) of it, so the clock shrinks by a share,
-# not to the shortest move; a bot as careless as people may spend any share, as people do.
+# Where the increment does not pay for a move (it is below MIN_THINK_MS), the fewest moves a bot of KEEP_FULL_RATING and
+# above spreads its clock over: one move takes at most 1 / (1 + keep_strength x KEEP_MOVES) of it, so the clock shrinks
+# by a share, not to the shortest move; a bot as careless as people may spend any share, as people do.
 KEEP_MOVES = 25
 # How far past its clock a bot that runs out "thinks", ms: the client's clock reaches zero first.
 FLAG_OVERRUN_MS = 1_000
@@ -72,9 +75,14 @@ FLAG_OVERRUN_MS = 1_000
 MIN_FLAG_SAMPLES = 200
 # The owner's rule (23.12.2026): a bot's chance to run out is the people's times
 # min(1, (FLAG_REFERENCE_RATING / rating) ** FLAG_RATING_POWER) - as people at and below FLAG_REFERENCE_RATING, an
-# eighth of it at twice that rating.
+# eighth of it at twice that rating. Rule 4 acts from the same rating on, so the bot's losses on time fall faster than
+# this factor (docs/RESEARCH.md has them by rating).
 FLAG_REFERENCE_RATING = 1200
 FLAG_RATING_POWER = 3
+# The rating from which a bot keeps all of rule 4's reserve and spreads its clock the most (keep_strength): twice
+# FLAG_REFERENCE_RATING, where its chance to run out is an eighth of the people's. Straight between the two, the bot's
+# losses on time fall gradually with its rating (a steeper start made a 1400 bot run out a sixth as often as a 1200 one).
+KEEP_FULL_RATING = 2400
 
 _DATA = json.loads(DATA_FILE.read_text(encoding="utf-8"))
 BAND_EDGES: tuple[int, ...] = tuple(_DATA["band_edges"])
@@ -157,9 +165,11 @@ class MoveSituation:
         return cls(board.fullmove_number, len(legal), sum(1 for move in legal if board.is_capture(move)), book)
 
 
-@cache
 def pool_for(base_ms: int, increment_ms: int) -> int:
-    """The index in POOLS of the quick-pairing control nearest to base+increment (rule 1)."""
+    """
+    The index in POOLS of the quick-pairing control nearest to base+increment (rule 1). Not cached: the pair comes from the
+    client (any of millions), and the 11 distances take microseconds.
+    """
     length = max(base_ms + ESTIMATE_MOVES * increment_ms, 1) / 1000
     part = ESTIMATE_MOVES * increment_ms / 1000 / length
     return min(range(len(POOLS)), key=lambda index: control_distance(
@@ -200,16 +210,21 @@ def clock_bucket(clock: Clock) -> int:
     return bisect.bisect_right(CLOCK_EDGES, clock.left_ms / base)
 
 
+def keep_strength(rating: int) -> float:
+    """How much of rule 4 a bot of this rating applies: none up to FLAG_REFERENCE_RATING, all from KEEP_FULL_RATING."""
+    return max(0.0, min(1.0, (rating - FLAG_REFERENCE_RATING) / (KEEP_FULL_RATING - FLAG_REFERENCE_RATING)))
+
+
 def reserve_ms(clock: Clock, rating: int) -> int:
     """The clock a bot keeps when it does not run out of time, ms (rule 4)."""
-    return CLOCK_RESERVE_MS + int(KEEP_SHARE * (1 - flag_factor(rating)) * clock.base_ms)
+    return CLOCK_RESERVE_MS + int(KEEP_SHARE * keep_strength(rating) * clock.base_ms)
 
 
 def share_cap(clock: Clock, rating: int) -> float:
     """The largest share of its clock a bot spends on one move (rule 4): any, where the increment pays for a move."""
     if clock.increment_ms >= MIN_THINK_MS:
         return 1.0
-    return 1 / (1 + (1 - flag_factor(rating)) * KEEP_MOVES)
+    return 1 / (1 + keep_strength(rating) * KEEP_MOVES)
 
 
 def think_ms(situation: MoveSituation, clock: Clock, rating: int, rng: random.Random, tempo: float = 1.0) -> int:
