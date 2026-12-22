@@ -1862,10 +1862,11 @@ class GameStateManager:
             }
 
         # We lock the players in a fixed order (by id) so that games of one player finishing in parallel
-        # do not lose a rating update and do not deadlock.
+        # do not lose a rating update and do not deadlock. FOR NO KEY UPDATE (as the cheater ledger): rows that only
+        # reference a player (awards, notifications) do not wait for it (task 39.111).
         locked_users: dict[int, User] = {}
         for uid in sorted({db_game.white_player_id, db_game.black_player_id}):
-            locked = await db.get(User, uid, with_for_update=True, populate_existing=True)
+            locked = await db.get(User, uid, with_for_update={"key_share": True}, populate_existing=True)
             if locked is None:  # games.*_player_id are foreign keys: a missing user row means a broken database
                 raise LookupError(f"game {game_id}: player {uid} has no users row")
             locked_users[uid] = locked
