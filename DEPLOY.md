@@ -135,28 +135,41 @@ database are not added twice):
 ## 3. Updating
 
 > **Once, with task 43.6:** the first update that brings PostgreSQL's `max_connections` (`DB_MAX_CONNECTIONS`) restarts
-> the `db` container - a few seconds without the database. Drain first (below); the data is safe (named volume, WAL
-> archive). A migration that cannot get its lock in 5 s is retried five times; if `migrate` still exits 1, the old API
-> and workers keep running and the update script ends the drain - run `bash scripts/deploy/update.sh` again.
+> the `db` container - a few seconds without the database. Drain first (the manual drain below); the data is safe
+> (named volume, WAL archive). A migration that cannot get its lock in 5 s is retried five times; if `migrate` still
+> exits 1, the old API and workers keep running - run `bash scripts/deploy/update.sh` again.
 
-An update replaces the API without losing games (task 35.10) and without leaving the site unanswered (task 39.113):
+An update replaces the API without stopping play (owner decision of 22.12.2026), without losing games (task 35.10) and
+without leaving the site unanswered (task 39.113). It may run at any time, a running tournament included:
 
     git pull
     bash scripts/deploy/update.sh
 
-`scripts/deploy/update.sh` builds the images, drains (no new live games, every player sees "the server restarts soon",
-the running games finish), runs the migrations, starts a second API from the new image beside the old one and stops
-the old one only when the new one is healthy and nginx has looked `api` up again (15 s more with the drain on: nginx learns
-the new address only when its answer expires), then recreates `web` and the workers and
-ends the drain. A new API that does not become healthy is removed and the old one keeps serving; whatever step fails,
-the script ends the drain on its way out and exits 1 - read its log, fix, run it again. For up to a few minutes two API
-versions serve side by side, so a release must read the Redis keys and pub/sub messages of the previous one (a change
-of their shape goes out in two releases: first read both, then write the new one). With
+`scripts/deploy/update.sh` builds the images, runs the migrations while the old API serves and games go on, starts a
+second API from the new image beside the old one and stops the old one only when the new one is healthy and nginx has
+looked `api` up again (15 s more: nginx learns the new address only when its answer expires), then recreates the workers
+and `web`. New games pause only while the old API stops: a drain of a few seconds - players see "the server is
+restarting", an arena search waits through it and pairs right after, a round due meanwhile opens on the next minute's
+pass. Running games go on, and their players' sockets move to the new API (the client resends an unanswered move). A
+new API that does not become healthy is removed and the old one keeps serving; whatever step fails, the script ends the
+drain on its way out and exits 1 - read its log, fix, run it again. Until 22.12.2026 the script drained before the
+migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as the arenas run around the clock, the
+0.19.30 update refused every new game for 10 minutes before it was stopped by hand.
+
+- **Migrations run with games going on.** A migration that holds a lock on a table players write (games, arena players,
+  users) for long stalls their moves and game starts meanwhile: add a column as nullable or with a constant default,
+  build an index `CONCURRENTLY`, backfill in batches.
+- **Clocks.** A socket moved to the new API reconnects within a second or two, and the clock runs on meanwhile: the
+  outage compensation (35.2) covers a stop of every API, not a rolling update (`ToDo.md`, the follow-up of 22.12.2026).
+
+For up to a few minutes two API versions serve side by side, so a release must read the Redis keys and pub/sub messages
+of the previous one (a change of their shape goes out in two releases: first read both, then write the new one), and
+both keep their database pools open (`tests/test_db_budget.py`: the steady pools of both fit `max_connections`). With
 a plain `docker compose up -d` the 0.19.26 deploy left the site without an API answer for 17 s: the old API stopped
 first, and `web` waited for the new one to be healthy (measured on the production stack: 12.7 s with `up -d`, 1.8-3.4 s
 with the script; `proxy_connect_timeout 1s` in `frontend/nginx.conf` keeps a request to the stopped API's address from
-hanging). CI's production stack job runs this script on the running stack
-and fails past 5 s without an answer (`scripts/ci/redeploy_gap.sh`).
+hanging). CI's production stack job runs this script on the running stack and fails past 5 s without an answer or
+past 20 s of refused new games (`scripts/ci/redeploy_gap.sh`, `MAX_GAP_S` and `MAX_PAUSE_S`).
 
 - **The `backup` container keeps the old backup script after an update.** It runs `postgres:16-alpine` with
   `scripts/backup/pg_backup.sh` mounted as a file, so `docker compose build` and `up -d` leave it as it is, and `git pull`
@@ -164,6 +177,9 @@ and fails past 5 s without an answer (`scripts/ci/redeploy_gap.sh`).
   script (`git diff --stat HEAD@{1} -- scripts/backup` after `git pull` lists it), first check that no snapshot or check
   is running (`docker compose logs --tail 20 backup`), then `docker compose up -d --force-recreate backup`. It does not
   touch the games. The 0.13.0 update needed it (task 51.9).
+- **The manual drain** is for a planned stop of the whole site (a restart of `db` or Redis, a move to another server),
+  never for an update: `docker compose exec api python scripts/deploy/drain.py start`, then `... drain.py wait` until
+  the running games end, the work, and `... drain.py stop`.
 - `wait` gives up after `DRAIN_MAX_S` seconds (exit code 1, the number of games still running is printed): restart
   anyway or wait more. A game caught by a restart is not lost - its state is in Redis, the clocks are compensated for
   the downtime (35.2), the players reconnect by themselves.
@@ -787,7 +803,7 @@ Without a deploy or a restart (task 41.10, `src/services/switches.py`):
 `status` lists the switches (`game_analysis`, `game_import`, `arenas`, `house_bots`), the announced maintenance and how
 many tasks wait in the Celery queues. A paused feature answers 503 `feature_paused` within a few seconds on every process; the rest
 of the site keeps working. The announcement shows a banner on every page in the player's language until the moment
-passes. Before the deploy itself use the drain mode (section 3).
+passes. Before a planned stop of the whole site use the manual drain (section 3); an update needs none.
 
 **House bots** (task 41.36, `src/services/house_bots.py`). With `HOUSE_BOTS=true` in `.env` (and `docker compose up -d`)
 six bots per conference (`PawnBot_C` 750 for newcomers ... `KingBot_C` 2000, measured; the letter is the conference) sit in every conference
@@ -947,8 +963,8 @@ push works only in the site installed to the home screen (iOS 16.4+).
 
 Rotate a secret on a schedule the owner sets, and **at once** if it may have leaked (a lost laptop, a log or chat that
 showed it, someone who had access leaves). Secrets live only in the server's `.env`; after editing it, recreate the
-services that read it: `docker compose up -d` (an update restarts the API with a drain,
-section 3). Revoke the old value at its issuer only after the new one works.
+services that read it: `bash scripts/deploy/update.sh` (section 3: the API is replaced with play going on; a plain
+`docker compose up -d` stops it first). Revoke the old value at its issuer only after the new one works.
 
 | Secret | How to rotate | What players notice |
 |---|---|---|

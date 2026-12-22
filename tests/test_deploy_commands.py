@@ -43,9 +43,9 @@ def test_the_update_is_the_rolling_script_and_ci_runs_it():
     """
     script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
     assert "bash scripts/deploy/update.sh" in DEPLOY
-    assert "--scale api=2" in script and "drain.py start" in script and "drain.py stop" in script
+    assert "--scale api=2" in script
     assert script.index("--scale api=2") < script.index('docker stop -t "$STOP_GRACE_S" "$old"') < script.index(
-        "compose up -d --no-deps web") < script.rindex("drain.py stop")
+        "compose up -d --no-deps web")
     assert "trap end_drain_on_failure EXIT" in script          # a failed update never leaves the drain on
     assert script.index('until [ "$(health "$new")" = healthy ]') < script.index(
         '\nsleep "$NGINX_RESOLVE_WAIT_S"\n') < script.index('docker stop -t "$STOP_GRACE_S" "$old"')
@@ -53,6 +53,38 @@ def test_the_update_is_the_rolling_script_and_ci_runs_it():
     assert "bash scripts/ci/redeploy_gap.sh" in ci[ci.index("name: Production images smoke test"):]
     assert "SKIP_BUILD=1 bash scripts/deploy/update.sh" in (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(
         encoding="utf-8")
+
+
+def test_an_update_pauses_new_games_only_while_the_old_api_stops():
+    """
+    Owner decision of 22.12.2026: an update must not stop a tournament. Its drain began before the migrations and waited
+    up to DRAIN_MAX_S for every running game to end - and the site's arenas run around the clock, so the 0.19.30 update
+    refused every new game for 10 minutes until it was stopped by hand. Now the migrations and the new API's start run
+    with games going on, and the only drain is the handover: started after nginx has looked the new API up, ended as soon
+    as the old API is removed - nothing else in between, no wait for the running games - and bounded by a short lifetime
+    of its own should the script and its trap both die. CI measures the pause on the production stack
+    (scripts/ci/redeploy_gap.sh, MAX_PAUSE_S).
+    """
+    script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
+    assert "drain.py wait" not in script
+    lines = [line.strip() for line in script.splitlines()]
+    commands = [line for line in lines if line and not line.startswith("#")]
+    starts = [line for line in commands if "drain.py start" in line]
+    assert starts == ['compose exec -T api python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"']
+    assert int(re.search(r"^HANDOVER_DRAIN_S=(\d+)$", script, re.M).group(1)) <= 120
+    start_at = lines.index(starts[0])
+    stop_at = lines.index("compose exec -T api python scripts/deploy/drain.py stop", start_at)
+    between = [line for line in lines[start_at + 1:stop_at] if line and not line.startswith("#")]
+    assert between == ['docker stop -t "$STOP_GRACE_S" "$old" >/dev/null', 'docker rm "$old" >/dev/null']
+    assert lines.index("compose run --rm migrate") < lines.index(
+        "compose up -d --no-deps --no-recreate --scale api=2 api") < lines.index('sleep "$NGINX_RESOLVE_WAIT_S"') < start_at
+    assert stop_at < lines.index("compose up -d --no-deps web")
+    gap_check = (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(encoding="utf-8")
+    assert re.search(r"^MAX_PAUSE_S=\$\{MAX_PAUSE_S:-(\d+)\}$", gap_check, re.M)
+    # The check reads the drain's states as /health reports them: a state it never sees would make it pass every time.
+    health = (ROOT / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'return "draining" if await' in health and 'else "off"' in health
+    assert '$2 == "draining"' in gap_check and '$2 == "off"' in gap_check
 
 
 def test_the_old_api_stops_only_after_nginx_has_looked_the_new_one_up():
