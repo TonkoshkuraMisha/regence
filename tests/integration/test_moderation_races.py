@@ -373,3 +373,121 @@ async def test_two_cheater_decisions_sharing_an_arena_do_not_deadlock(pg, monkey
         refunded = await db.scalar(select(func.count()).select_from(RatingHistory).where(
             RatingHistory.kind == "compensation", RatingHistory.user_id == podium[1]))
     assert awards == podium and refunded == 1
+
+
+async def _finished_arena_with_a_cheater_on_top(pg, name: str) -> tuple[int, int, int, list[int]]:
+    """A finished arena not awarded yet, where `name` (soon marked) leads; returns moderator, report, arena, podium."""
+    now = datetime.now(UTC)
+    async with pg() as db:
+        moderator = User(username=f"mod_{name}", hashed_password="x", **ACTING_MODERATOR)
+        cheater = User(username=name, hashed_password="x")
+        others = [User(username=f"{name}_rival_{n}", hashed_password="x") for n in range(3)]
+        reporter = User(username=f"{name}_spotter", hashed_password="x")
+        arena = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(hours=2),
+                      ends_at=now - timedelta(hours=1), finished_at=now - timedelta(hours=1))
+        db.add_all([moderator, cheater, *others, reporter, arena])
+        await db.flush()
+        for score, player in zip((9, 6, 4, 2), (cheater, *others), strict=True):
+            db.add(ArenaPlayer(arena_id=arena.id, user_id=player.id, score=score, games=3, wins=score // 2,
+                               rating=1500))
+        report = Report(kind="player", reporter_id=reporter.id, target_id=cheater.id, reason="cheating")
+        db.add(report)
+        await db.commit()
+        return moderator.id, report.id, arena.id, [player.id for player in others]
+
+
+async def _podium(pg, arena_id: int) -> list[int]:
+    async with pg() as db:
+        return list((await db.execute(select(ArenaAward.user_id).where(ArenaAward.arena_id == arena_id)
+                                      .order_by(ArenaAward.place))).scalars().all())
+
+
+async def _mark(pg, moderator_id: int, report_id: int) -> str:
+    async with pg() as db:
+        await moderation.resolve(db, await db.get(User, moderator_id), report_id, "mark_cheater", "engine")
+        return "ok"
+
+
+async def _award_all(pg) -> int:
+    async with pg() as db:
+        return await arena_awards.award_finished(db)
+
+
+async def test_a_decision_during_the_award_run_rewrites_the_podium_it_writes(pg, monkeypatch):
+    """
+    Task 39.112 (review of 39.110): award_finished wrote a podium with the cheater-to-be and committed only later; the
+    decision in between found no awards, skipped the arena, and the podium stayed with the cheater for good. The award
+    run is held after computing the podium until the decision is queued on the arena lock (without the fix it never
+    queues: the hold times out, the decision ends first and the podium keeps the cheater).
+    """
+    moderator_id, report_id, arena_id, podium = await _finished_arena_with_a_cheater_on_top(pg, "late_engine")
+    real = arena_awards._award
+    entered = asyncio.Event()
+    waited: list[bool] = []
+
+    async def hold_after_writing(db, arena, before):
+        written = await real(db, arena, before)
+        if not entered.is_set():
+            entered.set()
+            waited.append(await _another_waits_on_a_lock(pg))
+        return written
+
+    monkeypatch.setattr(arena_awards, "_award", hold_after_writing)
+    run = asyncio.create_task(_award_all(pg))
+    await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
+    decision = asyncio.create_task(_mark(pg, moderator_id, report_id))
+    assert await asyncio.gather(run, decision) == [3, "ok"]
+    assert waited == [True]
+    assert await _podium(pg, arena_id) == podium
+
+
+async def test_an_award_run_during_a_decision_waits_and_leaves_the_cheater_out(pg, monkeypatch):
+    """
+    Task 39.112, the other order: the decision is under way (its arena list was read before any award existed) when the
+    award run starts. The decision now holds the arena until it commits, so the run reads the table with the mark in it.
+    The decision is held after its revision until the run is queued on the arena lock.
+    """
+    moderator_id, report_id, arena_id, podium = await _finished_arena_with_a_cheater_on_top(pg, "early_engine")
+    real = arena_awards.revise_for_player
+    entered = asyncio.Event()
+    waited: list[bool] = []
+
+    async def hold_after_revising(db, user_id):
+        revised = await real(db, user_id)
+        entered.set()
+        waited.append(await _another_waits_on_a_lock(pg))
+        return revised
+
+    monkeypatch.setattr(arena_awards, "revise_for_player", hold_after_revising)
+    decision = asyncio.create_task(_mark(pg, moderator_id, report_id))
+    await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
+    run = asyncio.create_task(_award_all(pg))
+    assert await asyncio.gather(decision, run) == ["ok", 3]
+    assert waited == [True]
+    assert await _podium(pg, arena_id) == podium
+
+
+async def test_two_award_runs_at_once_award_an_arena_once(pg, monkeypatch):
+    """Task 39.112: two award runs read the same unawarded arena; the second used to fail on arena_awards_pkey."""
+    _, _, arena_id, rivals = await _finished_arena_with_a_cheater_on_top(pg, "fair_leader")
+    async with pg() as db:
+        leader = await db.scalar(select(ArenaPlayer.user_id).where(ArenaPlayer.arena_id == arena_id,
+                                                                   ArenaPlayer.score == 9))
+    real = arena_awards._award
+    entered = asyncio.Event()
+    waited: list[bool] = []
+
+    async def hold_the_first(db, arena, before):
+        written = await real(db, arena, before)
+        if not entered.is_set():
+            entered.set()
+            waited.append(await _another_waits_on_a_lock(pg))
+        return written
+
+    monkeypatch.setattr(arena_awards, "_award", hold_the_first)
+    first = asyncio.create_task(_award_all(pg))
+    await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
+    second = asyncio.create_task(_award_all(pg))
+    assert sorted(await asyncio.gather(first, second)) == [0, 3]
+    assert waited == [True]
+    assert await _podium(pg, arena_id) == [leader, *rivals[:2]]
