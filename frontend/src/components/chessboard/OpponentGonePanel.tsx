@@ -8,7 +8,7 @@
 import {useEffect, useState} from 'react';
 import {UserX} from 'lucide-react';
 import {useI18n} from '../../i18n';
-import type {OpponentGone} from './hooks/useGameSocket';
+import type {OpponentGone} from './offerEvents';
 import {everyWhileVisible} from '../../hooks/useTick';
 
 /** How often the countdown is redrawn, ms. */
