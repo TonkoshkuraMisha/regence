@@ -106,7 +106,6 @@ function store(key: string, value: string): void {
     }
 }
 
-/** The player's move that is being checked or about which the player decides what to do. */
 /** What the board knows when the player asks the coach for advice (canAskCoach). */
 export interface AdviceSituation {
     /** The live position is shown, not an earlier one of the history. */
@@ -129,6 +128,7 @@ export function canAskCoach(s: AdviceSituation): boolean {
     return s.live && !s.finished && !s.warningShown && (!s.botGame || s.myTurn);
 }
 
+/** The player's move that is being checked or about which the player decides what to do. */
 export interface PendingCheck {
     /** checking: waiting for the server response; warning: the move is bad, the player decides. */
     status: 'checking' | 'warning';
