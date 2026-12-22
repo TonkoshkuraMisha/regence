@@ -70,21 +70,30 @@ def test_an_update_pauses_new_games_only_while_the_old_api_stops():
     lines = [line.strip() for line in script.splitlines()]
     commands = [line for line in lines if line and not line.startswith("#")]
     starts = [line for line in commands if "drain.py start" in line]
-    assert starts == ['compose exec -T api python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"']
+    assert starts == ['docker exec "$new" python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"']
     assert int(re.search(r"^HANDOVER_DRAIN_S=(\d+)$", script, re.M).group(1)) <= 120
     start_at = lines.index(starts[0])
-    stop_at = lines.index("compose exec -T api python scripts/deploy/drain.py stop", start_at)
+    stop_at = lines.index('docker exec "$new" python scripts/deploy/drain.py stop', start_at)
     between = [line for line in lines[start_at + 1:stop_at] if line and not line.startswith("#")]
     assert between == ['docker stop -t "$STOP_GRACE_S" "$old" >/dev/null', 'docker rm "$old" >/dev/null']
     assert lines.index("compose run --rm migrate") < lines.index(
         "compose up -d --no-deps --no-recreate --scale api=2 api") < lines.index('sleep "$NGINX_RESOLVE_WAIT_S"') < start_at
     assert stop_at < lines.index("compose up -d --no-deps web")
+    # A failed step ends the drain through the same running container, never through `compose exec api`, which may land
+    # on the old API a failed stop left behind.
+    trap = script[script.index("end_drain_on_failure() {"):script.index("trap end_drain_on_failure EXIT")]
+    assert 'docker exec "$new" python scripts/deploy/drain.py stop' in trap
+    assert not [line for line in trap.splitlines() if line.strip().startswith("compose exec")]
     gap_check = (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(encoding="utf-8")
     assert re.search(r"^MAX_PAUSE_S=\$\{MAX_PAUSE_S:-(\d+)\}$", gap_check, re.M)
     # The check reads the drain's states as /health reports them: a state it never sees would make it pass every time.
     health = (ROOT / "src" / "main.py").read_text(encoding="utf-8")
     assert 'return "draining" if await' in health and 'else "off"' in health
     assert '$2 == "draining"' in gap_check and '$2 == "off"' in gap_check
+    # It reads the state past nginx's limit on /health, and a run that saw no drain fails instead of passing.
+    assert "/ci/drain_watch.py http://api:8000" in gap_check and '[ "$on_probes" -ge 1 ]' in gap_check
+    watch = (ROOT / "scripts" / "ci" / "drain_watch.py").read_text(encoding="utf-8")
+    assert '.get("drain"' in watch and 'http.get("/health")' in watch
 
 
 def test_the_old_api_stops_only_after_nginx_has_looked_the_new_one_up():

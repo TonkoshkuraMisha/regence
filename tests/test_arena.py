@@ -368,7 +368,6 @@ def test_versus_score_counts_only_the_pair_s_finished_games():
     assert arena.versus_score([], 1, 2) == (0.0, 0.0)
 
 
-
 async def test_a_play_during_an_update_handover_keeps_both_searching_and_the_pair_starts_after(
         client, db_session, running, test_user_1, test_user_2, token_user_1, token_user_2):
     """

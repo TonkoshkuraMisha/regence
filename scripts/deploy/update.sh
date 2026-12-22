@@ -55,7 +55,9 @@ draining=""
 end_drain_on_failure() {
   if [ -n "$draining" ] && [ -z "$finished" ]; then
     echo "the update stopped midway: the drain is ended, the API still running serves new games"
-    compose exec -T api python scripts/deploy/drain.py stop || true
+    docker exec "$new" python scripts/deploy/drain.py stop \
+      || echo "WARNING: the drain could not be ended; it ends by itself within ${HANDOVER_DRAIN_S} s - or now:" \
+        "docker compose exec api python scripts/deploy/drain.py stop"
   fi
 }
 trap end_drain_on_failure EXIT
@@ -86,12 +88,14 @@ done
 
 echo "the new API is healthy; waiting ${NGINX_RESOLVE_WAIT_S} s for nginx to look it up"
 sleep "$NGINX_RESOLVE_WAIT_S"
-# The handover: no game may start on the API that stops, so starts pause only for its stop.
+# The handover: no game may start on the API that stops, so starts pause only for its stop. The drain is set and ended
+# through the new API, the one container known to be running: with two replicas `compose exec api` may pick the old one,
+# which a failed stop or removal leaves stopped.
 draining=1
-compose exec -T api python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"
+docker exec "$new" python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"
 docker stop -t "$STOP_GRACE_S" "$old" >/dev/null
 docker rm "$old" >/dev/null
-compose exec -T api python scripts/deploy/drain.py stop
+docker exec "$new" python scripts/deploy/drain.py stop
 draining=""
 echo "the old API is gone; new games start again"
 # shellcheck disable=SC2046  # one argument per service name
