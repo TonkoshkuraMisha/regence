@@ -5,18 +5,26 @@ A text snapshot of the project for a model to read, in parts of at most MAX_PART
 the size a model reads whole without losing a line (owner decision 07.12.2026).
 
 Run from the project root:
-    python make_snapshot.py                          # the core of the project (the default): the rules, the
-                                                     # architecture and the live-game core, whole, in parts
+    python make_snapshot.py                          # the core of the project (the default): a review brief
+                                                     # (snapshot_brief.py), the rules, the architecture and the
+                                                     # live-game core, whole, in parts
                                                      # -> _project_snapshot/regence_core_<i>_of_<n>.txt
+    python make_snapshot.py --area tournaments       # one subject's code and tests whole (--area all: every area,
+                                                     # the core and all areas cover every source file)
+                                                     # -> _project_snapshot/regence_area_<name>_<i>_of_<n>.txt
     python make_snapshot.py --status                 # project status summary only, no snapshot
     python make_snapshot.py --parts                  # the whole repository (hundreds of parts with the tests)
     python make_snapshot.py --parts --no-tests       # the same without the tests
     python make_snapshot.py --parts --scope backend  # backend only (ToDo, migrations, src, scripts)
 
 Each part holds whole files between "=== FILE: path ===" and "=== END FILE: path ==="; a file longer than a part is split
-into pieces named with their line numbers, so every line is in exactly one part. Every run first clears the files an
-earlier run wrote into the output folder (the parts, the old single core file, README.txt, STATUS.md,
-unreadable_files.txt), so the folder holds exactly what this run produced.
+into pieces named with their line numbers, so every line is in exactly one part. INDEX.txt lists which part holds which
+file. Every run first clears the files an earlier run wrote into the output folder (the parts, the old single core file,
+README.txt, STATUS.md, INDEX.txt, unreadable_files.txt), so the folder holds exactly what this run produced.
+
+The brief that opens the core (task 48.29) is what turns the code into a review: the reviewer's task and report format,
+the open tasks, every module with its description and test count, the routes, tables, settings, beat schedule,
+coverage floors, hotspots, recent fixes and risk markers - see snapshot_brief.py.
 """
 
 from __future__ import annotations
@@ -444,8 +452,9 @@ CORE_SECTIONS: list[tuple[str, list[str]]] = [
 # The width of the rows of the file map.
 CORE_MAP_WIDTH = 118
 # The files a run writes into the output folder, cleared before every run.
-SNAPSHOT_OUTPUTS = ("snapshot_[0-9][0-9][0-9].txt", "snapshot_*_of_*.txt", "regence_core_*_of_*.txt", "README.txt",
-                    "STATUS.md", "unreadable_files.txt")
+SNAPSHOT_OUTPUTS = ("snapshot_[0-9][0-9][0-9].txt", "snapshot_*_of_*.txt", "regence_core_*_of_*.txt",
+                    "regence_area_*_of_*.txt", "README.txt", "STATUS.md", "INDEX.txt", "unreadable_files.txt")
+AREA_PART_NAME = "regence_area_{area}_{{}}_of_{{}}.txt"
 
 
 def _git_lines(root: Path, *args: str) -> list[str]:
@@ -459,12 +468,13 @@ def _git_lines(root: Path, *args: str) -> list[str]:
     return result.stdout.splitlines()
 
 
-def build_core(root: Path, output: Path) -> list[Path]:
+def build_core(root: Path, output: Path, brief: list[str] | None = None) -> list[Path]:
     """
-    Writes the core file: a header (what the project is, what is in and out, what to review), the contents, a map of
-    every source file of the server, the client and the migrations (tests and lesson content left out), then the
-    files of CORE_SECTIONS in full between "=== FILE: path ===" separators. A listed file that does not exist (yet) is
-    skipped. The working tree is read as it is - run it on an up-to-date dev.
+    Writes the core file: the review brief (snapshot_brief.build_brief, when given), a header (what the project is,
+    what is in and out, what to review), the contents, a map of every source file of the server, the client and the
+    migrations (tests and lesson content left out), then the files of CORE_SECTIONS in full between "=== FILE: path ==="
+    separators. A listed file that does not exist (yet) is skipped. The working tree is read as it is - run it on an
+    up-to-date dev (the brief warns about uncommitted changes).
     """
     present = [(title, [f for f in files if (root / f).is_file()]) for title, files in CORE_SECTIONS]
     contents = {f: decode_file(root / f).replace("\r\n", "\n") for _, files in present for f in files}
@@ -516,8 +526,7 @@ def build_core(root: Path, output: Path) -> list[Path]:
     out.append("")
 
     room = MAX_PART_LINES - PART_HEADER_LINES
-    pieces: list[tuple[str, list[str]]] = [("introduction and map", out)] if len(out) <= room else [
-        (f"introduction (lines {k + 1}-{min(k + room, len(out))})", out[k:k + room]) for k in range(0, len(out), room)]
+    pieces = _text_pieces("review brief", brief or [], room) + _text_pieces("introduction and map", out, room)
     for title, files in present:
         section = ["#" * 78, f"# {title}", "#" * 78, ""]
         for index, f in enumerate(files):
@@ -527,6 +536,66 @@ def build_core(root: Path, output: Path) -> list[Path]:
     for old_part in output.glob("regence_core_*_of_*.txt") if output.is_dir() else []:
         old_part.unlink()
     return write_parts(output, CORE_PART_NAME, "REGENCE - CORE SNAPSHOT FOR AN EXTERNAL REVIEW", pack_by_lines(pieces, room))
+
+
+def _text_pieces(label: str, lines: list[str], room: int) -> list[tuple[str, list[str]]]:
+    """Generated text (the brief, the introduction) as blocks of at most room lines and the part's byte budget."""
+    if not lines:
+        return []
+    pieces: list[tuple[str, list[str]]] = []
+    start = 0
+    while start < len(lines):
+        chunk: list[str] = []
+        size = 0
+        while start + len(chunk) < len(lines) and len(chunk) < room:
+            line_size = len(lines[start + len(chunk)].encode("utf-8")) + 1
+            if chunk and size + line_size > MAX_PART_BYTES - 4096:
+                break
+            chunk.append(lines[start + len(chunk)])
+            size += line_size
+        pieces.append((f"{label} (lines {start + 1}-{start + len(chunk)})" if len(chunk) < len(lines) else label,
+                       chunk))
+        start += len(chunk)
+    return pieces
+
+
+def build_area(root: Path, output: Path, area: str) -> list[Path]:
+    """
+    Writes one area pack (snapshot_brief.AREAS or OTHER_AREAS): a header with the area's title and its file list, then
+    its source files and its tests whole, in parts named regence_area_<area>_<i>_of_<n>.txt.
+    """
+    from snapshot_brief import area_files, area_title, tracked_files
+
+    sources, tests = area_files(tracked_files(root), area)
+    title = area_title(area)
+    header = [f"REGENCE - AREA PACK: {area} - {title}", "=" * 78,
+              f"Source files ({len(sources)}), then their tests ({len(tests)}); the core snapshot holds the rules, the",
+              "architecture and the review brief - read it first.", ""]
+    header += [f"  {f}" for f in sources] + [""] + [f"  {f}" for f in tests] + [""]
+    room = MAX_PART_LINES - PART_HEADER_LINES
+    pieces = _text_pieces("area file list", header, room)
+    for path in (*sources, *tests):
+        try:
+            content = decode_file(root / path).replace("\r\n", "\n")
+        except OSError:
+            continue
+        pieces += file_pieces(path, content, room)
+    return write_parts(output, AREA_PART_NAME.format(area=area), f"REGENCE - AREA PACK: {area}",
+                       pack_by_lines(pieces, room))
+
+
+def write_index(output: Path, written: list[Path]) -> Path:
+    """INDEX.txt: every part written with the files (or file pieces) it holds, read back from the part headers."""
+    rows = []
+    for part in written:
+        with part.open(encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("Files in this part: "):
+                    rows.append(f"{part.name}: {line.removeprefix('Files in this part: ').strip()}")
+                    break
+    index = output / "INDEX.txt"
+    index.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return index
 
 
 def clear_outputs(output: Path) -> int:
@@ -574,6 +643,10 @@ def main() -> int:
     )
     parser.add_argument("--full-json", action="store_true", help="With --parts: do not collapse large JSON books.")
     parser.add_argument("--status", action="store_true", help="Only print the project status summary, no snapshot.")
+    parser.add_argument("--area", action="append", default=[],
+                        help="An area pack instead of the core: a name of snapshot_brief.AREAS or OTHER_AREAS, or 'all' "
+                             "(repeatable).")
+    parser.add_argument("--no-brief", action="store_true", help="The core without the review brief.")
     parser.add_argument("--output", type=Path, default=None, help=f"Output folder (default ./{OUTPUT_DIR_NAME}).")
     args = parser.parse_args()
 
@@ -596,8 +669,25 @@ def main() -> int:
         if removed:
             print(f"Cleared {removed} files of an earlier snapshot in {output}")
 
+    if args.area:
+        from snapshot_brief import AREAS, OTHER_AREAS
+
+        known = (*AREAS, *OTHER_AREAS)
+        areas = known if "all" in args.area else args.area
+        unknown = [a for a in areas if a not in known]
+        if unknown:
+            print(f"Error: unknown area {', '.join(unknown)}; known: {', '.join(known)}, all", file=sys.stderr)
+            return 2
+        written = [part for area in areas for part in build_area(root, output, area)]
+        write_index(output, written)
+        report(written)
+        return 0
+
     if not args.parts:
-        written = build_core(root, output)
+        from snapshot_brief import build_brief
+
+        written = build_core(root, output, None if args.no_brief else build_brief(root))
+        write_index(output, written)
         report(written)
         return 0
 
@@ -611,6 +701,7 @@ def main() -> int:
     written = write_parts(output, "snapshot_{:03d}_of_{}.txt", f"PROJECT SNAPSHOT ({root.name}, scope={args.scope}, "
                           f"no_tests={args.no_tests})", parts)
     (output / "STATUS.md").write_text(status, encoding="utf-8")
+    write_index(output, written)
     if unreadable:
         report_file = output / "unreadable_files.txt"
         report_file.write_text("\n".join(unreadable), encoding="utf-8")
@@ -632,8 +723,8 @@ def report(written: list[Path]) -> int:
     print(f"{len(written)} parts of at most {MAX_PART_LINES} lines in {written[0].parent if written else '-'}: "
           f"{total_lines} lines, {total_bytes // 1024} KiB, ~{total_bytes // 4 // 1000}k tokens")
     if total_bytes // 4 > SAFE_CONTEXT_TOKENS:
-        print(f"Note: more than one model window (~{SAFE_CONTEXT_TOKENS // 1000}k tokens) in all - give the parts in turns, "
-              "or run without --parts for the core.")
+        print(f"Note: more than one model window (~{SAFE_CONTEXT_TOKENS // 1000}k tokens) in all - give the parts in turns "
+              "(the brief first), or narrow the scope (--area, --scope).")
     return total_lines
 
 
