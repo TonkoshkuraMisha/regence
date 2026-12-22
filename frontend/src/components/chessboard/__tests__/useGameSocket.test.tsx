@@ -98,6 +98,9 @@ beforeEach(() => {
     socket.on.mockClear();
     socket.send.mockClear();
     socket.connect.mockClear();
+    // A test that took the socket offline and failed before putting it back must not leave the next ones offline
+    // (restoreAllMocks does not reset a vi.fn's return value; review of 39.123).
+    socket.isOnline.mockReturnValue(true);
     setToken('jwt');
     stubFetch();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
