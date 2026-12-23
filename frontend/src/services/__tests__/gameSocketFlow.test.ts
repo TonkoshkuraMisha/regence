@@ -348,6 +348,28 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(FakeWebSocket.instances).toHaveLength(2);
     });
 
+    it('the server restart close 1012: reconnecting within 125-250 ms; a failed attempt falls back to the usual pause', async () => {
+        // Task 39.131: an update's old API closes its sockets with 1012 once the new one serves, and a player to move
+        // loses every second the client waits; a failure after it is not hurried (3 s doubled from the usual 1.5 s).
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(ticketOk())
+            .mockResolvedValueOnce({ok: false, status: 502})
+            .mockResolvedValue(ticketOk());
+        vi.stubGlobal('fetch', fetchMock);
+        gameSocket.connect('jwt');
+        await flush();
+        FakeWebSocket.instances[0].onclose?.({code: 1012});
+        await vi.advanceTimersByTimeAsync(124);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(126);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1499);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1501);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
     it('a 429 on ticket issue — a retry after 15 s, another failure in a row — after 1.5 s doubled to 3 s', async () => {
         const fetchMock = vi.fn()
             .mockResolvedValueOnce({ok: false, status: 429})

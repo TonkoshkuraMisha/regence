@@ -165,8 +165,12 @@ migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as
 - **Migrations run with games going on.** A migration that holds a lock on a table players write (games, arena players,
   users) for long stalls their moves and game starts meanwhile: add a column as nullable or with a constant default,
   build an index `CONCURRENTLY`, backfill in batches.
-- **Clocks.** A socket moved to the new API reconnects within a second or two, and the clock runs on meanwhile: the
-  outage compensation (35.2) covers a stop of every API, not a rolling update (`ToDo.md`, the follow-up of 22.12.2026).
+- **Clocks.** A socket the old API closes (1012, service restart) comes back to the new API within a fraction of a
+  second: the client waits at most `RESTART_RECONNECT_MS` (0.25 s) after that close (task 39.131), and CI's production
+  stack check fails when the new API keeps a socket waiting past `MAX_RESTART_GAP_MS`. The clock runs on meanwhile, so a
+  player to move pays that fraction; the outage compensation (35.2) covers a stop of every API, not a rolling update.
+  The restart of `web` drops every socket once more, for as long as nginx is down (the check prints that gap; task
+  39.137).
 
 For up to a few minutes two API versions serve side by side, so a release must read the Redis keys and pub/sub messages
 of the previous one (a change of their shape goes out in two releases: first read both, then write the new one), and

@@ -2,7 +2,8 @@
 // WebSocket connection to the server (/api/v1/ws/matchmaking) — one per tab: games, lobby, notifications. Login is by a
 // one-time ticket (POST /auth/ws-ticket); the token never appears in the URL. On a drop the connection is restored
 // automatically (a pause from RECONNECT_DELAY_MS doubling up to MAX_RECONNECT_DELAY_MS, with a random spread; longer after
-// a "too often" refusal) with the newest access token - a 401 on the ticket refreshes the session once before it means
+// a "too often" refusal; shorter after the server's own restart close 1012, whose successor already serves -
+// RESTART_RECONNECT_MS, task 39.131) with the newest access token - a 401 on the ticket refreshes the session once before it means
 // logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); a ticket request
 // unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28), and an
 // answer without a ticket (a proxy page) is a failed attempt, retried after the pause (48.16); messages sent
@@ -56,6 +57,19 @@ type StoredListener = (data: Record<string, unknown>) => void;
 
 /** Pause before reconnecting after a drop or a failed ticket issue; it doubles with every failure in a row. */
 const RECONNECT_DELAY_MS = 1500;
+/**
+ * The close code of the server's own restart (WS_CLOSE_SERVICE_RESTART, src/services/connection_manager.py close_all_local):
+ * an API process that stops closes its sockets so, and an update (scripts/deploy/update.sh) stops the old API only after
+ * the new one is healthy and known to nginx.
+ */
+const SERVICE_RESTART_CLOSE = 1012;
+/**
+ * Pause before reconnecting after SERVICE_RESTART_CLOSE (task 39.131): the new process already serves, and every second
+ * without a socket is a second off the clock of a player to move (RECONNECT_DELAY_MS took 0.75-1.5 s of it at every
+ * update). The spread of scheduleReconnect (a half to all of it) keeps many tabs from arriving in the same instant; a
+ * reconnect that fails falls back to RECONNECT_DELAY_MS.
+ */
+const RESTART_RECONNECT_MS = 250;
 /** No frame for this long during a live game (the server pings every 5 s): the socket is half-open and is replaced. */
 export const HALF_OPEN_MS = 16_000;
 /** How often the half-open watchdog looks. */
@@ -399,7 +413,7 @@ class GameWebSocketService {
             // 1000 — normal close (the client itself closes the socket this way in closeSocket): no need to reconnect.
             if (this.currentToken && event.code !== 1000) {
                 this.setState(this.lostState());
-                this.scheduleReconnect(RECONNECT_DELAY_MS);
+                this.scheduleReconnect(event.code === SERVICE_RESTART_CLOSE ? RESTART_RECONNECT_MS : RECONNECT_DELAY_MS);
             }
         };
 
