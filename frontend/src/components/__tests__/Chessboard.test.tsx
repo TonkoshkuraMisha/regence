@@ -749,15 +749,18 @@ describe('opponent workshop', () => {
 });
 
 describe('club ladder', () => {
+    const ladderState = {
+        rating: 1000, games: 0, step: 0, total: 2, active_opponent: null,
+        rungs: [
+            {key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, measured: true, status: 'current'},
+            {key: 'paulsen', kind: 'historical', id: 'paulsen', rating: 2100, measured: false, status: 'locked'},
+        ],
+    };
+    // The hall's default control, blitz 3+2, as the server's request fields (task 39.141).
+    const hallControl = {base_time_ms: 180_000, increment_ms: 2_000};
+
     it('a ladder game: an opponent from the server, no take back, the result in the status', async () => {
         vi.spyOn(window, 'confirm').mockReturnValue(true);
-        const ladderState = {
-            rating: 1000, games: 0, step: 0, total: 2, active_opponent: null,
-            rungs: [
-                {key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, measured: true, status: 'current'},
-                {key: 'paulsen', kind: 'historical', id: 'paulsen', rating: 2100, measured: false, status: 'locked'},
-            ],
-        };
         const fetchMock = mockFetchRouter({
             '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
             '/profile/matchmaking/queue': () => [],
@@ -795,10 +798,48 @@ describe('club ladder', () => {
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Resign/}));
         });
-        const saveCall = (fetchMock.mock.calls as unknown as [string, RequestInit][])
-            .find(([url]) => String(url).includes('/bots/save-game'));
-        expect(JSON.parse(String(saveCall?.[1].body))).toMatchObject({bot_id: 'morphy', ladder: true, player_color: 'white'});
+        const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+        const startCall = calls.find(([url]) => String(url).includes('/bots/ladder/start'));
+        const saveCall = calls.find(([url]) => String(url).includes('/bots/save-game'));
+        // The start carries the hall's control, which the server keeps, and the save carries the same (task 39.141).
+        expect(JSON.parse(String(startCall?.[1].body))).toEqual({color: 'white', ...hallControl});
+        expect(JSON.parse(String(saveCall?.[1].body)))
+            .toMatchObject({bot_id: 'morphy', ladder: true, player_color: 'white', ...hallControl});
         expect(await screen.findByText('Ladder: rating 994 (-6).')).toBeInTheDocument();
+    });
+
+    it('the time control is locked while a ladder start is on its way, and free again when it fails (task 39.141)', async () => {
+        let answerStart: (start: unknown) => void = () => {};
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}),
+            '/bots/ladder/start': () => new Promise((resolve) => {
+                answerStart = resolve;
+            }),
+            '/bots/ladder': () => ladderState,
+        }));
+        renderChessboard();
+        await openBots();
+
+        fireEvent.click(await screen.findByRole('tab', {name: 'Ladder'}));
+        const white = await screen.findByRole('button', {name: /White/});
+        await act(async () => {
+            fireEvent.click(white);
+        });
+        // Back to the time step while the start is on its way: a control changed now would not be the one the server
+        // keeps for the game, and the game's save would be refused.
+        fireEvent.click(screen.getByTestId('new-game-step-time'));
+        const other = screen.getByTestId('time-control-blitz-5+0');
+        expect(other).toBeDisabled();
+
+        // A failed start (here a broken answer) starts no game: the time control is the player's again.
+        await act(async () => {
+            answerStart({opponent: {id: 'morphy'}, color: 'white', step: 0, forfeited: null});
+        });
+        await waitFor(() => expect(other).toBeEnabled());
     });
 });
 

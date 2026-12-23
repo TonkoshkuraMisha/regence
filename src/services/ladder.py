@@ -17,6 +17,10 @@ open (the checks are called by src/api/bots.py):
   the session, LadderSession.replies) -- bot_move_unverified; the player's win on the bot's time before the bot's base
   time could have run -- time_win_too_early.
 Such a game is saved to the archive but does not change the rating or the ladder rung -- the player is shown the reason.
+The time control is the server's too (task 39.141): the start keeps the hall's control in the session (no shorter than
+LADDER_MIN_BASE_MS), a save with another control is refused as another opponent's (409 ladder_game_mismatch), and a win
+on the bot's time is judged by the session's base, never by the save request's. A session without a control (a tab from
+before the release, or one the older API rewrote during an update) counts as before, except a win on time: it never does.
 Every change of an open session is one WATCH/MULTI on its key (_update, task 39.54): a bot move request racing an
 analysis request used to read the session before the analysis marked it and write it back without the mark, so a
 client could time its requests to lose the mark; a request that keeps losing the race is refused (FairSessionBusyError,
@@ -62,6 +66,13 @@ from src.services.bots.personality import BotPersonalityConfig
 # Lifetime of a fair game session in Redis (seconds): a game does not last longer, an abandoned one disappears by itself.
 LADDER_SESSION_TTL_S = 4 * 3600
 
+# The time control a ladder game may be started with (task 39.141): the hall's own bounds (TimeControlPicker - the
+# bullet 1+0 preset and the manual option's 1..240 minutes and 0..180 seconds). The minimum is the rule that matters: a
+# shorter base would let a client set the bot's clock to a second and claim at once that it flagged.
+LADDER_MIN_BASE_MS = 60_000
+LADDER_MAX_BASE_MS = 240 * 60_000
+LADDER_MAX_INCREMENT_MS = 180_000
+
 
 @dataclass(frozen=True)
 class Rung:
@@ -95,6 +106,11 @@ class LadderSession:
     # request for the same position (a retry, React's double effect) may get another reply from a bot with variety,
     # and the client may play either.
     replies: dict[str, list[str]] = field(default_factory=dict)
+    # The time control the game was started with (task 39.141, from the ladder start request; a tournament game's is in
+    # its row): a ladder save must carry the same, and a win on the bot's time is judged by this base. None - a session
+    # without one (started by a client from before the release, or rewritten by the older API during an update).
+    base_time_ms: int | None = None
+    increment_ms: int | None = None
 
 
 # The session scope: "ladder" -- a ladder game, "tournament" -- a tournament game; the Redis key depends on it.
@@ -178,10 +194,10 @@ def _load(raw: str | bytes) -> LadderSession:
     A stored session. Keys this release does not know are dropped (task 39.141): during an update the old and the new
     API serve side by side for a few seconds, and a session written by the newer one - with a field added since - must
     not make the older one's read fail (TypeError, a 500 for the player's bot move). Its re-write then loses that field,
-    which every field added later must allow (the time control of 39.141 does: without it a win on the bot's time
-    simply does not count - never judged by the client's control instead). The other way round, this release reading a
-    session an older one wrote, works only because every field added later has a default (as max_ply and
-    tournament_game_id do): a new field without one breaks it.
+    which every field added later must allow (the time control of 39.141, base_time_ms and increment_ms, does: without it
+    a win on the bot's time simply does not count - never judged by the client's control instead). The other way round,
+    this release reading a session an older one wrote works only because every field added later has a default (as
+    max_ply, tournament_game_id and the time control do): a new field without one breaks it.
     """
     known = {item.name for item in fields(LadderSession)}
     return LadderSession(**{name: value for name, value in json.loads(raw).items() if name in known})
@@ -259,10 +275,15 @@ async def clear_session(user_id: int, scope: Scope = "ladder") -> None:
 
 async def open_session(
         user_id: int, rung: Rung | str, color: str, scope: Scope = "ladder", tournament_game_id: int | None = None,
+        base_time_ms: int | None = None, increment_ms: int | None = None,
 ) -> LadderSession:
-    """Opens a fair game session (rung -- a rung or an opponent key), replacing the previous one in this scope."""
+    """
+    Opens a fair game session (rung -- a rung or an opponent key), replacing the previous one in this scope; base_time_ms
+    and increment_ms - the time control the game starts with (a ladder game's, task 39.141), None - not given.
+    """
     key = rung if isinstance(rung, str) else rung.key
-    session = LadderSession(rung_key=key, color=color, started_at=time.time(), tournament_game_id=tournament_game_id)
+    session = LadderSession(rung_key=key, color=color, started_at=time.time(), tournament_game_id=tournament_game_id,
+                            base_time_ms=base_time_ms, increment_ms=increment_ms)
     await _store(user_id, session, scope)
     return session
 
@@ -406,13 +427,22 @@ def unverified_bot_move(session: LadderSession, moves_uci: list[str], player_col
     return False
 
 
-def time_win_possible(session: LadderSession, bot_base_ms: int, now: float) -> bool:
+def time_win_possible(session: LadderSession, bot_base_ms: int | None, now: float) -> bool:
     """
     A bot can lose on time only once its whole base time could have run: not before bot_base_ms have passed since the
     game's session opened (the bot's clock cannot run faster than the wall clock) - an instant "the bot flagged" claim is
-    refused.
+    refused. bot_base_ms is the server's, never the save request's (task 39.141): a ladder session's or a tournament
+    game's; None - the server does not know it (a session without a control), so a win on the bot's time never counts.
     """
-    return (now - session.started_at) * 1000 >= bot_base_ms
+    return bot_base_ms is not None and (now - session.started_at) * 1000 >= bot_base_ms
+
+
+def control_matches(session: LadderSession, base_time_ms: int, increment_ms: int) -> bool:
+    """
+    Whether a saved game's time control is the one its ladder session was started with (task 39.141). A session without
+    one has nothing to compare: its game counts as before, except a win on the bot's time (time_win_possible).
+    """
+    return session.base_time_ms is None or (session.base_time_ms, session.increment_ms) == (base_time_ms, increment_ms)
 
 
 def expected_score(rating: int, opponent: int) -> float:
