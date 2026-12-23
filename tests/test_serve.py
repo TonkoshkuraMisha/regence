@@ -160,6 +160,7 @@ def _ask(port: int) -> str:
             return "hung"
 
 
+@pytest.mark.serial  # it measures how soon a refusal comes: beside parallel workers a slow runner would blur that
 @pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM ends a process at once on Windows")
 def test_a_stopping_api_refuses_new_connections_instead_of_leaving_them_hanging(tmp_path):
     (tmp_path / "slow_shutdown_app.py").write_text(SLOW_SHUTDOWN_APP, encoding="utf-8")
