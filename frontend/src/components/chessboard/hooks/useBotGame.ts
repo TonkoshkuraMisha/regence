@@ -633,7 +633,7 @@ export function useBotGame({
             oddsTimes(odds?.kind ?? 'none', giverColor(odds?.giver ?? 'me', snapshot.color), baseMs, baseMs),
             snapshot.incrementSeconds);
         // On pause the clocks do not run down, nor before the player's own first move: the clock had not started, so the
-        // time the page was closed is not charged either (task 44.7).
+        // time the page was closed is not charged either (task 44.7). The bot's clock never pays it (task 41.43).
         const started = botClockStarted(restored.history({verbose: true}), snapshot.color);
         const clocks = clocksAfterGap({...snapshot, paused: snapshot.paused || !started}, restored.turn() === 'w');
         enterBotGame(snapshot.botId as BotOpponentId, snapshot.color, restored, clocks.white, clocks.black);

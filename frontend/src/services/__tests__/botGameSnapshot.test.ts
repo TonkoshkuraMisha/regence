@@ -39,11 +39,21 @@ describe('bot game snapshot', () => {
         expect(loadBotGameSnapshot('Anna', 1500)).toBeNull();
     });
 
-    it('the clock of the side to move decreases by the reload time, but not below zero', () => {
-        const snap = {whiteTimeMs: 10000, blackTimeMs: 8000, savedAt: 1000};
-        expect(clocksAfterGap(snap, true, 4000)).toEqual({white: 7000, black: 8000});
-        expect(clocksAfterGap(snap, false, 4000)).toEqual({white: 10000, black: 5000});
-        expect(clocksAfterGap(snap, true, 99000).white).toBe(0);
+    it("on the player's move the player's clock decreases by the time away, but not below zero", () => {
+        const asWhite = {whiteTimeMs: 10000, blackTimeMs: 8000, savedAt: 1000, color: 'white' as const};
+        expect(clocksAfterGap(asWhite, true, 4000)).toEqual({white: 7000, black: 8000});
+        expect(clocksAfterGap(asWhite, true, 99000).white).toBe(0);
+        const asBlack = {...asWhite, color: 'black' as const};
+        expect(clocksAfterGap(asBlack, false, 4000)).toEqual({white: 10000, black: 5000});
+        expect(clocksAfterGap(asBlack, false, 99000).black).toBe(0);
+    });
+
+    it("on the bot's move neither clock decreases: the bot thinks its move again (task 41.43)", () => {
+        // A tester's power cut right after his move took two minutes from the bot.
+        const asWhite = {whiteTimeMs: 10000, blackTimeMs: 8000, savedAt: 1000, color: 'white' as const};
+        expect(clocksAfterGap(asWhite, false, 121000)).toEqual({white: 10000, black: 8000});
+        const asBlack = {...asWhite, color: 'black' as const};
+        expect(clocksAfterGap(asBlack, true, 121000)).toEqual({white: 10000, black: 8000});
     });
 
     it("a bot game's clock starts with the player's own first move, not the bot's (task 44.7)", () => {
@@ -54,7 +64,7 @@ describe('bot game snapshot', () => {
     });
 
     it('a game on pause: the clock does not decrease on resume', () => {
-        const snap = {whiteTimeMs: 10000, blackTimeMs: 8000, savedAt: 1000, paused: true};
+        const snap = {whiteTimeMs: 10000, blackTimeMs: 8000, savedAt: 1000, paused: true, color: 'white' as const};
         expect(clocksAfterGap(snap, true, 99000)).toEqual({white: 10000, black: 8000});
         expect(clocksAfterGap(snap, false, 99000)).toEqual({white: 10000, black: 8000});
     });
