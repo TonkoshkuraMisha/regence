@@ -6,10 +6,13 @@ Since 18.11 (plan item 7) the ladder holds all bots and archetypes, and progress
 an opponent added below the beaten ones does not push the player back; it is "skipped".
 """
 
+import json
+
 import chess
 import pytest
 
 from src.api.bots import AVAILABLE_BOTS
+from src.db import redis as redis_module
 from src.models.ladder import LadderBeaten
 from src.services import ladder
 from src.services.bots import base as bots_base
@@ -331,12 +334,8 @@ async def test_a_session_written_by_a_newer_release_is_read_without_its_unknown_
     with a field this release does not know (here the time control 39.141 adds) used to fail every read here with a
     TypeError - a 500 for the player's bot move. The unknown field is dropped and the game goes on.
     """
-    import json
-
-    from src.db import redis as redis_module
-
     start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
-    key = ladder._key(test_user_1.id, "ladder")
+    key = ladder._key(test_user_1.id, "ladder")   # the one place the key's format lives: not copied here
     stored = json.loads(await redis_module.redis_client.get(key))
     await redis_module.redis_client.set(key, json.dumps({**stored, "base_time_ms": 180_000, "increment_ms": 2_000}))
 
