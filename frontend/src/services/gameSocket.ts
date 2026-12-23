@@ -2,7 +2,8 @@
 // WebSocket connection to the server (/api/v1/ws/matchmaking) — one per tab: games, lobby, notifications. Login is by a
 // one-time ticket (POST /auth/ws-ticket); the token never appears in the URL. On a drop the connection is restored
 // automatically (a pause from RECONNECT_DELAY_MS doubling up to MAX_RECONNECT_DELAY_MS, with a random spread; longer after
-// a "too often" refusal) with the newest access token - a 401 on the ticket refreshes the session once before it means
+// a "too often" refusal; sooner after the server's own restart close 1012, whose successor already serves, but at most
+// once a RESTART_FAST_EVERY_MS - task 39.131) with the newest access token - a 401 on the ticket refreshes the session once before it means
 // logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); a ticket request
 // unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28), and an
 // answer without a ticket (a proxy page) is a failed attempt, retried after the pause (48.16); messages sent
@@ -56,6 +57,26 @@ type StoredListener = (data: Record<string, unknown>) => void;
 
 /** Pause before reconnecting after a drop or a failed ticket issue; it doubles with every failure in a row. */
 const RECONNECT_DELAY_MS = 1500;
+/**
+ * The close code of the server's own restart (WS_CLOSE_SERVICE_RESTART, src/services/connection_manager.py close_all_local):
+ * an API process that stops closes its sockets so, and an update (scripts/deploy/update.sh) stops the old API only after
+ * the new one is healthy and known to nginx.
+ */
+const SERVICE_RESTART_CLOSE = 1012;
+/**
+ * The pause before reconnecting after SERVICE_RESTART_CLOSE, spread evenly between these two, ms (task 39.131): the new
+ * process already serves, and every second without a socket is a second off the clock of a player to move - the server
+ * does not give it back (RECONNECT_DELAY_MS took 0.75-1.5 s of it at every update). Spread over half a second, so the
+ * sockets of a whole API do not reach the new one in the same instant; a reconnect that fails waits RECONNECT_DELAY_MS.
+ */
+const RESTART_RECONNECT_FROM_MS = 100;
+const RESTART_RECONNECT_TO_MS = 600;
+/**
+ * The quick reconnect after SERVICE_RESTART_CLOSE comes at most once in this long, ms: an update closes a socket with 1012
+ * once, while a server (or a proxy) that keeps closing so after each answer would otherwise be asked again every half
+ * second without end - the backoff starts over with every frame - until the ticket limit stops all of the player's tabs.
+ */
+const RESTART_FAST_EVERY_MS = 60_000;
 /** No frame for this long during a live game (the server pings every 5 s): the socket is half-open and is replaced. */
 export const HALF_OPEN_MS = 16_000;
 /** How often the half-open watchdog looks. */
@@ -164,6 +185,8 @@ class GameWebSocketService {
     private currentUser: string | null = null;
     // Reconnects failed in a row since the last open connection: the pause grows with it.
     private failures = 0;
+    // When the last quick reconnect after a restart close was scheduled (monotonic, ms; RESTART_FAST_EVERY_MS).
+    private lastRestartReconnectAt = -Infinity;
     private listeners: { [event: string]: StoredListener[] } = {};
     private pendingMessages: {text: string; action: string; at: number; droppable: boolean}[] = [];
     // Moves sent and not yet answered, oldest first (task 39.67).
@@ -255,6 +278,7 @@ class GameWebSocketService {
             this.attempt += 1;
             this.connecting = false;
             this.failures = 0;
+            this.lastRestartReconnectAt = -Infinity;
         }
 
         this.currentUser = user;
@@ -399,7 +423,12 @@ class GameWebSocketService {
             // 1000 — normal close (the client itself closes the socket this way in closeSocket): no need to reconnect.
             if (this.currentToken && event.code !== 1000) {
                 this.setState(this.lostState());
-                this.scheduleReconnect(RECONNECT_DELAY_MS);
+                if (event.code === SERVICE_RESTART_CLOSE && monotonicNow() - this.lastRestartReconnectAt >= RESTART_FAST_EVERY_MS) {
+                    this.lastRestartReconnectAt = monotonicNow();
+                    this.reconnectAfter(RESTART_RECONNECT_FROM_MS + Math.random() * (RESTART_RECONNECT_TO_MS - RESTART_RECONNECT_FROM_MS));
+                } else {
+                    this.scheduleReconnect(RECONNECT_DELAY_MS);
+                }
             }
         };
 
@@ -453,8 +482,13 @@ class GameWebSocketService {
      * used.
      */
     private scheduleReconnect(delayMs: number) {
-        if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
         const grown = Math.min(MAX_RECONNECT_DELAY_MS, delayMs * 2 ** this.failures);
+        this.reconnectAfter(grown * (0.5 + Math.random() / 2));
+    }
+
+    /** A reconnect after exactly waitMs; it counts as a failure in a row until the server answers (onmessage resets it). */
+    private reconnectAfter(waitMs: number) {
+        if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
         this.failures += 1;
         this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = null;
@@ -462,7 +496,7 @@ class GameWebSocketService {
             if (token && this.currentToken) {
                 this.connect(token);
             }
-        }, grown * (0.5 + Math.random() / 2));
+        }, waitMs);
     }
 
     /** After a 1008 close: log out only if the session itself is gone; otherwise reconnect. */
@@ -632,6 +666,7 @@ class GameWebSocketService {
         this.currentToken = null;
         this.currentUser = null;
         this.failures = 0;
+        this.lastRestartReconnectAt = -Infinity;
         this.pendingMessages = [];
         this.unanswered = [];
         this.attempt += 1;  // cancels the ticket request if it is still in flight

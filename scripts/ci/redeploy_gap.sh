@@ -17,12 +17,19 @@
 # game, and as the site's arenas run around the clock the 0.19.30 update refused every new game for 10 minutes; its
 # only drain now covers the old API's stop (a few seconds).
 #
+# It reports how long each close left the held socket without one (ws_holder.py "gap <ms> <code>", task 39.131) and
+# fails when the gap after the old API's own close (1012, service restart) is longer than MAX_RESTART_GAP_MS, or when no
+# such close was seen: the site's client comes back within 0.6 s of a 1012 (frontend/src/services/gameSocket.ts), counting
+# on the new API to take the socket - and a player to move pays every second of that gap from their clock, unrefunded.
+# The limit leaves room for one refused attempt on a slow runner (the holder's 0.6 s, a ticket, a retry 0.5 s later).
+#
 # Usage (from the repository root, the stack up on BASE_URL): bash scripts/ci/redeploy_gap.sh
 set -euo pipefail
 
 BASE_URL=${BASE_URL:-http://localhost:8080}
 MAX_GAP_S=${MAX_GAP_S:-5}
 MAX_PAUSE_S=${MAX_PAUSE_S:-20}
+MAX_RESTART_GAP_MS=${MAX_RESTART_GAP_MS:-2000}
 PROBE_S=0.25
 PROBE="$BASE_URL/api/v1/redeploy-probe"
 export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.prod.yml}
@@ -83,6 +90,13 @@ curl -fsS "$BASE_URL/health" | grep -q '"drain":"off"' || { echo "the update lef
 opens=$(docker logs "$holder" 2>&1 | grep -cx open || true)
 echo "WebSocket opens during the check: $opens"
 [ "$opens" -ge 3 ] || { echo "the WebSocket was not open across both restarts"; docker logs "$holder" | tail -10; exit 1; }
+gaps=$(docker logs "$holder" 2>&1 | grep '^gap ' || true)
+echo "time without a socket after each close (gap, ms, close code):"
+echo "$gaps"
+restart_gap=$(echo "$gaps" | awk '$3 == "1012" { seen = 1; if ($2 > worst) worst = $2 } END { print seen ? worst + 0 : -1 }')
+[ "$restart_gap" -ge 0 ] || { echo "no socket was closed with 1012 by the old API: the measurement proves nothing"; exit 1; }
+[ "$restart_gap" -le "$MAX_RESTART_GAP_MS" ] || {
+  echo "after the old API's close the socket waited ${restart_gap} ms for the new API (limit ${MAX_RESTART_GAP_MS} ms)"; exit 1; }
 
 # The longest stretch from the last 404 before a failed probe to the first 404 after it.
 read -r gap_ms bad <<<"$(awk '
