@@ -1449,6 +1449,13 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 23.12.2026 - The test harness is configuration too, and it must match production. Production's sessions do not
+  autoflush (`src/db/session.py`); the tests' factory did, so a locked re-read with `populate_existing` that overwrote
+  unflushed changes - a new password hash, kid mode, an account deletion request, a guardian code - failed only on the
+  site, from 0.19.30 until the cold audit of 23.12 found it (task 39.140): every test of those flows was green. The rule
+  that should have caught it: quality gate 3, "proof on real infrastructure" - the settings of the test sessions are
+  part of what the proof runs on. `_lock_player` now flushes before it re-reads, and the tests' factory takes
+  production's `autoflush` and `expire_on_commit`. Guard: `tests/test_session_settings.py`, `tests/test_auth_sessions.py`.
 - 22.12.2026 - An operations check proves only what it measures. CI's update check proved that the site keeps
   answering and that a held socket survives, while the update's drain refused every new game from before the
   migrations to its end, waiting up to 15 minutes for the running games - and the site's arenas run around the clock:

@@ -148,10 +148,12 @@ async def _lock_player(db: AsyncSession, user_id: int) -> None:
     waited for the other and PostgreSQL aborted one of them (40P01). Inserting a link takes only FOR KEY SHARE on the
     player, which this lock does not block. The row is read afresh (populate_existing): a player object the session
     loaded before waiting - confirm_reset reads it before the hash - must not answer the checks after the lock with what
-    it said before. Pending changes are NOT flushed first (the sessions run with autoflush=False, src/db/session.py), so
-    populate_existing discards a change made to the player before this call - the defect of task 39.140 (cold audit
-    23.12.2026), to be fixed there.
+    it said before. Pending changes are flushed first, explicitly: the sessions run with autoflush=False
+    (src/db/session.py), and populate_existing would otherwise overwrite a change made to the player before this call
+    with the stored row - a new password hash, kid mode, a deletion request answered success and stored nothing (cold
+    audit 23.12.2026, task 39.140). The flush writes the player's row first, so the order "player, then links" holds.
     """
+    await db.flush()
     await db.execute(select(User).where(User.id == user_id).with_for_update(key_share=True)
                      .execution_options(populate_existing=True))
 

@@ -30,7 +30,9 @@ from src.models.user import User
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
 test_engine = create_async_engine(TEST_DATABASE_URL, echo=False, future=True)
-TestSessionLocal = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+# The same session settings as production (src/db/session.py AsyncSessionLocal; guard test_session_settings.py): with
+# autoflush on here and off there, a change lost before a query (cold audit 23.12, task 39.140) passed every test.
+TestSessionLocal = async_sessionmaker(test_engine, class_=AsyncSession, autoflush=False, expire_on_commit=False)
 
 
 @pytest.fixture(scope="session")
