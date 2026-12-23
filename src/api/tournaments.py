@@ -379,8 +379,9 @@ async def abort_my_game(tournament_id: RowId, game_id: RowId, db: AsyncSession =
                         user: User = Depends(get_current_user)) -> JsonObject:
     """
     Cancel one's own tournament game before one's first move (task 44.7): it becomes unstarted again - no result, no
-    rating. 409 abort_too_late once the player has moved; tournament_game_not_started or tournament_game_closed when
-    there is nothing to cancel (task 39.156) - a 200 always means the game was cancelled.
+    rating. 409 abort_too_late once the player has moved; when there is nothing to cancel (task 39.156)
+    tournament_game_not_started (never started), tournament_game_abort_unavailable (started, its session gone) or
+    tournament_game_closed - a 200 always means the game was cancelled.
     """
     await owned(db, tournament_id, user)
     try:
