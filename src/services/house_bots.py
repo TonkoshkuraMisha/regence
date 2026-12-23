@@ -22,10 +22,19 @@ set; one leader across processes - the Redis key HOUSE_BOTS_LEADER_KEY). Every T
    - with nobody waiting, while the conference has fewer than MAX_BOT_GAMES_PER_CONFERENCE bot-vs-bot games, two idle
      bots start one - "Playing now" always shows a game while the server's few cores stay for people;
 3. for every live game of a house bot on move, once per state version, the bot chooses its move (in a thread) and plays
-   it after a human-like pause (think_ms) through the WebSocket make_move handler (src/api/websockets.py) - the one move
-   path of the site: the atomic move, the clocks, the events to the opponent and spectators, the game's end.
-A failure of the pairing (step 2, each arena on its own) never skips step 3: a bot's clock must not run for nothing. The
-process acts only while its lead is fresh (LEAD_FENCE_S), so a slow pass or a lost Redis hands the bots to the next leader.
+   it through the WebSocket make_move handler (src/api/websockets.py) - the one move path of the site: the atomic move,
+   the clocks, the events to the opponent and spectators, the game's end. It plays after the pause people of its rating
+   take in the game's control (src/services/bots/think_time.py, the rules of the bots' clock, task 39.135: the moment of
+   the game, its clock when its turn began, a book move quicker), counted from the opponent's move as a person's pause
+   is - the time to see the move and to choose one is part of the pause, not added to it. When those rules say it runs
+   out of time, as people of its strength sometimes do - the stronger the bot, the more rarely - it makes no move and
+   the server's clock ends the game on time; so does a bot whose turn begins with less than the rules' shortest pause
+   (think_time.MIN_THINK_MS, 0.5 s) on its clock, as in the site's bot games. Its own first move it always makes: a
+   missing first move ends the game as a no-show (first_move_abort_ms), not as a loss on time.
+Between the passes the bots' games the last pass found are looked at every MOVE_POLL_S (Redis only), so a bot sees its
+turn at once, not at the next pass. A failure of the pairing (step 2, each arena on its own) never skips step 3: a bot's
+clock must not run for nothing. The process acts only while its lead is fresh (LEAD_FENCE_S), so a slow pass or a lost
+Redis hands the bots to the next leader.
 
 The kill switch: HOUSE_BOTS (src/core/config.py, off by default - CI and development run without bots) starts the runner;
 during an incident the owner pauses the "house_bots" switch (src/services/switches.py, scripts/site_switches.py) - no new
@@ -40,11 +49,12 @@ import random
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+import chess
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +65,7 @@ from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.arena import Arena, ArenaPlayer
 from src.models.user import RATING_CATEGORIES, User
+from src.services.bots.think_time import Clock, MoveSituation, think_ms
 
 if TYPE_CHECKING:
     from src.services.tournament_simulation import SimulatedPlayer
@@ -104,6 +115,10 @@ SWITCH = "house_bots"
 
 # How often the runner looks at the arenas and the games, s.
 TICK_S = 2.0
+# How often, between the passes, the runner looks whether a bot is to move in the games the last pass found, s (Redis
+# only). A bot's pause is counted from the opponent's move, so a look only every TICK_S found a quick move up to 2 s late
+# and the bot's clock paid for it - the whole increment of 2+1 (task 39.135).
+MOVE_POLL_S = 0.25
 # How long a person waits for another person before a bot takes the pair, s.
 HUMAN_WAIT_S = 8.0
 # A waiting person is still on the arena page if their page repeated "Play" this recently, s: the page repeats it every 2 s
@@ -126,18 +141,9 @@ DEFAULT_RATING = 1500
 # others are kept for people (analysis, bot games, the coach). A move at the simulation's depth takes about 0.1 s.
 BOT_ENGINE_SLOTS = 1
 
-# Thinking time, ms: quick opening plies; later a share of the remaining clock, varied; fast in time trouble; never more
-# than a quarter of the clock left.
-OPENING_PLIES = 10
-OPENING_THINK_MS = (700, 2_500)
-CLOCK_SHARE = 30
-THINK_SPREAD = (0.5, 1.6)
-MIN_THINK_MS = 800
-MAX_THINK_MS = 20_000
-TIME_TROUBLE_MS = 15_000
-TIME_TROUBLE_THINK_MS = (250, 900)
-
-ThinkFn = Callable[[int, int, int, random.Random], int]
+# How long a bot thinks over its move, ms, from the moment of the game, its clock and its rating (think_time.think_ms);
+# more than its clock - it runs out of time.
+ThinkFn = Callable[[MoveSituation, Clock, int, random.Random], int]
 
 
 def roster(conference: str) -> list[HouseBot]:
@@ -159,16 +165,6 @@ def nearest(rating: int, bots: list[HouseBot]) -> HouseBot | None:
     if not bots:
         return None
     return min(bots, key=lambda bot: (abs(bot.rating - rating), -bot.rating))
-
-
-def think_ms(ply: int, remaining_ms: int, increment_ms: int, rng: random.Random) -> int:
-    """How long a bot "thinks" over its move, from the moment of the game and its clock."""
-    if remaining_ms <= TIME_TROUBLE_MS:
-        return rng.randint(*TIME_TROUBLE_THINK_MS)
-    if ply < OPENING_PLIES:
-        return rng.randint(*OPENING_THINK_MS)
-    share = remaining_ms / CLOCK_SHARE * rng.uniform(*THINK_SPREAD) + increment_ms / 2
-    return int(min(MAX_THINK_MS, max(MIN_THINK_MS, share), remaining_ms / 4))
 
 
 def bot_games(rows: list[tuple[int, int]]) -> int:
@@ -215,15 +211,17 @@ class HouseBotRunner:
     """The loop that seats the bots in the arenas, pairs them and plays their moves (see the module description)."""
 
     def __init__(self, rng: random.Random | None = None, think: ThinkFn = think_ms, worker_id: str = WORKER_ID,
-                 monotonic: Callable[[], float] = time.monotonic):
+                 monotonic: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
         """
-        rng, think and monotonic are replaced in tests (a fixed seed, no pauses, a clock that stands still: a loaded
-        machine must not make the lead lapse while a bot thinks, CLAUDE.md 5.4); worker_id names this process for
-        leadership.
+        rng, think, monotonic and sleep are replaced in tests (a fixed seed, no pauses, a clock that stands still: a
+        loaded machine must not make the lead lapse while a bot thinks, CLAUDE.md 5.4; the runner's waits - a bot's pause
+        and the loop's - passing at once); worker_id names this process for leadership.
         """
         self.rng = rng or random.Random()
         self.think = think
         self.monotonic = monotonic
+        self.sleep = sleep
         self.worker_id = worker_id
         self._engine_slots = asyncio.Semaphore(BOT_ENGINE_SLOTS)
         # Until when (monotonic, s) this process may act as the leader: LEAD_FENCE_S after its last confirmed lead().
@@ -232,16 +230,19 @@ class HouseBotRunner:
         self.bots: dict[int, HouseBot] = {}
         # Since when a waiting person has been seen waiting: (arena id, user id) -> monotonic time, s.
         self._waiting_since: dict[tuple[int, int], float] = {}
-        # The moves being thought over: game id -> the state version the move is for.
+        # The moves being thought over: game id -> the state version the move is for (this process's own record: a new
+        # leader asks the rules of the bots' clock again).
         self._thinking: dict[int, int] = {}
+        # The live games of the bots the last pass found, (bot id, game id): what the looks between the passes look at.
+        self._live_games: list[tuple[int, int]] = []
         # Each bot's simulated player (its style and strength), built once.
         self._players: dict[str, SimulatedPlayer] = {}
         self._last_refresh = float("-inf")
         self._tasks: set[asyncio.Task[None]] = set()
 
     async def run(self) -> None:
-        """The loop of the API process: a pass every TICK_S while this process leads; at shutdown the moves being
-        thought over are dropped (the next leader plays them)."""
+        """The loop of the API process: a pass every TICK_S while this process leads, and between the passes a look at the
+        bots' games every MOVE_POLL_S; at shutdown the moves being thought over are dropped (the next leader plays them)."""
         try:
             while True:
                 try:
@@ -251,7 +252,10 @@ class HouseBotRunner:
                     raise
                 except Exception:
                     logger.exception("House bots: a pass failed; the next one runs as usual")
-                await asyncio.sleep(TICK_S)
+                for _ in range(round(TICK_S / MOVE_POLL_S) - 1):
+                    await self.sleep(MOVE_POLL_S)
+                    await self.look()
+                await self.sleep(MOVE_POLL_S)
         finally:
             pending = list(self._tasks)
             for task in pending:
@@ -410,12 +414,32 @@ class HouseBotRunner:
             if partner in self.bots:
                 await arena.leave_waiting(arena_id, partner)
 
-    async def _play_moves(self) -> None:
-        """Every live game of a house bot whose turn it is gets its move scheduled, once per state version."""
+    async def look(self) -> None:
+        """
+        A look between the passes (MOVE_POLL_S): the bots' turns in the games the last pass found get their moves
+        scheduled, without the database. Only while the lead is fresh; a failure is logged, and the next look and the next
+        pass run as usual.
+        """
+        if not self.leading():
+            return
+        try:
+            await self._play_moves(refresh=False)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("House bots: a look at the games failed; the next one runs as usual")
+
+    async def _play_moves(self, refresh: bool = True) -> None:
+        """
+        Every live game of a house bot whose turn it is gets its move scheduled, once per state version. refresh reads the
+        bots' live games from the database (a pass); a look between the passes takes the ones the last pass read.
+        """
         from src.services.game_state import side_to_move, state_manager
 
-        async with AsyncSessionLocal() as db:
-            live = await self._live(db, list(self.bots))
+        if refresh:
+            async with AsyncSessionLocal() as db:
+                self._live_games = await self._live(db, list(self.bots))
+        live = self._live_games
         games = {game_id for _, game_id in live}
         for game_id in [g for g in self._thinking if g not in games]:
             del self._thinking[game_id]
@@ -428,10 +452,7 @@ class HouseBotRunner:
             if side_to_move(state) != color or self._thinking.get(game_id) == version:
                 continue
             self._thinking[game_id] = version
-            ply = len(str(state.get("moves_uci") or "").split())
-            delay = self.think(ply, int(state.get(f"{color}_time_ms") or 0), int(state.get("increment_ms") or 0),
-                               self.rng)
-            task = asyncio.create_task(self._move(game_id, bot_id, version, delay))
+            task = asyncio.create_task(self._move(game_id, bot_id, version))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
 
@@ -440,13 +461,17 @@ class HouseBotRunner:
         while self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
-    async def _move(self, game_id: int, bot_id: int, version: int, delay_ms: int) -> None:
-        """Choose the move, wait out the rest of the pause, play it through make_move as the bot (a person's path)."""
+    async def _move(self, game_id: int, bot_id: int, version: int) -> None:
+        """
+        Choose the move, wait out the rest of the bot's pause (think) - counted from the opponent's move, so the time to see
+        the move and to choose is part of it - and play it through make_move as the bot (a person's path). A pause past
+        the clock the bot had when its turn began is its loss on time: no move, the server's clock ends the game - except
+        on the bot's first move, which is always made at once (a missing first move would end the game as a no-show).
+        """
         from src.api.websockets import ACTION_HANDLERS, ActionContext
         from src.services.engine_pool import engine_work
-        from src.services.game_state import state_manager
+        from src.services.game_state import live_clock_ms, moves_made_by, state_manager
 
-        started = self.monotonic()
         try:
             state = await state_manager.get_game_state(game_id)
             bot = self.bots.get(bot_id)
@@ -456,8 +481,23 @@ class HouseBotRunner:
             async with self._engine_slots:
                 with engine_work("bot_move"):
                     choice = await asyncio.to_thread(player.choose_move, str(state["board_fen"]))
-            spent_ms = (self.monotonic() - started) * 1000
-            await asyncio.sleep(max(0.0, delay_ms - spent_ms) / 1000)
+            color = "white" if int(state["white_id"]) == bot_id else "black"
+            # Its clock when its turn began (the stored one): the people's pauses are by the clock at the start of a move.
+            clock = Clock(int(state.get("base_time_ms") or 0), int(state.get("increment_ms") or 0),
+                          int(state[f"{color}_time_ms"]))
+            situation = MoveSituation.of(chess.Board(str(state["board_fen"])), choice.get("source") == "opening_book")
+            delay_ms = self.think(situation, clock, bot.rating, self.rng)
+            if delay_ms > clock.left_ms:
+                if moves_made_by(state, color) == 0:
+                    delay_ms = 0                     # its first move is always made: a missing one is a no-show
+                else:
+                    # It stays in this process's _thinking for this version: no later pass plays the move it did not make.
+                    logger.info("House bot %s (rating %s) runs out of time in game %s: a pause of %s ms, %s ms on its "
+                                "clock", bot_id, bot.rating, game_id, delay_ms, clock.left_ms)
+                    return
+            # Already gone since its turn began: the look that found the move, the engine's queue and its choice.
+            gone_ms = clock.left_ms - live_clock_ms(state, color, state_manager.clock.now_ms())
+            await self.sleep(max(0, delay_ms - gone_ms) / 1000)
             if not self.leading():
                 self._thinking.pop(game_id, None)   # leadership lapsed while thinking: the leader plays this move
                 return
