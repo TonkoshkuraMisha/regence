@@ -8,7 +8,10 @@ checks live here). Each competing "handler" has its own session and connection, 
 - a tournament with bots (tournaments.record_result): one game recorded twice at once — the second is rejected;
   the last games of a round (a player game and a bot game from the worker) recorded at once — the next round is open;
 - one owner's share of the simulation queue (tournaments.mark_for_queue, task 45.17 B-8): a page poll and a worker's
-  finished game counting it at once never queue more than SIM_IN_FLIGHT_PER_OWNER games between them.
+  finished game counting it at once never queue more than SIM_IN_FLIGHT_PER_OWNER games between them;
+- a withdrawal racing a confirmed restart of its started game (task 39.146): the withdrawal locks the player first and
+  writes the mark and every loss in one transaction, so the restart waits and finds the game closed - one rated loss,
+  and no game of the player left without a result.
 Starting the round's games is patched out (no Redis or sockets): the advancement rule is tested, not game start.
 """
 
@@ -22,10 +25,12 @@ from sqlalchemy import func, select
 from src.core.errors import DomainError
 from src.models.arena import Arena, ArenaGame, ArenaPlayer
 from src.models.game import Game, GameStatus
+from src.models.rating_history import RatingHistory
 from src.models.tournament import Tournament, TournamentGame
 from src.models.user import User
 from src.services import arena as arena_service
 from src.services import tournaments
+from src.services.rating import classify_time_control
 
 pytestmark = [
     pytest.mark.integration,
@@ -217,6 +222,69 @@ async def test_two_devices_starting_one_tournament_game_start_it_once(pg, real_r
 async def _is_players(db, game: TournamentGame, user_id: int) -> bool:
     seats = {p.seat: p.user_id for p in await tournaments.players_of(db, game.tournament_id)}
     return user_id in (seats.get(game.white_seat), seats.get(game.black_seat))
+
+
+async def test_a_withdrawal_racing_a_restart_of_its_started_game_ends_every_game_once(pg, real_redis, monkeypatch):
+    """
+    Task 39.146 (cold audit 23.12): the withdrawal committed its mark first and chose each game's fate from a read
+    without locks. A confirmed restart of the started game (a rated forfeit, another tab) landing after that read
+    closed the game; the withdrawal then failed on it (tournament_game_closed), the rest of the player's games were
+    left without a result, and a repeat was refused. Here the restart arrives while the withdrawal holds its read.
+    """
+    tournament_id, _ = await _round_robin(pg)
+    category = classify_time_control(300_000, 0)
+    async with pg() as db:
+        owner_id = (await db.get(Tournament, tournament_id)).owner_id
+        mine = [g for g in await tournaments.games_of(db, tournament_id) if await _is_players(db, g, owner_id)]
+        started = next(g for g in mine if g.round == 1)
+        started.started_at = datetime.now(UTC)
+        await db.commit()
+        started_id, played_before = started.id, (await db.get(User, owner_id)).games_played_for(category)
+    at_read, restarted = asyncio.Event(), asyncio.Event()
+    real, held = tournaments.games_of, []
+
+    async def holding_the_read(db, tid, **kwargs):
+        rows = await real(db, tid, **kwargs)
+        if not held:  # the withdrawal's first read of the games: the restart runs now, unless something holds it
+            held.append(1)
+            at_read.set()
+            try:
+                await asyncio.wait_for(restarted.wait(), 1.0)
+            except TimeoutError:
+                pass
+        return rows
+
+    monkeypatch.setattr(tournaments, "games_of", holding_the_read)
+
+    async def withdraw() -> str:
+        async with pg() as db:
+            try:
+                await tournaments.withdraw(db, await db.get(User, owner_id), await db.get(Tournament, tournament_id))
+                return "ok"
+            except DomainError as exc:
+                return exc.code
+
+    async def restart() -> str:
+        await asyncio.wait_for(at_read.wait(), 10)
+        try:
+            async with pg() as db:
+                user = await db.get(User, owner_id)
+                await tournaments.record_forfeit(db, owner_id, await tournaments.player_game(db, user, started_id))
+                return "ok"
+        except DomainError as exc:
+            return exc.code
+        finally:
+            restarted.set()
+
+    assert await asyncio.gather(withdraw(), restart()) == ["ok", "tournament_game_closed"]
+    async with pg() as db:
+        tournament = await db.get(Tournament, tournament_id)
+        results = {g.id: g.result for g in await real(db, tournament_id) if g.id in {m.id for m in mine}}
+        forfeits = await db.scalar(select(func.count()).select_from(RatingHistory).where(
+            RatingHistory.tournament_game_id == started_id, RatingHistory.kind == "forfeit"))
+        played_after = (await db.get(User, owner_id)).games_played_for(category)
+    assert tournament.withdrawn_at is not None and None not in results.values()
+    assert forfeits == 1 and played_after == played_before + 1
 
 
 async def test_two_callers_counting_one_owners_queue_share_at_once_never_exceed_it(pg):
