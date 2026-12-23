@@ -94,6 +94,6 @@ async def test_taking_back_a_game_session_never_removes_one_written_meanwhile(re
         return raw
 
     monkeypatch.setattr(ladder, "_watched", written_after_the_read)
-    assert await ladder.clear_game_session(PLAYER_ID, 1) is False
+    assert await ladder.clear_game_session(PLAYER_ID, {1}) is False
     session = await ladder.get_session(PLAYER_ID, "tournament")
     assert written and session is not None and session.tournament_game_id == 2

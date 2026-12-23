@@ -33,8 +33,9 @@ writing the loss (task 45.6). A previous game with no move of the player is canc
 
 The same mechanism guards a tournament game (task A.2): the session has its own scope (SCOPES) -- "ladder" or
 "tournament" -- the move and analysis checks apply to both. A tournament game session is opened by
-tournaments.start_player_game; a start whose game was closed meanwhile takes its session back with clear_game_session,
-which removes the session only while it is still that game's (task 39.153).
+tournaments.start_player_game. Whatever closes a tournament game - a save, a forfeit, a withdrawal, a start that finds
+its game closed meanwhile - takes back only the session of the games it closed (clear_game_session, tasks 39.153 and
+39.154): a player can play several tournaments and has one tournament session.
 
 The ladder rating is the player's ladder_rating and ladder_games fields (User); the module is also called by
 src/api/profile.py and
@@ -46,7 +47,7 @@ import json
 import logging
 import random
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass, field, fields
 from typing import Literal
 
@@ -275,15 +276,15 @@ async def clear_session(user_id: int, scope: Scope = "ladder") -> None:
     await redis_module.redis_client.delete(_key(user_id, scope))
 
 
-async def clear_game_session(user_id: int, tournament_game_id: int) -> bool:
+async def clear_game_session(user_id: int, tournament_game_ids: Collection[int]) -> bool:
     """
-    Closes the player's tournament session only while it is still the session of this game (task 39.153): a start whose
-    game was closed meanwhile takes back its own session, never the one a later start of another game wrote. One
-    WATCH/MULTI (_apply), so a session written between the read and the removal is decided afresh. Returns whether the
-    session was removed.
+    Closes the player's tournament session only while it is still the session of one of these games (task 39.153): what
+    closed them takes back their session, never the one a start of another game wrote (task 39.154). One WATCH/MULTI
+    (_apply), so a session written between the read and the removal is decided afresh. Returns whether the session was
+    removed.
     """
     removed = await _apply(user_id, "tournament",
-                           lambda session: "remove" if session.tournament_game_id == tournament_game_id else "keep")
+                           lambda session: "remove" if session.tournament_game_id in tournament_game_ids else "keep")
     return removed == "remove"
 
 

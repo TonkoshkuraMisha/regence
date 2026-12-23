@@ -392,7 +392,7 @@ async def test_a_session_that_cannot_be_taken_back_is_logged_and_the_start_still
 
     from src.services import ladder
 
-    async def redis_down(user_id, tournament_game_id):
+    async def redis_down(user_id, tournament_game_ids):
         raise RedisError("connection lost")
 
     t = create(client, token_user_1)
@@ -402,7 +402,7 @@ async def test_a_session_that_cannot_be_taken_back_is_logged_and_the_start_still
     with caplog.at_level(logging.ERROR, logger="src.services.tournaments"):
         started = start(client, token_user_1, t, game, "report")
     assert started.status_code == 409 and started.json()["detail"]["code"] == "tournament_game_closed"
-    assert f"tournament game {game['id']}: the fair-play session of user {test_user_1.id} not taken back" in caplog.text
+    assert f"tournament games [{game['id']}]: the fair-play session of user {test_user_1.id} not taken back" in caplog.text
 
 
 async def test_a_forfeit_takes_back_only_its_own_games_session(client, token_user_1, test_user_1):
@@ -434,10 +434,102 @@ async def test_the_take_back_runs_with_no_transaction_open(client, token_user_1,
     _withdrawal_before_the_session(monkeypatch, t["id"], test_user_1.id)
     in_transaction = []
 
-    async def record(user_id, tournament_game_id):
+    async def record(user_id, tournament_game_ids):
         in_transaction.append(db_session.in_transaction())
 
-    monkeypatch.setattr(tournaments, "_take_back_session", record)
+    monkeypatch.setattr(tournaments, "take_back_sessions", record)
     with pytest.raises(DomainError) as refused:
         await tournaments.start_player_game(db_session, test_user_1, game["id"])
-    assert refused.value.code == "tournament_game_closed" and in_transaction == [False]
+    # The withdrawal takes its games' sessions back in a session of its own, then the start takes its session back:
+    # neither with the start's transaction open.
+    assert refused.value.code == "tournament_game_closed" and in_transaction == [False, False]
+
+
+async def test_a_withdrawal_takes_back_its_started_games_session(client, token_user_1, test_user_1):
+    # Task 39.154 (39.146 cleared it unconditionally): the session of the started game the withdrawal made a loss goes
+    # with it.
+    from src.services import ladder
+
+    t = create(client, token_user_1)
+    game, _, _ = my_game(t)
+    assert start(client, token_user_1, t, game).status_code == 200
+    assert (await ladder.get_session(test_user_1.id, "tournament")).tournament_game_id == game["id"]
+    withdrawn = client.post(f"{API}/{t['id']}/withdraw", headers=auth(token_user_1))
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert await ladder.get_session(test_user_1.id, "tournament") is None
+
+
+async def test_a_withdrawal_keeps_the_session_of_another_tournaments_game(client, token_user_1, test_user_1):
+    # Task 39.154: a withdrawal takes back the session of the games it closed only. The player's game of another
+    # tournament, started since and postponed (its snapshot in the browser), keeps its session and can still be saved.
+    from src.services import ladder
+
+    left = create(client, token_user_1)
+    abandoned, _, _ = my_game(left)
+    assert start(client, token_user_1, left, abandoned).status_code == 200
+    kept = create(client, token_user_1)
+    playing, color, opponent = my_game(kept)
+    assert start(client, token_user_1, kept, playing).status_code == 200
+    withdrawn = client.post(f"{API}/{left['id']}/withdraw", headers=auth(token_user_1))
+    assert withdrawn.status_code == 200, withdrawn.text
+    session = await ladder.get_session(test_user_1.id, "tournament")
+    assert session is not None and session.tournament_game_id == playing["id"]
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(playing, color, opponent))
+    assert saved.status_code == 200, saved.text
+    assert await ladder.get_session(test_user_1.id, "tournament") is None      # the save took its own session back
+
+
+async def test_a_save_keeps_the_session_of_a_game_started_meanwhile(client, token_user_1, test_user_1, monkeypatch):
+    # Task 39.154: a save takes back its own game's session only. A start of another tournament's game on another device
+    # landing after the save's check, while it writes its result, keeps the session that start opened.
+    from src.db.session import get_session_factory
+    from src.main import app
+    from src.models.user import User
+    from src.services import ladder, tournaments
+
+    first = create(client, token_user_1)
+    game, color, opponent = my_game(first)
+    assert start(client, token_user_1, first, game).status_code == 200
+    other = create(client, token_user_1)
+    other_game, _, _ = my_game(other)
+    real_record = tournaments.record_result
+    sessions = app.dependency_overrides[get_session_factory]()
+
+    async def started_elsewhere_meanwhile(*args, **kwargs):
+        recorded = await real_record(*args, **kwargs)                  # the result is committed here
+        async with sessions() as db:
+            await tournaments.start_player_game(db, await db.get(User, test_user_1.id), other_game["id"])
+        return recorded
+
+    monkeypatch.setattr(tournaments, "record_result", started_elsewhere_meanwhile)
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
+    assert saved.status_code == 200, saved.text
+    session = await ladder.get_session(test_user_1.id, "tournament")
+    assert session is not None and session.tournament_game_id == other_game["id"]
+
+
+def test_a_save_answers_its_result_when_its_session_cannot_be_taken_back(client, token_user_1, test_user_1,
+                                                                          monkeypatch, caplog):
+    # Task 39.154: the result is committed before the session is taken back, so a Redis failure there is logged and the
+    # save answers its result - it used to answer 500 for a game already saved, and a repeat finds the game closed.
+    from redis.exceptions import RedisError
+
+    from src.services import ladder
+
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    assert start(client, token_user_1, t, game).status_code == 200
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
+
+    async def redis_down(*args, **kwargs):
+        raise RedisError("connection lost")
+
+    monkeypatch.setattr(ladder, "clear_game_session", redis_down)
+    with caplog.at_level(logging.ERROR, logger="src.services.tournaments"):
+        saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
+    assert saved.status_code == 200, saved.text
+    assert f"tournament games [{game['id']}]: the fair-play session of user {test_user_1.id} not taken back" in caplog.text
+    state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
+    assert next(g for g in state["games"] if g["id"] == game["id"])["result"] == "0-1"

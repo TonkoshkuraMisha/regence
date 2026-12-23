@@ -363,9 +363,11 @@ async def test_a_session_written_by_a_newer_release_is_read_without_its_unknown_
 
 async def test_a_tournament_session_is_taken_back_only_while_it_is_that_games(test_user_1):
     # Task 39.153: a start whose game closed meanwhile takes back its own session, never one another start wrote since.
+    # Task 39.154: whatever closed several games (a withdrawal) takes the session back when it is one of theirs.
     await ladder.open_session(test_user_1.id, "archetype:rusher", "white", scope="tournament", tournament_game_id=7)
-    assert await ladder.clear_game_session(test_user_1.id, 8) is False
+    assert await ladder.clear_game_session(test_user_1.id, {8}) is False
+    assert await ladder.clear_game_session(test_user_1.id, {3, 8, 9}) is False
     assert (await ladder.get_session(test_user_1.id, "tournament")).tournament_game_id == 7
-    assert await ladder.clear_game_session(test_user_1.id, 7) is True
+    assert await ladder.clear_game_session(test_user_1.id, {3, 7, 9}) is True
     assert await ladder.get_session(test_user_1.id, "tournament") is None
-    assert await ladder.clear_game_session(test_user_1.id, 7) is False      # no session left: nothing to remove
+    assert await ladder.clear_game_session(test_user_1.id, {7}) is False      # no session left: nothing to remove

@@ -16,7 +16,8 @@ src/api/tournaments.py, tournament_career.py and time_machine.py.
 A withdrawal writes its mark and every loss in one transaction (task 39.146), and the module reads the time only through
 _now, which tests set (bug class 7). A start reads its game again once the fair-play session is open, and a forfeit
 takes its game's session back only after the loss is committed, so a game closed in between never keeps a session
-(task 39.153).
+(task 39.153). Everything that closes games takes back only their session (take_back_sessions): a player has one
+tournament session for all their tournaments (task 39.154).
 """
 
 import json
@@ -696,7 +697,7 @@ async def start_player_game(
         # sees the loss when it reads the game again or has its session removed here. Only this game's session goes -
         # another game the player started since keeps its own.
         await record_forfeit(db, user.id, played)
-        await _take_back_session(user.id, played.game.id)
+        await take_back_sessions(user.id, {played.game.id})
         return StartResult(played, already_started=True, forfeited=True)
     # The start claims the game with one conditional UPDATE (task 45.17, B-7): two devices at once both found
     # started_at empty above, both started and played, and one result was lost. Only one UPDATE matches the row; the
@@ -730,24 +731,26 @@ async def start_player_game(
     # takes its session back, with no transaction open during the Redis call.
     if await db.scalar(select(TournamentGame.result).where(TournamentGame.id == played.game.id)) is not None:
         await end_reads(db)
-        await _take_back_session(user.id, played.game.id)
+        await take_back_sessions(user.id, {played.game.id})
         raise DomainError("tournament_game_closed")
     return StartResult(played, already_started=False, forfeited=False)
 
 
-async def _take_back_session(user_id: int, tournament_game_id: int) -> None:
+async def take_back_sessions(user_id: int, tournament_game_ids: Collection[int]) -> None:
     """
-    Removes the player's fair-play session of a game that is closed now - a forfeit's, or one a start opened while the
-    game was being closed (task 39.153) - only while the session is still that game's. A failure is logged: the session
-    then ends with its lifetime (ladder.LADDER_SESSION_TTL_S), and the caller's answer stands.
+    Removes the player's fair-play session after the games it may belong to were closed - by a save (src/api/bots.py), a
+    forfeit, a withdrawal, or while a start was opening it (task 39.153) - and only while the session is one of these
+    games': the player has one tournament session, and a game of another tournament started since keeps it (task
+    39.154). A failure is logged: the session then ends with its lifetime (ladder.LADDER_SESSION_TTL_S), and the
+    caller's answer stands - its result is committed already.
     """
     from src.services import ladder
 
     try:
-        await ladder.clear_game_session(user_id, tournament_game_id)
+        await ladder.clear_game_session(user_id, tournament_game_ids)
     except (RedisError, ladder.FairSessionBusyError):
-        logger.exception("tournament game %s: the fair-play session of user %s not taken back after the game closed",
-                         tournament_game_id, user_id)
+        logger.exception("tournament games %s: the fair-play session of user %s not taken back after they closed",
+                         sorted(tournament_game_ids), user_id)
 
 
 async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id: int) -> bool:
@@ -782,11 +785,10 @@ async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None
     the order of every rated save (the player, the tournament, the game), so a save or a confirmed restart of the same
     game waits for the withdrawal and then finds the game closed. Each game is decided under its own lock: a start that
     landed after the games were read (one conditional UPDATE, start_player_game) makes it a rated loss. The fair-play
-    session is cleared after the commit; a Redis failure there is logged, not answered as an error - the withdrawal is
-    done, and the session ends with its TTL.
+    session of the games it closed is taken back after the commit (take_back_sessions; a postponed game of another
+    tournament keeps its own, task 39.154); a Redis failure there is logged, not answered as an error - the withdrawal
+    is done, and the session ends with its TTL.
     """
-    from src.services import ladder
-
     # Locked even when no game of the player was started: the order (the player, the tournament, the game) must be the
     # same on every path, or a rated save holding the player's row and this withdrawal holding the tournament deadlock.
     rated = await locked_rated_user(db, user.id)
@@ -817,8 +819,5 @@ async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None
         else:
             await _write_result(db, tournament, game, loss_for(color))
     await db.commit()
-    try:
-        await ladder.clear_session(user.id, "tournament")
-    except RedisError:
-        logger.exception("tournament %s: the fair-play session of user %s not cleared after the withdrawal",
-                         tournament.id, user.id)
+    if written:
+        await take_back_sessions(user.id, written)

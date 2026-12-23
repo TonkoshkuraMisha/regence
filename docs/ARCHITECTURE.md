@@ -416,8 +416,10 @@ For each section: what it does → files → where the data comes from → how i
   a time; a finished game hands its place to the owner's next, so owners take turns (`tournaments.mark_for_queue`, task
   45.17 B-8, owner decision of 13.12.2026). A tournament the player left plays no more bot games. The result
   of the player's game comes only from the saved played game — it cannot be submitted by hand. A started game has a
-  fair-play session (`ladder.py`, scope `tournament`); a start that finds its game closed by a withdrawal meanwhile takes
-  the session back (`ladder.clear_game_session`, task 39.153).
+  fair-play session (`ladder.py`, scope `tournament`; one per player, however many tournaments they play). Whatever
+  closes games - a save, a forfeit, a withdrawal, or a start that finds its game closed meanwhile - takes the session
+  back after its commit, and only while it is one of those games' (`tournaments.take_back_sessions` over
+  `ladder.clear_game_session`, tasks 39.153 and 39.154): a postponed game of another tournament keeps its own.
 - **Career** (`tournament_career.py`) — a ladder of ready-made tournaments of increasing strength. **"Time Machine"**
   (`time_machine.py`, 50 tournaments) — famous tournaments of the past with the full historical field plus the player;
   the fields and the real results are checked against open sources by the scripts in `scripts/dev/time_machine/` (the
