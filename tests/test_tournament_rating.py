@@ -3,12 +3,20 @@
 All tournaments are rated (owner decision, 15.11): a player's tournament game changes their rating in the tournament's
 time-control category; an abandoned started game and a resignation mid-game are a rated loss;
 unplayed games do not change the rating. A player with the fair-play flag plays them unrated (owner decision 15.12.2026).
+A withdrawal is one transaction (task 39.146): cut midway it leaves nothing and can be repeated, and each game is decided
+under its own lock.
 """
 
-from sqlalchemy import select
+from datetime import UTC, datetime
 
+from sqlalchemy import select, update
+
+from src.core.errors import DomainError
+from src.core.moments import as_utc
 from src.models.game import Game
+from src.models.tournament import Tournament, TournamentGame
 from src.models.user import User
+from src.services import tournaments
 from src.services.rating import classify_time_control
 from tests.bot_script import ask_tournament_bot
 from tests.test_tournament_play import FOOLS_MATE, SAVE, auth, create, my_game, save_body, start
@@ -148,3 +156,109 @@ async def test_a_flagged_players_bot_tournament_games_are_unrated(client, token_
     start(client, token_user_1, t3, game3)
     client.post(f"/api/v1/tournaments/{t3['id']}/withdraw", headers=auth(token_user_1))
     assert await _rating(db_session, test_user_1.id) == before
+
+
+async def _results(db, tournament_id: int) -> dict[int, str | None]:
+    """The tournament's game results as the database has them now (a column query: no stale rows of this session)."""
+    rows = await db.execute(select(TournamentGame.id, TournamentGame.result)
+                            .where(TournamentGame.tournament_id == tournament_id))
+    return {game_id: result for game_id, result in rows.all()}
+
+
+async def test_a_withdrawal_cut_midway_leaves_nothing_and_can_be_repeated(client, token_user_1, test_user_1, db_session,
+                                                                          monkeypatch):
+    # Task 39.146 (cold audit 23.12): the mark was committed before the losses, so a withdrawal cut midway (a game
+    # closed by a parallel save, a dropped request) left the player's games without a result - the started one without
+    # its rated loss - and a repeat was refused (tournament_game_closed). The mark and every loss commit together now.
+    before, games = await _rating(db_session, test_user_1.id)
+    t = create(client, token_user_1, WEAK)
+    game, _, _ = my_game(t)
+    start(client, token_user_1, t, game)
+    results = await _results(db_session, t["id"])
+    real, calls = tournaments._advance_round_robin, []
+
+    async def cut_on_the_second_loss(db, tournament):
+        calls.append(1)
+        if len(calls) == 2:
+            raise DomainError("tournament_game_closed")
+        await real(db, tournament)
+
+    monkeypatch.setattr(tournaments, "_advance_round_robin", cut_on_the_second_loss)
+    assert client.post(f"/api/v1/tournaments/{t['id']}/withdraw", headers=auth(token_user_1)).status_code == 409
+    assert len(calls) == 2                                       # cut after the started game's forfeit
+    withdrawn = await db_session.scalar(select(Tournament.withdrawn_at).where(Tournament.id == t["id"]))
+    assert withdrawn is None and await _results(db_session, t["id"]) == results
+    assert await _rating(db_session, test_user_1.id) == (before, games)
+    assert await _forfeit_rows(db_session, test_user_1.id) == []
+
+    monkeypatch.setattr(tournaments, "_advance_round_robin", real)
+    done = client.post(f"/api/v1/tournaments/{t['id']}/withdraw", headers=auth(token_user_1))
+    assert done.status_code == 200, done.text
+    me = t["my_seat"]
+    assert all(g["result"] is not None for g in done.json()["games"] if me in (g["white_seat"], g["black_seat"]))
+    # The forfeit re-reads the tournament under its lock: the mark set before it is kept (Session.refresh drops it).
+    assert await db_session.scalar(select(Tournament.withdrawn_at).where(Tournament.id == t["id"])) is not None
+    after, games_after = await _rating(db_session, test_user_1.id)
+    assert after < before and games_after == games + 1
+    assert await _forfeit_rows(db_session, test_user_1.id) == [(game["id"], before, after)]
+
+
+async def test_a_start_landing_before_the_withdrawal_locks_the_game_makes_it_a_rated_loss(
+        client, token_user_1, test_user_1, db_session, monkeypatch):
+    # Task 39.146: the withdrawal decided "started or not" from a read without the game's lock, so a start (one
+    # conditional UPDATE, task 45.17 B-7) landing in between gave an unrated loss for a game the player had started.
+    # Here the start's UPDATE lands right after the withdrawal's read, in its own transaction.
+    before, games = await _rating(db_session, test_user_1.id)
+    t = create(client, token_user_1, WEAK)
+    game, _, _ = my_game(t)
+    real, landed = tournaments.games_of, []
+
+    async def start_lands_after_the_read(db, tournament_id, **kwargs):
+        rows = await real(db, tournament_id, **kwargs)
+        if not landed:
+            landed.append(1)
+            # Not synchronised into the session's rows: like another transaction's commit, the rows read stay stale.
+            await db.execute(update(TournamentGame).where(TournamentGame.id == game["id"])
+                             .values(started_at=datetime.now(UTC)).execution_options(synchronize_session=False))
+        return rows
+
+    monkeypatch.setattr(tournaments, "games_of", start_lands_after_the_read)
+    assert client.post(f"/api/v1/tournaments/{t['id']}/withdraw", headers=auth(token_user_1)).status_code == 200
+    assert landed
+    assert await db_session.scalar(select(Tournament.withdrawn_at).where(Tournament.id == t["id"])) is not None
+    after, games_after = await _rating(db_session, test_user_1.id)
+    assert after < before and games_after == games + 1
+    assert await _forfeit_rows(db_session, test_user_1.id) == [(game["id"], before, after)]
+
+
+async def test_a_start_that_read_the_game_open_does_not_claim_it_after_the_withdrawal(client, token_user_1, test_user_1,
+                                                                                      db_session, monkeypatch):
+    # Task 39.146: a start reads the game open (player_game), then claims it with one conditional UPDATE. One that
+    # waited on the withdrawal's lock of the game claimed it once the withdrawal had closed it: a fair-play session for
+    # a game whose result was already written. The claim now also requires the game to have no result.
+    # The start runs in the test's session, whose rows were read before the withdrawal (the stale read of a start
+    # that then waited on the game's lock); the withdrawal is a request of its own.
+    t = create(client, token_user_1, WEAK)
+    game, _, _ = my_game(t)
+    user = await db_session.get(User, test_user_1.id)
+    stale = await tournaments.player_game(db_session, user, game["id"])
+    assert client.post(f"/api/v1/tournaments/{t['id']}/withdraw", headers=auth(token_user_1)).status_code == 200
+
+    async def read_before_the_withdrawal(db, user, tournament_game_id):
+        return stale
+
+    monkeypatch.setattr(tournaments, "player_game", read_before_the_withdrawal)
+    started = await tournaments.start_player_game(db_session, user, game["id"])
+    assert (started.already_started, started.forfeited) == (True, False)
+    claimed = await db_session.scalar(select(TournamentGame.started_at).where(TournamentGame.id == game["id"]))
+    assert claimed is None
+
+
+async def test_the_withdrawal_moment_comes_from_the_modules_clock(client, token_user_1, db_session, monkeypatch):
+    # Bug class 7 (task 39.146): the moment of a withdrawal is read through tournaments._now, which a test can set.
+    moment = datetime(2026, 12, 23, 18, 0, tzinfo=UTC)
+    t = create(client, token_user_1, WEAK)
+    monkeypatch.setattr(tournaments, "_now", lambda: moment)
+    assert client.post(f"/api/v1/tournaments/{t['id']}/withdraw", headers=auth(token_user_1)).status_code == 200
+    withdrawn = await db_session.scalar(select(Tournament.withdrawn_at).where(Tournament.id == t["id"]))
+    assert as_utc(withdrawn) == moment
