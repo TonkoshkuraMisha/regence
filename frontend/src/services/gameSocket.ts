@@ -363,6 +363,8 @@ class GameWebSocketService {
         // a second connection, and every event would arrive twice.
         const socket = new WebSocket(wsUrl);
         this.ws = socket;
+        // Whether the server has spoken on this socket: a close before that is a failed attempt, not a dropped connection.
+        let heard = false;
 
         socket.onopen = () => {
             if (this.ws !== socket) return;
@@ -401,6 +403,7 @@ class GameWebSocketService {
             // The server spoke: the connection really works. Reset the backoff here, not on open - a server that
             // accepts and closes at once must still meet a growing pause (independent review of C-03). A quick window
             // ends here too: the socket is back.
+            heard = true;
             this.failures = 0;
             this.quickUntil = -Infinity;
             let parsed: unknown;
@@ -447,7 +450,15 @@ class GameWebSocketService {
             // 1000 — normal close (the client itself closes the socket this way in closeSocket): no need to reconnect.
             if (this.currentToken && event.code !== 1000) {
                 this.setState(this.lostState());
-                this.reconnectSoon(event.code === SERVICE_RESTART_CLOSE ? 'restart' : this.liveGame ? 'drop' : null);
+                if (heard) {
+                    this.reconnectSoon(event.code === SERVICE_RESTART_CLOSE ? 'restart' : this.liveGame ? 'drop' : null);
+                } else {
+                    // A ticket was issued and the socket still refused (the per-player socket cap, a server not taking
+                    // sockets yet): hurrying would only spend the ticket budget all of the player's tabs share
+                    // (RATE_LIMIT_WS_TICKETS), so a quick window ends here and none opens (review of 39.137).
+                    this.quickUntil = -Infinity;
+                    this.scheduleReconnect(RECONNECT_DELAY_MS);
+                }
             }
         };
 
@@ -509,8 +520,10 @@ class GameWebSocketService {
      * The reconnect after a drop or a failed attempt (tasks 39.131, 39.137). Inside an open quick window it comes after
      * QUICK_RETRY_FROM_MS-QUICK_RETRY_TO_MS; a drop worth hurrying (cause) opens a window, if its cause has not opened one
      * within QUICK_WINDOW_EVERY_MS, and reconnects after QUICK_RECONNECT_FROM_MS-QUICK_RECONNECT_TO_MS; anything else
-     * waits the usual doubling pause. An attempt that fails inside a window opens no other window, so one update's drop
-     * never uses up the window of the next.
+     * waits the usual doubling pause. A failed attempt carries no cause - a ticket that fails here, a socket refused before
+     * the server spoke in onclose, which also ends the window - so it opens no window, and one update's drop never uses
+     * up the window of the next. A cause comes only from a socket the server spoke on, and its first frame closed any
+     * window, so a cause never meets an open one.
      */
     private reconnectSoon(cause: QuickCause | null) {
         const now = monotonicNow();
@@ -566,6 +579,7 @@ class GameWebSocketService {
         this.currentToken = null;
         this.currentUser = null;
         this.pendingMessages = [];
+        this.resetQuickWindows();             // whoever signs in next starts with both causes free
         clearToken();
         window.dispatchEvent(new Event('regence-auth-expired'));
     }

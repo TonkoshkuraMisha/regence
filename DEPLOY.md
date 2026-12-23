@@ -169,13 +169,15 @@ migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as
   second: the client waits 0.1-0.6 s after that close, spread so the sockets of a whole API do not arrive at once (task
   39.131). The restart of `web` drops every socket once more, without a close frame, until the new nginx listens (0.5-1 s
   in CI); during a live game the client meets that drop the same way, and for 3 s after either one it retries a failed
-  attempt within 0.25-0.5 s instead of the doubling pause (task 39.137). Each of the two causes hurries at most once a
+  attempt within 0.25-0.5 s instead of the doubling pause (task 39.137) - unless the server issued a ticket and still
+  refused the socket, which ends the hurry, so a player's tabs never spend their ticket limit on it. Each of the two causes hurries at most once a
   minute (`QUICK_RECONNECT_FROM_MS`, `QUICK_RECONNECT_TO_MS`, `QUICK_WINDOW_MS`, `QUICK_RETRY_FROM_MS`,
   `QUICK_RETRY_TO_MS`, `QUICK_WINDOW_EVERY_MS` in `frontend/src/services/gameSocket.ts`). CI's production stack check
   fails when the new API keeps a socket waiting past `MAX_RESTART_GAP_MS`, or the new nginx past `MAX_WEB_GAP_MS`. The
   clock runs on meanwhile and the server does not give that time back: the lag refund returns only the measured delay of
   a move, not the gap. So a player to move pays about 0.2-0.8 s for the API and, for nginx, its downtime plus up to half
-  a second - and a player with less than that on the clock can lose on time in it - both accepted; the outage
+  a second and a ticket (the first attempt comes within 0.6 s, the next ones every 0.25-0.5 s) - and a player with less
+  than that on the clock can lose on time in it - both accepted; the outage
   compensation (35.2) covers a stop of every API, not a rolling update.
 
 For up to a few minutes two API versions serve side by side, so a release must read the Redis keys and pub/sub messages

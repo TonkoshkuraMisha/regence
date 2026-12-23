@@ -125,6 +125,9 @@ def test_after_nginx_drops_a_live_games_socket_the_client_retries_quickly_and_ci
     """
     client, holder, gap_check = _client_holder_and_gap_check()
     assert _py_s(holder, "QUICK_RETRY_S") * 1000 == _ts_ms(client, "QUICK_RETRY_TO_MS")
+    # The holder sleeps the retry pause by default and the reconnect pause after a close it measured.
+    assert "pause = QUICK_RETRY_S\n" in holder and "closed_at = time.monotonic()\n" in holder
+    assert holder.index("pause = QUICK_RECONNECT_S") > holder.index("closed_at = time.monotonic()")
     assert '$3 == "none"' in gap_check and '[ "$web_gap" -ge 0 ]' in gap_check
     assert _sh_default(gap_check, "MAX_WEB_GAP_MS") <= _ts_ms(client, "QUICK_WINDOW_MS")
 
