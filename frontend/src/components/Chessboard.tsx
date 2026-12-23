@@ -47,7 +47,7 @@ import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import type {BoardTheme} from '../config/boardAppearance';
 import {HISTORICAL_BOTS} from '../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../config/champions';
-import {controlMs, TIME_CONTROLS} from '../config/timeControls';
+import {controlFields, controlMs, TIME_CONTROLS} from '../config/timeControls';
 import {botClockStarted} from '../services/botGameSnapshot';
 import {abortMyGame} from '../services/tournaments';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
@@ -312,6 +312,9 @@ export default function Chessboard() {
     // game, its result, bot replies and server refusals (see chessboard/status.ts).
     const [drawOfferStatus, setDrawOfferStatus] = useState<GameStatus | null>(null);
     const [rematchStatus, setRematchStatus] = useState<RematchStatus>('none');
+    // A ladder game's start is on its way (LadderPanel): the time control is locked meanwhile, so the game is played and
+    // saved with the control the server kept for it (task 39.141) - a changed one would be refused at the save.
+    const [ladderStarting, setLadderStarting] = useState(false);
 
     const activeTheme = boardThemeOf(boardThemeKey);
     const activePieceSet = pieceSetOf(pieceSetKey);
@@ -1297,7 +1300,7 @@ export default function Chessboard() {
                             onManualBaseMinutesChange={timeChoice.setManualBaseMinutes}
                             onManualIncSecondsChange={timeChoice.setManualIncSeconds}
                             onSelect={timeChoice.pick}
-                            disabled={isSearching || gameRunning}
+                            disabled={isSearching || gameRunning || ladderStarting}
                         />
                     )}
                     human={guest ? <GuestNotice text="hall.guestHuman"/> : (
@@ -1340,6 +1343,8 @@ export default function Chessboard() {
                                 <LadderPanel
                                     playDisabled={(!!gameId || !!activeBot) && !gameOverResult}
                                     onStart={handleLadderStart}
+                                    control={controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds)}
+                                    onStartingChange={setLadderStarting}
                                     lastOutcome={ladderOutcome}
                                 />
                             )}

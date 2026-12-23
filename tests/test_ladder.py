@@ -345,13 +345,14 @@ async def test_a_session_written_by_a_newer_release_is_read_without_its_unknown_
                                                                                          token_user_1, fake_calibration):
     """
     Task 39.141: during an update the old and the new API serve side by side for seconds. A session the newer one wrote
-    with a field this release does not know (here the time control 39.141 adds) used to fail every read here with a
-    TypeError - a 500 for the player's bot move. The unknown field is dropped and the game goes on.
+    with a field this release does not know used to fail every read here with a TypeError - a 500 for the player's bot
+    move. The unknown field is dropped and the game goes on. (The first such field, the time control, is known since
+    step 2 of 39.141, so the test writes one no release knows.)
     """
     start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
     key = ladder._key(test_user_1.id, "ladder")   # the one place the key's format lives: not copied here
     stored = json.loads(await redis_module.redis_client.get(key))
-    await redis_module.redis_client.set(key, json.dumps({**stored, "base_time_ms": 180_000, "increment_ms": 2_000}))
+    await redis_module.redis_client.set(key, json.dumps({**stored, "a_field_of_a_newer_release": {"added": "later"}}))
 
     play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")   # a bot move request reads and writes
     session = await ladder.get_session(test_user_1.id)
