@@ -23,7 +23,8 @@ client could time its requests to lose the mark; a request that keeps losing the
 503) rather than served without its mark.
 A new game while the previous one is unfinished counts the previous one as a loss (otherwise unsuccessful
 games could simply be abandoned) - once: forfeit_abandoned takes the old session from Redis in one step (GETDEL) before
-writing the loss (task 45.6).
+writing the loss (task 45.6). A previous game with no move of the player is cancelled instead, as "Cancel" would
+(task 44.7; Black's opponent moving first is not the player's move, task 39.142).
 
 The same mechanism guards a tournament game (task A.2): the session has its own scope (SCOPES) -- "ladder" or
 "tournament" -- the move and analysis checks apply to both. A tournament game session is opened by
@@ -454,13 +455,16 @@ async def apply_result(db: AsyncSession, user: User, rung: Rung, score: float, a
 
 async def forfeit_abandoned(db: AsyncSession, user: User) -> LadderOutcome | None:
     """
-    The player opens a new ladder game: a started game they abandoned (a move was made, max_ply >= 0) counts as a loss,
-    written and committed here. None - nothing to forfeit (no session, no move yet, an unknown rung). The old session is
-    taken (take_session) before the loss is written (task 45.6): two starts at once, or a start retried after the new
-    session failed to open, forfeit the game once; if writing the loss fails, the game goes unforfeited rather than twice.
+    The player opens a new ladder game: a started game they abandoned (a move of the player was made, max_ply above
+    NO_PLAYER_MOVE_MAX_PLY) counts as a loss, written and committed here. None - nothing to forfeit (no session, no move
+    of the player yet, an unknown rung). A game without the player's move is cancelled by the new start, as abort_unstarted
+    cancels it (task 44.7): playing Black, the opponent's first move (max_ply 0) used to take ladder rating (cold audit
+    23.12.2026, task 39.142). The old session is taken (take_session) before the loss is written (task 45.6): two starts
+    at once, or a start retried after the new session failed to open, forfeit the game once; if writing the loss fails,
+    the game goes unforfeited rather than twice.
     """
     previous = await take_session(user.id)
-    if previous is None or previous.max_ply < 0:
+    if previous is None or previous.max_ply <= NO_PLAYER_MOVE_MAX_PLY:
         return None
     found = find_rung(previous.rung_key)
     if found is None:

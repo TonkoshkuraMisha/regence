@@ -226,12 +226,26 @@ def test_save_must_match_the_open_ladder_game(client, token_user_1, fake_calibra
 
 def test_abandoned_started_game_counts_as_loss(client, token_user_1, fake_calibration):
     start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
-    # The opponent (White) made the first move: the game started, but the player abandoned it.
-    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")
+    # The player (Black) answered the opponent's first move: the game started, and the player abandoned it.
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4", "e7e5", "g1f3"], "black")
 
     restart = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
     assert restart["forfeited"]["counted"] and restart["forfeited"]["delta"] < 0
     assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["games"] == 1
+
+
+def test_a_restart_before_blacks_first_move_forfeits_nothing(client, token_user_1, fake_calibration):
+    """
+    Cold audit 23.12.2026, task 39.142: playing Black, the opponent's first move is not the player's, and by the owner's
+    rule of 08.12.2026 (task 44.7: a game with no move of the player can always be cancelled) a new start then cancels
+    it - as "Cancel" does - instead of taking ladder rating. White in the same place (no move yet) never lost any.
+    """
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")   # only the bot (White) has moved
+
+    restart = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
+    assert restart["forfeited"] is None
+    assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["games"] == 0
 
 
 def test_unstarted_session_can_be_reopened_for_free(client, token_user_1, fake_calibration):
@@ -288,7 +302,7 @@ def test_a_start_retried_after_a_failure_forfeits_the_abandoned_game_once(client
     forfeited the same game again. The session is taken in one step (GETDEL) before the loss is written.
     """
     start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
-    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4", "e7e5", "g1f3"], "black")   # the player moved
 
     def broken(*_args, **_kwargs):
         raise RuntimeError("redis is down")
