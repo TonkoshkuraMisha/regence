@@ -23,7 +23,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from src.core.security import create_user_token
-from src.db.reread_guard import dropped_changes, reread_site
+from src.db.reread_guard import GuardedSession, dropped_changes, reread_site
 from src.db.session import get_db, get_session_factory, make_session_factory
 from src.main import app
 from src.models.base import Base
@@ -37,15 +37,21 @@ test_engine = create_async_engine(TEST_DATABASE_URL, echo=False, future=True)
 TestSessionLocal = make_session_factory(test_engine)
 
 # The re-reads of the running test that dropped an unflushed change (task 39.150): production only logs one
-# (src/db/reread_guard.py), and a test that never reads the stored value back would pass over the loss.
+# (src/db/reread_guard.py), and a test that never reads the stored value back would pass over the loss. Both forms: a
+# populate_existing read (the "refresh" event) and a Session.refresh (GuardedSession, task 39.152).
 _dropped_changes: list[str] = []
 
 
 @event.listens_for(Base, "refresh", propagate=True)
 def _record_dropped_changes(target, context, attrs):
+    if not isinstance(target, Base):  # a test's own probe model (test_session_settings.py) checks the guard itself
+        return
     dropped = dropped_changes(target, attrs)
     if dropped:
         _dropped_changes.append(f"{type(target).__name__} ({', '.join(sorted(dropped))}) at {reread_site()}")
+
+
+GuardedSession.refresh_listeners.append(_record_dropped_changes)
 
 
 @pytest.fixture
