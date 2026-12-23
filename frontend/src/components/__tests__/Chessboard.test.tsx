@@ -1377,6 +1377,45 @@ describe('continuing a game with a bot after a reload', () => {
         expect(screen.getByTestId('bot-abort')).toBeInTheDocument();   // not begun: it may still be aborted
     });
 
+    describe('the time away after a power cut (task 41.43, a tester of 07.12)', () => {
+        const stub = () => vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/move': () => new Promise(() => {}),
+            '/bots/save-game': () => ({game_id: 1, status: 'finished', result: '1-0'}),
+        }));
+        const clocks = () => screen.getAllByTestId('player-clock').map((clock) => clock.textContent ?? '');
+        const saved = (pgn: string) => saveBotGameSnapshot({
+            username: 'TestPlayer', botId: 'philidor', custom: null, color: 'white', pgn,
+            whiteTimeMs: 175000, blackTimeMs: 178000, baseMinutes: 3, incrementSeconds: 0, odds: null,
+            ladder: true, tournamentGameId: null, tournamentId: null,
+        }, Date.now() - 2 * 60 * 1000);
+
+        it("on the bot's move neither clock pays for it: the bot thinks its move again", async () => {
+            // The player moved, the power went out for two minutes. The bot was charged them and could lose on time - and
+            // closing the page right after one's move would run the bot's clock out.
+            stub();
+            saved('1. e4');
+            renderChessboard();
+            const asked = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/bots/move'));
+            await waitFor(() => expect(asked()).toHaveLength(1));
+            const body = JSON.parse(String((asked()[0][1] as RequestInit).body)) as {clock: {bot_ms: number}};
+            expect(body.clock.bot_ms).toBeGreaterThan(170_000);
+            expect(clocks()).toContain('02:55');                       // the player's clock stands
+            expect(clocks().some((text) => /^02:5[6-8]$/.test(text))).toBe(true);
+        });
+
+        it("on the player's own move the time away is charged, as a live game's clock runs while one is away", async () => {
+            stub();
+            saved('1. e4 e5');
+            renderChessboard();
+            await waitFor(() => expect(clocks().some((text) => /^00:5[3-5]$/.test(text))).toBe(true));
+            expect(clocks()).toContain('02:58');                       // the bot's clock stands
+        });
+    });
+
     it('the same game open in another tab is not resumed here (task 41.8)', async () => {
         vi.stubGlobal('fetch', mockFetchRouter({
             '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),

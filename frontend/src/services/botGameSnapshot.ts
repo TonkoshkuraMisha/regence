@@ -6,8 +6,9 @@
 // when the page closes, read and applied by it on opening; erased when the game ends or is left.
 // Rules: there is one snapshot (one bot game on the board), it is resumed, written and cleared by
 // the one tab that owns it (services/botGameTabs.ts, task 41.8), it belongs to the player (another account does not see it), it lives
-// SNAPSHOT_TTL_MS; the clock of the side to move is reduced on resume by the time elapsed since the write (a reload does not
-// stop the clock, unless the game was paused or the player had not moved yet). A repeated "Play" of a tournament game asks hasTournamentGameSnapshot: a game this browser holds is
+// SNAPSHOT_TTL_MS; on the player's move the player's clock is reduced on resume by the time elapsed since the write (a reload
+// does not stop it, unless the game was paused or the player had not moved yet), the bot's never - it thinks its move again
+// (clocksAfterGap, task 41.43). A repeated "Play" of a tournament game asks hasTournamentGameSnapshot: a game this browser holds is
 // resumed, not given up as a loss (task 41.41). The only storage is localStorage under the key regence_bot_game.
 
 import type {CustomOpponent} from '../config/archetypes';
@@ -133,14 +134,19 @@ export function botClockStarted(moves: ReadonlyArray<{ color?: string } | null |
 }
 
 /**
- * Clocks after resuming: from the side to move the time elapsed since the snapshot was written is subtracted (a reload does not
- * stop the clock, but a paused game, or one whose clock had not started - botClockStarted, does not reduce it); not below
- * zero — a fallen flag is handled by the usual time check.
+ * Clocks after resuming. On the player's move the time elapsed since the snapshot was written comes off the player's clock:
+ * a reload, a closed page or a power cut does not stop it, as a live game's clock runs while a player is away; not below
+ * zero - a fallen flag is handled by the usual time check. The bot's clock is never reduced (task 41.43, a tester of
+ * 07.12): on resume the bot thinks its move again and its clock pays that pause, so charging the time away as well made it
+ * pay for the player's absence - two minutes of a power cut - and closing the page right after one's move ran the bot's
+ * clock out. A paused game, or one whose clock had not started (botClockStarted), reduces neither.
  */
 export function clocksAfterGap(
-    snapshot: Pick<BotGameSnapshot, 'whiteTimeMs' | 'blackTimeMs' | 'savedAt'> & { paused?: boolean }, whiteToMove: boolean, now: number = Date.now(),
+    snapshot: Pick<BotGameSnapshot, 'whiteTimeMs' | 'blackTimeMs' | 'savedAt' | 'color'> & { paused?: boolean },
+    whiteToMove: boolean, now: number = Date.now(),
 ): { white: number; black: number } {
-    const gap = snapshot.paused ? 0 : Math.max(0, now - snapshot.savedAt);
+    const playerToMove = whiteToMove === (snapshot.color === 'white');
+    const gap = snapshot.paused || !playerToMove ? 0 : Math.max(0, now - snapshot.savedAt);
     return {
         white: whiteToMove ? Math.max(0, snapshot.whiteTimeMs - gap) : snapshot.whiteTimeMs,
         black: whiteToMove ? snapshot.blackTimeMs : Math.max(0, snapshot.blackTimeMs - gap),
