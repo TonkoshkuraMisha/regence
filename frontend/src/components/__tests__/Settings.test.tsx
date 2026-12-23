@@ -117,6 +117,24 @@ describe('Settings: the password manager (task 41.21)', () => {
             expect(name.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         }
     });
+
+    it('with a guardian code the e-mail form keeps the account name, so the new address is still not taken for it', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.includes('/profile/me')) return response(200, {email: 'kid@example.com', kid_mode: true, kid_guardian_code: true});
+            if (/\/auth\/2fa$/.test(url)) return response(200, {enabled: false, required: false, recovery_left: 0});
+            return response(200, {});
+        }));
+        renderSettings();
+        await screen.findByTestId('settings-email-guardian');
+
+        // The field takes the guardian code then (autocomplete "off"), but the form still has the e-mail field before it.
+        const code = screen.getByTestId('settings-email-password');
+        expect(code).toHaveAttribute('autocomplete', 'off');
+        const name = code.closest('form')!.querySelector<HTMLInputElement>('input[autocomplete="username"]');
+        expect(name?.value).toBe('alice');
+        expect(name!.compareDocumentPosition(screen.getByTestId('settings-email-input')) & Node.DOCUMENT_POSITION_FOLLOWING)
+            .toBeTruthy();
+    });
 });
 
 describe('Settings: appearance and sound', () => {
