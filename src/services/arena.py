@@ -36,8 +36,9 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   format - the lobby, a Swiss round, a match board (pairable_ids, task 39.55). One can join while the arena is not closed
   for pairing (scheduled / running);
 * divisions: a division holds at most DIVISION_SIZE participants (a Swiss SWISS_DIVISION_SIZE - its round is paired by
-  a matching, swiss_pairing.py, task 47.3); the next joiner goes to the first non-full division
-  of the same arena (its own table, the same time and rules), and if there is none — to a new one;
+  a matching, swiss_pairing.py, task 47.3); the next joiner goes to the first non-full division of the same arena
+  that is not finished (its own table, the same time, rules and conferences; task 39.145), and if there is none — to a
+  new one;
 * "berserk" (task 33.3): before their first move the player takes half the base time without increment; a win brings
   BERSERK_BONUS on top of the regular points (after the "fire" doubling). Unavailable in the fastest bullet without increment
   (base
