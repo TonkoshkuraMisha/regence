@@ -11,9 +11,9 @@ import asyncio
 
 import fakeredis.aioredis
 import pytest
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from src.api import websockets as ws_module
+from src.db.session import make_session_factory
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services import game_state as game_state_module
@@ -34,7 +34,7 @@ def real_redis(monkeypatch):
 
 @pytest.fixture
 def session_factory(db_session, monkeypatch):
-    factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    factory = make_session_factory(db_session.bind)
     monkeypatch.setattr(game_state_module, "AsyncSessionLocal", factory)
     return factory
 

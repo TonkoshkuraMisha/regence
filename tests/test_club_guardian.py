@@ -120,7 +120,7 @@ async def test_a_child_joins_only_the_club_of_a_checked_coach(client, db_session
     """Task 41.11 (owner decision P4): anyone may coach, but a child joins only a coach the owner has checked."""
     import importlib.util
 
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    from src.db.session import make_session_factory
 
     checked_coach.coach_verified_at = None
     await db_session.commit()
@@ -134,7 +134,7 @@ async def test_a_child_joins_only_the_club_of_a_checked_coach(client, db_session
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
     monkeypatch.setattr("src.db.session.AsyncSessionLocal",
-                        async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False))
+                        make_session_factory(db_session.bind))
     assert "checked coach" in await script.main("player1", revoke=False)
     from sqlalchemy import select as _select
 

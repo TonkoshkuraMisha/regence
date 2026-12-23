@@ -19,10 +19,12 @@ os.environ["SMTP_HOST"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from src.core.security import create_user_token
-from src.db.session import get_db, get_session_factory
+from src.db.reread_guard import dropped_changes, reread_site
+from src.db.session import get_db, get_session_factory, make_session_factory
 from src.main import app
 from src.models.base import Base
 from src.models.user import User
@@ -30,9 +32,38 @@ from src.models.user import User
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
 test_engine = create_async_engine(TEST_DATABASE_URL, echo=False, future=True)
-# The same session settings as production (src/db/session.py AsyncSessionLocal; guard test_session_settings.py): with
-# autoflush on here and off there, a change lost before a query (cold audit 23.12, task 39.140) passed every test.
-TestSessionLocal = async_sessionmaker(test_engine, class_=AsyncSession, autoflush=False, expire_on_commit=False)
+# Production's session options (make_session_factory; guard test_session_settings.py): with autoflush on here and off
+# there, a change lost before a query (cold audit 23.12, task 39.140) passed every test.
+TestSessionLocal = make_session_factory(test_engine)
+
+# The re-reads of the running test that dropped an unflushed change (task 39.150): production only logs one
+# (src/db/reread_guard.py), and a test that never reads the stored value back would pass over the loss.
+_dropped_changes: list[str] = []
+
+
+@event.listens_for(Base, "refresh", propagate=True)
+def _record_dropped_changes(target, context, attrs):
+    dropped = dropped_changes(target, attrs)
+    if dropped:
+        _dropped_changes.append(f"{type(target).__name__} ({', '.join(sorted(dropped))}) at {reread_site()}")
+
+
+@pytest.fixture
+def dropped_rereads():
+    """The re-reads of this test that dropped a change - for the tests of the guard itself (test_session_settings.py)."""
+    return _dropped_changes
+
+
+@pytest.fixture(autouse=True)
+def no_dropped_changes(request):
+    """
+    Fails a test in which a re-read dropped an unflushed change (task 39.150): the message names each re-read. A test
+    that asks for dropped_rereads drops one on purpose and checks the list itself.
+    """
+    _dropped_changes.clear()
+    yield
+    if "dropped_rereads" not in request.fixturenames:
+        assert not _dropped_changes, f"a re-read dropped unflushed changes - flush before it: {_dropped_changes}"
 
 
 @pytest.fixture(scope="session")
