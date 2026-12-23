@@ -1640,7 +1640,7 @@ only counts and quantiles are kept.
 
 **The model** (`src/services/bots/think_time.py`; the server names the pause and the client runs the bot's clock during it):
 1. The game's control maps to the nearest of the 11 quick-pairing controls. Its base is the bot's own starting time, so a bot that gives a time handicap plays its shorter clock as a whole game. Under the "hourglass clock" handicap the bot keeps the short untimed pause.
-2. The share of its clock the bot spends is drawn from the people's distribution for its rating band, move number and clock left. A forced move takes the bottom of the draw and a book move its lower half. Captures on offer move the draw a little. A historical bot's own pace multiplies the share.
+2. The share of its clock the bot spends is drawn from the people's distribution for its rating band, move number and clock left. A forced move takes the bottom of the draw and a book move its lower half. Nothing else about the position moves the draw (task 39.139, "Sharp positions" below). A historical bot's own pace multiplies the share.
 3. Before each move the bot may run out of time. The chance is the people's chance for that clock left, times `min(1, (1200 / rating)^3)`.
 4. A stronger bot also keeps time in hand. The strength of this rule grows straight from nothing at 1200 (a bot as careless as people) to all of it at 2400:
    - it keeps a share of its base for the moves to come, up to 5% from 2400 on;
@@ -1657,7 +1657,7 @@ The arena's house bots (`src/services/house_bots.py`, task 39.135) take their pa
 
 **Simulated games lost on time with the model**, bot (people of its band). It is computed as
 `test_the_stronger_the_bot_the_rarer_its_loss_on_time` (`tests/test_bot_think_time.py`) computes it: 600 games per cell,
-seed 23, free moves (30 legal, 2 captures on offer, no book), each game as long as a game drawn from the people of the
+seed 23, free moves (30 legal, no book), each game as long as a game drawn from the people of the
 bot's band in that control.
 
 | Control | 1000 | 1400 | 1800 | 2200 | 2600 |
@@ -1686,3 +1686,20 @@ but runs out in 62% of games of 80 own moves and in all games of 90. People of i
 0.6% of their 1+0 games. In 3+0 the 2600 bot's limit is about 120-140 own moves; people play games that long in 0.01% of their
 games. `test_in_sudden_death_a_long_enough_game_runs_any_clock_out_at_the_shortest_move` names this limit. Lifting it
 would mean charging the bot's clock for its thinking only, not for the request.
+
+**Sharp positions (task 39.139).** The first model also moved the draw by the captures on offer: up by as much as 0.1
+where more than two were on offer, down in a quiet position. The simulation above plays free moves with two, the
+neutral number, so it never saw the rule act. In real play the rule made the bots slower than people:
+- The share is steep at the top of its distribution, so a draw moved up gains more time than one moved down loses.
+- A draw moved past the top quantile stays there. With six captures on offer, a move took the people's top share (their
+  99.5th percentile, two thirds of the clock or more in a 3+2 middlegame) in 10.5% of moves instead of 0.5%.
+- Over the positions of seeded random play, which keeps many captures on offer as a sharp middlegame does, the 1000 bot
+  ran out of time in 48% of 1+0 games (people of its band: 33.7%), 29% of 3+0 games (13.5%) and 23% of 3+2 games (8.2%).
+- On production, after the arena's house bots took the model (0.19.34, 23.12.2026), 5 of 9 arena games ended on time,
+  against 1 of about 230 before.
+
+The people's shares are of all their positions together, so the rule is gone: a position may make a move quicker (a
+forced move, a book move) but never slower. Over the same positions the 1000 bot now runs out in 34.2% of 1+0 games,
+13.7% of 3+0 games and 7.7% of 3+2 games. `test_over_the_positions_of_a_game_a_bot_runs_out_no_more_often_than_people`
+checks this, and `test_nothing_in_a_position_makes_a_bot_think_longer_than_the_people_draw` guards the class. A bot that
+thinks longer in sharp positions would need the people's data split by the captures on offer, with their total time kept.
