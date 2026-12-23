@@ -538,22 +538,26 @@ def test_a_save_answers_its_result_when_its_session_cannot_be_taken_back(client,
     assert next(g for g in state["games"] if g["id"] == game["id"])["result"] == "0-1"
 
 
-def _another_start_after_the_check(monkeypatch, user_id: int, other_game_id: int) -> None:
+def _another_start_after_the_check(monkeypatch, user_id: int, other_game_id: int) -> list[int]:
     """
     A start of another tournament's game on another device landing right after the save checked its session (task
     39.155): the player's one tournament session becomes that game's, as ladder.open_session in that start makes it.
+    Returns the list of games whose start landed, for the test to see the hook ran.
     """
     from src.api import bots
     from src.services import ladder
 
     real_check = bots._tournament_game_for_save
+    landed: list[int] = []
 
     async def replaced_after_the_check(*args, **kwargs):
         checked = await real_check(*args, **kwargs)
         await ladder.open_session(user_id, "custom:other", "white", scope="tournament", tournament_game_id=other_game_id)
+        landed.append(other_game_id)
         return checked
 
     monkeypatch.setattr(bots, "_tournament_game_for_save", replaced_after_the_check)
+    return landed
 
 
 def test_an_analysis_mark_survives_another_start_landing_during_the_save(client, token_user_1, test_user_1, monkeypatch):
@@ -565,10 +569,10 @@ def test_an_analysis_mark_survives_another_start_landing_during_the_save(client,
     ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
     assert client.post("/api/v1/analysis/position", json={"moves": []}, headers=auth(token_user_1)).status_code == 200
     other_game, _, _ = my_game(create(client, token_user_1))
-    _another_start_after_the_check(monkeypatch, test_user_1.id, other_game["id"])
+    landed = _another_start_after_the_check(monkeypatch, test_user_1.id, other_game["id"])
     saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
     assert saved.status_code == 200, saved.text
-    assert saved.json()["tournament_forfeit"] == "engine_analysis"
+    assert landed == [other_game["id"]] and saved.json()["tournament_forfeit"] == "engine_analysis"
 
 
 def test_an_honest_game_is_not_marked_by_a_session_another_start_opened(client, token_user_1, test_user_1, monkeypatch):
@@ -579,9 +583,9 @@ def test_an_honest_game_is_not_marked_by_a_session_another_start_opened(client, 
     assert start(client, token_user_1, t, game).status_code == 200
     ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
     other_game, _, _ = my_game(create(client, token_user_1))
-    _another_start_after_the_check(monkeypatch, test_user_1.id, other_game["id"])
+    landed = _another_start_after_the_check(monkeypatch, test_user_1.id, other_game["id"])
     saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
     assert saved.status_code == 200, saved.text
-    assert saved.json()["tournament_forfeit"] is None
+    assert landed == [other_game["id"]] and saved.json()["tournament_forfeit"] is None
     state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
     assert next(g for g in state["games"] if g["id"] == game["id"])["result"] == "0-1"

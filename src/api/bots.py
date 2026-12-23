@@ -922,7 +922,8 @@ async def _tournament_game_for_save(
     (task 39.155), as a ladder save takes its own: read again later it could be another game's - the player has one
     tournament session, and a start of another tournament's game on another device replaces it. Every mark of the game
     is in it already: each is written before the answer that could help the player (an analysis dependency, a bot reply),
-    so before the game's last move, and before this save was sent.
+    so before the game's last move, and before this save was sent. A mark a concurrent request writes after this read is
+    not seen: it cannot concern a game whose moves are already in the save.
     """
     assert payload.tournament_game_id is not None
     try:
