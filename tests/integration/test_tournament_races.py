@@ -20,7 +20,7 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 
 from src.core.errors import DomainError
 from src.models.arena import Arena, ArenaGame, ArenaPlayer
@@ -31,6 +31,7 @@ from src.models.user import User
 from src.services import arena as arena_service
 from src.services import tournaments
 from src.services.rating import classify_time_control
+from tests.lock_probe import another_waits_on_a_lock
 
 pytestmark = [
     pytest.mark.integration,
@@ -243,23 +244,20 @@ async def test_a_withdrawal_racing_a_restart_of_its_started_game_ends_every_game
     at_read, restarted = asyncio.Event(), asyncio.Event()
     real, held = tournaments.games_of, []
 
-    async def restart_waits_on_a_lock() -> bool:
-        async with pg() as probe:
-            return bool(await probe.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
-                                                " AND datname = current_database()")))
-
     async def holding_the_read(db, tid, **kwargs):
         rows = await real(db, tid, **kwargs)
         if not held:
             # The withdrawal's first read of the games: it goes on only once the restart has finished (nothing held
-            # it - the old order) or is seen waiting on a row lock (the withdrawal holds the player's row) - never on
-            # a timer, so a slow restart cannot make the test pass without the race.
+            # it - the old order) or is seen queued on a row lock (the withdrawal holds the player's row) - never on a
+            # timer, so a slow restart cannot make the test pass without the race.
             held.append(1)
             at_read.set()
-            deadline = asyncio.get_running_loop().time() + 10
-            while not restarted.is_set() and not await restart_waits_on_a_lock():
-                assert asyncio.get_running_loop().time() < deadline, "the restart neither finished nor waited"
-                await asyncio.sleep(0.05)
+            waited = asyncio.ensure_future(another_waits_on_a_lock(pg))
+            finished = asyncio.ensure_future(restarted.wait())
+            done, pending = await asyncio.wait({waited, finished}, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            assert finished in done or waited.result(), "the restart neither finished nor waited on a lock"
         return rows
 
     monkeypatch.setattr(tournaments, "games_of", holding_the_read)
