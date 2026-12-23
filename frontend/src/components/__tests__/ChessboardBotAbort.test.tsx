@@ -147,12 +147,12 @@ describe('aborting a ladder game before the first move', () => {
 
     it('a refused cancel keeps the game: another tab started a ladder game since (task 39.158)', async () => {
         const router = ladderRouter();
-        vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
             if (String(input).includes('/bots/ladder/abort')) {
                 return {ok: false, status: 409, json: async () => ({detail: {code: 'ladder_game_abort_unavailable',
                     message: 'x', params: {}}})} as Response;
             }
-            return router(input, init);
+            return router(input);
         }));
         resetFailures();
         await startLadderGameAndAbort();
