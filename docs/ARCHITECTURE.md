@@ -997,6 +997,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 | The layout does not break on a phone and in two languages (en, uk) | `frontend/e2e/layout.e2e.ts` |
 | Entry to an arena is open to any registered player (no selection by strength) | `tests/test_arena_groups.py` |
 | A re-read never drops an unflushed change, and the tests' sessions are production's | `tests/test_session_settings.py`, the `no_dropped_changes` guard of `tests/conftest.py` |
+| A request's background work (queueing tasks) finishes before a test reads it, as on the running server | `SettlingTestClient` of `tests/conftest.py`, `test_a_request_lets_the_queueing_it_started_in_the_background_finish` |
 
 ## 8. How to check for yourself
 

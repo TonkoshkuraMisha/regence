@@ -5,6 +5,7 @@ a repeated start and an unfair game are a loss, leaving the tournament, queueing
 """
 
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 
 import chess
@@ -18,6 +19,8 @@ API = "/api/v1/tournaments"
 SAVE = "/api/v1/bots/save-game"
 # Black mates: White moves first, so a game where the player has White loses and with Black wins.
 FOOLS_MATE = ["f2f3", "e7e5", "g2g4", "d8h4"]
+# A publish this slow (seconds) stands for a busy CI runner in the background-queueing test (task 39.159).
+SLOW_PUBLISH_S = 0.3
 
 
 def auth(token: str) -> dict:
@@ -228,6 +231,22 @@ def test_withdraw_from_knockout_eliminates_the_player(client, token_user_1):
 
 
 # --- A.1: bot games are not queued on every page poll ------------------------------------------
+
+def test_a_request_lets_the_queueing_it_started_in_the_background_finish(client, token_user_1, published_simulations,
+                                                                           monkeypatch):
+    # Task 39.159: a tournament request queues its bot games in the background. The request's own event loop closed
+    # after the answer and cancelled that task, so on a busy CI runner nothing was published (train 174). The test
+    # client now lets it finish: what it published is there with the answer. A slow publish stands for the busy runner.
+    from src.services import task_dispatch
+
+    def slow_publish(game_id: int) -> None:
+        time.sleep(SLOW_PUBLISH_S)
+        published_simulations.append(game_id)
+
+    monkeypatch.setattr(task_dispatch, "_publish_simulation", slow_publish)
+    create(client, token_user_1)
+    assert len(published_simulations) == 1
+
 
 @pytest.mark.asyncio
 async def test_polling_does_not_flood_the_queue(client, db_session, token_user_1, published_simulations):
