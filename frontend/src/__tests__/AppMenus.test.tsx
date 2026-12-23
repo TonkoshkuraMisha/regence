@@ -149,7 +149,8 @@ describe('App: profile menu', () => {
             fireEvent.click(everywhere);
         });
         expect(calls.some((c) => c.url.includes('/auth/logout-all') && c.method === 'POST')).toBe(true);
-        expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/);
+        // The board is a lazy chunk (task 48.10): the router keeps the old page until it has loaded, then goes home.
+        await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/));
     });
 });
 
