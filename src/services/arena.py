@@ -387,13 +387,8 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
         raise DomainError("event_late_entry_closed", round=late_rounds)
     check_entry(user)
     counts = await _family_counts(db, family_ids)
-    # A division already finished takes no one (task 39.145): a Swiss round finishes one left with fewer than two
-    # players, and a late entrant placed there would never get a game. Read under the root lock as a column query, so a
-    # division finished a moment ago counts even when this session already holds it.
-    finished = set((await db.execute(select(Arena.id).where(
-        Arena.id.in_(family_ids), Arena.finished_at.is_not(None)))).scalars())
     size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
-    target = next((a for a in family if a.id not in finished and counts.get(a.id, 0) < size), None)
+    target = await _division_with_room(db, family, counts, size)
     if cap is not None:
         if counts.get(family[0].id, 0) >= cap:
             raise DomainError("event_full", max=cap)
@@ -416,6 +411,26 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
     await db.commit()
     await db.refresh(player)
     return player
+
+
+async def _division_with_room(db: AsyncSession, family: list[Arena], counts: dict[int, int],
+                              size: int) -> Arena | None:
+    """
+    The first division of an arena family with room that is not finished, or None (task 39.145): a Swiss round
+    finishes a division left with fewer than two players (_open_round), and a late entrant placed there would never
+    get a game. join has already locked the root and read its finished_at. Another division is read with a key-share
+    lock: a round opening that holds its row (advance_swiss, FOR UPDATE) is waited for and its finish seen, and one
+    that comes later waits for this entry and counts it. The entry's foreign key takes the same lock on its division
+    anyway, so the read adds no new wait.
+    """
+    for division in family:
+        if counts.get(division.id, 0) >= size:
+            continue
+        if division is not family[0] and await db.scalar(select(Arena.finished_at).where(
+                Arena.id == division.id).with_for_update(read=True, key_share=True)) is not None:
+            continue
+        return division
+    return None
 
 
 def check_match_entry(arena: Arena, user: User, now: datetime) -> None:
