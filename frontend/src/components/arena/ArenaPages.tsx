@@ -429,7 +429,11 @@ export function ArenaPage() {
                                     } : {})}>
                                     <td>{s.place ?? ''}</td>
                                     <td><div className="flex items-center gap-2">
-                                        {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-16 shrink-0"/>}
+                                        {/* Every row keeps the status slot - a bot's or a hidden status's stays empty - so the
+                                            names stand in one column (owner request 23.12.2026). */}
+                                        <span className="w-16 shrink-0 flex" data-testid="arena-status-slot">
+                                            {!s.bot && s.username && <PresenceDot username={s.username}/>}
+                                        </span>
                                         {playerLabel(s.username, t)}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}{s.provisional && <span title={t('nav.provisional')}>?</span>}</span>
                                         {conferenceKey(s.conference) && (
                                             <span className="text-xs text-amber-300/80" data-testid={`arena-conf-${s.username}`}

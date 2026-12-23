@@ -954,7 +954,9 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   session goes, the tournament game becomes unstarted; `abort_too_late` once the player has moved; a tournament cancel
   with nothing to cancel is refused with a code - `tournament_game_closed`, `tournament_game_not_started`,
   `tournament_game_abort_unavailable` (started, its session gone) - since the
-  board shows any success as a cancelled game, and its game check is under the WATCH it removes under, task 39.156). On the left — the "New game" button (a step-by-step window
+  board shows any success as a cancelled game, and its game check is under the WATCH it removes under, task 39.156; the
+  start and the cancel refuse a game of another tournament than the one in their address before acting on it, task
+  39.160). On the left — the "New game" button (a step-by-step window
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
   the board on a narrow screen and at the top and the bottom of the right column from 1280 px (`useMediaQuery`,

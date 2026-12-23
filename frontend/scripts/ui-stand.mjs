@@ -17,7 +17,8 @@
 // page opened during the live game), --click (data-testids clicked in order before the shot, comma-separated), --idle (no live game: the hall as a
 // player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
-// running arena, whose page is --path /arenas/42, and the data of /arenas, /conferences, /teams, /leaderboard and /watch), --tournament (a tournament with bots where the player's game waits, at
+// running arena, whose page is --path /arenas/42 with house bots among the players, the data of /arenas, /conferences,
+// /teams, /leaderboard and /watch, and the players' status dots), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
 // config/siteSkin.ts: classic, calm, forest, ...; task 48.21). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
@@ -64,10 +65,15 @@ const HALL_ARENA = {id: 42, schedule_key: null, format: 'arena', status: 'runnin
 const ARENA_NAMES = ['Kosh_from_Vorlon', 'Morphy_fan', 'Tal1960', 'KarpovMisha356', 'Rubinstein_rook', 'Nimzo_lover',
     'Capa_endgame', 'Petrosian_wall', 'Botvinnik_plan', 'Alekhine_storm', 'Lasker_psych', 'Steinitz_old', 'Chigorin_fan',
     'Zukertort_1886', 'Andersen_gambit', 'Philidor_pawns', 'Paulsen_def', 'Reti_hyper'];
+/** House bots play in the arenas (HOUSE_BOTS): unranked rows, no place and no status dot, among the people. */
+const HOUSE_BOT_ROWS = ['QueenBot_C', 'KingBot_C', 'PawnBot_C'].map((username, i) => ({place: null, username, bot: true,
+    score: 26 - i * 5, games: 4, wins: 3 - i, fire: i === 0, rating: 1740 + i * 130, performance: 1458 + i * 60,
+    sheet: [2, 0, 2, 2].slice(0, 4 - i), fire_sheet: [false, false, false, false]}));
 const HALL_ARENA_DETAIL = {...HALL_ARENA, berserk: true, tiebreaks: ['performance'],
     standings: ARENA_NAMES.map((username, i) => ({place: i + 1, username, score: 24 - i, games: 9 - (i % 4), wins: 7 - (i % 5),
         fire: i < 3, rating: 1720 - i * 18, performance: 1800 - i * 20, sheet: [2, 2, 0, 4, 2].slice(0, 5 - (i % 3)),
-        fire_sheet: [false, true, false, true, false]})),
+        fire_sheet: [false, true, false, true, false]}))
+        .flatMap((row, i) => (i % 3 === 0 && HOUSE_BOT_ROWS[i / 3] ? [HOUSE_BOT_ROWS[i / 3], row] : [row])),
     summary: {players: 18, average_rating: 1560, games: 74, moves: 3120, white_wins: 31, black_wins: 28, draws: 15,
         berserk_rate: 0.12},
     me: {username: 'KarpovMisha356', joined: true, waiting: false, current_game_id: null}};
@@ -78,6 +84,10 @@ const HALL_ARENA_CHAT = {can_write: true, lines: ARENA_NAMES.slice(0, 9).map((fr
  *  opponent leading, a won and a drawn game between them. */
 const GAME_ARENA_DETAIL = {...HALL_ARENA_DETAIL, id: 3, me: {username: 'KarpovMisha356', joined: true, waiting: false,
     current_game_id: 77, versus: {username: 'Kosh_from_Vorlon', mine: 1.5, theirs: 0.5}}};
+/** --hall: the players' status dots (GET /social/presence, task 44.1) - online, playing and offline in turn, keyed by the
+ *  lower-case names the client asks. */
+const PRESENCE = {players: Object.fromEntries(ARENA_NAMES.map((username, i) => [username.toLowerCase(),
+    {status: ['online', 'playing', 'offline'][i % 3], game_id: i % 3 === 1 ? 900 + i : null}]))};
 /** --hall: games of players against bots for the Watch page (GET /watch/bot-games, open --path /watch). */
 const BOT_GAMES = ARENA_NAMES.slice(0, 9).map((username, i) => ({username, bot_id: ['morphy', 'tal', 'capablanca'][i % 3],
     player_color: i % 2 ? 'black' : 'white', fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
@@ -154,7 +164,8 @@ await page.route('**/api/v1/**', (route) => {
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
-            '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT} : {}),
+            '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT,
+            '/social/presence': PRESENCE} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
         ...(opt['arena-over'] || opt.arena ? {'/arenas/3': GAME_ARENA_DETAIL, '/arenas/3/chat': HALL_ARENA_CHAT} : {}),
     };
