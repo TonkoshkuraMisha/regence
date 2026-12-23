@@ -419,7 +419,9 @@ For each section: what it does → files → where the data comes from → how i
   fair-play session (`ladder.py`, scope `tournament`; one per player, however many tournaments they play). Whatever
   closes games - a save, a forfeit, a withdrawal, or a start that finds its game closed meanwhile - takes the session
   back after its commit, and only while it is one of those games' (`tournaments.take_back_sessions` over
-  `ladder.clear_game_session`, tasks 39.153 and 39.154): a postponed game of another tournament keeps its own.
+  `ladder.clear_game_session`, tasks 39.153 and 39.154): a postponed game of another tournament keeps its own. A save
+  takes every fair-play mark (engine help, the bot replies the server gave) from the session it checked belongs to its
+  game, never from a later read that a start of another game may have replaced (task 39.155).
 - **Career** (`tournament_career.py`) — a ladder of ready-made tournaments of increasing strength. **"Time Machine"**
   (`time_machine.py`, 50 tournaments) — famous tournaments of the past with the full historical field plus the player;
   the fields and the real results are checked against open sources by the scripts in `scripts/dev/time_machine/` (the

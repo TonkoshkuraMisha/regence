@@ -536,3 +536,52 @@ def test_a_save_answers_its_result_when_its_session_cannot_be_taken_back(client,
     assert f"tournament games [{game['id']}]: the fair-play session of user {test_user_1.id} not taken back" in caplog.text
     state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
     assert next(g for g in state["games"] if g["id"] == game["id"])["result"] == "0-1"
+
+
+def _another_start_after_the_check(monkeypatch, user_id: int, other_game_id: int) -> None:
+    """
+    A start of another tournament's game on another device landing right after the save checked its session (task
+    39.155): the player's one tournament session becomes that game's, as ladder.open_session in that start makes it.
+    """
+    from src.api import bots
+    from src.services import ladder
+
+    real_check = bots._tournament_game_for_save
+
+    async def replaced_after_the_check(*args, **kwargs):
+        checked = await real_check(*args, **kwargs)
+        await ladder.open_session(user_id, "custom:other", "white", scope="tournament", tournament_game_id=other_game_id)
+        return checked
+
+    monkeypatch.setattr(bots, "_tournament_game_for_save", replaced_after_the_check)
+
+
+def test_an_analysis_mark_survives_another_start_landing_during_the_save(client, token_user_1, test_user_1, monkeypatch):
+    # Task 39.155: an engine analysis during a tournament game is a loss even when a start of another tournament's game
+    # replaces the player's session while the save runs - the save takes its marks from the session it checked.
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    assert start(client, token_user_1, t, game).status_code == 200
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
+    assert client.post("/api/v1/analysis/position", json={"moves": []}, headers=auth(token_user_1)).status_code == 200
+    other_game, _, _ = my_game(create(client, token_user_1))
+    _another_start_after_the_check(monkeypatch, test_user_1.id, other_game["id"])
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tournament_forfeit"] == "engine_analysis"
+
+
+def test_an_honest_game_is_not_marked_by_a_session_another_start_opened(client, token_user_1, test_user_1, monkeypatch):
+    # Task 39.155: the bot's replies are checked against the session the save checked. Read from the session another
+    # start opened meanwhile (no replies in it), every bot move would look unverified, and an honest win a loss.
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    assert start(client, token_user_1, t, game).status_code == 200
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
+    other_game, _, _ = my_game(create(client, token_user_1))
+    _another_start_after_the_check(monkeypatch, test_user_1.id, other_game["id"])
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tournament_forfeit"] is None
+    state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
+    assert next(g for g in state["games"] if g["id"] == game["id"])["result"] == "0-1"

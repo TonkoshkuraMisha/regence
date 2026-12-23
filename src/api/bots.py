@@ -21,6 +21,8 @@ not
   on the client, so the server takes the side with the fallen flag from the submitted result
   (resolve_bot_game_outcome). Saving updates the ladder
   (src/services/ladder.py), the tournament (src/services/tournaments.py) and the bot's memory (src/services/bots/memory.py).
+  A counted save (ladder, tournament) takes every fair-play mark from the session it checked belongs to the game - one
+  read, not a later one another start may have replaced (task 39.155).
 * In the users table every bot has its own row with a marker instead of a password - one cannot log in as a bot; workshop
   opponents play under the shared row CUSTOM_BOT_USERNAME, and the personality name is stored in games.personality_name.
 """
@@ -913,9 +915,15 @@ async def _already_saved(db: AsyncSession, user_id: int, save_id: str) -> BotGam
 
 async def _tournament_game_for_save(
         db: AsyncSession, user: User, payload: BotGameSaveRequest,
-) -> tournament_service.PlayerGame:
-    """The player's tournament game that the game being saved corresponds to: opponent, colour and time control - as in the
-    tournament."""
+) -> tuple[tournament_service.PlayerGame, ladder_service.LadderSession]:
+    """
+    The player's tournament game that the game being saved corresponds to (opponent, colour and time control - as in the
+    tournament) and its fair-play session. The save takes every fair-play mark from this session, the one checked here
+    (task 39.155), as a ladder save takes its own: read again later it could be another game's - the player has one
+    tournament session, and a start of another tournament's game on another device replaces it. Every mark of the game
+    is in it already: each is written before the answer that could help the player (an analysis dependency, a bot reply),
+    so before the game's last move, and before this save was sent.
+    """
     assert payload.tournament_game_id is not None
     try:
         played = await tournament_service.player_game(db, user, payload.tournament_game_id)
@@ -934,7 +942,7 @@ async def _tournament_game_for_save(
     if session is None or session.tournament_game_id != played.game.id:
         # A tournament game is started via POST /tournaments/{id}/games/{game_id}/start (task A.2).
         raise ApiError(409, "tournament_game_not_started")
-    return played
+    return played, session
 
 
 async def _resolve_personality_for_save(
@@ -1018,7 +1026,10 @@ async def save_bot_game(
         raise ApiError(404, "bot_not_found", bot_id=payload.bot_id)
     personality_name, personality_elo = await _resolve_personality_for_save(db, current_user, payload)
     ladder_game = await _ladder_game_for_save(current_user, payload) if payload.ladder else None
-    tournament_game = await _tournament_game_for_save(db, current_user, payload) if payload.tournament_game_id else None
+    tournament_game: tournament_service.PlayerGame | None = None
+    tournament_session: ladder_service.LadderSession | None = None
+    if payload.tournament_game_id:
+        tournament_game, tournament_session = await _tournament_game_for_save(db, current_user, payload)
 
     if payload.player_color not in ("white", "black"):
         raise ApiError(400, "invalid_player_color")
@@ -1050,8 +1061,7 @@ async def save_bot_game(
     if ladder_game is not None:
         counted_session, bot_base_ms = ladder_game[0], ladder_game[0].base_time_ms
     elif tournament_game is not None:
-        counted_session = await ladder_service.get_session(user_id, "tournament")
-        bot_base_ms = tournament_game.game.base_time_ms
+        counted_session, bot_base_ms = tournament_session, tournament_game.game.base_time_ms
     server_mark = _counted_game_mark(counted_session, bot_base_ms, payload, result, termination)
     # The standard setup submitted as FEN is not a "custom position".
     start_fen = None if is_standard_start(final_board) else final_board.root().fen()
@@ -1139,8 +1149,7 @@ async def save_bot_game(
     rating_change = None
     if tournament_game is not None:
         # An engine hint, analysis, takeback or mentor during a tournament game is a loss (task A.2):
-        # an "uncounted" game cannot exist in a tournament.
-        tournament_session = await ladder_service.get_session(current_user.id, "tournament")
+        # an "uncounted" game cannot exist in a tournament. The marks come from the session the save checked (task 39.155).
         tournament_forfeit = (
             server_mark or (tournament_session.assisted if tournament_session else None)
             or ("coach" if payload.assisted else None)
