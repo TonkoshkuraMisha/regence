@@ -19,6 +19,7 @@ through GuardedSession in every session factory (task 39.152); its tests pin tha
 import inspect
 import logging
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -211,6 +212,37 @@ async def test_a_session_refresh_that_drops_a_change_fails_the_test(db_session, 
     await db_session.refresh(test_user_1, with_for_update=True)
     assert test_user_1.blitz_rating == 1200  # the class the guard is for: the change is gone
     assert dropped_rereads == ["User (blitz_rating) at unknown"]  # no line of src/ made this re-read
+
+
+async def test_a_session_refresh_that_drops_a_change_names_its_line(client, token_user_1, test_user_1, db_session,
+                                                                     dropped_rereads):
+    # As for a populate_existing read, the report names the src/ line of the refresh: here the withdrawal's lock re-read
+    # meeting a mark set before it and never flushed - the loss of task 39.146.
+    from src.models.tournament import Tournament
+    from src.services import tournaments
+    from tests.test_tournament_play import create
+
+    source, first_line = inspect.getsourcelines(tournaments.withdraw)
+    refresh_line = first_line + next(n for n, line in enumerate(source) if "refresh(tournament" in line)
+    tournament = await db_session.get(Tournament, create(client, token_user_1)["id"])
+    tournament.withdrawn_at = datetime.now(UTC)
+    await tournaments.withdraw(db_session, test_user_1, tournament)
+    assert dropped_rereads == [f"Tournament (withdrawn_at) at src/services/tournaments.py:{refresh_line}"]
+
+
+async def test_a_failing_guard_never_fails_a_session_refresh(db_session, test_user_1, dropped_rereads, caplog,
+                                                              monkeypatch):
+    from src.db import reread_guard
+
+    def broken_site():
+        raise RuntimeError("the frame walk broke")
+
+    monkeypatch.setattr(reread_guard, "reread_site", broken_site)
+    test_user_1.blitz_rating = 2999
+    with caplog.at_level(logging.ERROR, logger="src.db.reread_guard"):
+        await db_session.refresh(test_user_1, with_for_update=True)
+    assert test_user_1.blitz_rating == 1200   # the refresh ran and read the stored row
+    assert "The re-read guard could not check a refreshed User" in caplog.text
 
 
 def test_every_session_factory_hands_session_refresh_to_the_guard():

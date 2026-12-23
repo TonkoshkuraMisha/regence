@@ -108,12 +108,15 @@ drill — `docs/RESEARCH.md#chess-data-how-games-positions-and-players-are-store
 (`src/services/game_record.py`), and which `users` rows are live, ranked or archive players is decided by
 `src/services/player_kinds.py` (the `is_bot` and `is_archive` flags).
 
-**Sessions (tasks 39.140, 39.150).** Every API session comes from `make_session_factory` (`src/db/session.py`): no
-autoflush, and objects stay readable after a commit. So a locked re-read (`populate_existing`) of a row the session has
+**Sessions (tasks 39.140, 39.150, 39.152).** Every API session comes from `make_session_factory` (`src/db/session.py`):
+no autoflush, and objects stay readable after a commit. So a locked re-read (`populate_existing`) of a row the session has
 already changed drops that change unless the code flushes first - the P0 of 23.12, where a password change answered
-success and stored nothing. `src/db/reread_guard.py` reports every such drop through SQLAlchemy's `refresh` event:
-production logs it as an error (the model, the attribute names and the line, never the values), and a test fails on it.
-The tests build all their sessions with the same factory; Celery tasks open their own with autoflush on.
+success and stored nothing. `src/db/reread_guard.py` reports every such drop: a `populate_existing` read through
+SQLAlchemy's `refresh` event, and a `Session.refresh` - which expires the object first, so the event sees nothing -
+through `GuardedSession`, the session class of every factory, which checks before the expiry. Production logs a drop as
+an error (the model, the attribute names and the line, never the values), and a test fails on it. The tests build all
+their sessions with the same factory; Celery tasks open their own with autoflush on (`_task_sessions` in
+`src/worker/tasks.py`, also `GuardedSession`).
 
 ### Redis (what lives briefly or must be shared by several API processes)
 
