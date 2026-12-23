@@ -11,8 +11,8 @@ import asyncio
 
 import fakeredis.aioredis
 import pytest
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from src.db.session import make_session_factory
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services import game_state as game_state_module
@@ -139,7 +139,7 @@ async def test_the_first_start_only_writes_the_heartbeat(clock, real_redis):
 
 async def test_a_game_recovered_from_the_database_restarts_the_movers_clock(
         clock, real_redis, db_session, monkeypatch):
-    monkeypatch.setattr(game_state_module, "AsyncSessionLocal", async_sessionmaker(db_session.bind, expire_on_commit=False))
+    monkeypatch.setattr(game_state_module, "AsyncSessionLocal", make_session_factory(db_session.bind))
     white = User(username="w_outage", hashed_password="pw", bullet_rating=1500, blitz_rating=1500,
                  rapid_rating=1500, classical_rating=1500)
     black = User(username="b_outage", hashed_password="pw", bullet_rating=1500, blitz_rating=1500,

@@ -53,9 +53,12 @@ def _now() -> datetime:
 async def _simul(db: AsyncSession, simul_id: int, *, lock: bool = False) -> Simul:
     """
     The simul by id, or simul_not_found. lock: read it fresh with its row locked until the transaction ends - every
-    change of a simul takes this lock first (module docstring).
+    change of a simul takes this lock first (module docstring). Pending changes are flushed before that re-read, which
+    would drop them otherwise (sessions do not autoflush, task 39.150): finish locks the simul after its last drawn
+    board may have closed it (correspondence._close_simul_if_done), and the lock order stays boards, then the simul.
     """
     if lock:
+        await db.flush()
         simul: Simul | None = (await db.execute(
             select(Simul).where(Simul.id == simul_id).with_for_update(),
             execution_options={"populate_existing": True})).scalar_one_or_none()
