@@ -166,3 +166,18 @@ async def test_a_dropped_change_names_its_reread_and_production_logs_no_value(
     assert dropped_rereads == [f"User (hashed_password) at src/api/websockets.py:{reread_line}"]
     assert f"User (hashed_password) at src/api/websockets.py:{reread_line}" in caplog.text
     assert SECRET_HASH not in caplog.text
+
+
+async def test_a_failing_guard_never_fails_the_query(db_session, test_user_1, dropped_rereads, caplog, monkeypatch):
+    from src.api.websockets import _fresh_current_user
+    from src.db import reread_guard
+
+    def broken_site():
+        raise RuntimeError("the frame walk broke")
+
+    monkeypatch.setattr(reread_guard, "reread_site", broken_site)
+    test_user_1.blitz_rating = 2999
+    with caplog.at_level(logging.ERROR, logger="src.db.reread_guard"):
+        fresh = await _fresh_current_user(db_session, test_user_1)
+    assert fresh is test_user_1 and fresh.blitz_rating == 1200   # the query answered, with the stored row
+    assert "The re-read guard could not check a refreshed User" in caplog.text

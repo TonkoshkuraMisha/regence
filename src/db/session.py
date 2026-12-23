@@ -68,6 +68,7 @@ engine = create_async_engine(
 )
 instrument_engine(engine)
 
+
 def make_session_factory(bind: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     """
     A session factory with the options every API session runs with. The tests build theirs with it too (task 39.150), so

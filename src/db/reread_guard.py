@@ -9,8 +9,10 @@ flushed, and the commit then stores nothing for it: a password change answered s
 SQLAlchemy announces each re-read of an object the session already holds with the "refresh" instance event, before it
 records the re-read values as the object's new state. The attributes still listed in the object's committed_state at that
 moment are the pending changes the re-read has just overwritten; dropped_changes names them. A plain re-select without
-populate_existing, a re-read after a flush and Session.refresh (which expires the object first) report none. Code that
-re-reads a row it may have changed flushes first (email_links._lock_player).
+populate_existing, a re-read after a flush and Session.refresh (which expires the object first) report none. An
+assignment of the value an attribute already held is reported too: once the re-read has overwritten it, the event cannot
+tell it from a change, and the same cure - a flush before the re-read - clears both. Code that re-reads a row it may have
+changed flushes first (email_links._lock_player, simuls._simul).
 
 Two listeners use it: production's, registered in src/db/session.py, logs each drop as an error - the model, the
 attribute names and the src/ line of the re-read, never the values (a password hash is one) - so a path no test covers
@@ -77,9 +79,13 @@ def log_dropped_changes(target: object, context: object, attrs: Iterable[str] | 
     """
     Production's "refresh" listener: a re-read that dropped changes is an error in the log, and so in Sentry. It names
     the model, the attributes and the line - never the values. The data is already lost by then; the log is how a path
-    without a test is found and fixed (a flush before its re-read).
+    without a test is found and fixed (a flush before its re-read). It runs inside every query that refreshes an object,
+    so a failure of this diagnostic itself is logged and the query goes on: a report must never fail a player's request.
     """
-    dropped = dropped_changes(target, attrs)
-    if dropped:
-        logger.error("A re-read dropped unflushed changes of %s (%s) at %s: flush before re-reading a changed row",
-                     type(target).__name__, ", ".join(sorted(dropped)), reread_site())
+    try:
+        dropped = dropped_changes(target, attrs)
+        if dropped:
+            logger.error("A re-read dropped unflushed changes of %s (%s) at %s: flush before re-reading a changed row",
+                         type(target).__name__, ", ".join(sorted(dropped)), reread_site())
+    except Exception:
+        logger.exception("The re-read guard could not check a refreshed %s; the query goes on", type(target).__name__)
