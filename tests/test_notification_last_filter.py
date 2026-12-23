@@ -98,7 +98,11 @@ async def test_a_comment_from_a_player_who_blocked_the_author_is_kept_but_not_an
 async def test_a_simul_start_skips_the_notice_to_an_entrant_who_blocked_the_host(client, token_user_1, token_user_2,
                                                                                  test_user_1, test_user_2,
                                                                                  db_session):
-    """The real path (POST /simuls/{id}/start): every board is made; only the blocked entrant gets no notice."""
+    """
+    The real path (POST /simuls/{id}/start): the entrant who blocked the host gets no notice - and, since task 39.147
+    (cold audit 23.12.2026), no board either: a block in either direction closes everything between two players, and
+    keeps them apart in a player's own event (owner clarification of 15.12.2026, task 47.3c; join already refused it).
+    """
     from src.core.security import create_user_token
     from src.models.user import User
     third = User(username="player3", hashed_password="x")
@@ -112,6 +116,6 @@ async def test_a_simul_start_skips_the_notice_to_an_entrant_who_blocked_the_host
     db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
     await db_session.commit()
     started = client.post(f"/api/v1/simuls/{simul['id']}/start", headers=headers).json()
-    assert started["status"] == "running" and len(started["boards"]) == 2
+    assert started["status"] == "running" and [board["opponent"] for board in started["boards"]] == ["player3"]
     addressees = (await db_session.execute(select(Notification.user_id).where(Notification.kind == "simul_started")))
     assert addressees.scalars().all() == [third.id]
