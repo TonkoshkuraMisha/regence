@@ -357,10 +357,10 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
         raise DomainError("arena_pairing_closed")
     from src.services import conferences
 
-    # One join at a time per arena family (task 42.8): the root row lock serialises the "first non-full division or a new
-    # one" choice and the "already a participant" check, so two joins on a full division open two numbered divisions and
-    # a double click gives one entry instead of a unique-key error. Held until this transaction ends: the commit below,
-    # or - for an existing entry or a refusal - the end of the request's session.
+    # One join at a time per arena family (task 42.8): the root row lock serialises the "first non-full, unfinished
+    # division or a new one" choice and the "already a participant" check, so two joins on a full division open two
+    # numbered divisions and a double click gives one entry instead of a unique-key error. Held until this transaction
+    # ends: the commit below, or - for an existing entry or a refusal - the end of the request's session.
     if await db.scalar(select(Arena.id).where(Arena.id == (arena.parent_id or arena.id)).with_for_update()) is None:
         # Removed from the schedule a moment ago by ensure_schedule (it had nobody yet), under this same lock.
         raise DomainError("arena_not_found")
@@ -388,12 +388,13 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
         raise DomainError("event_late_entry_closed", round=late_rounds)
     check_entry(user)
     counts = await _family_counts(db, family_ids)
-    size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
-    target = await _division_with_room(db, family, counts, size)
     if cap is not None:
         if counts.get(family[0].id, 0) >= cap:
             raise DomainError("event_full", max=cap)
-        target = family[0]
+        target: Arena | None = family[0]
+    else:
+        size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
+        target = await _division_with_room(db, family, counts, size)
     if target is None:
         root = family[0]
         # Both sides of a conference match (task 39.145): without the opponent conference a match's next division
@@ -421,8 +422,9 @@ async def _division_with_room(db: AsyncSession, family: list[Arena], counts: dic
     finishes a division left with fewer than two players (_open_round), and a late entrant placed there would never
     get a game. join has already locked the root and read its finished_at. Another division is read with a key-share
     lock: a round opening that holds its row (advance_swiss, FOR UPDATE) is waited for and its finish seen, and one
-    that comes later waits for this entry and counts it. The entry's foreign key takes the same lock on its division
-    anyway, so the read adds no new wait.
+    that comes later waits for this entry and counts it. The entry's foreign key takes the same lock on the division it
+    enters anyway, so there the read adds no new wait; a finished division it passes may make it wait for an award
+    transaction that holds that row (arena_awards), which waits on nothing join holds.
     """
     for division in family:
         if counts.get(division.id, 0) >= size:
