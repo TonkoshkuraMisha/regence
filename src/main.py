@@ -16,7 +16,8 @@ The API entry point: assembles the FastAPI application and connects all routes.
   balancer use it to decide whether the instance can be loaded. It also reports the engine binary and the drain
   (task 35.10) without failing on them: a drain keeps serving the running games, and the engine is needed only by
   bots and analysis. /metrics - Prometheus metrics, not published outside through nginx.
-* Shutdown (SIGTERM): uvicorn stops taking connections and waits up to --timeout-graceful-shutdown (Dockerfile); the
+* Shutdown (SIGTERM): the process refuses new connections at once (src/serve.py, task 39.138) and waits up to
+  timeout_graceful_shutdown for the open requests; the
   WebSockets are closed with 1012 "service restart" so the clients reconnect to the new process at once. The deploy
   steps with the drain - DEPLOY.md.
 """
