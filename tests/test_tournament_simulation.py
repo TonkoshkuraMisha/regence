@@ -258,11 +258,12 @@ async def test_the_share_is_counted_on_fresh_rows_not_on_games_the_session_alrea
     from datetime import UTC, datetime
 
     from sqlalchemy import update
-    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.session import make_session_factory
 
     _knockout(client, token_user_1)
     tournament_id = await db_session.scalar(select(Tournament.id))
-    other = AsyncSession(db_session.bind, expire_on_commit=False)
+    other = make_session_factory(db_session.bind)()
     async with other:
         await other.execute(update(TournamentGame).values(queued_at=None))
         await other.commit()

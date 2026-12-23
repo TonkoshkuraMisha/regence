@@ -9,8 +9,8 @@ import time
 
 import fakeredis.aioredis
 import pytest
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from src.db.session import make_session_factory
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services.game_state import ABANDON_TIMEOUT_MS, evaluate_clock_expiry, state_manager
@@ -96,7 +96,7 @@ async def test_finish_game_with_stale_session_does_not_double_rate(real_redis, d
     """
     game, white, black = await _make_game(db_session)
     # Factory on the same test engine (conftest cannot be imported directly: that would create a copy of it).
-    TestSessionLocal = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    TestSessionLocal = make_session_factory(db_session.bind)
 
     async with TestSessionLocal() as stale_session:
         stale_game = await stale_session.get(Game, game.id)

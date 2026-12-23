@@ -2,7 +2,8 @@
 """
 Shared fixtures for integration tests on a real PostgreSQL: an empty schema built from the models for each test and a
 session factory without a connection pool (each competing session has its own connection, otherwise the races are fake),
-and a real Redis (TEST_REDIS_URL) put in place of the in-memory mock - real WATCH/MULTI.
+and a real Redis (TEST_REDIS_URL) put in place of the in-memory mock - real WATCH/MULTI. The sessions take production's
+options (make_session_factory, task 39.150): a race proved here is proved for the API's sessions.
 The database address is the TEST_DATABASE_URL variable (set in CI by .github/workflows/ci.yml); without it the
 module tests are skipped by their own skipif marker.
 """
@@ -11,9 +12,10 @@ import os
 
 import pytest
 import redis.asyncio as redis_asyncio
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from src.db.session import make_session_factory
 from src.models.base import Base
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL")
@@ -27,7 +29,7 @@ async def pg():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
-    yield async_sessionmaker(engine, expire_on_commit=False)
+    yield make_session_factory(engine)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()

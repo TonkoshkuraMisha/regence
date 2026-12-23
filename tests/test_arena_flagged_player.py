@@ -72,6 +72,7 @@ async def test_swiss_round_leaves_out_a_flagged_player(db_session, test_user_1, 
         await arena.join(db_session, item, user)
     await _flag(db_session, third)
     item.starts_at = now - timedelta(minutes=1)
+    await db_session.commit()  # stored before the round task runs, as in production (task 39.150)
     await arena.advance_swiss(db_session, item)
     await db_session.commit()
     [game] = (await db_session.execute(select(ArenaGame).where(ArenaGame.arena_id == item.id))).scalars().all()
@@ -90,6 +91,7 @@ async def test_lonely_honest_player_ends_the_swiss(db_session, test_user_1, test
         await arena.join(db_session, item, user)
     await _flag(db_session, test_user_2)
     item.starts_at = now - timedelta(minutes=1)
+    await db_session.commit()  # stored before the round task runs, as in production (task 39.150)
     await arena.advance_swiss(db_session, item)
     await db_session.commit()
     assert item.finished_at is not None
@@ -114,6 +116,7 @@ async def test_match_board_with_a_flagged_player_gets_no_game(db_session, test_u
         await arena.join(db_session, item, user)
     await _flag(db_session, western2)
     item.starts_at = now - timedelta(minutes=1)
+    await db_session.commit()  # stored before the round task runs, as in production (task 39.150)
     await arena.advance_swiss(db_session, item)
     await db_session.commit()
     games = (await db_session.execute(select(ArenaGame).where(ArenaGame.arena_id == item.id))).scalars().all()
@@ -134,6 +137,7 @@ async def test_match_with_no_board_left_to_play_ends(db_session, test_user_1, te
         await arena.join(db_session, item, user)
     await _flag(db_session, test_user_2)
     item.starts_at = now - timedelta(minutes=1)
+    await db_session.commit()  # stored before the round task runs, as in production (task 39.150)
     await arena.advance_swiss(db_session, item)
     await db_session.commit()
     # The only board has a flagged player: the match ends at once instead of an empty round nothing would advance.

@@ -4,9 +4,9 @@ Matchmaking: fresh rating from the DB, the rating range, a ban on a second simul
 """
 
 import pytest
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from src.core.config import settings
+from src.db.session import make_session_factory
 from src.models.game import Game
 from src.models.user import User
 from src.services.game_state import state_manager
@@ -34,7 +34,7 @@ async def test_stale_session_sees_fresh_rating(db_session):
 
     (user,) = await _users(db_session, 1500)
 
-    other = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    other = make_session_factory(db_session.bind)
     async with other() as session:
         (await session.get(User, user.id)).blitz_rating = 1700
         await session.commit()
@@ -45,7 +45,7 @@ async def test_stale_session_sees_fresh_rating(db_session):
 
 async def test_game_record_uses_fresh_ratings(db_session):
     white, black = await _users(db_session, 1500, 1600)
-    other = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    other = make_session_factory(db_session.bind)
     async with other() as session:
         (await session.get(User, white.id)).blitz_rating = 1555
         await session.commit()

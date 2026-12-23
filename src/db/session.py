@@ -10,16 +10,20 @@ get a session:
   action, otherwise a pool connection would be busy all the time the player's tab is open.
 
 Celery background tasks create their own engine for each task (src/worker/tasks.py). end_reads frees a request's
-connection before slow work that needs no database.
+connection before slow work that needs no database. make_session_factory holds the session options; the tests build their
+sessions with it, and a listener logs every re-read that drops an unflushed change (task 39.150).
 """
 
 from collections.abc import AsyncIterator
 
+from sqlalchemy import event
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from src.core.config import settings
 from src.core.observability import instrument_engine
+from src.db.reread_guard import log_dropped_changes
+from src.models.base import Base
 
 
 def server_settings() -> dict[str, str]:
@@ -64,14 +68,23 @@ engine = create_async_engine(
 )
 instrument_engine(engine)
 
-# The session factory. expire_on_commit=False: objects stay readable after commit - WebSocket handlers
-# release the connection before sending the reply and keep using the already loaded data.
-AsyncSessionLocal = async_sessionmaker(
-    bind=engine,
-    autoflush=False,
-    autocommit=False,
-    expire_on_commit=False,
-)
+def make_session_factory(bind: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """
+    A session factory with the options every API session runs with. The tests build theirs with it too (task 39.150), so
+    a query flushes and re-reads in a test exactly as it does here; tests/test_session_settings.py checks it.
+
+    autoflush=False: a query does not write pending changes first, so a re-read of a changed row with populate_existing
+    drops the change unless the code flushes before it (task 39.140; src/db/reread_guard.py logs every such drop, and
+    the tests fail on one). expire_on_commit=False: objects stay readable after commit - WebSocket handlers release the
+    connection before sending the reply and keep using the already loaded data.
+    """
+    return async_sessionmaker(bind=bind, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+AsyncSessionLocal = make_session_factory(engine)
+
+# A re-read that drops an unflushed change of any model is logged as an error (task 39.150, src/db/reread_guard.py).
+event.listen(Base, "refresh", log_dropped_changes, propagate=True)
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:

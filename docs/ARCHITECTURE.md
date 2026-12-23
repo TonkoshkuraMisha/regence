@@ -108,6 +108,13 @@ drill — `docs/RESEARCH.md#chess-data-how-games-positions-and-players-are-store
 (`src/services/game_record.py`), and which `users` rows are live, ranked or archive players is decided by
 `src/services/player_kinds.py` (the `is_bot` and `is_archive` flags).
 
+**Sessions (tasks 39.140, 39.150).** Every API session comes from `make_session_factory` (`src/db/session.py`): no
+autoflush, and objects stay readable after a commit. So a locked re-read (`populate_existing`) of a row the session has
+already changed drops that change unless the code flushes first - the P0 of 23.12, where a password change answered
+success and stored nothing. `src/db/reread_guard.py` reports every such drop through SQLAlchemy's `refresh` event:
+production logs it as an error (the model, the attribute names and the line, never the values), and a test fails on it.
+The tests build all their sessions with the same factory; Celery tasks open their own with autoflush on.
+
 ### Redis (what lives briefly or must be shared by several API processes)
 
 | What | Keys | Who writes |
@@ -982,6 +989,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 | Assets have a free licence and an entry in `ATTRIBUTION.md` | `tests/test_assets_licensing.py` |
 | The layout does not break on a phone and in two languages (en, uk) | `frontend/e2e/layout.e2e.ts` |
 | Entry to an arena is open to any registered player (no selection by strength) | `tests/test_arena_groups.py` |
+| A re-read never drops an unflushed change, and the tests' sessions are production's | `tests/test_session_settings.py`, the `no_dropped_changes` guard of `tests/conftest.py` |
 
 ## 8. How to check for yourself
 

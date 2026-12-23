@@ -108,9 +108,9 @@ async def test_the_owner_resets_a_code_of_an_account_without_an_address(client, 
     spec = importlib.util.spec_from_file_location("reset_guardian_code", RESET_SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    from src.db.session import make_session_factory
     monkeypatch.setattr("src.db.session.AsyncSessionLocal",
-                        async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False))
+                        make_session_factory(db_session.bind))
     await module.main("player1", NEW_CODE)
     await db_session.refresh(test_user_1)
     from sqlalchemy import select as _select
