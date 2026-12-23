@@ -29,8 +29,9 @@ uq_correspondence_challenges_pair keeps the last one in the database too.
 
 Simul boards (src/services/simuls.py) are rows of the same table with simul_id and no deadline (days_per_move NULL):
 moves, draws and resignation work the same way; they are not in the correspondence lists and limits, their archive
-copy has Site "Regence Simul", and the simul is finished when its last board ends. A host who ends a running simul
-draws the boards still being played (draw_simul_boards, owner decision of 13.12.2026, task 45.17 B-6).
+copy has Site "Regence Simul", and the simul is finished when its last board ends - the board that ends locks the simul
+before it counts the others, so two last boards ending at once still close it (task 39.144). A host who ends a running
+simul draws the boards still being played (draw_simul_boards, owner decision of 13.12.2026, task 45.17 B-6).
 """
 
 from __future__ import annotations
@@ -513,17 +514,14 @@ async def draw_simul_boards(db: AsyncSession, simul_id: int) -> tuple[int, _Outb
 
 async def _close_simul_if_done(db: AsyncSession, simul_id: int, finished_board: int, now: datetime) -> None:
     """
-    A simul is finished when no other board of it is still being played. The simul's row is locked before the count
-    (task 39.144): the last two boards ending in parallel transactions - each holding only its own board - each counted
-    the other as still played, and neither closed the simul, so its host was refused a new one (simul_limit) until he
-    ended it by hand. Now the second closer waits for the first to commit, and its count - a new statement under READ
-    COMMITTED - sees the first one's board ended. The lock comes after the board's, as in every path that ends a board
-    (a move, a resignation, the deadline job, the host's end in draw_simul_boards), so none waits on another in a
-    circle. It is FOR NO KEY UPDATE, not FOR UPDATE: the board's second write in this transaction (its game_id) makes
-    PostgreSQL check the board's foreign key to the simul with a key-share lock on the simul's row, which FOR UPDATE
-    conflicts with - two closers each holding that key-share and asking FOR UPDATE deadlocked (the integration test
-    showed it); FOR NO KEY UPDATE still serialises the closers and leaves the key-share alone, as _lock_players does for
-    the players. Pending changes are flushed before the locked re-read, which would drop them otherwise (task 39.150).
+    A simul is finished when no other board of it is still being played. Its row is locked before the count (task
+    39.144): the last two boards ending in parallel transactions each counted the other as still played, and the simul
+    stayed running for good. The second closer now waits for the first to commit, and its count - a new statement under
+    READ COMMITTED - sees that board ended. The lock comes after the board's, as in every path that ends a simul board (a
+    move, a resignation, an accepted draw, the host's end in draw_simul_boards). It is FOR NO KEY UPDATE because the
+    board's second write in this transaction makes PostgreSQL check its foreign key with a key-share lock on the simul's
+    row, which FOR UPDATE would conflict with (two closers deadlocked). The flush makes the count see this board's own
+    writes and keeps the locked re-read from dropping a pending change (task 39.150).
     """
     await db.flush()
     simul = (await db.execute(select(Simul).where(Simul.id == simul_id).with_for_update(key_share=True),
