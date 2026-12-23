@@ -1462,7 +1462,10 @@ FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
   part of what the proof runs on. `_lock_player` now flushes before it re-reads, and the tests' factory takes
   production's `autoflush` and `expire_on_commit`. Task 39.150 made the class mechanical: any re-read that drops an
   unflushed change fails the test that made it (SQLAlchemy's `refresh` event, `src/db/reread_guard.py`) and is logged as
-  an error in production, and every session the tests build is production's (`make_session_factory`). Guard:
+  an error in production, and every session the tests build is production's (`make_session_factory`). Task 39.152
+  closed the form the event cannot see: `Session.refresh` expires the object before the event fires, so a
+  `db.refresh(row, with_for_update=True)` dropped the withdrawal's mark during 39.146 unreported (only a real-PostgreSQL
+  test caught it); every session class is now `GuardedSession`, which checks before the expiry. Guard:
   `tests/test_session_settings.py`, `tests/conftest.py`, `tests/test_auth_sessions.py`.
 - 22.12.2026 - An operations check proves only what it measures. CI's update check proved that the site keeps
   answering and that a held socket survives, while the update's drain refused every new game from before the

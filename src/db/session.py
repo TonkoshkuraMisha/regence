@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from src.core.config import settings
 from src.core.observability import instrument_engine
-from src.db.reread_guard import log_dropped_changes
+from src.db.reread_guard import GuardedSession, log_dropped_changes
 from src.models.base import Base
 
 
@@ -77,15 +77,19 @@ def make_session_factory(bind: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     autoflush=False: a query does not write pending changes first, so a re-read of a changed row with populate_existing
     drops the change unless the code flushes before it (task 39.140; src/db/reread_guard.py logs every such drop, and
     the tests fail on one). expire_on_commit=False: objects stay readable after commit - WebSocket handlers release the
-    connection before sending the reply and keep using the already loaded data.
+    connection before sending the reply and keep using the already loaded data. GuardedSession: a Session.refresh that
+    drops a change is reported too (task 39.152).
     """
-    return async_sessionmaker(bind=bind, autoflush=False, autocommit=False, expire_on_commit=False)
+    return async_sessionmaker(bind=bind, autoflush=False, autocommit=False, expire_on_commit=False,
+                              sync_session_class=GuardedSession)
 
 
 AsyncSessionLocal = make_session_factory(engine)
 
-# A re-read that drops an unflushed change of any model is logged as an error (task 39.150, src/db/reread_guard.py).
+# A re-read that drops an unflushed change of any model is logged as an error (task 39.150, src/db/reread_guard.py) -
+# a populate_existing read through the "refresh" event, a Session.refresh through GuardedSession (task 39.152).
 event.listen(Base, "refresh", log_dropped_changes, propagate=True)
+GuardedSession.refresh_listeners.append(log_dropped_changes)
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:
