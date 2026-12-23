@@ -83,17 +83,27 @@ async def _state(db: AsyncSession, user: User, active: str | None) -> LadderStat
     )
 
 
-async def note_ladder_analysis(request: Request, db: AsyncSession = Depends(get_db)) -> None:
+async def note_engine_help(request: Request, db: AsyncSession) -> None:
     """
-    The dependency of every engine-help endpoint, placed after forbid_engine_help_during_game (a request it refuses notes
-    nothing): during a ladder or tournament game with a bot the request is a hint, noted in that game's session
-    (ladder.note_analysis, reason engine_analysis). The token is read first and the read transaction ends before the
-    Redis round trips, so no pool connection is held while they run (task 39.157). tests/test_engine_marks.py finds
-    every route the guard is on and holds it to this mark.
+    Notes an engine-help request in the session of the player's ladder or tournament game with a bot, if one is open
+    (ladder.note_analysis, reason engine_analysis; a request without a token is not noted). The token is read first
+    and the read transaction ends before the Redis round trips, so no pool connection is held while they run - nor
+    while the engine works after it (task 39.157).
     """
     user_id = await optional_user_id(request, db)
     await end_reads(db)
     await ladder.note_analysis(user_id)
+
+
+async def note_ladder_analysis(request: Request, db: AsyncSession = Depends(get_db)) -> None:
+    """
+    The dependency of every engine-help endpoint (note_engine_help), placed after forbid_engine_help_during_game: a
+    request the guard refuses notes nothing. It runs before the handler, so a request the handler then refuses (an
+    unknown id, a malformed body) or answers with nothing yet (a review not ready) is noted too: the mark is for asking
+    the engine during the game, and the site's own client sends none of those. tests/test_engine_marks.py finds every
+    route the guard is on and holds it to this mark (task 39.157).
+    """
+    await note_engine_help(request, db)
 
 
 @router.get("", response_model=LadderState)

@@ -46,6 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api import deps
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
+from src.api.ladder import note_engine_help
 from src.api.personalities import get_owned_personality, personality_config, validate_personality_name
 from src.api.rate_limit import rate_limit, section_limit
 from src.api.route_params import BodyInt
@@ -734,12 +735,11 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
         raise ApiError(404, "bot_not_found", bot_id=payload.bot_id)
     score = None
     if board.fullmove_number >= DRAW_OFFER_MIN_MOVE:
-        user_id = await optional_user_id(request, db)
-        await db_session.end_reads(db)  # no pool connection held while Redis and the engine work (task 45.11)
         # The answer now rests on an engine evaluation of the position: during a ladder or tournament game with a bot it
         # is noted in that game's session like any analysis (task 39.157). Such a game never offers a draw - the client
-        # keeps its draw on the board - so this position is another game's, or a probe of one.
-        await ladder_service.note_analysis(user_id)
+        # keeps its draw on the board - so this position is another game's, or a probe of one. The reads end there: no
+        # pool connection held while Redis and the engine work (task 45.11).
+        await note_engine_help(request, db)
         evaluation = await move_check.evaluate_cached(board)
         if evaluation is None:
             raise ApiError(503, "engine_busy", headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})

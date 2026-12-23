@@ -1,8 +1,9 @@
 """
 Fischer chess (task 21.3): a new setup and the player's move with the bot's reply. The bot's move is engine work: the same
 limit as /bots/move, and the fair-play rule (during a game with a human - 409; during a ladder or tournament game with a
-bot the request is noted in that game's session, task 39.157 - setup 518 is the standard one, so the bot's move here is a
-move for a standard game).
+bot the request is noted in that game's session, task 39.157). Setup 518 is the standard one, so the bot's move there is a
+move for a standard game; every setup is noted, not just 518, because these routes keep no game - they replay whatever
+moves they are sent, and a crafted list from another setup can reach the board of the game in progress.
 
 The server does not store the game: the client each time sends the setup number and all moves made, the server replays
 them (src/services/chess960.py) and answers with the new state. Available without login; these endpoints write nothing to the

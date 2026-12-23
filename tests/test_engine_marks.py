@@ -50,17 +50,23 @@ def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _guarded_routes() -> dict[tuple[str, str], list]:
+def _guarded() -> list[tuple[str, str, list, str]]:
     """
-    (method, path) -> the dependency callables in the order they run (the including routers' first), for every route of
-    the app the PvP engine guard is on. The walk is the route-limit guard's: FastAPI resolves included routers lazily.
+    (method, path, the dependency callables in the order they run - the including routers' first, the endpoint's
+    module) for every route of the app the PvP engine guard is on. The walk is the route-limit guard's: FastAPI resolves
+    included routers lazily.
     """
-    guarded = {}
+    found = []
     for path, route, outer in _routes(app.routes):
         calls = [*outer, *_calls(route.dependant)]
         if forbid_engine_help_during_game in calls:
-            guarded.update({(method, path): calls for method in route.methods})
-    return guarded
+            found.extend((method, path, calls, route.endpoint.__module__) for method in sorted(route.methods))
+    return found
+
+
+def _guarded_routes() -> dict[tuple[str, str], list]:
+    """(method, path) -> the dependency callables, for every guarded route."""
+    return {(method, path): calls for method, path, calls, _ in _guarded()}
 
 
 async def _open_game(user_id: int) -> None:
@@ -86,6 +92,17 @@ def test_every_engine_help_route_notes_a_counted_game():
         elif calls.index(note_ladder_analysis) < calls.index(forbid_engine_help_during_game):
             unmarked.append(f"{route}: note_ladder_analysis before the guard - a refused request would be noted")
     assert unmarked == []
+
+
+def test_the_walk_sees_every_module_that_guards_a_route():
+    # The walk must not quietly miss a router: every API module that puts the guard on a route has a route found here.
+    api = Path(__file__).resolve().parents[1] / "src" / "api"
+    guard = "Depends(forbid_engine_help_during_game)"
+    guarding = {f"src.api.{source.stem}" for source in api.glob("*.py")
+                if source.stem != "fair_play" and guard in source.read_text(encoding="utf-8")}
+    seen = {module for *_, module in _guarded()}
+    assert guarding, "no API module puts the guard on a route - the source scan is broken"
+    assert guarding <= seen, f"the walk misses the guarded routes of {sorted(guarding - seen)}"
 
 
 def test_the_routes_that_note_in_their_handler_are_guarded_and_proved():
