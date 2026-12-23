@@ -75,16 +75,13 @@ function whenIdle(work: () => void): () => void {
 }
 
 // The board - the lobby, bots and the live game, the largest part of the client - is a chunk of its own as well (task
-// 48.10): a page without a board does not download it on first load. On the board's own addresses (BOARD_PATH) its
-// download starts as soon as this module runs, alongside the restore of sign-in that every page waits for, so the home
-// page does not wait longer than with the board in the first bundle; any other page fetches it once the browser is idle.
+// 48.10): a page without a board does not download it on first load. Opened on the board's own addresses (BOARD_PATH),
+// the client starts its download on the first render, alongside the restore of sign-in that every page waits for; any
+// other first page fetches it once the browser is idle (App below).
 const loadChessboard = () => import('./components/Chessboard');
 const Chessboard = lazy(loadChessboard);
 // The addresses that open the board: the home page and an invitation link (/challenge/:inviteCode).
 const BOARD_PATH = /^\/(challenge\/[^/]+\/?)?$/;
-if (BOARD_PATH.test(window.location.pathname)) {
-    loadChessboard().catch(quietFailure('board preload'));
-}
 const Profile = lazy(() => import('./components/Profile'));
 const GameViewer = lazy(() => import('./components/GameViewer'));
 const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
@@ -219,11 +216,6 @@ export default function App() {
     useEffect(() => (token ? undefined : whenIdle(() => {
         loadAuthModal().catch(quietFailure('sign-in window preload'));
     })), [token]);
-    // Any other page opened first: the board is fetched while the browser is idle, so going to it later is instant. A failed
-    // fetch is harmless for the same reason as above - opening the board loads it again.
-    useEffect(() => whenIdle(() => {
-        loadChessboard().catch(quietFailure('board preload'));
-    }), []);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [profileRetry, setProfileRetry] = useState(0);
 
@@ -291,6 +283,16 @@ export default function App() {
     const dropdownRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
     const location = useLocation();
+    // The board's chunk (task 48.10): needed now on the board's own addresses - the routes render only after the restore
+    // of sign-in, and the download runs alongside it - otherwise fetched while the browser is idle, so going to the board
+    // later is instant. A failed fetch is harmless for the same reason as the sign-in window's: opening the board loads it again.
+    const firstPath = useRef(location.pathname);
+    useEffect(() => {
+        const load = () => { loadChessboard().catch(quietFailure('board preload')); };
+        if (!BOARD_PATH.test(firstPath.current)) return whenIdle(load);
+        load();
+        return undefined;
+    }, []);
     useDocumentTitle();   // the tab title follows the page and the language (task 48.11)
     // Invitation link (/?invite=CODE): the code is remembered, removed from the address, and a guest gets registration opened at once.
     const [inviteCode] = useState(() => new URLSearchParams(location.search).get('invite')?.trim() || undefined);

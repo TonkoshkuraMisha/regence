@@ -2,7 +2,7 @@
 // player - every ~14 minutes and on waking up - used to remount the board mid-game; sign-in, sign-out and another
 // player still recreate it.
 
-import {act, render} from '@testing-library/react';
+import {act, render, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {mockFetchRouter} from '../test/mocks';
@@ -45,9 +45,8 @@ describe('the main board key', () => {
         }));
         act(() => setToken(jwt(7, 'a')));
         render(<MemoryRouter initialEntries={['/']}><App/></MemoryRouter>);
-        await act(async () => undefined);
+        await waitFor(() => expect(mounts.count).toBeGreaterThan(0));     // the board is a lazy chunk (task 48.10)
         const first = mounts.count;
-        expect(first).toBeGreaterThan(0);
 
         act(() => setToken(jwt(7, 'refreshed')));               // the background refresh of the same player
         await act(async () => undefined);
