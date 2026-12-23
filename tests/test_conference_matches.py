@@ -103,6 +103,20 @@ async def match(db_session, test_user_1, test_user_2):
     return item, extra
 
 
+async def test_a_conference_matchs_next_division_keeps_both_sides(client, db_session, match, token_user_1, token_user_2,
+                                                                  monkeypatch):
+    # Task 39.145: a division opened past DIVISION_SIZE copied the root's conference but not its opponent conference, so
+    # the second division of a match of more than 500 players had no boards between the two sides.
+    monkeypatch.setattr(arena, "DIVISION_SIZE", 2)
+    item, extra = match
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{item.id}/join", headers=auth(token)).status_code == 200
+    placed = [(await arena.join(db_session, item, extra[key])).arena_id for key in ("c2", "w2")]
+    assert placed[0] == placed[1] != item.id
+    division = await db_session.get(Arena, placed[0])
+    assert (division.conference, division.opponent_conference) == ("central", "western")
+
+
 async def test_conference_match_through_the_client(client, db_session, match, token_user_1, token_user_2,
                                                    test_user_1, test_user_2, monkeypatch):
     from src.services import conferences

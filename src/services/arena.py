@@ -36,8 +36,9 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   format - the lobby, a Swiss round, a match board (pairable_ids, task 39.55). One can join while the arena is not closed
   for pairing (scheduled / running);
 * divisions: a division holds at most DIVISION_SIZE participants (a Swiss SWISS_DIVISION_SIZE - its round is paired by
-  a matching, swiss_pairing.py, task 47.3); the next joiner goes to the first non-full division
-  of the same arena (its own table, the same time and rules), and if there is none — to a new one;
+  a matching, swiss_pairing.py, task 47.3); the next joiner goes to the first non-full division of the same arena
+  that is not finished (its own table, the same time, rules and conferences; task 39.145), and if there is none — to a
+  new one;
 * "berserk" (task 33.3): before their first move the player takes half the base time without increment; a win brings
   BERSERK_BONUS on top of the regular points (after the "fire" doubling). Unavailable in the fastest bullet without increment
   (base
@@ -340,10 +341,10 @@ async def _family_counts(db: AsyncSession, family_ids: list[int]) -> dict[int, i
 async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = False,
                late_rounds: int | None = None) -> ArenaPlayer:
     """
-    Joining an arena: admission, then the first non-full division (or a new one). Already a participant of any division — their
-    record, without
-    re-checking admission. A finished arena — arena_finished, an arena after the "last start" —
-    arena_pairing_closed. The participant record stores the category rating and the conference at the time of joining.
+    Joining an arena: admission, then the first division with room that is not finished (or a new one, with the root's
+    time, rules and conferences). Already a participant of any division — their record, without re-checking admission.
+    A finished arena — arena_finished, an arena after the "last start" — arena_pairing_closed. The participant record
+    stores the category rating and the conference at the time of joining.
 
     A custom tournament's arena (sprint 47) is entered only through events.join, which checks the audience and passes
     admitted=True (event_entry_only otherwise): it has no divisions - its organiser's cap (events.max_players) is counted
@@ -356,10 +357,10 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
         raise DomainError("arena_pairing_closed")
     from src.services import conferences
 
-    # One join at a time per arena family (task 42.8): the root row lock serialises the "first non-full division or a new
-    # one" choice and the "already a participant" check, so two joins on a full division open two numbered divisions and
-    # a double click gives one entry instead of a unique-key error. Held until this transaction ends: the commit below,
-    # or - for an existing entry or a refusal - the end of the request's session.
+    # One join at a time per arena family (task 42.8): the root row lock serialises the "first non-full, unfinished
+    # division or a new one" choice and the "already a participant" check, so two joins on a full division open two
+    # numbered divisions and a double click gives one entry instead of a unique-key error. Held until this transaction
+    # ends: the commit below, or - for an existing entry or a refusal - the end of the request's session.
     if await db.scalar(select(Arena.id).where(Arena.id == (arena.parent_id or arena.id)).with_for_update()) is None:
         # Removed from the schedule a moment ago by ensure_schedule (it had nobody yet), under this same lock.
         raise DomainError("arena_not_found")
@@ -387,17 +388,21 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
         raise DomainError("event_late_entry_closed", round=late_rounds)
     check_entry(user)
     counts = await _family_counts(db, family_ids)
-    size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
-    target = next((a for a in family if counts.get(a.id, 0) < size), None)
     if cap is not None:
         if counts.get(family[0].id, 0) >= cap:
             raise DomainError("event_full", max=cap)
-        target = family[0]
+        target: Arena | None = family[0]
+    else:
+        size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
+        target = await _division_with_room(db, family, counts, size)
     if target is None:
         root = family[0]
+        # Both sides of a conference match (task 39.145): without the opponent conference a match's next division
+        # has no boards.
         target = Arena(schedule_key=None, base_time_ms=root.base_time_ms, increment_ms=root.increment_ms,
                        starts_at=root.starts_at, ends_at=root.ends_at, format=root.format, rounds=root.rounds,
-                       division=family[-1].division + 1, parent_id=root.id, conference=root.conference)
+                       division=family[-1].division + 1, parent_id=root.id, conference=root.conference,
+                       opponent_conference=root.opponent_conference)
         db.add(target)
         await db.flush()
     category = classify_time_control(arena.base_time_ms, arena.increment_ms)
@@ -408,6 +413,27 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
     await db.commit()
     await db.refresh(player)
     return player
+
+
+async def _division_with_room(db: AsyncSession, family: list[Arena], counts: dict[int, int],
+                              size: int) -> Arena | None:
+    """
+    The first division of an arena family with room that is not finished, or None (task 39.145): a Swiss round
+    finishes a division left with fewer than two players (_open_round), and a late entrant placed there would never
+    get a game. join has already locked the root and read its finished_at. Another division is read with a key-share
+    lock: a round opening that holds its row (advance_swiss, FOR UPDATE) is waited for and its finish seen, and one
+    that comes later waits for this entry and counts it. The entry's foreign key takes the same lock on the division it
+    enters anyway, so there the read adds no new wait; a finished division it passes may make it wait for an award
+    transaction that holds that row (arena_awards), which waits on nothing join holds.
+    """
+    for division in family:
+        if counts.get(division.id, 0) >= size:
+            continue
+        if division is not family[0] and await db.scalar(select(Arena.finished_at).where(
+                Arena.id == division.id).with_for_update(read=True, key_share=True)) is not None:
+            continue
+        return division
+    return None
 
 
 def check_match_entry(arena: Arena, user: User, now: datetime) -> None:
