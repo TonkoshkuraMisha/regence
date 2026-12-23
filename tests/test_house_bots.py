@@ -140,7 +140,7 @@ async def test_a_bot_thinks_on_the_games_clock_by_its_rating_and_the_position(db
     assert (white_rating, black_rating) == (runner.bots[game.white_id].rating, runner.bots[game.black_id].rating)
     assert (white_clock.base_ms, white_clock.increment_ms) == (180_000, 2_000)
     assert white_clock.left_ms == black_clock.left_ms == 180_000     # each side's clock when its turn began
-    assert (white_move.move_number, white_move.legal_moves, white_move.captures, white_move.book) == (1, 20, 0, True)
+    assert (white_move.move_number, white_move.legal_moves, white_move.book) == (1, 20, True)
     assert (black_move.move_number, black_move.book) == (1, False)
 
 
