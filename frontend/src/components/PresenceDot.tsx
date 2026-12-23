@@ -1,11 +1,12 @@
 // --- FILE: frontend/src/components/PresenceDot.tsx ---
-// The player status dot (task 44.1; the look - the owner's choice of 08.12.2026 on the mockups): a glowing green dot -
-// online, a glowing blue one - playing, a hollow ring - offline, nothing - hidden or unknown (services/presence.ts has who
-// sees what). Four shapes:
+// The player status dot (task 44.1). The look - the owner's choice of 08.12.2026 on the mockups, with the owner's request of
+// 23.12.2026 - traffic-light colours and one short word on one line: a glowing green dot - online, a glowing yellow one -
+// playing (busy for a challenge), a red one - offline, nothing - hidden or unknown (services/presence.ts has who sees what).
+// Three shapes:
 // * "badge" - on the corner of an avatar (the parent is `relative`): dense lists - leaderboard, profile photo;
 // * "dot" - the dot alone before a name, the label as its tooltip: the player search;
-// * "stacked" - the dot with a small label under it: tables without avatars - the arena standings;
-// * "inline" - the dot and the label in a row: the profile line, a card.
+// * "inline" - the dot and the label in a row: the profile line, a card, the arena standings (whose every row keeps
+//   the same slot for it, so the names stand in one column).
 // A playing player's labelled dot is a link that opens the live game to watch (the main board, state.spectate - the same
 // way as the watch page). Colours differ in lightness too, not hue alone; the label is also the accessible name.
 
@@ -13,18 +14,18 @@ import {Link} from 'react-router-dom';
 import {useI18n} from '../i18n';
 import {usePresence, type PresenceStatus} from '../services/presence';
 
-type Shape = 'badge' | 'dot' | 'stacked' | 'inline';
+type Shape = 'badge' | 'dot' | 'inline';
 
 const DOT: Record<PresenceStatus, string> = {
     online: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]',
-    playing: 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]',
-    offline: 'bg-transparent border-2 border-stone-500',
+    playing: 'bg-yellow-300 shadow-[0_0_8px_rgba(253,224,71,0.8)]',
+    offline: 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.7)]',
 };
 
 const LABEL: Record<PresenceStatus, string> = {
     online: 'text-emerald-300',
-    playing: 'text-sky-300',
-    offline: 'text-stone-400',
+    playing: 'text-yellow-200',
+    offline: 'text-red-300',
 };
 
 export function PresenceDot({username, shape = 'inline', className = ''}: {
@@ -50,11 +51,13 @@ export function PresenceDot({username, shape = 'inline', className = ''}: {
         );
     }
 
-    const dot = <span aria-hidden="true" className={`inline-block w-2.5 h-2.5 rounded-full box-border shrink-0 ${DOT[status]}`}/>;
-    const text = <span className={`text-[11px] leading-tight font-semibold whitespace-nowrap ${LABEL[status]}`}>{label}</span>;
-    const layout = shape === 'stacked' ? 'flex-col gap-0.5' : 'flex-row gap-1.5';
-    const body = <>{dot}{text}</>;
-    const common = `inline-flex items-center ${layout} ${className}`;
+    const body = (
+        <>
+            <span aria-hidden="true" className={`inline-block w-2.5 h-2.5 rounded-full box-border shrink-0 ${DOT[status]}`}/>
+            <span className={`text-[11px] leading-tight font-semibold whitespace-nowrap ${LABEL[status]}`}>{label}</span>
+        </>
+    );
+    const common = `inline-flex flex-row items-center gap-1.5 whitespace-nowrap ${className}`;
 
     if (status === 'playing' && gameId !== null) {
         return (
