@@ -1107,7 +1107,8 @@ async def match_view(db: AsyncSession, arena: Arena) -> JsonObject:
     arena_players.board record yet). The side scores and player counts follow the conference page's rule
     (conferences._counted, player_kinds.standing_players): a player marked for unfair play or a closed account adds
     neither points nor a head (cold audit 23.12.2026, task 39.143 - the two pages showed different scores). The boards
-    still show everyone who was paired: they are the record of who played whom.
+    still show everyone who was paired: they are the record of who played whom, so a flagged player's seat may show more
+    points than their side's total counts.
     """
     rows = (await db.execute(select(ArenaPlayer, User.username, and_(*player_kinds.standing_players()))
                              .join(User, User.id == ArenaPlayer.user_id)
