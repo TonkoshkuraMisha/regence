@@ -178,7 +178,9 @@ def _load(raw: str | bytes) -> LadderSession:
     API serve side by side for a few seconds, and a session written by the newer one - with a field added since - must
     not make the older one's read fail (TypeError, a 500 for the player's bot move). Its re-write then loses that field,
     which every field added later must allow (the time control of 39.141 does: without it a win on the bot's time
-    simply does not count).
+    simply does not count - never judged by the client's control instead). The other way round, this release reading a
+    session an older one wrote, works only because every field added later has a default (as max_ply and
+    tournament_game_id do): a new field without one breaks it.
     """
     known = {item.name for item in fields(LadderSession)}
     return LadderSession(**{name: value for name, value in json.loads(raw).items() if name in known})
