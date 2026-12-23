@@ -755,6 +755,11 @@ For each section: what it does → files → where the data comes from → how i
 - **Activity calendar** (`activity.py`, 01.12): a profile's year of days - finished games by UTC day for everyone, the
   days the player was on the site (`product_events`) only for the player; `GET /profile/{username}/activity`, client
   `components/profile/ActivityCalendar.tsx` with the pure layout of `activityGrid.ts`.
+- **The profile's new header** (task 44.2, variant A of the owner's choice): `components/profile/ProfileHero.tsx` - a
+  cover, a big avatar with the status dot, the club title (`title` of `GET /profile/{username}`, the rule of
+  `achievements.title`), the social actions, a line of totals and `RatingCards.tsx` (each time control's rating with its
+  change and line over the latest 20 games: `useRatingTrends`, the pure `ratingTrend.ts`). It stands next to the old
+  header behind `/profile/<name>?look=new` until the owner compares them (rule 9).
 - **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`,
   `sponsors`, `clubs`, `club_rules`.
 

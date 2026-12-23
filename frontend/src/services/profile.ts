@@ -39,6 +39,8 @@ export interface UserProfile {
     created_at: string;
     /** Club ladder: a separate rating of games against bots without hints and takebacks. */
     ladder?: { rating: number; games: number; step: number; total: number };
+    /** The club title code (task 17.6; the profile header shows it, task 44.2): achievements.titles.<code>. */
+    title?: string;
     /** Arena trophies (task 33.5): first, second and third places — src/services/arena_awards.py. */
     arena_trophies?: { gold: number; silver: number; bronze: number };
 }
@@ -182,8 +184,10 @@ export const profileApi = {
         if (sort) params.set('sort', sort);
         return apiChecked(`${playerPath(username)}/games?${params}`, isProfileGamesPage, {}, 'championGames.loadFailed');
     },
-    ratingHistory: (username: string, category: RatingCategory) =>
-        apiChecked(`${playerPath(username)}/rating-history?category=${category}`, isRatingHistory),
+    /** The rating after each rated game of the category, oldest first; limit - only the latest games (server: 200). */
+    ratingHistory: (username: string, category: RatingCategory, limit?: number) =>
+        apiChecked(`${playerPath(username)}/rating-history?category=${category}${limit ? `&limit=${limit}` : ''}`,
+            isRatingHistory),
     /**
      * Mark blindfold play (task 19.5) in a finished unrated game: level and number of peeks. The server accepts
      * the mark only from a participant of such a game; a failure does not matter to the player — the caller swallows it.
