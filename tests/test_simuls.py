@@ -180,4 +180,5 @@ async def test_a_start_with_every_entrant_blocked_is_refused(client, token_user_
 
     refused = client.post(f"{API}/{simul['id']}/start", headers=_auth(token_user_1))
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "simul_empty"
-    assert client.get(f"{API}/{simul['id']}", headers=_auth(token_user_1)).json()["status"] == "open"
+    still = client.get(f"{API}/{simul['id']}", headers=_auth(token_user_1)).json()
+    assert still["status"] == "open" and still["players"] == 1 and still["entrants"] == ["player2"]
