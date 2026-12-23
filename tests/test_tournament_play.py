@@ -432,17 +432,20 @@ async def test_the_take_back_runs_with_no_transaction_open(client, token_user_1,
     t = create(client, token_user_1)
     game, _color, _ = my_game(t)
     _withdrawal_before_the_session(monkeypatch, t["id"], test_user_1.id)
-    in_transaction = []
+    calls = []
 
     async def record(user_id, tournament_game_ids):
-        in_transaction.append(db_session.in_transaction())
+        calls.append((sorted(tournament_game_ids), db_session.in_transaction()))
 
     monkeypatch.setattr(tournaments, "take_back_sessions", record)
     with pytest.raises(DomainError) as refused:
         await tournaments.start_player_game(db_session, test_user_1, game["id"])
-    # The withdrawal takes its games' sessions back in a session of its own, then the start takes its session back:
-    # neither with the start's transaction open.
-    assert refused.value.code == "tournament_game_closed" and in_transaction == [False, False]
+    assert refused.value.code == "tournament_game_closed"
+    # The withdrawal takes back the sessions of every game it closed, in a session of its own; then the start takes back
+    # its own game's session - neither with the start's transaction open.
+    (withdrawal_games, withdrawal_in_transaction), start_call = calls
+    assert game["id"] in withdrawal_games and withdrawal_in_transaction is False
+    assert start_call == ([game["id"]], False)
 
 
 async def test_a_withdrawal_takes_back_its_started_games_session(client, token_user_1, test_user_1):
