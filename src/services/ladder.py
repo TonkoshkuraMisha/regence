@@ -21,6 +21,7 @@ The time control is the server's too (task 39.141): the start keeps the hall's c
 LADDER_MIN_BASE_MS), a save with another control is refused as another opponent's (409 ladder_game_mismatch), and a win
 on the bot's time is judged by the session's base, never by the save request's. A session without a control (a tab from
 before the release, or one the older API rewrote during an update) counts as before, except a win on time: it never does.
+The clocks themselves still run in the client: the kept control only bounds how early the bot's flag may be claimed.
 Every change of an open session is one WATCH/MULTI on its key (_update, task 39.54): a bot move request racing an
 analysis request used to read the session before the analysis marked it and write it back without the mark, so a
 client could time its requests to lose the mark; a request that keeps losing the race is refused (FairSessionBusyError,

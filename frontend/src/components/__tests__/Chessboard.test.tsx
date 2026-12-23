@@ -808,6 +808,37 @@ describe('club ladder', () => {
         expect(await screen.findByText('Ladder: rating 994 (-6).')).toBeInTheDocument();
     });
 
+    it('a resumed ladder game is saved with the control it started with, not the hall\'s default (task 39.141)', async () => {
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        const fetchMock = mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/move': () => new Promise(() => {}),
+            '/bots/save-game': () => ({
+                game_id: 1, status: 'finished', result: '0-1',
+                ladder: {counted: true, reason: null, delta: -6, rating: 994, step: 0, promoted: false, opponent: 'philidor'},
+            }),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        // A ladder game started at a manual 2.5+3 (its start sent 150000 and 3000), then the page was reloaded.
+        saveBotGameSnapshot({
+            username: 'TestPlayer', botId: 'philidor', custom: null, color: 'white', pgn: '1. e4 e5',
+            whiteTimeMs: 140000, blackTimeMs: 145000, baseMinutes: 2.5, incrementSeconds: 3, odds: null,
+            ladder: true, tournamentGameId: null, tournamentId: null,
+        });
+        renderChessboard();
+        await waitFor(() => expect(squareEl('e5').querySelector('img,svg,[data-piece]')).not.toBeNull());
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /Resign/}));
+        });
+        const saveCall = (fetchMock.mock.calls as unknown as [string, RequestInit][])
+            .find(([url]) => String(url).includes('/bots/save-game'));
+        expect(JSON.parse(String(saveCall?.[1].body))).toMatchObject({ladder: true, base_time_ms: 150_000, increment_ms: 3_000});
+    });
+
     it('the time control is locked while a ladder start is on its way, and free again when it fails (task 39.141)', async () => {
         let answerStart: (start: unknown) => void = () => {};
         vi.stubGlobal('fetch', mockFetchRouter({
