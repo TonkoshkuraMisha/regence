@@ -765,9 +765,11 @@ async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id:
     started with tournament_game_not_started, and a started one whose session is gone (another game of the player
     started since, or it outlived its lifetime) with tournament_game_abort_unavailable. A session left for a game that
     has its result already (it outlived a failed take-back) goes, and the cancel is refused with tournament_game_closed.
+    The caller's checks read the database: that read ends before the Redis round trips (task 39.160).
     """
     from src.services import ladder
 
+    await end_reads(db)
     if await ladder.abort_unstarted(user.id, "tournament", tournament_game_id=tournament_game_id) is None:
         played = await player_game(db, user, tournament_game_id)
         if played.game.started_at is None:
