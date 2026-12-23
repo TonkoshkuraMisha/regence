@@ -6,6 +6,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {GameChatPanel, STICK_TO_BOTTOM_PX} from '../GameChatPanel';
 import type {ChatMessageItem} from '../types';
 import {setKidModeOn} from '../../../services/kidMode';
+import {answerPresence, forgetPresence} from '../../../test/presence';
 
 const messages: ChatMessageItem[] = [
     {sender: 'bob', text: 'hello there', timestamp: 1},
@@ -117,5 +118,20 @@ describe('GameChatPanel: emoji and the send button in the wide chat (task 44.3, 
         setKidModeOn(true);
         render(panel({fill: true}));
         expect(screen.queryByTestId('chat-emoji')).toBeNull();
+    });
+});
+
+describe('GameChatPanel: status dots (task 44.1)', () => {
+    afterEach(forgetPresence);
+
+    it("every message's author carries the status dot: after the game it tells whether the opponent is still here", async () => {
+        answerPresence({bob: 'offline'});
+        renderPanel();
+        const dots = await screen.findAllByTestId('presence-dot');
+        expect(dots).toHaveLength(messages.length);
+        for (const dot of dots) {
+            expect(dot).toHaveAttribute('data-status', 'offline');
+            expect(dot.nextElementSibling).toHaveTextContent('bob:');
+        }
     });
 });

@@ -8,6 +8,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {LobbyPanel} from '../LobbyPanel';
 import type {LobbyPanelProps} from '../LobbyPanel';
 import {makeI18n} from '../../../i18n';
+import {answerPresence, forgetPresence} from '../../../test/presence';
 
 const {t} = makeI18n('en');
 
@@ -141,5 +142,28 @@ describe('LobbyPanel', () => {
         setup({queuePlayers: [CHALLENGE]});
         expect(screen.getByRole('button', {name: t('lobby.filterRated.casual')})).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByText(t('lobby.filteredOut'))).toBeInTheDocument();
+    });
+});
+
+describe('LobbyPanel: status dots (task 44.1)', () => {
+    afterEach(forgetPresence);
+
+    it('a challenger carries the status dot - a stale challenge shows the grey ring; a hidden child has none', async () => {
+        answerPresence({anna: 'offline'});
+        setup({queuePlayers: [CHALLENGE, {...CHALLENGE, user_id: 6, username: null, hidden: true}]});
+        const dot = await screen.findByTestId('presence-dot');
+        expect(dot).toHaveAttribute('data-status', 'offline');
+        expect(screen.getByText('Anna')).toContainElement(dot);
+        expect(screen.getByText(t('common.hiddenPlayer'))).toBeInTheDocument();
+        expect(screen.getAllByTestId('presence-dot')).toHaveLength(1);
+    });
+
+    it('the person of a live game carries the status dot, the bot side none', async () => {
+        answerPresence({whitey: ['playing', 9], queenbot: 'online'});
+        setup({lobbyTab: 'live', liveGames: [{...LIVE, black_username: 'QueenBot', black_bot: true}]});
+        const dot = await screen.findByTestId('presence-dot');
+        expect(dot).toHaveAttribute('data-status', 'playing');
+        expect(screen.getByText('Whitey')).toContainElement(dot);
+        expect(screen.getAllByTestId('presence-dot')).toHaveLength(1);
     });
 });

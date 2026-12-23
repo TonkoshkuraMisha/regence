@@ -11,6 +11,7 @@ import {ClubJoinPage} from '../ClubJoinPage';
 import {ClubPage} from '../ClubPage';
 import {setToken} from '../../../services/authToken';
 import type {ClubProgress, ClubView} from '../../../services/clubs';
+import {answerPresence, forgetPresence} from '../../../test/presence';
 
 const CLUB: ClubView = {
     id: 7, name: 'Kyiv juniors', about: '', coach: 'coach', students: 1, is_coach: true, listed: false, public: false,
@@ -204,5 +205,20 @@ describe('ClubPage: leaving, disbanding, the invite link and failures', () => {
         }) as Response));
         renderAt('/clubs/7');
         expect(await screen.findByRole('alert')).toBeInTheDocument();
+    });
+});
+
+describe('ClubPage: status dots (task 44.1)', () => {
+    afterEach(forgetPresence);
+
+    it('each member the viewer may see carries the status dot; a hidden child none', async () => {
+        stub(() => ({...CLUB, is_coach: false, invite_code: undefined, members: ['ann', null]}));
+        answerPresence({ann: 'online'});
+        renderAt('/clubs/7');
+        const members = await screen.findByTestId('club-members');
+        await vi.waitFor(() => expect(members.querySelectorAll('[data-testid="presence-dot"]')).toHaveLength(1));
+        const dot = members.querySelector('[data-testid="presence-dot"]')!;
+        expect(dot).toHaveAttribute('data-status', 'online');
+        expect(dot.closest('li')).toHaveTextContent('ann');
     });
 });

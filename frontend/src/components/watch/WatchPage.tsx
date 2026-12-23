@@ -8,6 +8,7 @@
 // refreshed every BOT_GAMES_POLL_MS while the tab is open: a bot game runs in its player's browser, so there is no
 // socket to watch it by), Archive - a filter form (draft is applied by the button into
 // filters) with PAGE_SIZE paging, Collections - collections (empty ones are not shown).
+// The people of the live games carry the status dot (PresenceDot, task 44.1).
 
 import {useEffect, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
@@ -30,6 +31,7 @@ const BOT_GAME_DIAGRAM_PX = 144;
 import {quietFailure} from '../../services/failures';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {buttonClasses} from '../ui/Button';
+import {NameWithStatus} from '../PresenceDot';
 
 /** Page tabs: games in progress, masters' archive, collections. */
 type Tab = 'live' | 'archive' | 'collections';
@@ -51,7 +53,8 @@ function BotGameCard({game}: { game: BotGameItem }) {
     const {t} = useI18n();
     const bot = game.bot_id === 'custom' ? t('watch.workshopBot')
         : HISTORICAL_BOTS[game.bot_id as HistoricalBotId]?.name ?? game.bot_id;
-    const [white, black] = game.player_color === 'white' ? [game.username, bot] : [bot, game.username];
+    const player = <NameWithStatus username={game.username}>{game.username}</NameWithStatus>;
+    const [white, black] = game.player_color === 'white' ? [player, bot] : [bot, player];
     return (
         <li className="flex flex-col items-center gap-1 bg-black/30 rounded p-2 text-sm" data-testid="watch-bot-game">
             <MiniDiagram fen={game.fen} size={BOT_GAME_DIAGRAM_PX}/>
@@ -130,7 +133,10 @@ function PeopleGames({noBots}: { noBots: boolean }) {
             {games.map((g) => (
                 <li key={g.game_id} className="flex flex-wrap items-center justify-between gap-2 bg-black/30 rounded px-3 py-2 text-sm">
                     <span>
-                        {g.white_username} ({g.white_rating}{g.white_provisional ? '?' : ''}) — {g.black_username} ({g.black_rating}{g.black_provisional ? '?' : ''})
+                        <NameWithStatus username={g.white_username}>{g.white_username}</NameWithStatus>
+                        {' '}({g.white_rating}{g.white_provisional ? '?' : ''}) —{' '}
+                        <NameWithStatus username={g.black_username}>{g.black_username}</NameWithStatus>
+                        {' '}({g.black_rating}{g.black_provisional ? '?' : ''})
                     </span>
                     <span className="flex items-center gap-3">
                         <span className="text-xs text-boxwood/70">{Math.round(g.base_time_ms / 60000)}+{Math.round(g.increment_ms / 1000)} · <Eye size={12} className="inline"/> {g.spectators_count}</span>
