@@ -334,6 +334,12 @@ For each section: what it does → files → where the data comes from → how i
   endpoints are guarded by the dependency `forbid_engine_help_during_game` (`src/api/fair_play.py`). The list of
   endpoints — `CLAUDE.md`, rule 2. A request without a token from an address from which someone is currently playing
   is also refused.
+- **Ladder and tournament games with bots** are not refused but noted: every endpoint the guard is on also notes the
+  player's fair-play session (`src/api/ladder.note_ladder_analysis`, placed after the guard; the bot's moves and the
+  draw offer note in their handlers, the draw offer only from move 10, when its answer rests on an evaluation), and a
+  noted game does not count on the ladder and is a loss in a tournament. `tests/test_engine_marks.py` walks every route
+  the guard is on and fails on one that notes nothing (task 39.157). A request without a token is not noted: like an
+  engine of one's own, it is the anti-cheat's to find.
 - **Anti-cheat** (`src/services/anticheat.py`). After the game, a penalty to the player's trust factor
   (`users.trust_factor`, starting at 100) is computed from the move telemetry: an even "machine" rhythm of moves by the
   server's clock is the main signal, window focus loss only strengthens it. The tiers, penalties and the review
@@ -344,7 +350,7 @@ For each section: what it does → files → where the data comes from → how i
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
-- **Tests.** `fair_play`, `anticheat`, `engine_endpoints`, `moderation`, `telemetry_retention`.
+- **Tests.** `fair_play`, `engine_marks`, `anticheat`, `engine_endpoints`, `moderation`, `telemetry_retention`.
 
 ### 4.4. The Stockfish engine
 

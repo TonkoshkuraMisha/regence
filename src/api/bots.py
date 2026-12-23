@@ -719,8 +719,8 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
     is not
     called. The evaluation is taken from the evaluation cache or computed by the engine (move_check.evaluate_cached); it is an
     evaluation
-    of the position, so the endpoint is closed by the fair-play rule and the bot move limit. The server does not remember the
-    agreement.
+    of the position, so the endpoint is closed by the fair-play rule and the bot move limit, and from move 10 it is noted in
+    the session of a ladder or tournament game with a bot (task 39.157). The server does not remember the agreement.
     """
     board = _playable_board(payload.fen)
     if payload.bot_id == CUSTOM_BOT_ID:
@@ -734,7 +734,12 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
         raise ApiError(404, "bot_not_found", bot_id=payload.bot_id)
     score = None
     if board.fullmove_number >= DRAW_OFFER_MIN_MOVE:
-        await db_session.end_reads(db)  # no pool connection held while the engine evaluates (task 45.11)
+        user_id = await optional_user_id(request, db)
+        await db_session.end_reads(db)  # no pool connection held while Redis and the engine work (task 45.11)
+        # The answer now rests on an engine evaluation of the position: during a ladder or tournament game with a bot it
+        # is noted in that game's session like any analysis (task 39.157). Such a game never offers a draw - the client
+        # keeps its draw on the board - so this position is another game's, or a probe of one.
+        await ladder_service.note_analysis(user_id)
         evaluation = await move_check.evaluate_cached(board)
         if evaluation is None:
             raise ApiError(503, "engine_busy", headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})

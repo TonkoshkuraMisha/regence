@@ -12,7 +12,7 @@ from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import section_limit
 from src.core.errors import DomainError
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.services import ladder
 from src.services.bots.personality import BotPersonalityConfig
@@ -84,8 +84,16 @@ async def _state(db: AsyncSession, user: User, active: str | None) -> LadderStat
 
 
 async def note_ladder_analysis(request: Request, db: AsyncSession = Depends(get_db)) -> None:
-    """The dependency of analysis endpoints: during a ladder game analysis is a hint."""
-    await ladder.note_analysis(await optional_user_id(request, db))
+    """
+    The dependency of every engine-help endpoint, placed after forbid_engine_help_during_game (a request it refuses notes
+    nothing): during a ladder or tournament game with a bot the request is a hint, noted in that game's session
+    (ladder.note_analysis, reason engine_analysis). The token is read first and the read transaction ends before the
+    Redis round trips, so no pool connection is held while they run (task 39.157). tests/test_engine_marks.py finds
+    every route the guard is on and holds it to this mark.
+    """
+    user_id = await optional_user_id(request, db)
+    await end_reads(db)
+    await ladder.note_analysis(user_id)
 
 
 @router.get("", response_model=LadderState)
