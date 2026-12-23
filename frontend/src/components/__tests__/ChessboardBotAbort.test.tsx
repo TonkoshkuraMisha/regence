@@ -10,7 +10,8 @@ import {mockFetchRouter} from '../../test/mocks';
 import {resetBotCatalogCache} from '../../services/botCatalog';
 import {setToken} from '../../services/authToken';
 import {openBots} from '../../test/newGame';
-import {loadBotGameSnapshot} from '../../services/botGameSnapshot';
+import {loadBotGameSnapshot, saveBotGameSnapshot} from '../../services/botGameSnapshot';
+import {getFailures, resetFailures} from '../../services/failures';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
@@ -74,33 +75,33 @@ describe('aborting a casual bot game before the first move', () => {
 });
 
 describe('aborting a ladder game before the first move', () => {
-    it('cancels it on the server too: the session goes, nothing is saved', async () => {
-        const ladderState = {
+    // The game's fair-play session id from its start (task 39.158): the cancel names the game with it.
+    const SESSION = '0123456789abcdef0123456789abcdef';
+    const ladderRouter = () => mockFetchRouter({
+        '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+        '/profile/matchmaking/queue': () => [],
+        '/profile/games/live': () => [],
+        '/profile/games/my-active': () => ({active: false}),
+        '/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}),
+        '/bots/ladder/abort': () => ({aborted: true}),
+        '/bots/ladder/start': () => ({
+            opponent: {key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, bot_id: 'morphy', config: null},
+            color: 'white', step: 0, forfeited: null, session_id: SESSION,
+        }),
+        '/bots/ladder': () => ({
             rating: 1000, games: 0, step: 0, total: 2, active_opponent: null,
             rungs: [
                 {key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, measured: true, status: 'current'},
                 {key: 'paulsen', kind: 'historical', id: 'paulsen', rating: 2100, measured: false, status: 'locked'},
             ],
-        };
-        const fetchMock = mockFetchRouter({
-            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
-            '/profile/matchmaking/queue': () => [],
-            '/profile/games/live': () => [],
-            '/profile/games/my-active': () => ({active: false}),
-            '/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}),
-            '/bots/ladder/abort': () => ({aborted: true}),
-            '/bots/ladder/start': () => ({
-                opponent: {key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, bot_id: 'morphy', config: null},
-                color: 'white', step: 0, forfeited: null,
-            }),
-            '/bots/ladder': () => ladderState,
-            '/bots/move': () => new Promise(() => {}),
-            '/bots/save-game': () => {
-                saved.push(1);
-                return {game_id: 1, status: 'finished', result: '0-1'};
-            },
-        });
-        vi.stubGlobal('fetch', fetchMock);
+        }),
+        '/bots/move': () => new Promise(() => {}),
+        '/bots/save-game': () => {
+            saved.push(1);
+            return {game_id: 1, status: 'finished', result: '0-1'};
+        },
+    });
+    const startLadderGameAndAbort = async () => {
         renderBoard();
         await openBots();
         fireEvent.click(await screen.findByRole('tab', {name: 'Ladder'}));
@@ -111,9 +112,55 @@ describe('aborting a ladder game before the first move', () => {
         await act(async () => {
             fireEvent.click(screen.getByTestId('bot-abort'));
         });
+    };
+
+    it('cancels it on the server too, naming the game: the session goes, nothing is saved', async () => {
+        const fetchMock = ladderRouter();
+        vi.stubGlobal('fetch', fetchMock);
+        await startLadderGameAndAbort();
         expect(await screen.findByText(/cancelled before your first move/)).toBeInTheDocument();
         const urls = (fetchMock.mock.calls as unknown as [string][]).map(([url]) => String(url));
-        expect(urls.some((url) => url.includes('/bots/ladder/abort'))).toBe(true);
+        expect(urls.filter((url) => url.includes('/bots/ladder/abort'))).toEqual([
+            expect.stringContaining(`/bots/ladder/abort?session_id=${SESSION}`)]);
+        expect(saved).toEqual([]);
+    });
+
+    it('a ladder game resumed after a reload names its game too (task 39.158)', async () => {
+        const fetchMock = ladderRouter();
+        vi.stubGlobal('fetch', fetchMock);
+        // Black, and only the bot has moved: the player's own first move is still to come, so the game can be cancelled.
+        saveBotGameSnapshot({
+            username: 'TestPlayer', botId: 'morphy', custom: null, color: 'black', pgn: '1. e4',
+            whiteTimeMs: 300000, blackTimeMs: 300000, baseMinutes: 5, incrementSeconds: 0, odds: null,
+            ladder: true, ladderSessionId: SESSION, tournamentGameId: null, tournamentId: null,
+        });
+        renderBoard();
+        const abort = await screen.findByTestId('bot-abort');
+        await act(async () => {
+            fireEvent.click(abort);
+        });
+        expect(await screen.findByText(/cancelled before your first move/)).toBeInTheDocument();
+        const urls = (fetchMock.mock.calls as unknown as [string][]).map(([url]) => String(url));
+        expect(urls.filter((url) => url.includes('/bots/ladder/abort'))).toEqual([
+            expect.stringContaining(`/bots/ladder/abort?session_id=${SESSION}`)]);
+    });
+
+    it('a refused cancel keeps the game: another tab started a ladder game since (task 39.158)', async () => {
+        const router = ladderRouter();
+        vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+            if (String(input).includes('/bots/ladder/abort')) {
+                return {ok: false, status: 409, json: async () => ({detail: {code: 'ladder_game_abort_unavailable',
+                    message: 'x', params: {}}})} as Response;
+            }
+            return router(input, init);
+        }));
+        resetFailures();
+        await startLadderGameAndAbort();
+        // The refusal is the notice of its code (services/failures.ts); the board does not end the game.
+        await vi.waitFor(() => expect(getFailures().map((notice) => notice.message))
+            .toContainEqual(expect.objectContaining({key: 'serverErrors.ladder_game_abort_unavailable'})));
+        expect(screen.queryByText(/cancelled before your first move/)).toBeNull();
+        expect(screen.getByTestId('bot-abort')).toBeInTheDocument();      // the game goes on: no move yet, cancel stays
         expect(saved).toEqual([]);
     });
 });

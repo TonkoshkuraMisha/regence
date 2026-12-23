@@ -640,7 +640,7 @@ export default function Chessboard() {
             void (async () => {
                 try {
                     // A ladder or tournament game is cancelled on the server too: its session goes, the game stays unplayed.
-                    if (isLadderGame) await ladderApi.abort();
+                    if (isLadderGame) await ladderApi.abort(botGameInfo().ladderSessionId);
                     else if (isTournamentGame && tournamentLinkId && tournamentGameRefId) {
                         await abortMyGame(tournamentLinkId, tournamentGameRefId);
                     }
@@ -953,12 +953,14 @@ export default function Chessboard() {
     };
 
     // A ladder game is always from the ordinary setup and against an opponent chosen by the server.
-    const handleLadderStart = ({opponent, color, forfeited}: LadderStart) => {
+    const handleLadderStart = ({opponent, color, forfeited, session_id}: LadderStart) => {
+        // The game's session id goes with it (task 39.158): "Cancel" names the game, so it never cancels another tab's.
+        const options = {ladder: true, ladderSessionId: session_id ?? null};
         if (opponent.kind === 'historical' && opponent.bot_id) {
-            startHistoricalBotGame(opponent.bot_id as HistoricalBotId, color, null, {ladder: true});
+            startHistoricalBotGame(opponent.bot_id as HistoricalBotId, color, null, options);
         } else if (opponent.config && isArchetypeId(opponent.id)) {
             // A ladder opponent is an archetype: the name and description in the player's language, in the archive by the archetype key.
-            startCustomBotGame(archetypeOpponent(opponent.id, opponent.config), color, null, {ladder: true});
+            startCustomBotGame(archetypeOpponent(opponent.id, opponent.config), color, null, options);
         }
         if (forfeited) setDrawOfferStatus(status('ladder.forfeited', {message: ladderOutcomeMessage(forfeited)}));
     };
@@ -1009,7 +1011,8 @@ export default function Chessboard() {
                 username: currentUsername, botId: activeBot, custom: info.custom, color: myColor, pgn: game.pgn(),
                 whiteTimeMs, blackTimeMs, baseMinutes: effectiveWhiteBaseMinutes, incrementSeconds: effectiveIncSeconds,
                 odds: activeOdds ? {kind: activeOdds.kind, giver: activeOdds.giver} : null,
-                ladder: info.ladder, tournamentGameId: info.tournamentGameId, tournamentId: tournamentLinkId,
+                ladder: info.ladder, ladderSessionId: info.ladderSessionId, tournamentGameId: info.tournamentGameId,
+                tournamentId: tournamentLinkId,
                 paused: botPaused,
             };
         },

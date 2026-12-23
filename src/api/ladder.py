@@ -4,7 +4,7 @@
 import random
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -62,6 +62,8 @@ class LadderStartResponse(BaseModel):
     color: Literal["white", "black"]
     step: int
     forfeited: ladder.LadderOutcome | None = None
+    # The id of this game's fair-play session (task 39.158): "Cancel" sends it back, so it cancels only this game.
+    session_id: str | None = None
 
 
 async def _state(db: AsyncSession, user: User, active: str | None) -> LadderState:
@@ -114,20 +116,33 @@ async def get_ladder(db: AsyncSession = Depends(get_db), user: User = Depends(ge
 
 
 class LadderAbortResponse(BaseModel):
-    """Whether an open ladder game was cancelled (False - there was none)."""
+    """
+    Always True: a cancel that cancels nothing is refused with a code (task 39.158) - the board shows any 200 as a
+    cancelled game. The field stays for the clients that read it.
+    """
     aborted: bool
 
 
 @router.post("/abort", response_model=LadderAbortResponse)
-async def abort_ladder_game(user: User = Depends(get_current_user)) -> LadderAbortResponse:
+async def abort_ladder_game(
+        session_id: str | None = Query(None, pattern=ladder.SESSION_ID_PATTERN),
+        db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+) -> LadderAbortResponse:
     """
     Cancel the open ladder game before the player's first move (task 44.7): no result, no rating, the next start forfeits
-    nothing. 409 abort_too_late once the player has moved.
+    nothing. 409 abort_too_late once the player has moved. The game is named by the session_id its start returned (task
+    39.158): when its session is gone - another ladder game started since, in another tab, or it outlived its lifetime -
+    nothing is cancelled and the answer is 409 ladder_game_abort_unavailable, the same as when no game is open at all.
+    Without session_id (a client from before 39.158) the open game is cancelled, whichever it is. The read of the user
+    ends before the session's WATCH, so no pool connection waits on Redis.
     """
+    await end_reads(db)
     try:
-        return LadderAbortResponse(aborted=await ladder.abort_unstarted(user.id) is not None)
+        if await ladder.abort_unstarted(user.id, session_id=session_id) is None:
+            raise DomainError("ladder_game_abort_unavailable")
     except DomainError as exc:
         raise exc.to_http(409) from None
+    return LadderAbortResponse(aborted=True)
 
 
 @router.post("/start", response_model=LadderStartResponse)
@@ -143,8 +158,8 @@ async def start_ladder_game(
     index, rung = await ladder.current_rung(db, user)
     color = payload.color if payload.color != "random" else random.choice(("white", "black"))
     control_given = payload.base_time_ms is not None
-    await ladder.open_session(user.id, rung, color, base_time_ms=payload.base_time_ms,
-                              increment_ms=payload.increment_ms if control_given else None)
+    session = await ladder.open_session(user.id, rung, color, base_time_ms=payload.base_time_ms,
+                                        increment_ms=payload.increment_ms if control_given else None)
     archetype = ladder.archetype_for(rung)
     return LadderStartResponse(
         opponent=LadderOpponent(
@@ -155,4 +170,5 @@ async def start_ladder_game(
         color=color,
         step=index,
         forfeited=forfeited,
+        session_id=session.session_id,
     )
