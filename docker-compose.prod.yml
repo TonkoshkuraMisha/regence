@@ -175,7 +175,7 @@ services:
 
   api:
     <<: *backend
-    # Longer than uvicorn's --timeout-graceful-shutdown (Dockerfile): SIGTERM first, SIGKILL only after this (35.10).
+    # Longer than uvicorn's timeout_graceful_shutdown (src/serve.py): SIGTERM first, SIGKILL only after this (35.10).
     stop_grace_period: 20s
     environment:
       <<: *app-db

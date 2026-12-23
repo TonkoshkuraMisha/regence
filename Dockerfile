@@ -54,17 +54,7 @@ USER regence
 
 EXPOSE 8000
 
-# --proxy-headers + FORWARDED_ALLOW_IPS: the real client IP comes from X-Forwarded-For set by nginx
-#   (otherwise per-IP limits would be shared by all users).
-# --ws-max-size: a WebSocket frame larger than 16 KB is dropped before it reaches the app.
-# --ws-ping-interval / --ws-ping-timeout: a protocol ping every 15 s, no pong within 20 s closes the socket, so a
-#   half-open connection (a laptop lid closed, a dropped Wi-Fi) is noticed and the abandonment timer starts (task 35.8).
-# --timeout-graceful-shutdown: on SIGTERM open requests get 10 s to finish; then the sockets close with 1012 and the
-#   clients reconnect to the new process (task 35.10). The compose stop_grace_period is longer than this.
-# --timeout-keep-alive: an idle keep-alive connection from nginx stays open 75 s, longer than nginx keeps it
-#   (upstream keepalive_timeout 30s in frontend/nginx.conf). The side that closes an idle connection must be nginx:
-#   with uvicorn's default 5 s nginx reused connections uvicorn was closing, and a POST got a 502 (task 39.75).
-# The number of processes is set by WEB_CONCURRENCY (uvicorn reads it itself).
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", \
-     "--proxy-headers", "--ws-max-size", "16384", "--ws-ping-interval", "15", "--ws-ping-timeout", "20", \
-     "--timeout-graceful-shutdown", "10", "--timeout-keep-alive", "75"]
+# The API's launcher (src/serve.py, task 39.138): uvicorn with the settings described there (proxy headers with
+# FORWARDED_ALLOW_IPS, the WebSocket frame size and pings, the graceful shutdown, the keep-alive) and WEB_CONCURRENCY
+# processes, whose supervisor refuses new connections from SIGTERM on instead of queueing them until it exits.
+CMD ["python", "-m", "src.serve"]
