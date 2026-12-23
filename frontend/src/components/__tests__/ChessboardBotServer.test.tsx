@@ -3,7 +3,8 @@
 // a refusal and a failure to save the game, a refusal and a failure of a draw offer; the pure functions ladderOutcomeMessage and
 // botCommentMessage (a ladder result message by code, a bot remark by catalogue key). The server is a fetch stub
 // with response codes, the bot answers with prepared moves, time is fake timers. A resignation confirmed after the game
-// already ended changes nothing (task 39.68), and so does a draw the bot accepts after it (task 39.74).
+// already ended changes nothing (task 39.68), and so does a draw the bot accepts after it (task 39.74). The bot's move
+// request carries its clock, and a thinking time past that clock loses the game on time (task 39.134).
 
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
@@ -33,6 +34,8 @@ vi.mock('../../services/soundEngine', async (importOriginal) => {
 const FOOLS_MATE_REPLIES = [{uci: 'f7f6', san: 'f6'}, {uci: 'g7g5', san: 'g5'}];
 
 interface ServerStub {
+    /** The thinking time the server names with each bot move, ms (10 by default). */
+    thinkingMs?: number;
     saveGame?: () => Response | Promise<Response>;
     drawOffer?: () => Response | Promise<Response>;
 }
@@ -41,7 +44,8 @@ const json = (body: unknown, status = 200) =>
     ({ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body)}) as Response;
 
 /** A game as White against the bot; the answers of /bots/save-game and /bots/draw-offer are set by the test. */
-async function startBotGame(replies: Array<{ uci: string; san: string }>, server: ServerStub = {}) {
+async function startBotGame(replies: Array<{ uci: string; san: string }>, server: ServerStub = {},
+                            beforeStart?: () => void) {
     let call = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
         const url = String(input);
@@ -50,7 +54,7 @@ async function startBotGame(replies: Array<{ uci: string; san: string }>, server
         if (url.includes('/bots/move')) {
             const reply = replies[Math.min(call, replies.length - 1)];
             call += 1;
-            return json({...reply, fen_after: '', source: 'book', comment: '', thinking_time_ms: 10});
+            return json({...reply, fen_after: '', source: 'book', comment: '', thinking_time_ms: server.thinkingMs ?? 10});
         }
         if (url.includes('/profile/me')) return json({id: 1, username: 'TestPlayer', blitz_rating: 1500});
         if (url.includes('/profile/matchmaking/queue') || url.includes('/profile/games/live')) return json([]);
@@ -63,6 +67,10 @@ async function startBotGame(replies: Array<{ uci: string; san: string }>, server
         </MemoryRouter>,
     );
     await openBots();
+    if (beforeStart) {
+        await screen.findByRole('button', {name: /White/});
+        beforeStart();
+    }
     await act(async () => {
         fireEvent.click(await screen.findByRole('button', {name: /White/}));
     });
@@ -214,6 +222,51 @@ describe('a draw offer to the bot', {timeout: SLOW_FLOW_TIMEOUT_MS}, () => {
         await startBotGame(FOOLS_MATE_REPLIES, {drawOffer: () => Promise.reject(new Error('offline'))});
         await offerDraw();
         await waitFor(() => expect(screen.getByText(/could not answer the draw offer/)).toBeInTheDocument());
+    });
+});
+
+describe("the bot's clock (task 39.134)", {timeout: SLOW_FLOW_TIMEOUT_MS}, () => {
+    /** The bodies the board sent to one endpoint, parsed. */
+    const sentTo = (endpoint: string) => vi.mocked(fetch).mock.calls
+        .filter(([url]) => String(url).includes(endpoint))
+        .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
+
+    it('the move request carries the game control and the time the bot has left', async () => {
+        await startBotGame(FOOLS_MATE_REPLIES);
+        await playMove('e2', 'e4');
+        await botReplies();
+        const [first] = sentTo('/bots/move');
+        expect(first.clock).toEqual({base_ms: 180_000, increment_ms: 2_000, bot_ms: expect.any(Number)});
+        const botMs = (first.clock as {bot_ms: number}).bot_ms;
+        expect(botMs).toBeGreaterThan(170_000);
+        expect(botMs).toBeLessThanOrEqual(180_000);
+    });
+
+    it('a bot that gives a time handicap asks with its own shorter clock as the base', async () => {
+        await startBotGame(FOOLS_MATE_REPLIES, {}, () => {
+            fireEvent.change(screen.getByTestId('odds-kind'), {target: {value: 'time'}});
+            expect(screen.getByTestId('odds-giver')).toHaveValue('opponent');
+        });
+        await playMove('e2', 'e4');
+        await botReplies();
+        const [first] = sentTo('/bots/move');
+        // 3+2 with the bot giving time: its clock starts at a third of the base (odds.ts, oddsTimes) - 60 s.
+        expect(first.clock).toMatchObject({base_ms: 60_000, increment_ms: 2_000});
+        expect((first.clock as {bot_ms: number}).bot_ms).toBeLessThanOrEqual(60_000);
+        expect((first.clock as {bot_ms: number}).bot_ms).toBeGreaterThan(50_000);
+    });
+
+    it('a thinking time past its clock loses the game on time: the player wins, the save says so', async () => {
+        await startBotGame(FOOLS_MATE_REPLIES, {thinkingMs: 181_000 + 1_000});
+        await playMove('e2', 'e4');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(181_000);
+        });
+        await waitFor(() => expect(screen.getByText(/Flag fell! The game against .+ ended on time \(1-0\)\./))
+            .toBeInTheDocument());
+        const [saved] = sentTo('/bots/save-game');
+        expect(saved).toMatchObject({termination: 'timeout', result: '1-0'});
+        expect(sentTo('/bots/move')).toHaveLength(1);       // the late move never lands
     });
 });
 

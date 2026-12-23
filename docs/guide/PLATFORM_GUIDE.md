@@ -205,6 +205,13 @@ at a measured strength. Where: **Play → New game** (choose a bot), **Masters o
 machine**. You can also build your own opponent from sliders (style and strength) in the workshop. Against a bot you
 may play with the mentor (each of your moves is checked) - such a game does not count for the bot ladder.
 
+A bot spends its clock the way people of its strength do in the time control you chose (measured on millions of games
+from the open Lichess database): quick in the opening, longer in the middlegame, fast when short of time, and it uses
+its increment the way people do instead of piling it up. A forced reply comes at once, a known opening line quickly. A
+weak bot can sometimes lose on time; the stronger the bot, the rarer that is: a strong bot keeps time in hand for the
+moves to come. A bot that gives time odds plays its shorter clock as a whole game; with the "hourglass" odds it answers
+after a short pause, as before.
+
 ### 5.4 Chess960
 
 **Play → Chess960** (`/play/960`): against a bot, or a live game with a person by invitation. Castling: click the
