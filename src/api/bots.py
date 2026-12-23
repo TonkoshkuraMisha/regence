@@ -1165,8 +1165,8 @@ async def save_bot_game(
             db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
         )
         # Only once the result is committed: a save that failed before it is repeated (task 41.44) and must still find
-        # its session.
-        await ladder_service.clear_session(current_user.id, "tournament")
+        # its session. Only this game's session (task 39.154): a game of another tournament started meanwhile keeps its own.
+        await tournament_service.take_back_sessions(current_user.id, {tournament_game.game.id})
         await db.refresh(tournament_game.tournament)
         schedule_tournament_simulations_in_background(
             await tournament_service.mark_for_queue(db, tournament_game.tournament)
