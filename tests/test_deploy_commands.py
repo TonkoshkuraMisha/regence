@@ -100,23 +100,55 @@ def test_after_the_apis_restart_close_the_client_comes_back_at_once_and_ci_measu
     """
     Task 39.131: an update's old API closes its sockets with 1012 once the new API serves (src/main.py, close_all_local),
     and the site's client waited 0.75-1.5 s before reconnecting - time off the clock of every player to move, which the
-    server does not give back. The client now comes back within RESTART_RECONNECT_TO_MS of that close (gameSocketFlow.test.ts
+    server does not give back. The client now comes back within QUICK_RECONNECT_TO_MS of that close (gameSocketFlow.test.ts
     proves the timing); CI's production stack check holds a socket that waits as long, and fails when the new API keeps it
     waiting past MAX_RESTART_GAP_MS - or when it saw no such close at all. The close code and the pause must agree in the
     three places, or the check would measure another wait than the players'.
     """
     from src.services.connection_manager import WS_CLOSE_SERVICE_RESTART
 
-    client = (ROOT / "frontend" / "src" / "services" / "gameSocket.ts").read_text(encoding="utf-8")
-    holder = (ROOT / "scripts" / "ci" / "ws_holder.py").read_text(encoding="utf-8")
-    gap_check = (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(encoding="utf-8")
+    client, holder, gap_check = _client_holder_and_gap_check()
     assert f"const SERVICE_RESTART_CLOSE = {WS_CLOSE_SERVICE_RESTART};" in client
-    assert f"\nRESTART_CLOSE = {WS_CLOSE_SERVICE_RESTART}\n" in holder
-    latest_ms = int(re.search(r"^const RESTART_RECONNECT_TO_MS = (\d+);$", client, re.M).group(1))
-    assert float(re.search(r"^RESTART_RECONNECT_S = ([\d.]+)$", holder, re.M).group(1)) * 1000 == latest_ms
+    latest_ms = _ts_ms(client, "QUICK_RECONNECT_TO_MS")
+    assert _py_s(holder, "QUICK_RECONNECT_S") * 1000 == latest_ms
     assert f'$3 == "{WS_CLOSE_SERVICE_RESTART}"' in gap_check and '[ "$restart_gap" -ge 0 ]' in gap_check
-    limit_ms = int(re.search(r"^MAX_RESTART_GAP_MS=\$\{MAX_RESTART_GAP_MS:-(\d+)\}$", gap_check, re.M).group(1))
-    assert latest_ms < limit_ms
+    assert latest_ms < _sh_default(gap_check, "MAX_RESTART_GAP_MS")
+
+
+def test_after_nginx_drops_a_live_games_socket_the_client_retries_quickly_and_ci_holds_nginx_to_that_window():
+    """
+    Task 39.137: an update's new nginx replaces the old one, which drops every socket without a close frame. A live
+    game's client retries within QUICK_RETRY_TO_MS for QUICK_WINDOW_MS after such a drop (gameSocketFlow.test.ts proves the
+    timing), and the held socket of CI's production stack check retries as late as that. The check fails when the new
+    nginx keeps the socket waiting past MAX_WEB_GAP_MS - which must fit in the window, or a player to move would be back
+    on the long, doubling pauses before the limit fails anything - or when no such drop was seen.
+    """
+    client, holder, gap_check = _client_holder_and_gap_check()
+    assert _py_s(holder, "QUICK_RETRY_S") * 1000 == _ts_ms(client, "QUICK_RETRY_TO_MS")
+    assert '$3 == "none"' in gap_check and '[ "$web_gap" -ge 0 ]' in gap_check
+    assert _sh_default(gap_check, "MAX_WEB_GAP_MS") <= _ts_ms(client, "QUICK_WINDOW_MS")
+
+
+def _client_holder_and_gap_check() -> tuple[str, str, str]:
+    """The site's socket client, CI's socket holder and CI's update gap check, as text."""
+    return ((ROOT / "frontend" / "src" / "services" / "gameSocket.ts").read_text(encoding="utf-8"),
+            (ROOT / "scripts" / "ci" / "ws_holder.py").read_text(encoding="utf-8"),
+            (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(encoding="utf-8"))
+
+
+def _ts_ms(client: str, name: str) -> int:
+    """A millisecond constant of the client (`const NAME = 1_000;`)."""
+    return int(re.search(rf"^const {name} = ([\d_]+);$", client, re.M).group(1).replace("_", ""))
+
+
+def _py_s(holder: str, name: str) -> float:
+    """A seconds constant of the holder (`NAME = 0.5`)."""
+    return float(re.search(rf"^{name} = ([\d.]+)$", holder, re.M).group(1))
+
+
+def _sh_default(gap_check: str, name: str) -> int:
+    """The default of a limit of the gap check (`NAME=${NAME:-2000}`)."""
+    return int(re.search(rf"^{name}=\$\{{{name}:-(\d+)\}}$", gap_check, re.M).group(1))
 
 
 def test_an_update_makes_the_agent_read_its_changed_config():

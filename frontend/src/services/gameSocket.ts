@@ -2,8 +2,9 @@
 // WebSocket connection to the server (/api/v1/ws/matchmaking) — one per tab: games, lobby, notifications. Login is by a
 // one-time ticket (POST /auth/ws-ticket); the token never appears in the URL. On a drop the connection is restored
 // automatically (a pause from RECONNECT_DELAY_MS doubling up to MAX_RECONNECT_DELAY_MS, with a random spread; longer after
-// a "too often" refusal; sooner after the server's own restart close 1012, whose successor already serves, but at most
-// once a RESTART_FAST_EVERY_MS - task 39.131) with the newest access token - a 401 on the ticket refreshes the session once before it means
+// a "too often" refusal; quick after the server's own restart close 1012, whose successor already serves, and after any
+// drop during a live game - for QUICK_WINDOW_MS a failed attempt is retried within half a second, each kind at most once
+// a QUICK_WINDOW_EVERY_MS - tasks 39.131, 39.137) with the newest access token - a 401 on the ticket refreshes the session once before it means
 // logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); a ticket request
 // unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28), and an
 // answer without a ticket (a proxy page) is a failed attempt, retried after the pause (48.16); messages sent
@@ -64,19 +65,36 @@ const RECONNECT_DELAY_MS = 1500;
  */
 const SERVICE_RESTART_CLOSE = 1012;
 /**
- * The pause before reconnecting after SERVICE_RESTART_CLOSE, spread evenly between these two, ms (task 39.131): the new
- * process already serves, and every second without a socket is a second off the clock of a player to move - the server
- * does not give it back (RECONNECT_DELAY_MS took 0.75-1.5 s of it at every update). Spread over half a second, so the
- * sockets of a whole API do not reach the new one in the same instant; a reconnect that fails waits RECONNECT_DELAY_MS.
+ * The first reconnect after a drop worth hurrying, spread evenly between these two, ms (tasks 39.131, 39.137): the
+ * server's own restart close SERVICE_RESTART_CLOSE, whose successor already serves, and any other drop while a live game
+ * is on the board - an update's new nginx replaces the old one, which drops every socket without a close frame
+ * (scripts/deploy/update.sh). Every second without a socket is a second off the clock of a player to move, and the server
+ * does not give it back: RECONNECT_DELAY_MS took 0.75-1.5 s of it at every update, and 2.25-4.5 s when its first attempt
+ * came before the new nginx listened. Spread over half a second, so the sockets of a whole server do not arrive at once.
  */
-const RESTART_RECONNECT_FROM_MS = 100;
-const RESTART_RECONNECT_TO_MS = 600;
+const QUICK_RECONNECT_FROM_MS = 100;
+const QUICK_RECONNECT_TO_MS = 600;
 /**
- * The quick reconnect after SERVICE_RESTART_CLOSE comes at most once in this long, ms: an update closes a socket with 1012
- * once, while a server (or a proxy) that keeps closing so after each answer would otherwise be asked again every half
- * second without end - the backoff starts over with every frame - until the ticket limit stops all of the player's tabs.
+ * For this long after such a drop, ms, a failed attempt is retried after QUICK_RETRY_FROM_MS-QUICK_RETRY_TO_MS instead of
+ * the doubling RECONNECT_DELAY_MS (task 39.137): the new nginx listens again 0.5-1 s after the old one dropped the
+ * sockets (CI's production stack check, 23.12.2026), so a first attempt may well come too early. Past the window the
+ * outage is something else, and the usual pause - doubled once for the whole window - spares the server. The server's
+ * first answer closes the window.
  */
-const RESTART_FAST_EVERY_MS = 60_000;
+const QUICK_WINDOW_MS = 3_000;
+const QUICK_RETRY_FROM_MS = 250;
+const QUICK_RETRY_TO_MS = 500;
+/**
+ * A quick window opens at most once in this long for each of its two causes, ms: an update closes a socket with 1012
+ * once and then drops it once more as nginx restarts, while a server (or a proxy) that keeps closing after each answer
+ * would otherwise be asked again every half second without end - the backoff starts over with every frame - until the
+ * ticket limit stops all of the player's tabs.
+ */
+const QUICK_WINDOW_EVERY_MS = 60_000;
+/** Why a quick window opened: the server's restart close, or another drop during a live game. */
+type QuickCause = 'restart' | 'drop';
+/** A pause spread evenly between two bounds, ms. */
+const spread = (fromMs: number, toMs: number) => fromMs + Math.random() * (toMs - fromMs);
 /** No frame for this long during a live game (the server pings every 5 s): the socket is half-open and is replaced. */
 export const HALF_OPEN_MS = 16_000;
 /** How often the half-open watchdog looks. */
@@ -185,8 +203,10 @@ class GameWebSocketService {
     private currentUser: string | null = null;
     // Reconnects failed in a row since the last open connection: the pause grows with it.
     private failures = 0;
-    // When the last quick reconnect after a restart close was scheduled (monotonic, ms; RESTART_FAST_EVERY_MS).
-    private lastRestartReconnectAt = -Infinity;
+    // When a quick window last opened for each cause (monotonic, ms; QUICK_WINDOW_EVERY_MS), and until when the open one
+    // lasts (QUICK_WINDOW_MS): the server's answer, a disconnect or another player closes it sooner.
+    private quickWindowAt: Record<QuickCause, number> = {restart: -Infinity, drop: -Infinity};
+    private quickUntil = -Infinity;
     private listeners: { [event: string]: StoredListener[] } = {};
     private pendingMessages: {text: string; action: string; at: number; droppable: boolean}[] = [];
     // Moves sent and not yet answered, oldest first (task 39.67).
@@ -278,7 +298,7 @@ class GameWebSocketService {
             this.attempt += 1;
             this.connecting = false;
             this.failures = 0;
-            this.lastRestartReconnectAt = -Infinity;
+            this.resetQuickWindows();
         }
 
         this.currentUser = user;
@@ -325,7 +345,9 @@ class GameWebSocketService {
             } else {
                 console.warn('Failed to get a WebSocket ticket:', err);
                 this.setState(this.lostState());
-                this.scheduleReconnect(err instanceof RateLimitedError ? RATE_LIMITED_RECONNECT_DELAY_MS : RECONNECT_DELAY_MS);
+                // A 429 is never hurried, inside a quick window or not: frequent attempts only extend the block.
+                if (err instanceof RateLimitedError) this.scheduleReconnect(RATE_LIMITED_RECONNECT_DELAY_MS);
+                else this.reconnectSoon(null);
             }
             return;
         }
@@ -377,8 +399,10 @@ class GameWebSocketService {
             if (this.ws !== socket) return;
             this.lastFrameAt = monotonicNow();
             // The server spoke: the connection really works. Reset the backoff here, not on open - a server that
-            // accepts and closes at once must still meet a growing pause (independent review of C-03).
+            // accepts and closes at once must still meet a growing pause (independent review of C-03). A quick window
+            // ends here too: the socket is back.
             this.failures = 0;
+            this.quickUntil = -Infinity;
             let parsed: unknown;
             try {
                 parsed = JSON.parse(event.data);
@@ -423,12 +447,7 @@ class GameWebSocketService {
             // 1000 — normal close (the client itself closes the socket this way in closeSocket): no need to reconnect.
             if (this.currentToken && event.code !== 1000) {
                 this.setState(this.lostState());
-                if (event.code === SERVICE_RESTART_CLOSE && monotonicNow() - this.lastRestartReconnectAt >= RESTART_FAST_EVERY_MS) {
-                    this.lastRestartReconnectAt = monotonicNow();
-                    this.reconnectAfter(RESTART_RECONNECT_FROM_MS + Math.random() * (RESTART_RECONNECT_TO_MS - RESTART_RECONNECT_FROM_MS));
-                } else {
-                    this.scheduleReconnect(RECONNECT_DELAY_MS);
-                }
+                this.reconnectSoon(event.code === SERVICE_RESTART_CLOSE ? 'restart' : this.liveGame ? 'drop' : null);
             }
         };
 
@@ -486,10 +505,39 @@ class GameWebSocketService {
         this.reconnectAfter(grown * (0.5 + Math.random() / 2));
     }
 
-    /** A reconnect after exactly waitMs; it counts as a failure in a row until the server answers (onmessage resets it). */
-    private reconnectAfter(waitMs: number) {
+    /**
+     * The reconnect after a drop or a failed attempt (tasks 39.131, 39.137). Inside an open quick window it comes after
+     * QUICK_RETRY_FROM_MS-QUICK_RETRY_TO_MS; a drop worth hurrying (cause) opens a window, if its cause has not opened one
+     * within QUICK_WINDOW_EVERY_MS, and reconnects after QUICK_RECONNECT_FROM_MS-QUICK_RECONNECT_TO_MS; anything else
+     * waits the usual doubling pause. An attempt that fails inside a window opens no other window, so one update's drop
+     * never uses up the window of the next.
+     */
+    private reconnectSoon(cause: QuickCause | null) {
+        const now = monotonicNow();
+        if (now < this.quickUntil) {
+            this.reconnectAfter(spread(QUICK_RETRY_FROM_MS, QUICK_RETRY_TO_MS), false);
+        } else if (cause && now - this.quickWindowAt[cause] >= QUICK_WINDOW_EVERY_MS) {
+            this.quickWindowAt[cause] = now;
+            this.quickUntil = now + QUICK_WINDOW_MS;
+            this.reconnectAfter(spread(QUICK_RECONNECT_FROM_MS, QUICK_RECONNECT_TO_MS));
+        } else {
+            this.scheduleReconnect(RECONNECT_DELAY_MS);
+        }
+    }
+
+    /** Forget the quick windows: a new player, or the end of the session, starts with both causes free and none open. */
+    private resetQuickWindows() {
+        this.quickWindowAt = {restart: -Infinity, drop: -Infinity};
+        this.quickUntil = -Infinity;
+    }
+
+    /**
+     * A reconnect after exactly waitMs. It counts as a failure in a row until the server answers (onmessage resets it),
+     * except a quick retry inside a window (counted false): a window counts once, so the pause after it is doubled once.
+     */
+    private reconnectAfter(waitMs: number, counted = true) {
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-        this.failures += 1;
+        if (counted) this.failures += 1;
         this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = null;
             const token = getToken() ?? this.currentToken;
@@ -666,7 +714,7 @@ class GameWebSocketService {
         this.currentToken = null;
         this.currentUser = null;
         this.failures = 0;
-        this.lastRestartReconnectAt = -Infinity;
+        this.resetQuickWindows();
         this.pendingMessages = [];
         this.unanswered = [];
         this.attempt += 1;  // cancels the ticket request if it is still in flight

@@ -5,9 +5,9 @@ throwaway player at BASE_URL (the stack's web service), then keeps the matchmaki
 ticket whenever the server closes it - the old API stopping, then the old web. Every open is printed as a line "open",
 which the check reads to know a socket was held. Every reopen after a close is printed as "gap <ms> <code>" (task 39.131):
 how long that close left the player without a socket, from the close to the next open, and the close's code - 1012 from
-the API's own stop, "none" when the connection dropped without a close frame (nginx stopping). After 1012 it waits as
-long as the site's client waits at the latest (frontend/src/services/gameSocket.ts RESTART_RECONNECT_TO_MS), so the rest
-of the gap is the new API's.
+the API's own stop, "none" when the connection dropped without a close frame (nginx stopping). It waits as a live game's
+client does at the top of its spreads (frontend/src/services/gameSocket.ts, tasks 39.131 and 39.137): QUICK_RECONNECT_TO_MS
+after a close, QUICK_RETRY_TO_MS after a failed attempt - so the rest of each gap is the server's.
 Runs in a container of the backend image (httpx and websockets).
 """
 
@@ -20,11 +20,10 @@ import httpx
 import websockets
 
 BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://web"
-RECONNECT_PAUSE_S = 0.5
-# The API's close at its stop (src/services/connection_manager.py WS_CLOSE_SERVICE_RESTART) and the client's longest
-# pause after it (frontend/src/services/gameSocket.ts RESTART_RECONNECT_TO_MS).
-RESTART_CLOSE = 1012
-RESTART_RECONNECT_S = 0.6
+# A live game's client's longest pause after a close, and after a failed attempt within its quick window
+# (frontend/src/services/gameSocket.ts QUICK_RECONNECT_TO_MS, QUICK_RETRY_TO_MS).
+QUICK_RECONNECT_S = 0.6
+QUICK_RETRY_S = 0.5
 
 
 async def token(http: httpx.AsyncClient) -> str:
@@ -46,7 +45,7 @@ async def hold() -> None:
     async with httpx.AsyncClient(base_url=BASE_URL, timeout=10) as http:
         access = await token(http)
         while True:
-            pause = RECONNECT_PAUSE_S
+            pause = QUICK_RETRY_S
             try:
                 ticket = await http.post("/api/v1/auth/ws-ticket", headers={"Authorization": f"Bearer {access}"})
                 ticket.raise_for_status()
@@ -62,7 +61,7 @@ async def hold() -> None:
                     except websockets.ConnectionClosedError as exc:
                         code = exc.rcvd.code if exc.rcvd else None
                     closed_at = time.monotonic()
-                    pause = RESTART_RECONNECT_S if code == RESTART_CLOSE else RECONNECT_PAUSE_S
+                    pause = QUICK_RECONNECT_S
             except (OSError, httpx.HTTPError, websockets.WebSocketException) as exc:
                 print(f"closed: {exc!r}", flush=True)
             await asyncio.sleep(pause)

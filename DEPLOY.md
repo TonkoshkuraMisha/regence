@@ -166,14 +166,17 @@ migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as
   users) for long stalls their moves and game starts meanwhile: add a column as nullable or with a constant default,
   build an index `CONCURRENTLY`, backfill in batches.
 - **Clocks.** A socket the old API closes (1012, service restart) comes back to the new API within a fraction of a
-  second: the client waits 0.1-0.6 s after that close, spread so the sockets of a whole API do not arrive at once, and
-  hurries so at most once a minute (`RESTART_RECONNECT_FROM_MS`, `RESTART_RECONNECT_TO_MS`, `RESTART_FAST_EVERY_MS` in
-  `frontend/src/services/gameSocket.ts`, task 39.131); CI's production stack check fails when the new API keeps a socket
-  waiting past `MAX_RESTART_GAP_MS`. The clock runs on meanwhile and the server does not give that time back: the lag
-  refund returns only the measured delay of a move, not the gap. So a player to move pays about 0.2-0.8 s an update, and
-  a player with less than that on the clock can lose on time in it - both accepted; the outage compensation (35.2)
-  covers a stop of every API, not a rolling update. The restart of `web` drops every socket once more, for as long as
-  nginx is down (the check prints that gap; task 39.137).
+  second: the client waits 0.1-0.6 s after that close, spread so the sockets of a whole API do not arrive at once (task
+  39.131). The restart of `web` drops every socket once more, without a close frame, until the new nginx listens (0.5-1 s
+  in CI); during a live game the client meets that drop the same way, and for 3 s after either one it retries a failed
+  attempt within 0.25-0.5 s instead of the doubling pause (task 39.137). Each of the two causes hurries at most once a
+  minute (`QUICK_RECONNECT_FROM_MS`, `QUICK_RECONNECT_TO_MS`, `QUICK_WINDOW_MS`, `QUICK_RETRY_FROM_MS`,
+  `QUICK_RETRY_TO_MS`, `QUICK_WINDOW_EVERY_MS` in `frontend/src/services/gameSocket.ts`). CI's production stack check
+  fails when the new API keeps a socket waiting past `MAX_RESTART_GAP_MS`, or the new nginx past `MAX_WEB_GAP_MS`. The
+  clock runs on meanwhile and the server does not give that time back: the lag refund returns only the measured delay of
+  a move, not the gap. So a player to move pays about 0.2-0.8 s for the API and, for nginx, its downtime plus up to half
+  a second - and a player with less than that on the clock can lose on time in it - both accepted; the outage
+  compensation (35.2) covers a stop of every API, not a rolling update.
 
 For up to a few minutes two API versions serve side by side, so a release must read the Redis keys and pub/sub messages
 of the previous one (a change of their shape goes out in two releases: first read both, then write the new one), and

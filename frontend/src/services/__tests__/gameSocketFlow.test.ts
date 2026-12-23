@@ -348,14 +348,14 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(FakeWebSocket.instances).toHaveLength(2);
     });
 
-    it('the server restart close 1012: a reconnect from 100 ms on; a failed attempt falls back to the usual pause', async () => {
+    it('the server restart close 1012: a reconnect from 100 ms on, failures retried from 250 ms on for 3 s, then the usual pause', async () => {
         // Task 39.131: an update's old API closes its sockets with 1012 once the new one serves, and a player to move
-        // loses every second the client waits; a failure after it is not hurried (1.5 s, the usual pause doubled, at the
-        // bottom of its spread).
+        // loses every second the client waits. Task 39.137: an attempt that fails meanwhile is retried within half a
+        // second for QUICK_WINDOW_MS; past it the usual pause comes back, doubled once for the whole window (1.5 s at the
+        // bottom of its spread), not once for every quick attempt.
         const fetchMock = vi.fn()
             .mockResolvedValueOnce(ticketOk())
-            .mockResolvedValueOnce({ok: false, status: 502})
-            .mockResolvedValue(ticketOk());
+            .mockResolvedValue({ok: false, status: 502});
         vi.stubGlobal('fetch', fetchMock);
         vi.spyOn(Math, 'random').mockReturnValue(0);           // the bottom of every spread
         gameSocket.connect('jwt');
@@ -364,12 +364,18 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         await vi.advanceTimersByTimeAsync(99);
         expect(fetchMock).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(1);
-        expect(fetchMock).toHaveBeenCalledTimes(2);
-        await vi.advanceTimersByTimeAsync(1499);
+        expect(fetchMock).toHaveBeenCalledTimes(2);            // 100 ms after the close
+        await vi.advanceTimersByTimeAsync(249);
         expect(fetchMock).toHaveBeenCalledTimes(2);
         await vi.advanceTimersByTimeAsync(1);
-        expect(fetchMock).toHaveBeenCalledTimes(3);
-        expect(FakeWebSocket.instances).toHaveLength(2);
+        expect(fetchMock).toHaveBeenCalledTimes(3);            // 250 ms after the failure
+        await vi.advanceTimersByTimeAsync(2_750);              // 3.1 s after the close: attempts every 250 ms up to here
+        expect(fetchMock).toHaveBeenCalledTimes(14);
+        await vi.advanceTimersByTimeAsync(1_499);
+        expect(fetchMock).toHaveBeenCalledTimes(14);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchMock).toHaveBeenCalledTimes(15);           // the window is over: 1.5 s
+        expect(FakeWebSocket.instances).toHaveLength(1);
     });
 
     it('a restart close: the reconnect by 600 ms at the latest, and once a minute - a second one waits the usual pause', async () => {
@@ -399,6 +405,109 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         answerThenRestart(FakeWebSocket.instances[2]);
         await vi.advanceTimersByTimeAsync(600);
         expect(FakeWebSocket.instances).toHaveLength(4);
+    });
+
+    /** A socket that opened and heard the server - the backoff and an open quick window end - and then closes. */
+    const answerThenClose = (socket: FakeWebSocket, code: number) => {
+        socket.open();
+        socket.onmessage?.({data: JSON.stringify({event: 'noop'})});
+        socket.onclose?.({code});
+    };
+
+    it('a drop outside a live game waits the usual pause; during one it is back from 100 ms on while nginx restarts', async () => {
+        // Task 39.137: an update's new nginx replaces the old one, which drops every socket without a close frame, and
+        // listens again within a second or so: the first attempt may be refused, and a player to move pays the wait.
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(ticketOk())
+            .mockResolvedValueOnce(ticketOk())
+            .mockRejectedValueOnce(new TypeError('Failed to fetch'))     // nothing listens yet
+            .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+            .mockResolvedValue(ticketOk());
+        vi.stubGlobal('fetch', fetchMock);
+        vi.spyOn(Math, 'random').mockReturnValue(0);
+        gameSocket.connect('jwt');
+        await flush();
+        answerThenClose(FakeWebSocket.instances[0], 1006);     // no game on the board: nothing to hurry for
+        await vi.advanceTimersByTimeAsync(749);
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(FakeWebSocket.instances).toHaveLength(2);       // 0.75 s, the usual pause at the bottom of its spread
+
+        gameSocket.setLiveGame(true);
+        answerThenClose(FakeWebSocket.instances[1], 1006);
+        await vi.advanceTimersByTimeAsync(99);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchMock).toHaveBeenCalledTimes(3);            // 100 ms: refused
+        await vi.advanceTimersByTimeAsync(250);
+        expect(fetchMock).toHaveBeenCalledTimes(4);            // 350 ms: refused
+        await vi.advanceTimersByTimeAsync(249);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(FakeWebSocket.instances).toHaveLength(3);       // 600 ms: back
+    });
+
+    it('an update closes a live game socket twice, the API then nginx: both quick, a third drop in the minute is not', async () => {
+        // Task 39.137: each cause opens its window at most once a minute - the API's 1012 and nginx's drop come seconds
+        // apart in one update (scripts/deploy/update.sh), while a connection that keeps dropping is not hurried again.
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        vi.spyOn(Math, 'random').mockReturnValue(0);
+        gameSocket.connect('jwt');
+        await flush();
+        gameSocket.setLiveGame(true);
+        answerThenClose(FakeWebSocket.instances[0], 1012);     // the old API stops
+        await vi.advanceTimersByTimeAsync(100);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(20_000);
+        answerThenClose(FakeWebSocket.instances[1], 1006);     // the old nginx stops
+        await vi.advanceTimersByTimeAsync(100);
+        expect(FakeWebSocket.instances).toHaveLength(3);
+        answerThenClose(FakeWebSocket.instances[2], 1006);     // and again: not an update
+        await vi.advanceTimersByTimeAsync(749);
+        expect(FakeWebSocket.instances).toHaveLength(3);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(FakeWebSocket.instances).toHaveLength(4);
+    });
+
+    it('an attempt that fails inside a window opens none of its own: the next update still finds both causes free', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        vi.spyOn(Math, 'random').mockReturnValue(0);
+        gameSocket.connect('jwt');
+        await flush();
+        gameSocket.setLiveGame(true);
+        answerThenClose(FakeWebSocket.instances[0], 1012);
+        await vi.advanceTimersByTimeAsync(100);
+        FakeWebSocket.instances[1].onclose?.({code: 1006});    // the new socket is refused before the server speaks
+        await vi.advanceTimersByTimeAsync(250);
+        expect(FakeWebSocket.instances).toHaveLength(3);       // retried inside the 1012 window
+        await vi.advanceTimersByTimeAsync(20_000);
+        answerThenClose(FakeWebSocket.instances[2], 1006);     // nginx's drop: its own window is still free
+        await vi.advanceTimersByTimeAsync(100);
+        expect(FakeWebSocket.instances).toHaveLength(4);
+    });
+
+    it('a 429 inside a quick window is not hurried: the limit pause, then the usual one', async () => {
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(ticketOk())
+            .mockResolvedValueOnce({ok: false, status: 429})
+            .mockResolvedValueOnce({ok: false, status: 502})
+            .mockResolvedValue(ticketOk());
+        vi.stubGlobal('fetch', fetchMock);
+        vi.spyOn(Math, 'random').mockReturnValue(0);
+        gameSocket.connect('jwt');
+        await flush();
+        gameSocket.setLiveGame(true);
+        answerThenClose(FakeWebSocket.instances[0], 1006);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(fetchMock).toHaveBeenCalledTimes(2);            // 429
+        await vi.advanceTimersByTimeAsync(14_999);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchMock).toHaveBeenCalledTimes(3);            // 15 s later: 502, long past the window
+        await vi.advanceTimersByTimeAsync(2_999);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchMock).toHaveBeenCalledTimes(4);            // the usual pause, doubled twice: 3 s at the bottom
     });
 
     it('a 429 on ticket issue — a retry after 15 s, another failure in a row — after 1.5 s doubled to 3 s', async () => {
