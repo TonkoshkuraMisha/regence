@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_object_session
 
 from src.core import secret_box, totp
 from src.core.config import settings
@@ -96,8 +97,12 @@ async def _turn_on(client, player) -> tuple[str, list[str]]:
     assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "two_factor_invalid"
     enabled = client.post(f"{API}/enable", headers=_headers(player), json={"code": _current_code(secret)})
     assert enabled.status_code == 200
-    # Turning it on revoked every earlier token (task 39.4): later requests use the new token version.
-    player.token_version = (player.token_version or 0) + 1
+    # Turning it on revoked every earlier token (task 39.4): later requests use the new token version - read as the
+    # server stored it, not assigned here (an assignment is a pending change the tests' next refresh would drop, which
+    # the re-read guard reports, task 39.152).
+    version_before = player.token_version or 0
+    await async_object_session(player).refresh(player)
+    assert player.token_version == version_before + 1
     return secret, enabled.json()["recovery_codes"]
 
 

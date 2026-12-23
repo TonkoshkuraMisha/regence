@@ -9,26 +9,40 @@ flushed, and the commit then stores nothing for it: a password change answered s
 SQLAlchemy announces each re-read of an object the session already holds with the "refresh" instance event, before it
 records the re-read values as the object's new state. The attributes still listed in the object's committed_state at that
 moment are the pending changes the re-read has just overwritten; dropped_changes names them. A plain re-select without
-populate_existing, a re-read after a flush and Session.refresh (which expires the object first) report none. An
-assignment of the value an attribute already held is reported too: once the re-read has overwritten it, the event cannot
-tell it from a change, and the same cure - a flush before the re-read - clears both. Code that re-reads a row it may have
-changed flushes first (email_links._lock_player, simuls._simul).
+populate_existing and a re-read after a flush report none. An assignment of the value an attribute already held is
+reported too: once the re-read has overwritten it, the event cannot tell it from a change, and the same cure - a flush
+before the re-read - clears both. Code that re-reads a row it may have changed flushes first (email_links._lock_player,
+simuls._simul).
+
+Session.refresh is the third form (task 39.152): it expires the object before it re-reads it, which discards the pending
+changes before the event fires, so the event reports none - yet a lock re-read such as db.refresh(game,
+with_for_update=True) dropped a change that way (the withdrawal's mark, task 39.146). GuardedSession, the synchronous
+session behind every AsyncSession the application and the worker build, hands each such refresh to the same listeners
+first, while the changes are still pending.
 
 Two listeners use it: production's, registered in src/db/session.py, logs each drop as an error - the model, the
 attribute names and the src/ line of the re-read, never the values (a password hash is one) - so a path no test covers
 still reaches Sentry; the tests' listener (tests/conftest.py) fails the test. Celery tasks open their sessions with
-autoflush on (src/worker/tasks.py): a re-read there flushes first and drops nothing.
+autoflush on (src/worker/tasks.py): a populate_existing re-read there flushes first and drops nothing, but their
+Session.refresh does not flush, so their sessions are GuardedSession too.
 """
 
 import inspect
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from types import FrameType
+from typing import ClassVar
 
 import greenlet
+from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import instance_state
+from sqlalchemy.sql.selectable import ForUpdateParameter
 
 logger = logging.getLogger(__name__)
+
+# A re-read listener: the re-read object, the query context (None for Session.refresh) and the attributes the re-read
+# loads (None - all of them) - the signature of SQLAlchemy's "refresh" instance event.
+RereadListener = Callable[[object, object, Iterable[str] | None], None]
 
 # Parts of a source path that are not the re-read itself: the database layer and the models, where the listeners live.
 SKIPPED_PATHS = ("/src/db/", "/src/models/")
@@ -75,9 +89,27 @@ def reread_site() -> str:
     return " from ".join(lines) or "unknown"
 
 
+class GuardedSession(Session):
+    """
+    The synchronous session behind every AsyncSession (src/db/session.py make_session_factory, src/worker/tasks.py):
+    Session.refresh hands the object to refresh_listeners before it expires and re-reads it, while its unflushed changes
+    can still be seen - the "refresh" event fires only after the expiry has discarded them (task 39.152). The refresh
+    itself is unchanged; the listeners report, they never stop it.
+    """
+
+    refresh_listeners: ClassVar[list[RereadListener]] = []
+
+    def refresh(self, instance: object, attribute_names: Iterable[str] | None = None,
+                with_for_update: ForUpdateParameter = None) -> None:
+        for listener in self.refresh_listeners:
+            listener(instance, None, attribute_names)
+        super().refresh(instance, attribute_names=attribute_names, with_for_update=with_for_update)
+
+
 def log_dropped_changes(target: object, context: object, attrs: Iterable[str] | None) -> None:
     """
-    Production's "refresh" listener: a re-read that dropped changes is an error in the log, and so in Sentry. It names
+    Production's re-read listener, of the "refresh" event and of GuardedSession.refresh: a re-read that dropped changes
+    is an error in the log, and so in Sentry. It names
     the model, the attributes and the line - never the values. The data is already lost by then; the log is how a path
     without a test is found and fixed (a flush before its re-read). It runs inside every query that refreshes an object,
     so a failure of this diagnostic itself is logged and the query goes on: a report must never fail a player's request.

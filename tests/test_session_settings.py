@@ -12,7 +12,8 @@ test database).
 
 The guard (src/db/reread_guard.py) relies on when SQLAlchemy's "refresh" event fires. The tests below pin that on a
 model of their own (the conftest guard listens on the project's Base, not on it), so a SQLAlchemy upgrade that changes it
-fails here instead of leaving the guard blind.
+fails here instead of leaving the guard blind. Session.refresh, which the event cannot see past (it expires first), goes
+through GuardedSession in every session factory (task 39.152); its tests pin that too.
 """
 
 import inspect
@@ -25,7 +26,7 @@ from sqlalchemy import String, event, select
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from src.db.reread_guard import dropped_changes
+from src.db.reread_guard import GuardedSession, dropped_changes
 from src.db.session import AsyncSessionLocal, get_session_factory, make_session_factory
 from src.main import app
 
@@ -79,6 +80,7 @@ class _Row(_ProbeBase):
     __tablename__ = "reread_probe"
     id: Mapped[int] = mapped_column(primary_key=True)
     secret: Mapped[str] = mapped_column(String(40))
+    note: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 async def _change(db, row):
@@ -123,7 +125,7 @@ async def _refresh(db, row):
         (_change_and_flush, _lock_fresh, [set()]),  # flushed first: the re-read returns the change itself
         (_change, _lock_other_row, []),  # another row: the changed object is not re-read
         (_change, _select_plain, []),  # no populate_existing: the session keeps the change
-        (_change, _refresh, [set()]),  # Session.refresh expires first - an explicit discard
+        (_change, _refresh, [set()]),  # Session.refresh expires first: the event sees nothing - GuardedSession does
     ],
     ids=["get", "execute options", "statement under lock", "flush first", "other row", "plain select", "refresh"],
 )
@@ -150,6 +152,75 @@ async def test_the_refresh_event_reports_exactly_the_changes_a_reread_drops(chan
         event.remove(_Row, "refresh", record)
         await engine.dispose()
     assert seen == reported
+
+
+async def _refresh_locked(db, row):
+    await db.refresh(row, with_for_update=True)
+
+
+async def _refresh_changed(db, row):
+    await db.refresh(row, attribute_names=["secret"])
+
+
+async def _refresh_other(db, row):
+    await db.refresh(row, attribute_names=["note"])
+
+
+@pytest.mark.parametrize(
+    ("change", "reread", "reported"),
+    [
+        (_change, _refresh, [{"secret"}]),
+        (_change, _refresh_locked, [{"secret"}]),
+        (_change, _refresh_changed, [{"secret"}]),
+        (_change, _refresh_other, [set()]),  # only "note" is re-read: the change to "secret" survives
+        (_change_and_flush, _refresh_locked, [set()]),  # flushed first: the lock re-read returns the change itself
+    ],
+    ids=["refresh", "refresh under lock", "refresh of the changed attribute", "refresh of another attribute",
+         "flush first"],
+)
+async def test_session_refresh_reports_the_changes_it_drops(change, reread, reported):
+    # Task 39.152: Session.refresh expires the object before the "refresh" event fires, so the event cannot see what it
+    # drops (the case "refresh" of the test above); GuardedSession hands the object to its listeners before the expiry.
+    engine = create_async_engine("sqlite+aiosqlite://")
+    async with engine.begin() as connection:
+        await connection.run_sync(_ProbeBase.metadata.create_all)
+    seen: list[set[str]] = []
+
+    def record(target, context, attrs):
+        if isinstance(target, _Row):
+            seen.append(dropped_changes(target, attrs))
+
+    GuardedSession.refresh_listeners.append(record)
+    try:
+        sessions = make_session_factory(engine)
+        async with sessions() as db:
+            db.add_all([_Row(id=1, secret="old")])
+            await db.commit()
+        async with sessions() as db:
+            row = await db.get(_Row, 1)
+            await change(db, row)
+            await reread(db, row)
+    finally:
+        GuardedSession.refresh_listeners.remove(record)
+        await engine.dispose()
+    assert seen == reported
+
+
+async def test_a_session_refresh_that_drops_a_change_fails_the_test(db_session, test_user_1, dropped_rereads):
+    test_user_1.blitz_rating = 2999
+    await db_session.refresh(test_user_1, with_for_update=True)
+    assert test_user_1.blitz_rating == 1200  # the class the guard is for: the change is gone
+    assert dropped_rereads == ["User (blitz_rating) at unknown"]  # no line of src/ made this re-read
+
+
+def test_every_session_factory_hands_session_refresh_to_the_guard():
+    from src.worker.tasks import _task_sessions
+
+    factories = [AsyncSessionLocal, app.dependency_overrides[get_session_factory](),
+                 _task_sessions(create_async_engine("sqlite+aiosqlite://"))]
+    assert [factory.kw.get("sync_session_class") for factory in factories] == [GuardedSession] * 3
+    # The worker builds its sessions only through _task_sessions.
+    assert len(SESSION_FACTORY.findall((SRC / "worker" / "tasks.py").read_text(encoding="utf-8"))) == 1
 
 
 async def test_a_dropped_change_names_its_reread_and_production_logs_no_value(
