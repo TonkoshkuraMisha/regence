@@ -1,11 +1,13 @@
 // --- FILE: frontend/src/services/ladder.ts ---
 // Club ladder (games against bots by rungs): GET /api/v1/bots/ladder — ladder rating and rungs,
-// POST /bots/ladder/start — the current rung's opponent and colour (src/api/ladder.py, rules — src/services/ladder.py).
+// POST /bots/ladder/start — the current rung's opponent and colour (src/api/ladder.py, rules — src/services/ladder.py);
+// the start carries the hall's time control, which the server keeps for the game (task 39.141).
 // Login only. Used by chessboard/LadderPanel.tsx (ladder tab) and Chessboard.tsx (game start).
 // Request and errors — http.ts; the progress and the start answers are checked on arrival against the server's models
 // (src/api/ladder.py LadderState, LadderStartResponse; task 48.16): a broken answer is the panel's error line, not a crash.
 
 import type {LadderOutcome} from '../components/chessboard/hooks/useBotGame';
+import type {ControlFields} from '../config/timeControls';
 import {apiChecked, apiRequest} from './http';
 import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from './responseShape';
 import type {Guard} from './responseShape';
@@ -76,9 +78,13 @@ export const isLadderStart: Guard<LadderStart> = shape<LadderStart>({
 
 export const ladderApi = {
     state: () => apiChecked('/bots/ladder', isLadderState, {}, 'ladder.loadFailed'),
-    /** Start a game of the current rung; random — the server picks the colour. */
-    start: (color: 'white' | 'black' | 'random') =>
-        apiChecked('/bots/ladder/start', isLadderStart, {method: 'POST', body: JSON.stringify({color})}, 'ladder.startFailed'),
+    /**
+     * Start a game of the current rung with the hall's time control; random — the server picks the colour. The server
+     * keeps the control (task 39.141): the game's save must carry the same, and a win on the bot's time is judged by it.
+     */
+    start: (color: 'white' | 'black' | 'random', control: ControlFields) =>
+        apiChecked('/bots/ladder/start', isLadderStart,
+            {method: 'POST', body: JSON.stringify({color, ...control})}, 'ladder.startFailed'),
     /** Cancel the open game before the player's first move (task 44.7): no result, no rating; abort_too_late after it. */
     abort: () => apiRequest<{ aborted: boolean }>('/bots/ladder/abort', {method: 'POST'}, 'common.actionFailed'),
 };

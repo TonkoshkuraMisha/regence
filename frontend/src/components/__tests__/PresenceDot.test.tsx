@@ -48,11 +48,19 @@ describe('PresenceDot', () => {
         expect(screen.queryByTestId('presence-dot')).not.toBeInTheDocument();
     });
 
-    it('a playing player\'s stacked dot opens the live game to watch', async () => {
+    it('a playing player\'s labelled dot opens the live game to watch', async () => {
         statuses.set('anna', {status: 'playing', game_id: 42});
-        renderAt(<PresenceDot username="anna" shape="stacked"/>);
+        renderAt(<PresenceDot username="anna"/>);
         await userEvent.click(screen.getByTitle('Watch the game'));
         expect(screen.getByTestId('board')).toHaveTextContent('{"spectate":42}');
+    });
+
+    it('the labelled dot is one line: the dot and the word in a row that never wraps (owner request 23.12.2026)', () => {
+        statuses.set('anna', {status: 'offline', game_id: null});
+        renderAt(<PresenceDot username="anna"/>);
+        const dot = screen.getByTestId('presence-dot');
+        expect(dot).toHaveClass('flex-row', 'whitespace-nowrap');
+        expect(dot).not.toHaveClass('flex-col');
     });
 
     it('the badge and the bare dot carry the label as their accessible name', () => {

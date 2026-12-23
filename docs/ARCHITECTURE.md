@@ -108,12 +108,15 @@ drill — `docs/RESEARCH.md#chess-data-how-games-positions-and-players-are-store
 (`src/services/game_record.py`), and which `users` rows are live, ranked or archive players is decided by
 `src/services/player_kinds.py` (the `is_bot` and `is_archive` flags).
 
-**Sessions (tasks 39.140, 39.150).** Every API session comes from `make_session_factory` (`src/db/session.py`): no
-autoflush, and objects stay readable after a commit. So a locked re-read (`populate_existing`) of a row the session has
+**Sessions (tasks 39.140, 39.150, 39.152).** Every API session comes from `make_session_factory` (`src/db/session.py`):
+no autoflush, and objects stay readable after a commit. So a locked re-read (`populate_existing`) of a row the session has
 already changed drops that change unless the code flushes first - the P0 of 23.12, where a password change answered
-success and stored nothing. `src/db/reread_guard.py` reports every such drop through SQLAlchemy's `refresh` event:
-production logs it as an error (the model, the attribute names and the line, never the values), and a test fails on it.
-The tests build all their sessions with the same factory; Celery tasks open their own with autoflush on.
+success and stored nothing. `src/db/reread_guard.py` reports every such drop: a `populate_existing` read through
+SQLAlchemy's `refresh` event, and a `Session.refresh` - which expires the object first, so the event sees nothing -
+through `GuardedSession`, the session class of every factory, which checks before the expiry. Production logs a drop as
+an error (the model, the attribute names and the line, never the values), and a test fails on it. The tests build all
+their sessions with the same factory; Celery tasks open their own with autoflush on (`_task_sessions` in
+`src/worker/tasks.py`, also `GuardedSession`).
 
 ### Redis (what lives briefly or must be shared by several API processes)
 
@@ -331,6 +334,12 @@ For each section: what it does → files → where the data comes from → how i
   endpoints are guarded by the dependency `forbid_engine_help_during_game` (`src/api/fair_play.py`). The list of
   endpoints — `CLAUDE.md`, rule 2. A request without a token from an address from which someone is currently playing
   is also refused.
+- **Ladder and tournament games with bots** are not refused but noted: every endpoint the guard is on also notes the
+  player's fair-play session (`src/api/ladder.note_ladder_analysis`, placed after the guard; the bot's moves and the
+  draw offer note in their handlers, the draw offer only from move 10, when its answer rests on an evaluation), and a
+  noted game does not count on the ladder and is a loss in a tournament. `tests/test_engine_marks.py` walks every route
+  the guard is on and fails on one that notes nothing (task 39.157). A request without a token is not noted: like an
+  engine of one's own, it is the anti-cheat's to find.
 - **Anti-cheat** (`src/services/anticheat.py`). After the game, a penalty to the player's trust factor
   (`users.trust_factor`, starting at 100) is computed from the move telemetry: an even "machine" rhythm of moves by the
   server's clock is the main signal, window focus loss only strengthens it. The tiers, penalties and the review
@@ -341,7 +350,7 @@ For each section: what it does → files → where the data comes from → how i
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
-- **Tests.** `fair_play`, `anticheat`, `engine_endpoints`, `moderation`, `telemetry_retention`.
+- **Tests.** `fair_play`, `engine_marks`, `anticheat`, `engine_endpoints`, `moderation`, `telemetry_retention`.
 
 ### 4.4. The Stockfish engine
 
@@ -412,7 +421,13 @@ For each section: what it does → files → where the data comes from → how i
   may run any number of tournaments, but the queue holds at most `SIM_IN_FLIGHT_PER_OWNER` (2) bot games of one owner at
   a time; a finished game hands its place to the owner's next, so owners take turns (`tournaments.mark_for_queue`, task
   45.17 B-8, owner decision of 13.12.2026). A tournament the player left plays no more bot games. The result
-  of the player's game comes only from the saved played game — it cannot be submitted by hand.
+  of the player's game comes only from the saved played game — it cannot be submitted by hand. A started game has a
+  fair-play session (`ladder.py`, scope `tournament`; one per player, however many tournaments they play). Whatever
+  closes games - a save, a forfeit, a withdrawal, or a start that finds its game closed meanwhile - takes the session
+  back after its commit, and only while it is one of those games' (`tournaments.take_back_sessions` over
+  `ladder.clear_game_session`, tasks 39.153 and 39.154): a postponed game of another tournament keeps its own. A save
+  takes every fair-play mark (engine help, the bot replies the server gave) from the session it checked belongs to its
+  game, never from a later read that a start of another game may have replaced (task 39.155).
 - **Career** (`tournament_career.py`) — a ladder of ready-made tournaments of increasing strength. **"Time Machine"**
   (`time_machine.py`, 50 tournaments) — famous tournaments of the past with the full historical field plus the player;
   the fields and the real results are checked against open sources by the scripts in `scripts/dev/time_machine/` (the
@@ -936,7 +951,12 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   position is hidden; stored in the snapshot as `paused`; not in a ladder or tournament game). Every bot game has "Abort
   game" until the player's first move (no result, nothing saved - owner decision of 08.12.2026, task 44.7); a ladder or
   tournament game is cancelled on the server too (`ladder.abort_unstarted`, `tournaments.abort_unstarted_game`: the
-  session goes, the tournament game becomes unstarted; `abort_too_late` once the player has moved). On the left — the "New game" button (a step-by-step window
+  session goes, the tournament game becomes unstarted; `abort_too_late` once the player has moved; a tournament cancel
+  with nothing to cancel is refused with a code - `tournament_game_closed`, `tournament_game_not_started`,
+  `tournament_game_abort_unavailable` (started, its session gone) - since the
+  board shows any success as a cancelled game, and its game check is under the WATCH it removes under, task 39.156; the
+  start and the cancel refuse a game of another tournament than the one in their address before acting on it, task
+  39.160). On the left — the "New game" button (a step-by-step window
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
   the board on a narrow screen and at the top and the bottom of the right column from 1280 px (`useMediaQuery`,
@@ -990,6 +1010,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 | The layout does not break on a phone and in two languages (en, uk) | `frontend/e2e/layout.e2e.ts` |
 | Entry to an arena is open to any registered player (no selection by strength) | `tests/test_arena_groups.py` |
 | A re-read never drops an unflushed change, and the tests' sessions are production's | `tests/test_session_settings.py`, the `no_dropped_changes` guard of `tests/conftest.py` |
+| A request's background work (queueing tasks) finishes before a test reads it, as on the running server | `SettlingTestClient` of `tests/conftest.py`, `test_a_request_lets_the_queueing_it_started_in_the_background_finish` |
 
 ## 8. How to check for yourself
 

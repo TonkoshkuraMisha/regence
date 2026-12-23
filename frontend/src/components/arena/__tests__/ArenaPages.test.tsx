@@ -5,6 +5,7 @@ import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {clock, controlLabel, secondsUntil} from '../../../services/arenas';
+import {resetPresence} from '../../../services/presence';
 import {ArenaPage, ArenasPage, SEARCH_PATIENCE_TICKS, WAIT_POLL_MS} from '../ArenaPages';
 import {ArenaBanner} from '../ArenaNow';
 import {notificationText} from '../../social/SocialHeader';
@@ -272,6 +273,26 @@ describe('a custom Swiss\'s tie-breaks (47.3)', () => {
         expect(table).toHaveTextContent('1500?');
         expect(table).not.toHaveTextContent('1700?');
         expect(screen.getAllByTitle('Provisional rating: it settles after the first 30 games.')).toHaveLength(1);
+    });
+
+    it('every row keeps the status slot, so the names stand in one column: a person\'s status, a bot\'s empty slot (owner request 23.12.2026)', async () => {
+        const standings = [
+            {place: null, username: 'QueenBot_C', bot: true, score: 6, games: 4, wins: 3, fire: false, rating: 1740},
+            {place: 1, username: 'anna', bot: false, score: 4, games: 2, wins: 2, fire: false, rating: 1500},
+        ];
+        resetPresence();    // a batch timer an earlier test's fake clock left behind would hold the status request back
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ok: true, status: 200,
+            json: async () => (String(url).includes('/social/presence')
+                ? {players: {anna: {status: 'online', game_id: null}}}
+                : {...RUNNING, standings, me: null})} as Response)));
+        routes('/arenas/3');
+        const dot = await screen.findByTestId('presence-dot');
+        const slots = screen.getAllByTestId('arena-status-slot');
+        expect(slots).toHaveLength(2);
+        expect(slots[0]).toBeEmptyDOMElement();
+        expect(slots[1]).toContainElement(dot);
+        expect(dot).toHaveAttribute('data-status', 'online');
+        expect(dot).toHaveTextContent('online');
     });
 
     it('the table shows a column per tie-break in the organiser\'s order; a site arena none', async () => {

@@ -3,7 +3,9 @@
 // opponent. State is GET /bots/ladder, game start is POST /bots/ladder/start (the server picks the opponent and
 // colour when "random"). The game itself runs as an ordinary bot game (useBotGame), the result arrives in the response to its
 // save (/bots/save-game, the ladder field). The server checks fair play (src/services/ladder.py): a hint,
-// analysis, take-back or opponent substitution means the game is not counted.
+// analysis, take-back or opponent substitution means the game is not counted. The start carries the hall's time control
+// (task 39.141): the server keeps it, so the hall locks its picker until the start is answered (onStartingChange) -
+// the game is played, and saved, with the control the server kept.
 
 import {useCallback, useEffect, useState} from 'react';
 import {CheckCircle2, CircleDashed, Lock, Swords} from 'lucide-react';
@@ -18,12 +20,17 @@ import {ladderOpponentName} from '../../config/players';
 import {getToken} from '../../services/authToken';
 import {buttonClasses} from '../ui/Button';
 import type {ColorPref} from './boardUtils';
+import type {ControlFields} from '../../config/timeControls';
 
 export interface LadderPanelProps {
     /** A game (against a human or a bot) is already in progress: a new one cannot be started. */
     playDisabled: boolean;
     /** The server opened a game: the caller starts it on the board with the given opponent and colour. */
     onStart: (start: LadderStart) => void;
+    /** The hall's time control, sent with the start: the server keeps it for the game (task 39.141). */
+    control: ControlFields;
+    /** The start is on its way (true) or answered (false): the hall locks its time control meanwhile. */
+    onStartingChange: (starting: boolean) => void;
     /** Changes after every saved ladder game: the panel re-reads progress. */
     lastOutcome: LadderOutcome | null;
 }
@@ -32,7 +39,7 @@ export interface LadderPanelProps {
  * Club ladder: a separate rating in games against bots without engine hints and take-backs,
  * opponents from weak to strong. The server opens the game and also checks its fairness.
  */
-export function LadderPanel({playDisabled, onStart, lastOutcome}: LadderPanelProps) {
+export function LadderPanel({playDisabled, onStart, control, onStartingChange, lastOutcome}: LadderPanelProps) {
     const {t} = useI18n();
     const [state, setState] = useState<LadderState | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
@@ -58,13 +65,15 @@ export function LadderPanel({playDisabled, onStart, lastOutcome}: LadderPanelPro
     const start = async (color: ColorPref) => {
         if (!token) return;
         setStarting(true);
+        onStartingChange(true);
         try {
-            onStart(await ladderApi.start(color));
+            onStart(await ladderApi.start(color, control));
             await load();
         } catch (err) {
             setError(errorMessage(err, 'ladder.startFailed'));
         } finally {
             setStarting(false);
+            onStartingChange(false);
         }
     };
 

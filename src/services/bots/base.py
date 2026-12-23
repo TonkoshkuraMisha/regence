@@ -66,6 +66,16 @@ PIECE_VALUES = {
     chess.QUEEN: 900,
     chess.KING: 20000,
 }
+# Centre bonuses of static_board_eval_cp, cp: (on CENTER_SQUARES, on the rest of EXTENDED_CENTER); a pawn there earns more
+# than a piece, the king counting as a piece.
+PAWN_CENTER_BONUS = (25, 15)
+PIECE_CENTER_BONUS = (15, 8)
+# The same squares as bitboards, so the evaluation counts the pieces on them with a bit count instead of visiting all 64
+# squares: that visit was 70% of the time of a game the static analyser plays (task 39.149).
+_CENTER_MASK = chess.SquareSet(CENTER_SQUARES).mask
+_CENTER_RING_MASK = chess.SquareSet(EXTENDED_CENTER).mask & ~_CENTER_MASK
+# A mate in the static analyser's evaluations, cp: beyond any material sum.
+MATE_CP = 100000.0
 
 
 def normalize_fen_key(board: chess.Board) -> str:
@@ -158,51 +168,61 @@ def load_bot_opening_book(
     return book
 
 
+def _side_cp(board: chess.Board, color: chess.Color) -> int:
+    """
+    One side's material and centre bonuses, cp: the sum static_board_eval_cp compares. Counted on the board's bitboards
+    (python-chess's pawns, knights, ... attributes) with no call per piece type: the evaluation runs for every reply to
+    every move of the static analyser.
+    """
+    own = board.occupied_co[color]
+    pawns, pieces = own & board.pawns, own & ~board.pawns
+    return (PIECE_VALUES[chess.PAWN] * pawns.bit_count()
+            + PIECE_VALUES[chess.KNIGHT] * (own & board.knights).bit_count()
+            + PIECE_VALUES[chess.BISHOP] * (own & board.bishops).bit_count()
+            + PIECE_VALUES[chess.ROOK] * (own & board.rooks).bit_count()
+            + PIECE_VALUES[chess.QUEEN] * (own & board.queens).bit_count()
+            + PIECE_VALUES[chess.KING] * (own & board.kings).bit_count()
+            + PAWN_CENTER_BONUS[0] * (pawns & _CENTER_MASK).bit_count()
+            + PAWN_CENTER_BONUS[1] * (pawns & _CENTER_RING_MASK).bit_count()
+            + PIECE_CENTER_BONUS[0] * (pieces & _CENTER_MASK).bit_count()
+            + PIECE_CENTER_BONUS[1] * (pieces & _CENTER_RING_MASK).bit_count())
+
+
 def static_board_eval_cp(board: chess.Board, perspective: chess.Color) -> float:
-    """Static evaluation without an engine, cp from the perspective's point of view: material and centre; mate +-100000,
-    stalemate 0."""
-    if board.is_checkmate():
-        return -100000.0 if board.turn == perspective else 100000.0
-    if board.is_stalemate() or board.is_insufficient_material():
+    """Static evaluation without an engine, cp from the perspective's point of view: material and centre; mate +-MATE_CP,
+    stalemate and insufficient material 0."""
+    if not any(board.generate_legal_moves()):
+        if board.is_check():
+            return -MATE_CP if board.turn == perspective else MATE_CP
         return 0.0
-
-    score = 0.0
-    for sq in chess.SQUARES:
-        p = board.piece_at(sq)
-        if not p:
-            continue
-        val = float(PIECE_VALUES[p.piece_type])
-        if sq in CENTER_SQUARES:
-            val += 25.0 if p.piece_type == chess.PAWN else 15.0
-        elif sq in EXTENDED_CENTER:
-            val += 15.0 if p.piece_type == chess.PAWN else 8.0
-
-        if p.color == perspective:
-            score += val
-        else:
-            score -= val
-    return score
+    # A pawn, rook or queen on the board is enough material for its side, so only a board without them is asked.
+    if not (board.pawns | board.rooks | board.queens) and board.is_insufficient_material():
+        return 0.0
+    return float(_side_cp(board, perspective) - _side_cp(board, not perspective))
 
 
 def fallback_scores(board: chess.Board) -> dict[chess.Move, float]:
-    """Static analyser without an engine: each move is evaluated by the opponent's worst reply (2 half-moves); mate —
-    100000."""
+    """
+    Static analyser without an engine: each move is evaluated by the opponent's worst reply (2 half-moves); a move that
+    mates - MATE_CP, one that stalemates - 0. The moves are tried on one copy of the board, pushed and taken back, rather
+    than on a copy per move (task 39.149); the evaluations keep the order of board.legal_moves.
+    """
     us = board.turn
+    position = board.copy(stack=False)
     scores: dict[chess.Move, float] = {}
-    for mv in board.legal_moves:
-        b1 = board.copy()
-        b1.push(mv)
-        if b1.is_checkmate():
-            scores[mv] = 100000.0
-            continue
-        worst_reply_score = 100000.0
-        for reply in b1.legal_moves:
-            b2 = b1.copy()
-            b2.push(reply)
-            s = static_board_eval_cp(b2, us)
-            if s < worst_reply_score:
-                worst_reply_score = s
-        scores[mv] = worst_reply_score if b1.legal_moves.count() > 0 else 0.0
+    for move in list(position.legal_moves):
+        position.push(move)
+        replies = list(position.legal_moves)
+        if not replies:
+            scores[move] = MATE_CP if position.is_check() else 0.0
+        else:
+            worst_reply_score = MATE_CP
+            for reply in replies:
+                position.push(reply)
+                worst_reply_score = min(worst_reply_score, static_board_eval_cp(position, us))
+                position.pop()
+            scores[move] = worst_reply_score
+        position.pop()
     return scores
 
 

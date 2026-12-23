@@ -5,14 +5,14 @@ import random
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import section_limit
 from src.core.errors import DomainError
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.services import ladder
 from src.services.bots.personality import BotPersonalityConfig
@@ -41,6 +41,10 @@ class LadderState(BaseModel):
 
 class LadderStartRequest(BaseModel):
     color: Literal["white", "black", "random"] = "random"
+    # The hall's time control (task 39.141): kept in the session - the save must carry the same, and a win on the bot's
+    # time is judged by this base. A client from before the release sends none: its game counts, a win on time never.
+    base_time_ms: int | None = Field(None, ge=ladder.LADDER_MIN_BASE_MS, le=ladder.LADDER_MAX_BASE_MS)
+    increment_ms: int = Field(0, ge=0, le=ladder.LADDER_MAX_INCREMENT_MS)
 
 
 class LadderOpponent(BaseModel):
@@ -79,9 +83,27 @@ async def _state(db: AsyncSession, user: User, active: str | None) -> LadderStat
     )
 
 
+async def note_engine_help(request: Request, db: AsyncSession) -> None:
+    """
+    Notes an engine-help request in the session of the player's ladder or tournament game with a bot, if one is open
+    (ladder.note_analysis, reason engine_analysis; a request without a token is not noted). The token is read first
+    and the read transaction ends before the Redis round trips, so no pool connection is held while they run - nor
+    while the engine works after it (task 39.157).
+    """
+    user_id = await optional_user_id(request, db)
+    await end_reads(db)
+    await ladder.note_analysis(user_id)
+
+
 async def note_ladder_analysis(request: Request, db: AsyncSession = Depends(get_db)) -> None:
-    """The dependency of analysis endpoints: during a ladder game analysis is a hint."""
-    await ladder.note_analysis(await optional_user_id(request, db))
+    """
+    The dependency of every engine-help endpoint (note_engine_help), placed after forbid_engine_help_during_game: a
+    request the guard refuses notes nothing. It runs before the handler, so a request the handler then refuses (an
+    unknown id, a malformed body) or answers with nothing yet (a review not ready) is noted too: the mark is for asking
+    the engine during the game, and the site's own client sends none of those. tests/test_engine_marks.py finds every
+    route the guard is on and holds it to this mark (task 39.157).
+    """
+    await note_engine_help(request, db)
 
 
 @router.get("", response_model=LadderState)
@@ -120,7 +142,9 @@ async def start_ladder_game(
 
     index, rung = await ladder.current_rung(db, user)
     color = payload.color if payload.color != "random" else random.choice(("white", "black"))
-    await ladder.open_session(user.id, rung, color)
+    control_given = payload.base_time_ms is not None
+    await ladder.open_session(user.id, rung, color, base_time_ms=payload.base_time_ms,
+                              increment_ms=payload.increment_ms if control_given else None)
     archetype = ladder.archetype_for(rung)
     return LadderStartResponse(
         opponent=LadderOpponent(

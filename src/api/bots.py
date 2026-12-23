@@ -21,6 +21,8 @@ not
   on the client, so the server takes the side with the fallen flag from the submitted result
   (resolve_bot_game_outcome). Saving updates the ladder
   (src/services/ladder.py), the tournament (src/services/tournaments.py) and the bot's memory (src/services/bots/memory.py).
+  A counted save (ladder, tournament) takes every fair-play mark from the session it checked belongs to the game - one
+  read, not a later one another start may have replaced (task 39.155).
 * In the users table every bot has its own row with a marker instead of a password - one cannot log in as a bot; workshop
   opponents play under the shared row CUSTOM_BOT_USERNAME, and the personality name is stored in games.personality_name.
 """
@@ -44,6 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api import deps
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
+from src.api.ladder import note_engine_help
 from src.api.personalities import get_owned_personality, personality_config, validate_personality_name
 from src.api.rate_limit import rate_limit, section_limit
 from src.api.route_params import BodyInt
@@ -469,12 +472,14 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
 wall_clock = time.time
 
 
-def _counted_game_mark(session: ladder_service.LadderSession | None, payload: BotGameSaveRequest, result: str,
-                       termination: str) -> str | None:
+def _counted_game_mark(session: ladder_service.LadderSession | None, bot_base_ms: int | None,
+                       payload: BotGameSaveRequest, result: str, termination: str) -> str | None:
     """
     Why a counted game (ladder, tournament) is not taken as the board says (task 43.5): a bot move that is not the reply
     the server gave for that position, or the player's win on the bot's time before the bot's base time could have run.
-    None - nothing to mark (or not a counted game).
+    bot_base_ms is that base as the server keeps it (task 39.141): the ladder session's or the tournament game's, never
+    the save request's; None - not kept (a ladder session from before the release). None - nothing to mark (or not a
+    counted game).
     """
     if session is None:
         return None
@@ -482,7 +487,7 @@ def _counted_game_mark(session: ladder_service.LadderSession | None, payload: Bo
         return ladder_service.UNVERIFIED_BOT_MOVE
     player_won = result == (GameResult.WHITE_WINS if payload.player_color == "white" else GameResult.BLACK_WINS)
     if (termination == Termination.TIMEOUT and player_won
-            and not ladder_service.time_win_possible(session, payload.base_time_ms, wall_clock())):
+            and not ladder_service.time_win_possible(session, bot_base_ms, wall_clock())):
         return ladder_service.UNEARNED_TIME_WIN
     return None
 
@@ -715,8 +720,8 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
     is not
     called. The evaluation is taken from the evaluation cache or computed by the engine (move_check.evaluate_cached); it is an
     evaluation
-    of the position, so the endpoint is closed by the fair-play rule and the bot move limit. The server does not remember the
-    agreement.
+    of the position, so the endpoint is closed by the fair-play rule and the bot move limit, and from move 10 it is noted in
+    the session of a ladder or tournament game with a bot (task 39.157). The server does not remember the agreement.
     """
     board = _playable_board(payload.fen)
     if payload.bot_id == CUSTOM_BOT_ID:
@@ -730,7 +735,11 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
         raise ApiError(404, "bot_not_found", bot_id=payload.bot_id)
     score = None
     if board.fullmove_number >= DRAW_OFFER_MIN_MOVE:
-        await db_session.end_reads(db)  # no pool connection held while the engine evaluates (task 45.11)
+        # The answer now rests on an engine evaluation of the position: during a ladder or tournament game with a bot it
+        # is noted in that game's session like any analysis (task 39.157). Such a game never offers a draw - the client
+        # keeps its draw on the board - so this position is another game's, or a probe of one. The reads end there: no
+        # pool connection held while Redis and the engine work (task 45.11).
+        await note_engine_help(request, db)
         evaluation = await move_check.evaluate_cached(board)
         if evaluation is None:
             raise ApiError(503, "engine_busy", headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})
@@ -868,7 +877,10 @@ async def _bearer_user(request: Request, db: AsyncSession) -> User:
 async def _ladder_game_for_save(
         user: User, payload: BotGameSaveRequest,
 ) -> tuple[ladder_service.LadderSession, int, ladder_service.Rung]:
-    """The open ladder game that the game being saved corresponds to, or 409."""
+    """
+    The open ladder game that the game being saved corresponds to - opponent, colour and the time control it was started
+    with (task 39.141) - or 409.
+    """
     session = await ladder_service.get_session(user.id)
     found = ladder_service.find_rung(session.rung_key) if session else None
     if session is None or found is None:
@@ -876,7 +888,8 @@ async def _ladder_game_for_save(
     _, rung = found
     expected = (rung.key, None) if rung.kind == "historical" else (CUSTOM_BOT_ID, rung.key)
     actual = (payload.bot_id, payload.personality_name if payload.bot_id == CUSTOM_BOT_ID else None)
-    if actual != expected or payload.player_color != session.color:
+    if (actual != expected or payload.player_color != session.color
+            or not ladder_service.control_matches(session, payload.base_time_ms, payload.increment_ms)):
         raise ApiError(409, "ladder_game_mismatch")
     return session, *found
 
@@ -907,9 +920,16 @@ async def _already_saved(db: AsyncSession, user_id: int, save_id: str) -> BotGam
 
 async def _tournament_game_for_save(
         db: AsyncSession, user: User, payload: BotGameSaveRequest,
-) -> tournament_service.PlayerGame:
-    """The player's tournament game that the game being saved corresponds to: opponent, colour and time control - as in the
-    tournament."""
+) -> tuple[tournament_service.PlayerGame, ladder_service.LadderSession]:
+    """
+    The player's tournament game that the game being saved corresponds to (opponent, colour and time control - as in the
+    tournament) and its fair-play session. The save takes every fair-play mark from this session, the one checked here
+    (task 39.155), as a ladder save takes its own: read again later it could be another game's - the player has one
+    tournament session, and a start of another tournament's game on another device replaces it. Every mark of the game
+    is in it already: each is written before the answer that could help the player (an analysis dependency, a bot reply),
+    so before the game's last move, and before this save was sent. A mark a concurrent request writes after this read is
+    not seen: it cannot concern a game whose moves are already in the save.
+    """
     assert payload.tournament_game_id is not None
     try:
         played = await tournament_service.player_game(db, user, payload.tournament_game_id)
@@ -928,7 +948,7 @@ async def _tournament_game_for_save(
     if session is None or session.tournament_game_id != played.game.id:
         # A tournament game is started via POST /tournaments/{id}/games/{game_id}/start (task A.2).
         raise ApiError(409, "tournament_game_not_started")
-    return played
+    return played, session
 
 
 async def _resolve_personality_for_save(
@@ -1012,7 +1032,10 @@ async def save_bot_game(
         raise ApiError(404, "bot_not_found", bot_id=payload.bot_id)
     personality_name, personality_elo = await _resolve_personality_for_save(db, current_user, payload)
     ladder_game = await _ladder_game_for_save(current_user, payload) if payload.ladder else None
-    tournament_game = await _tournament_game_for_save(db, current_user, payload) if payload.tournament_game_id else None
+    tournament_game: tournament_service.PlayerGame | None = None
+    tournament_session: ladder_service.LadderSession | None = None
+    if payload.tournament_game_id:
+        tournament_game, tournament_session = await _tournament_game_for_save(db, current_user, payload)
 
     if payload.player_color not in ("white", "black"):
         raise ApiError(400, "invalid_player_color")
@@ -1037,9 +1060,15 @@ async def save_bot_game(
     # A counted game is taken as the board says only if its bot moves are the replies the server gave and a win on the
     # bot's time was possible (task 43.5); otherwise it is marked like a hint - a tournament loss, a ladder game without a
     # climb.
-    counted_session = (ladder_game[0] if ladder_game is not None
-                       else await ladder_service.get_session(user_id, "tournament") if tournament_game is not None else None)
-    server_mark = _counted_game_mark(counted_session, payload, result, termination)
+    # The bot's base a win on its time is judged by is the server's (task 39.141): the ladder session's, kept from its
+    # start, or the tournament game's (the request's control was checked against it above).
+    counted_session: ladder_service.LadderSession | None = None
+    bot_base_ms: int | None = None
+    if ladder_game is not None:
+        counted_session, bot_base_ms = ladder_game[0], ladder_game[0].base_time_ms
+    elif tournament_game is not None:
+        counted_session, bot_base_ms = tournament_session, tournament_game.game.base_time_ms
+    server_mark = _counted_game_mark(counted_session, bot_base_ms, payload, result, termination)
     # The standard setup submitted as FEN is not a "custom position".
     start_fen = None if is_standard_start(final_board) else final_board.root().fen()
     payload = payload.model_copy(update={"result": result, "termination": termination, "start_fen": start_fen})
@@ -1126,8 +1155,7 @@ async def save_bot_game(
     rating_change = None
     if tournament_game is not None:
         # An engine hint, analysis, takeback or mentor during a tournament game is a loss (task A.2):
-        # an "uncounted" game cannot exist in a tournament.
-        tournament_session = await ladder_service.get_session(current_user.id, "tournament")
+        # an "uncounted" game cannot exist in a tournament. The marks come from the session the save checked (task 39.155).
         tournament_forfeit = (
             server_mark or (tournament_session.assisted if tournament_session else None)
             or ("coach" if payload.assisted else None)
@@ -1152,8 +1180,8 @@ async def save_bot_game(
             db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
         )
         # Only once the result is committed: a save that failed before it is repeated (task 41.44) and must still find
-        # its session.
-        await ladder_service.clear_session(current_user.id, "tournament")
+        # its session. Only this game's session (task 39.154): a game of another tournament started meanwhile keeps its own.
+        await tournament_service.take_back_sessions(current_user.id, {tournament_game.game.id})
         await db.refresh(tournament_game.tournament)
         schedule_tournament_simulations_in_background(
             await tournament_service.mark_for_queue(db, tournament_game.tournament)

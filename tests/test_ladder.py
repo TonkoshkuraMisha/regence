@@ -345,16 +345,39 @@ async def test_a_session_written_by_a_newer_release_is_read_without_its_unknown_
                                                                                          token_user_1, fake_calibration):
     """
     Task 39.141: during an update the old and the new API serve side by side for seconds. A session the newer one wrote
-    with a field this release does not know (here the time control 39.141 adds) used to fail every read here with a
-    TypeError - a 500 for the player's bot move. The unknown field is dropped and the game goes on.
+    with a field this release does not know used to fail every read here with a TypeError - a 500 for the player's bot
+    move. The unknown field is dropped and the game goes on. (The first such field, the time control, is known since
+    step 2 of 39.141, so the test writes one no release knows.)
     """
     start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
     key = ladder._key(test_user_1.id, "ladder")   # the one place the key's format lives: not copied here
     stored = json.loads(await redis_module.redis_client.get(key))
-    await redis_module.redis_client.set(key, json.dumps({**stored, "base_time_ms": 180_000, "increment_ms": 2_000}))
+    await redis_module.redis_client.set(key, json.dumps({**stored, "a_field_of_a_newer_release": {"added": "later"}}))
 
     play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")   # a bot move request reads and writes
     session = await ladder.get_session(test_user_1.id)
     assert session is not None and session.max_ply == 0 and session.rung_key == start["opponent"]["key"]
     aborted = client.post(f"{API}/ladder/abort", headers=auth(token_user_1))
     assert aborted.status_code == 200 and aborted.json() == {"aborted": True}
+
+
+async def test_a_tournament_session_is_taken_back_only_while_it_is_that_games(test_user_1):
+    # Task 39.153: a start whose game closed meanwhile takes back its own session, never one another start wrote since.
+    # Task 39.154: whatever closed several games (a withdrawal) takes the session back when it is one of theirs.
+    await ladder.open_session(test_user_1.id, "archetype:rusher", "white", scope="tournament", tournament_game_id=7)
+    assert await ladder.clear_game_session(test_user_1.id, {8}) is False
+    assert await ladder.clear_game_session(test_user_1.id, {3, 8, 9}) is False
+    assert (await ladder.get_session(test_user_1.id, "tournament")).tournament_game_id == 7
+    assert await ladder.clear_game_session(test_user_1.id, {3, 7, 9}) is True
+    assert await ladder.get_session(test_user_1.id, "tournament") is None
+    assert await ladder.clear_game_session(test_user_1.id, {7}) is False      # no session left: nothing to remove
+
+
+async def test_an_abort_of_a_tournament_game_leaves_another_games_session(test_user_1):
+    # Task 39.156: the check of the game is under the abort's own WATCH - the session of another game stays.
+    await ladder.open_session(test_user_1.id, "archetype:rusher", "white", scope="tournament", tournament_game_id=7)
+    assert await ladder.abort_unstarted(test_user_1.id, "tournament", tournament_game_id=8) is None
+    assert (await ladder.get_session(test_user_1.id, "tournament")).tournament_game_id == 7
+    removed = await ladder.abort_unstarted(test_user_1.id, "tournament", tournament_game_id=7)
+    assert removed is not None and removed.tournament_game_id == 7
+    assert await ladder.get_session(test_user_1.id, "tournament") is None

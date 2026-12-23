@@ -34,12 +34,13 @@ from typing import Any
 import redis
 from celery.app.task import Task
 from celery.exceptions import SoftTimeLimitExceeded
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from src.core.config import settings
 from src.core.types import JsonObject
 from src.db.redis import create_sync_redis_client
+from src.db.reread_guard import GuardedSession
 from src.services import game_import, mailer, personal_puzzles, position_index, tournament_simulation
 from src.services.analysis_service import analysis_service
 from src.services.bots import memory as bot_memory
@@ -89,6 +90,15 @@ def _task_database_url() -> str:
     return settings.async_database_url
 
 
+def _task_sessions(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """
+    A task's session factory: autoflush on (unlike the API's), objects readable after a commit, and the re-read guard's
+    GuardedSession - a Session.refresh does not flush first even here, so one that drops a change is logged (task
+    39.152).
+    """
+    return async_sessionmaker(engine, expire_on_commit=False, sync_session_class=GuardedSession)
+
+
 async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
     """
     Performs the background computation and caching of a full game analysis after it finishes: first lays the game out
@@ -102,7 +112,7 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
     """
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        session_factory = _task_sessions(engine)
         async with session_factory() as db:
             # The position index (task 16.1) does not depend on the engine - before analysis: a busy engine does not postpone
             # it.
@@ -192,7 +202,7 @@ async def _analyze_imported_game_async(imported_id: int) -> int:
 
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             game = await db.get(ImportedGame, imported_id)
             if game is None:
                 return 0
@@ -224,7 +234,7 @@ def analyze_imported_game_task(self: "Task[Any, Any]", imported_id: int) -> int:
 async def _simulate_tournament_game_async(tournament_game_id: int) -> list[int]:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        session_factory = _task_sessions(engine)
         async with session_factory() as db:
             return await tournament_simulation.simulate(db, tournament_game_id)
     finally:
@@ -253,7 +263,7 @@ def simulate_tournament_game_task(self: "Task[Any, Any]", tournament_game_id: in
 async def _workout_reminders_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import workout
 
             return await workout.send_reminders(db, workout.utcnow())
@@ -297,7 +307,7 @@ def workout_reminders() -> int:
 async def _arena_reminders_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import arena
 
             return await arena.send_reminders(db)  # commits before it delivers (task 42.8)
@@ -317,7 +327,7 @@ def arena_reminders() -> int:
 async def _arena_rounds_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import arena
 
             return await arena.advance_running_rounds(db)  # each arena under its own lock and commit
@@ -334,7 +344,7 @@ def arena_rounds() -> int:
 async def _legends_week_start_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import legends_week
 
             return await legends_week.send_week_start(db)
@@ -353,7 +363,7 @@ def legends_week_start() -> int:
 async def _bot_selfplay_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services.bots import selfplay
 
             return await selfplay.run(db)
@@ -377,7 +387,7 @@ def bot_selfplay() -> int:
 async def _archive_move_telemetry_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import telemetry_retention
 
             return await telemetry_retention.archive_old_moves(db)
@@ -400,7 +410,7 @@ def archive_move_telemetry() -> int:
 async def _purge_old_records_async() -> dict[str, int]:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import data_retention
 
             return await data_retention.purge_old_records(db)
@@ -424,7 +434,7 @@ def purge_old_records() -> dict[str, int]:
 async def _index_missed_positions_async() -> tuple[int, int]:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             return await position_index.index_missed(db)
     finally:
         await engine.dispose()
@@ -445,7 +455,7 @@ def index_missed_positions() -> int:
 async def _review_flags_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import moderation
 
             return await moderation.periodic_flag_review(db)
@@ -465,7 +475,7 @@ def review_cheater_flags() -> int:
 async def _purge_deleted_accounts_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import account
 
             return await account.purge_due(db)
@@ -487,7 +497,7 @@ def purge_deleted_accounts() -> int:
 async def _expire_correspondence_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import correspondence
 
             return await correspondence.expire_overdue(db)
@@ -507,7 +517,7 @@ def expire_correspondence() -> int:
 async def _remind_correspondence_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import correspondence
 
             return await correspondence.remind_due(db)
@@ -527,7 +537,7 @@ def remind_correspondence() -> int:
 async def _arena_awards_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import arena_awards
 
             return await arena_awards.award_finished(db)
@@ -547,7 +557,7 @@ def arena_awards() -> int:
 async def _import_subscriptions_async() -> JsonObject:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import game_import_schedule
             from src.services.task_dispatch import schedule_imported_analyses
 
@@ -573,7 +583,7 @@ def import_subscriptions() -> int:
 async def _send_web_push_async(user_id: int, notification: JsonObject) -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with _task_sessions(engine)() as db:
             from src.services import web_push
 
             return await web_push.send(db, user_id, notification)

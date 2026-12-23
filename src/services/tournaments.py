@@ -12,6 +12,12 @@ Results are brought here by: the player's game (saving a game with a bot in src/
 resignation and a repeated start here) and the simulation of bot-vs-bot games (tournament_simulation.py, Celery, task
 15.2). The player cannot send a result themselves - there is no separate endpoint for that. The module is also called by
 src/api/tournaments.py, tournament_career.py and time_machine.py.
+
+A withdrawal writes its mark and every loss in one transaction (task 39.146), and the module reads the time only through
+_now, which tests set (bug class 7). A start reads its game again once the fair-play session is open, and a forfeit
+takes its game's session back only after the loss is committed, so a game closed in between never keeps a session
+(task 39.153). Everything that closes games takes back only their session (take_back_sessions): a player has one
+tournament session for all their tournaments (task 39.154).
 """
 
 import json
@@ -26,6 +32,7 @@ from sqlalchemy import exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.db.session import end_reads
 from src.models.game_outcome import GameResult
 from src.models.personality import BotPersonality
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
@@ -59,6 +66,11 @@ SIM_IN_FLIGHT_PER_OWNER = 2
 SIZES: dict[str, tuple[int, ...]] = {
     "round_robin": rules.ROUND_ROBIN_SIZES, "knockout": rules.KNOCKOUT_SIZES, "swiss": rules.SWISS_SIZES,
 }
+
+
+def _now() -> datetime:
+    """The current moment (UTC): the one place this module reads the time, so a test can set it (bug class 7)."""
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)
@@ -267,6 +279,18 @@ async def record_result(
     arrive at the same time - the round then advances once, and a repeated record of the same game gets
     tournament_game_closed.
     """
+    await _write_result(db, tournament, game, result, game_id)
+    await db.commit()
+
+
+async def _write_result(
+        db: AsyncSession, tournament: Tournament, game: TournamentGame, result: str, game_id: int | None = None,
+) -> None:
+    """
+    record_result without the commit, for a caller that writes more in the same transaction (withdraw). Ends with a
+    flush, so the rows the advance added (a replay, the next round, places) are seen by the caller's next read - the
+    sessions do not autoflush.
+    """
     if result not in (GameResult.WHITE_WINS, GameResult.BLACK_WINS, GameResult.DRAW):
         raise ValueError(f"bad result {result}")
     await db.flush()  # the caller's unsaved changes must not be lost on re-read
@@ -283,13 +307,13 @@ async def record_result(
         await _advance_swiss(db, tournament)
     else:
         await _advance_knockout(db, tournament)
-    await db.commit()
+    await db.flush()
 
 
 async def _finish(tournament: Tournament) -> None:
     """Closes the tournament: status "finished" and the end time."""
     tournament.status = "finished"
-    tournament.finished_at = datetime.now(UTC)
+    tournament.finished_at = _now()
 
 
 async def _notify_round(db: AsyncSession, tournament: Tournament) -> None:
@@ -458,16 +482,26 @@ async def record_forfeit(db: AsyncSession, user_id: int, played: PlayerGame) -> 
     already written and get tournament_game_closed - not a second ledger row the unique index would refuse with a 500
     (review of 17.12).
     """
+    await _write_forfeit(db, await locked_rated_user(db, user_id), played)
+    await db.commit()
+
+
+async def _write_forfeit(db: AsyncSession, rated: User, played: PlayerGame) -> None:
+    """
+    record_forfeit without the commit (withdraw); rated - the player's row already read under its lock. The caller's
+    pending changes are flushed first: Session.refresh expires the object before it re-reads it and would drop them
+    (withdraw's mark did), and the re-read guard of task 39.150 cannot see that form.
+    """
     result = loss_for(played.color)
-    rated = await locked_rated_user(db, user_id)
+    await db.flush()
     await db.refresh(played.tournament, with_for_update=True)
     await db.refresh(played.game, with_for_update=True)
     if played.tournament.status != "active" or played.game.result is not None:
         raise DomainError("tournament_game_closed")
     change = apply_rating(rated, played, result)
     if change is not None:
-        rating_ledger.record_forfeit(db, played.game.id, user_id, change.category, change.before, change.delta)
-    await record_result(db, played.tournament, played.game, result)
+        rating_ledger.record_forfeit(db, played.game.id, rated.id, change.category, change.before, change.delta)
+    await _write_result(db, played.tournament, played.game, result)
 
 
 async def locked_rated_user(db: AsyncSession, user_id: int) -> User:
@@ -593,7 +627,7 @@ async def mark_for_queue(db: AsyncSession, tournament: Tournament) -> list[int]:
     fresh rows, so a page poll and a worker's finished game count one after another instead of both filling the same
     free place.
     """
-    now = datetime.now(UTC)
+    now = _now()
     owner_id = tournament.owner_id
     if not queue_plan(await _owner_bot_game_moments(db, owner_id), now):
         return []
@@ -649,7 +683,8 @@ async def start_player_game(
     an already started game changes nothing (already_started) unless the player confirms it (forfeit): then it is a loss,
     otherwise a game being lost could be abandoned and started anew (task A.2). Without the confirmation a second tab or a
     "Play" pressed while the game is still on the board never turns a game in progress into a loss (task 41.41: a player's
-    mate was refused because such a start had already recorded the loss).
+    mate was refused because such a start had already recorded the loss). A game closed between the claim and its
+    session (a withdrawal from another tab, task 39.153) is refused (tournament_game_closed) and the session taken back.
     """
     from src.services import ladder
 
@@ -657,16 +692,20 @@ async def start_player_game(
     if played.game.started_at is not None:
         if not forfeit:
             return StartResult(played, already_started=True, forfeited=False)
-        await ladder.clear_session(user.id, "tournament")
-        # An abandoned game is a rated loss.
+        # An abandoned game is a rated loss (record_forfeit commits). Its session goes after that commit, as a
+        # withdrawal's does (task 39.153): a start of the game on another device that opens its session meanwhile either
+        # sees the loss when it reads the game again or has its session removed here. Only this game's session goes -
+        # another game the player started since keeps its own.
         await record_forfeit(db, user.id, played)
+        await take_back_sessions(user.id, {played.game.id})
         return StartResult(played, already_started=True, forfeited=True)
     # The start claims the game with one conditional UPDATE (task 45.17, B-7): two devices at once both found
     # started_at empty above, both started and played, and one result was lost. Only one UPDATE matches the row; the
-    # other device gets "already started", exactly as a later "Play" would.
+    # other device gets "already started", exactly as a later "Play" would. The game must still have no result (task
+    # 39.146): a start that waited on a withdrawal's lock of the game must not claim the game the withdrawal closed.
     claimed = await db.scalar(update(TournamentGame).where(
-        TournamentGame.id == played.game.id, TournamentGame.started_at.is_(None))
-        .values(started_at=datetime.now(UTC)).returning(TournamentGame.id))
+        TournamentGame.id == played.game.id, TournamentGame.started_at.is_(None), TournamentGame.result.is_(None))
+        .values(started_at=_now()).returning(TournamentGame.id))
     await db.commit()
     if claimed is None:
         return StartResult(played, already_started=True, forfeited=False)
@@ -685,56 +724,109 @@ async def start_player_game(
             .values(started_at=None))
         await db.commit()
         raise
+    # The game is read again once its session is open (task 39.153): a withdrawal or a forfeit from another device that
+    # closed it after the claim, and removed the player's session before this one was written, would leave this session
+    # behind for a closed game until its lifetime ends. Both remove the session only after their commit, so either that
+    # removal comes after this open, or the commit came before this read and the read sees the result - then the start
+    # takes its session back, with no transaction open during the Redis call.
+    if await db.scalar(select(TournamentGame.result).where(TournamentGame.id == played.game.id)) is not None:
+        await end_reads(db)
+        await take_back_sessions(user.id, {played.game.id})
+        raise DomainError("tournament_game_closed")
     return StartResult(played, already_started=False, forfeited=False)
 
 
-async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id: int) -> bool:
+async def take_back_sessions(user_id: int, tournament_game_ids: Collection[int]) -> None:
     """
-    The player cancels their tournament game before making a move (owner decision of 08.12.2026, task 44.7): the
-    fair-play session goes (ladder.abort_unstarted, abort_too_late once the player has moved) and the game becomes
-    unstarted again - no result, no rating, it can be started later like a fresh one. False - no such open game of this
-    player.
+    Removes the player's fair-play session after the games it may belong to were closed - by a save (src/api/bots.py), a
+    forfeit, a withdrawal, or while a start was opening it (task 39.153) - and only while the session is one of these
+    games': the player has one tournament session, and a game of another tournament started since keeps it (task
+    39.154). A failure is logged: the session then ends with its lifetime (ladder.LADDER_SESSION_TTL_S), and the
+    caller's answer stands - its result is committed already.
     """
     from src.services import ladder
 
-    session = await ladder.get_session(user.id, "tournament")
-    if session is None or session.tournament_game_id != tournament_game_id:
-        return False
-    if await ladder.abort_unstarted(user.id, "tournament") is None:
-        return False
-    await db.execute(update(TournamentGame).where(TournamentGame.id == tournament_game_id,
-                                                  TournamentGame.result.is_(None)).values(started_at=None))
+    try:
+        await ladder.clear_game_session(user_id, tournament_game_ids)
+    except (RedisError, ladder.FairSessionBusyError):
+        logger.exception("tournament games %s: the fair-play session of user %s not taken back after they closed",
+                         sorted(tournament_game_ids), user_id)
+
+
+async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id: int) -> None:
+    """
+    The player cancels their tournament game before making a move (owner decision of 08.12.2026, task 44.7): the
+    fair-play session goes (ladder.abort_unstarted, abort_too_late once the player has moved) and the game becomes
+    unstarted again - no result, no rating, it can be started later like a fresh one.
+
+    Nothing cancelled is refused with a code, never answered as a cancel (task 39.156: the board shows any success as a
+    cancelled game). With no session of this game - the check and the removal are one WATCH, so a session another start
+    wrote meanwhile stays - a game that is closed or not the player's is refused as player_game refuses it, a game never
+    started with tournament_game_not_started, and a started one whose session is gone (another game of the player
+    started since, or it outlived its lifetime) with tournament_game_abort_unavailable. A session left for a game that
+    has its result already (it outlived a failed take-back) goes, and the cancel is refused with tournament_game_closed.
+    The caller's checks read the database: that read ends before the Redis round trips (task 39.160).
+    """
+    from src.services import ladder
+
+    await end_reads(db)
+    if await ladder.abort_unstarted(user.id, "tournament", tournament_game_id=tournament_game_id) is None:
+        played = await player_game(db, user, tournament_game_id)
+        if played.game.started_at is None:
+            raise DomainError("tournament_game_not_started")
+        raise DomainError("tournament_game_abort_unavailable")
+    reopened = await db.execute(update(TournamentGame).where(TournamentGame.id == tournament_game_id,
+                                                             TournamentGame.result.is_(None)).values(started_at=None))
     await db.commit()
-    return True
+    if reopened.rowcount != 1:  # type: ignore[attr-defined]
+        raise DomainError("tournament_game_closed")
 
 
 async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None:
     """
-    The player resigns from the tournament: their unplayed games are losses (task A.3). The bot games left are not played
-    any more (task 45.17 B-8, owner decision of 13.12.2026; simulatable_games): the tournament stays as it was left.
-    """
-    from src.services import ladder
+    The player resigns from the tournament: their unplayed games are losses (task A.3), a started one a rated loss. The
+    bot games left are not played any more (task 45.17 B-8, owner decision of 13.12.2026; simulatable_games): the
+    tournament stays as it was left.
 
+    One transaction (task 39.146, cold audit 23.12): the mark and every loss commit together or not at all. The mark was
+    committed first, so a withdrawal cut midway (a game closed by a parallel save, a dropped request) left games without
+    a result - a started one without its rated loss - and a repeat was refused. The player's row is locked first, in
+    the order of every rated save (the player, the tournament, the game), so a save or a confirmed restart of the same
+    game waits for the withdrawal and then finds the game closed. Each game is decided under its own lock: a start that
+    landed after the games were read (one conditional UPDATE, start_player_game) makes it a rated loss. The fair-play
+    session of the games it closed is taken back after the commit (take_back_sessions; a postponed game of another
+    tournament keeps its own, task 39.154); a Redis failure there is logged, not answered as an error - the withdrawal
+    is done, and the session ends with its TTL.
+    """
+    # Locked even when no game of the player was started: the order (the player, the tournament, the game) must be the
+    # same on every path, or a rated save holding the player's row and this withdrawal holding the tournament deadlock.
+    rated = await locked_rated_user(db, user.id)
+    await db.refresh(tournament, with_for_update=True)
     if tournament.status != "active" or tournament.withdrawn_at is not None:
         raise DomainError("tournament_game_closed")
-    mine = next((p.seat for p in await players_of(db, tournament.id) if p.user_id == user.id), None)
-    tournament.withdrawn_at = datetime.now(UTC)
-    await db.commit()
-    await ladder.clear_session(user.id, "tournament")
-    while True:
-        await db.refresh(tournament)
-        pending = [
-            g for g in await games_of(db, tournament.id)
-            if g.result is None and mine in (g.white_seat, g.black_seat)
-        ]
-        if not pending or tournament.status != "active":
-            return
-        game = pending[0]
-        color = "white" if game.white_seat == mine else "black"
+    seats = {p.seat: p for p in await players_of(db, tournament.id)}
+    mine = next((seat for seat, p in seats.items() if p.user_id == user.id), None)
+    tournament.withdrawn_at = _now()
+    # Each pass writes a result to one of the player's games (the advance itself loses their games of new rounds), so
+    # the loop ends when none is left or the tournament has finished: a tournament has finitely many games, and a game
+    # coming up a second time - its loss did not stick - stops it instead of spinning with every lock held.
+    written: set[int] = set()
+    while tournament.status == "active":
+        game = next((g for g in await games_of(db, tournament.id, fresh=True)
+                     if g.result is None and mine in (g.white_seat, g.black_seat)), None)
+        if game is None:
+            break
+        if game.id in written:
+            raise RuntimeError(f"withdraw: tournament game {game.id} is still open after its loss was written")
+        written.add(game.id)
+        await db.refresh(game, with_for_update=True)
+        color: Literal["white", "black"] = "white" if game.white_seat == mine else "black"
         if game.started_at is not None:
             # Resigning in the middle of a started game is a rated loss; unplayed games do not change the rating.
-            seats = {p.seat: p for p in await players_of(db, tournament.id)}
             opponent = seats[game.black_seat if color == "white" else game.white_seat]
-            await record_forfeit(db, user.id, PlayerGame(tournament, game, color, opponent))  # type: ignore[arg-type]
-            continue
-        await record_result(db, tournament, game, loss_for(color))
+            await _write_forfeit(db, rated, PlayerGame(tournament, game, color, opponent))
+        else:
+            await _write_result(db, tournament, game, loss_for(color))
+    await db.commit()
+    if written:
+        await take_back_sessions(user.id, written)

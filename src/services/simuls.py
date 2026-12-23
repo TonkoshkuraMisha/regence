@@ -56,6 +56,9 @@ async def _simul(db: AsyncSession, simul_id: int, *, lock: bool = False) -> Simu
     change of a simul takes this lock first (module docstring). Pending changes are flushed before that re-read, which
     would drop them otherwise (sessions do not autoflush, task 39.150): finish locks the simul after its last drawn
     board may have closed it (correspondence._close_simul_if_done), and the lock order stays boards, then the simul.
+    There finish raises the closer's FOR NO KEY UPDATE (task 39.144) to FOR UPDATE, which waits for any other key-share
+    on the row - safe only because finish already holds every active board, so no other closer is between its board and
+    the simul: lock the boards first in any new path that does the same.
     """
     if lock:
         await db.flush()

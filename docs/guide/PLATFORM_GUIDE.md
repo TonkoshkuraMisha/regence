@@ -369,8 +369,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Avatar** (Settings -> Avatar): a "Pieces" tab - any piece of the site's illustrated piece sets - and a "People"
   tab - illustrated portraits in five drawing styles (24 each); then one of eight background colours. Until you choose,
   the avatar is a piece picked from your name. All pictures come from the site itself.
-- **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - on the site, blue -
-  playing (a click opens the game to watch), a hollow ring - offline. Only signed-in players see the dots. Settings ->
+- **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - online, yellow -
+  playing, so busy for a challenge (a click opens the game to watch), a hollow grey ring - offline; in the arena
+  standings and on a profile its word (online, playing, offline) stands beside it on one line. Only signed-in players see the dots. Settings ->
   Avatar -> "Show my online status" hides yours from everyone else. It hides the dot only: a game you are playing is
   still listed among the live games and in tournament tables.
 - **Follow, challenge, block** from a profile: "Block" asks first, "Unblock" in the same place undoes it (also in a
@@ -476,7 +477,9 @@ support. The link sets a new code; kid mode stays on.
   link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a
   tournament game the same help (an engine hint, the mentor, analysis, a takeback) is a loss - rated, like every
-  tournament game.
+  tournament game. Help is anything that asks the engine or the opening statistics while such a game is open, in any
+  tab: analysis, the opening explorer, the Fischer-chess bot, playing against your repertoire, importing or reviewing a
+  game, a draw offer to a bot after move 10.
 
 ---
 
