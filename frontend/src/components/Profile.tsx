@@ -34,7 +34,7 @@ import {ProfileSocial} from './social/ProfileSocial';
 import {ProfilePosts} from './social/FeedPage';
 import {PlayerMarks} from './PlayerMarks';
 import {ActivityCalendar} from './profile/ActivityCalendar';
-import {ProfileHero} from './profile/ProfileHero';
+import {MEDAL_COLORS, ProfileHero} from './profile/ProfileHero';
 import {PlayerAvatar} from './PlayerAvatar';
 import {TournamentHistory} from './tournaments/TournamentHistory';
 import {Achievements} from './social/Achievements';
@@ -52,8 +52,6 @@ const RATING_CATEGORIES: Array<{ key: 'bullet_rating' | 'blitz_rating' | 'rapid_
 
 // Categories the rating graph switches between.
 const CHART_CATEGORIES: RatingCategory[] = ['bullet', 'blitz', 'rapid', 'classical'];
-// Arena trophy colour by place.
-const MEDAL_COLORS = {gold: 'text-amber-300', silver: 'text-slate-300', bronze: 'text-orange-400'} as const;
 
 // How many history games are loaded per request.
 const GAMES_PAGE_SIZE = 30;

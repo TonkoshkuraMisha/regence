@@ -401,11 +401,15 @@ describe('Profile: the new header next to the old one (task 44.2)', () => {
     };
 
     it('by default the old header stays and the new one is not drawn', async () => {
-        stubFetch({profile: {ok: true, body: PROFILE}});
+        const fetchMock = stubFetch({profile: {ok: true, body: PROFILE}});
         renderProfile();
 
         expect(await screen.findByTestId('profile-rating-blitz')).toHaveTextContent('1502');
         expect(screen.queryByTestId('profile-hero')).not.toBeInTheDocument();
+        // Nor its requests: the cards' short histories go out only with the new header.
+        await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => input.toString().includes('/rating-history'))).toBe(true));
+        const histories = fetchMock.mock.calls.map(([input]) => input.toString()).filter((url) => url.includes('/rating-history'));
+        expect(histories.some((url) => url.includes('limit='))).toBe(false);
     });
 
     it('?look=new draws the cover, the club title and a card per rating with its change and line', async () => {

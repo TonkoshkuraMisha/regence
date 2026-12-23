@@ -64,7 +64,10 @@ export function RatingCards({profile, stats}: { profile: UserProfile; stats: Pla
                                     </svg>
                                 )}
                             </div>
-                            {trend === null && <div className="text-xs text-boxwood/60">{t('profile.hero.noRatedGames')}</div>}
+                            {/* Always there, so a card keeps its height when the answer lands; words only without a rated game. */}
+                            <div className="min-h-4 text-xs leading-4 text-boxwood/60">
+                                {trend === null ? t('profile.hero.noRatedGames') : ''}
+                            </div>
                         </div>
                     );
                 })}

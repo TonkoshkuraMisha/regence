@@ -24,8 +24,8 @@ const COVER_STYLE = {
     backgroundSize: '56px 56px',
 } as const;
 
-// Arena trophy colour by place, as in the old header.
-const MEDAL_COLORS = {gold: 'text-amber-300', silver: 'text-slate-300', bronze: 'text-orange-400'} as const;
+/** Arena trophy colour by place (both headers draw the trophies with it). */
+export const MEDAL_COLORS = {gold: 'text-amber-300', silver: 'text-slate-300', bronze: 'text-orange-400'} as const;
 
 /** The totals of the player's games that Profile.tsx computed from /stats (or from the loaded history without them). */
 export interface ProfileTotals {
