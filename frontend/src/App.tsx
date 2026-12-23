@@ -9,7 +9,6 @@
 import {lazy, Suspense, useState, useRef, useEffect} from 'react';
 import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
-import Chessboard from './components/Chessboard';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {MaintenanceBanner} from './components/MaintenanceBanner';
 import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
@@ -75,6 +74,17 @@ function whenIdle(work: () => void): () => void {
     return () => window.clearTimeout(id);
 }
 
+// The board - the lobby, bots and the live game, the largest part of the client - is a chunk of its own as well (task
+// 48.10): a page without a board does not download it on first load. On the board's own addresses (BOARD_PATH) its
+// download starts as soon as this module runs, alongside the restore of sign-in that every page waits for, so the home
+// page does not wait longer than with the board in the first bundle; any other page fetches it once the browser is idle.
+const loadChessboard = () => import('./components/Chessboard');
+const Chessboard = lazy(loadChessboard);
+// The addresses that open the board: the home page and an invitation link (/challenge/:inviteCode).
+const BOARD_PATH = /^\/(challenge\/[^/]+\/?)?$/;
+if (BOARD_PATH.test(window.location.pathname)) {
+    loadChessboard().catch(quietFailure('board preload'));
+}
 const Profile = lazy(() => import('./components/Profile'));
 const GameViewer = lazy(() => import('./components/GameViewer'));
 const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
@@ -209,6 +219,11 @@ export default function App() {
     useEffect(() => (token ? undefined : whenIdle(() => {
         loadAuthModal().catch(quietFailure('sign-in window preload'));
     })), [token]);
+    // Any other page opened first: the board is fetched while the browser is idle, so going to it later is instant. A failed
+    // fetch is harmless for the same reason as above - opening the board loads it again.
+    useEffect(() => whenIdle(() => {
+        loadChessboard().catch(quietFailure('board preload'));
+    }), []);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [profileRetry, setProfileRetry] = useState(0);
 
