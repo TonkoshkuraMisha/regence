@@ -3,11 +3,16 @@ House bots in the conference arenas (task 41.36, part 2; src/services/house_bots
 person who found no one for HUMAN_WAIT_S gets the bot nearest to their rating through the arena's own pairing, the bot
 plays its move through the same make_move handler as a person, at most one bot-vs-bot game runs per conference, the
 "house_bots" switch stops new pairs, and a house bot's name cannot be registered. A bot thinks by the rules of the bots'
-clock (src/services/bots/think_time.py, task 39.135): the game's control, its clock left, its rating and the position;
-when those rules say it runs out, it makes no move and the server's clock ends the game - its first move it always makes.
+clock (src/services/bots/think_time.py, task 39.135): the game's control, its clock when its turn began, its rating and
+the position, the pause counted from the opponent's move; when those rules say it runs out, it makes no move and the
+server's clock ends the game - its first move it always makes. Between the passes a look finds a bot's turn without the
+database. The game clock is injected where the pauses and the flag are measured (GameClock).
 """
 
+import asyncio
 import random
+import time
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import chess
@@ -20,11 +25,31 @@ from src.models.game import Game
 from src.models.user import User
 from src.services import arena, house_bots, switches
 from src.services.bots.think_time import Clock, MoveSituation
-from src.services.game_state import state_manager
+from src.services.game_state import lag_allowance_ms, side_to_move, state_manager
 
 
 def no_pause(situation: MoveSituation, clock: Clock, rating: int, rng: random.Random) -> int:
     return 0
+
+
+class GameClock:
+    """The server's game clock (state_manager.clock), moved by hand: the bots' pauses and the flag are counted on it."""
+
+    def __init__(self, now_ms: int):
+        self.now = now_ms
+
+    def now_ms(self) -> int:
+        return self.now
+
+    def advance(self, ms: int) -> None:
+        self.now += ms
+
+
+@pytest.fixture
+def game_clock(monkeypatch):
+    fake = GameClock(int(time.time() * 1000))
+    monkeypatch.setattr(state_manager, "clock", fake)
+    return fake
 
 
 class Notifier:
@@ -114,17 +139,18 @@ async def test_a_bot_thinks_on_the_games_clock_by_its_rating_and_the_position(db
     (white_move, white_clock, white_rating), (black_move, black_clock, black_rating) = asked
     assert (white_rating, black_rating) == (runner.bots[game.white_id].rating, runner.bots[game.black_id].rating)
     assert (white_clock.base_ms, white_clock.increment_ms) == (180_000, 2_000)
-    assert 170_000 < white_clock.left_ms <= 180_000 and 170_000 < black_clock.left_ms <= 180_000
+    assert white_clock.left_ms == black_clock.left_ms == 180_000     # each side's clock when its turn began
     assert (white_move.move_number, white_move.legal_moves, white_move.captures, white_move.book) == (1, 20, 0, True)
     assert (black_move.move_number, black_move.book) == (1, False)
 
 
-async def test_a_bot_that_runs_out_makes_no_move_and_the_clock_ends_the_game(db_session, runner, running,
+async def test_a_bot_that_runs_out_makes_no_move_and_the_clock_ends_the_game(db_session, runner, running, game_clock,
                                                                              no_celery_publish):
     """
     Task 39.135: when the rules of the bots' clock say a bot runs out of time (as people of its strength sometimes do), it
-    makes no move, no later pass makes it for that position, and the server's clock gives the game to the opponent. Its
-    first move it makes anyway: a missing first move would abort the game, not lose it.
+    makes no move, no later pass makes it for that position, and the server's clock gives the game to the opponent - no
+    sooner and no later than its clock and the lag allowance every side has. Its first move it makes anyway: a missing
+    first move would end the game as a no-show, not as a loss on time.
     """
     asked, slept = [], []
 
@@ -147,11 +173,171 @@ async def test_a_bot_that_runs_out_makes_no_move_and_the_clock_ends_the_game(db_
     assert len(asked) == 3                          # the run-out position was asked once, not again on the next pass
     assert slept == [0.0, 0.0]                      # the two first moves came at once, not after the model's pause
 
-    await state_manager.check_timeouts_once(Notifier(), now_ms=state_manager.clock.now_ms() + 10 * 60_000)
+    left, since = int(state["white_time_ms"]), int(state["last_move_at"])
+    await state_manager.check_timeouts_once(Notifier(), now_ms=since + left - 1)
+    assert (await state_manager.get_game_state(game.game_id))["status"] == "in_progress"
+    await state_manager.check_timeouts_once(Notifier(), now_ms=since + left + lag_allowance_ms(state, "white") + 1)
     await state_manager.settle_followups()
     row = await db_session.get(Game, game.game_id)
     await db_session.refresh(row)
     assert (row.result, row.termination) == ("0-1", "timeout")
+
+
+async def test_a_bots_pause_is_counted_from_the_opponents_move(db_session, runner, running, game_clock,
+                                                               no_celery_publish):
+    """
+    Task 39.135: a person's pause runs from the moment the opponent moved, and so does a bot's - the time its runner took
+    to see the move and to choose one is part of the pause, not added to it, so its clock pays the pause the rules named.
+    A turn seen later than the pause is played at once.
+    """
+    pauses = iter([0, 0, 4_000, 3_000])             # the first moves at once, then 4 s for white and 3 s for black
+    slept = []
+
+    def scripted(situation, clock, rating, rng):
+        return next(pauses)
+
+    async def passing(seconds):
+        slept.append(seconds)
+        game_clock.advance(round(seconds * 1000))
+
+    runner.think = scripted
+    runner.sleep = passing
+    for second in range(2):                         # the two first moves
+        await runner.tick(mono=float(second))
+        await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    before = await state_manager.get_game_state(game.game_id)
+
+    game_clock.advance(1_500)                       # white's turn is seen 1.5 s after black moved
+    await runner.look()
+    await runner.settle()
+    middle = await state_manager.get_game_state(game.game_id)
+    assert slept[-1] == 2.5                         # the rest of its 4 s
+    assert int(middle["white_time_ms"]) == int(before["white_time_ms"]) - 4_000 + 2_000
+
+    game_clock.advance(5_000)                       # black's turn is seen 5 s late, past its 3 s
+    await runner.look()
+    await runner.settle()
+    after = await state_manager.get_game_state(game.game_id)
+    assert slept[-1] == 0
+    assert int(after["black_time_ms"]) == int(middle["black_time_ms"]) - 5_000 + 2_000
+
+
+async def test_between_passes_a_look_plays_a_bots_turn_without_the_database(db_session, runner, running,
+                                                                            no_celery_publish, monkeypatch):
+    """
+    Task 39.135: every MOVE_POLL_S a look finds a bot's turn in the games the last pass read, with no query, so the bot
+    sees the move at once and not at the next pass; a process whose lead lapsed does not look - nor spend the engine.
+    """
+    await runner.tick(mono=0.0)                     # a bot-vs-bot game and white's first move
+    await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+
+    async def no_database(db, ids):
+        raise AssertionError("a look reads no database")
+
+    chosen = []
+    real_player = runner._player
+
+    async def counted(bot):
+        chosen.append(bot.username)
+        return await real_player(bot)
+
+    monkeypatch.setattr(runner, "_live", no_database)
+    monkeypatch.setattr(runner, "_player", counted)
+    runner._lead_until = float("-inf")
+    await runner.look()
+    await runner.settle()
+    assert len((await state_manager.get_game_state(game.game_id))["moves_uci"].split()) == 1
+    assert chosen == []
+
+    runner._lead_until = float("inf")
+    await runner.look()
+    await runner.settle()
+    assert len((await state_manager.get_game_state(game.game_id))["moves_uci"].split()) == 2
+
+
+async def test_the_loop_looks_at_the_games_between_its_passes(runner, monkeypatch):
+    """Task 39.135: a pass every TICK_S and, between two passes, a look every MOVE_POLL_S."""
+    calls, waits = [], []
+    per_pass = round(house_bots.TICK_S / house_bots.MOVE_POLL_S)
+
+    async def lead():
+        calls.append("lead")
+        return True
+
+    async def tick():
+        calls.append("tick")
+
+    async def look():
+        calls.append("look")
+
+    async def wait(seconds):
+        waits.append(seconds)
+        if len(waits) == 2 * per_pass:
+            raise asyncio.CancelledError                # stop after two passes
+
+    monkeypatch.setattr(runner, "lead", lead)
+    monkeypatch.setattr(runner, "tick", tick)
+    monkeypatch.setattr(runner, "look", look)
+    runner.sleep = wait
+    with pytest.raises(asyncio.CancelledError):
+        await runner.run()
+    assert calls == (["lead", "tick"] + ["look"] * (per_pass - 1)) * 2
+    assert waits == [house_bots.MOVE_POLL_S] * (2 * per_pass)
+
+
+async def test_a_bot_that_runs_out_against_a_person_loses_as_a_person_would(db_session, runner, running, game_clock,
+                                                                            no_celery_publish, monkeypatch):
+    """
+    Task 39.135: a house bot that runs out against a person loses the rated arena game the ordinary way - the person wins
+    on time and takes the arena points and the rating, while the bot's rating stays where its level puts it.
+    """
+    monkeypatch.setattr(house_bots, "MAX_BOT_GAMES_PER_CONFERENCE", 0)
+    person = await _person(db_session, "hb_on_time", 1290)
+    await arena.join(db_session, running, person)
+    assert await arena.ready(db_session, running, person) == {"waiting": True}
+    await runner.tick(mono=1_000.0)
+    assert await arena.ready(db_session, running, person) == {"waiting": True}
+    runner.think = lambda situation, clock, rating, rng: clock.left_ms + 1      # every move of the bot past its clock
+
+    async def at_once(seconds):
+        return None
+
+    runner.sleep = at_once                          # a pause past the clock must not be waited out by a move
+    await runner.tick(mono=1_000.0 + house_bots.HUMAN_WAIT_S)                  # the bot takes the pair
+    await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    side = "white" if game.white_id == person.id else "black"
+    bot = await db_session.get(User, game.black_id if side == "white" else game.white_id)
+    bot_rating = bot.blitz_rating
+
+    for _ in range(3):                              # the person moves; the bot's first move comes, its next does not
+        state = await state_manager.get_game_state(game.game_id)
+        if side_to_move(state) == side:
+            move = next(iter(chess.Board(state["board_fen"]).legal_moves)).uci()
+            done = await state_manager.process_atomic_move(game_id=game.game_id, user_id=person.id,
+                                                           command_id=uuid.uuid4().hex, move_str=move,
+                                                           expected_version=int(state["state_version"]))
+            assert done["status"] == "success"
+        await runner.look()
+        await runner.settle()
+    state = await state_manager.get_game_state(game.game_id)
+    assert state["status"] == "in_progress" and side_to_move(state) != side
+    assert len(state["moves_uci"].split()) == (3 if side == "white" else 2)
+
+    await state_manager.check_timeouts_once(Notifier(), now_ms=game_clock.now_ms() + 10 * 60_000)
+    await state_manager.settle_followups()
+    row = await db_session.get(Game, game.game_id)
+    await db_session.refresh(row)
+    assert (row.result, row.termination) == ("1-0" if side == "white" else "0-1", "timeout")
+    await db_session.refresh(game)
+    await db_session.refresh(person)
+    await db_session.refresh(bot)
+    points = (game.white_points, game.black_points) if side == "white" else (game.black_points, game.white_points)
+    assert points[0] > 0 and not points[1]
+    assert person.blitz_rating > 1290
+    assert bot.blitz_rating == bot_rating
 
 
 def test_bot_vs_bot_games_are_games_seen_twice():
