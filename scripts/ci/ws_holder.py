@@ -5,8 +5,9 @@ throwaway player at BASE_URL (the stack's web service), then keeps the matchmaki
 ticket whenever the server closes it - the old API stopping, then the old web. Every open is printed as a line "open",
 which the check reads to know a socket was held. Every reopen after a close is printed as "gap <ms> <code>" (task 39.131):
 how long that close left the player without a socket, from the close to the next open, and the close's code - 1012 from
-the API's own stop, "none" when the connection dropped without a close frame (nginx stopping). After 1012 it waits only
-as the site's client does (frontend/src/services/gameSocket.ts RESTART_RECONNECT_MS), so the gap is the new API's.
+the API's own stop, "none" when the connection dropped without a close frame (nginx stopping). After 1012 it waits as
+long as the site's client waits at the latest (frontend/src/services/gameSocket.ts RESTART_RECONNECT_TO_MS), so the rest
+of the gap is the new API's.
 Runs in a container of the backend image (httpx and websockets).
 """
 
@@ -21,9 +22,9 @@ import websockets
 BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://web"
 RECONNECT_PAUSE_S = 0.5
 # The API's close at its stop (src/services/connection_manager.py WS_CLOSE_SERVICE_RESTART) and the client's longest
-# pause after it (frontend/src/services/gameSocket.ts RESTART_RECONNECT_MS).
+# pause after it (frontend/src/services/gameSocket.ts RESTART_RECONNECT_TO_MS).
 RESTART_CLOSE = 1012
-RESTART_RECONNECT_S = 0.25
+RESTART_RECONNECT_S = 0.6
 
 
 async def token(http: httpx.AsyncClient) -> str:

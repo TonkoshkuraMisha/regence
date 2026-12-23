@@ -257,7 +257,8 @@ For each section: what it does → files → where the data comes from → how i
   pauses and joins again on `server_drain_ended` (`SEARCH_PAUSING_CODES`, `useGameSocket`, task 39.130), round tournaments wait
   with the next round, every player sees `ServerDrainBanner.tsx`; running games go on. CI fails an update that refuses
   new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`). A planned stop of the whole site may also wait for
-  the running games (`DEPLOY.md`, section 3). On SIGTERM the game sockets close with 1012 and the clients reconnect within 0.25 s (`gameSocket.ts` RESTART_RECONNECT_MS, task 39.131). Probes: `/health/live` (the process) and `/health/ready` (the
+  the running games (`DEPLOY.md`, section 3). On SIGTERM the game sockets close with 1012 and the clients reconnect within 0.6 s (`gameSocket.ts`
+  RESTART_RECONNECT_TO_MS, task 39.131). Probes: `/health/live` (the process) and `/health/ready` (the
   database and Redis; the engine and the drain only reported). Risky changes ship behind `src/core/feature_flags.py`; during an incident the owner pauses a heavy feature or announces
   maintenance without a deploy (`src/services/switches.py`, `scripts/site_switches.py`, task 41.10).
 - **Accessibility of a game (task 36.9).** Low time (`LOW_TIME_MS`, 10 s, `useClock.ts`) is heard and seen: the clock in

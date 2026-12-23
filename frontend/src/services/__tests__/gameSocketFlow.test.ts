@@ -348,26 +348,57 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(FakeWebSocket.instances).toHaveLength(2);
     });
 
-    it('the server restart close 1012: reconnecting within 125-250 ms; a failed attempt falls back to the usual pause', async () => {
+    it('the server restart close 1012: a reconnect from 100 ms on; a failed attempt falls back to the usual pause', async () => {
         // Task 39.131: an update's old API closes its sockets with 1012 once the new one serves, and a player to move
-        // loses every second the client waits; a failure after it is not hurried (3 s doubled from the usual 1.5 s).
+        // loses every second the client waits; a failure after it is not hurried (1.5 s, the usual pause doubled, at the
+        // bottom of its spread).
         const fetchMock = vi.fn()
             .mockResolvedValueOnce(ticketOk())
             .mockResolvedValueOnce({ok: false, status: 502})
             .mockResolvedValue(ticketOk());
         vi.stubGlobal('fetch', fetchMock);
+        vi.spyOn(Math, 'random').mockReturnValue(0);           // the bottom of every spread
         gameSocket.connect('jwt');
         await flush();
         FakeWebSocket.instances[0].onclose?.({code: 1012});
-        await vi.advanceTimersByTimeAsync(124);
+        await vi.advanceTimersByTimeAsync(99);
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        await vi.advanceTimersByTimeAsync(126);
+        await vi.advanceTimersByTimeAsync(1);
         expect(fetchMock).toHaveBeenCalledTimes(2);
         await vi.advanceTimersByTimeAsync(1499);
         expect(fetchMock).toHaveBeenCalledTimes(2);
-        await vi.advanceTimersByTimeAsync(1501);
+        await vi.advanceTimersByTimeAsync(1);
         expect(fetchMock).toHaveBeenCalledTimes(3);
         expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
+    it('a restart close: the reconnect by 600 ms at the latest, and once a minute - a second one waits the usual pause', async () => {
+        // Task 39.131 (review): the sockets of a whole API spread over half a second, and a server or proxy that closes
+        // with 1012 after every answer is not asked again every half second without end.
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));     // Math.random is 1: the top of every spread
+        const answerThenRestart = (socket: FakeWebSocket) => {
+            socket.open();
+            socket.onmessage?.({data: JSON.stringify({event: 'noop'})});    // the server answered: the backoff starts over
+            socket.onclose?.({code: 1012});
+        };
+        gameSocket.connect('jwt');
+        await flush();
+        answerThenRestart(FakeWebSocket.instances[0]);
+        await vi.advanceTimersByTimeAsync(599);
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+
+        answerThenRestart(FakeWebSocket.instances[1]);                     // again at once: a loop, not an update
+        await vi.advanceTimersByTimeAsync(1499);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(FakeWebSocket.instances).toHaveLength(3);
+
+        await vi.advanceTimersByTimeAsync(60_000);                         // a minute on, a restart close is quick again
+        answerThenRestart(FakeWebSocket.instances[2]);
+        await vi.advanceTimersByTimeAsync(600);
+        expect(FakeWebSocket.instances).toHaveLength(4);
     });
 
     it('a 429 on ticket issue — a retry after 15 s, another failure in a row — after 1.5 s doubled to 3 s', async () => {

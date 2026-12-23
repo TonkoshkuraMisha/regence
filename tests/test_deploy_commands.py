@@ -99,9 +99,11 @@ def test_an_update_pauses_new_games_only_while_the_old_api_stops():
 def test_after_the_apis_restart_close_the_client_comes_back_at_once_and_ci_measures_it():
     """
     Task 39.131: an update's old API closes its sockets with 1012 once the new API serves (src/main.py, close_all_local),
-    and the site's client waited 0.75-1.5 s before reconnecting - time off the clock of every player to move. The client
-    now reconnects within RESTART_RECONNECT_MS of that close; CI's production stack check holds a socket that waits the
-    same, and fails when the new API keeps it waiting past MAX_RESTART_GAP_MS - or when it saw no such close at all.
+    and the site's client waited 0.75-1.5 s before reconnecting - time off the clock of every player to move, which the
+    server does not give back. The client now comes back within RESTART_RECONNECT_TO_MS of that close (gameSocketFlow.test.ts
+    proves the timing); CI's production stack check holds a socket that waits as long, and fails when the new API keeps it
+    waiting past MAX_RESTART_GAP_MS - or when it saw no such close at all. The close code and the pause must agree in the
+    three places, or the check would measure another wait than the players'.
     """
     from src.services.connection_manager import WS_CLOSE_SERVICE_RESTART
 
@@ -110,14 +112,11 @@ def test_after_the_apis_restart_close_the_client_comes_back_at_once_and_ci_measu
     gap_check = (ROOT / "scripts" / "ci" / "redeploy_gap.sh").read_text(encoding="utf-8")
     assert f"const SERVICE_RESTART_CLOSE = {WS_CLOSE_SERVICE_RESTART};" in client
     assert f"\nRESTART_CLOSE = {WS_CLOSE_SERVICE_RESTART}\n" in holder
-    assert "event.code === SERVICE_RESTART_CLOSE ? RESTART_RECONNECT_MS : RECONNECT_DELAY_MS" in client
-    pause_ms = int(re.search(r"^const RESTART_RECONNECT_MS = (\d+);$", client, re.M).group(1))
-    usual_ms = int(re.search(r"^const RECONNECT_DELAY_MS = (\d+);$", client, re.M).group(1))
-    assert pause_ms < usual_ms
-    assert float(re.search(r"^RESTART_RECONNECT_S = ([\d.]+)$", holder, re.M).group(1)) * 1000 == pause_ms
+    latest_ms = int(re.search(r"^const RESTART_RECONNECT_TO_MS = (\d+);$", client, re.M).group(1))
+    assert float(re.search(r"^RESTART_RECONNECT_S = ([\d.]+)$", holder, re.M).group(1)) * 1000 == latest_ms
     assert f'$3 == "{WS_CLOSE_SERVICE_RESTART}"' in gap_check and '[ "$restart_gap" -ge 0 ]' in gap_check
     limit_ms = int(re.search(r"^MAX_RESTART_GAP_MS=\$\{MAX_RESTART_GAP_MS:-(\d+)\}$", gap_check, re.M).group(1))
-    assert pause_ms < limit_ms < usual_ms
+    assert latest_ms < limit_ms
 
 
 def test_an_update_makes_the_agent_read_its_changed_config():
