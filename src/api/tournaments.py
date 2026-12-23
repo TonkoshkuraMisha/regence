@@ -379,13 +379,16 @@ async def abort_my_game(tournament_id: RowId, game_id: RowId, db: AsyncSession =
                         user: User = Depends(get_current_user)) -> JsonObject:
     """
     Cancel one's own tournament game before one's first move (task 44.7): it becomes unstarted again - no result, no
-    rating. 409 abort_too_late once the player has moved.
+    rating. 409 abort_too_late once the player has moved; when there is nothing to cancel (task 39.156)
+    tournament_game_not_started (never started), tournament_game_abort_unavailable (started, its session gone) or
+    tournament_game_closed - a 200 always means the game was cancelled.
     """
     await owned(db, tournament_id, user)
     try:
-        return {"aborted": await service.abort_unstarted_game(db, user, game_id)}
+        await service.abort_unstarted_game(db, user, game_id)
     except DomainError as exc:
         raise exc.to_http(status.HTTP_409_CONFLICT) from None
+    return {"aborted": True}                      # always True now; kept for clients that read it (task 39.156)
 
 
 @router.post("/{tournament_id}/withdraw", response_model=TournamentOut)

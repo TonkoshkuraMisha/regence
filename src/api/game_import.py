@@ -4,11 +4,12 @@ Import of games from lichess, chess.com and PGN (task 24.1): list, review with t
 
 Only for logged-in users: games are bound to the player. During a game with a human import and review are closed
 (forbid_engine_help_during_game): otherwise the PGN of a game in progress could be pasted into the "import" and an engine
-evaluation obtained. The import frequency is RATE_LIMIT_GAME_IMPORT per RATE_LIMIT_GAME_IMPORT_WINDOW_S per player; the review
-has the shared
-game analysis limit. /subscriptions - the opt-in daily import (game_import_schedule.py): no foreign
-request is made here, the scheduled task does the import. /games/{id}/chess960 - the positions of an imported Fischer
-random game for the 960 viewer: the client chess library has no 960 castling, so the server replays the game.
+evaluation obtained. During a ladder or tournament game with a bot they are noted in that game's session for the same
+reason (note_ladder_analysis, task 39.157). The import frequency is RATE_LIMIT_GAME_IMPORT per
+RATE_LIMIT_GAME_IMPORT_WINDOW_S per player; the review has the shared game analysis limit. /subscriptions - the opt-in
+daily import (game_import_schedule.py): no foreign request is made here, the scheduled task does the import.
+/games/{id}/chess960 - the positions of an imported Fischer random game for the 960 viewer: the client chess library has
+no 960 castling, so the server replays the game.
 """
 
 from typing import Literal
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.analysis import GAME_ANALYSIS_QUOTA, _engine_busy, _game_analysis_lock
 from src.api.deps import get_current_user
 from src.api.fair_play import forbid_engine_help_during_game
+from src.api.ladder import note_ladder_analysis
 from src.api.rate_limit import enforce_rate_limit, rate_limit, section_limit
 from src.api.route_params import RowId
 from src.core.config import settings
@@ -76,8 +78,7 @@ def _http(exc: game_import.GameImportError) -> HTTPException:
 
 
 @router.post("/fetch", response_model=None, dependencies=[Depends(switch_guard("game_import")),
-             Depends(forbid_engine_help_during_game),
-                                     Depends(import_rate_limit)])
+             Depends(forbid_engine_help_during_game), Depends(import_rate_limit), Depends(note_ladder_analysis)])
 async def import_from_site(payload: SiteImportRequest, user: User = Depends(get_current_user),
                            db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The player's latest games from lichess or chess.com by nickname."""
@@ -89,8 +90,7 @@ async def import_from_site(payload: SiteImportRequest, user: User = Depends(get_
 
 
 @router.post("/pgn", response_model=None, dependencies=[Depends(switch_guard("game_import")),
-             Depends(forbid_engine_help_during_game),
-                                   Depends(import_rate_limit)])
+             Depends(forbid_engine_help_during_game), Depends(import_rate_limit), Depends(note_ladder_analysis)])
 async def import_pgn(payload: PgnImportRequest, user: User = Depends(get_current_user),
                      db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Games from the pasted PGN; the player's side is determined by the name in the headers."""
@@ -151,7 +151,7 @@ def _report(game: ImportedGame, data: JsonObject) -> JsonObject:
 
 
 @router.get("/games/{imported_id}/analysis", response_model=FullGameAnalysisResponse | None,
-            dependencies=[Depends(forbid_engine_help_during_game)])
+            dependencies=[Depends(forbid_engine_help_during_game), Depends(note_ladder_analysis)])
 async def get_analysis(imported_id: RowId, user: User = Depends(get_current_user),
                        db: AsyncSession = Depends(get_db)) -> JsonObject | None:
     """The finished review (after the background task) or null."""
@@ -163,7 +163,8 @@ async def get_analysis(imported_id: RowId, user: User = Depends(get_current_user
 @router.post(
     "/games/{imported_id}/analysis", response_model=FullGameAnalysisResponse,
     dependencies=[Depends(switch_guard("game_analysis")), Depends(forbid_engine_help_during_game),
-                  Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check)],
+                  Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check),
+                  Depends(note_ladder_analysis)],
 )
 async def run_analysis(imported_id: RowId, http: Request, force: bool = Query(default=False),
                        user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:

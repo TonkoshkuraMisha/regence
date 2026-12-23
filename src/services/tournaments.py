@@ -753,24 +753,31 @@ async def take_back_sessions(user_id: int, tournament_game_ids: Collection[int])
                          sorted(tournament_game_ids), user_id)
 
 
-async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id: int) -> bool:
+async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id: int) -> None:
     """
     The player cancels their tournament game before making a move (owner decision of 08.12.2026, task 44.7): the
     fair-play session goes (ladder.abort_unstarted, abort_too_late once the player has moved) and the game becomes
-    unstarted again - no result, no rating, it can be started later like a fresh one. False - no such open game of this
-    player.
+    unstarted again - no result, no rating, it can be started later like a fresh one.
+
+    Nothing cancelled is refused with a code, never answered as a cancel (task 39.156: the board shows any success as a
+    cancelled game). With no session of this game - the check and the removal are one WATCH, so a session another start
+    wrote meanwhile stays - a game that is closed or not the player's is refused as player_game refuses it, a game never
+    started with tournament_game_not_started, and a started one whose session is gone (another game of the player
+    started since, or it outlived its lifetime) with tournament_game_abort_unavailable. A session left for a game that
+    has its result already (it outlived a failed take-back) goes, and the cancel is refused with tournament_game_closed.
     """
     from src.services import ladder
 
-    session = await ladder.get_session(user.id, "tournament")
-    if session is None or session.tournament_game_id != tournament_game_id:
-        return False
-    if await ladder.abort_unstarted(user.id, "tournament") is None:
-        return False
-    await db.execute(update(TournamentGame).where(TournamentGame.id == tournament_game_id,
-                                                  TournamentGame.result.is_(None)).values(started_at=None))
+    if await ladder.abort_unstarted(user.id, "tournament", tournament_game_id=tournament_game_id) is None:
+        played = await player_game(db, user, tournament_game_id)
+        if played.game.started_at is None:
+            raise DomainError("tournament_game_not_started")
+        raise DomainError("tournament_game_abort_unavailable")
+    reopened = await db.execute(update(TournamentGame).where(TournamentGame.id == tournament_game_id,
+                                                             TournamentGame.result.is_(None)).values(started_at=None))
     await db.commit()
-    return True
+    if reopened.rowcount != 1:  # type: ignore[attr-defined]
+        raise DomainError("tournament_game_closed")
 
 
 async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None:

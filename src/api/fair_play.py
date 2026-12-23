@@ -5,9 +5,12 @@ Fair play: engine hints are unavailable while the player has a game with a human
 
 The dependency `forbid_engine_help_during_game` is attached to all endpoints that give out
 a position evaluation or an engine move: /analysis/position, /tablebase, /find-mate, /opening-explorer, /advice, /hint,
-/check-move; /bots/move, /bots/custom-move, /bots/draw-offer; /chess960/move and /bot-move;
+/check-move; /bots/move, /bots/custom-move, /bots/draw-offer; /chess960/move, /bot-move and /archive/{id}/analysis;
 /repertoires/{id}/opponent; import and review of one's own games (/imports/*). The check is on the server: hiding the button in
-the interface is not enough, the endpoint can be called directly.
+the interface is not enough, the endpoint can be called directly. Every one of them also notes a ladder or tournament game
+with a bot in its session: src/api/ladder.note_ladder_analysis after this dependency, or the handler itself for the bot's
+moves and the draw offer; tests/test_engine_marks.py finds every guarded route and fails on one that notes nothing
+(task 39.157).
 
 Where the data comes from (all in Redis): the player's game in progress - key user:{id}:current_game (written by
 src/services/game_state.py); player addresses - sorted sets fairplay:ip_seen:{address}, member = a player id, score =

@@ -371,3 +371,13 @@ async def test_a_tournament_session_is_taken_back_only_while_it_is_that_games(te
     assert await ladder.clear_game_session(test_user_1.id, {3, 7, 9}) is True
     assert await ladder.get_session(test_user_1.id, "tournament") is None
     assert await ladder.clear_game_session(test_user_1.id, {7}) is False      # no session left: nothing to remove
+
+
+async def test_an_abort_of_a_tournament_game_leaves_another_games_session(test_user_1):
+    # Task 39.156: the check of the game is under the abort's own WATCH - the session of another game stays.
+    await ladder.open_session(test_user_1.id, "archetype:rusher", "white", scope="tournament", tournament_game_id=7)
+    assert await ladder.abort_unstarted(test_user_1.id, "tournament", tournament_game_id=8) is None
+    assert (await ladder.get_session(test_user_1.id, "tournament")).tournament_game_id == 7
+    removed = await ladder.abort_unstarted(test_user_1.id, "tournament", tournament_game_id=7)
+    assert removed is not None and removed.tournament_game_id == 7
+    assert await ladder.get_session(test_user_1.id, "tournament") is None

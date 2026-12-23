@@ -1765,6 +1765,7 @@ export const en = {
         tournament_participant_duplicate: 'A participant is listed twice: {participant}',
         tournament_game_mismatch: 'The game does not match your tournament game',
         tournament_game_not_started: 'Start your tournament game from the tournament page',
+        tournament_game_abort_unavailable: 'This game can no longer be aborted: another of your games has started since, or it was left too long',
         import_rate_limited: 'Too many imports, please try again in {retry_after} s',
         import_source_unknown: 'Unknown site',
         import_username_invalid: 'Enter your username on the site: Latin letters, digits, “_” and “-”',
