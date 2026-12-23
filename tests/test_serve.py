@@ -19,7 +19,7 @@ from uvicorn.config import STARTUP_FAILURE
 from uvicorn.supervisors.multiprocess import SIGNALS
 
 from src import serve as serve_module
-from src.serve import APP, ReleasingSupervisor
+from src.serve import APP, UVICORN_SETTINGS, ReleasingSupervisor
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,31 +64,75 @@ def test_the_supervisor_lets_go_of_its_socket_when_told_to_stop(handler):
             signal.signal(sig, previous)
 
 
-def test_one_process_is_served_as_uvicorn_would_and_a_failed_start_exits_with_its_code(monkeypatch):
-    runs = []
+def test_the_launcher_keeps_the_settings_the_image_served_with():
+    # The values the uvicorn command of the Dockerfile carried until task 39.138 (the reasons are in src/serve.py).
+    assert UVICORN_SETTINGS == {
+        "host": "0.0.0.0", "port": 8000, "proxy_headers": True, "ws_max_size": 16384, "ws_ping_interval": 15.0,
+        "ws_ping_timeout": 20.0, "timeout_graceful_shutdown": 10, "timeout_keep_alive": 75,
+    }
 
-    class FakeServer:
-        def __init__(self, config):
-            self.config, self.started = config, False
 
-        def run(self):
-            runs.append(self.config.workers)
+class _FakeServer:
+    """uvicorn.Server for the launcher's one-process path: records the run, and how it ends."""
+    runs: list[int] = []
+    started = False
+    interrupt = False
 
-    monkeypatch.setattr(serve_module.uvicorn, "Server", FakeServer)
+    def __init__(self, config):
+        self.config = config
+
+    def run(self):
+        _FakeServer.runs.append(self.config.workers)
+        if _FakeServer.interrupt:
+            raise KeyboardInterrupt
+
+
+@pytest.fixture
+def fake_server(monkeypatch):
+    monkeypatch.setattr(_FakeServer, "runs", [])
+    monkeypatch.setattr(serve_module.uvicorn, "Server", _FakeServer)
     monkeypatch.setattr(serve_module.uvicorn.Config, "load_app", lambda self: None)
-    with pytest.raises(SystemExit) as stop:
-        serve_module.serve(workers=1, log_config=None)
-    assert stop.value.code == STARTUP_FAILURE and runs == [1]
+    return _FakeServer
 
 
-def test_several_processes_run_under_the_releasing_supervisor(monkeypatch):
-    supervised = []
+@pytest.fixture
+def supervised(monkeypatch):
+    """What the launcher's several-process path did: the supervisor's worker count and sockets, then its run."""
+    calls: list = []
     monkeypatch.setattr(serve_module.uvicorn.Config, "bind_socket", lambda self: "the socket")
     monkeypatch.setattr(ReleasingSupervisor, "__init__",
-                        lambda self, config, sockets: supervised.append((config.workers, sockets)))
-    monkeypatch.setattr(ReleasingSupervisor, "run", lambda self: supervised.append("run"))
+                        lambda self, config, sockets: calls.append((config.workers, sockets)))
+    monkeypatch.setattr(ReleasingSupervisor, "run", lambda self: calls.append("run"))
+    return calls
+
+
+def test_one_process_is_served_as_uvicorn_would_and_a_failed_start_exits_with_its_code(fake_server):
+    with pytest.raises(SystemExit) as stop:
+        serve_module.serve(workers=1, log_config=None)
+    assert stop.value.code == STARTUP_FAILURE and fake_server.runs == [1]
+
+
+def test_ctrl_c_ends_one_process_quietly_as_the_cli_does(fake_server, monkeypatch):
+    monkeypatch.setattr(_FakeServer, "interrupt", True)
+    monkeypatch.setattr(_FakeServer, "started", True)
+    serve_module.serve(workers=1, log_config=None)
+    assert fake_server.runs == [1]
+
+
+def test_several_processes_run_under_the_releasing_supervisor(supervised):
     serve_module.serve(workers=2, log_config=None)
     assert supervised == [(2, ["the socket"]), "run"]
+
+
+def test_the_number_of_processes_comes_from_web_concurrency(supervised, fake_server, monkeypatch):
+    """The image sets no worker count: the server's WEB_CONCURRENCY decides, as it did for the uvicorn command."""
+    monkeypatch.setenv("WEB_CONCURRENCY", "2")
+    serve_module.serve(log_config=None)
+    assert supervised == [(2, ["the socket"]), "run"] and fake_server.runs == []
+    monkeypatch.delenv("WEB_CONCURRENCY")
+    with pytest.raises(SystemExit):
+        serve_module.serve(log_config=None)
+    assert fake_server.runs == [1]
 
 
 def _free_port() -> int:
@@ -98,7 +142,10 @@ def _free_port() -> int:
 
 
 def _ask(port: int) -> str:
-    """One request to the server: "answered", "refused", or "hung" (accepted and left without an answer)."""
+    """
+    One request to the server: "answered", "refused", "reset" (dropped within ANSWER_WAIT_S - the moment the last
+    listener closes drops what the kernel had just queued), or "hung" (accepted and left without an answer).
+    """
     try:
         conn = socket.create_connection(("127.0.0.1", port), timeout=ANSWER_WAIT_S)
     except ConnectionRefusedError:
@@ -107,7 +154,9 @@ def _ask(port: int) -> str:
         try:
             conn.sendall(b"GET / HTTP/1.1\r\nHost: test\r\n\r\n")
             return "answered" if conn.recv(16).startswith(b"HTTP/1.1 200") else "hung"
-        except (TimeoutError, ConnectionResetError):
+        except ConnectionResetError:
+            return "reset"
+        except TimeoutError:
             return "hung"
 
 
@@ -118,12 +167,14 @@ def test_a_stopping_api_refuses_new_connections_instead_of_leaving_them_hanging(
     launch = (f"from src.serve import serve; "
               f"serve('slow_shutdown_app:app', host='127.0.0.1', port={port}, workers=2, log_config=None)")
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(tmp_path), str(ROOT)])}
-    server = subprocess.Popen([sys.executable, "-c", launch], cwd=ROOT, env=env,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    log = tmp_path / "server.log"
+    with log.open("wb") as output:
+        server = subprocess.Popen([sys.executable, "-c", launch], cwd=ROOT, env=env,
+                                  stdout=output, stderr=subprocess.STDOUT)
     try:
         deadline = time.monotonic() + 30
         while _ask(port) != "answered":
-            assert time.monotonic() < deadline and server.poll() is None, "the server did not start"
+            assert time.monotonic() < deadline and server.poll() is None, f"the server did not start: {log.read_text()}"
             time.sleep(0.1)
 
         server.send_signal(signal.SIGTERM)

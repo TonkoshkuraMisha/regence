@@ -117,7 +117,7 @@ def client_identity(request: Request) -> str:
 
 def client_ip(request: Request) -> str:
     """
-    The client address. In production uvicorn is started with --proxy-headers (Dockerfile) and takes it from X-Forwarded-For,
+    The client address. In production uvicorn serves with proxy_headers (src/serve.py) and takes it from X-Forwarded-For,
     which nginx sets; without a proxy - the connection address. "unknown" - the address could not be determined.
     """
     return request.client.host if request.client else "unknown"
