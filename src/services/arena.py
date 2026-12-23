@@ -1102,14 +1102,19 @@ async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlay
 
 async def match_view(db: AsyncSession, arena: Arena) -> JsonObject:
     """
-    Conference match for the page: host, guest, side score (win 1, draw 1/2) and boards — pairs of the lineups with the points
-    of
-    each; before the start the boards are a preliminary lineup by the same rules (there is no arena_players.board record yet).
+    Conference match for the page: host, guest, side score (win 1, draw 1/2) and boards - pairs of the lineups with the
+    points of each; before the start the boards are a preliminary lineup by the same rules (there is no
+    arena_players.board record yet). The side scores and player counts follow the conference page's rule
+    (conferences._counted, player_kinds.standing_players): a player marked for unfair play or a closed account adds
+    neither points nor a head (cold audit 23.12.2026, task 39.143 - the two pages showed different scores). The boards
+    still show everyone who was paired: they are the record of who played whom.
     """
-    rows = (await db.execute(select(ArenaPlayer, User.username).join(User, User.id == ArenaPlayer.user_id)
+    rows = (await db.execute(select(ArenaPlayer, User.username, and_(*player_kinds.standing_players()))
+                             .join(User, User.id == ArenaPlayer.user_id)
                              .where(ArenaPlayer.arena_id == arena.id).order_by(ArenaPlayer.joined_at, ArenaPlayer.id))).all()
-    name = {p.user_id: username for p, username in rows}
-    players = [p for p, _ in rows]
+    name = {p.user_id: username for p, username, _ in rows}
+    players = [p for p, _, _ in rows]
+    counted = [p for p, _, standing in rows if standing]
     home_key, guest_key = arena.conference or "", arena.opponent_conference or ""
     if any(p.board for p in players):
         by_board: dict[int, dict[str, ArenaPlayer]] = {}
@@ -1124,11 +1129,11 @@ async def match_view(db: AsyncSession, arena: Arena) -> JsonObject:
         return {"username": name[p.user_id], "rating": p.rating, "score": match_rules.side_score(p.score)}
 
     def total(conference: str) -> float:
-        return match_rules.side_score(sum(p.score for p in players if p.conference == conference))
+        return match_rules.side_score(sum(p.score for p in counted if p.conference == conference))
 
     return {"home": home_key, "guest": guest_key, "home_score": total(home_key), "guest_score": total(guest_key),
-            "home_players": sum(p.conference == home_key for p in players),
-            "guest_players": sum(p.conference == guest_key for p in players),
+            "home_players": sum(p.conference == home_key for p in counted),
+            "guest_players": sum(p.conference == guest_key for p in counted),
             "entry_open": match_rules.entry_open(as_utc(arena.starts_at), _now()),
             "boards": [{"board": n, "home": seat(h), "guest": seat(g)} for n, (h, g) in enumerate(pairs, 1)]}
 
