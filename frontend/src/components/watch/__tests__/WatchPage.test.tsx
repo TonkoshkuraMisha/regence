@@ -5,6 +5,7 @@ import {act, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {BOT_GAMES_POLL_MS, WatchPage} from '../WatchPage';
+import {answerPresence, forgetPresence} from '../../../test/presence';
 
 const GAME = {id: 5, white: 'Tal, Mikhail', black: 'Botvinnik, Mikhail', year: '1960', site: 'Moscow', result: '1-0', eco: 'B12'};
 
@@ -146,5 +147,24 @@ describe('Watch: a failed load of the running games (task 48.12)', () => {
         renderPage();
         expect(await screen.findByTestId('watch-live-failed')).toHaveTextContent('The server sent an unexpected answer');
         expect(screen.queryByTestId('watch-live-empty')).toBeNull();
+    });
+});
+
+describe('WatchPage: status dots (task 44.1)', () => {
+    afterEach(forgetPresence);
+
+    it('the people of the live games carry the status dot, a bot none', async () => {
+        stub([{game_id: 9, white_username: 'a', white_rating: 1500, black_username: 'b', black_rating: 1490,
+            base_time_ms: 180000, increment_ms: 2000, spectators_count: 0}],
+        () => [{username: 'kosh', bot_id: 'morphy', player_color: 'black', fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+            last_move: 'e2e4', move_number: 3}]);
+        answerPresence({a: ['playing', 9], b: ['playing', 9], kosh: 'playing'});
+        renderPage();
+        expect(await screen.findByTestId('watch-bot-game')).toBeInTheDocument();
+        await vi.waitFor(() => expect(screen.getAllByTestId('presence-dot')).toHaveLength(3));
+        expect(screen.getAllByTestId('presence-dot').map((dot) => dot.getAttribute('data-status'))).toEqual(['playing', 'playing', 'playing']);
+        // In the bot game card only the person has one: the dot sits right before "kosh".
+        const card = screen.getByTestId('watch-bot-game');
+        expect(card.querySelectorAll('[data-testid="presence-dot"]')).toHaveLength(1);
     });
 });

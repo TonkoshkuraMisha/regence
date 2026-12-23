@@ -5,15 +5,23 @@
 // does not shout on every avatar), nothing - hidden or unknown (services/presence.ts has who sees what).
 // Three shapes:
 // * "badge" - on the corner of an avatar (the parent is `relative`): dense lists - leaderboard, profile photo;
-// * "dot" - the dot alone before a name, the label as its tooltip: the player search;
+// * "dot" - the dot alone before a name, the label as its tooltip: the player search, the lobby, the game chat, the
+//   watch page, a club's members and the boards of a conference match (task 44.1, step 2);
 // * "inline" - the dot and the label in a row: the profile line, a card, the arena standings (whose every row keeps
 //   the same slot for it, so the names stand in one column).
 // A playing player's labelled dot is a link that opens the live game to watch (the main board, state.spectate - the same
 // way as the watch page). Colours differ in lightness too, not hue alone; the label is also the accessible name.
+// A place passes every name it shows: a hidden child ("?" or no name) and an erased account are never asked about.
+// NameWithStatus binds a "dot" to the name it belongs to in running text (the lobby, the chat, the watch page, a match
+// board): one inline box, so a line never breaks between the dot and the name (the watch page's narrow cards left the
+// dot at the end of one line and the name on the next); a long name still wraps inside the box.
 
+import type {ReactNode} from 'react';
 import {Link} from 'react-router-dom';
 import {useI18n} from '../i18n';
 import {usePresence, type PresenceStatus} from '../services/presence';
+import {isDeletedPlayer} from '../config/players';
+import {isHiddenPlayer} from './PlayerNameLink';
 
 type Shape = 'badge' | 'dot' | 'inline';
 
@@ -30,10 +38,10 @@ const LABEL: Record<PresenceStatus, string> = {
 };
 
 export function PresenceDot({username, shape = 'inline', className = ''}: {
-    username: string; shape?: Shape; className?: string;
+    username: string | null | undefined; shape?: Shape; className?: string;
 }) {
     const {t} = useI18n();
-    const presence = usePresence(username);
+    const presence = usePresence(isHiddenPlayer(username) || isDeletedPlayer(username) ? null : username);
     if (!presence) return null;
     const {status, game_id: gameId} = presence;
     const label = t(`presence.${status}`);
@@ -69,4 +77,19 @@ export function PresenceDot({username, shape = 'inline', className = ''}: {
         );
     }
     return <span className={common} data-testid="presence-dot" data-status={status}>{body}</span>;
+}
+
+/**
+ * A name and its status dot as one inline box: the dot before the name, or after it on the right-hand side of a mirrored
+ * row (after). The name keeps the surrounding text's baseline; the dot is centred on it. Without a status only the name.
+ */
+export function NameWithStatus({username, children, after = false, className = ''}: {
+    username: string | null | undefined; children: ReactNode; after?: boolean; className?: string;
+}) {
+    const dot = <PresenceDot username={username} shape="dot" className="self-center"/>;
+    return (
+        <span className={`inline-flex items-baseline gap-1 max-w-full ${className}`}>
+            {after ? <>{children}{dot}</> : <>{dot}{children}</>}
+        </span>
+    );
 }

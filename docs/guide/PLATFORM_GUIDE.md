@@ -369,7 +369,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Avatar** (Settings -> Avatar): a "Pieces" tab - any piece of the site's illustrated piece sets - and a "People"
   tab - illustrated portraits in five drawing styles (24 each); then one of eight background colours. Until you choose,
   the avatar is a piece picked from your name. All pictures come from the site itself.
-- **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - online, yellow -
+- **Status dot** next to a player (profile, leaderboard, player search, arena standings, the lobby, the game chat, the
+  Watch page, a club's members, the boards of a conference match): green - online, yellow -
   playing, so busy for a challenge (a click opens the game to watch), a hollow grey ring - offline; in the arena
   standings and on a profile its word (online, playing, offline) stands beside it on one line. Only signed-in players see the dots. Settings ->
   Avatar -> "Show my online status" hides yours from everyone else. It hides the dot only: a game you are playing is

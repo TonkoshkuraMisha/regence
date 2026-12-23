@@ -4,6 +4,7 @@
 // classmates (a child the server hid from this viewer as "Hidden player", task 39.91) and a leave button. Anyone else - a guest too - sees the public page of a listed club (task 26.2): the
 // description, the coach, the number of students and the join button. Data: services/clubs.ts and
 // services/courseProgress.ts.
+// Each member the viewer may see carries the status dot (PresenceDot, task 44.1).
 
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
@@ -25,6 +26,7 @@ import {TextReportButton} from '../social/Civility';
 import {ProgressTable} from './ProgressTable';
 import {ClubTableSection} from './ClubTableSection';
 import {PlayerNameLink} from '../PlayerNameLink';
+import {PresenceDot} from '../PresenceDot';
 import {confirmAction} from '../../services/confirm';
 
 const FIELD = 'field';
@@ -237,6 +239,7 @@ export function ClubPage() {
                     <ul className="flex flex-wrap gap-2 text-sm" data-testid="club-members">
                         {view.members.map((name, index) => (
                             <li key={name ?? `hidden-${index}`} className="flex items-center gap-1 rounded bg-black/30 px-2 py-1">
+                                <PresenceDot username={name} shape="dot" className="mr-0.5"/>
                                 <PlayerNameLink name={name} className="text-amber-200 hover:underline"/>
                                 {view.is_coach && name && (
                                     <Button size="sm" variant="ghost" icon={<UserMinus size={13}/>}

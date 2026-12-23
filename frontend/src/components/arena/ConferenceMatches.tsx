@@ -3,10 +3,12 @@
 // on a board a game with White and a game with Black, a win is 1, a draw is 1/2. Rules and the score are computed by the server
 // (src/services/conference_match_rules.py, arena.match_view, conferences.matches); here only display:
 // MatchBoards is the score and boards on the match page (/arenas/:id), MatchList is the season's matches and the nearest ones on /conferences.
+// The players of the boards carry the status dot (PresenceDot, task 44.1), mirrored: before the home name, after the guest's.
 
 import {Link} from 'react-router-dom';
 import {Swords} from 'lucide-react';
 import {playerLabel} from '../PlayerNameLink';
+import {NameWithStatus} from '../PresenceDot';
 import {useI18n} from '../../i18n';
 import {conferenceKey} from '../../services/arenas';
 import type {MatchDetail} from '../../services/arenas';
@@ -59,9 +61,19 @@ export function MatchBoards({match}: { match: MatchDetail }) {
                         {match.boards.map((row) => (
                             <tr key={row.board} data-testid={`match-board-${row.board}`}>
                                 <td>{row.board}</td>
-                                <td className="break-all">{playerLabel(row.home.username, t)} <span className="text-xs text-boxwood/60">{row.home.rating}</span></td>
+                                <td className="break-all">
+                                    <NameWithStatus username={row.home.hidden ? null : row.home.username}>
+                                        {playerLabel(row.home.username, t)}
+                                    </NameWithStatus>
+                                    {' '}<span className="text-xs text-boxwood/60">{row.home.rating}</span>
+                                </td>
                                 <td className="text-center font-mono font-bold">{matchScore(row.home.score)} : {matchScore(row.guest.score)}</td>
-                                <td className="text-right break-all"><span className="text-xs text-boxwood/60">{row.guest.rating}</span> {playerLabel(row.guest.username, t)}</td>
+                                <td className="text-right break-all">
+                                    <span className="text-xs text-boxwood/60">{row.guest.rating}</span>{' '}
+                                    <NameWithStatus username={row.guest.hidden ? null : row.guest.username} after>
+                                        {playerLabel(row.guest.username, t)}
+                                    </NameWithStatus>
+                                </td>
                             </tr>
                         ))}
                     </tbody>

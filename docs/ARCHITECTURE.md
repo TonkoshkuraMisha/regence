@@ -665,7 +665,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Status dot** (44.1, `presence.py` + pure `presence_rules.py`; `GET /social/presence`): online / playing / offline
   for up to 100 names in two Redis round trips (`connection_manager.online_among`, `game_state.active_games_of`); a child
   is seen only by the players the child follows, `users.show_presence` off hides the dot from everyone else. Client -
-  `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`;
+  `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`
+  (`NameWithStatus` binds a dot to its name in running text: the lobby, the game chat, the Watch page, a match board);
   every signed-in tab opens the WebSocket in `App.tsx`, which is what makes a player online.
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending).
