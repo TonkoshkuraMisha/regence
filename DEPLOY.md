@@ -203,9 +203,10 @@ past 20 s of refused new games (`scripts/ci/redeploy_gap.sh`, `MAX_GAP_S` and `M
   the downtime (35.2), the players reconnect by themselves.
 - The drain ends by itself after `DRAIN_MAX_S` (default 15 minutes), so a forgotten `stop` cannot keep new games
   closed for long. `drain.py status` shows the state and the number of running games.
-- On `SIGTERM` the API refuses new connections at once, so nginx sends them to the other API: its launcher
-  (`src/serve.py`, the image's command) closes the listening socket in every process, where uvicorn's own supervisor kept
-  it open until its last process ended and new connections waited unanswered for those 2-3 s (task 39.138). Then uvicorn
+- On `SIGTERM` the API refuses new connections as soon as its processes begin to stop (uvicorn's supervisor reads its
+  signals twice a second), so nginx sends them to the other API: its launcher (`src/serve.py`, the image's command)
+  closes the listening socket in every process, where uvicorn's own supervisor kept it open until its last process ended
+  and new connections waited unanswered for those 2-3 s (task 39.138). Then uvicorn
   finishes open requests for up to 10 s (`timeout_graceful_shutdown`), closes the game sockets with 1012 "service
   restart", and the clients reconnect to the new process; Docker waits `stop_grace_period: 20s` before killing.
 - Risky changes ship behind feature flags (`src/core/feature_flags.py`): `FEATURES_OFF=<name>` in `.env` and

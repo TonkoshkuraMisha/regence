@@ -8,11 +8,14 @@ Why its own supervisor. uvicorn's keeps its copy of the socket until its last pr
 completes every new connection to the port and queues it, and no process accepts it. During an update nginx's requests to
 the old API therefore hung until that API ended and were then reset: a game socket coming back after the old API's close
 1012 lost those seconds from a player's clock, and a ticket POST, which nginx does not send twice, failed with 502 (CI's
-production stack check, scripts/ci/redeploy_gap.sh, measured 2.1 s for one socket). Released at SIGTERM, the socket refuses
-a connection at once: nginx passes the request to the new API (proxy_next_upstream error) and leaves the old one out
-(max_fails). One process needs none of this: its server closes its only listener first thing on SIGTERM.
+production stack check, scripts/ci/redeploy_gap.sh, measured 2.1 s for one socket). This supervisor releases the socket
+when it takes the SIGTERM - it reads its signals twice a second and stops its processes in the same moment, so nothing in
+flight is cut - and from then on a connection is refused at once: nginx passes the request to the new API
+(proxy_next_upstream error) and leaves the old one out (max_fails). One process needs none of this: its server closes its
+only listener first thing on SIGTERM.
 
-Development runs `uvicorn --reload` (WORKFLOW.md), not this launcher.
+The uvicorn CLI's UVICORN_* environment variables do not apply here (none is set in compose or .env): a setting goes into
+UVICORN_SETTINGS. Development runs `uvicorn --reload` (WORKFLOW.md), not this launcher.
 """
 
 from typing import Any
@@ -77,7 +80,10 @@ def serve(app: str = APP, **overrides: Any) -> None:
         return
     config.load_app()
     server = uvicorn.Server(config)
-    server.run()
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass  # Ctrl+C: uvicorn raises the signal again after its shutdown, and the CLI ends quietly then, as this does
     if not server.started:
         raise SystemExit(STARTUP_FAILURE)
 
