@@ -13,7 +13,9 @@ checks live here). Each competing "handler" has its own session and connection, 
   writes the mark and every loss in one transaction, so the restart waits and finds the game closed - one rated loss,
   and no game of the player left without a result;
 - a withdrawal landing between a start's claim and its fair-play session (task 39.153): the start reads the game again
-  once its session is open, finds it closed and takes the session back - no session is left for the closed game.
+  once its session is open, finds it closed and takes the session back - no session is left for the closed game;
+- a forfeit from another device whose transaction spans that start's session and read (task 39.153): the forfeit removes
+  the game's session only after its commit, so the start's session goes with it.
 Starting the round's games is patched out (no Redis or sockets): the advancement rule is tested, not game start.
 """
 
@@ -343,6 +345,59 @@ async def test_a_withdrawal_landing_between_a_start_and_its_session_leaves_no_se
         forfeits = await db.scalar(select(func.count()).select_from(RatingHistory).where(
             RatingHistory.tournament_game_id == game_id, RatingHistory.kind == "forfeit"))
     assert game.started_at is not None and game.result is not None and forfeits == 1   # the claimed game: a rated loss
+
+
+async def test_a_forfeit_from_another_device_spanning_a_starts_session_leaves_no_session(pg, real_redis, monkeypatch):
+    """
+    Task 39.153, the independent review's case: a confirmed restart on another device - a rated forfeit - removed the
+    player's session before its loss was committed. A start of the same game opening its session and reading the game
+    in between found it open and kept the session, and the forfeit then closed the game under it. The forfeit now removes
+    the game's session after its commit. Here the forfeit holds its transaction open until the start has finished.
+    """
+    from src.services import ladder
+
+    tournament_id, _ = await _round_robin(pg)
+    async with pg() as db:
+        owner_id = (await db.get(Tournament, tournament_id)).owner_id
+        game_id = [g.id for g in await tournaments.games_of(db, tournament_id)
+                   if g.round == 1 and await _is_players(db, g, owner_id)][0]
+    claimed, forfeit_written, started = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    real_open, real_write = ladder.open_session, tournaments._write_forfeit
+
+    async def held_after_the_claim(*args, **kwargs):
+        claimed.set()
+        await asyncio.wait_for(forfeit_written.wait(), 10)
+        return await real_open(*args, **kwargs)
+
+    async def held_before_the_commit(*args, **kwargs):
+        await real_write(*args, **kwargs)
+        forfeit_written.set()
+        await asyncio.wait_for(started.wait(), 10)
+
+    monkeypatch.setattr(ladder, "open_session", held_after_the_claim)
+    monkeypatch.setattr(tournaments, "_write_forfeit", held_before_the_commit)
+
+    async def start() -> str:
+        try:
+            async with pg() as db:
+                done = await tournaments.start_player_game(db, await db.get(User, owner_id), game_id)
+                return "already_started" if done.already_started else "ok"
+        except DomainError as exc:
+            return exc.code
+        finally:
+            started.set()
+
+    async def forfeit() -> str:
+        await asyncio.wait_for(claimed.wait(), 10)
+        async with pg() as db:
+            done = await tournaments.start_player_game(db, await db.get(User, owner_id), game_id, forfeit=True)
+            return "forfeited" if done.forfeited else "not forfeited"
+
+    # The start read the game before the forfeit's commit: it answered a started game, and the forfeit closed it.
+    assert await asyncio.gather(start(), forfeit()) == ["ok", "forfeited"]
+    assert await ladder.get_session(owner_id, "tournament") is None
+    async with pg() as db:
+        assert (await db.get(TournamentGame, game_id)).result is not None
 
 
 async def test_two_callers_counting_one_owners_queue_share_at_once_never_exceed_it(pg):

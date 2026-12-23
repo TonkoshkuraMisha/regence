@@ -403,3 +403,41 @@ async def test_a_session_that_cannot_be_taken_back_is_logged_and_the_start_still
         started = start(client, token_user_1, t, game, "report")
     assert started.status_code == 409 and started.json()["detail"]["code"] == "tournament_game_closed"
     assert f"tournament game {game['id']}: the fair-play session of user {test_user_1.id} not taken back" in caplog.text
+
+
+async def test_a_forfeit_takes_back_only_its_own_games_session(client, token_user_1, test_user_1):
+    # Task 39.153: a confirmed restart of an abandoned game takes back that game's session only, after the loss is
+    # committed. The player has one tournament session: the game of another tournament started since keeps it.
+    from src.services import ladder
+
+    first = create(client, token_user_1)
+    abandoned, _, _ = my_game(first)
+    assert start(client, token_user_1, first, abandoned, "report").json()["already_started"] is False
+    second = create(client, token_user_1)
+    playing, _, _ = my_game(second)
+    assert start(client, token_user_1, second, playing, "report").json()["already_started"] is False
+    assert start(client, token_user_1, first, abandoned, "forfeit").json()["forfeited"] is True
+    session = await ladder.get_session(test_user_1.id, "tournament")
+    assert session is not None and session.tournament_game_id == playing["id"]
+    assert start(client, token_user_1, second, playing, "forfeit").json()["forfeited"] is True
+    assert await ladder.get_session(test_user_1.id, "tournament") is None      # its own session goes with the loss
+
+
+async def test_the_take_back_runs_with_no_transaction_open(client, token_user_1, test_user_1, db_session, monkeypatch):
+    # Task 39.153, the review: the Redis call that takes the session back holds no pool connection - the read that found
+    # the game closed is ended first (end_reads).
+    from src.core.errors import DomainError
+    from src.services import tournaments
+
+    t = create(client, token_user_1)
+    game, _color, _ = my_game(t)
+    _withdrawal_before_the_session(monkeypatch, t["id"], test_user_1.id)
+    in_transaction = []
+
+    async def record(user_id, tournament_game_id):
+        in_transaction.append(db_session.in_transaction())
+
+    monkeypatch.setattr(tournaments, "_take_back_session", record)
+    with pytest.raises(DomainError) as refused:
+        await tournaments.start_player_game(db_session, test_user_1, game["id"])
+    assert refused.value.code == "tournament_game_closed" and in_transaction == [False]

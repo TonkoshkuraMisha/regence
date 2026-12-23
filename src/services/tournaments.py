@@ -14,8 +14,9 @@ resignation and a repeated start here) and the simulation of bot-vs-bot games (t
 src/api/tournaments.py, tournament_career.py and time_machine.py.
 
 A withdrawal writes its mark and every loss in one transaction (task 39.146), and the module reads the time only through
-_now, which tests set (bug class 7). A start reads its game again once the fair-play session is open, so a withdrawal
-that closed the game in between never leaves the session behind (task 39.153).
+_now, which tests set (bug class 7). A start reads its game again once the fair-play session is open, and a forfeit
+takes its game's session back only after the loss is committed, so a game closed in between never keeps a session
+(task 39.153).
 """
 
 import json
@@ -30,6 +31,7 @@ from sqlalchemy import exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.db.session import end_reads
 from src.models.game_outcome import GameResult
 from src.models.personality import BotPersonality
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
@@ -689,9 +691,12 @@ async def start_player_game(
     if played.game.started_at is not None:
         if not forfeit:
             return StartResult(played, already_started=True, forfeited=False)
-        await ladder.clear_session(user.id, "tournament")
-        # An abandoned game is a rated loss.
+        # An abandoned game is a rated loss (record_forfeit commits). Its session goes after that commit, as a
+        # withdrawal's does (task 39.153): a start of the game on another device that opens its session meanwhile either
+        # sees the loss when it reads the game again or has its session removed here. Only this game's session goes -
+        # another game the player started since keeps its own.
         await record_forfeit(db, user.id, played)
+        await _take_back_session(user.id, played.game.id)
         return StartResult(played, already_started=True, forfeited=True)
     # The start claims the game with one conditional UPDATE (task 45.17, B-7): two devices at once both found
     # started_at empty above, both started and played, and one result was lost. Only one UPDATE matches the row; the
@@ -718,11 +723,13 @@ async def start_player_game(
             .values(started_at=None))
         await db.commit()
         raise
-    # The game is read again once its session is open (task 39.153): a withdrawal that closed it after the claim, and
-    # cleared the player's session before this one was written, would leave this session behind for a closed game until
-    # its lifetime ends. Either that clear comes after this open and removes the session, or the withdrawal's commit came
-    # before this read and the read sees the result - then the start takes its session back.
+    # The game is read again once its session is open (task 39.153): a withdrawal or a forfeit from another device that
+    # closed it after the claim, and removed the player's session before this one was written, would leave this session
+    # behind for a closed game until its lifetime ends. Both remove the session only after their commit, so either that
+    # removal comes after this open, or the commit came before this read and the read sees the result - then the start
+    # takes its session back, with no transaction open during the Redis call.
     if await db.scalar(select(TournamentGame.result).where(TournamentGame.id == played.game.id)) is not None:
+        await end_reads(db)
         await _take_back_session(user.id, played.game.id)
         raise DomainError("tournament_game_closed")
     return StartResult(played, already_started=False, forfeited=False)
@@ -730,8 +737,9 @@ async def start_player_game(
 
 async def _take_back_session(user_id: int, tournament_game_id: int) -> None:
     """
-    Removes the fair-play session a start opened for a game that was closed meanwhile (task 39.153). A failure is logged:
-    the session then ends with its lifetime (ladder.LADDER_SESSION_TTL_S), and the start is refused all the same.
+    Removes the player's fair-play session of a game that is closed now - a forfeit's, or one a start opened while the
+    game was being closed (task 39.153) - only while the session is still that game's. A failure is logged: the session
+    then ends with its lifetime (ladder.LADDER_SESSION_TTL_S), and the caller's answer stands.
     """
     from src.services import ladder
 
