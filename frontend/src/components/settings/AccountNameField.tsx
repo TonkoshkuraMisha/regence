@@ -10,6 +10,8 @@
 /** A field the player never sees, holding the account's name for the password manager; nothing for a guest. */
 export function AccountNameField({username}: {username: string | null}) {
     if (!username) return null;
-    // defaultValue, not value: nobody edits the field, so it needs no state (a controlled one would need onChange).
-    return <input type="text" autoComplete="username" defaultValue={username} hidden data-testid="account-name-field"/>;
+    // defaultValue, not value: nobody edits the field, so it needs no state (a controlled one would need onChange); the
+    // key renews it if the name it was given changes.
+    return <input key={username} type="text" autoComplete="username" defaultValue={username} hidden
+                  data-testid="account-name-field"/>;
 }
