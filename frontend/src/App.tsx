@@ -50,7 +50,8 @@ import {useClickOutside} from './hooks/useClickOutside';
 import {NotFoundPage} from './components/NotFoundPage';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
-// downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
+// downloaded when it is opened; the header and the menu stay in the first bundle, and since task 48.10 the board is a
+// chunk of its own too (loadChessboard below).
 // Windows that are not needed to show the first page (task 48.10): off the first load. The sign-in window is fetched as
 // soon as the browser is idle for a guest (preloadSignIn below), so it still opens at once. Each is a lazyWindow
 // (task 39.69): a chunk that fails to download becomes a message with "Try again", never a blank client.

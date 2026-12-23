@@ -902,7 +902,9 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 ## 6. The client
 
 - `frontend/src/App.tsx` — the header, the account menu and all routes (about 60 of them). Pages are lazy chunks
-  (`React.lazy`, task 36.6); the first load is budgeted in CI (`npm run size`, `frontend/scripts/check-bundle-size.mjs`).
+  (`React.lazy`, task 36.6), the board too (task 48.10): opened on `/` or an invitation link, its download starts on
+  the first render alongside the restore of sign-in; any other first page fetches it when the browser is idle. The first
+  load is budgeted in CI (`npm run size`, `frontend/scripts/check-bundle-size.mjs`).
   The logo (emblem and wordmark) is `components/brand/Logo.tsx`; the favicon and app icons are the same emblem. The
   knight and the laurel are shared drawings (`components/brand/knightShape.ts`, `laurel.ts`) used by the emblem script,
   the glyphs and the name marks (`WreathBadge.tsx`), so all of them match. The header menu is
