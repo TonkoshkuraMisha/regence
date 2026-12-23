@@ -4,7 +4,10 @@ and a reminder is written with INSERT ... ON CONFLICT DO NOTHING, so:
 - two players joining when the last division is full get two divisions with different numbers (they used to create two
   divisions with the same number);
 - a double click on "Join" gives one entry, not a unique-key error (500);
-- a double click on "Remind me" gives one reminder, not a unique-key error.
+- a double click on "Remind me" gives one reminder, not a unique-key error;
+- a late entrant racing the round that finishes a lonely Swiss division (task 39.145) goes past it: the round opening
+  holds the division's row until its commit, and the entrant's key-share read waits and sees it finished - it used to
+  land in it and never play.
 SQLite does not enforce FOR UPDATE, so only these tests prove it. A gate holds each caller after its read until the other
 has read too (up to GATE_S): without the protection both act on the same stale read. The reminder has no read left to
 gate - the two inserts simply run at once.
@@ -57,11 +60,11 @@ async def _users(pg, *names: str) -> list[int]:
         return [u.id for u in users]
 
 
-async def _arena(pg, starts_in: timedelta) -> int:
+async def _arena(pg, starts_in: timedelta, **extra) -> int:
     async with pg() as db:
         now = datetime.now(UTC)
         item = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now + starts_in,
-                     ends_at=now + starts_in + timedelta(hours=1))
+                     ends_at=now + starts_in + timedelta(hours=1), **extra)
         db.add(item)
         await db.commit()
         return item.id
@@ -96,6 +99,56 @@ async def test_a_double_join_gives_one_entry(pg, monkeypatch):
     assert await asyncio.gather(_join(pg, arena_id, player), _join(pg, arena_id, player)) == ["ok", "ok"]
     async with pg() as db:
         assert await db.scalar(select(func.count()).select_from(ArenaPlayer).where(ArenaPlayer.user_id == player)) == 1
+
+
+async def test_a_late_entrant_racing_the_round_that_finishes_a_lonely_division_goes_past_it(pg, monkeypatch):
+    from src.services import conferences
+
+    monkeypatch.setattr(arena, "SWISS_DIVISION_SIZE", 2)
+    first, second, alone, late = await _users(pg, "aj_sw_first", "aj_sw_second", "aj_sw_alone", "aj_sw_late")
+    swiss_id = await _arena(pg, timedelta(minutes=-5), format="swiss", rounds=5)
+    for user in (first, second, alone):
+        assert await _join(pg, swiss_id, user) == "ok"
+    async with pg() as db:
+        lonely_id = await db.scalar(select(ArenaPlayer.arena_id).where(ArenaPlayer.user_id == alone))
+    assert lonely_id != swiss_id
+
+    holding, chosen = asyncio.Event(), asyncio.Event()
+    open_round, conference_of = arena._open_round, conferences.conference_of
+
+    async def held_open_round(*args, **kwargs):
+        result = await open_round(*args, **kwargs)  # the lonely division is finished, not committed yet
+        chosen.clear()
+        holding.set()
+        try:
+            await asyncio.wait_for(chosen.wait(), GATE_S)  # until the entrant has chosen its division
+        except TimeoutError:
+            pass
+        return result
+
+    def signalling_conference_of(country):
+        chosen.set()  # join asks for it right after it has chosen the division
+        return conference_of(country)
+
+    monkeypatch.setattr(arena, "_open_round", held_open_round)
+    monkeypatch.setattr(conferences, "conference_of", signalling_conference_of)
+
+    async def advance() -> str:
+        async with pg() as db:
+            await arena.advance_swiss(db, await db.get(Arena, lonely_id))
+            await db.commit()
+            return "ok"
+
+    async def join_late() -> str:
+        await asyncio.wait_for(holding.wait(), 10 * GATE_S)
+        return await _join(pg, swiss_id, late)
+
+    assert await asyncio.gather(advance(), join_late()) == ["ok", "ok"]
+    async with pg() as db:
+        placed = await db.scalar(select(ArenaPlayer.arena_id).where(ArenaPlayer.user_id == late))
+        lonely, division = await db.get(Arena, lonely_id), await db.get(Arena, placed)
+    assert lonely.finished_at is not None and placed != lonely_id
+    assert (division.parent_id, division.division, division.finished_at) == (swiss_id, 3, None)
 
 
 async def test_a_double_remind_me_gives_one_reminder(pg):

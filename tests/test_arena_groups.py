@@ -105,6 +105,27 @@ async def test_a_swiss_opens_its_next_division_sooner(db_session, monkeypatch):
     assert {(await arena.join(db_session, timed, user)).arena_id for user in players} == {timed.id}
 
 
+async def test_a_late_entrant_never_lands_in_a_finished_swiss_division(client, db_session, token_user_1, monkeypatch):
+    # Task 39.145: a Swiss round finishes a division left with fewer than two players (_open_round); a late entrant
+    # used to land in it - the first division with room - and never got a game. They go past it now.
+    monkeypatch.setattr(arena, "SWISS_DIVISION_SIZE", 2)
+    now = datetime.now(UTC)
+    swiss = blitz(now, format="swiss", rounds=5)
+    players = [User(username=f"late{i}", hashed_password="x") for i in range(3)]
+    db_session.add_all([swiss, *players])
+    await db_session.commit()
+    placed = [(await arena.join(db_session, swiss, user)).arena_id for user in players]
+    assert placed[:2] == [swiss.id, swiss.id] and placed[2] != swiss.id
+    lonely = await db_session.get(Arena, placed[2])
+    assert await arena._open_round(db_session, lonely, now) is None and lonely.finished_at is not None
+    await db_session.commit()
+
+    joined = client.post(f"{API}/{swiss.id}/join", headers=auth(token_user_1))
+    assert joined.status_code == 200 and joined.json()["arena_id"] not in (swiss.id, lonely.id)
+    division = await db_session.get(Arena, joined.json()["arena_id"])
+    assert (division.parent_id, division.division, division.finished_at) == (swiss.id, 3, None)
+
+
 async def test_no_entry_after_last_start(client, db_session, token_user_1):
     now = datetime.now(UTC)
     late = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=55),
