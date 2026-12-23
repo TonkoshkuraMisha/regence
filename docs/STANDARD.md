@@ -1449,6 +1449,11 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 23.12.2026 - A change of behaviour is checked against every test that names what changed, not only its own test
+  file. Task 39.147 changed what a simul start does; `tests/test_simuls.py` passed, but a test of task 46.9 in another
+  file (`tests/test_notification_last_filter.py`) asserted the old boards, and train 168's run failed after 20 minutes.
+  Before a train: `grep -rl --include=*.py <route or module> tests/` and run every hit, or the full suite. Guard: none -
+  which tests a change touches depends on the change; the complete CI run of the train catches it, only later.
 - 23.12.2026 - The test harness is configuration too, and it must match production. Production's sessions do not
   autoflush (`src/db/session.py`); the tests' factory did, so a locked re-read with `populate_existing` that overwrote
   unflushed changes - a new password hash, kid mode, an account deletion request, a guardian code - failed only on the
