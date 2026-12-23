@@ -161,8 +161,8 @@ async def test_the_owner_resets_two_step_sign_in(client, db_session, player, mon
     spec = importlib.util.spec_from_file_location("reset_two_factor", RESET_SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-    test_sessions = async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False)
+    from src.db.session import make_session_factory
+    test_sessions = make_session_factory(db_session.bind)
     monkeypatch.setattr("src.db.session.AsyncSessionLocal", test_sessions)
     await module.main("guarded")
     await db_session.refresh(player)
@@ -354,15 +354,15 @@ async def test_the_owner_appoints_and_dismisses_a_moderator_with_an_audit_row(cl
     import importlib.util
 
     from sqlalchemy import select as _select
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+    from src.db.session import make_session_factory
     from src.models.moderation import ModerationLogEntry
 
     spec = importlib.util.spec_from_file_location("make_moderator", MAKE_MODERATOR_SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr("src.db.session.AsyncSessionLocal",
-                        async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False))
+                        make_session_factory(db_session.bind))
     with pytest.raises(SystemExit):
         await module.main("guarded", revoke=False)  # two-step sign-in is off: refused, nothing logged
     await _turn_on(client, player)

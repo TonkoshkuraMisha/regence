@@ -12,12 +12,13 @@ import json
 
 import pytest
 from fastapi import WebSocketDisconnect
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import AsyncAdaptedQueuePool, NullPool
 
 from src.api.deps import get_current_user_ws
 from src.api.websockets import matchmaking_endpoint
 from src.db import redis as redis_module
+from src.db.session import make_session_factory
 from src.models.base import Base
 from src.models.user import User
 from src.services.game_state import state_manager
@@ -58,7 +59,7 @@ async def _make_users(url: str, count: int) -> list[tuple[int, str]]:
     setup_engine = create_async_engine(url, poolclass=NullPool)
     async with setup_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    async with async_sessionmaker(setup_engine, expire_on_commit=False)() as db:
+    async with make_session_factory(setup_engine)() as db:
         names = [f"pool_user_{i}" for i in range(count)]
         users = [User(
             username=name, hashed_password="pw", bullet_rating=1500,
@@ -88,7 +89,7 @@ async def test_connected_players_do_not_hold_pool_connections(tmp_path):
     engine = create_async_engine(
         url, poolclass=AsyncAdaptedQueuePool, pool_size=1, max_overflow=0, pool_timeout=1,
     )
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    session_factory = make_session_factory(engine)
     sockets: list[QueueSocket] = []
     tasks: list[asyncio.Task] = []
     try:
