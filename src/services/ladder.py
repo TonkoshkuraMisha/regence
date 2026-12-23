@@ -41,7 +41,7 @@ import logging
 import random
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Literal
 
 import chess
@@ -173,12 +173,26 @@ def _key(user_id: int, scope: Scope = "ladder") -> str:
     return f"{scope}:session:{user_id}"
 
 
+def _load(raw: str | bytes) -> LadderSession:
+    """
+    A stored session. Keys this release does not know are dropped (task 39.141): during an update the old and the new
+    API serve side by side for a few seconds, and a session written by the newer one - with a field added since - must
+    not make the older one's read fail (TypeError, a 500 for the player's bot move). Its re-write then loses that field,
+    which every field added later must allow (the time control of 39.141 does: without it a win on the bot's time
+    simply does not count - never judged by the client's control instead). The other way round, this release reading a
+    session an older one wrote, works only because every field added later has a default (as max_ply and
+    tournament_game_id do): a new field without one breaks it.
+    """
+    known = {item.name for item in fields(LadderSession)}
+    return LadderSession(**{name: value for name, value in json.loads(raw).items() if name in known})
+
+
 async def get_session(user_id: int, scope: Scope = "ladder") -> LadderSession | None:
     """The player's open session in the scope scope or None."""
     raw = await redis_module.redis_client.get(_key(user_id, scope))
     if not raw:
         return None
-    return LadderSession(**json.loads(raw))
+    return _load(raw)
 
 
 async def _store(user_id: int, session: LadderSession, scope: Scope = "ladder") -> None:
@@ -194,7 +208,7 @@ async def take_session(user_id: int, scope: Scope = "ladder") -> LadderSession |
     raw = await redis_module.redis_client.getdel(_key(user_id, scope))
     if not raw:
         return None
-    return LadderSession(**json.loads(raw))
+    return _load(raw)
 
 
 # The highest ply a bot is asked about while the player has made no move of their own (task 44.7): White's first bot
@@ -220,7 +234,7 @@ async def abort_unstarted(user_id: int, scope: Scope = "ladder") -> LadderSessio
             raw = await pipe.get(key)
             if not raw:
                 return None
-            session = LadderSession(**json.loads(raw))
+            session = _load(raw)
             if session.max_ply > NO_PLAYER_MOVE_MAX_PLY:
                 raise DomainError("abort_too_late")
             pipe.multi()
@@ -289,7 +303,7 @@ async def _update(user_id: int, scope: Scope, change: Callable[[LadderSession], 
                 if not raw:
                     await pipe.unwatch()
                     return
-                session = LadderSession(**json.loads(raw))
+                session = _load(raw)
                 if not change(session):
                     await pipe.unwatch()
                     return
