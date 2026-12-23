@@ -8,7 +8,9 @@ Bots (/bots): the catalogue of opponents, the bot's move, the reply to a draw of
 * Move: /move - a historical bot (src/services/bots/base.py), /custom-move - an opponent built from character settings
   (src/services/bots/personality.py). Both are under the RATE_LIMIT_BOT_MOVE limit and the fair-play rule: during
   one's own game with a human an engine move cannot be obtained. The bot's "thinking" time is computed by the server
-  (calculate_authentic_thinking_time_ms), the client keeps the pause.
+  (bot_thinking_time_ms), the client keeps the pause and runs the bot's clock meanwhile: with the game's clock in the
+  request the bot spends it the way people do in that time control and may, rarely, run out (src/services/bots/
+  think_time.py, task 39.134); without one, a short pause (calculate_authentic_thinking_time_ms).
 * A game with a bot runs on the client and is saved in full after it ends (/save-game). For spectators every bot reply
   of a signed-in player also records the position in src/services/live_bot_games.py (listed by GET /watch/bot-games);
   the save takes the game off that list. The result is determined by the server,
@@ -56,7 +58,10 @@ from src.models.user import User
 from src.services import engine_info, house_bots, move_check, openings, pgn_export, product_metrics, rating_ledger
 from src.services import ladder as ladder_service
 from src.services import tournaments as tournament_service
-from src.services.bots import BOT_INSTANCES  # the single registry of bots (src/services/bots/__init__.py)
+from src.services.bots import (
+    BOT_INSTANCES,  # the single registry of bots (src/services/bots/__init__.py)
+    think_time,
+)
 from src.services.bots import calibration as bot_calibration
 from src.services.bots import memory as bot_memory
 from src.services.bots import selfplay as bot_selfplay
@@ -143,6 +148,8 @@ AVAILABLE_BOTS = [
 logger = logging.getLogger(__name__)
 
 BOT_METADATA = {b["id"]: b for b in AVAILABLE_BOTS}
+# The declared strength of every catalog bot: its chance to run out of time on a clock (task 39.134).
+BOT_RATINGS: dict[str, int] = {str(b["id"]): b["rating"] for b in AVAILABLE_BOTS if isinstance(b["rating"], int)}
 
 # A service "hash" in hashed_password by which the account is recognised as a bot.
 # It is not a valid bcrypt hash, so logging in as a bot is impossible.
@@ -183,6 +190,29 @@ BOT_TEMPO_MULTIPLIER = {
 }
 
 
+# The sources of a bot move that come from its opening book: a known line is played quickly.
+BOOK_SOURCES = frozenset({"book", "opening_book"})
+# The widest time control a bot game is taken with, ms: the INTEGER columns of a saved game hold it, and it lies far above
+# what the time picker offers (up to 240 minutes and a 180 s increment). A bot game is the player's own, so its control
+# is not held to a rated pairing's bounds (matchmaker.MAX_BASE_TIME_MS) - a move is never refused for its clock.
+MAX_BOT_BASE_TIME_MS = 86_400_000
+MAX_BOT_INCREMENT_MS = 3_600_000
+# The most a bot's clock may read, ms: the largest INTEGER; no game comes near it (a day's base plus increments).
+MAX_BOT_CLOCK_MS = 2_147_483_647
+# The randomness of a bot's thinking time on a clock (task 39.134); a test replaces it with a seeded one.
+THINK_RANDOM = random.Random()
+
+
+class BotClock(BaseModel):
+    """
+    The clocks of a bot game when the bot's move is asked (task 39.134): the game's base time and increment and the time
+    the bot has left, ms. With it the bot thinks the way people do in this time control (src/services/bots/think_time.py).
+    """
+    base_ms: int = Field(..., gt=0, le=MAX_BOT_BASE_TIME_MS, description="The bot's starting time, ms")
+    increment_ms: int = Field(0, ge=0, le=MAX_BOT_INCREMENT_MS, description="The increment per move, ms")
+    bot_ms: int = Field(..., ge=0, le=MAX_BOT_CLOCK_MS, description="The time the bot has left, ms")
+
+
 # The earlier positions of a game, sent with a move request (task 41.45): a winning bot does not repeat one of them.
 SeenPositions = Annotated[
     list[Annotated[str, Field(max_length=100)]],
@@ -196,6 +226,7 @@ class BotMoveRequest(BaseModel):
     bot_id: str = Field(default="philidor", description="ID of the historical bot")
     fen: str = Field(..., max_length=100, description="Current position on the board in FEN format")
     seen_positions: SeenPositions
+    clock: BotClock | None = Field(default=None, description="The game's clocks; none - a short untimed pause")
 
 
 class BotComment(BaseModel):
@@ -233,6 +264,7 @@ class CustomBotMoveRequest(BaseModel):
     )
     fen: str = Field(..., max_length=100, description="Current position on the board in FEN format")
     seen_positions: SeenPositions
+    clock: BotClock | None = Field(default=None, description="The game's clocks; none - a short untimed pause")
 
     @model_validator(mode="after")
     def _config_or_saved(self) -> CustomBotMoveRequest:
@@ -295,8 +327,8 @@ class BotGameSaveRequest(BaseModel):
         description="Starting position of the game (FEN), if it did not start from the standard setup",
     )
     # Bounds - so that a value from the request fits an INTEGER column and does not cause a 500.
-    base_time_ms: int = Field(default=180000, ge=1000, le=86_400_000, description="Base time control in ms")
-    increment_ms: int = Field(default=0, ge=0, le=3_600_000, description="Time increment per move in ms")
+    base_time_ms: int = Field(default=180000, ge=1000, le=MAX_BOT_BASE_TIME_MS, description="Base time control in ms")
+    increment_ms: int = Field(default=0, ge=0, le=MAX_BOT_INCREMENT_MS, description="Time increment per move in ms")
 
 
 class BotGameSaveResponse(BaseModel):
@@ -340,7 +372,7 @@ def calculate_authentic_thinking_time_ms(
     if num_legal <= 1:
         return int(random.randint(240, 380) * tempo)
 
-    if source in ("book", "opening_book"):
+    if source in BOOK_SOURCES:
         base_ms = random.randint(360, 680) + board.fullmove_number * 22
         return int(base_ms * tempo)
 
@@ -362,6 +394,24 @@ def calculate_authentic_thinking_time_ms(
 
     raw_ms = (520 + complexity_ms + random.randint(-110, 180)) * tempo
     return max(320, min(int(raw_ms), 2900))
+
+
+def bot_thinking_time_ms(bot_id: str, board: chess.Board, move: JsonObject, clock: BotClock | None, rating: int) -> int:
+    """
+    How long the bot "thinks" before its move is shown, ms: with the game's clock, the way people spend theirs in that
+    time control, by the bot's rating and pace (src/services/bots/think_time.py, task 39.134) - more than its clock when
+    it runs out of time; without a clock, the short untimed pause (calculate_authentic_thinking_time_ms).
+    """
+    source = str(move["source"])
+    if clock is None:
+        return calculate_authentic_thinking_time_ms(bot_id=bot_id, board=board, uci_move=str(move["uci"]), source=source)
+    return think_time.think_ms(
+        think_time.MoveSituation.of(board, book=source in BOOK_SOURCES),
+        think_time.Clock(base_ms=clock.base_ms, increment_ms=clock.increment_ms, left_ms=clock.bot_ms),
+        rating=rating,
+        rng=THINK_RANDOM,
+        tempo=BOT_TEMPO_MULTIPLIER.get(bot_id, 1.0),
+    )
 
 
 def _replay_moves(moves_uci: list[str], start_fen: str | None = None) -> chess.Board:
@@ -745,11 +795,8 @@ async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSessi
     await db_session.end_reads(db)
     with engine_work("bot_move"):
         result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
-    thinking_time_ms = calculate_authentic_thinking_time_ms(
-        bot_id=payload.bot_id,
-        board=board,
-        uci_move=result["uci"],
-        source=result["source"],
+    thinking_time_ms = bot_thinking_time_ms(
+        payload.bot_id, board, result, payload.clock, BOT_RATINGS[payload.bot_id],
     )
     # The reply is kept in a ladder or tournament session: the saved game's bot moves must be these (task 43.5).
     await ladder_service.note_bot_reply(user_id, board, payload.bot_id, result["uci"])
@@ -805,9 +852,7 @@ async def get_custom_bot_move(
         fen_after=result["fen_after"],
         source=result["source"],
         comment=result["comment"],
-        thinking_time_ms=calculate_authentic_thinking_time_ms(
-            bot_id=bot.bot_id, board=board, uci_move=result["uci"], source=result["source"],
-        ),
+        thinking_time_ms=bot_thinking_time_ms(bot.bot_id, board, result, payload.clock, bot.config.target_elo),
     )
 
 

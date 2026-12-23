@@ -73,19 +73,47 @@ export function botMoveDelayMs(thinkingTimeMs: unknown, requestMs: number): numb
     return Math.max(MIN_BOT_MOVE_DELAY_MS, target - requestMs);
 }
 
+/** The bot's clock as a move request carries it (task 39.134): its base time and the increment, the time it has left. */
+export type BotClockState = {base_ms: number; increment_ms: number; bot_ms: number};
+
+/** A bot game's clock terms (task 39.134), fixed when it starts or resumes: each side's own starting time, ms (a time
+ * handicap cuts the giver's), and the increment, ms. */
+export type BotClockTerms = {startMs: {white: number; black: number}; incrementMs: number};
+
+/**
+ * The clock terms of a bot game (task 39.134): none under the handicap "hourglass clock", where the clocks pour into each
+ * other and a person's pace on a plain clock does not apply - the bot then takes the short untimed pause.
+ */
+export function botClockTerms(oddsKind: string, startMs: {white: number; black: number}, incrementSeconds: number):
+    BotClockTerms | null {
+    if (oddsKind === 'hourglass') return null;
+    return {startMs, incrementMs: Math.round(incrementSeconds * 1000)};
+}
+
+/**
+ * The clock a bot move request carries (task 39.134), so the server can make the bot spend its time the way people do in
+ * this time control (src/services/bots/think_time.py). The base is the bot's own starting time: a bot that gives a time
+ * handicap plays its shorter clock as a whole game, not as a long one already run down.
+ */
+export function botClock(terms: BotClockTerms | null, botColor: 'white' | 'black', botMs: number): BotClockState | null {
+    if (!terms) return null;
+    return {base_ms: terms.startMs[botColor], increment_ms: terms.incrementMs, bot_ms: Math.max(0, Math.round(botMs))};
+}
+
 /**
  * The bot move request (step 63): a catalog bot by its id on /bots/move; a custom opponent on /bots/custom-move by its
  * saved personality, or else by its configuration. seen - the game's positions since its last irreversible move, so a
- * winning bot does not repeat one into a draw (task 41.45).
+ * winning bot does not repeat one into a draw (task 41.45); clock - the bot's clock (botClock), when the game has one.
  */
-export function botMoveRequest(botId: string, custom: CustomOpponent | null, fen: string, seen: string[]):
-    { path: string; body: Record<string, unknown> } {
-    if (!custom) return {path: '/bots/move', body: {bot_id: botId, fen, seen_positions: seen}};
+export function botMoveRequest(botId: string, custom: CustomOpponent | null, fen: string, seen: string[],
+                               clock: BotClockState | null = null): { path: string; body: Record<string, unknown> } {
+    const timed = clock ? {clock} : {};
+    if (!custom) return {path: '/bots/move', body: {bot_id: botId, fen, seen_positions: seen, ...timed}};
     return {
         path: '/bots/custom-move',
         body: custom.personalityId
-            ? {fen, personality_id: custom.personalityId, seen_positions: seen}
-            : {fen, config: custom.config, seen_positions: seen},
+            ? {fen, personality_id: custom.personalityId, seen_positions: seen, ...timed}
+            : {fen, config: custom.config, seen_positions: seen, ...timed},
     };
 }
 
@@ -330,6 +358,13 @@ export function useBotGame({
     // Workshop opponent of the current (or last) game is a ref, so that a move, saving and
     // a rematch read it without extra effect dependencies.
     const customOpponentRef = useRef<CustomOpponent | null>(null);
+    // The clock terms of the current game (botClockTerms; set at its start and its resume): the bot move request reads
+    // them here, so a change of the time picker cannot restart a request on its way (task 39.134).
+    const clockTermsRef = useRef<BotClockTerms | null>(null);
+    // The clocks as the last render saw them, for the bot move request (task 39.134): read when the request leaves, not a
+    // dependency of the move effect - a ticking clock must not restart the request. Written on every render.
+    const clocksRef = useRef({white: whiteTimeMs, black: blackTimeMs});
+    clocksRef.current = {white: whiteTimeMs, black: blackTimeMs};
     // Flags of a counted game are both in a ref (saving reads them) and in state (Chessboard hides help by them).
     const ladderRef = useRef<boolean>(false);
     const [isLadderGame, setIsLadderGame] = useState<boolean>(false);
@@ -566,13 +601,14 @@ export function useBotGame({
         const whiteStartMs = times.white;
         const blackStartMs = times.black;
         setHourglass?.(odds?.kind === 'hourglass');
+        clockTermsRef.current = botClockTerms(odds?.kind ?? 'none', times, effectiveIncSeconds);
         const firstFen = startFen ?? oddsStart;
         const freshGame = firstFen ? new Chess(firstFen) : new Chess();
         enterBotGame(botId, chosenColor, freshGame, whiteStartMs, blackStartMs);
         playAudio('start');
     }, [
-        isSearching, setIsSearching, effectiveWhiteBaseMinutes, effectiveBlackBaseMinutes, enterBotGame, playAudio,
-        setHourglass,
+        isSearching, setIsSearching, effectiveWhiteBaseMinutes, effectiveBlackBaseMinutes, effectiveIncSeconds,
+        enterBotGame, playAudio, setHourglass,
     ]);
 
     // Resuming a game from a snapshot (services/botGameSnapshot.ts): the same entry into a game, but the position, clocks and flags
@@ -591,6 +627,11 @@ export function useBotGame({
         setSavedTournamentId(null);
         customOpponentRef.current = snapshot.botId === 'custom' ? snapshot.custom : null;
         setHourglass?.(snapshot.odds?.kind === 'hourglass');
+        const odds = snapshot.odds as OddsChoice | null;
+        const baseMs = Math.round(snapshot.baseMinutes * 60_000);
+        clockTermsRef.current = botClockTerms(odds?.kind ?? 'none',
+            oddsTimes(odds?.kind ?? 'none', giverColor(odds?.giver ?? 'me', snapshot.color), baseMs, baseMs),
+            snapshot.incrementSeconds);
         // On pause the clocks do not run down, nor before the player's own first move: the clock had not started, so the
         // time the page was closed is not charged either (task 44.7).
         const started = botClockStarted(restored.history({verbose: true}), snapshot.color);
@@ -624,7 +665,9 @@ export function useBotGame({
         const botName = botNameParam(activeBot);
         const requestStartedAt = Date.now();
         const custom = activeBot === 'custom' ? customOpponentRef.current : null;
-        const request = botMoveRequest(activeBot, custom, game.fen(), positionsSinceIrreversible(game));
+        const botColor = otherColor(myColor);
+        const clock = botClock(clockTermsRef.current, botColor, clocksRef.current[botColor]);
+        const request = botMoveRequest(activeBot, custom, game.fen(), positionsSinceIrreversible(game), clock);
 
         (async () => {
             try {

@@ -1588,3 +1588,99 @@ Findings 3–5 were closed by migration `59c61fc287c2` (`chore/db-integrity`):
 2. Composite primary keys in the position index (finding 1).
 3. `CHECK` on enumerations and indexes on foreign keys (findings 3 and 4) — in one migration.
 4. The rest — by the production server's statistics.
+
+## How people spend their clock in bullet, blitz and rapid (task 39.134)
+
+**Why.** The owner (23.12.2026): in a 3+2 game the bot "Adventurer" spent almost no time and ended 30-40 s up on its
+start. The bot's pause (0.3-2.9 s, `calculate_authentic_thinking_time_ms`) did not know the clock, and in 3+2 every move
+gave it 2 s back. The owner asked for data on how people spend their time in blitz and rapid, for the bots' "thinking"
+to follow it, and for a bot's chance to lose on time to fall as its rating grows.
+
+**Data.** The Lichess open database (CC0 1.0), `lichess_db_standard_rated_2026-11.pgn.zst`: the first 2.5 million games
+of the dump, of which 2.23 million in the 11 time controls of Lichess's quick pairing (1+0 to 30+20). Two kinds of games
+are left out:
+- games lost on time by a player with more than 20% of the base left (83.4 thousand): these players left, they did not
+  run out;
+- games of BOT accounts (8.4 thousand): engines playing through the bot API, not people. With them the 2400+ band looked
+  as if it ran out far less often (3+2: 5.5% instead of 8.3%).
+
+Every timed move is a sample: the share of the remaining clock it took, by time control, the mover's rating band, the
+number of the move and the clock left. `scripts/build_time_use.py` counts it into `src/services/bots/time_use.json`;
+only counts and quantiles are kept.
+
+**Games lost on time, by the loser's rating band (Lichess ratings; a dash: fewer than 200 games in the band):**
+
+| Control | <1200 | 1200-1499 | 1500-1799 | 1800-2099 | 2100-2399 | 2400+ |
+|---|---|---|---|---|---|---|
+| 1+0 | 33.7% | 31.1% | 28.9% | 25.9% | 23.1% | 18.4% |
+| 2+1 | 19.1% | 16.8% | 16.5% | 17.1% | 16.5% | 15.2% |
+| 3+0 | 13.5% | 12.0% | 12.2% | 12.8% | 12.2% | 9.8% |
+| 3+2 | 8.2% | 7.8% | 8.5% | 10.1% | 10.8% | 8.3% |
+| 5+0 | 8.3% | 8.0% | 8.5% | 9.5% | 9.2% | 7.1% |
+| 5+3 | 5.8% | 6.4% | 7.5% | 8.4% | 8.6% | — |
+| 10+0 | 2.3% | 2.4% | 2.9% | 3.9% | 4.1% | 4.5% |
+| 10+5 | 1.3% | 1.9% | 2.7% | 3.7% | 3.4% | — |
+| 15+10 | 0.8% | 1.7% | 2.2% | 3.1% | 1.9% | — |
+
+**Mean seconds per move, band 1500-1799, by the number of the move** (2-3, 4-6, 7-10, 11-15, 16-20, 21-25, 26-30, 31-40,
+41-50, 51-60, 61-80, 81+):
+
+| Control | Seconds |
+|---|---|
+| 3+0 | 1.2, 1.7, 2.6, 3.9, 4.7, 4.7, 4.3, 3.2, 2.0, 1.4, 1.1, 0.8 |
+| 3+2 | 1.7, 2.6, 4.4, 6.5, 7.5, 7.3, 6.2, 4.6, 3.1, 2.4, 2.1, 1.9 |
+| 10+0 | 2.8, 4.4, 6.9, 9.2, 10.6, 10.9, 10.2, 8.1, 5.5, 3.9, 3.0, 2.3 |
+| 15+10 | 6.6, 12.1, 19.2, 25.3, 28.1, 26.4, 22.8, 17.6, 12.0, 9.5, 8.0, 8.2 |
+
+**What people do:**
+- The opening is quick, the time goes to the early middlegame (moves 16-25), the endgame is quick again.
+- Nobody banks the increment. In 3+2 people end a game they did not lose on time with about half of the base left: 0.51 of it below 1200, 0.35 at 2100-2399, 0.30 at 2400+. Stronger players use more of their clock in every control.
+- Running out is a matter of the last seconds. In 3+0, a player with less than 1.8 s left fails to make the move 41% of the time; with 4.5-9 s left, 1.7% of the time. In 3+2 the figures are 23% with 1.8-4.5 s left and 4% with 4.5-9 s left.
+- The share of games lost on time clearly falls with rating only in bullet (1+0: 34% → 18%). In blitz the 2400+ band runs out somewhat less often than the 2100-2399 one. In 3+2, 5+3 and 10+0 the share grows from the weakest band to the 2100-2399 band, and in 10+0 on to 2400+.
+
+**The model** (`src/services/bots/think_time.py`; the server names the pause and the client runs the bot's clock during it):
+1. The game's control maps to the nearest of the 11 quick-pairing controls. Its base is the bot's own starting time, so a bot that gives a time handicap plays its shorter clock as a whole game. Under the "hourglass clock" handicap the bot keeps the short untimed pause.
+2. The share of its clock the bot spends is drawn from the people's distribution for its rating band, move number and clock left. A forced move takes the bottom of the draw and a book move its lower half. Captures on offer move the draw a little. A historical bot's own pace multiplies the share.
+3. Before each move the bot may run out of time. The chance is the people's chance for that clock left, times `min(1, (1200 / rating)^3)`.
+4. A stronger bot also keeps time in hand. The strength of this rule grows straight from nothing at 1200 (a bot as careless as people) to all of it at 2400:
+   - it keeps a share of its base for the moves to come, up to 5% from 2400 on;
+   - where the increment does not pay for a move (sudden death), it spreads its clock: one move takes at most 1 / (1 + 25 × strength) of it, so a long game shrinks the clock by a share rather than running it down to the shortest move.
+5. A move takes at least 0.5 s, because the move request itself takes about that long: 0.35 s at the median and 0.5 s at the 95th percentile on production. A shorter pause would not bring the move sooner; it would only count clock the bot does not have.
+
+**The owner's rule and the data.** The data supports "the stronger, the rarer" only at the edges, so the model applies the owner's rule explicitly (rules 3 and 4):
+- A bot of 1200 or below runs out of time like people: the same chance at every clock left, no time kept in hand.
+- Above 1200 its chance falls (at 2400 it is an eighth of theirs) and it keeps more time in hand (rule 4). Together they make its losses on time rarer gradually with the rating, faster than the factor of rule 3 alone.
+- Without rule 4, people's pace alone brings a strong bot into time trouble as often as anyone, because its games are longer. In simulation the 2600 bot then ran out in 36% of 1+0 games, 13% of 3+0 and 6.5% of 10+0 games, more often than people of its band.
+- The price: in sudden death a strong bot ends a game with more of its clock than strong people (3+0 at 2400: 0.48 of the base against 0.31). With an increment it ends like them (3+2: 0.28 against 0.30).
+
+**Simulated games lost on time with the model**, bot (people of its band). It is computed as
+`test_the_stronger_the_bot_the_rarer_its_loss_on_time` (`tests/test_bot_think_time.py`) computes it: 600 games per cell,
+seed 23, free moves (30 legal, 2 captures on offer, no book), each game as long as a game drawn from the people of the
+bot's band in that control.
+
+| Control | 1000 | 1400 | 1800 | 2200 | 2600 |
+|---|---|---|---|---|---|
+| 1+0 | 34.8% (33.7%) | 19.5% (31.1%) | 4.3% (25.9%) | 1.5% (23.1%) | 1.2% (18.3%) |
+| 2+1 | 17.7% (19.1%) | 15.0% (16.8%) | 6.2% (17.1%) | 0.7% (16.5%) | 1.2% (15.2%) |
+| 3+0 | 13.8% (13.5%) | 6.5% (12.0%) | 0.7% (12.8%) | 0.0% (12.2%) | 0.0% (9.8%) |
+| 3+2 | 8.3% (8.2%) | 6.5% (7.8%) | 3.8% (10.1%) | 0.7% (10.8%) | 0.7% (8.3%) |
+| 5+0 | 11.2% (8.3%) | 2.5% (8.0%) | 0.0% (9.5%) | 0.0% (9.2%) | 0.0% (7.1%) |
+| 10+0 | 2.3% (2.3%) | 0.8% (2.4%) | 0.2% (3.9%) | 0.0% (4.1%) | 0.0% (4.5%) |
+
+The weakest bot runs out about as often as people of its band. In 5+0 it runs out a little more often (11.2% against
+8.3%): its shortest move is 0.5 s, the move request itself, while people in time trouble premove faster. With a 0.1 s
+shortest move it would be 8.7%. A bot's book moves in the opening, left out here, save it a little more time.
+
+The test holds the rule on these 6 controls:
+- the weakest bot runs out most often, and the strongest at most a quarter as often;
+- the two strongest (2200 and 2600) run out in at most 3% of games;
+- the weakest runs out at most 4 points more often than people of its band, and at least a third as often where people
+  run out in 5% of games or more; there the 1400 bot runs out at least a fifth as often as the weakest, so the fall is
+  gradual.
+
+**The limit of the shortest move.** A clock that cannot pay the reserve and 0.5 s pays 0.5 s a move, so in sudden death
+a long enough game runs any clock out. In 1+0 the 2600 bot lasts a game of 60 own moves (it runs out in 0.3% of them),
+but runs out in 62% of games of 80 own moves and in all games of 90. People of its band play more than 80 own moves in
+0.6% of their 1+0 games. In 3+0 the 2600 bot's limit is about 120-140 own moves; people play games that long in 0.01% of their
+games. `test_in_sudden_death_a_long_enough_game_runs_any_clock_out_at_the_shortest_move` names this limit. Lifting it
+would mean charging the bot's clock for its thinking only, not for the request.
