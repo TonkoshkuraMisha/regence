@@ -15,7 +15,10 @@ checks live here). Each competing "handler" has its own session and connection, 
 - a withdrawal landing between a start's claim and its fair-play session (task 39.153): the start reads the game again
   once its session is open, finds it closed and takes the session back - no session is left for the closed game;
 - a forfeit from another device whose transaction spans that start's session and read (task 39.153): the forfeit removes
-  the game's session only after its commit, so the start's session goes with it.
+  the game's session only after its commit, so the start's session goes with it;
+- a start of another game writing the player's session while a cancel before the first move removes its own (task
+  39.156): the cancel checks its game under the WATCH it removes under, so the new session stays and the cancel is
+  refused.
 Starting the round's games is patched out (no Redis or sockets): the advancement rule is tested, not game start.
 """
 
@@ -398,6 +401,40 @@ async def test_a_forfeit_from_another_device_spanning_a_starts_session_leaves_no
     assert await ladder.get_session(owner_id, "tournament") is None
     async with pg() as db:
         assert (await db.get(TournamentGame, game_id)).result is not None
+
+
+async def test_a_cancel_never_removes_the_session_of_a_game_started_meanwhile(pg, real_redis, monkeypatch):
+    """
+    Task 39.156: a cancel before the first move used to read the player's session, then remove whatever session was
+    there. A start of another game writing it in between lost its session to that cancel. The check is now under the
+    WATCH the removal runs under: the write fails the WATCH, the fresh read finds another game's session, and the cancel
+    is refused (tournament_game_not_started) with that session kept.
+    """
+    from src.services import ladder
+
+    tournament_id, _ = await _round_robin(pg)
+    async with pg() as db:
+        owner_id = (await db.get(Tournament, tournament_id)).owner_id
+        game_id = [g.id for g in await tournaments.games_of(db, tournament_id)
+                   if g.round == 1 and await _is_players(db, g, owner_id)][0]
+        await tournaments.start_player_game(db, await db.get(User, owner_id), game_id)
+    other_game_id = game_id + 1000             # a game of another tournament: only its id is in the session
+    original, written = ladder._watched, []
+
+    async def started_meanwhile(pipe, key):
+        raw = await original(pipe, key)
+        if not written:
+            written.append(other_game_id)
+            await ladder.open_session(owner_id, "custom:other", "white", scope="tournament",
+                                      tournament_game_id=other_game_id)
+        return raw
+
+    monkeypatch.setattr(ladder, "_watched", started_meanwhile)
+    async with pg() as db:
+        with pytest.raises(DomainError) as refused:
+            await tournaments.abort_unstarted_game(db, await db.get(User, owner_id), game_id)
+    assert written == [other_game_id] and refused.value.code == "tournament_game_not_started"
+    assert (await ladder.get_session(owner_id, "tournament")).tournament_game_id == other_game_id
 
 
 async def test_two_callers_counting_one_owners_queue_share_at_once_never_exceed_it(pg):

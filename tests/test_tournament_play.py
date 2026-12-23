@@ -589,3 +589,58 @@ def test_an_honest_game_is_not_marked_by_a_session_another_start_opened(client, 
     assert landed == [other_game["id"]] and saved.json()["tournament_forfeit"] is None
     state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
     assert next(g for g in state["games"] if g["id"] == game["id"])["result"] == "0-1"
+
+
+def test_aborting_a_game_a_withdrawal_closed_is_refused_as_closed(client, token_user_1):
+    # Task 39.156: the board shows any 200 as a cancelled game, so a cancel with nothing to cancel is refused with a code.
+    # A withdrawal on another device closed the game (and took its session back): the cancel says the game is finished.
+    t = create(client, token_user_1)
+    game, _, _ = my_game(t)
+    assert start(client, token_user_1, t, game).status_code == 200
+    assert client.post(f"{API}/{t['id']}/withdraw", headers=auth(token_user_1)).status_code == 200
+    refused = client.post(f"{API}/{t['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "tournament_game_closed"
+
+
+async def test_aborting_a_game_whose_session_outlived_its_result_is_refused_and_the_session_goes(
+        client, token_user_1, test_user_1, monkeypatch):
+    # Task 39.156: a withdrawal whose take-back failed (Redis) leaves the session of a game that has its result, the
+    # player not having moved yet. A cancel used to remove it and answer "cancelled"; now the session goes and the
+    # cancel is refused - the loss stands.
+    from redis.exceptions import RedisError
+
+    from src.services import ladder
+
+    t = create(client, token_user_1)
+    game, color, _ = my_game(t)
+    assert start(client, token_user_1, t, game).status_code == 200
+
+    async def redis_down(*args, **kwargs):
+        raise RedisError("connection lost")
+
+    with monkeypatch.context() as during_the_withdrawal:
+        during_the_withdrawal.setattr(ladder, "clear_game_session", redis_down)
+        assert client.post(f"{API}/{t['id']}/withdraw", headers=auth(token_user_1)).status_code == 200
+    assert (await ladder.get_session(test_user_1.id, "tournament")).tournament_game_id == game["id"]
+    refused = client.post(f"{API}/{t['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "tournament_game_closed"
+    assert await ladder.get_session(test_user_1.id, "tournament") is None
+    state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
+    assert next(g for g in state["games"] if g["id"] == game["id"])["result"] == loss(color)
+
+
+async def test_aborting_a_game_keeps_the_session_of_a_game_started_since(client, token_user_1, test_user_1):
+    # Task 39.156: the player started a game of another tournament since; cancelling the first game finds its session
+    # gone - refused (tournament_game_not_started), and the other game keeps its session and stays started.
+    from src.services import ladder
+
+    first = create(client, token_user_1)
+    game, _, _ = my_game(first)
+    assert start(client, token_user_1, first, game).status_code == 200
+    second = create(client, token_user_1)
+    playing, _, _ = my_game(second)
+    assert start(client, token_user_1, second, playing).status_code == 200
+    refused = client.post(f"{API}/{first['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "tournament_game_not_started"
+    session = await ladder.get_session(test_user_1.id, "tournament")
+    assert session is not None and session.tournament_game_id == playing["id"]
