@@ -91,6 +91,34 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+describe('Settings: the password manager (task 41.21)', () => {
+    it('every field that takes the account password has the account name before it, in a field the manager reads', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.includes('/profile/me')) return response(200, {email: 'alice@example.com', kid_mode: false, kid_guardian_code: false});
+            if (/\/auth\/2fa$/.test(url)) return response(200, {enabled: false, required: false, recovery_left: 0});
+            return response(200, {});
+        }));
+        renderSettings();
+        await screen.findByTestId('two-step-begin-password');
+
+        // Password change, e-mail, two-step sign-in, kid mode and deletion: Chrome took the new e-mail address, the nearest
+        // field before the password, for the username and filled it with the saved name (the owner, 06.12).
+        const passwords = Array.from(document.querySelectorAll<HTMLInputElement>('input[autocomplete="current-password"]'));
+        expect(passwords).toHaveLength(5);
+        for (const password of passwords) {
+            const scope = password.closest('form') ?? password.parentElement!;
+            const names = Array.from(scope.querySelectorAll<HTMLInputElement>('input[autocomplete="username"]'));
+            expect(names).toHaveLength(1);
+            const [name] = names;
+            expect(name.value).toBe('alice');
+            expect(name.hidden).toBe(true);
+            // No name attribute: the field is never part of what the form sends.
+            expect(name.name).toBe('');
+            expect(name.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        }
+    });
+});
+
 describe('Settings: appearance and sound', () => {
     it('the choice of board and pieces is saved in the browser', () => {
         renderSettings();

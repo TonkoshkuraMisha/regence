@@ -204,7 +204,9 @@ For each section: what it does → files → where the data comes from → how i
   `/profile/me`, `/privacy`, `/terms`); client — `services/authToken.ts`, `components/auth/TermsUpdateModal.tsx`,
   `services/account.ts` (sign-in, restore, registration, e-mail, password, export, deletion, kid mode),
   `services/kidMode.ts` (the shared flag that hides social UI), `components/AuthModal.tsx`, `components/Settings.tsx`,
-  `components/settings/KidModeSection.tsx`, `components/EmailLinkPages.tsx`.
+  `components/settings/KidModeSection.tsx`, `components/EmailLinkPages.tsx`. Every form that takes the account password
+  carries the account's name in a hidden field for the browser's password manager
+  (`components/settings/AccountNameField.tsx`, guard `tests/test_password_form_guard.py`).
 - **How.** A short-lived access token (15 minutes) lives only in the page's memory; the long-lived sign-in keeps a
   refresh token in an HttpOnly cookie, and only its hash is stored in Redis. Every refresh rotates it (task 36.12): the
   replaced token works only for a 60-second grace (another tab) and only while that device is still signed in (task
