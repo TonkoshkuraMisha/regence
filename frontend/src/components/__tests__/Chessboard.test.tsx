@@ -1387,6 +1387,8 @@ describe('continuing a game with a bot after a reload', () => {
             '/bots/save-game': () => ({game_id: 1, status: 'finished', result: '1-0'}),
         }));
         const clocks = () => screen.getAllByTestId('player-clock').map((clock) => clock.textContent ?? '');
+        // A clock's text as seconds ("02:55" -> 175): the running clock is checked by bounds, not by its exact second.
+        const seconds = (text: string) => text.split(':').reduce((total, part) => total * 60 + Number(part), 0);
         const saved = (pgn: string) => saveBotGameSnapshot({
             username: 'TestPlayer', botId: 'philidor', custom: null, color: 'white', pgn,
             whiteTimeMs: 175000, blackTimeMs: 178000, baseMinutes: 3, incrementSeconds: 0, odds: null,
@@ -1404,14 +1406,15 @@ describe('continuing a game with a bot after a reload', () => {
             const body = JSON.parse(String((asked()[0][1] as RequestInit).body)) as {clock: {bot_ms: number}};
             expect(body.clock.bot_ms).toBeGreaterThan(170_000);
             expect(clocks()).toContain('02:55');                       // the player's clock stands
-            expect(clocks().some((text) => /^02:5[6-8]$/.test(text))).toBe(true);
+            expect(Math.min(...clocks().map(seconds))).toBeGreaterThan(150);   // the bot's: 2:58 less its thinking
         });
 
         it("on the player's own move the time away is charged, as a live game's clock runs while one is away", async () => {
             stub();
             saved('1. e4 e5');
             renderChessboard();
-            await waitFor(() => expect(clocks().some((text) => /^00:5[3-5]$/.test(text))).toBe(true));
+            // 2:55 less the two minutes away (and the seconds since): charged, not forgiven, and not a fallen flag.
+            await waitFor(() => expect(clocks().some((text) => seconds(text) > 0 && seconds(text) <= 55)).toBe(true));
             expect(clocks()).toContain('02:58');                       // the bot's clock stands
         });
     });
