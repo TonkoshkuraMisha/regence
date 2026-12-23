@@ -14,7 +14,8 @@ resignation and a repeated start here) and the simulation of bot-vs-bot games (t
 src/api/tournaments.py, tournament_career.py and time_machine.py.
 
 A withdrawal writes its mark and every loss in one transaction (task 39.146), and the module reads the time only through
-_now, which tests set (bug class 7).
+_now, which tests set (bug class 7). A start reads its game again once the fair-play session is open, so a withdrawal
+that closed the game in between never leaves the session behind (task 39.153).
 """
 
 import json
@@ -679,7 +680,8 @@ async def start_player_game(
     an already started game changes nothing (already_started) unless the player confirms it (forfeit): then it is a loss,
     otherwise a game being lost could be abandoned and started anew (task A.2). Without the confirmation a second tab or a
     "Play" pressed while the game is still on the board never turns a game in progress into a loss (task 41.41: a player's
-    mate was refused because such a start had already recorded the loss).
+    mate was refused because such a start had already recorded the loss). A game closed between the claim and its
+    session (a withdrawal from another tab, task 39.153) is refused (tournament_game_closed) and the session taken back.
     """
     from src.services import ladder
 
@@ -716,7 +718,28 @@ async def start_player_game(
             .values(started_at=None))
         await db.commit()
         raise
+    # The game is read again once its session is open (task 39.153): a withdrawal that closed it after the claim, and
+    # cleared the player's session before this one was written, would leave this session behind for a closed game until
+    # its lifetime ends. Either that clear comes after this open and removes the session, or the withdrawal's commit came
+    # before this read and the read sees the result - then the start takes its session back.
+    if await db.scalar(select(TournamentGame.result).where(TournamentGame.id == played.game.id)) is not None:
+        await _take_back_session(user.id, played.game.id)
+        raise DomainError("tournament_game_closed")
     return StartResult(played, already_started=False, forfeited=False)
+
+
+async def _take_back_session(user_id: int, tournament_game_id: int) -> None:
+    """
+    Removes the fair-play session a start opened for a game that was closed meanwhile (task 39.153). A failure is logged:
+    the session then ends with its lifetime (ladder.LADDER_SESSION_TTL_S), and the start is refused all the same.
+    """
+    from src.services import ladder
+
+    try:
+        await ladder.clear_game_session(user_id, tournament_game_id)
+    except (RedisError, ladder.FairSessionBusyError):
+        logger.exception("tournament game %s: the fair-play session of user %s not taken back after the game closed",
+                         tournament_game_id, user_id)
 
 
 async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id: int) -> bool:

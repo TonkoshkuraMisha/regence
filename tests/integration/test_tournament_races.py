@@ -11,7 +11,9 @@ checks live here). Each competing "handler" has its own session and connection, 
   finished game counting it at once never queue more than SIM_IN_FLIGHT_PER_OWNER games between them;
 - a withdrawal racing a confirmed restart of its started game (task 39.146): the withdrawal locks the player first and
   writes the mark and every loss in one transaction, so the restart waits and finds the game closed - one rated loss,
-  and no game of the player left without a result.
+  and no game of the player left without a result;
+- a withdrawal landing between a start's claim and its fair-play session (task 39.153): the start reads the game again
+  once its session is open, finds it closed and takes the session back - no session is left for the closed game.
 Starting the round's games is patched out (no Redis or sockets): the advancement rule is tested, not game start.
 """
 
@@ -291,6 +293,56 @@ async def test_a_withdrawal_racing_a_restart_of_its_started_game_ends_every_game
         played_after = (await db.get(User, owner_id)).games_played_for(category)
     assert tournament.withdrawn_at is not None and None not in results.values()
     assert forfeits == 1 and played_after == played_before + 1
+
+
+async def test_a_withdrawal_landing_between_a_start_and_its_session_leaves_no_session(pg, real_redis, monkeypatch):
+    """
+    Task 39.153: the start claims the game (a commit) and opens the fair-play session after it. A withdrawal from another
+    tab landing in between wrote the loss and cleared the player's session before the start wrote its own, which stayed
+    for the closed game until its lifetime ended. Here the start is held between its claim and its session until the
+    withdrawal has finished - signals, never a timer.
+    """
+    from src.services import ladder
+
+    tournament_id, _ = await _round_robin(pg)
+    async with pg() as db:
+        owner_id = (await db.get(Tournament, tournament_id)).owner_id
+        game_id = [g.id for g in await tournaments.games_of(db, tournament_id)
+                   if g.round == 1 and await _is_players(db, g, owner_id)][0]
+    claimed, withdrawn = asyncio.Event(), asyncio.Event()
+    real_open = ladder.open_session
+
+    async def held_after_the_claim(*args, **kwargs):
+        claimed.set()
+        await asyncio.wait_for(withdrawn.wait(), 10)
+        return await real_open(*args, **kwargs)
+
+    monkeypatch.setattr(ladder, "open_session", held_after_the_claim)
+
+    async def start() -> str:
+        async with pg() as db:
+            try:
+                await tournaments.start_player_game(db, await db.get(User, owner_id), game_id)
+                return "ok"
+            except DomainError as exc:
+                return exc.code
+
+    async def withdraw() -> str:
+        await asyncio.wait_for(claimed.wait(), 10)
+        try:
+            async with pg() as db:
+                await tournaments.withdraw(db, await db.get(User, owner_id), await db.get(Tournament, tournament_id))
+                return "ok"
+        finally:
+            withdrawn.set()
+
+    assert await asyncio.gather(start(), withdraw()) == ["tournament_game_closed", "ok"]
+    assert await ladder.get_session(owner_id, "tournament") is None
+    async with pg() as db:
+        game = await db.get(TournamentGame, game_id)
+        forfeits = await db.scalar(select(func.count()).select_from(RatingHistory).where(
+            RatingHistory.tournament_game_id == game_id, RatingHistory.kind == "forfeit"))
+    assert game.started_at is not None and game.result is not None and forfeits == 1   # the claimed game: a rated loss
 
 
 async def test_two_callers_counting_one_owners_queue_share_at_once_never_exceed_it(pg):

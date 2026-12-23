@@ -4,6 +4,7 @@ The player's game in a tournament (tasks 15.3, A.1-A.3): server-side game start,
 a repeated start and an unfair game are a loss, leaving the tournament, queueing bot games without an avalanche.
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 import chess
@@ -338,3 +339,67 @@ def test_the_table_says_how_equal_points_are_decided(client, token_user_1):
     assert create(client, token_user_1)["tiebreaks"] == ["direct_encounter", "sonneborn_berger", "seed"]
     swiss = client.post(API, headers=auth(token_user_1), json=body("swiss", 8, eight())).json()
     assert swiss["tiebreaks"] == ["buchholz", "sonneborn_berger", "seed"]
+
+
+def _withdrawal_before_the_session(monkeypatch, tournament_id: int, user_id: int) -> None:
+    """
+    A withdrawal from another tab landing between a start's claim and its fair-play session (task 39.153):
+    ladder.open_session runs the withdrawal first, in a session of its own as that request would, then opens the session.
+    """
+    from src.db.session import get_session_factory
+    from src.main import app
+    from src.models.tournament import Tournament
+    from src.models.user import User
+    from src.services import ladder, tournaments
+
+    real_open = ladder.open_session
+    sessions = app.dependency_overrides[get_session_factory]()
+
+    async def withdrawn_first(*args, **kwargs):
+        async with sessions() as db:
+            await tournaments.withdraw(db, await db.get(User, user_id), await db.get(Tournament, tournament_id))
+        return await real_open(*args, **kwargs)
+
+    monkeypatch.setattr(ladder, "open_session", withdrawn_first)
+
+
+async def test_a_withdrawal_landing_before_the_starts_session_leaves_no_session(client, token_user_1, test_user_1,
+                                                                                 monkeypatch):
+    """
+    Task 39.153: the start claims the game (a commit) and opens the fair-play session after it. A withdrawal landing in
+    between wrote the loss and cleared the player's session before the start wrote its own, which then stayed for the
+    closed game until its lifetime ended (4 hours). The start reads the game again once its session is open: the game is
+    closed, so the session goes and the start is refused.
+    """
+    from src.services import ladder
+
+    t = create(client, token_user_1)
+    game, _color, _ = my_game(t)
+    _withdrawal_before_the_session(monkeypatch, t["id"], test_user_1.id)
+    started = start(client, token_user_1, t, game, "report")
+    assert started.status_code == 409 and started.json()["detail"]["code"] == "tournament_game_closed"
+    assert await ladder.get_session(test_user_1.id, "tournament") is None
+    after = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
+    assert next(g for g in after["games"] if g["id"] == game["id"])["result"] is not None  # the withdrawal's loss stands
+
+
+async def test_a_session_that_cannot_be_taken_back_is_logged_and_the_start_still_refused(client, token_user_1,
+                                                                                         test_user_1, monkeypatch,
+                                                                                         caplog):
+    # Task 39.153: Redis failing as the start takes its session back - the session then ends with its lifetime; the
+    # failure is in the log (and Sentry), and the closed game is refused all the same.
+    from redis.exceptions import RedisError
+
+    from src.services import ladder
+
+    async def redis_down(user_id, tournament_game_id):
+        raise RedisError("connection lost")
+
+    t = create(client, token_user_1)
+    game, _color, _ = my_game(t)
+    _withdrawal_before_the_session(monkeypatch, t["id"], test_user_1.id)
+    monkeypatch.setattr(ladder, "clear_game_session", redis_down)
+    with caplog.at_level(logging.ERROR, logger="src.services.tournaments"):
+        started = start(client, token_user_1, t, game, "report")
+    assert started.status_code == 409 and started.json()["detail"]["code"] == "tournament_game_closed"
+    assert f"tournament game {game['id']}: the fair-play session of user {test_user_1.id} not taken back" in caplog.text

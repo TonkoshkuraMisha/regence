@@ -33,7 +33,8 @@ writing the loss (task 45.6). A previous game with no move of the player is canc
 
 The same mechanism guards a tournament game (task A.2): the session has its own scope (SCOPES) -- "ladder" or
 "tournament" -- the move and analysis checks apply to both. A tournament game session is opened by
-tournaments.start_player_game.
+tournaments.start_player_game; a start whose game was closed meanwhile takes its session back with clear_game_session,
+which removes the session only while it is still that game's (task 39.153).
 
 The ladder rating is the player's ladder_rating and ladder_games fields (User); the module is also called by
 src/api/profile.py and
@@ -274,6 +275,18 @@ async def clear_session(user_id: int, scope: Scope = "ladder") -> None:
     await redis_module.redis_client.delete(_key(user_id, scope))
 
 
+async def clear_game_session(user_id: int, tournament_game_id: int) -> bool:
+    """
+    Closes the player's tournament session only while it is still the session of this game (task 39.153): a start whose
+    game was closed meanwhile takes back its own session, never the one a later start of another game wrote. One
+    WATCH/MULTI (_apply), so a session written between the read and the removal is decided afresh. Returns whether the
+    session was removed.
+    """
+    removed = await _apply(user_id, "tournament",
+                           lambda session: "remove" if session.tournament_game_id == tournament_game_id else "keep")
+    return removed == "remove"
+
+
 async def open_session(
         user_id: int, rung: Rung | str, color: str, scope: Scope = "ladder", tournament_game_id: int | None = None,
         base_time_ms: int | None = None, increment_ms: int | None = None,
@@ -311,11 +324,16 @@ async def _watched(pipe: Pipeline, key: str) -> str | None:
     return raw.decode() if isinstance(raw, bytes) else raw
 
 
-async def _update(user_id: int, scope: Scope, change: Callable[[LadderSession], bool]) -> None:
+# What a step decides about the fresh session (_apply): leave it as it is, write it back changed, or remove it.
+SessionStep = Literal["keep", "write", "remove"]
+
+
+async def _apply(user_id: int, scope: Scope, step: Callable[[LadderSession], SessionStep]) -> SessionStep | None:
     """
-    Applies change to the fresh session of the scope in one WATCH/MULTI and extends its lifetime (task 39.54); change
-    returns whether to write. No session - nothing to change. A concurrent write retries the change on the session it
-    left, so a mark another request set is never written over.
+    Decides about the fresh session of the scope in one WATCH/MULTI (task 39.54): step may change the session it is
+    given and says what to do with it - keep, write (its lifetime extended) or remove. A concurrent write retries the
+    step on the session that write left, so a mark another request set is never written over and a session another
+    request wrote is never removed unseen. Returns the step done, None when there was no session.
     """
     key = _key(user_id, scope)
     async with redis_module.redis_client.pipeline(transaction=True) as pipe:
@@ -324,19 +342,31 @@ async def _update(user_id: int, scope: Scope, change: Callable[[LadderSession], 
                 raw = await _watched(pipe, key)
                 if not raw:
                     await pipe.unwatch()
-                    return
+                    return None
                 session = _load(raw)
-                if not change(session):
+                decided = step(session)
+                if decided == "keep":
                     await pipe.unwatch()
-                    return
+                    return decided
                 pipe.multi()
-                pipe.set(key, json.dumps(asdict(session)), ex=LADDER_SESSION_TTL_S)
+                if decided == "write":
+                    pipe.set(key, json.dumps(asdict(session)), ex=LADDER_SESSION_TTL_S)
+                else:
+                    pipe.delete(key)
                 await pipe.execute()
-                return
+                return decided
             except WatchError:
                 await asyncio.sleep(random.uniform(0, UPDATE_BACKOFF_S * (attempt + 1)))  # noqa: S311 - jitter, not a secret
     logger.warning("fair-play session change lost the race %d times, request refused: %s", UPDATE_ATTEMPTS, key)
     raise FairSessionBusyError(key)
+
+
+async def _update(user_id: int, scope: Scope, change: Callable[[LadderSession], bool]) -> None:
+    """
+    Applies change to the fresh session of the scope (_apply) and extends its lifetime; change returns whether to write.
+    No session - nothing to change.
+    """
+    await _apply(user_id, scope, lambda session: "write" if change(session) else "keep")
 
 
 def _assist(session: LadderSession, reason: str) -> bool:

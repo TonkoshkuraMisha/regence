@@ -415,7 +415,9 @@ For each section: what it does → files → where the data comes from → how i
   may run any number of tournaments, but the queue holds at most `SIM_IN_FLIGHT_PER_OWNER` (2) bot games of one owner at
   a time; a finished game hands its place to the owner's next, so owners take turns (`tournaments.mark_for_queue`, task
   45.17 B-8, owner decision of 13.12.2026). A tournament the player left plays no more bot games. The result
-  of the player's game comes only from the saved played game — it cannot be submitted by hand.
+  of the player's game comes only from the saved played game — it cannot be submitted by hand. A started game has a
+  fair-play session (`ladder.py`, scope `tournament`); a start that finds its game closed by a withdrawal meanwhile takes
+  the session back (`ladder.clear_game_session`, task 39.153).
 - **Career** (`tournament_career.py`) — a ladder of ready-made tournaments of increasing strength. **"Time Machine"**
   (`time_machine.py`, 50 tournaments) — famous tournaments of the past with the full historical field plus the player;
   the fields and the real results are checked against open sources by the scripts in `scripts/dev/time_machine/` (the
