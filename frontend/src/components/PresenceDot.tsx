@@ -1,7 +1,8 @@
 // --- FILE: frontend/src/components/PresenceDot.tsx ---
 // The player status dot (task 44.1). The look - the owner's choice of 08.12.2026 on the mockups, with the owner's request of
-// 23.12.2026 - traffic-light colours and one short word on one line: a glowing green dot - online, a glowing yellow one -
-// playing (busy for a challenge), a red one - offline, nothing - hidden or unknown (services/presence.ts has who sees what).
+// 23.12.2026 (task 44.16, variant B of the owner's choice) - one short word on one line: a glowing green dot - online, a
+// glowing yellow one - playing (busy for a challenge), a quiet hollow grey ring - offline (the most common state, so it
+// does not shout on every avatar), nothing - hidden or unknown (services/presence.ts has who sees what).
 // Three shapes:
 // * "badge" - on the corner of an avatar (the parent is `relative`): dense lists - leaderboard, profile photo;
 // * "dot" - the dot alone before a name, the label as its tooltip: the player search;
@@ -19,13 +20,13 @@ type Shape = 'badge' | 'dot' | 'inline';
 const DOT: Record<PresenceStatus, string> = {
     online: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]',
     playing: 'bg-yellow-300 shadow-[0_0_8px_rgba(253,224,71,0.8)]',
-    offline: 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.7)]',
+    offline: 'bg-transparent border-2 border-stone-500',
 };
 
 const LABEL: Record<PresenceStatus, string> = {
     online: 'text-emerald-300',
     playing: 'text-yellow-200',
-    offline: 'text-red-300',
+    offline: 'text-stone-400',
 };
 
 export function PresenceDot({username, shape = 'inline', className = ''}: {
