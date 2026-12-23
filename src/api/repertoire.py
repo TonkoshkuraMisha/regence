@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.fair_play import forbid_engine_help_during_game
+from src.api.ladder import note_ladder_analysis
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError, DomainError
 from src.core.public_ids import MAX_NUMERIC_ID
@@ -238,10 +239,15 @@ async def drill_answer(payload: AnswerIn, repertoire_id: int = RepertoireId, db:
     return result
 
 
-@router.post("/{repertoire_id}/opponent", response_model=None, dependencies=[Depends(forbid_engine_help_during_game)])
+@router.post("/{repertoire_id}/opponent", response_model=None,
+             dependencies=[Depends(forbid_engine_help_during_game), Depends(note_ladder_analysis)])
 async def opponent(payload: OpponentIn, repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
                    user: User = Depends(get_current_user)) -> JsonObject:
-    """"Play against the repertoire": the opponent's reply after the player's line (move statistics - as in the explorer)."""
+    """
+    "Play against the repertoire": the opponent's reply after the player's line (move statistics - as in the explorer).
+    No engine, but the same help as the opening explorer, which is closed during a game with a human and noted during a
+    ladder or tournament game with a bot: so is this (task 39.157).
+    """
     repertoire = await _own(db, repertoire_id, user)
     try:
         return await drill.opponent_reply(db, repertoire, payload.moves)

@@ -238,22 +238,26 @@ NO_PLAYER_MOVE_MAX_PLY = 0
 ABORT_ATTEMPTS = 3
 
 
-async def abort_unstarted(user_id: int, scope: Scope = "ladder") -> LadderSession | None:
+async def abort_unstarted(user_id: int, scope: Scope = "ladder", tournament_game_id: int | None = None,
+                          ) -> LadderSession | None:
     """
     Cancels the player's game in this scope while they have made no move of their own (owner decision of 08.12.2026,
     task 44.7: if no move has been made, a game can always be cancelled): the session is removed under WATCH, so a bot
     move request racing the cancel either lands first (then the player may have moved: refused) or finds no session.
-    Returns the removed session, None when there was none. abort_too_late when the player has already moved - then the
-    session stays and the usual rules apply (a restart is a forfeit).
+    Returns the removed session, None when there was none - or, with tournament_game_id, when the session is another
+    game's (task 39.156): the check is under the same WATCH, so a session a start of another game wrote meanwhile is never
+    removed. abort_too_late when the player has already moved - then the session stays and the usual rules apply (a
+    restart is a forfeit).
     """
     key = _key(user_id, scope)
     for _ in range(ABORT_ATTEMPTS):
         async with redis_module.redis_client.pipeline(transaction=True) as pipe:
-            await pipe.watch(key)
-            raw = await pipe.get(key)
+            raw = await _watched(pipe, key)
             if not raw:
                 return None
             session = _load(raw)
+            if tournament_game_id is not None and session.tournament_game_id != tournament_game_id:
+                return None
             if session.max_ply > NO_PLAYER_MOVE_MAX_PLY:
                 raise DomainError("abort_too_late")
             pipe.multi()

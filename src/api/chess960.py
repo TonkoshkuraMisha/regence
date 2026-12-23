@@ -1,7 +1,9 @@
 """
 Fischer chess (task 21.3): a new setup and the player's move with the bot's reply. The bot's move is engine work: the same
-limit
-as /bots/move, and the fair-play rule (during a game with a human - 409).
+limit as /bots/move, and the fair-play rule (during a game with a human - 409; during a ladder or tournament game with a
+bot the request is noted in that game's session, task 39.157). Setup 518 is the standard one, so the bot's move there is a
+move for a standard game; every setup is noted, not just 518, because these routes keep no game - they replay whatever
+moves they are sent, and a crafted list from another setup can reach the board of the game in progress.
 
 The server does not store the game: the client each time sends the setup number and all moves made, the server replays
 them (src/services/chess960.py) and answers with the new state. Available without login; these endpoints write nothing to the
@@ -15,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.fair_play import forbid_engine_help_during_game
+from src.api.ladder import note_ladder_analysis
 from src.api.rate_limit import rate_limit, section_limit
 from src.api.route_params import RowId
 from src.core.errors import ApiError, DomainError
@@ -27,7 +30,8 @@ from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, EngineBusyError,
 router = APIRouter()
 # The engine-free routes (task 43.12): one counter; the engine routes keep their own limits.
 SECTION_LIMIT = [Depends(section_limit("chess960"))]
-BOT_DEPENDENCIES = [Depends(rate_limit("bot_move", "RATE_LIMIT_BOT_MOVE")), Depends(forbid_engine_help_during_game)]
+BOT_DEPENDENCIES = [Depends(rate_limit("bot_move", "RATE_LIMIT_BOT_MOVE")), Depends(forbid_engine_help_during_game),
+                    Depends(note_ladder_analysis)]
 
 
 class GameIn(BaseModel):
