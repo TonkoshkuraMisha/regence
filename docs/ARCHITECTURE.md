@@ -415,7 +415,11 @@ For each section: what it does → files → where the data comes from → how i
   may run any number of tournaments, but the queue holds at most `SIM_IN_FLIGHT_PER_OWNER` (2) bot games of one owner at
   a time; a finished game hands its place to the owner's next, so owners take turns (`tournaments.mark_for_queue`, task
   45.17 B-8, owner decision of 13.12.2026). A tournament the player left plays no more bot games. The result
-  of the player's game comes only from the saved played game — it cannot be submitted by hand.
+  of the player's game comes only from the saved played game — it cannot be submitted by hand. A started game has a
+  fair-play session (`ladder.py`, scope `tournament`; one per player, however many tournaments they play). Whatever
+  closes games - a save, a forfeit, a withdrawal, or a start that finds its game closed meanwhile - takes the session
+  back after its commit, and only while it is one of those games' (`tournaments.take_back_sessions` over
+  `ladder.clear_game_session`, tasks 39.153 and 39.154): a postponed game of another tournament keeps its own.
 - **Career** (`tournament_career.py`) — a ladder of ready-made tournaments of increasing strength. **"Time Machine"**
   (`time_machine.py`, 50 tournaments) — famous tournaments of the past with the full historical field plus the player;
   the fields and the real results are checked against open sources by the scripts in `scripts/dev/time_machine/` (the
@@ -993,6 +997,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 | The layout does not break on a phone and in two languages (en, uk) | `frontend/e2e/layout.e2e.ts` |
 | Entry to an arena is open to any registered player (no selection by strength) | `tests/test_arena_groups.py` |
 | A re-read never drops an unflushed change, and the tests' sessions are production's | `tests/test_session_settings.py`, the `no_dropped_changes` guard of `tests/conftest.py` |
+| A request's background work (queueing tasks) finishes before a test reads it, as on the running server | `SettlingTestClient` of `tests/conftest.py`, `test_a_request_lets_the_queueing_it_started_in_the_background_finish` |
 
 ## 8. How to check for yourself
 
