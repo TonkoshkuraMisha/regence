@@ -165,8 +165,20 @@ migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as
 - **Migrations run with games going on.** A migration that holds a lock on a table players write (games, arena players,
   users) for long stalls their moves and game starts meanwhile: add a column as nullable or with a constant default,
   build an index `CONCURRENTLY`, backfill in batches.
-- **Clocks.** A socket moved to the new API reconnects within a second or two, and the clock runs on meanwhile: the
-  outage compensation (35.2) covers a stop of every API, not a rolling update (`ToDo.md`, the follow-up of 22.12.2026).
+- **Clocks.** A socket the old API closes (1012, service restart) comes back to the new API within a fraction of a
+  second: the client waits 0.1-0.6 s after that close, spread so the sockets of a whole API do not arrive at once (task
+  39.131). The restart of `web` drops every socket once more, without a close frame, until the new nginx listens (0.5-1 s
+  in CI); during a live game the client meets that drop the same way, and for 3 s after either one it retries a failed
+  attempt within 0.25-0.5 s instead of the doubling pause (task 39.137) - unless the server issued a ticket and still
+  refused the socket, which ends the hurry, so a player's tabs never spend their ticket limit on it. Each of the two causes hurries at most once a
+  minute (`QUICK_RECONNECT_FROM_MS`, `QUICK_RECONNECT_TO_MS`, `QUICK_WINDOW_MS`, `QUICK_RETRY_FROM_MS`,
+  `QUICK_RETRY_TO_MS`, `QUICK_WINDOW_EVERY_MS` in `frontend/src/services/gameSocket.ts`). CI's production stack check
+  fails when the new API keeps a socket waiting past `MAX_RESTART_GAP_MS`, or the new nginx past `MAX_WEB_GAP_MS`. The
+  clock runs on meanwhile and the server does not give that time back: the lag refund returns only the measured delay of
+  a move, not the gap. So a player to move pays about 0.2-0.8 s for the API and, for nginx, its downtime plus up to half
+  a second and a ticket (the first attempt comes within 0.6 s, the next ones every 0.25-0.5 s) - and a player with less
+  than that on the clock can lose on time in it - both accepted; the outage
+  compensation (35.2) covers a stop of every API, not a rolling update.
 
 For up to a few minutes two API versions serve side by side, so a release must read the Redis keys and pub/sub messages
 of the previous one (a change of their shape goes out in two releases: first read both, then write the new one), and
@@ -196,9 +208,12 @@ past 20 s of refused new games (`scripts/ci/redeploy_gap.sh`, `MAX_GAP_S` and `M
   the downtime (35.2), the players reconnect by themselves.
 - The drain ends by itself after `DRAIN_MAX_S` (default 15 minutes), so a forgotten `stop` cannot keep new games
   closed for long. `drain.py status` shows the state and the number of running games.
-- On `SIGTERM` uvicorn finishes open requests for up to 10 s (`--timeout-graceful-shutdown`, `Dockerfile`), closes the
-  game sockets with 1012 "service restart", and the clients reconnect to the new process; Docker waits
-  `stop_grace_period: 20s` before killing.
+- On `SIGTERM` the API refuses new connections as soon as its processes begin to stop (uvicorn's supervisor reads its
+  signals twice a second), so nginx sends them to the other API: its launcher (`src/serve.py`, the image's command)
+  closes the listening socket in every process, where uvicorn's own supervisor kept it open until its last process ended
+  and new connections waited unanswered for those 2-3 s (task 39.138). Then uvicorn
+  finishes open requests for up to 10 s (`timeout_graceful_shutdown`), closes the game sockets with 1012 "service
+  restart", and the clients reconnect to the new process; Docker waits `stop_grace_period: 20s` before killing.
 - Risky changes ship behind feature flags (`src/core/feature_flags.py`): `FEATURES_OFF=<name>` in `.env` and
   `up -d` switch one off without a new release.
 

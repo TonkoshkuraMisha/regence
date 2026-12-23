@@ -12,8 +12,12 @@ The rules (think_ms):
    (base + ESTIMATE_MOVES x increment, Lichess's rule) and by the part of it the increments make.
 2. The share of its clock the bot spends is drawn from the people's quantiles for its rating band, its move number and
    its clock left (when that state had too few moves, the nearest counted one - nearest_shares). A single legal move
-   takes the bottom of the draw (FORCED_DRAW), a move of the bot's opening book the lower part (BOOK_DRAW); captures on
-   offer move the draw up, a quiet position down (SHARPNESS_SHIFT); the bot's own pace (tempo) multiplies the share.
+   takes the bottom of the draw (FORCED_DRAW), a move of the bot's opening book the lower part (BOOK_DRAW); the bot's own
+   pace (tempo) multiplies the share. Nothing else in the position moves the draw, and nothing moves it up: the people's
+   quantiles are of all their positions together, so a position may only make a move quicker than their draw. A rule
+   that moved the draw up where captures were on offer (task 39.134) made the bots slower than people over a game - the
+   share is steep at its top, so a draw moved up gained more than one moved down lost, and one moved past the top
+   quantile stayed there - and they ran out of time two to three times as often as people (task 39.139).
 3. Running out of time: before each move, with the people's chance for that clock left - every rating together: in the
    data it depends on rating only at the edges (bullet, and the 2400+ band in blitz) - times the rating factor (flag_factor):
    the owner's rule of 23.12.2026, the stronger the bot the rarer its loss on time, while no bot is more careless than
@@ -53,9 +57,6 @@ INCREMENT_WEIGHT = 2.0
 FORCED_DRAW = 0.1
 # A move of the bot's opening book: the draw is squeezed into its lower half - a known line is played quickly.
 BOOK_DRAW = 0.5
-# How far the captures on offer move the draw: sharpness is in [-1, 1], USUAL_CAPTURES on offer is 0.
-SHARPNESS_SHIFT = 0.1
-USUAL_CAPTURES = 2
 # The fewest ms a move takes: the move request itself takes about that long (the server answers /bots/move in 0.35 s at
 # the median and 0.5 s at the 95th percentile, regence_http_request_seconds, 22.12.2026; the client then waits at least
 # 80 ms more), so a shorter pause would not bring the move sooner but would count clock the bot does not have.
@@ -155,14 +156,12 @@ class MoveSituation:
     """What a person's pace depends on besides the clock: the move number, the replies on offer, a book move."""
     move_number: int
     legal_moves: int
-    captures: int
     book: bool
 
     @classmethod
     def of(cls, board: chess.Board, book: bool) -> MoveSituation:
         """The situation of the side to move in `board`."""
-        legal = list(board.legal_moves)
-        return cls(board.fullmove_number, len(legal), sum(1 for move in legal if board.is_capture(move)), book)
+        return cls(board.fullmove_number, board.legal_moves.count(), book)
 
 
 def pool_for(base_ms: int, increment_ms: int) -> int:
@@ -238,9 +237,6 @@ def think_ms(situation: MoveSituation, clock: Clock, rating: int, rng: random.Ra
         draw *= FORCED_DRAW
     elif situation.book:
         draw *= BOOK_DRAW
-    else:
-        sharpness = max(-1.0, min(1.0, (situation.captures - USUAL_CAPTURES) / (2 * USUAL_CAPTURES)))
-        draw = max(0.0, min(1.0, draw + SHARPNESS_SHIFT * sharpness))
     band = bisect.bisect_right(BAND_EDGES, rating)
     move = max(0, bisect.bisect_right(MOVE_EDGES, situation.move_number) - 1)
     share = min(share_cap(clock, rating), share_at(nearest_shares(pool_index, band, move, bucket), draw) * tempo)

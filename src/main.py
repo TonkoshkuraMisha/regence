@@ -16,9 +16,10 @@ The API entry point: assembles the FastAPI application and connects all routes.
   balancer use it to decide whether the instance can be loaded. It also reports the engine binary and the drain
   (task 35.10) without failing on them: a drain keeps serving the running games, and the engine is needed only by
   bots and analysis. /metrics - Prometheus metrics, not published outside through nginx.
-* Shutdown (SIGTERM): uvicorn stops taking connections and waits up to --timeout-graceful-shutdown (Dockerfile); the
-  WebSockets are closed with 1012 "service restart" so the clients reconnect to the new process at once. The deploy
-  steps with the drain - DEPLOY.md.
+* Shutdown (SIGTERM): the process refuses new connections at once (src/serve.py, task 39.138) and waits up to
+  timeout_graceful_shutdown for the open requests; the WebSockets are closed with 1012 "service restart" so the clients
+  reconnect to the new process within 0.6 s (frontend/src/services/gameSocket.ts, task 39.131). The deploy steps with
+  the drain - DEPLOY.md.
 """
 
 import asyncio
@@ -178,7 +179,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # (index_missed_positions) are redone by the scheduled tasks.
         logger.warning("Post-game follow-ups dropped at shutdown: %s",
                        sorted(task.get_name() for task in running if task.cancelled()))
-    # Clients reconnect to the new process at once instead of waiting for a dead socket (task 35.10).
+    # Clients reconnect to the new process within 0.6 s (task 39.131) instead of waiting for a dead socket (task 35.10).
     await manager.close_all_local()
 
     logger.info("Shutting down %s...", settings.PROJECT_NAME)

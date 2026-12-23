@@ -112,7 +112,10 @@ def test_production_hides_api_docs(monkeypatch):
 
 
 def test_dockerfile_cmd_is_valid_json_with_graceful_shutdown():
-    """The API command must parse: a broken continuation (a literal backslash-n) once kept the API from starting."""
+    """
+    The API command must parse: a broken continuation (a literal backslash-n) once kept the API from starting. It runs the
+    launcher (src/serve.py, task 39.138), which serves with the graceful shutdown the compose stop grace period outlasts.
+    """
     import json
     from pathlib import Path
 
@@ -124,8 +127,10 @@ def test_dockerfile_cmd_is_valid_json_with_graceful_shutdown():
         if not line.rstrip().endswith("\\"):
             break
     args = json.loads(command.removeprefix("CMD "))
-    assert args[0] == "uvicorn"
-    assert args[args.index("--timeout-graceful-shutdown") + 1] == "10"
+    assert args == ["python", "-m", "src.serve"]
+    from src.serve import UVICORN_SETTINGS
+
+    assert UVICORN_SETTINGS["timeout_graceful_shutdown"] == 10
 
 
 def _pulled_images(dockerfile_text: str) -> list[str]:

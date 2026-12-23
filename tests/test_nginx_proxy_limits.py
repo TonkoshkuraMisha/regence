@@ -63,6 +63,6 @@ def test_nginx_closes_an_idle_api_connection_before_uvicorn():
     upstream = re.search(r"upstream regence_api \{([^}]*)\}", _text("nginx.conf")).group(1)
     assert re.search(r"^\s*keepalive \d+;", upstream, flags=re.M), "keep-alive to the API is what the timeouts are for"
     nginx_idle = _seconds(re.search(r"^\s*keepalive_timeout (\S+);", upstream, flags=re.M).group(1))
-    dockerfile = (FRONTEND.parent / "Dockerfile").read_text(encoding="utf-8")
-    uvicorn_idle = int(re.search(r'"--timeout-keep-alive", "(\d+)"', dockerfile).group(1))
-    assert nginx_idle < uvicorn_idle
+    from src.serve import UVICORN_SETTINGS  # the API's launcher, the image's command (task 39.138)
+
+    assert nginx_idle < UVICORN_SETTINGS["timeout_keep_alive"]

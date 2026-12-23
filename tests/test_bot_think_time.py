@@ -13,14 +13,20 @@ its start - the pause did not know the clock. The rules proved here:
 - the owner's rule: the stronger the bot, the rarer its loss on time - gradually, a strong bot's rare in every
   control - and the weakest about as often as people;
 - the limit of a shortest move: in sudden death a long enough game runs any clock out, longer than nearly all the
-  people's games.
+  people's games;
+- task 39.139: over the positions of a game (seeded random play, many captures on offer) the weakest bot runs out no
+  more often than people of its band, and no position, book or not, makes a pause longer than a free move's.
 The randomness is seeded; a simulated game is a run of think_ms calls with the client's clock arithmetic, as long as a
-game of the people of the bot's band in that pool (their lengths in the data).
+game of the people of the bot's band in that pool (their lengths in the data); its moves are free ones unless the test
+gives it the positions of a game.
 """
 
 import bisect
 import json
 import random
+from collections.abc import Sequence
+from dataclasses import replace
+from functools import cache
 from statistics import mean
 
 import chess
@@ -33,7 +39,6 @@ from src.services.bots.think_time import (
     CLOCK_RESERVE_MS,
     FLAG_OVERRUN_MS,
     MIN_THINK_MS,
-    USUAL_CAPTURES,
     Clock,
     MoveSituation,
     reserve_ms,
@@ -44,8 +49,15 @@ from tests import bot_script
 
 API = "/api/v1/bots"
 DATA = json.loads(think_time.DATA_FILE.read_text(encoding="utf-8"))
-# A free move in the middlegame: as many captures on offer as usual, so the draw is the people's own.
-FREE = MoveSituation(move_number=20, legal_moves=30, captures=USUAL_CAPTURES, book=False)
+
+
+def _free(move_number: int) -> MoveSituation:
+    """A free move: more than one reply and no book, so the draw is the people's own."""
+    return MoveSituation(move_number=move_number, legal_moves=30, book=False)
+
+
+# A free move in the middlegame.
+FREE = _free(20)
 # Games simulated per rating: enough for the shares below to sit well inside their margins.
 GAMES = 600
 # How far a bot's clock at the end may sit from the people's of its band, a share of the base.
@@ -66,13 +78,21 @@ MIDDLE_FLAG_PART = 1 / 5
 RATINGS = (1000, 1400, 1800, 2200, 2600)
 # The most often a strong bot (2200 and up) may lose on time in any control, the owner's "a very rare event".
 STRONG_FLAG_RATE = 0.03
+# The games of random moves whose positions stand in for a real game's (_random_games), and their length in own moves:
+# longer than nearly every game of the people (a longer simulated game plays free moves past them).
+RANDOM_GAMES = 40
+RANDOM_OWN_MOVES = 120
 
 
-def _game(base_ms: int, increment_ms: int, rating: int, own_moves: int, rng: random.Random) -> tuple[bool, int]:
-    """One game of the bot's clock, its moves made as the client makes them: (ran out, the clock left at the end)."""
+def _game(base_ms: int, increment_ms: int, rating: int, own_moves: int, rng: random.Random,
+          positions: Sequence[MoveSituation] = ()) -> tuple[bool, int]:
+    """
+    One game of the bot's clock, its moves made as the client makes them: (ran out, the clock left at the end). Its
+    moves are free ones, or the situations of `positions` while they last.
+    """
     left = base_ms
     for number in range(1, own_moves + 1):
-        situation = MoveSituation(move_number=number, legal_moves=30, captures=USUAL_CAPTURES, book=False)
+        situation = positions[number - 1] if number <= len(positions) else _free(number)
         spent = think_ms(situation, Clock(base_ms, increment_ms, left), rating, rng)
         if spent > left:
             return True, 0
@@ -126,8 +146,8 @@ def test_a_forced_move_is_quick_and_a_book_move_quicker_than_a_free_one():
         rng = random.Random(7)
         return sorted(think_ms(situation, clock, 1650, rng) for _ in range(301))[150]
 
-    forced = MoveSituation(move_number=20, legal_moves=1, captures=0, book=False)
-    book = MoveSituation(move_number=20, legal_moves=30, captures=USUAL_CAPTURES, book=True)
+    forced = MoveSituation(move_number=20, legal_moves=1, book=False)
+    book = MoveSituation(move_number=20, legal_moves=30, book=True)
     assert median(forced) < median(book) < median(FREE)
 
 
@@ -216,6 +236,64 @@ def test_the_stronger_the_bot_the_rarer_its_loss_on_time(pool):
     if people_rate >= PEOPLE_FLAG_FLOOR:
         assert rates[0] >= people_rate * WEAK_FLAG_PART, (rates[0], people_rate)
         assert rates[1] >= rates[0] * MIDDLE_FLAG_PART, rates
+
+
+@cache
+def _random_games() -> tuple[tuple[MoveSituation, ...], ...]:
+    """
+    The white side's situations in RANDOM_GAMES seeded games of random moves, RANDOM_OWN_MOVES each (a game that ends
+    starts again): random play keeps many captures on offer, as a sharp middlegame does - the positions where a rule
+    that read the board made the bots slower than people (task 39.139).
+    """
+    rng = random.Random(139)
+    games = []
+    for _ in range(RANDOM_GAMES):
+        board = chess.Board()
+        situations: list[MoveSituation] = []
+        while len(situations) < RANDOM_OWN_MOVES:
+            if board.is_game_over():
+                board = chess.Board()
+            if board.turn == chess.WHITE:
+                situations.append(MoveSituation.of(board, book=False))
+            board.push(rng.choice(list(board.legal_moves)))
+        games.append(tuple(situations))
+    return tuple(games)
+
+
+@pytest.mark.parametrize("pool", ["60+0", "180+0", "180+2"])
+def test_over_the_positions_of_a_game_a_bot_runs_out_no_more_often_than_people(pool):
+    """
+    The defect of task 39.139: a rule moved the draw up where more captures than usual were on offer, and over the
+    positions of real play the weakest bot ran out of time in 3+2 about three times as often as people of its band - on
+    production, after the arena's house bots took the model (0.19.34, 23.12.2026), 5 of 9 arena games ended on time
+    against 1 of about 230 before. The free moves of the test above never had more captures on offer than usual.
+    """
+    base_s, increment_s = (int(part) for part in pool.split("+"))
+    games = _random_games()
+    rng = random.Random(23)
+    ran_out = sum(_game(base_s * 1000, increment_s * 1000, RATINGS[0], _length(pool, RATINGS[0], rng), rng,
+                        games[index % RANDOM_GAMES])[0] for index in range(GAMES))
+    people = _people(pool, RATINGS[0])
+    assert ran_out / GAMES <= people[1] / people[0] + FLAG_RATE_MARGIN, (ran_out / GAMES, people[1] / people[0])
+
+
+@pytest.mark.parametrize("rating", [RATINGS[0], RATINGS[-1]])
+def test_nothing_in_a_position_makes_a_bot_think_longer_than_the_people_draw(rating):
+    """
+    The class of task 39.139: the people's shares are of all their positions together, so what the bot knows of a
+    position may only make a move quicker than their draw (a forced move, a book move), never slower - or over a game it
+    spends more of its clock than people and runs out more often. Positions of random play, book or not, each against a
+    free move of the same number on the same clock: no pause of the position's 100 is longer than the free move's of the
+    same rank.
+    """
+    clock = Clock(180_000, 2_000, 90_000)
+    for situations in _random_games()[:3]:
+        for situation in situations[::10]:
+            free = sorted(think_ms(_free(situation.move_number), clock, rating, random.Random(seed)) for seed in range(100))
+            for book in (False, True):
+                own = sorted(think_ms(replace(situation, book=book), clock, rating, random.Random(seed))
+                             for seed in range(100))
+                assert all(mine <= theirs for mine, theirs in zip(own, free, strict=True)), (situation, book)
 
 
 def test_in_sudden_death_a_long_enough_game_runs_any_clock_out_at_the_shortest_move():
