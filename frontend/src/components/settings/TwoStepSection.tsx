@@ -8,7 +8,8 @@
 // (the server closes it as "session revoked"; a refused code brings it back - withSessionsRevoked) and takes the new
 // access token from the answer.
 // Turning it on starts with the password (task 39.8): an account made with Google has none anyone knows and would lock
-// itself out, so it sets one first through the e-mail reset.
+// itself out, so it sets one first through the e-mail reset. Each password row carries the account's name for the
+// password manager (AccountNameField, task 41.21).
 
 import {useCallback, useEffect, useState} from 'react';
 import {KeyRound} from 'lucide-react';
@@ -20,13 +21,16 @@ import {errorMessage} from '../../services/apiErrors';
 import {quietFailure} from '../../services/failures';
 import {getToken, setToken} from '../../services/authToken';
 import {withSessionsRevoked} from '../../services/gameSocket';
+import {AccountNameField} from './AccountNameField';
 
 const INPUT = 'bg-black/40 border border-amber-900/60 rounded px-3 py-2 text-amber-100 text-sm focus:outline-none focus:border-amber-600';
 const BUTTON = 'min-h-11 px-3 rounded border text-sm font-bold disabled:opacity-50';
 
-export function TwoStepSection({sectionClass, headingClass, onTokenChange}: {
+export function TwoStepSection({sectionClass, headingClass, onTokenChange, username}: {
     sectionClass: string;
     headingClass: string;
+    /** The account's name, for the password manager next to the password field (task 41.21). */
+    username: string | null;
     /** The new access token after turning it on (the earlier sessions are revoked). */
     onTokenChange: (token: string) => void;
 }) {
@@ -96,6 +100,7 @@ export function TwoStepSection({sectionClass, headingClass, onTokenChange}: {
                     {/* The password first (task 39.8): an account made with Google sets one via "Forgot password". */}
                     <p className="text-xs text-boxwood/75">{t('settings.twoStep.passwordFirst')}</p>
                     <div className="flex flex-wrap gap-2">
+                        <AccountNameField username={username}/>
                         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
                                autoComplete="current-password" aria-label={t('settings.twoStep.passwordLabel')}
                                placeholder={t('settings.twoStep.passwordLabel')} className={`${INPUT} w-44`}
@@ -136,6 +141,7 @@ export function TwoStepSection({sectionClass, headingClass, onTokenChange}: {
                         {t('settings.twoStep.isOn', {left: state.recovery_left})}
                     </p>
                     <div className="flex flex-wrap gap-2">
+                        <AccountNameField username={username}/>
                         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
                                autoComplete="current-password" aria-label={t('settings.twoStep.passwordLabel')}
                                placeholder={t('settings.twoStep.passwordLabel')} className={`${INPUT} w-44`} data-testid="two-step-password"/>

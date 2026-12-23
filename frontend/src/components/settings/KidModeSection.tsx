@@ -4,7 +4,9 @@
 // POST /account/kid-mode (services/account.ts); the shared flag (services/kidMode.ts) is updated at once so menus and
 // chats follow. Rendered in Settings.tsx for a signed-in player. A forgotten guardian code (task 41.11): "Forgot the code?"
 // sends a letter with a link to the guardian's address (POST /account/guardian-code/forgot; the guardian types an address
-// only when the account has none); the link opens GuardianCodePage (EmailLinkPages.tsx).
+// only when the account has none); the link opens GuardianCodePage (EmailLinkPages.tsx). Next to the account password
+// the form carries the account's name for the password manager (AccountNameField, task 41.21); a form that asks only for
+// the guardian code has none, so nothing there looks like a sign-in.
 
 import {useState} from 'react';
 import {Baby} from 'lucide-react';
@@ -14,6 +16,7 @@ import {setKidModeOn} from '../../services/kidMode';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {buttonClasses} from '../ui/Button';
+import {AccountNameField} from './AccountNameField';
 
 /** Shortest guardian code the server accepts (kid_mode.GUARDIAN_CODE_MIN_LENGTH). */
 const GUARDIAN_CODE_MIN = 4;
@@ -30,6 +33,8 @@ interface KidModeSectionProps {
     onChange: (enabled: boolean, guardianCodeSet: boolean, email: string | null) => void;
     /** Whether the account has a confirmed e-mail (the guardian's on a child's account) - where the letter goes. */
     emailBound: boolean;
+    /** The account's name, for the password manager next to the password field (task 41.21). */
+    username: string | null;
 }
 
 /**
@@ -82,7 +87,8 @@ function ForgotGuardianCode({emailBound}: { emailBound: boolean }) {
 }
 
 /** The "Kid mode" section: a note, the current state and one form to turn it on or off. */
-export function KidModeSection({sectionClass, headingClass, inputClass, enabled, guardianCodeSet, onChange, emailBound}: KidModeSectionProps) {
+export function KidModeSection({sectionClass, headingClass, inputClass, enabled, guardianCodeSet, onChange, emailBound,
+                                   username}: KidModeSectionProps) {
     const {t} = useI18n();
     const [password, setPassword] = useState('');
     const [guardianCode, setGuardianCode] = useState('');
@@ -121,9 +127,12 @@ export function KidModeSection({sectionClass, headingClass, inputClass, enabled,
             </p>
             <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2 max-w-sm">
                 {!needsCodeOnly && (
-                    <input type="password" autoComplete="current-password" value={password}
-                           onChange={(e) => setPassword(e.target.value)} className={inputClass}
-                           placeholder={t('settings.currentPassword')} data-testid="settings-kid-password"/>
+                    <>
+                        <AccountNameField username={username}/>
+                        <input type="password" autoComplete="current-password" value={password}
+                               onChange={(e) => setPassword(e.target.value)} className={inputClass}
+                               placeholder={t('settings.currentPassword')} data-testid="settings-kid-password"/>
+                    </>
                 )}
                 {(needsCodeOnly || !enabled) && (
                     <input type="password" autoComplete="off" value={guardianCode} maxLength={GUARDIAN_CODE_MAX}

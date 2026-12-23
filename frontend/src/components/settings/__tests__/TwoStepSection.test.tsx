@@ -31,7 +31,7 @@ describe('TwoStepSection', () => {
             return ok({enabled, required: true, recovery_left: enabled ? 2 : 0});
         }));
         await act(async () => {
-            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={onTokenChange}/>);
+            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={onTokenChange} username="alice"/>);
         });
         expect(screen.getByTestId('two-step-required')).toBeInTheDocument();
 
@@ -69,7 +69,7 @@ describe('TwoStepSection', () => {
             return ok({enabled: false, required: false, recovery_left: 0});
         }));
         await act(async () => {
-            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={vi.fn()}/>);
+            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={vi.fn()} username="alice"/>);
         });
         fireEvent.change(screen.getByTestId('two-step-begin-password'), {target: {value: 'my-password'}});  // task 39.8
         await act(async () => {
@@ -97,7 +97,7 @@ describe('TwoStepSection', () => {
             return ok({enabled: false, required: false, recovery_left: 0});
         }));
         await act(async () => {
-            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={onTokenChange}/>);
+            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={onTokenChange} username="alice"/>);
         });
         fireEvent.change(screen.getByTestId('two-step-begin-password'), {target: {value: 'my-password'}});
         await act(async () => {
@@ -127,7 +127,7 @@ describe('TwoStepSection', () => {
             return ok({enabled: calls.length < 2, required: false, recovery_left: 8});
         }));
         await act(async () => {
-            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={onTokenChange}/>);
+            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={onTokenChange} username="alice"/>);
         });
         fireEvent.change(screen.getByTestId('two-step-password'), {target: {value: 'pw'}});
         fireEvent.change(screen.getByTestId('two-step-off-code'), {target: {value: 'aaaaa-bbbbb'}});

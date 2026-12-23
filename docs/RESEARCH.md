@@ -1065,6 +1065,29 @@ with an opponent recommendation, visual trainer modes, a diagnostic exam, beginn
 characters, attitude to draws, a tournament career with unlocking, amusing game collections, a first entry with a level estimate,
 the hourglass and time handicap, an auxiliary board, "find mate", board settings, unlockable themes.
 
+
+### 11. Second study (23.12.2026)
+
+The owner passed on the report of a second study of the same kind of program and a list of basic endgames to play out.
+Both stay outside the repository, under the boundary above. Checked against the code and `ToDo.md`, most of what the
+report describes was already built after the first analysis. What it added is sprint 53 of `ToDo.md`:
+
+* classical endgame positions the trainer lacks: the named rook-ending defences, queen against a pawn on the seventh,
+  the Centurini position, the Philidor and Cochrane positions of rook and bishop against rook, and practical endings;
+* spaced repetition of endgames, playing the other side after a win, and step-by-step teaching of the bishop-and-knight
+  mate;
+* lessons on tactics that fail (a false fork, a false pin), on notation, the bishop pair and the queen as a poor
+  blockader, and two endgame lessons;
+* a pre-move checklist trainer, a course on the psychology of learning and competing, and a printable certificate for
+  the basics course;
+* new puzzle genres: helpmates, retro (proof-game) puzzles and more studies;
+* an attention mini-game with hidden mines that a double attack clears;
+* previewing the opponent's replies to a planned move, switching sides in a casual bot game, the rating change shown
+  before a rated game, a position search over whole games, and a glossary of chess terms for players;
+* antichess, added to the variants in the backlog.
+
+Not taken: an analysis board during a rated game (rule 2 of `CLAUDE.md`, fair play).
+
 ---
 
 <!-- Was docs/research/navigation-benchmark.md until 03.12.2026 -->

@@ -1800,6 +1800,7 @@ export const uk: Messages = {
         tournament_game_mismatch: 'Партія не збігається з вашою партією турніру',
         tournament_game_not_started: 'Почніть партію турніру зі сторінки турніру',
         tournament_game_abort_unavailable: 'Цю партію вже не можна скасувати: відтоді почалася інша ваша партія або її залишили надто надовго',
+        ladder_game_abort_unavailable: 'Цю партію сходів уже не можна скасувати: відтоді почалася інша ваша партія сходів або її залишили надто надовго',
         import_rate_limited: 'Забагато імпортів поспіль, спробуйте за {retry_after} с',
         import_source_unknown: 'Невідомий сайт',
         import_username_invalid: 'Введіть свій нік на сайті: латинські літери, цифри, «_» і «-»',
