@@ -19,7 +19,9 @@ ALLOWED = {"raise", "raise_on_sql", "selectin", "joined", "subquery", "immediate
 
 
 def _relationships() -> list[RelationshipProperty]:
-    return [rel for mapper in Base.registry.mappers for rel in mapper.relationships]
+    # Sorted: the registry's mappers are a frozenset, ordered by the objects' addresses, and every pytest-xdist worker
+    # must collect the same tests in the same order - an import that moved the allocations broke train 173's collection.
+    return sorted((rel for mapper in Base.registry.mappers for rel in mapper.relationships), key=str)
 
 
 def test_there_are_relationships_to_check():
