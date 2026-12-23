@@ -24,7 +24,11 @@ import {quietFailure, showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 
 /** Action panel over another player's profile: "online" status, follow, challenge, message, block and report. */
-export function ProfileSocial({username, kidMode: theirKidMode = false}: { username: string; kidMode?: boolean }) {
+export function ProfileSocial({username, kidMode: theirKidMode = false, className = 'justify-center mt-3'}: {
+    username: string; kidMode?: boolean;
+    /** The row's alignment and margin: centred under the old header's avatar, at the start of the new header (task 44.2). */
+    className?: string;
+}) {
     const {t} = useI18n();
     const myKidMode = useKidMode();
     const navigate = useNavigate();
@@ -46,7 +50,7 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
         .then((changed) => changed ? socialApi.relation(username).then(setRelation) : undefined).catch(showFailure());
 
     return (
-        <div className="flex flex-wrap items-center justify-center gap-2 mt-3 z-10 text-sm" data-testid="profile-social">
+        <div className={`flex flex-wrap items-center gap-2 z-10 text-sm ${className}`} data-testid="profile-social">
             <PresenceDot username={username}/>
             {relation.friends && <span className="text-emerald-300" data-testid="profile-friends">{t('social.friends')}</span>}
             <button type="button" onClick={() => void toggle()} data-testid="profile-follow"

@@ -4,7 +4,8 @@
 // glowing yellow one - playing (busy for a challenge), a quiet hollow grey ring - offline (the most common state, so it
 // does not shout on every avatar), nothing - hidden or unknown (services/presence.ts has who sees what).
 // Three shapes:
-// * "badge" - on the corner of an avatar (the parent is `relative`): dense lists - leaderboard, profile photo;
+// * "badge" - on the corner of an avatar (the parent is `relative`): dense lists - leaderboard, profile photo; `large`
+//   for the big avatar of the profile's new header (task 44.2);
 // * "dot" - the dot alone before a name, the label as its tooltip: the player search;
 // * "inline" - the dot and the label in a row: the profile line, a card, the arena standings (whose every row keeps
 //   the same slot for it, so the names stand in one column).
@@ -29,8 +30,16 @@ const LABEL: Record<PresenceStatus, string> = {
     offline: 'text-stone-400',
 };
 
-export function PresenceDot({username, shape = 'inline', className = ''}: {
+// The badge's size and its ring (the gap between the dot and the avatar) - for a small avatar and for the big one.
+const BADGE_SIZE = {
+    small: 'w-3.5 h-3.5 ring-2 -right-1 -bottom-1',
+    large: 'w-7 h-7 ring-4 -right-1.5 -bottom-1.5',
+} as const;
+
+export function PresenceDot({username, shape = 'inline', className = '', large = false}: {
     username: string; shape?: Shape; className?: string;
+    /** The big badge (shape "badge" only): for an avatar of about 9 rem. */
+    large?: boolean;
 }) {
     const {t} = useI18n();
     const presence = usePresence(username);
@@ -41,7 +50,7 @@ export function PresenceDot({username, shape = 'inline', className = ''}: {
     if (shape === 'badge') {
         return (
             <span role="img" aria-label={label} title={label} data-testid="presence-dot" data-status={status}
-                  className={`absolute -right-1 -bottom-1 w-3.5 h-3.5 rounded-full ring-2 ring-room-dark box-border ${DOT[status]} ${className}`}/>
+                  className={`absolute ${BADGE_SIZE[large ? 'large' : 'small']} rounded-full ring-room-dark box-border ${DOT[status]} ${className}`}/>
         );
     }
 

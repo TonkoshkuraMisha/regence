@@ -1460,6 +1460,24 @@ export const uk: Messages = {
         loadFailed: 'Не вдалося завантажити профіль',
         loading: 'Завантаження профілю…',
         memberSince: 'На сайті з {date}',
+        hero: {
+            games: plural({one: '{count} партія', few: '{count} партії', many: '{count} партій', other: '{count} партії'}),
+            winShare: 'перемог',
+            ratings: 'Рейтинги',
+            ratedGames: plural({
+                one: '{count} рейтингова партія',
+                few: '{count} рейтингові партії',
+                many: '{count} рейтингових партій',
+                other: '{count} рейтингової партії',
+            }),
+            changeOver: plural({
+                one: 'Зміна за останню {count} партію',
+                few: 'Зміна за останні {count} партії',
+                many: 'Зміна за останні {count} партій',
+                other: 'Зміна за останні {count} партії',
+            }),
+            noRatedGames: 'Ще немає рейтингових партій',
+        },
         activity: {
             label: 'Календар активності',
             title: plural({

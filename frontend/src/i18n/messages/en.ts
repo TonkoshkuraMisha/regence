@@ -1456,6 +1456,14 @@ export const en = {
         loadFailed: 'Could not load the profile',
         loading: 'Loading the profile…',
         memberSince: 'Member since {date}',
+        hero: {
+            games: plural({one: '{count} game', other: '{count} games'}),
+            winShare: 'wins',
+            ratings: 'Ratings',
+            ratedGames: plural({one: '{count} rated game', other: '{count} rated games'}),
+            changeOver: plural({one: 'Change over the last {count} game', other: 'Change over the last {count} games'}),
+            noRatedGames: 'No rated games yet',
+        },
         activity: {
             label: 'Activity calendar',
             title: plural({one: '{count} game in the last year', other: '{count} games in the last year'}),

@@ -152,14 +152,19 @@ export function translate(language: Language, key: MessageKey, params?: Params):
     return typeof fallback === 'string' ? interpolate(fallback, params) : key;
 }
 
-export function translatePlural(language: Language, key: MessagePluralKey, count: number, params?: Params): string {
+/** The form of a plural message for the count, before substitution; the key itself when no catalog has the message. */
+function pluralTemplate(language: Language, key: MessagePluralKey, count: number): string {
     const value = lookup(CATALOGS[language] ?? CATALOGS.en, key);
     const message = isPlural(value) ? value : lookup(CATALOGS.en, key);
     if (!isPlural(message)) {
         reportMissing(language, key);
         return key;
     }
-    return interpolate(selectPlural(language, message, count), {count, ...params});
+    return selectPlural(language, message, count);
+}
+
+export function translatePlural(language: Language, key: MessagePluralKey, count: number, params?: Params): string {
+    return interpolate(pluralTemplate(language, key, count), {count, ...params});
 }
 
 /** Translation in the current language - for code outside components. In components use useI18n() to re-render on change. */
@@ -177,6 +182,11 @@ export interface I18n {
     tp: (key: MessagePluralKey, count: number, params?: Params) => string;
     /** A message with elements substituted (links, emphasis): the whole sentence stays in the catalog. */
     rich: (key: MessageKey, params: Record<string, ReactNode | string | number>) => ReactNode;
+    /**
+     * rich for a plural message: the form is chosen by the count, and {count} may itself be an element (a bold figure
+     * before its word, task 44.2); without one in params the count is plain text.
+     */
+    richPlural: (key: MessagePluralKey, count: number, params?: Record<string, ReactNode | string | number>) => ReactNode;
     /** A date in the language's text, by a style of the registry (i18n/format.ts). */
     date: (value: DateValue, style: DateStyle) => string;
     /** A number with the language's digit grouping. */
@@ -192,6 +202,10 @@ export function makeI18n(language: Language): I18n {
         rich: (key, params) => {
             const template = translate(language, key);
             const parts = interpolateParts<ReactNode>(template, params);
+            return parts.map((part, index) => <Fragment key={index}>{part}</Fragment>);
+        },
+        richPlural: (key, count, params) => {
+            const parts = interpolateParts<ReactNode>(pluralTemplate(language, key, count), {count, ...params});
             return parts.map((part, index) => <Fragment key={index}>{part}</Fragment>);
         },
         date: (value, style) => formatDate(language, value, style),

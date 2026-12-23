@@ -392,6 +392,73 @@ describe('Profile: totals and rating history', () => {
     });
 });
 
+describe('Profile: the new header next to the old one (task 44.2)', () => {
+    // Each category's history: blitz climbed over two games, rapid lost one, bullet and classical have no rated game.
+    const trendHistory = (url: string): Reply => {
+        if (url.includes('category=blitz')) return {ok: true, body: {points: [point(1, 1490, 10), point(2, 1502, 12)]}};
+        if (url.includes('category=rapid')) return {ok: true, body: {points: [point(3, 1603, -7)]}};
+        return {ok: true, body: {points: []}};
+    };
+
+    it('by default the old header stays and the new one is not drawn', async () => {
+        stubFetch({profile: {ok: true, body: PROFILE}});
+        renderProfile();
+
+        expect(await screen.findByTestId('profile-rating-blitz')).toHaveTextContent('1502');
+        expect(screen.queryByTestId('profile-hero')).not.toBeInTheDocument();
+    });
+
+    it('?look=new draws the cover, the club title and a card per rating with its change and line', async () => {
+        const fetchMock = stubFetch({
+            profile: {ok: true, body: {...PROFILE, title: 'candidate', provisional: ['classical']}},
+            stats: {ok: true, body: stats({total: 12, wins: 7, draws: 2, losses: 3,
+                rated_games: {bullet: 0, blitz: 2, rapid: 1, classical: 0}})},
+            history: trendHistory,
+        });
+        renderProfile('/profile/Alice?look=new');
+
+        const hero = await screen.findByTestId('profile-hero');
+        expect(within(hero).getByTestId('profile-cover')).toBeInTheDocument();
+        expect(within(hero).getByTestId('profile-title')).toHaveTextContent('Candidate master');
+        expect(within(hero).getByText(/Member since March 15th, 2026/)).toBeInTheDocument();
+        // The old header is not there: one header at a time.
+        expect(screen.queryByTestId('profile-rating-blitz')).not.toBeInTheDocument();
+
+        const totals = within(hero).getByTestId('profile-totals');
+        expect(totals).toHaveTextContent('12 games');
+        expect(totals).toHaveTextContent('58% wins');
+        expect(totals).toHaveTextContent('7 / 2 / 3');
+
+        const blitz = within(hero).getByTestId('rating-card-blitz');
+        expect(blitz).toHaveTextContent('1502');
+        expect(blitz).toHaveTextContent('2 rated games');
+        expect(await within(blitz).findByTestId('rating-change-blitz')).toHaveTextContent('+22');
+        expect(within(blitz).getByTestId('rating-change-blitz')).toHaveAttribute('title', 'Change over the last 2 games');
+        expect(within(blitz).getByTestId('rating-line-blitz')).toBeInTheDocument();
+        expect(await within(hero).findByTestId('rating-change-rapid')).toHaveTextContent('-7');
+        // No rated game - no change, no line, a word instead; a provisional rating keeps its "?".
+        const classical = within(hero).getByTestId('rating-card-classical');
+        expect(await within(classical).findByText('No rated games yet')).toBeInTheDocument();
+        expect(within(classical).queryByTestId('rating-line-classical')).not.toBeInTheDocument();
+        expect(classical).toHaveTextContent('1704?');
+
+        // The cards ask only for the latest games of each category, not the whole history.
+        const asked = fetchMock.mock.calls.map(([input]) => input.toString()).filter((url) => url.includes('/rating-history'));
+        for (const category of ['bullet', 'blitz', 'rapid', 'classical']) {
+            expect(asked.some((url) => url.endsWith(`/profile/Alice/rating-history?category=${category}&limit=20`))).toBe(true);
+        }
+    });
+
+    it('arena trophies stand in the line of totals of the new header', async () => {
+        stubFetch({profile: {ok: true, body: {...PROFILE, arena_trophies: {gold: 2, silver: 0, bronze: 1}}}});
+        renderProfile('/profile/Alice?look=new');
+
+        const trophies = await screen.findByTestId('profile-hero-trophies');
+        expect(trophies).toHaveTextContent('2');
+        expect(screen.queryByTestId('profile-arena-trophies')).not.toBeInTheDocument();
+    });
+});
+
 describe('Profile: rating chart', () => {
     it('a chart point holds the game, the date and time and the rating change', () => {
         const point = toRatingChartPoint({

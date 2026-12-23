@@ -30,8 +30,11 @@ export function PlayerAvatar({username, avatar, className = 'w-8 h-8', alt = '',
     username: string; avatar?: string | null; className?: string; alt?: string;
     /** A sponsor (task 25.4) gets a gold ring around the photo, matching the patron's gold wreath next to the name. */
     sponsor?: boolean;
-    /** Show the player's status dot on the corner (task 44.1); off for one's own header avatar and the picker. */
-    presence?: boolean;
+    /**
+     * Show the player's status dot on the corner (task 44.1); off for one's own header avatar and the picker. "large" - the
+     * big dot of the big avatar on the profile's new header (task 44.2).
+     */
+    presence?: boolean | 'large';
 }) {
     const code = avatarCode(username, avatar);
     const picture = parseAvatar(code)!;
@@ -47,7 +50,7 @@ export function PlayerAvatar({username, avatar, className = 'w-8 h-8', alt = '',
     return (
         <span className="relative inline-flex shrink-0">
             {image}
-            <PresenceDot username={username} shape="badge"/>
+            <PresenceDot username={username} shape="badge" large={presence === 'large'}/>
         </span>
     );
 }

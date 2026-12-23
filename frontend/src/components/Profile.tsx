@@ -4,10 +4,11 @@
 // posts, subscription and challenge; for the player themselves also the skill map. Data is GET /api/v1/profile/<name> (the profile and
 // the ladder), /stats (results over all games), /games (in pages of GAMES_PAGE_SIZE), /rating-history; the rating
 // history is taken from values saved by the server when games finished. The graph's axis labels (a day once, or the
-// time when all games are from one day) - ratingChartAxis.ts. Route is App.tsx.
+// time when all games are from one day) - ratingChartAxis.ts. Route is App.tsx. The new header of task 44.2
+// (profile/ProfileHero.tsx) stands next to the old one behind ?look=new until the owner compares them.
 
 import {useState, useEffect} from 'react';
-import {useParams, Link, useNavigate} from 'react-router-dom';
+import {useParams, Link, useNavigate, useSearchParams} from 'react-router-dom';
 import {ratingAxis, type AxisPoint} from './ratingChartAxis';
 import {
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
@@ -33,6 +34,7 @@ import {ProfileSocial} from './social/ProfileSocial';
 import {ProfilePosts} from './social/FeedPage';
 import {PlayerMarks} from './PlayerMarks';
 import {ActivityCalendar} from './profile/ActivityCalendar';
+import {ProfileHero} from './profile/ProfileHero';
 import {PlayerAvatar} from './PlayerAvatar';
 import {TournamentHistory} from './tournaments/TournamentHistory';
 import {Achievements} from './social/Achievements';
@@ -55,6 +57,11 @@ const MEDAL_COLORS = {gold: 'text-amber-300', silver: 'text-slate-300', bronze: 
 
 // How many history games are loaded per request.
 const GAMES_PAGE_SIZE = 30;
+
+// The profile's new header (task 44.2) stands next to the old one until the owner compares them (rule 9 of CLAUDE.md):
+// /profile/<name>?look=new shows it. After the owner's yes it becomes the only header and this switch goes.
+const LOOK_PARAM = 'look';
+const NEW_LOOK = 'new';
 
 /** Rating graph point: the rating after a game, the change from it and a link to the game. */
 export interface RatingChartPoint extends AxisPoint {
@@ -166,6 +173,8 @@ export default function Profile() {
     const {t, language, date} = useI18n();
     const {targetUsername} = useParams<{ targetUsername: string }>();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const newLook = searchParams.get(LOOK_PARAM) === NEW_LOOK;
     const [profile, setProfile] = useState<UserProfile | null>(null);
     const [games, setGames] = useState<ProfileGame[]>([]);
     const [gamesTotal, setGamesTotal] = useState(0);
@@ -279,8 +288,52 @@ export default function Profile() {
     const openTournament = (tournamentId: number) => navigate(`/tournaments/${tournamentId}`);
     const totalPages = Math.max(1, Math.ceil(gamesTotal / GAMES_PAGE_SIZE));
 
+    // The sections under the header, the same in both looks; the new header has the arena trophies in its line of totals.
+    const sections = (withTrophies: boolean) => (
+        <>
+            <ActivityCalendar username={profile.username}/>
+            <Achievements username={profile.username}/>
+            <SkillMap username={profile.username}/>
+            <TournamentHistory username={profile.username}/>
+            {withTrophies && profile.arena_trophies && profile.arena_trophies.gold + profile.arena_trophies.silver + profile.arena_trophies.bronze > 0 && (
+                <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
+                     data-testid="profile-arena-trophies">
+                    <div className="text-boxwood/70 text-xs flex-1">{t('profile.arenaTrophies')}</div>
+                    {(['gold', 'silver', 'bronze'] as const).map((medal) => (
+                        <span key={medal} className={`flex items-center gap-1 font-mono font-bold ${MEDAL_COLORS[medal]}`}
+                              title={t(`profile.medals.${medal}`)} data-testid={`profile-trophy-${medal}`}>
+                            <Trophy size={14} aria-label={t(`profile.medals.${medal}`)}/>{profile.arena_trophies![medal]}
+                        </span>
+                    ))}
+                </div>
+            )}
+            <ProfilePosts username={profile.username}/>
+            {profile.ladder && profile.ladder.games > 0 && (
+                <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
+                     data-testid="profile-ladder">
+                    <div className="text-boxwood/70 text-xs  ">{t('profile.ladder')}</div>
+                    <div className="flex-1 h-1.5 rounded bg-black/50 overflow-hidden">
+                        <div className="h-full bg-amber-500"
+                             style={{width: `${Math.round((Math.min(profile.ladder.step, profile.ladder.total) / profile.ladder.total) * 100)}%`}}/>
+                    </div>
+                    <div className="font-mono text-amber-300 text-sm"
+                         title={t('profile.ladderStep', {step: Math.min(profile.ladder.step, profile.ladder.total), total: profile.ladder.total})}>
+                        {Math.min(profile.ladder.step, profile.ladder.total)}/{profile.ladder.total}
+                    </div>
+                    <div className="text-xl font-mono font-bold text-amber-400">{profile.ladder.rating}</div>
+                </div>
+            )}
+        </>
+    );
+
     return (
         <div className="w-full max-w-6xl flex flex-col gap-6 font-serif">
+            {newLook ? (
+                <>
+                    <ProfileHero profile={profile} stats={stats} totals={{games: totalGames, wins, draws, losses, winRate}}/>
+                    <div className="flex flex-col gap-4">{sections(false)}</div>
+                </>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div
                     className="bg-acacia-dark border border-amber-900/40 p-6 rounded shadow-heavy flex flex-col items-center justify-center text-center relative overflow-hidden">
@@ -354,40 +407,10 @@ export default function Profile() {
                             </div>
                         </div>
                     </div>
-                    <ActivityCalendar username={profile.username}/>
-                    <Achievements username={profile.username}/>
-                    <SkillMap username={profile.username}/>
-                    <TournamentHistory username={profile.username}/>
-                    {profile.arena_trophies && profile.arena_trophies.gold + profile.arena_trophies.silver + profile.arena_trophies.bronze > 0 && (
-                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
-                             data-testid="profile-arena-trophies">
-                            <div className="text-boxwood/70 text-xs flex-1">{t('profile.arenaTrophies')}</div>
-                            {(['gold', 'silver', 'bronze'] as const).map((medal) => (
-                                <span key={medal} className={`flex items-center gap-1 font-mono font-bold ${MEDAL_COLORS[medal]}`}
-                                      title={t(`profile.medals.${medal}`)} data-testid={`profile-trophy-${medal}`}>
-                                    <Trophy size={14} aria-label={t(`profile.medals.${medal}`)}/>{profile.arena_trophies![medal]}
-                                </span>
-                            ))}
-                        </div>
-                    )}
-                    <ProfilePosts username={profile.username}/>
-                    {profile.ladder && profile.ladder.games > 0 && (
-                        <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
-                             data-testid="profile-ladder">
-                            <div className="text-boxwood/70 text-xs  ">{t('profile.ladder')}</div>
-                            <div className="flex-1 h-1.5 rounded bg-black/50 overflow-hidden">
-                                <div className="h-full bg-amber-500"
-                                     style={{width: `${Math.round((Math.min(profile.ladder.step, profile.ladder.total) / profile.ladder.total) * 100)}%`}}/>
-                            </div>
-                            <div className="font-mono text-amber-300 text-sm"
-                                 title={t('profile.ladderStep', {step: Math.min(profile.ladder.step, profile.ladder.total), total: profile.ladder.total})}>
-                                {Math.min(profile.ladder.step, profile.ladder.total)}/{profile.ladder.total}
-                            </div>
-                            <div className="text-xl font-mono font-bold text-amber-400">{profile.ladder.rating}</div>
-                        </div>
-                    )}
+                    {sections(true)}
                 </div>
             </div>
+            )}
 
             <div className="bg-acacia-dark border border-amber-900/40 p-5 rounded shadow-heavy">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
