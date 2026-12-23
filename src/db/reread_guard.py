@@ -17,8 +17,10 @@ simuls._simul).
 Session.refresh is the third form (task 39.152): it expires the object before it re-reads it, which discards the pending
 changes before the event fires, so the event reports none - yet a lock re-read such as db.refresh(game,
 with_for_update=True) dropped a change that way (the withdrawal's mark, task 39.146). GuardedSession, the synchronous
-session behind every AsyncSession the application and the worker build, hands each such refresh to the same listeners
-first, while the changes are still pending.
+session behind every AsyncSession the application and the worker build, hands every object such a refresh is about to
+expire to the same listeners first, while the changes are still pending: the object itself and, when no attribute is
+named, every loaded object a "refresh-expire" cascade reaches (cascade="all"; with "delete-orphan" too, as Game.moves
+has, a new one of those even leaves the session).
 
 Two listeners use it: production's, registered in src/db/session.py, logs each drop as an error - the model, the
 attribute names and the src/ line of the re-read, never the values (a password hash is one) - so a path no test covers
@@ -31,10 +33,11 @@ import inspect
 import logging
 from collections.abc import Callable, Iterable, Iterator
 from types import FrameType
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import greenlet
-from sqlalchemy.orm import Session
+from sqlalchemy import inspect as inspect_instance
+from sqlalchemy.orm import InstanceState, Session
 from sqlalchemy.orm.attributes import instance_state
 from sqlalchemy.sql.selectable import ForUpdateParameter
 
@@ -92,18 +95,38 @@ def reread_site() -> str:
 class GuardedSession(Session):
     """
     The synchronous session behind every AsyncSession (src/db/session.py make_session_factory, src/worker/tasks.py):
-    Session.refresh hands the object to refresh_listeners before it expires and re-reads it, while its unflushed changes
-    can still be seen - the "refresh" event fires only after the expiry has discarded them (task 39.152). The refresh
-    itself is unchanged; the listeners report, they never stop it.
+    Session.refresh hands every object it is about to expire to refresh_listeners while its unflushed changes can still
+    be seen - the "refresh" event fires only after the expiry has discarded them (task 39.152). The refresh itself is
+    unchanged; the listeners report, they never stop it.
     """
 
     refresh_listeners: ClassVar[list[RereadListener]] = []
 
     def refresh(self, instance: object, attribute_names: Iterable[str] | None = None,
                 with_for_update: ForUpdateParameter = None) -> None:
-        for listener in self.refresh_listeners:
-            listener(instance, None, attribute_names)
-        super().refresh(instance, attribute_names=attribute_names, with_for_update=with_for_update)
+        # Read once: the listeners and the refresh both need the names, and a generator would serve only the first.
+        names = None if attribute_names is None else list(attribute_names)
+        state = inspect_instance(instance, raiseerr=False)
+        # Session.refresh refuses an object this session does not hold before it expires anything (_validate_persistent):
+        # nothing is dropped then, and the listeners are not told.
+        if isinstance(state, InstanceState) and self.identity_map.contains_state(state):
+            for target, attrs in _expired_by_refresh(instance, state, names):
+                for listener in self.refresh_listeners:
+                    listener(target, None, attrs)
+        super().refresh(instance, attribute_names=names, with_for_update=with_for_update)
+
+
+def _expired_by_refresh(instance: object, state: InstanceState[Any],
+                        names: list[str] | None) -> list[tuple[object, list[str] | None]]:
+    """
+    What Session.refresh expires (Session._expire_state), each with the attributes it loses - None, all of them: the
+    named attributes of the object; with none named (None or an empty list, which SQLAlchemy reads alike), the whole
+    object and every loaded object a "refresh-expire" cascade reaches - the cascade loads nothing.
+    """
+    if names:
+        return [(instance, names)]
+    cascaded = state.manager.mapper.cascade_iterator("refresh-expire", state)
+    return [(instance, None), *((obj, None) for obj, _mapper, _state, _dict in cascaded)]
 
 
 def log_dropped_changes(target: object, context: object, attrs: Iterable[str] | None) -> None:

@@ -16,6 +16,7 @@ fails here instead of leaving the guard blind. Session.refresh, which the event 
 through GuardedSession in every session factory (task 39.152); its tests pin that too.
 """
 
+import contextlib
 import inspect
 import logging
 import re
@@ -23,9 +24,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import String, event, select
+from sqlalchemy import ForeignKey, String, event, select
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, selectinload
 
 from src.db.reread_guard import GuardedSession, dropped_changes
 from src.db.session import AsyncSessionLocal, get_session_factory, make_session_factory
@@ -65,10 +67,11 @@ def test_every_session_of_the_tests_takes_productions_options():
 
 
 def test_only_the_session_module_and_the_worker_build_session_factories():
+    # A factory or an AsyncSession built anywhere else would miss production's options and GuardedSession (39.152).
     builders = sorted(
         path.relative_to(SRC.parent).as_posix()
         for path in SRC.rglob("*.py")
-        if SESSION_FACTORY.search(path.read_text(encoding="utf-8"))
+        if HAND_BUILT_SESSION.search(path.read_text(encoding="utf-8"))
     )
     assert builders == ["src/db/session.py", "src/worker/tasks.py"]
 
@@ -82,6 +85,54 @@ class _Row(_ProbeBase):
     id: Mapped[int] = mapped_column(primary_key=True)
     secret: Mapped[str] = mapped_column(String(40))
     note: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class _Child(_ProbeBase):
+    __tablename__ = "reread_probe_child"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parent_id: Mapped[int] = mapped_column(ForeignKey("reread_probe_parent.id"))
+    label: Mapped[str] = mapped_column(String(40))
+
+
+class _Parent(_ProbeBase):
+    """Game.moves's cascade: "all" includes "refresh-expire", and "delete-orphan" makes it reach new children too."""
+
+    __tablename__ = "reread_probe_parent"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    children: Mapped[list[_Child]] = relationship(cascade="all, delete-orphan", lazy="raise")
+
+
+@contextlib.asynccontextmanager
+async def _probe_db():
+    """A session of production's factory over a new in-memory database of the probe models, with rows 1 and 2 stored."""
+    engine = create_async_engine("sqlite+aiosqlite://")
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(_ProbeBase.metadata.create_all)
+        sessions = make_session_factory(engine)
+        async with sessions() as db:
+            db.add_all([_Row(id=1, secret="old"), _Row(id=2, secret="old")])
+            await db.commit()
+        async with sessions() as db:
+            yield db
+    finally:
+        await engine.dispose()
+
+
+@contextlib.contextmanager
+def _guarded_refreshes():
+    """What GuardedSession hands its listeners: for each probe object a Session.refresh expires, the changes it drops."""
+    seen: list[set[str]] = []
+
+    def record(target, context, attrs):
+        if isinstance(target, _ProbeBase):
+            seen.append(dropped_changes(target, attrs))
+
+    GuardedSession.refresh_listeners.append(record)
+    try:
+        yield seen
+    finally:
+        GuardedSession.refresh_listeners.remove(record)
 
 
 async def _change(db, row):
@@ -131,9 +182,6 @@ async def _refresh(db, row):
     ids=["get", "execute options", "statement under lock", "flush first", "other row", "plain select", "refresh"],
 )
 async def test_the_refresh_event_reports_exactly_the_changes_a_reread_drops(change, reread, reported):
-    engine = create_async_engine("sqlite+aiosqlite://")
-    async with engine.begin() as connection:
-        await connection.run_sync(_ProbeBase.metadata.create_all)
     seen: list[set[str]] = []
 
     def record(target, context, attrs):
@@ -141,17 +189,12 @@ async def test_the_refresh_event_reports_exactly_the_changes_a_reread_drops(chan
 
     event.listen(_Row, "refresh", record)
     try:
-        sessions = make_session_factory(engine)
-        async with sessions() as db:
-            db.add_all([_Row(id=1, secret="old"), _Row(id=2, secret="old")])
-            await db.commit()
-        async with sessions() as db:
+        async with _probe_db() as db:
             row = await db.get(_Row, 1)
             await change(db, row)
             await reread(db, row)
     finally:
         event.remove(_Row, "refresh", record)
-        await engine.dispose()
     assert seen == reported
 
 
@@ -167,6 +210,10 @@ async def _refresh_other(db, row):
     await db.refresh(row, attribute_names=["note"])
 
 
+async def _refresh_no_names(db, row):
+    await db.refresh(row, attribute_names=[])   # SQLAlchemy reads an empty list as all of them
+
+
 @pytest.mark.parametrize(
     ("change", "reread", "reported"),
     [
@@ -174,37 +221,59 @@ async def _refresh_other(db, row):
         (_change, _refresh_locked, [{"secret"}]),
         (_change, _refresh_changed, [{"secret"}]),
         (_change, _refresh_other, [set()]),  # only "note" is re-read: the change to "secret" survives
+        (_change, _refresh_no_names, [{"secret"}]),
         (_change_and_flush, _refresh_locked, [set()]),  # flushed first: the lock re-read returns the change itself
     ],
     ids=["refresh", "refresh under lock", "refresh of the changed attribute", "refresh of another attribute",
-         "flush first"],
+         "refresh of no named attribute", "flush first"],
 )
 async def test_session_refresh_reports_the_changes_it_drops(change, reread, reported):
     # Task 39.152: Session.refresh expires the object before the "refresh" event fires, so the event cannot see what it
     # drops (the case "refresh" of the test above); GuardedSession hands the object to its listeners before the expiry.
-    engine = create_async_engine("sqlite+aiosqlite://")
-    async with engine.begin() as connection:
-        await connection.run_sync(_ProbeBase.metadata.create_all)
-    seen: list[set[str]] = []
-
-    def record(target, context, attrs):
-        if isinstance(target, _Row):
-            seen.append(dropped_changes(target, attrs))
-
-    GuardedSession.refresh_listeners.append(record)
-    try:
-        sessions = make_session_factory(engine)
-        async with sessions() as db:
-            db.add_all([_Row(id=1, secret="old")])
-            await db.commit()
-        async with sessions() as db:
+    with _guarded_refreshes() as seen:
+        async with _probe_db() as db:
             row = await db.get(_Row, 1)
             await change(db, row)
             await reread(db, row)
-    finally:
-        GuardedSession.refresh_listeners.remove(record)
-        await engine.dispose()
     assert seen == reported
+
+
+async def test_a_session_refresh_reads_names_from_a_generator_once():
+    # The names are read once: the listeners and the refresh both see them - a generator would serve only the first.
+    with _guarded_refreshes() as seen:
+        async with _probe_db() as db:
+            row = await db.get(_Row, 1)
+            row.secret = "new"
+            await db.refresh(row, attribute_names=(name for name in ["secret"]))
+            assert row.secret == "old"
+    assert seen == [{"secret"}]
+
+
+async def test_a_full_session_refresh_reports_what_its_cascade_drops():
+    # With no attribute named, Session.refresh also expires every loaded object a "refresh-expire" cascade reaches, and
+    # a new one of those leaves the session: the parent's changed list, the stored child's label, the new child.
+    with _guarded_refreshes() as seen:
+        async with _probe_db() as db:
+            db.add(_Parent(id=1, children=[_Child(id=1, label="old")]))
+            await db.commit()
+            parent = (await db.execute(select(_Parent).options(selectinload(_Parent.children)))).scalar_one()
+            parent.children[0].label = "changed"
+            new = _Child(id=2, label="new")
+            parent.children.append(new)
+            await db.refresh(parent)
+            assert [child.label for child in parent.children] == ["old"] and new not in db
+    assert seen == [{"children"}, {"label"}, {"id", "label"}]
+
+
+async def test_a_refresh_the_session_refuses_reports_nothing():
+    # Session.refresh refuses an object this session does not hold before it expires anything: nothing is dropped.
+    with _guarded_refreshes() as seen:
+        async with _probe_db() as db:
+            new = _Row(id=3, secret="new")
+            db.add(new)
+            with pytest.raises(InvalidRequestError):
+                await db.refresh(new)
+    assert seen == []
 
 
 async def test_a_session_refresh_that_drops_a_change_fails_the_test(db_session, test_user_1, dropped_rereads):
