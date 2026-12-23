@@ -213,6 +213,8 @@ async def _advance(pg, division_id: int) -> str:
 
 
 async def test_an_overflow_move_waits_for_a_round_that_opened_first_and_moves_no_seated_player(pg, monkeypatch):
+    # A guard of the move's lock: the old code moved nobody, so it passes too; without the lock on the last division, or
+    # without reading its round, the move takes a player the round has just seated.
     root_id, second_id, entries, entrant = await _swiss_past_every_slack(pg, monkeypatch, "aj_ov_first")
     holding = asyncio.Event()
     open_round = arena._open_round

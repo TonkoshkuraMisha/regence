@@ -175,7 +175,8 @@ async def test_a_full_swiss_never_opens_a_division_of_one(client, db_session, to
 async def test_before_the_start_swiss_divisions_fill_in_the_order_of_entry(db_session, monkeypatch):
     # Task 39.151: before the start only the last division takes the overflow, and it moves on as one block, so the
     # divisions hold the entrants in their order of entry, SWISS_DIVISION_SIZE each - the earlier ones keep their slack
-    # for late entrants after the start.
+    # for late entrants after the start. The old code placed them so too: this test guards the new rule's order (the
+    # slack anywhere, or the earliest entries moving, fails it).
     monkeypatch.setattr(arena, "SWISS_DIVISION_SIZE", 2)
     monkeypatch.setattr(arena, "SWISS_DIVISION_SLACK", 1)
     now = datetime.now(UTC)

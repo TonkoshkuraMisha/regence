@@ -433,12 +433,12 @@ async def _division_with_room(db: AsyncSession, family: list[Arena], counts: dic
     """
     The first of the given divisions of an arena family (in the order given) with room that is not finished, or None
     (task 39.145): a Swiss round finishes a division left with fewer than two players (_open_round), and a late entrant
-    placed there would never get a game. join has already locked the root and read its finished_at. Another division is
-    read with a key-share
-    lock: a round opening that holds its row (advance_swiss, FOR UPDATE) is waited for and its finish seen, and one
-    that comes later waits for this entry and counts it. The entry's foreign key takes the same lock on the division it
-    enters anyway, so there the read adds no new wait; a finished division it passes may make it wait for an award
-    transaction that holds that row (arena_awards), which waits on nothing join holds.
+    placed there would never get a game. join has already locked the root (the division without a parent) and read its
+    finished_at. Another division is read with a key-share lock: a round opening that holds its row (advance_swiss,
+    FOR UPDATE) is waited for and its finish seen, and one that comes later waits for this entry and counts it. The
+    entry's foreign key takes the same lock on the division it enters anyway, so there the read adds no new wait; a
+    finished division it passes may make it wait for an award transaction that holds that row (arena_awards), which
+    waits on nothing join holds.
     """
     for division in family:
         if counts.get(division.id, 0) >= size:
@@ -457,9 +457,10 @@ async def _swiss_overflow(db: AsyncSession, family: list[Arena], counts: dict[in
     player would end at its first round without a game (_open_round). First the slack - up to SWISS_DIVISION_SLACK more
     in a division: before the start only in the last one (the earlier ones stay at SWISS_DIVISION_SIZE, keeping their
     slack for late entrants), after it in any running one, the latest first. Past the slack join opens a new division;
-    if the last division has not opened a round yet, its entries beyond SWISS_DIVISION_SIZE (the latest to join) are
-    returned to move there with the entrant, so no division starts with a single player. Returns (division with slack,
-    []) or (None, entries to move).
+    if the last division has not opened a round yet, its entries beyond SWISS_DIVISION_SIZE (the latest seated, by the
+    entry's id: joined_at is the start of a transaction that may have waited for the root lock) are returned to move
+    there with the entrant, so no division starts with a single player. Returns (division with slack, []) or (None,
+    entries to move).
 
     Locks: join holds the root. The last division is locked here (FOR UPDATE) and its round and finish read under that
     lock, then its entries - the order of withdraw (root, division, entries) - so a round opening (advance_swiss, the
@@ -480,8 +481,12 @@ async def _swiss_overflow(db: AsyncSession, family: list[Arena], counts: dict[in
         return None, []
     beyond = (await db.execute(
         select(ArenaPlayer).where(ArenaPlayer.arena_id == last.id)
-        .order_by(ArenaPlayer.joined_at, ArenaPlayer.id).offset(SWISS_DIVISION_SIZE).with_for_update()
+        .order_by(ArenaPlayer.id).offset(SWISS_DIVISION_SIZE).with_for_update()
         .execution_options(populate_existing=True))).scalars().all()
+    if beyond:
+        # The players who move are not told (their page follows them, division_arena_id): a trace for support.
+        logger.info("arena %s: %s entries of division %s move on with a new division (task 39.151)",
+                    family[0].id, len(beyond), last.division)
     return None, list(beyond)
 
 
