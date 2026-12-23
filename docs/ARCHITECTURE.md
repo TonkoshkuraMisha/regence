@@ -259,7 +259,8 @@ For each section: what it does → files → where the data comes from → how i
   new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`). A planned stop of the whole site may also wait for
   the running games (`DEPLOY.md`, section 3). On SIGTERM the API refuses new connections at once (its launcher
   `src/serve.py`, task 39.138), the game sockets close with 1012 and the clients reconnect within 0.6 s (`gameSocket.ts`
-  RESTART_RECONNECT_TO_MS, task 39.131). Probes: `/health/live` (the process) and `/health/ready` (the
+  QUICK_RECONNECT_TO_MS, task 39.131); the restart of `web` drops them once more, and during a live game the client
+  then retries every 0.25-0.5 s for the first 3 s (QUICK_WINDOW_MS, task 39.137). Probes: `/health/live` (the process) and `/health/ready` (the
   database and Redis; the engine and the drain only reported). Risky changes ship behind `src/core/feature_flags.py`; during an incident the owner pauses a heavy feature or announces
   maintenance without a deploy (`src/services/switches.py`, `scripts/site_switches.py`, task 41.10).
 - **Accessibility of a game (task 36.9).** Low time (`LOW_TIME_MS`, 10 s, `useClock.ts`) is heard and seen: the clock in

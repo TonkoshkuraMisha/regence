@@ -22,6 +22,9 @@
 # such close was seen: the site's client comes back within 0.6 s of a 1012 (frontend/src/services/gameSocket.ts), counting
 # on the new API to take the socket - and a player to move pays every second of that gap from their clock, unrefunded.
 # The limit leaves room for one refused attempt on a slow runner (the holder's 0.6 s, a ticket, a retry 0.5 s later).
+# It also fails when the gap after the old nginx's drop (no close frame, "none") is longer than MAX_WEB_GAP_MS, or when
+# no such drop was seen (task 39.137): a live game's client retries within half a second for QUICK_WINDOW_MS after a
+# drop, and a new nginx that listens only later sends its players back to the long, doubling pauses.
 #
 # Usage (from the repository root, the stack up on BASE_URL): bash scripts/ci/redeploy_gap.sh
 set -euo pipefail
@@ -30,6 +33,7 @@ BASE_URL=${BASE_URL:-http://localhost:8080}
 MAX_GAP_S=${MAX_GAP_S:-5}
 MAX_PAUSE_S=${MAX_PAUSE_S:-20}
 MAX_RESTART_GAP_MS=${MAX_RESTART_GAP_MS:-2000}
+MAX_WEB_GAP_MS=${MAX_WEB_GAP_MS:-3000}
 PROBE_S=0.25
 PROBE="$BASE_URL/api/v1/redeploy-probe"
 export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.prod.yml}
@@ -97,6 +101,10 @@ restart_gap=$(echo "$gaps" | awk '$3 == "1012" { seen = 1; if ($2 > worst) worst
 [ "$restart_gap" -ge 0 ] || { echo "no socket was closed with 1012 by the old API: the measurement proves nothing"; exit 1; }
 [ "$restart_gap" -le "$MAX_RESTART_GAP_MS" ] || {
   echo "after the old API's close the socket waited ${restart_gap} ms for the new API (limit ${MAX_RESTART_GAP_MS} ms)"; exit 1; }
+web_gap=$(echo "$gaps" | awk '$3 == "none" { seen = 1; if ($2 > worst) worst = $2 } END { print seen ? worst + 0 : -1 }')
+[ "$web_gap" -ge 0 ] || { echo "no socket was dropped by the old nginx: the measurement proves nothing"; exit 1; }
+[ "$web_gap" -le "$MAX_WEB_GAP_MS" ] || {
+  echo "after the old nginx dropped the socket it waited ${web_gap} ms for the new one (limit ${MAX_WEB_GAP_MS} ms)"; exit 1; }
 
 # The longest stretch from the last 404 before a failed probe to the first 404 after it.
 read -r gap_ms bad <<<"$(awk '
