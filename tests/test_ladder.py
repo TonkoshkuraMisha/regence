@@ -7,6 +7,7 @@ an opponent added below the beaten ones does not push the player back; it is "sk
 """
 
 import json
+import uuid
 
 import chess
 import pytest
@@ -359,6 +360,93 @@ async def test_a_session_written_by_a_newer_release_is_read_without_its_unknown_
     assert session is not None and session.max_ply == 0 and session.rung_key == start["opponent"]["key"]
     aborted = client.post(f"{API}/ladder/abort", headers=auth(token_user_1))
     assert aborted.status_code == 200 and aborted.json() == {"aborted": True}
+
+
+def start_ladder(client, token) -> dict:
+    """POST /ladder/start with White: the start's answer, its session_id included."""
+    return client.post(f"{API}/ladder/start", headers=auth(token), json={"color": "white"}).json()
+
+
+def abort_ladder(client, token, session_id: str | None):
+    """POST /ladder/abort, naming the game by its session id as the board does since 39.158 (None - an older client)."""
+    params = {"session_id": session_id} if session_id is not None else {}
+    return client.post(f"{API}/ladder/abort", params=params, headers=auth(token))
+
+
+async def test_a_ladder_cancel_names_its_game_and_keeps_another_games_session(client, test_user_1, token_user_1,
+                                                                               fake_calibration):
+    """
+    Task 39.158: "Cancel" in one tab named no game, so it removed the session of the game the player had just started in
+    another tab, before their first move - that game could no longer be saved. The start returns its game's session id
+    and the cancel names it: another game's session stays, and the cancel is refused with a code - never a 200, which
+    the board shows as a cancelled game.
+    """
+    first, second = start_ladder(client, token_user_1), start_ladder(client, token_user_1)
+    assert first["session_id"] and second["session_id"] and first["session_id"] != second["session_id"]
+    stale = abort_ladder(client, token_user_1, first["session_id"])
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "ladder_game_abort_unavailable"
+    kept = await ladder.get_session(test_user_1.id)
+    assert kept is not None and kept.session_id == second["session_id"]
+    own = abort_ladder(client, token_user_1, second["session_id"])
+    assert own.status_code == 200 and own.json() == {"aborted": True}
+    assert await ladder.get_session(test_user_1.id) is None
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_a_ladder_cancel_with_nothing_to_cancel_is_refused(client, token_user_1, fake_calibration, named):
+    # Task 39.158: with no open game the cancel answered 200 {"aborted": false}, and the board showed a cancelled game.
+    refused = abort_ladder(client, token_user_1, uuid.uuid4().hex if named else None)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "ladder_game_abort_unavailable"
+
+
+async def test_a_ladder_cancel_without_an_id_keeps_the_rule_of_older_clients(client, test_user_1, token_user_1,
+                                                                              fake_calibration):
+    # Task 39.158: a client from before the release names no game - its cancel still cancels the open one.
+    start_ladder(client, token_user_1)
+    assert abort_ladder(client, token_user_1, None).json() == {"aborted": True}
+    assert await ladder.get_session(test_user_1.id) is None
+
+
+async def test_a_session_an_older_release_rewrote_is_taken_as_the_named_games(client, test_user_1, token_user_1,
+                                                                               fake_calibration):
+    # Task 39.158: during an update the older API rewrites a session without the id it does not know (ladder._load); the
+    # game is still the one the board names, so its cancel goes on.
+    start = start_ladder(client, token_user_1)
+    key = ladder._key(test_user_1.id, "ladder")
+    stored = json.loads(await redis_module.redis_client.get(key))
+    await redis_module.redis_client.set(key, json.dumps({k: v for k, v in stored.items() if k != "session_id"}))
+    assert abort_ladder(client, token_user_1, start["session_id"]).json() == {"aborted": True}
+    assert await ladder.get_session(test_user_1.id) is None
+
+
+def test_a_ladder_cancel_refuses_a_malformed_id(client, token_user_1, fake_calibration):
+    # Task 39.158: the id is validated - only open_session's uuid4 hex is accepted.
+    start_ladder(client, token_user_1)
+    assert abort_ladder(client, token_user_1, "not-a-session-id").status_code == 422
+
+
+async def test_the_ladder_cancel_ends_its_reads_before_the_redis_work(client, monkeypatch, token_user_1,
+                                                                      fake_calibration):
+    # Task 39.158: the user's read ends before the cancel's WATCH, so no pool connection is held during the Redis trips.
+    from src.api import ladder as ladder_api
+
+    start = start_ladder(client, token_user_1)
+    request_db: list = []
+    in_transaction: list[bool | None] = []
+    real_end, real_abort = ladder_api.end_reads, ladder.abort_unstarted
+
+    async def end_spy(db):
+        request_db.append(db)
+        await real_end(db)
+
+    async def abort_spy(*args, **kwargs):
+        in_transaction.append(request_db[-1].in_transaction() if request_db else None)
+        return await real_abort(*args, **kwargs)
+
+    monkeypatch.setattr(ladder_api, "end_reads", end_spy)
+    monkeypatch.setattr(ladder, "abort_unstarted", abort_spy)
+    assert abort_ladder(client, token_user_1, start["session_id"]).status_code == 200
+    assert in_transaction == [False]
 
 
 async def test_a_tournament_session_is_taken_back_only_while_it_is_that_games(test_user_1):

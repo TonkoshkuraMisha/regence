@@ -393,6 +393,10 @@ ERROR_MESSAGES: dict[str, str] = {
     "tournament_game_not_started": "Start your tournament game from the tournament page",
     "tournament_game_abort_unavailable": "This game can no longer be aborted: another of your games has started since, "
                                          "or it was left too long",
+    # A ladder cancel that names a game whose session is gone (task 39.158): another ladder game started since, or the
+    # session outlived its lifetime - nothing is cancelled, the board keeps the game.
+    "ladder_game_abort_unavailable": "This ladder game can no longer be aborted: another of your ladder games has "
+                                     "started since, or it was left too long",
     "save_id_taken": "This game save belongs to another account",
     # --- game import from other sites (task 24.1) ----------------------------------------------------
     "import_rate_limited": "Too many imports, please try again in {retry_after} s",
