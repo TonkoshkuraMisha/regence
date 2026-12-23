@@ -1,7 +1,9 @@
 # --- FILE: tests/conftest.py ---
 
 import asyncio
+import contextlib
 import os
+from collections.abc import Iterator
 
 # Tests never send events to the real Sentry, even if the developer's .env sets SENTRY_DSN: the environment variable
 # takes precedence over .env and must be set before src.main is imported (init_sentry runs on import).
@@ -18,6 +20,7 @@ os.environ["AC_THRESHOLDS"] = "{}"
 os.environ["SMTP_HOST"] = ""
 
 import pytest  # noqa: E402
+from anyio.abc import BlockingPortal
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -741,9 +744,48 @@ def _health_database_answers(monkeypatch):
     monkeypatch.setattr(main_module, "_check_database", answers)
 
 
+# How long a test request waits for the app's background tasks to finish (SettlingTestClient): far above what queueing
+# a task to the patched broker takes, so only a hung task reaches it - and the test then fails on what it reads.
+BACKGROUND_SETTLE_S = 10.0
+
+
+async def _settle_background_tasks() -> None:
+    """
+    Waits for the tasks task_dispatch started without awaiting them on this request's event loop (and those they start).
+    A task of another loop is not waited for: the test's own loop stands still while the request runs, so such a task
+    could not finish before the timeout, and every request of the test would wait it out.
+    """
+    from src.services import task_dispatch
+
+    loop = asyncio.get_running_loop()
+    while pending := [task for task in task_dispatch._background_tasks if task.get_loop() is loop and not task.done()]:
+        done, _ = await asyncio.wait(pending, timeout=BACKGROUND_SETTLE_S)
+        if not done:
+            return
+
+
+class SettlingTestClient(TestClient):
+    """
+    The app's test client whose every request also lets the tasks the app started in the background finish (task 39.159).
+    A request of a client without a `with` block runs on an event loop of its own that closes after the answer and
+    cancels a task still pending there - the simulation queueing a tournament request starts in the background
+    (task_dispatch.schedule_tournament_simulations_in_background) published nothing in one CI run of train 174, and a
+    test read that race instead of the app's behaviour. In production the server's loop keeps running and the task ends.
+    """
+
+    @contextlib.contextmanager
+    def _portal_factory(self) -> Iterator[BlockingPortal]:
+        with super()._portal_factory() as portal:
+            try:
+                yield portal
+            finally:
+                if self.portal is None:            # the request's own loop: settle before it closes
+                    portal.call(_settle_background_tasks)
+
+
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return SettlingTestClient(app)
 
 
 @pytest.fixture
