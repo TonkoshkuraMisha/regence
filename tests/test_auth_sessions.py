@@ -511,3 +511,19 @@ async def test_one_sign_in_signs_out_only_a_bounded_number_of_surplus_devices(mo
 
     assert len(await redis_module.redis_client.hgetall(auth_sessions._sessions_key(34))) == 5
     assert [await _live(token) for token in tokens[:2]] == [None, None]   # the two least used went
+
+
+def test_a_changed_password_is_the_one_that_signs_in(client):
+    """
+    Cold audit 23.12.2026, task 39.140: the change answered success and stored nothing - spending the reset letters
+    re-read the player under its lock (populate_existing) and, with the sessions' autoflush off, overwrote the new hash
+    with the stored one. Afterwards the new password signs in and the old one is refused.
+    """
+    token = _login(client, "Changer").json()["access_token"]
+    res = client.post("/api/v1/auth/change-password", headers={"Authorization": f"Bearer {token}"},
+                      json={"current_password": PASSWORD, "new_password": "another-secret"})
+    assert res.status_code == 200
+    client.cookies.clear()
+    assert client.post(LOGIN, data={"username": "Changer", "password": "another-secret"}).status_code == 200
+    old = client.post(LOGIN, data={"username": "Changer", "password": PASSWORD})
+    assert old.status_code == 401

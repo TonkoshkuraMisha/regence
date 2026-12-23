@@ -213,9 +213,10 @@ async def test_leaders_skip_cheaters_and_keep_the_best_week_score(db_session, te
 
     from src.services import puzzle_leaders as pl
     today = dt.date(2026, 11, 18)
-    await pl.record_week(db_session, test_user_1.id, 3, 12, today)
-    await pl.record_week(db_session, test_user_1.id, 3, 8, today)      # worse: does not replace
-    await pl.record_week(db_session, test_user_2.id, 3, 30, today)
+    # Each run ends in its own request and commit (puzzles.finish_run); the sessions do not autoflush (task 39.140).
+    for user_id, score in ((test_user_1.id, 12), (test_user_1.id, 8), (test_user_2.id, 30)):   # 8 is worse: kept 12
+        await pl.record_week(db_session, user_id, 3, score, today)
+        await db_session.commit()
     test_user_2.is_cheater = True
     await db_session.commit()
     board = await pl.leaders(db_session, 3, "week", test_user_1.id, today)

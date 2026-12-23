@@ -160,8 +160,10 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 - **← → ↑ ↓ / Home / End** page through the moves of the game.
 - **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
 - **Against a bot**: **Abort game** until your first move in any bot game - casual, ladder or tournament - it is not
-  saved and does not count (a tournament game can be played later). The clock starts with your first move, so a game
-  you have not begun is never lost on time. **Pause** only in a casual game. A game cut short by a reload, a closed page
+  saved and does not count (a tournament game can be played later). A new ladder game started before your first move
+  cancels the old one the same way - also when you play Black and only the bot has moved; started after it, it counts
+  the unfinished game as a loss. The clock starts with your first move, so a game you have not begun is never lost on
+  time. **Pause** only in a casual game. A game cut short by a reload, a closed page
   or a power cut continues when you come back: on your move your clock has kept running, as in a live game; on the
   bot's move neither clock pays for the break - the bot thinks its move again.
 - **Chat** with your opponent (up to 140 characters), or quick phrases that each player sees in their own language. The

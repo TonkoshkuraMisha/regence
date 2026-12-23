@@ -112,7 +112,10 @@ async def abort_ladder_game(user: User = Depends(get_current_user)) -> LadderAbo
 async def start_ladder_game(
         payload: LadderStartRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> LadderStartResponse:
-    """Opens a game with the next opponent. An abandoned started game counts as a loss."""
+    """
+    Opens a game with the next opponent. An abandoned game with a move of the player counts as a loss; one without is
+    cancelled (ladder.forfeit_abandoned, task 44.7).
+    """
     forfeited = await ladder.forfeit_abandoned(db, user)
 
     index, rung = await ladder.current_rung(db, user)
