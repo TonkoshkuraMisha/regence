@@ -512,11 +512,25 @@ async def draw_simul_boards(db: AsyncSession, simul_id: int) -> tuple[int, _Outb
 
 
 async def _close_simul_if_done(db: AsyncSession, simul_id: int, finished_board: int, now: datetime) -> None:
-    """A simul is finished when no other board of it is still being played."""
+    """
+    A simul is finished when no other board of it is still being played. The simul's row is locked before the count
+    (task 39.144): the last two boards ending in parallel transactions - each holding only its own board - each counted
+    the other as still played, and neither closed the simul, so its host was refused a new one (simul_limit) until he
+    ended it by hand. Now the second closer waits for the first to commit, and its count - a new statement under READ
+    COMMITTED - sees the first one's board ended. The lock comes after the board's, as in every path that ends a board
+    (a move, a resignation, the deadline job, the host's end in draw_simul_boards), so none waits on another in a
+    circle. It is FOR NO KEY UPDATE, not FOR UPDATE: the board's second write in this transaction (its game_id) makes
+    PostgreSQL check the board's foreign key to the simul with a key-share lock on the simul's row, which FOR UPDATE
+    conflicts with - two closers each holding that key-share and asking FOR UPDATE deadlocked (the integration test
+    showed it); FOR NO KEY UPDATE still serialises the closers and leaves the key-share alone, as _lock_players does for
+    the players. Pending changes are flushed before the locked re-read, which would drop them otherwise (task 39.150).
+    """
+    await db.flush()
+    simul = (await db.execute(select(Simul).where(Simul.id == simul_id).with_for_update(key_share=True),
+                              execution_options={"populate_existing": True})).scalar_one_or_none()
     playing = await db.scalar(select(func.count()).select_from(CorrespondenceGame).where(
         CorrespondenceGame.simul_id == simul_id, CorrespondenceGame.status == "active",
         CorrespondenceGame.id != finished_board)) or 0
-    simul = await db.get(Simul, simul_id)
     if simul is not None and playing == 0:
         simul.status, simul.finished_at = "finished", now
 

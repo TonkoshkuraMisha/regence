@@ -7,7 +7,9 @@ join, leave, start, cancel - takes the simul's row lock, and opening one takes t
 - two "open a simul" at once: one simul, the other answer simul_limit;
 - the host's end racing a player's resignation (task 45.17 B-6): both lock the board, then the simul, so neither waits
   on the other in a circle - the board keeps whichever ending came first and the simul ends once;
-- a double click on "End the simul": one ends it, the other answers simul_not_running.
+- a double click on "End the simul": one ends it, the other answers simul_not_running;
+- the last two boards ending at once (task 39.144): each counted the other as still played, and neither closed the
+  simul - the closer locks the simul before it counts, so the second counts the first one's board as ended.
 SQLite does not enforce FOR UPDATE, so only these tests prove it. A gate holds each caller after its read until the other
 has read too (up to GATE_S): without the lock both act on the same stale read; with it the second never reaches the gate
 in time and then reads the first one's result.
@@ -34,11 +36,11 @@ pytestmark = [
 GATE_S = 1.0
 
 
-def _gate(monkeypatch, name: str) -> None:
-    """Hold each caller of simuls.<name> after it returns until two callers have arrived (or GATE_S passed)."""
+def _gate(monkeypatch, name: str, module=simuls) -> None:
+    """Hold each caller of <module>.<name> after it returns until two callers have arrived (or GATE_S passed)."""
     arrived: list[int] = []
     both = asyncio.Event()
-    original = getattr(simuls, name)
+    original = getattr(module, name)
 
     async def gated(*args, **kwargs):
         result = await original(*args, **kwargs)
@@ -51,7 +53,7 @@ def _gate(monkeypatch, name: str) -> None:
             pass
         return result
 
-    monkeypatch.setattr(simuls, name, gated)
+    monkeypatch.setattr(module, name, gated)
 
 
 async def _users(pg, *names: str) -> list[int]:
@@ -151,6 +153,21 @@ async def test_the_end_racing_a_resignation_neither_deadlocks_nor_ends_twice(pg)
     first = rows[boards[0]]
     assert (first.result, first.termination) == (("1-0", "resignation") if resigned == "ok" else ("1/2-1/2", "adjudication"))
     assert simul.status == "finished" and simul.finished_at is not None
+
+
+async def test_the_last_two_boards_ending_at_once_close_the_simul(pg, monkeypatch):
+    # Task 39.144: each closer counted the other board as still played (it had not committed yet), so the simul stayed
+    # "running" for good and its host was refused a new one (simul_limit) until he ended it by hand.
+    _gate(monkeypatch, "_close_simul_if_done", module=correspondence)
+    host, a, b = await _users(pg, "simul_host", "simul_a", "simul_b")
+    simul_id, boards = await _running(pg, host, [a, b])
+    outcomes = await asyncio.gather(_call(pg, correspondence.resign, a, boards[0]),
+                                    _call(pg, correspondence.resign, b, boards[1]))
+    assert outcomes == ["ok", "ok"]
+    async with pg() as db:
+        simul = await db.get(Simul, simul_id)
+    assert simul.status == "finished" and simul.finished_at is not None
+    assert await _call(pg, simuls.create, host, boards=4, host_color="white") == "ok"   # the next one opens at once
 
 
 async def test_a_double_click_on_end_ends_the_simul_once(pg):
