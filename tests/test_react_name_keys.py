@@ -21,6 +21,8 @@ NAME_ONLY_KEY = re.compile(
 ALLOWED: dict[str, tuple[int, str]] = {
     "components/Leaderboard.tsx": (1, "the rating list leaves hidden children out (kid_mode.visible_clause), never masks"),
     "components/clubs/ProgressTable.tsx": (1, "a club's own members, shown to its coach by name"),
+    "components/settings/AccountNameField.tsx": (
+        1, "not a list: one hidden field keyed by the signed-in player's own name, so it renews when the account does"),
     "components/social/MessagesPage.tsx": (2, "one conversation per partner; a hidden child is never a partner"),
     "components/social/SocialHeader.tsx": (1, "player search leaves hidden children out (kid_mode.visible_clause)"),
     "components/watch/WatchPage.tsx": (1, "the house bots' games: each bot has one card"),
