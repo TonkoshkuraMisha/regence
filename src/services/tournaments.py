@@ -761,19 +761,22 @@ async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id:
 
     Nothing cancelled is refused with a code, never answered as a cancel (task 39.156: the board shows any success as a
     cancelled game). With no session of this game - the check and the removal are one WATCH, so a session another start
-    wrote meanwhile stays - a game that is closed or not the player's is refused as player_game refuses it, an open one
-    with tournament_game_not_started. A session left for a game that has its result already (it outlived a failed
-    take-back) goes, and the cancel is refused with tournament_game_closed.
+    wrote meanwhile stays - a game that is closed or not the player's is refused as player_game refuses it, a game never
+    started with tournament_game_not_started, and a started one whose session is gone (another game of the player
+    started since, or it outlived its lifetime) with tournament_game_abort_unavailable. A session left for a game that
+    has its result already (it outlived a failed take-back) goes, and the cancel is refused with tournament_game_closed.
     """
     from src.services import ladder
 
     if await ladder.abort_unstarted(user.id, "tournament", tournament_game_id=tournament_game_id) is None:
-        await player_game(db, user, tournament_game_id)
-        raise DomainError("tournament_game_not_started")
+        played = await player_game(db, user, tournament_game_id)
+        if played.game.started_at is None:
+            raise DomainError("tournament_game_not_started")
+        raise DomainError("tournament_game_abort_unavailable")
     reopened = await db.execute(update(TournamentGame).where(TournamentGame.id == tournament_game_id,
                                                              TournamentGame.result.is_(None)).values(started_at=None))
     await db.commit()
-    if not getattr(reopened, "rowcount", 0):
+    if reopened.rowcount != 1:  # type: ignore[attr-defined]
         raise DomainError("tournament_game_closed")
 
 

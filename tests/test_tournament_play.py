@@ -631,7 +631,7 @@ async def test_aborting_a_game_whose_session_outlived_its_result_is_refused_and_
 
 async def test_aborting_a_game_keeps_the_session_of_a_game_started_since(client, token_user_1, test_user_1):
     # Task 39.156: the player started a game of another tournament since; cancelling the first game finds its session
-    # gone - refused (tournament_game_not_started), and the other game keeps its session and stays started.
+    # gone - refused (tournament_game_abort_unavailable, it was started), and the other game keeps its session.
     from src.services import ladder
 
     first = create(client, token_user_1)
@@ -641,6 +641,14 @@ async def test_aborting_a_game_keeps_the_session_of_a_game_started_since(client,
     playing, _, _ = my_game(second)
     assert start(client, token_user_1, second, playing).status_code == 200
     refused = client.post(f"{API}/{first['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
-    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "tournament_game_not_started"
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "tournament_game_abort_unavailable"
     session = await ladder.get_session(test_user_1.id, "tournament")
     assert session is not None and session.tournament_game_id == playing["id"]
+
+
+def test_aborting_a_game_never_started_is_refused_as_not_started(client, token_user_1):
+    # Task 39.156: a cancel of a game the player never started is refused with the code that says to start it.
+    t = create(client, token_user_1)
+    game, _, _ = my_game(t)
+    refused = client.post(f"{API}/{t['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "tournament_game_not_started"

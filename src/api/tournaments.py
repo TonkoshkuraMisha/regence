@@ -387,7 +387,7 @@ async def abort_my_game(tournament_id: RowId, game_id: RowId, db: AsyncSession =
         await service.abort_unstarted_game(db, user, game_id)
     except DomainError as exc:
         raise exc.to_http(status.HTTP_409_CONFLICT) from None
-    return {"aborted": True}
+    return {"aborted": True}                      # always True now; kept for clients that read it (task 39.156)
 
 
 @router.post("/{tournament_id}/withdraw", response_model=TournamentOut)

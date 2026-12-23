@@ -408,7 +408,7 @@ async def test_a_cancel_never_removes_the_session_of_a_game_started_meanwhile(pg
     Task 39.156: a cancel before the first move used to read the player's session, then remove whatever session was
     there. A start of another game writing it in between lost its session to that cancel. The check is now under the
     WATCH the removal runs under: the write fails the WATCH, the fresh read finds another game's session, and the cancel
-    is refused (tournament_game_not_started) with that session kept.
+    is refused (tournament_game_abort_unavailable: the game was started) with that session kept.
     """
     from src.services import ladder
 
@@ -433,7 +433,7 @@ async def test_a_cancel_never_removes_the_session_of_a_game_started_meanwhile(pg
     async with pg() as db:
         with pytest.raises(DomainError) as refused:
             await tournaments.abort_unstarted_game(db, await db.get(User, owner_id), game_id)
-    assert written == [other_game_id] and refused.value.code == "tournament_game_not_started"
+    assert written == [other_game_id] and refused.value.code == "tournament_game_abort_unavailable"
     assert (await ladder.get_session(owner_id, "tournament")).tournament_game_id == other_game_id
 
 

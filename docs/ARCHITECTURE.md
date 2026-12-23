@@ -946,7 +946,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   game" until the player's first move (no result, nothing saved - owner decision of 08.12.2026, task 44.7); a ladder or
   tournament game is cancelled on the server too (`ladder.abort_unstarted`, `tournaments.abort_unstarted_game`: the
   session goes, the tournament game becomes unstarted; `abort_too_late` once the player has moved; a tournament cancel
-  with nothing to cancel is refused with a code - `tournament_game_closed`, `tournament_game_not_started` - since the
+  with nothing to cancel is refused with a code - `tournament_game_closed`, `tournament_game_not_started`,
+  `tournament_game_abort_unavailable` (started, its session gone) - since the
   board shows any success as a cancelled game, and its game check is under the WATCH it removes under, task 39.156). On the left — the "New game" button (a step-by-step window
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
