@@ -340,10 +340,10 @@ async def _family_counts(db: AsyncSession, family_ids: list[int]) -> dict[int, i
 async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = False,
                late_rounds: int | None = None) -> ArenaPlayer:
     """
-    Joining an arena: admission, then the first non-full division (or a new one). Already a participant of any division — their
-    record, without
-    re-checking admission. A finished arena — arena_finished, an arena after the "last start" —
-    arena_pairing_closed. The participant record stores the category rating and the conference at the time of joining.
+    Joining an arena: admission, then the first division with room that is not finished (or a new one, with the root's
+    time, rules and conferences). Already a participant of any division — their record, without re-checking admission.
+    A finished arena — arena_finished, an arena after the "last start" — arena_pairing_closed. The participant record
+    stores the category rating and the conference at the time of joining.
 
     A custom tournament's arena (sprint 47) is entered only through events.join, which checks the audience and passes
     admitted=True (event_entry_only otherwise): it has no divisions - its organiser's cap (events.max_players) is counted
@@ -387,17 +387,25 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
         raise DomainError("event_late_entry_closed", round=late_rounds)
     check_entry(user)
     counts = await _family_counts(db, family_ids)
+    # A division already finished takes no one (task 39.145): a Swiss round finishes one left with fewer than two
+    # players, and a late entrant placed there would never get a game. Read under the root lock as a column query, so a
+    # division finished a moment ago counts even when this session already holds it.
+    finished = set((await db.execute(select(Arena.id).where(
+        Arena.id.in_(family_ids), Arena.finished_at.is_not(None)))).scalars())
     size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
-    target = next((a for a in family if counts.get(a.id, 0) < size), None)
+    target = next((a for a in family if a.id not in finished and counts.get(a.id, 0) < size), None)
     if cap is not None:
         if counts.get(family[0].id, 0) >= cap:
             raise DomainError("event_full", max=cap)
         target = family[0]
     if target is None:
         root = family[0]
+        # Both sides of a conference match (task 39.145): without the opponent conference a match's next division
+        # has no boards.
         target = Arena(schedule_key=None, base_time_ms=root.base_time_ms, increment_ms=root.increment_ms,
                        starts_at=root.starts_at, ends_at=root.ends_at, format=root.format, rounds=root.rounds,
-                       division=family[-1].division + 1, parent_id=root.id, conference=root.conference)
+                       division=family[-1].division + 1, parent_id=root.id, conference=root.conference,
+                       opponent_conference=root.opponent_conference)
         db.add(target)
         await db.flush()
     category = classify_time_control(arena.base_time_ms, arena.increment_ms)
