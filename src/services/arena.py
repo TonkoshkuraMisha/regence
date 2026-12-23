@@ -38,7 +38,8 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
 * divisions: a division holds at most DIVISION_SIZE participants (a Swiss SWISS_DIVISION_SIZE - its round is paired by
   a matching, swiss_pairing.py, task 47.3); the next joiner goes to the first non-full division of the same arena
   that is not finished (its own table, the same time, rules and conferences; task 39.145), and if there is none — to a
-  new one;
+  new one. A full Swiss division takes up to SWISS_DIVISION_SLACK more first, and a division opened before the start
+  takes the latest entrants of the full one with it, so none starts with a single player (task 39.151);
 * "berserk" (task 33.3): before their first move the player takes half the base time without increment; a win brings
   BERSERK_BONUS on top of the regular points (after the "fire" doubling). Unavailable in the fastest bullet without increment
   (base
@@ -96,6 +97,11 @@ DIVISION_SIZE = 500
 # A Swiss division is smaller (owner, 10.12.2026: "better open Swiss 1 and Swiss 2 than hang"): a round of 256 players is
 # paired in about 3 s (swiss_pairing.py, the matching grows with the cube of the field), so the 257th opens division 2.
 SWISS_DIVISION_SIZE = 256
+# A full Swiss division takes this many more players before the next one opens (task 39.151): a division of one player
+# ends at its first round without a game (_open_round). Before the start the overflow waits in the last division and,
+# past the slack, moves on as one block with the next entrant (_swiss_overflow); after it a late entrant takes the slack
+# of any running division. The matching grows with the cube of the field: 272 players cost about a fifth more than 256.
+SWISS_DIVISION_SLACK = 16
 # A draw by agreement before this number of half-moves (20 is 10 moves) brings no points in an arena.
 EARLY_DRAW_PLIES = 20
 # A decisive arena game shorter than this many half-moves is a short game (owner decision 15.12.2026, review finding
@@ -342,7 +348,9 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
                late_rounds: int | None = None) -> ArenaPlayer:
     """
     Joining an arena: admission, then the first division with room that is not finished (or a new one, with the root's
-    time, rules and conferences). Already a participant of any division — their record, without re-checking admission.
+    time, rules and conferences; a full Swiss first takes its slack, and a new division opened before the start takes the
+    full one's overflow with it - _swiss_overflow, task 39.151). Already a participant of any division — their record,
+    without re-checking admission.
     A finished arena — arena_finished, an arena after the "last start" — arena_pairing_closed. The participant record
     stores the category rating and the conference at the time of joining.
 
@@ -388,6 +396,7 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
         raise DomainError("event_late_entry_closed", round=late_rounds)
     check_entry(user)
     counts = await _family_counts(db, family_ids)
+    carried: list[ArenaPlayer] = []
     if cap is not None:
         if counts.get(family[0].id, 0) >= cap:
             raise DomainError("event_full", max=cap)
@@ -395,6 +404,8 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
     else:
         size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
         target = await _division_with_room(db, family, counts, size)
+        if target is None and arena.format == "swiss":
+            target, carried = await _swiss_overflow(db, family, counts, now)
     if target is None:
         root = family[0]
         # Both sides of a conference match (task 39.145): without the opponent conference a match's next division
@@ -405,6 +416,8 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
                        opponent_conference=root.opponent_conference)
         db.add(target)
         await db.flush()
+        for entry in carried:  # the overflow of the full division that has not started moves with this entrant
+            entry.arena_id = target.id
     category = classify_time_control(arena.base_time_ms, arena.increment_ms)
     # The conference is remembered at entry (33.6): a late change of country does not change this arena's standing.
     player = ArenaPlayer(arena_id=target.id, user_id=user.id, rating=user.rating_for(category),
@@ -418,9 +431,10 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
 async def _division_with_room(db: AsyncSession, family: list[Arena], counts: dict[int, int],
                               size: int) -> Arena | None:
     """
-    The first division of an arena family with room that is not finished, or None (task 39.145): a Swiss round
-    finishes a division left with fewer than two players (_open_round), and a late entrant placed there would never
-    get a game. join has already locked the root and read its finished_at. Another division is read with a key-share
+    The first of the given divisions of an arena family (in the order given) with room that is not finished, or None
+    (task 39.145): a Swiss round finishes a division left with fewer than two players (_open_round), and a late entrant
+    placed there would never get a game. join has already locked the root and read its finished_at. Another division is
+    read with a key-share
     lock: a round opening that holds its row (advance_swiss, FOR UPDATE) is waited for and its finish seen, and one
     that comes later waits for this entry and counts it. The entry's foreign key takes the same lock on the division it
     enters anyway, so there the read adds no new wait; a finished division it passes may make it wait for an award
@@ -429,11 +443,46 @@ async def _division_with_room(db: AsyncSession, family: list[Arena], counts: dic
     for division in family:
         if counts.get(division.id, 0) >= size:
             continue
-        if division is not family[0] and await db.scalar(select(Arena.finished_at).where(
+        if division.parent_id is not None and await db.scalar(select(Arena.finished_at).where(
                 Arena.id == division.id).with_for_update(read=True, key_share=True)) is not None:
             continue
         return division
     return None
+
+
+async def _swiss_overflow(db: AsyncSession, family: list[Arena], counts: dict[int, int],
+                          now: datetime) -> tuple[Arena | None, list[ArenaPlayer]]:
+    """
+    Where a Swiss entrant goes when every division that is not finished is full (task 39.151): a new division of one
+    player would end at its first round without a game (_open_round). First the slack - up to SWISS_DIVISION_SLACK more
+    in a division: before the start only in the last one (the earlier ones stay at SWISS_DIVISION_SIZE, keeping their
+    slack for late entrants), after it in any running one, the latest first. Past the slack join opens a new division;
+    if the last division has not opened a round yet, its entries beyond SWISS_DIVISION_SIZE (the latest to join) are
+    returned to move there with the entrant, so no division starts with a single player. Returns (division with slack,
+    []) or (None, entries to move).
+
+    Locks: join holds the root. The last division is locked here (FOR UPDATE) and its round and finish read under that
+    lock, then its entries - the order of withdraw (root, division, entries) - so a round opening (advance_swiss, the
+    division's FOR UPDATE) either commits first, and its seated players stay where they were seated, or waits and pairs
+    only the entries left. A division opened after the start can still end up alone (every running division full past
+    its slack, or a round that opened a moment before): it ends at its first round as before.
+    """
+    started = now >= as_utc(family[0].starts_at)
+    candidates = list(reversed(family)) if started else family[-1:]
+    target = await _division_with_room(db, candidates, counts, SWISS_DIVISION_SIZE + SWISS_DIVISION_SLACK)
+    if target is not None:
+        return target, []
+    last = family[-1]
+    current_round, finished_at = (await db.execute(
+        select(Arena.current_round, Arena.finished_at).where(Arena.id == last.id).with_for_update()
+        .execution_options(populate_existing=True))).one()
+    if finished_at is not None or (current_round or 0) != 0:
+        return None, []
+    beyond = (await db.execute(
+        select(ArenaPlayer).where(ArenaPlayer.arena_id == last.id)
+        .order_by(ArenaPlayer.joined_at, ArenaPlayer.id).offset(SWISS_DIVISION_SIZE).with_for_update()
+        .execution_options(populate_existing=True))).scalars().all()
+    return None, list(beyond)
 
 
 def check_match_entry(arena: Arena, user: User, now: datetime) -> None:
