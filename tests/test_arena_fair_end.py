@@ -102,9 +102,11 @@ async def test_only_a_repeated_short_game_of_a_pair_scores_nothing(db_session, t
         await arena.join(db_session, item, user)
     first = await _game(db_session, item, test_user_1, test_user_2)
     (await db_session.scalar(select(ArenaGame).where(ArenaGame.game_id == first))).white_berserk = True
+    await db_session.flush()        # berserk is its own request in the game; the sessions do not autoflush (39.140)
     await arena.on_game_finished(db_session, first, "1-0", termination="resignation", plies=arena.MIN_DECISIVE_PLIES - 1)
     repeat = await _game(db_session, item, test_user_2, test_user_1)
     (await db_session.scalar(select(ArenaGame).where(ArenaGame.game_id == repeat))).black_berserk = True
+    await db_session.flush()
     await arena.on_game_finished(db_session, repeat, "0-1", termination="checkmate", plies=7)
     dropped = await _game(db_session, item, test_user_1, test_user_2)
     await arena.on_game_finished(db_session, dropped, "1-0", termination="abandoned", plies=4)

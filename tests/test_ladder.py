@@ -6,10 +6,13 @@ Since 18.11 (plan item 7) the ladder holds all bots and archetypes, and progress
 an opponent added below the beaten ones does not push the player back; it is "skipped".
 """
 
+import json
+
 import chess
 import pytest
 
 from src.api.bots import AVAILABLE_BOTS
+from src.db import redis as redis_module
 from src.models.ladder import LadderBeaten
 from src.services import ladder
 from src.services.bots import base as bots_base
@@ -226,12 +229,26 @@ def test_save_must_match_the_open_ladder_game(client, token_user_1, fake_calibra
 
 def test_abandoned_started_game_counts_as_loss(client, token_user_1, fake_calibration):
     start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
-    # The opponent (White) made the first move: the game started, but the player abandoned it.
-    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")
+    # The player (Black) answered the opponent's first move: the game started, and the player abandoned it.
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4", "e7e5", "g1f3"], "black")
 
     restart = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
     assert restart["forfeited"]["counted"] and restart["forfeited"]["delta"] < 0
     assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["games"] == 1
+
+
+def test_a_restart_before_blacks_first_move_forfeits_nothing(client, token_user_1, fake_calibration):
+    """
+    Cold audit 23.12.2026, task 39.142: playing Black, the opponent's first move is not the player's, and by the owner's
+    rule of 08.12.2026 (task 44.7: a game with no move of the player can always be cancelled) a new start then cancels
+    it - as "Cancel" does - instead of taking ladder rating. White in the same place (no move yet) never lost any.
+    """
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")   # only the bot (White) has moved
+
+    restart = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
+    assert restart["forfeited"] is None
+    assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["games"] == 0
 
 
 def test_unstarted_session_can_be_reopened_for_free(client, token_user_1, fake_calibration):
@@ -288,7 +305,7 @@ def test_a_start_retried_after_a_failure_forfeits_the_abandoned_game_once(client
     forfeited the same game again. The session is taken in one step (GETDEL) before the loss is written.
     """
     start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
-    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4", "e7e5", "g1f3"], "black")   # the player moved
 
     def broken(*_args, **_kwargs):
         raise RuntimeError("redis is down")
@@ -322,3 +339,22 @@ def test_a_ladder_game_can_be_aborted_until_the_players_first_move(client, token
     assert late.status_code == 409 and late.json()["detail"]["code"] == "abort_too_late"
     again = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
     assert again["forfeited"]["counted"] is True                                  # leaving after a move is a loss
+
+
+async def test_a_session_written_by_a_newer_release_is_read_without_its_unknown_fields(client, test_user_1,
+                                                                                         token_user_1, fake_calibration):
+    """
+    Task 39.141: during an update the old and the new API serve side by side for seconds. A session the newer one wrote
+    with a field this release does not know (here the time control 39.141 adds) used to fail every read here with a
+    TypeError - a 500 for the player's bot move. The unknown field is dropped and the game goes on.
+    """
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
+    key = ladder._key(test_user_1.id, "ladder")   # the one place the key's format lives: not copied here
+    stored = json.loads(await redis_module.redis_client.get(key))
+    await redis_module.redis_client.set(key, json.dumps({**stored, "base_time_ms": 180_000, "increment_ms": 2_000}))
+
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")   # a bot move request reads and writes
+    session = await ladder.get_session(test_user_1.id)
+    assert session is not None and session.max_ply == 0 and session.rung_key == start["opponent"]["key"]
+    aborted = client.post(f"{API}/ladder/abort", headers=auth(token_user_1))
+    assert aborted.status_code == 200 and aborted.json() == {"aborted": True}
