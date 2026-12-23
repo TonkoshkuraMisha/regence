@@ -6,7 +6,7 @@
 // language, the theme set and the avatar. Section pages are in components/<section>/; a new page is added here
 // as a route and, if it has no parameters, to the ROUTES list of the layout check (e2e/layout.e2e.ts).
 
-import {lazy, Suspense, useState, useRef, useEffect} from 'react';
+import {lazy, Suspense, useCallback, useState, useRef, useEffect} from 'react';
 import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
@@ -78,11 +78,21 @@ function whenIdle(work: () => void): () => void {
 // The board - the lobby, bots and the live game, the largest part of the client - is a chunk of its own as well (task
 // 48.10): a page without a board does not download it on first load. Opened on the board's own addresses (BOARD_PATH),
 // the client starts its download on the first render, alongside the restore of sign-in that every page waits for; any
-// other first page fetches it once the browser is idle (App below).
+// other first page fetches it once that page is shown and the browser is idle (App below).
 const loadChessboard = () => import('./components/Chessboard');
 const Chessboard = lazy(loadChessboard);
 // The addresses that open the board: the home page and an invitation link (/challenge/:inviteCode).
 const BOARD_PATH = /^\/(challenge\/[^/]+\/?)?$/;
+
+/**
+ * Says that the first page's own content is on screen (task 48.10). Rendered inside the routes' Suspense, it commits only
+ * once the page's chunk has loaded, so what is fetched for later - the board, the sign-in window - waits until then
+ * instead of sharing a phone's slow network with the page the player opened.
+ */
+function PageShown({onShown}: { onShown: () => void }) {
+    useEffect(onShown, [onShown]);
+    return null;
+}
 const Profile = lazy(() => import('./components/Profile'));
 const GameViewer = lazy(() => import('./components/GameViewer'));
 const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
@@ -211,12 +221,16 @@ export default function App() {
     // a page refresh, they requested data before the token appeared and got 401: "Time Machine"
     // showed "Failed to load tournaments", the tournament page showed an error, the tournament list stayed empty.
     const [sessionChecked, setSessionChecked] = useState<boolean>(() => auth.getToken() !== null);
-    // A guest will likely sign in: the sign-in window is fetched while the browser is idle (task 48.10). A failed fetch is
-    // harmless here - opening the window loads it again - so it is only logged: as an unhandled rejection it would make
-    // installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69).
-    useEffect(() => (token ? undefined : whenIdle(() => {
+    // The first page's own content is on screen (PageShown inside the routes' Suspense): from then on the chunks a later
+    // step needs are fetched while the browser is idle (task 48.10).
+    const [pageShown, setPageShown] = useState(false);
+    const markPageShown = useCallback(() => setPageShown(true), []);
+    // A guest will likely sign in: the sign-in window is fetched once the page is shown and the browser is idle (task 48.10).
+    // A failed fetch is harmless here - opening the window loads it again - so it is only logged: as an unhandled rejection
+    // it would make installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69).
+    useEffect(() => (token || !pageShown ? undefined : whenIdle(() => {
         loadAuthModal().catch(quietFailure('sign-in window preload'));
-    })), [token]);
+    })), [token, pageShown]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [profileRetry, setProfileRetry] = useState(0);
 
@@ -285,15 +299,16 @@ export default function App() {
     const navigate = useNavigate();
     const location = useLocation();
     // The board's chunk (task 48.10): needed now on the board's own addresses - the routes render only after the restore
-    // of sign-in, and the download runs alongside it - otherwise fetched while the browser is idle, so going to the board
-    // later is instant. A failed fetch is harmless for the same reason as the sign-in window's: opening the board loads it again.
-    const firstPath = useRef(location.pathname);
+    // of sign-in, and the download runs alongside it - otherwise fetched once the first page is shown and the browser is
+    // idle, so going to the board later is instant. A failed fetch is harmless for the same reason as the sign-in
+    // window's: opening the board loads it again.
+    const [boardFirst] = useState(() => BOARD_PATH.test(location.pathname));
     useEffect(() => {
-        const load = () => { loadChessboard().catch(quietFailure('board preload')); };
-        if (!BOARD_PATH.test(firstPath.current)) return whenIdle(load);
-        load();
-        return undefined;
-    }, []);
+        if (boardFirst) loadChessboard().catch(quietFailure('board preload'));
+    }, [boardFirst]);
+    useEffect(() => (boardFirst || !pageShown ? undefined : whenIdle(() => {
+        loadChessboard().catch(quietFailure('board preload'));
+    })), [boardFirst, pageShown]);
     useDocumentTitle();   // the tab title follows the page and the language (task 48.11)
     // Invitation link (/?invite=CODE): the code is remembered, removed from the address, and a guest gets registration opened at once.
     const [inviteCode] = useState(() => new URLSearchParams(location.search).get('invite')?.trim() || undefined);
@@ -659,6 +674,7 @@ export default function App() {
                 ) : (
                 // A page chunk is still downloading: the same quiet empty place as while the session is restored.
                 <Suspense fallback={<div className="flex-1" data-testid="page-loading" aria-busy="true"/>}>
+                <PageShown onShown={markPageShown}/>
                 <Routes>
                     <Route path="/" element={<Chessboard key={boardKey(token)}/>}/>
                     <Route path="/challenge/:inviteCode" element={<Chessboard key={boardKey(token)}/>}/>
