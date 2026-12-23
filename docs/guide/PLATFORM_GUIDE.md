@@ -286,7 +286,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   have one; a second one between them brings no points to either side (a short game the opponent left or lost for fair
   play always counts). **Berserk** before your first move: half the time, no increment, an extra point for a win.
   Swiss arenas are played in rounds; a player still in another game when a round starts loses that round, and the
-  opponent scores as for a bye. The top three get trophies in their profile. A finished arena shows the podium
+  opponent scores as for a bye. A Swiss division holds 256 players and takes up to 16 more before another opens; a
+  division opened before the start takes the latest entrants of the full one with it, so nobody starts alone without a
+  game. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
   draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the

@@ -446,7 +446,8 @@ For each section: what it does → files → where the data comes from → how i
 - **What.** Timed tournaments: a player plays game after game against whoever is also waiting. A win is 2 points, a
   draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds: their
   pairs follow the FIDE Dutch criteria through a maximum weight matching (`swiss_pairing.py`, task 47.3, ADR-010), in
-  a thread (the loop keeps serving, slower for those ~3 s); a Swiss division holds 256 players.
+  a thread (the loop keeps serving, slower for those ~3 s); a Swiss division holds 256 players and up to 16 more
+  (task 39.151).
 - **Pairing on "Play"** (`arena.ready`). The nearest waiting player is tried first; if that opponent cannot start (in
   another game, reserved by a parallel start), the next nearest is tried, up to `MAX_PAIRING_ATTEMPTS`. A player in a
   live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6).
@@ -459,7 +460,9 @@ For each section: what it does → files → where the data comes from → how i
 - **Entry is open to everyone.** Any registered player can enter any arena: there is no threshold of games played and
   no arenas "only up to such-and-such rating" (owner's decision of 17.11.2026) — a beginner may meet the strongest
   player. Only a player with the unfair-play flag is barred. At 500 participants (256 in a Swiss) the next division opens — that is the
-  capacity of the table, not a selection.
+  capacity of the table, not a selection. A full Swiss division takes up to 16 more first, and a division opened before
+  the start takes the latest entrants of the full one with it, so no division starts with a single player, who would
+  get no game (`arena._swiss_overflow`, task 39.151).
 - **Awards** (`arena_awards.py`, the `arena_awards` table): when the results are final, the top three of the table
   (those who played at least one game) receive places — a notification, trophies in the profile, the achievements
   "arena podium finisher" and "arena winner". They are handed out by the scheduled task `arena_awards` every 5 minutes.

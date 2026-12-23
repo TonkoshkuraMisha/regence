@@ -270,6 +270,7 @@ async def test_leaving_a_site_swiss_division_at_the_start_never_deletes_a_seated
     from src.services import arena
 
     monkeypatch.setattr(arena, "SWISS_DIVISION_SIZE", 2)
+    monkeypatch.setattr(arena, "SWISS_DIVISION_SLACK", 0)  # the fourth player opens division 2 (no slack, task 39.151)
     start = datetime.now(UTC) + timedelta(hours=1)
     async with pg() as db:
         root = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=start, ends_at=start + timedelta(hours=2),
@@ -310,6 +311,7 @@ async def test_a_leave_and_a_round_opening_at_once_never_lose_a_seated_player(pg
     from src.services import arena
 
     monkeypatch.setattr(arena, "SWISS_DIVISION_SIZE", 2)
+    monkeypatch.setattr(arena, "SWISS_DIVISION_SLACK", 0)  # the fourth player opens division 2 (no slack, task 39.151)
     start = datetime.now(UTC) + timedelta(hours=1)
     async with pg() as db:
         root = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=start, ends_at=start + timedelta(hours=2),
