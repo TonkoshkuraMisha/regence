@@ -7,7 +7,9 @@ a win on the bot's time is possible only once the bot's base time could have run
 a tournament loss, a ladder game without a climb. Over HTTP plus the pure rules (src/services/ladder.py).
 """
 
+import re
 import time
+from pathlib import Path
 
 import chess
 import pytest
@@ -98,3 +100,118 @@ def test_a_win_on_time_after_the_bots_base_time_counts(client, token_user_1, mon
     saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(
         game, color, opponent, moves_uci=line, termination="timeout", result=win)).json()
     assert saved["tournament_forfeit"] is None
+
+
+# --- the ladder's time control is the server's, kept from the start (task 39.141, step 2) --------------------------
+# The bot's base time a win on its clock is judged by used to come from the save request: a client could play a 3+2 game
+# and claim the bot flagged a second in with base_time_ms=1000. Now the start records the hall's control in the session
+# (no shorter than LADDER_MIN_BASE_MS, the hall's shortest), the save must match it, and a win on time is judged by it.
+
+THREE_TWO = {"base_time_ms": 180_000, "increment_ms": 2_000}
+ONE_ZERO = {"base_time_ms": 60_000, "increment_ms": 0}
+
+
+def _ladder_start(client, token, **control) -> dict:
+    opening = client.post(f"{LADDER}/start", headers=auth(token), json={"color": "white", **control})
+    assert opening.status_code == 200, opening.text
+    return opening.json()["opponent"]
+
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_save_with_another_time_control_than_its_start_is_refused(client, token_user_1):
+    opponent = _ladder_start(client, token_user_1, **THREE_TWO)
+    line = SCHOLARS_MATE[:2]
+    ask_bot(client, token_user_1, line, "white", config=opponent["config"])
+    refused = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout",
+                   base_time_ms=1_000, increment_ms=2_000)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "ladder_game_mismatch"
+    other_increment = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout",
+                           base_time_ms=180_000, increment_ms=0)
+    assert other_increment.status_code == 409 and other_increment.json()["detail"]["code"] == "ladder_game_mismatch"
+
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_win_on_the_bots_time_before_its_kept_base_time_does_not_count(client, token_user_1, monkeypatch):
+    opponent = _ladder_start(client, token_user_1, **ONE_ZERO)
+    line = SCHOLARS_MATE[:2]
+    ask_bot(client, token_user_1, line, "white", config=opponent["config"])
+    monkeypatch.setattr("src.api.bots.wall_clock", lambda: time.time() + 30)
+    outcome = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout", **ONE_ZERO).json()
+    assert not outcome["ladder"]["counted"] and outcome["ladder"]["reason"] == ladder.UNEARNED_TIME_WIN
+
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_win_on_the_bots_time_after_its_kept_base_time_counts(client, token_user_1, monkeypatch):
+    opponent = _ladder_start(client, token_user_1, **ONE_ZERO)
+    line = SCHOLARS_MATE[:2]
+    ask_bot(client, token_user_1, line, "white", config=opponent["config"])
+    monkeypatch.setattr("src.api.bots.wall_clock", lambda: time.time() + 61)
+    outcome = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout", **ONE_ZERO).json()
+    assert outcome["ladder"]["counted"]
+
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_session_without_a_control_never_counts_a_win_on_time_but_counts_a_mate(
+        client, token_user_1, monkeypatch):
+    # A tab opened before the release starts without a control (or the old API rewrote the session during the update):
+    # the bot's base time is unknown, so a win on its clock does not count however late - never judged by the request's.
+    opponent = _ladder_start(client, token_user_1)
+    line = SCHOLARS_MATE[:2]
+    ask_bot(client, token_user_1, line, "white", config=opponent["config"])
+    monkeypatch.setattr("src.api.bots.wall_clock", lambda: time.time() + 3_600)
+    outcome = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout", **THREE_TWO).json()
+    assert not outcome["ladder"]["counted"] and outcome["ladder"]["reason"] == ladder.UNEARNED_TIME_WIN
+    # Any other result of such a session counts as before.
+    opponent = _ladder_start(client, token_user_1)
+    ask_bot(client, token_user_1, SCHOLARS_MATE, "white", config=opponent["config"])
+    mate = save(client, token_user_1, opponent, SCHOLARS_MATE, "white", "1-0", **THREE_TWO).json()
+    assert mate["ladder"]["counted"]
+
+
+@pytest.mark.usefixtures("fake_calibration")
+@pytest.mark.parametrize("control", [
+    {"base_time_ms": 59_999},                                   # shorter than the hall's shortest control
+    {"base_time_ms": 1_000, "increment_ms": 0},
+    {"base_time_ms": 180_000, "increment_ms": -1},
+    {"base_time_ms": 14_400_001},                               # longer than the hall's longest
+    {"base_time_ms": 180_000, "increment_ms": 180_001},
+])
+def test_a_ladder_start_refuses_a_control_the_hall_cannot_set(client, token_user_1, control):
+    refused = client.post(f"{LADDER}/start", headers=auth(token_user_1), json={"color": "white", **control})
+    assert refused.status_code == 422
+
+
+@pytest.mark.usefixtures("fake_calibration")
+async def test_the_kept_time_control_survives_every_session_update(client, test_user_1, token_user_1):
+    # Every bot reply noted is a rewrite of the session (_update, WATCH/MULTI): one that dropped the control would make
+    # no win on the bot's time count again, while every other result still would - unseen (independent review, 39.141).
+    opponent = _ladder_start(client, token_user_1, **THREE_TWO)
+    ask_bot(client, token_user_1, SCHOLARS_MATE[:4], "white", config=opponent["config"])
+    session = await ladder.get_session(test_user_1.id)
+    assert session is not None and session.replies.keys() == {"1", "3"}
+    assert (session.base_time_ms, session.increment_ms) == (180_000, 2_000)
+
+
+def test_the_ladder_control_bounds_are_the_halls():
+    # The ladder start takes exactly the controls the hall can set: a picker widened (a 30-second preset, a longer manual
+    # base) without the server would make the start refuse the player's choice - this test fails first, and the minimum
+    # is then moved on purpose, not by accident.
+    client_src = Path(__file__).resolve().parents[1] / "frontend" / "src"
+    picker = (client_src / "components" / "chessboard" / "TimeControlPicker.tsx").read_text(encoding="utf-8")
+    manual_base = re.search(r"min=\{(\d+)\}\s+max=\{(\d+)\}\s+value=\{manualBaseMinutes\}", picker)
+    manual_inc = re.search(r"min=\{(\d+)\}\s+max=\{(\d+)\}\s+value=\{manualIncSeconds\}", picker)
+    assert manual_base and manual_inc
+    presets = re.findall(r"option\('\w+', ([\d.]+), ([\d.]+)",
+                         (client_src / "config" / "timeControls.ts").read_text(encoding="utf-8"))
+    minutes = [float(base) for base, _ in presets] + [float(manual_base[1]), float(manual_base[2])]
+    seconds = [float(inc) for _, inc in presets] + [float(manual_inc[1]), float(manual_inc[2])]
+    assert min(minutes) * 60_000 == ladder.LADDER_MIN_BASE_MS
+    assert max(minutes) * 60_000 == ladder.LADDER_MAX_BASE_MS
+    assert (min(seconds), max(seconds) * 1000) == (0, ladder.LADDER_MAX_INCREMENT_MS)
+
+
+def test_a_session_written_before_the_control_was_kept_loads_without_one():
+    old = '{"rung_key": "morphy", "color": "white", "started_at": 1000.0, "max_ply": 3}'
+    session = ladder._load(old)
+    assert (session.base_time_ms, session.increment_ms) == (None, None)
+    assert not ladder.time_win_possible(session, session.base_time_ms, now=1000.0 + 86_400)

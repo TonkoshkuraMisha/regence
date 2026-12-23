@@ -114,11 +114,14 @@ export function controlMs(baseMinutes: number, incSeconds: number): { baseMs: nu
     return {baseMs: Math.round(baseMinutes * MS_PER_MINUTE), incrementMs: Math.round(incSeconds * MS_PER_SECOND)};
 }
 
+/** A time control as the server's request fields: the base and the increment per move, whole milliseconds. */
+export type ControlFields = { base_time_ms: number; increment_ms: number };
+
 /**
  * The same control as the server's request fields base_time_ms and increment_ms (task 48.13, step 75): a saved bot game,
- * a private invitation, a custom tournament.
+ * a private invitation, a custom tournament, a ladder game's start (task 39.141).
  */
-export function controlFields(baseMinutes: number, incSeconds: number): { base_time_ms: number; increment_ms: number } {
+export function controlFields(baseMinutes: number, incSeconds: number): ControlFields {
     const {baseMs, incrementMs} = controlMs(baseMinutes, incSeconds);
     return {base_time_ms: baseMs, increment_ms: incrementMs};
 }

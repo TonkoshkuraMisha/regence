@@ -469,12 +469,14 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
 wall_clock = time.time
 
 
-def _counted_game_mark(session: ladder_service.LadderSession | None, payload: BotGameSaveRequest, result: str,
-                       termination: str) -> str | None:
+def _counted_game_mark(session: ladder_service.LadderSession | None, bot_base_ms: int | None,
+                       payload: BotGameSaveRequest, result: str, termination: str) -> str | None:
     """
     Why a counted game (ladder, tournament) is not taken as the board says (task 43.5): a bot move that is not the reply
     the server gave for that position, or the player's win on the bot's time before the bot's base time could have run.
-    None - nothing to mark (or not a counted game).
+    bot_base_ms is that base as the server keeps it (task 39.141): the ladder session's or the tournament game's, never
+    the save request's; None - not kept (a ladder session from before the release). None - nothing to mark (or not a
+    counted game).
     """
     if session is None:
         return None
@@ -482,7 +484,7 @@ def _counted_game_mark(session: ladder_service.LadderSession | None, payload: Bo
         return ladder_service.UNVERIFIED_BOT_MOVE
     player_won = result == (GameResult.WHITE_WINS if payload.player_color == "white" else GameResult.BLACK_WINS)
     if (termination == Termination.TIMEOUT and player_won
-            and not ladder_service.time_win_possible(session, payload.base_time_ms, wall_clock())):
+            and not ladder_service.time_win_possible(session, bot_base_ms, wall_clock())):
         return ladder_service.UNEARNED_TIME_WIN
     return None
 
@@ -868,7 +870,10 @@ async def _bearer_user(request: Request, db: AsyncSession) -> User:
 async def _ladder_game_for_save(
         user: User, payload: BotGameSaveRequest,
 ) -> tuple[ladder_service.LadderSession, int, ladder_service.Rung]:
-    """The open ladder game that the game being saved corresponds to, or 409."""
+    """
+    The open ladder game that the game being saved corresponds to - opponent, colour and the time control it was started
+    with (task 39.141) - or 409.
+    """
     session = await ladder_service.get_session(user.id)
     found = ladder_service.find_rung(session.rung_key) if session else None
     if session is None or found is None:
@@ -876,7 +881,8 @@ async def _ladder_game_for_save(
     _, rung = found
     expected = (rung.key, None) if rung.kind == "historical" else (CUSTOM_BOT_ID, rung.key)
     actual = (payload.bot_id, payload.personality_name if payload.bot_id == CUSTOM_BOT_ID else None)
-    if actual != expected or payload.player_color != session.color:
+    if (actual != expected or payload.player_color != session.color
+            or not ladder_service.control_matches(session, payload.base_time_ms, payload.increment_ms)):
         raise ApiError(409, "ladder_game_mismatch")
     return session, *found
 
@@ -1037,9 +1043,16 @@ async def save_bot_game(
     # A counted game is taken as the board says only if its bot moves are the replies the server gave and a win on the
     # bot's time was possible (task 43.5); otherwise it is marked like a hint - a tournament loss, a ladder game without a
     # climb.
-    counted_session = (ladder_game[0] if ladder_game is not None
-                       else await ladder_service.get_session(user_id, "tournament") if tournament_game is not None else None)
-    server_mark = _counted_game_mark(counted_session, payload, result, termination)
+    # The bot's base a win on its time is judged by is the server's (task 39.141): the ladder session's, kept from its
+    # start, or the tournament game's (the request's control was checked against it above).
+    counted_session: ladder_service.LadderSession | None = None
+    bot_base_ms: int | None = None
+    if ladder_game is not None:
+        counted_session, bot_base_ms = ladder_game[0], ladder_game[0].base_time_ms
+    elif tournament_game is not None:
+        counted_session = await ladder_service.get_session(user_id, "tournament")
+        bot_base_ms = tournament_game.game.base_time_ms
+    server_mark = _counted_game_mark(counted_session, bot_base_ms, payload, result, termination)
     # The standard setup submitted as FEN is not a "custom position".
     start_fen = None if is_standard_start(final_board) else final_board.root().fen()
     payload = payload.model_copy(update={"result": result, "termination": termination, "start_fen": start_fen})
