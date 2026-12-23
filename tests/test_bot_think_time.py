@@ -13,9 +13,12 @@ its start - the pause did not know the clock. The rules proved here:
 - the owner's rule: the stronger the bot, the rarer its loss on time - gradually, a strong bot's rare in every
   control - and the weakest about as often as people;
 - the limit of a shortest move: in sudden death a long enough game runs any clock out, longer than nearly all the
-  people's games.
+  people's games;
+- task 39.139: over the positions of a game (seeded random play, many captures on offer) the weakest bot runs out no
+  more often than people of its band, and no position, book or not, makes a pause longer than a free move's.
 The randomness is seeded; a simulated game is a run of think_ms calls with the client's clock arithmetic, as long as a
-game of the people of the bot's band in that pool (their lengths in the data).
+game of the people of the bot's band in that pool (their lengths in the data); its moves are free ones unless the test
+gives it the positions of a game.
 """
 
 import bisect
