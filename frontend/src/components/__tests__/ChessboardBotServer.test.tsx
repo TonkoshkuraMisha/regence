@@ -36,6 +36,8 @@ const FOOLS_MATE_REPLIES = [{uci: 'f7f6', san: 'f6'}, {uci: 'g7g5', san: 'g5'}];
 interface ServerStub {
     /** The thinking time the server names with each bot move, ms (10 by default). */
     thinkingMs?: number;
+    /** Runs while a bot move request is being answered (task 39.148: the wall clock is set back meanwhile). */
+    duringMove?: () => void;
     saveGame?: () => Response | Promise<Response>;
     drawOffer?: () => Response | Promise<Response>;
 }
@@ -54,6 +56,7 @@ async function startBotGame(replies: Array<{ uci: string; san: string }>, server
         if (url.includes('/bots/move')) {
             const reply = replies[Math.min(call, replies.length - 1)];
             call += 1;
+            server.duringMove?.();
             return json({...reply, fen_after: '', source: 'book', comment: '', thinking_time_ms: server.thinkingMs ?? 10});
         }
         if (url.includes('/profile/me')) return json({id: 1, username: 'TestPlayer', blitz_rating: 1500});
@@ -337,5 +340,21 @@ describe('the bot\'s "thinking" mark (task 45.19, E-8)', {timeout: SLOW_FLOW_TIM
         expect(pieceAt('d4')).not.toBeNull();
         expect(pieceAt('d2')).toBeNull();
         expect(pieceAt('e7')).not.toBeNull();
+    });
+});
+
+describe('the bot\'s pause and the wall clock (task 39.148)', {timeout: SLOW_FLOW_TIMEOUT_MS}, () => {
+    it('a system clock set back during the request does not stretch the bot\'s pause', async () => {
+        // The pause is the server's thinking time less the request's own time. Measured by the wall clock, a clock set
+        // back 20 s during the request made it 21 s instead of 1 s - while the bot's own clock kept running.
+        await startBotGame(FOOLS_MATE_REPLIES, {thinkingMs: 1_000, duringMove: () => vi.setSystemTime(Date.now() - 20_000)});
+        await playMove('e2', 'e4');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1_500);
+        });
+        const pieceAt = (square: string) => boardCell(square).querySelector('img')?.getAttribute('alt') ?? null;
+        expect(screen.queryByText('thinking about the move…')).toBeNull();
+        expect(pieceAt('f6')).not.toBeNull();
+        expect(pieceAt('f7')).toBeNull();
     });
 });

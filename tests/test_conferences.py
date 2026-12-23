@@ -236,6 +236,33 @@ async def test_only_conferences_with_eight_players_show_in_the_cup(client, db_se
     assert page["min_players"] == service.MIN_CONFERENCE_PLAYERS
 
 
+async def test_the_arena_page_counts_a_conference_match_as_the_conference_page_does(client, db_session):
+    """
+    Cold audit 23.12.2026, task 39.143: the arena page (match_view) summed every player's points and heads, while the
+    conference page (conferences.matches) leaves out a player marked for unfair play and a closed account (_counted) -
+    the two pages showed different scores, even different winners, for one match. Both now give the same numbers.
+    """
+    match = Arena(base_time_ms=300_000, increment_ms=3_000, format="match", rounds=2, conference="central",
+                  opponent_conference="eastern", starts_at=NOVEMBER - timedelta(hours=1),
+                  ends_at=NOVEMBER + timedelta(hours=1))
+    db_session.add(match)
+    honest, cheater, closed = (await _players(db_session, 1, "UA", "fair"), await _players(db_session, 1, "UA", "cheat"),
+                               await _players(db_session, 1, "UA", "gone"))
+    rival = await _players(db_session, 1, "IN", "rival")
+    cheater[0].is_cheater = True
+    closed[0].deletion_requested_at = NOVEMBER
+    db_session.add_all([ArenaPlayer(arena_id=match.id, user_id=user.id, rating=1500, score=score,
+                                    conference=conferences.conference_of(user.country))
+                        for user, score in ((honest[0], 2), (cheater[0], 40), (closed[0], 20), (rival[0], 4))])
+    await db_session.commit()
+
+    page = client.get(f"/api/v1/arenas/{match.id}").json()["match"]
+    listed = next(m for m in await conferences.matches(db_session, None, NOVEMBER) if m["arena_id"] == match.id)
+    assert (page["home_score"], page["guest_score"]) == (listed["home_score"], listed["guest_score"]) == (1, 2)
+    assert (page["home_players"], page["guest_players"]) == (1, 1)
+    assert page["home_players"] + page["guest_players"] == listed["players"]
+
+
 async def test_a_cheater_adds_nothing_to_the_cup_or_a_conference_match(client, db_session, monkeypatch):
     """
     Task 45.3 (finding B-3 of the second cold pass): the arena's conference table left a player marked for unfair play

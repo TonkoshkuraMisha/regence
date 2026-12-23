@@ -663,7 +663,9 @@ export function useBotGame({
         let delayTimer: ReturnType<typeof setTimeout> | null = null;
         setIsBotThinking(true);
         const botName = botNameParam(activeBot);
-        const requestStartedAt = Date.now();
+        // The request's own time comes off the bot's pause; measured on the monotonic clock, as the game clocks are -
+        // a wall clock set back during the request used to stretch the pause by as much (task 39.148).
+        const requestStartedAt = performance.now();
         const custom = activeBot === 'custom' ? customOpponentRef.current : null;
         const botColor = otherColor(myColor);
         const clock = botClock(clockTermsRef.current, botColor, clocksRef.current[botColor]);
@@ -707,7 +709,7 @@ export function useBotGame({
                 const data = await response.json();
                 if (isCancelled) return;
 
-                const remainingDelay = botMoveDelayMs(data.thinking_time_ms, Date.now() - requestStartedAt);
+                const remainingDelay = botMoveDelayMs(data.thinking_time_ms, performance.now() - requestStartedAt);
 
                 delayTimer = setTimeout(() => {
                     if (isCancelled) return;

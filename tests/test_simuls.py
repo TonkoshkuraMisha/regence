@@ -147,3 +147,38 @@ async def test_only_the_host_ends_a_simul_and_only_a_running_one(client, token_u
 
 async def _user_id(db_session, username: str) -> int:
     return int(await db_session.scalar(select(User.id).where(User.username == username)))
+
+
+async def test_a_block_set_after_joining_keeps_the_entrant_off_the_boards(client, token_user_1, token_user_2, db_session):
+    """
+    Cold audit 23.12.2026, task 39.147: join refuses a player with a block between them and the host, but start did not
+    look again - an entrant who blocked the host after joining, or whom the host blocked, still got a board with them.
+    Such an entrant now leaves the simul at the start, is not told of it, and a start left with nobody is refused.
+    """
+    third = await _third(db_session)
+    fourth_user = User(username="player4", hashed_password="x")
+    db_session.add(fourth_user)
+    await db_session.commit()
+    fourth = create_user_token(fourth_user)
+    simul = client.post(API, json={"boards": 3, "color": "white"}, headers=_auth(token_user_1)).json()
+    for token in (token_user_2, third, fourth):
+        assert client.post(f"{API}/{simul['id']}/join", headers=_auth(token)).json()["joined"]
+    assert client.post("/api/v1/messages/block/player1", headers=_auth(third)).status_code == 200   # blocks the host
+    assert client.post("/api/v1/messages/block/player4", headers=_auth(token_user_1)).status_code == 200  # the host blocks
+
+    started = client.post(f"{API}/{simul['id']}/start", headers=_auth(token_user_1)).json()
+    assert started["status"] == "running" and [b["opponent"] for b in started["boards"]] == ["player2"]
+    assert started["players"] == 1   # the two entrants with a block left the simul
+    told = (await db_session.execute(select(Notification.user_id).where(Notification.kind == "simul_started"))).scalars()
+    assert set(told) == {await _user_id(db_session, "player2")}
+
+
+async def test_a_start_with_every_entrant_blocked_is_refused(client, token_user_1, token_user_2):
+    simul = client.post(API, json={"boards": 2, "color": "black"}, headers=_auth(token_user_1)).json()
+    assert client.post(f"{API}/{simul['id']}/join", headers=_auth(token_user_2)).json()["joined"]
+    assert client.post("/api/v1/messages/block/player1", headers=_auth(token_user_2)).status_code == 200
+
+    refused = client.post(f"{API}/{simul['id']}/start", headers=_auth(token_user_1))
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "simul_empty"
+    still = client.get(f"{API}/{simul['id']}", headers=_auth(token_user_1)).json()
+    assert still["status"] == "open" and still["players"] == 1 and still["entrants"] == ["player2"]

@@ -195,11 +195,21 @@ async def _host_simul(db: AsyncSession, host: User, simul_id: int) -> Simul:
 
 
 async def start(db: AsyncSession, host: User, simul_id: int) -> JsonObject:
-    """The host starts: one board per player, the host's colour on all of them; the players are told."""
+    """
+    The host starts: one board per player, the host's colour on all of them; the players are told. An entrant with a
+    block between them and the host in either direction - set after they joined, which join refuses - leaves the simul
+    instead of getting a board (cold audit 23.12.2026, task 39.147: join checked blocks, start did not).
+    """
     simul = await _host_simul(db, host, simul_id)
     entries = await _entries(db, simul.id)
-    if not entries:
-        raise DomainError("simul_empty")
+    blocked = await contact_rules.blocked_among(db, host.id, [entry.user_id for entry in entries])
+    staying = [entry for entry in entries if entry.user_id not in blocked]
+    if not staying:
+        raise DomainError("simul_empty")   # nothing is deleted: the simul stays open with its entries as they were
+    for entry in entries:
+        if entry.user_id in blocked:
+            await db.delete(entry)
+    entries = staying
     start_fen = correspondence_rules.board_of("").fen()
     for entry in entries:
         white, black = (host.id, entry.user_id) if simul.host_color == "white" else (entry.user_id, host.id)
