@@ -207,7 +207,9 @@ async def test_a_start_landing_before_the_withdrawal_locks_the_game_makes_it_a_r
         client, token_user_1, test_user_1, db_session, monkeypatch):
     # Task 39.146: the withdrawal decided "started or not" from a read without the game's lock, so a start (one
     # conditional UPDATE, task 45.17 B-7) landing in between gave an unrated loss for a game the player had started.
-    # Here the start's UPDATE lands right after the withdrawal's read, in its own transaction.
+    # Here the start's UPDATE lands right after the withdrawal's read, in the withdrawal's own session but not
+    # synchronised into its rows - they stay stale, as another transaction's commit would leave them. Lock contention
+    # itself is proved on a real PostgreSQL (tests/integration/test_tournament_races.py).
     before, games = await _rating(db_session, test_user_1.id)
     t = create(client, token_user_1, WEAK)
     game, _, _ = my_game(t)

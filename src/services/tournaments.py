@@ -751,10 +751,13 @@ async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None
     the order of every rated save (the player, the tournament, the game), so a save or a confirmed restart of the same
     game waits for the withdrawal and then finds the game closed. Each game is decided under its own lock: a start that
     landed after the games were read (one conditional UPDATE, start_player_game) makes it a rated loss. The fair-play
-    session is cleared after the commit.
+    session is cleared after the commit; a Redis failure there is logged, not answered as an error - the withdrawal is
+    done, and the session ends with its TTL.
     """
     from src.services import ladder
 
+    # Locked even when no game of the player was started: the order (the player, the tournament, the game) must be the
+    # same on every path, or a rated save holding the player's row and this withdrawal holding the tournament deadlock.
     rated = await locked_rated_user(db, user.id)
     await db.refresh(tournament, with_for_update=True)
     if tournament.status != "active" or tournament.withdrawn_at is not None:
@@ -763,12 +766,17 @@ async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None
     mine = next((seat for seat, p in seats.items() if p.user_id == user.id), None)
     tournament.withdrawn_at = _now()
     # Each pass writes a result to one of the player's games (the advance itself loses their games of new rounds), so
-    # the loop ends when none is left or the tournament has finished.
+    # the loop ends when none is left or the tournament has finished: a tournament has finitely many games, and a game
+    # coming up a second time - its loss did not stick - stops it instead of spinning with every lock held.
+    written: set[int] = set()
     while tournament.status == "active":
         game = next((g for g in await games_of(db, tournament.id, fresh=True)
                      if g.result is None and mine in (g.white_seat, g.black_seat)), None)
         if game is None:
             break
+        if game.id in written:
+            raise RuntimeError(f"withdraw: tournament game {game.id} is still open after its loss was written")
+        written.add(game.id)
         await db.refresh(game, with_for_update=True)
         color: Literal["white", "black"] = "white" if game.white_seat == mine else "black"
         if game.started_at is not None:
@@ -778,4 +786,8 @@ async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None
         else:
             await _write_result(db, tournament, game, loss_for(color))
     await db.commit()
-    await ladder.clear_session(user.id, "tournament")
+    try:
+        await ladder.clear_session(user.id, "tournament")
+    except RedisError:
+        logger.exception("tournament %s: the fair-play session of user %s not cleared after the withdrawal",
+                         tournament.id, user.id)

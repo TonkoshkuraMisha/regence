@@ -20,7 +20,7 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from src.core.errors import DomainError
 from src.models.arena import Arena, ArenaGame, ArenaPlayer
@@ -243,15 +243,23 @@ async def test_a_withdrawal_racing_a_restart_of_its_started_game_ends_every_game
     at_read, restarted = asyncio.Event(), asyncio.Event()
     real, held = tournaments.games_of, []
 
+    async def restart_waits_on_a_lock() -> bool:
+        async with pg() as probe:
+            return bool(await probe.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                                                " AND datname = current_database()")))
+
     async def holding_the_read(db, tid, **kwargs):
         rows = await real(db, tid, **kwargs)
-        if not held:  # the withdrawal's first read of the games: the restart runs now, unless something holds it
+        if not held:
+            # The withdrawal's first read of the games: it goes on only once the restart has finished (nothing held
+            # it - the old order) or is seen waiting on a row lock (the withdrawal holds the player's row) - never on
+            # a timer, so a slow restart cannot make the test pass without the race.
             held.append(1)
             at_read.set()
-            try:
-                await asyncio.wait_for(restarted.wait(), 1.0)
-            except TimeoutError:
-                pass
+            deadline = asyncio.get_running_loop().time() + 10
+            while not restarted.is_set() and not await restart_waits_on_a_lock():
+                assert asyncio.get_running_loop().time() < deadline, "the restart neither finished nor waited"
+                await asyncio.sleep(0.05)
         return rows
 
     monkeypatch.setattr(tournaments, "games_of", holding_the_read)
