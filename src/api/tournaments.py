@@ -189,6 +189,19 @@ async def owned(db: AsyncSession, tournament_id: int, user: User) -> Tournament:
     return tournament
 
 
+async def owned_game(db: AsyncSession, tournament_id: int, game_id: int, user: User) -> Tournament:
+    """
+    The player's own tournament and one of its games, checked before anything acts on the game (task 39.160): a game id
+    of another tournament - even another of the player's own - is refused as an unknown tournament is (404
+    tournament_not_found). The start used to check only after starting, so such a request started the game and opened
+    its fair-play session, then answered 404; the cancel did not check at all.
+    """
+    tournament = await owned(db, tournament_id, user)
+    if await db.scalar(select(TournamentGame.tournament_id).where(TournamentGame.id == game_id)) != tournament_id:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "tournament_not_found")
+    return tournament
+
+
 @router.post("", response_model=TournamentOut, status_code=status.HTTP_201_CREATED,
              dependencies=[Depends(rate_limit("tournament_create", "RATE_LIMIT_TOURNAMENT_CREATE", code="rate_limited",
                                               window_setting="RATE_LIMIT_TOURNAMENT_CREATE_WINDOW_S"))])
@@ -359,14 +372,12 @@ async def start_my_game(
     is forfeit: a client from before 41.41 knows nothing of already_started and would start a fresh game the server accepts
     - it keeps the old rule instead.
     """
-    await owned(db, tournament_id, user)
+    await owned_game(db, tournament_id, game_id, user)
     try:
         started = await service.start_player_game(db, user, game_id, forfeit=if_started == "forfeit")
     except DomainError as exc:
         not_found = exc.code == "tournament_not_found"
         raise exc.to_http(status.HTTP_404_NOT_FOUND if not_found else status.HTTP_409_CONFLICT) from None
-    if started.played.tournament.id != tournament_id:
-        raise ApiError(status.HTTP_404_NOT_FOUND, "tournament_not_found")
     if started.forfeited:
         await _schedule_bot_games(db, started.played.tournament)
     await db.refresh(started.played.game)
@@ -383,7 +394,7 @@ async def abort_my_game(tournament_id: RowId, game_id: RowId, db: AsyncSession =
     tournament_game_not_started (never started), tournament_game_abort_unavailable (started, its session gone) or
     tournament_game_closed - a 200 always means the game was cancelled.
     """
-    await owned(db, tournament_id, user)
+    await owned_game(db, tournament_id, game_id, user)
     try:
         await service.abort_unstarted_game(db, user, game_id)
     except DomainError as exc:

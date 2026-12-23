@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 import chess
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from src.models.tournament import TournamentGame
 from tests.bot_script import ask_tournament_bot
@@ -671,3 +671,56 @@ def test_aborting_a_game_never_started_is_refused_as_not_started(client, token_u
     game, _, _ = my_game(t)
     refused = client.post(f"{API}/{t['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "tournament_game_not_started"
+
+
+async def test_a_start_through_another_tournaments_address_starts_nothing(client, db_session, token_user_1, test_user_1):
+    # Task 39.160: a game id of one of the player's tournaments sent with the address of another of their tournaments
+    # was started - the game claimed, its fair-play session opened - and only then refused with 404.
+    from src.services import ladder
+
+    first, second = create(client, token_user_1), create(client, token_user_1)
+    game, _, _ = my_game(first)
+    refused = client.post(f"{API}/{second['id']}/games/{game['id']}/start", headers=auth(token_user_1))
+    assert refused.status_code == 404 and refused.json()["detail"]["code"] == "tournament_not_found"
+    assert await db_session.scalar(select(TournamentGame.started_at).where(TournamentGame.id == game["id"])) is None
+    assert await ladder.get_session(test_user_1.id, "tournament") is None
+
+
+async def test_a_cancel_through_another_tournaments_address_cancels_nothing(client, token_user_1, test_user_1):
+    # Task 39.160: the cancel did not check the game's tournament at all.
+    from src.services import ladder
+
+    first, second = create(client, token_user_1), create(client, token_user_1)
+    game, _, _ = my_game(first)
+    assert start(client, token_user_1, first, game).status_code == 200
+    refused = client.post(f"{API}/{second['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
+    assert refused.status_code == 404 and refused.json()["detail"]["code"] == "tournament_not_found"
+    session = await ladder.get_session(test_user_1.id, "tournament")
+    assert session is not None and session.tournament_game_id == game["id"]
+
+
+async def test_the_cancel_ends_its_reads_before_the_redis_work(client, monkeypatch, token_user_1):
+    # Task 39.160: the route's checks read the database; the cancel's WATCH runs with that read transaction ended, so no
+    # pool connection is held during the Redis round trips.
+    from src.services import ladder
+    from src.services import tournaments as service
+
+    t = create(client, token_user_1)
+    game, _, _ = my_game(t)
+    assert start(client, token_user_1, t, game).status_code == 200
+    request_db: list = []
+    in_transaction: list[bool | None] = []
+    real_end, real_abort = service.end_reads, ladder.abort_unstarted
+
+    async def end_spy(db):
+        request_db.append(db)
+        await real_end(db)
+
+    async def abort_spy(*args, **kwargs):
+        in_transaction.append(request_db[-1].in_transaction() if request_db else None)
+        return await real_abort(*args, **kwargs)
+
+    monkeypatch.setattr(service, "end_reads", end_spy)
+    monkeypatch.setattr(ladder, "abort_unstarted", abort_spy)
+    assert client.post(f"{API}/{t['id']}/games/{game['id']}/abort", headers=auth(token_user_1)).status_code == 200
+    assert in_transaction == [False]
