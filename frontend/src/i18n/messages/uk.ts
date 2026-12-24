@@ -2474,6 +2474,8 @@ export const uk: Messages = {
         examAgain: 'Пройти ще раз',
         examResult: 'Розв\'язано {score} з {total}.',
         examBest: 'Найкращий результат перевірки: {score} з {total}.',
+        patterns: 'Конструкції',
+        puzzles: 'Задач: {count}',
     },
     classics: {
         title: 'Партії майстрів із поясненнями',

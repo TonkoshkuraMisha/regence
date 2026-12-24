@@ -249,6 +249,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
   its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
   studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**.
+  The mating patterns course (`/learn/mates`) shows each of its twenty patterns as a card with the mate it is named for
+  (from its first demonstration, seen from the side that mates), a one-line description and the number of puzzles, with
+  a bar of the completed patterns; the final test has its own part below.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).

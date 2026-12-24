@@ -2440,6 +2440,8 @@ export const en = {
         examAgain: 'Take it again',
         examResult: '{score} of {total} solved.',
         examBest: 'Best test result: {score} of {total}.',
+        patterns: 'Patterns',
+        puzzles: 'Puzzles: {count}',
     },
     classics: {
         title: 'Master games explained',

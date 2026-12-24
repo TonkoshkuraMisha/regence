@@ -23,7 +23,8 @@
 // config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --full (the whole page, not only the window: a catalogue of
 // position cards, owner request of 24.12.2026), --done (lesson ids the player has completed, comma-separated: GET
 // /learn/progress answers them, so the catalogues mark them). The replaced answers are the minimum the game page reads at start
-// (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
+// (auth refresh, the profile, my-active, the lobby lists) and the mating course overview of /learn/mates; every other API
+// call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {chromium} from '@playwright/test';
@@ -152,6 +153,31 @@ const LINES = ['Привіт', 'Як твої справи?', 'в мене вс�
 const HISTORY = LINES.map((text, i) => ({sender: i % 2 ? GAME.white_username : GAME.black_username, text,
     timestamp: 1796848000000 + i * 1000}));
 
+/** The mating course overview (GET /puzzles/course/mates, task 48.31): the server's answer from the open puzzle database
+ * of a dev install, where two patterns have no puzzles yet (their "soon" cards). */
+const MATE_COURSE = {tasks: 10, exam_size: 10, exam_minutes: 10, constructions: [
+    {code: 'back_rank_mate', available: 10, preview: {fen: '8/8/8/1P6/8/6pk/8/2r3K1 w - - 0 68', color: 'black'}},
+    {code: 'corridor_mate', available: 10, preview: {fen: '6rk/p5p1/7R/P7/8/4p1P1/1Bn4P/6K1 b - - 0 36', color: 'white'}},
+    {code: 'smothered_mate', available: 10, preview: {fen: '1Qb1kb1r/3ppppp/8/1N2P3/1p6/5N2/PP2nPPP/5RKR w k - 1 18', color: 'black'}},
+    {code: 'arabian_mate', available: 10, preview: {fen: 'r4r1k/pp1b3R/3p1Np1/4p3/2B1P3/8/PPP2PP1/2K5 b - - 0 24', color: 'white'}},
+    {code: 'anastasia_mate', available: 10, preview: {fen: 'r4r2/pbp1Nppk/np1p4/6pQ/4P3/P1qP4/2P4P/2KR1B1R b - - 3 18', color: 'white'}},
+    {code: 'hook_mate', available: 10, preview: {fen: 'rn3r2/5pkR/1q2pNp1/p2pP1P1/b1pP4/2P5/1P3PP1/R1B1K3 b Q - 0 24', color: 'white'}},
+    {code: 'epaulette_mate', available: 10, preview: {fen: '5rkr/ppp1R3/6Qp/2bP2p1/7P/6q1/PP2RPP1/6K1 b - - 5 27', color: 'white'}},
+    {code: 'dovetail_mate', available: 10, preview: {fen: 'r1b2rk1/pppp1ppp/8/8/3bP1P1/2NP2KP/PPP1Nq2/R2Q1B1R w - - 3 14', color: 'black'}},
+    {code: 'queen_kiss_mate', available: 10, preview: {fen: 'r4rk1/5pb1/p2p3p/3P3N/4P1Q1/Pp1P1N2/1q3PP1/K6R w - - 0 28', color: 'black'}},
+    {code: 'opera_mate', available: 10, preview: {fen: '6k1/pp4Np/3Q4/2p3p1/2P5/1P2P1Pb/P2R3P/5rK1 w - - 0 30', color: 'black'}},
+    {code: 'boden_mate', available: 10, preview: {fen: 'rnbqk1nr/pppp1ppp/4p3/8/5PPb/8/PPPPP2P/RNBQKBNR w KQkq - 1 4', color: 'black'}},
+    {code: 'double_bishop_mate', available: 10, preview: {fen: '2kr2n1/B1pbq3/Bp1p1p2/3P4/4P3/2N2R2/PPP5/2K4N b - - 1 21', color: 'white'}},
+    {code: 'legal_mate', available: 0, preview: null},
+    {code: 'greco_mate', available: 10, preview: {fen: '6k1/1r3p2/3B2pp/2pP3q/1P1bPP2/r5P1/2QN2P1/4RR1K w - - 1 29', color: 'black'}},
+    {code: 'damiano_mate', available: 10, preview: {fen: '8/8/8/6p1/2p2q1p/6kQ/6P1/6K1 b - - 11 68', color: 'white'}},
+    {code: 'lolli_mate', available: 10, preview: {fen: '6kr/r2q1pQ1/2p1bPp1/1p5p/2nP1B2/p1P4P/2B2RP1/5RK1 b - - 7 38', color: 'white'}},
+    {code: 'pillsbury_mate', available: 0, preview: null},
+    {code: 'morphy_mate', available: 10, preview: {fen: 'r3k1r1/5p1p/p3pQ2/1pq5/8/3B4/PPP3bP/R4R1K w q - 0 20', color: 'black'}},
+    {code: 'blackburne_mate', available: 10, preview: {fen: 'rn1q1rk1/p1ppb2B/1p2p3/4B1N1/3P2p1/2P1P2P/PP1K1P2/R2Q3b b - - 0 13', color: 'white'}},
+    {code: 'vukovic_mate', available: 10, preview: {fen: '8/8/3p2p1/P1p5/8/1R3nk1/1P3r2/2R2K2 w - - 9 48', color: 'black'}},
+]};
+
 const browser = await chromium.launch();
 const context = await browser.newContext({viewport: {width: Number(opt.width), height: Number(opt.height)},
     deviceScaleFactor: Number(opt.scale)});
@@ -164,6 +190,7 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
+        '/puzzles/course/mates': MATE_COURSE,
         '/learn/progress': opt.done.split(',').filter(Boolean).map((lesson_id) => ({lesson_id, step: 0, steps_total: 1,
             completed: true, exam_score: null, exam_total: null})),
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},

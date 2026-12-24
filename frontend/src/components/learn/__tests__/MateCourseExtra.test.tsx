@@ -13,7 +13,9 @@ const TASK = {
     id: 11, fen: '4r1k1/5ppp/8/8/8/8/3R1PPP/3R2K1 b - - 0 1', first_move: 'e8e2', rating: 1000,
     themes: ['back_rank_mate'], color: 'white', solution_length: 2, course: 'back_rank_mate', index: 0,
 };
-const ONE_TASK_OVERVIEW = {tasks: 1, exam_size: 1, exam_minutes: 10, constructions: [{code: 'back_rank_mate', available: 1}]};
+const ONE_TASK_OVERVIEW = {tasks: 1, exam_size: 1, exam_minutes: 10, constructions: [
+    {code: 'back_rank_mate', available: 1, preview: {fen: '4R1k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 3', color: 'white'}},
+]};
 const cell = (name: string) => document.querySelector(`[data-square="${name}"]`) as HTMLElement;
 
 async function play(from: string, to: string) {
