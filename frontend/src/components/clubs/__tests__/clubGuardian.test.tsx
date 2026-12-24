@@ -7,6 +7,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ClubJoinPage} from '../ClubJoinPage';
 import {ClubGuardianPage} from '../ClubGuardianPage';
 import {setToken} from '../../../services/authToken';
+import {setKidModeOn} from '../../../services/kidMode';
 
 const CARD = {id: 7, name: 'Kyiv juniors', about: '', coach: 'coach', students: 3, is_coach: false, listed: false};
 
@@ -34,7 +35,10 @@ function renderAt(path: string) {
 }
 
 beforeEach(() => setToken('jwt'));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    setKidModeOn(false);
+});
 
 describe('club guardian consent', () => {
     it('a child is told the letter went to the guardian', async () => {
@@ -50,6 +54,8 @@ describe('club guardian consent', () => {
     });
 
     it('a request still waiting says so instead of the join button', async () => {
+        // A child's request: the page reads kid mode since task 39.173 (with it off, the player's own join brings it back).
+        setKidModeOn(true);
         stub(() => ({body: {...CARD, joined: false, pending_guardian: true}}));
         renderAt('/clubs/join/ABCD2345');
         expect(await screen.findByTestId('club-guardian-waiting')).toBeInTheDocument();

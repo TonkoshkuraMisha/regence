@@ -24,7 +24,8 @@
 // position cards, owner request of 24.12.2026), --done (lesson ids the player has completed, comma-separated: GET
 // /learn/progress answers them, so the catalogues mark them), --kid (the player is in kid mode: the pages that hide what the
 // server refuses a child, task 39.171). The replaced answers are the minimum the game page reads at start (auth refresh, the
-// profile, my-active, the lobby lists), the club list and catalogue, a club the player coaches (/clubs/7), the team league
+// profile, my-active, the lobby lists), the club list and catalogue (two clubs whose membership waits for the guardian, task
+// 39.173), a club the player coaches (/clubs/7), the invite page of a request that waits (/clubs/join/WAIT2345), the team league
 // and no team of one's own; every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -148,7 +149,14 @@ const ME = {id: 1, username: 'KarpovMisha356', blitz_rating: 1379, bullet_rating
 const MY_CLUB = {id: 7, name: 'Kyiv juniors', about: 'Tuesdays and Thursdays', coach: 'KarpovMisha356', students: 2,
     is_coach: true, listed: false, public: false, members: ['Morphy_fan', 'Tal1960'], max_students: 60, max_items: 12,
     invite_code: 'ABCD2345', assignments: []};
-const MY_CLUBS = {coached: [MY_CLUB], joined: [], max_clubs: 5};
+/** Two clubs where the player's membership waits for the guardian's consent (task 39.173). */
+const WAITING_CLUBS = [
+    {id: 12, name: 'Lviv knights', about: 'Saturday mornings', coach: 'Morphy_fan', students: 8, is_coach: false, listed: false},
+    {id: 13, name: 'Odesa sea school', about: '', coach: 'Tal1960', students: 14, is_coach: false, listed: true},
+];
+const MY_CLUBS = {coached: [MY_CLUB], joined: [], pending: WAITING_CLUBS, max_clubs: 5};
+/** The invite page of a club whose request already waits for the guardian. */
+const WAITING_PREVIEW = {...WAITING_CLUBS[0], joined: false, pending_guardian: true};
 const GAME = {active: true, game_id: 77, color: 'white', state_version: 10, is_rated: true, fen: '',
     pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7',
     white_username: 'KarpovMisha356', white_rating: 1379, black_username: 'Kosh_from_Vorlon', black_rating: 1345,
@@ -172,7 +180,7 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
-        '/clubs': MY_CLUBS, '/clubs/catalog': {clubs: []}, '/clubs/7': MY_CLUB,
+        '/clubs': MY_CLUBS, '/clubs/catalog': {clubs: []}, '/clubs/7': MY_CLUB, '/clubs/join/WAIT2345': WAITING_PREVIEW,
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},
         '/learn/progress': opt.done.split(',').filter(Boolean).map((lesson_id) => ({lesson_id, step: 0, steps_total: 1,

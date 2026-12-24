@@ -471,7 +471,10 @@ site has checked, and only after the guardian opens the link in a letter to the 
 "I agree"; until then the coach does not see
 the child. If kid mode is turned on for an account that is already in clubs, the child leaves every club at once, whoever
 the coach, until the guardian agrees again by the link in a letter for each club; with a new guardian code the letters
-come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
+come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. The clubs
+page lists such clubs under "Waiting for the guardian's consent". From there a child sends the guardian the letter again
+(also for a club whose coach the site has not checked), and a player whose kid mode is off comes back with one button.
+Either can withdraw the request. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
 (Settings → E-mail), and signing a child up with Google does not take the child's Google address. Setting a guardian
 code on an existing account unlinks the address linked before it (the child may have linked their own); the guardian
 then links theirs with the code. A forgotten guardian

@@ -40,6 +40,12 @@ coach's list, table and homework at once. The guardian gets a letter per club (a
 the address the switch left, or, when a guardian code set with it forgot that address, once the guardian confirms their
 own. Nothing is deleted; with kid mode off again a membership still waiting comes back by the player's own join (the
 invite link), as a join request does.
+
+Waiting memberships (task 39.173). The player's list shows them apart (mine: "pending"), so a child sees which clubs wait
+for the guardian. From there the player acts on the membership by the club's id (rejoin), not only by the invite link:
+in kid mode it sends the guardian a new letter - also for an unchecked coach's club, as the guardian's answer does not
+check the coach again either - and with kid mode off it brings the membership back at once. Only the player's own
+membership: rejoin never adds one, so it opens no club without its code.
 Accounts waiting for deletion are left out of the student lists. Tables clubs, club_members, club_assignments
 (src/models/club.py); routes src/api/clubs.py; the account export and deletion handle the rows (src/services/account.py).
 """
@@ -208,14 +214,22 @@ def _assignment(row: ClubAssignment) -> JsonObject:
             "created_at": _iso(row.created_at)}
 
 
+async def _member_clubs(db: AsyncSession, user_id: int, *, waiting: bool) -> list[Club]:
+    """The clubs of the player's memberships, oldest first: the real ones, or those waiting for the guardian."""
+    return list((await db.execute(select(Club).join(ClubMember, ClubMember.club_id == Club.id)
+                                  .where(ClubMember.user_id == user_id, ClubMember.pending_guardian.is_(waiting))
+                                  .order_by(ClubMember.id))).scalars().all())
+
+
 async def mine(db: AsyncSession, user: User) -> JsonObject:
-    """The clubs the player leads and the clubs the player studies in, oldest first."""
+    """
+    The clubs the player leads, the clubs the player studies in and (task 39.173) the clubs where the player's membership
+    waits for the guardian's consent - a child's request, or one kid mode turned on holds - oldest first.
+    """
     coached = (await db.execute(select(Club).where(Club.coach_id == user.id).order_by(Club.id))).scalars().all()
-    joined = (await db.execute(select(Club).join(ClubMember, ClubMember.club_id == Club.id)
-                               .where(ClubMember.user_id == user.id, ClubMember.pending_guardian.is_(False))
-                               .order_by(ClubMember.id))).scalars().all()
     return {"coached": [await _card(db, club, user) for club in coached],
-            "joined": [await _card(db, club, user) for club in joined]}
+            "joined": [await _card(db, club, user) for club in await _member_clubs(db, user.id, waiting=False)],
+            "pending": [await _card(db, club, user) for club in await _member_clubs(db, user.id, waiting=True)]}
 
 
 async def _clubs_coached(db: AsyncSession, coach_id: int) -> int:
@@ -355,14 +369,27 @@ async def join_listed(db: AsyncSession, user: User, club_id: int) -> JsonObject:
     return await _admit(db, club, user)
 
 
-async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
+async def rejoin(db: AsyncSession, user: User, club_id: int) -> JsonObject:
+    """
+    The player acts on their own membership that waits for the guardian, from the list of the player's clubs (task
+    39.173), by the rules of a join (_admit): in kid mode a new letter goes to the guardian; with kid mode off the
+    membership becomes a real one and the coach is told; one already real gives the club page. No membership of the
+    player - club_not_found: the club's id alone opens no club.
+    """
+    return await _admit(db, await _club(db, club_id), user, waiting_only=True)
+
+
+async def _admit(db: AsyncSession, club: Club, user: User, *, waiting_only: bool = False) -> JsonObject:
     """
     Add the player to the club's students under the limits and blocks, and tell the coach. A player in kid mode joins
     only the club of a coach the owner has checked (club_coach_not_verified otherwise, task 41.11) and (task
     36.2b) is added as pending and a letter goes to the guardian's address instead: the answer is
     {"pending_guardian": True, "club_id", "club", "email"} (the masked address) and the coach learns nothing yet.
-    Whether the player is in kid mode is read under a lock (task 39.165), so kid mode turned on at the same moment cannot
-    leave a membership it never saw.
+    A membership that already waits only asks the guardian again, whoever the coach (task 39.173): it is a request the
+    check passed or one kid mode turned on holds whoever the coach (task 39.165), and the guardian's answer does not check
+    the coach again either. waiting_only (rejoin): only such a membership of the player - none, or one withdrawn
+    meanwhile, is club_not_found, never a new join. Whether the player is in kid mode is read under a lock (task 39.165),
+    so kid mode turned on at the same moment cannot leave a membership it never saw.
     """
     if club.coach_id == user.id:
         raise DomainError("own_club")
@@ -371,14 +398,9 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
     existing = await _member(db, club_id, user_id)
     if existing is not None and not existing.pending_guardian:
         return await view(db, club_id, user)
+    if waiting_only and existing is None:
+        raise DomainError("club_not_found")
     await _lock_club(db, club_id)
-    if existing is not None:
-        # Read again under the lock (review of 39.93): the guardian may have confirmed it, a parallel join may have, or the
-        # child may have left meanwhile - the row read above would be stale.
-        existing = await db.scalar(select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id)
-                                   .execution_options(populate_existing=True))
-        if existing is not None and not existing.pending_guardian:
-            return await view(db, club_id, user)
     # The player read again, the row held FOR SHARE until the commit (task 39.165): kid mode turned on at this moment
     # either committed before - and this join takes the child's path, to the address that switch left - or waits for this
     # join and then holds the membership it adds (hold_for_kid_mode).
@@ -387,6 +409,18 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
     if fresh is None:
         raise DomainError("club_not_found")
     user = fresh
+    if existing is not None:
+        # Read again under the locks (review of 39.93), the row itself locked (task 39.173, as confirm_guardian does, task
+        # 39.98): the guardian may have confirmed it, a parallel join may have, or the player may have withdrawn it - the
+        # row read above would be stale, and confirming a withdrawn one failed with StaleDataError. A withdrawal still
+        # running is waited for; one that came first leaves no row. The player's row is locked first, as in
+        # hold_for_kid_mode, so the two never wait on each other in a cycle.
+        existing = await db.scalar(select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id)
+                                   .with_for_update().execution_options(populate_existing=True))
+        if existing is not None and not existing.pending_guardian:
+            return await view(db, club_id, user)
+        if existing is None and waiting_only:
+            raise DomainError("club_not_found")
     if len(await _students(db, club_id)) >= club_rules.MAX_STUDENTS:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     refusal = await contact_rules.block_refusal(db, user.id, club.coach_id, "club_join_closed")
@@ -397,10 +431,12 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
         # child follows - the rule of every personal invitation to or from a child (src/services/contact_rules.py).
         raise DomainError("club_join_closed")
     if user.kid_mode:
-        # A child joins only the club of a coach the owner has checked (task 41.11, owner decision P4).
-        coach = await db.get(User, club.coach_id)
-        if coach is None or coach.coach_verified_at is None:
-            raise DomainError("club_coach_not_verified")
+        if existing is None:
+            # A child's new request goes only to the club of a coach the owner has checked (task 41.11, owner decision
+            # P4); a membership that already waits only asks the guardian again (task 39.173, see the docstring).
+            coach = await db.get(User, club.coach_id)
+            if coach is None or coach.coach_verified_at is None:
+                raise DomainError("club_coach_not_verified")
         return await _ask_guardian(db, club, user, existing)
     if existing is not None:
         # A request that waited for the guardian while kid mode was on, which is now off (the guardian's code): the

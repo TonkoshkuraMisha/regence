@@ -2,8 +2,10 @@
 // club with the consent note and joins by the code; the coach's club page shows the invite code, the progress table
 // counted by the course facts and gives a homework picked from the catalogue; a student sees checks on done exercises.
 // Club pages (26.2): the list shows the public catalogue, an outsider sees the public page of a listed club and joins.
+// Waiting memberships (39.173): the list shows them apart; a child sends the guardian the letter again, a player whose kid
+// mode is off comes back, either withdraws the request; the invite page of a waiting request does the same.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ClubsPage} from '../ClubsPage';
@@ -11,7 +13,7 @@ import {ClubJoinPage} from '../ClubJoinPage';
 import {ClubPage} from '../ClubPage';
 import {setToken} from '../../../services/authToken';
 import {setKidModeOn} from '../../../services/kidMode';
-import type {ClubProgress, ClubView} from '../../../services/clubs';
+import type {ClubCard, ClubProgress, ClubView} from '../../../services/clubs';
 
 const CLUB: ClubView = {
     id: 7, name: 'Kyiv juniors', about: '', coach: 'coach', students: 1, is_coach: true, listed: false, public: false,
@@ -85,6 +87,62 @@ describe('ClubsPage', () => {
         expect(screen.queryByTestId('club-form')).toBeNull();
         expect(screen.getByTestId('club-join-form')).toBeInTheDocument();
     });
+
+    const WAITING = {...CLUB, id: 12, name: 'Lviv knights', is_coach: false};
+    const SENT = {pending_guardian: true, club_id: 12, club: 'Lviv knights', email: 'f***@example.org'};
+    const mineWith = (pending: ClubCard[]) => (url: string, method: string) => (
+        method === 'POST' ? SENT : url.endsWith('/catalog') ? {clubs: []} : {coached: [], joined: [], pending, max_clubs: 5});
+
+    it('lists the clubs that wait for the guardian, and a child sends the letter again (task 39.173)', async () => {
+        setKidModeOn(true);
+        const calls = stub(mineWith([WAITING]));
+        renderAt('/clubs');
+        const section = await screen.findByTestId('clubs-waiting');
+        expect(section).toHaveTextContent('Waiting for the guardian’s consent');
+        expect(section).toHaveTextContent('If the letter is lost, send it again.');
+        // Not a link: the club page opens only once the membership is real.
+        expect(within(section).getByTestId('club-card-12').closest('a')).toBeNull();
+        expect(screen.getByTestId('club-rejoin-12')).toHaveTextContent('Send the letter again');
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('club-rejoin-12'));
+        });
+        expect(calls.find((c) => c.method === 'POST')?.url).toMatch(/\/clubs\/12\/rejoin$/);
+        expect(screen.getByTestId('club-guardian-sent')).toHaveTextContent('f***@example.org');
+    });
+
+    it('with kid mode off the player comes back to a waiting club and lands on its page (task 39.173)', async () => {
+        stub((url, method) => (method === 'POST' ? {...WAITING, members: ['ann', 'me']}
+            : url.endsWith('/clubs/12') ? {...WAITING, members: ['ann', 'me']} : mineWith([WAITING])(url, 'GET')));
+        renderAt('/clubs');
+        expect(await screen.findByTestId('clubs-waiting')).toHaveTextContent('you can come back to these clubs yourself');
+        expect(screen.getByTestId('club-rejoin-12')).toHaveTextContent('Come back');
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('club-rejoin-12'));
+        });
+        expect(await screen.findByTestId('club-page')).toBeInTheDocument();
+    });
+
+    it('withdrawing a waiting request asks the server and drops the club from the list (task 39.173)', async () => {
+        let pending: ClubCard[] = [WAITING];
+        const calls = stub((url, method) => {
+            if (method === 'DELETE') pending = [];
+            return mineWith(pending)(url, 'GET');
+        });
+        renderAt('/clubs');
+        await screen.findByTestId('clubs-waiting');
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('club-withdraw-12'));
+        });
+        expect(calls.find((c) => c.method === 'DELETE')?.url).toMatch(/\/clubs\/12\/membership$/);
+        expect(screen.queryByTestId('clubs-waiting')).toBeNull();
+    });
+
+    it('an API older than this client (no "pending") still shows the page', async () => {
+        stub((url) => (url.endsWith('/catalog') ? {clubs: []} : {coached: [], joined: [], max_clubs: 5}));
+        renderAt('/clubs');
+        expect(await screen.findByTestId('club-join-form')).toBeInTheDocument();
+        expect(screen.queryByTestId('clubs-waiting')).toBeNull();
+    });
 });
 
 describe('ClubJoinPage', () => {
@@ -93,6 +151,32 @@ describe('ClubJoinPage', () => {
             : url.includes('/join/') ? {...CLUB, is_coach: false, joined: false} : {...CLUB, is_coach: false}));
         renderAt('/clubs/join/ABCD2345');
         expect(await screen.findByText('Kyiv juniors')).toBeInTheDocument();
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('club-join-confirm'));
+        });
+        expect(calls.find((c) => c.method === 'POST')?.body).toEqual({code: 'ABCD2345'});
+    });
+
+    const WAITING_PREVIEW = {...CLUB, is_coach: false, joined: false, pending_guardian: true};
+    const SENT = {pending_guardian: true, club_id: 7, club: 'Kyiv juniors', email: 'f***@example.org'};
+
+    it('a child whose request waits sends the guardian the letter again (task 39.173)', async () => {
+        setKidModeOn(true);
+        const calls = stub((_url, method) => (method === 'POST' ? SENT : WAITING_PREVIEW));
+        renderAt('/clubs/join/ABCD2345');
+        expect(await screen.findByTestId('club-guardian-waiting')).toBeInTheDocument();
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('club-ask-again'));
+        });
+        expect(calls.find((c) => c.method === 'POST')?.body).toEqual({code: 'ABCD2345'});
+        expect(screen.getByTestId('club-guardian-sent')).toHaveTextContent('f***@example.org');
+    });
+
+    it('with kid mode off a request that still waits is joined like any other (task 39.173)', async () => {
+        const calls = stub((_url, method) => (method === 'POST' ? {...CLUB, is_coach: false} : WAITING_PREVIEW));
+        renderAt('/clubs/join/ABCD2345');
+        expect(await screen.findByTestId('club-join-confirm')).toBeInTheDocument();
+        expect(screen.queryByTestId('club-guardian-waiting')).toBeNull();
         await act(async () => {
             fireEvent.click(screen.getByTestId('club-join-confirm'));
         });
