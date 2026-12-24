@@ -2,6 +2,8 @@
 A child joins a coaching club only with a guardian's consent (task 36.2b, owner paper 09, A2/A3): the request is pending,
 a letter with a one-time link goes to the account's confirmed address, the coach neither sees the child nor is told until
 the guardian opens the link; a child account without a confirmed address is refused; an adult joins at once as before.
+At the guardian's answer the club must still take the child: places, a coach who became a hidden child, and a block
+either way set while the letter waited (task 39.167).
 """
 
 import re
@@ -11,7 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from src.models.club import ClubMember
-from src.models.social import Follow, Notification
+from src.models.social import Block, Follow, Notification
 from src.services import mailer
 
 API = "/api/v1/clubs"
@@ -236,6 +238,36 @@ async def test_the_guardian_cannot_bring_a_child_to_a_coach_who_became_a_hidden_
     assert not await _coach_told(db_session)
     # The coach follows the child: the same link lets the child in.
     db_session.add(Follow(follower_id=test_user_1.id, followee_id=test_user_2.id))
+    await db_session.commit()
+    assert client.post(f"{API}/guardian-confirm", json={"token": token}).status_code == 200
+    assert await _coach_told(db_session)
+
+
+@pytest.mark.parametrize("blocker", ["child", "coach"])
+async def test_a_block_set_while_the_letter_waited_stops_the_guardian(client, db_session, letters, blocker, test_user_1,
+                                                                       token_user_1, token_user_2, test_user_2):
+    """
+    Task 39.167 (cold audit 24.12): the guardian's link counted only the club's places, so a block between the child and
+    the coach set while the letter waited let the child in anyway. Now a block either way stops the link as a closed club
+    does (club_join_closed: the guardian learns neither who blocked nor that anyone did). The request stays pending, the
+    link stays usable and the coach is told nothing; with the block lifted the same link lets the child in.
+    """
+    await _kid(db_session, test_user_2)
+    club = _club(client, token_user_1)
+    assert client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2)).status_code == 200
+    blocker_id, blocked_id = ((test_user_2.id, test_user_1.id) if blocker == "child" else (test_user_1.id, test_user_2.id))
+    block = Block(blocker_id=blocker_id, blocked_id=blocked_id)
+    db_session.add(block)
+    await db_session.commit()
+    token = re.search(r"token=([\w-]+)", letters[0][2]).group(1)
+
+    closed = client.post(f"{API}/guardian-confirm", json={"token": token})
+    assert (closed.status_code, closed.json()["detail"]["code"]) == (403, "club_join_closed")
+    member = await db_session.scalar(select(ClubMember).where(ClubMember.user_id == test_user_2.id)
+                                     .execution_options(populate_existing=True))
+    assert member is not None and member.pending_guardian is True
+    assert not await _coach_told(db_session)
+    await db_session.delete(block)
     await db_session.commit()
     assert client.post(f"{API}/guardian-confirm", json={"token": token}).status_code == 200
     assert await _coach_told(db_session)
