@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from src.core.errors import DomainValueError
+from src.core.security import create_user_token
 from src.models.correspondence import CorrespondenceGame
 from src.models.game import Game
 from src.models.social import Block, Notification
@@ -200,6 +201,53 @@ async def test_a_stranger_cannot_send_a_child_a_personal_challenge(client, token
     allowed = client.post(f"{API}/challenges", json={"opponent": "player2", "days": 3, "color": "white"},
                           headers=_auth(token_user_1))
     assert allowed.status_code == 200
+
+
+async def test_a_challenge_by_name_is_checked_again_when_it_is_accepted(client, db_session, token_user_1, token_user_2,
+                                                                       test_user_1, test_user_2):
+    """
+    Task 39.164 (cold audit 24.12): the rule of personal invitations holds at the answer too, as for direct challenges
+    (task 51.5). A stranger's challenge waits and the addressee turns kid mode on: accepting it is refused
+    (challenge_closed) and no game starts; once the child follows the author, the same challenge is accepted. The other
+    way round, an author who turned kid mode on and does not follow the addressee cannot be accepted either. An open
+    challenge stays public: a child accepts a stranger's open challenge as before.
+    """
+    third = User(username="player3", hashed_password="x")
+    db_session.add(third)
+    await db_session.commit()
+    token_user_3 = create_user_token(third)
+
+    def challenge(token, opponent=None):
+        body = {"days": 3, "color": "white"} | ({"opponent": opponent} if opponent else {})
+        response = client.post(f"{API}/challenges", json=body, headers=_auth(token))
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+
+    def accept(token, challenge_id):
+        return client.post(f"{API}/challenges/{challenge_id}/accept", headers=_auth(token))
+
+    async def games() -> int:
+        return len((await db_session.execute(select(CorrespondenceGame.id))).all())
+
+    to_child = challenge(token_user_1, "player2")
+    from_child = challenge(token_user_2, "player3")
+    test_user_2.kid_mode = True
+    await db_session.commit()
+
+    for token, waiting in ((token_user_2, to_child), (token_user_3, from_child)):
+        closed = accept(token, waiting)
+        assert closed.status_code == 403 and closed.json()["detail"]["code"] == "challenge_closed", closed.text
+    assert await games() == 0
+    # The child follows both: the same challenges are accepted.
+    for name in ("player1", "player3"):
+        assert client.post(f"/api/v1/social/follow/{name}", headers=_auth(token_user_2)).status_code == 200
+    assert accept(token_user_2, to_child).status_code == 200
+    assert accept(token_user_3, from_child).status_code == 200
+    assert await games() == 2
+
+    # An open challenge is public, like a lobby seek: the child accepts a stranger's (player1 unfollowed).
+    assert client.delete("/api/v1/social/follow/player1", headers=_auth(token_user_2)).status_code in (200, 204)
+    assert accept(token_user_2, challenge(token_user_1)).status_code == 200
 
 
 def test_the_reminder_task_is_scheduled():
