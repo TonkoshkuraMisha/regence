@@ -32,7 +32,7 @@ from src.services.attachments import POST_KINDS, build_attachment, clean_text, h
 # Maximum length of a post and comment text in characters (the excess is truncated).
 BODY_MAX = 2000
 COMMENT_MAX = 500
-# How many posts one feed page returns and how many comments are shown on a post.
+# How many posts one feed page returns and how many comments are shown on a post: its newest ones (task 39.168).
 PAGE = 20
 COMMENTS_PAGE = 100
 
@@ -184,9 +184,11 @@ def _comment_view(c: PostComment, author: User | None, viewer: User | None, post
 
 async def comments(db: AsyncSession, post_id: int, viewer: User | None) -> list[JsonObject]:
     """
-    Comments on a post from oldest to newest, no more than COMMENTS_PAGE. A comment held back by the filter is visible only to
-    its author; comments of deleted accounts are not shown, nor those of players the viewer blocked (cold audit 10.12,
-    task 39.66: the feed hid their posts but showed their comments).
+    The newest COMMENTS_PAGE comments on a post, from oldest to newest: a long thread shows where it goes on, the comment a
+    notification points to included (cold audit 24.12, task 39.168: the first COMMENTS_PAGE were shown, and no newer one
+    ever appeared though the counter and the author's notification counted it). A comment held back by the filter is
+    visible only to its author; comments of deleted accounts are not shown, nor those of players the viewer blocked (cold
+    audit 10.12, task 39.66: the feed hid their posts but showed their comments).
     """
     post = await _post(db, post_id, viewer)
     blocked = select(Block.blocked_id).where(Block.blocker_id == (viewer.id if viewer else 0))
@@ -195,8 +197,8 @@ async def comments(db: AsyncSession, post_id: int, viewer: User | None) -> list[
                                     PostComment.author_id.not_in(blocked),
                                     or_(User.kid_mode.is_(False), User.id == (viewer.id if viewer else 0)),
                                     or_(PostComment.held.is_(False), PostComment.author_id == (viewer.id if viewer else 0)))
-                             .order_by(PostComment.id).limit(COMMENTS_PAGE))).all()
-    return [_comment_view(c, u, viewer, post) for c, u in rows]
+                             .order_by(PostComment.id.desc()).limit(COMMENTS_PAGE))).all()
+    return [_comment_view(c, u, viewer, post) for c, u in reversed(rows)]
 
 
 async def add_comment(db: AsyncSession, post_id: int, viewer: User, body: str | None,
