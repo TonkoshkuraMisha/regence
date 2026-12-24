@@ -98,5 +98,25 @@
       "en": "The exchange is the difference in value between a rook and a minor piece, a bishop or a knight. To win the exchange is to take a rook for a minor piece. Sometimes a player gives the exchange on purpose, for an attack or a lasting positional gain.",
       "uk": "Якість — різниця в цінності між турою й легкою фігурою, слоном чи конем. Виграти якість — взяти туру за легку фігуру. Іноді якість віддають навмисно — заради атаки чи тривалої позиційної переваги."
     }
+  },
+  "promotion": {
+    "name": {
+      "en": "Promotion",
+      "uk": "Перетворення"
+    },
+    "text": {
+      "en": "A pawn that reaches the last rank is promoted: it is replaced at once by a queen, a rook, a bishop or a knight of its own colour, as the player chooses. Most often it becomes a queen; a weaker piece is chosen when a queen would give stalemate or a knight gives a decisive check.",
+      "uk": "Пішак, що дійшов до останньої горизонталі, перетворюється: його одразу замінюють ферзем, турою, слоном чи конем свого кольору — на вибір гравця. Найчастіше обирають ферзя; слабшу фігуру — коли ферзь дав би пат або коли кінь оголошує вирішальний шах."
+    }
+  },
+  "blockade": {
+    "name": {
+      "en": "Blockade",
+      "uk": "Блокада"
+    },
+    "text": {
+      "en": "A blockade is a piece standing on the square in front of an enemy pawn, most often a passed or isolated one, so that the pawn cannot advance. The knight is the best blockader: it keeps working from that square, while a queen there is easily driven away.",
+      "uk": "Блокада — фігура на полі перед пішаком суперника, найчастіше прохідним чи ізольованим, яка не дає йому просунутися. Найкращий блокувальник — кінь: з цього поля він і далі діє, а ферзя там легко прогнати."
+    }
   }
 }

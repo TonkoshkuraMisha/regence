@@ -77,6 +77,18 @@ describe('The glossary page', () => {
         expect(scrolled.mock.contexts).toContain(zugzwang);
         expect(screen.getByTestId('glossary-term-opposition')).not.toHaveAttribute('aria-current');
     });
+
+    it('a malformed address neither breaks the page nor marks a term', () => {
+        openAt('/learn/glossary#100%');
+        expect(screen.getByTestId('glossary-page')).toBeInTheDocument();
+        expect(document.querySelector('[aria-current="true"]')).toBeNull();
+    });
+
+    it('defines a blockade and promotion in words of their own, not with the puzzle advice', () => {
+        openAt('/learn/glossary');
+        expect(screen.getByTestId('glossary-term-blockade')).toHaveTextContent(/^BlockadeA blockade is a piece standing on the square in front of an enemy pawn/);
+        expect(screen.getByTestId('glossary-term-promotion')).toHaveTextContent('a queen, a rook, a bishop or a knight');
+    });
 });
 
 describe('The terms of a lesson', () => {

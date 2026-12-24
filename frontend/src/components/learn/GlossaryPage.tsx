@@ -17,7 +17,8 @@ import {Glyph, Page, PageHeader, Section} from '../ui';
 /** The glossary page: the parts, and the terms of each part in alphabetical order. */
 export function GlossaryPage() {
     const {t, language} = useI18n();
-    const target = decodeURIComponent(useLocation().hash.replace(/^#/, ''));
+    // The anchors are plain ASCII ids, so the hash is compared as it is: decoding it could throw on a malformed escape.
+    const target = useLocation().hash.slice(1);
     const parts = useMemo(() => {
         const collator = new Intl.Collator(language);
         return TERM_GROUPS.map((group) => ({

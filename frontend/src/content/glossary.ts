@@ -38,7 +38,8 @@ export const CHESS_TERMS: ChessTerm[] = [
     {id: 'stalemate', group: 'rules', basics: ['special']},
     {id: 'castling', group: 'rules', basics: ['special']},
     {id: 'en_passant', group: 'rules', basics: ['special']},
-    {id: 'promotion', group: 'rules', theme: 'promotion', basics: ['special'], lessons: ['tactics-promotion']},
+    // Promotion and blockade are themes, but their theme texts are puzzle advice, not definitions: they keep texts of their own.
+    {id: 'promotion', group: 'rules', basics: ['special'], lessons: ['tactics-promotion']},
     {id: 'perpetual_check', group: 'rules', theme: 'perpetual_check', lessons: ['tactics-save-the-game']},
     {id: 'fork', group: 'tactics', theme: 'fork', lessons: ['tactics-double-attack']},
     {id: 'pin', group: 'tactics', theme: 'pin', lessons: ['tactics-pin']},
@@ -61,7 +62,7 @@ export const CHESS_TERMS: ChessTerm[] = [
     {id: 'bad_bishop', group: 'strategy', theme: 'bad_bishop', lessons: ['strategy-bad-bishop']},
     {id: 'bishop_pair', group: 'strategy', theme: 'bishop_pair'},
     {id: 'fianchetto', group: 'strategy'},
-    {id: 'blockade', group: 'strategy', theme: 'blockade', lessons: ['tactics-blockade']},
+    {id: 'blockade', group: 'strategy', lessons: ['tactics-blockade']},
     {id: 'prophylaxis', group: 'strategy', theme: 'prophylaxis', lessons: ['strategy-worst-piece']},
     {id: 'tempo', group: 'strategy', lessons: ['tactics-tempo-gain']},
     {id: 'exchange', group: 'strategy', lessons: ['strategy-positional-sacrifice']},
