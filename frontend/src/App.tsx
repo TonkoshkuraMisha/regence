@@ -97,6 +97,7 @@ const MateCoursePage = lazy(() => import('./components/learn/MateCourse').then((
 const MateExamPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateExamPage})));
 const ClassicGamePage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicGamePage})));
 const ClassicsPage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicsPage})));
+const GlossaryPage = lazy(() => import('./components/learn/GlossaryPage').then((m) => ({default: m.GlossaryPage})));
 const EndgamesPage = lazy(() => import('./components/learn/EndgameTrainer').then((m) => ({default: m.EndgamesPage})));
 const EndgameTrainerPage = lazy(() => import('./components/learn/EndgameTrainer').then((m) => ({default: m.EndgameTrainerPage})));
 const ToolsPage = lazy(() => import('./components/tools/ToolsPage').then((m) => ({default: m.ToolsPage})));
@@ -657,6 +658,7 @@ export default function App() {
                         <Route path="/learn/mates/:theme" element={<MateConstructionPage/>}/>
                         <Route path="/learn/classics" element={<ClassicsPage/>}/>
                         <Route path="/learn/classics/:gameId" element={<ClassicGamePage/>}/>
+                        <Route path="/learn/glossary" element={<GlossaryPage/>}/>
                         <Route path="/learn/endgames" element={<EndgamesPage/>}/>
                         <Route path="/learn/endgames/:exerciseId" element={<EndgameTrainerPage/>}/>
                         <Route path="/tools" element={<ToolsPage/>}/>

@@ -4871,6 +4871,16 @@ export const en = {
             print: 'Print',
         },
     },
+    glossaryPage: {
+        title: 'Chess terms',
+        card: 'Fork, pin, opposition, zugzwang and the other words of chess, each explained in a few lines.',
+        intro: 'The words you meet in lessons, puzzles and commentary, each explained in a few lines, with the lessons that teach it.',
+        parts: 'Parts of the glossary',
+        groups: {rules: 'Rules', tactics: 'Tactics', strategy: 'Strategy', endgame: 'Endgame'},
+        learnIt: 'Learn it:',
+        inLesson: 'Terms of this lesson',
+        inGlossary: 'Open in the glossary',
+    },
     themes: {
         fork: {
             name: 'Fork',

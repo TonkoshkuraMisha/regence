@@ -51,8 +51,13 @@ afterEach(() => {
 const topLeftSquare = () => document.querySelector('[data-square]')?.getAttribute('data-square');
 
 describe('LessonPlayer', () => {
+    it('shows the glossary terms the lesson teaches under its steps', () => {
+        render(<MemoryRouter><LessonPlayer lesson={lesson}/></MemoryRouter>);
+        expect(screen.getByTestId('lesson-term-fork')).toHaveTextContent('Fork');
+    });
+
     it('keeps the board on the player\'s side while the opponent replies in "find the move"', async () => {
-        render(<LessonPlayer lesson={lesson} initialStep={2}/>);
+        render(<MemoryRouter><LessonPlayer lesson={lesson} initialStep={2}/></MemoryRouter>);
         expect(topLeftSquare()).toBe('a8');
         move('d5e7');  // after the player's move it is Black's turn, but the board must not turn over
         expect(topLeftSquare()).toBe('a8');
@@ -64,7 +69,7 @@ describe('LessonPlayer', () => {
     it('goes through a whole lesson: demonstration, questions, exam', async () => {
         const onStep = vi.fn();
         const onFinish = vi.fn();
-        render(<LessonPlayer lesson={lesson} onStep={onStep} onFinish={onFinish}/>);
+        render(<MemoryRouter><LessonPlayer lesson={lesson} onStep={onStep} onFinish={onFinish}/></MemoryRouter>);
 
         // 1. An explanation with arrows.
         expect(screen.getByTestId('lesson-counter')).toHaveTextContent('Step 1 of 6');
@@ -112,6 +117,8 @@ describe('LessonPlayer', () => {
         expect(onStep.mock.calls.map(([s]) => s)).toEqual([0, 1, 2, 3, 4, 5]);
         expect(screen.getByTestId('lesson-exam-intro')).toHaveTextContent('3 control questions');
         fireEvent.click(screen.getByRole('button', {name: 'Start the exam'}));
+        // The glossary terms stay with the steps: the exam asks without them.
+        expect(screen.queryByTestId('lesson-terms')).toBeNull();
 
         // Exam: the first question right, the second with a mistake, the third right → 2 of 3.
         move('d1d8');
@@ -129,7 +136,7 @@ describe('LessonPlayer', () => {
     });
 
     it('resumes a lesson from a saved step and can go back', () => {
-        render(<LessonPlayer lesson={lesson} initialStep={3}/>);
+        render(<MemoryRouter><LessonPlayer lesson={lesson} initialStep={3}/></MemoryRouter>);
         expect(screen.getByTestId('lesson-counter')).toHaveTextContent('Step 4 of 6');
         fireEvent.click(screen.getByRole('button', {name: 'Back'}));
         expect(screen.getByTestId('lesson-counter')).toHaveTextContent('Step 3 of 6');
@@ -137,7 +144,7 @@ describe('LessonPlayer', () => {
 
     it('lesson texts are in the player\'s language', () => {
         setLanguage('uk', {persist: false});
-        render(<LessonPlayer lesson={lesson}/>);
+        render(<MemoryRouter><LessonPlayer lesson={lesson}/></MemoryRouter>);
         expect(screen.getByTestId('lesson-text')).toHaveTextContent('Подвійний удар — це хід');
         expect(screen.getByTestId('lesson-counter')).toHaveTextContent('Крок 1 з 6');
     });
@@ -177,6 +184,8 @@ describe('school pages', () => {
         expect(mates.querySelector('h3')).toHaveTextContent('Mating patterns course');
         expect(mates.querySelector('p')?.textContent).not.toContain('Mating patterns course');
         expect(screen.getByTestId('learn-guess-link')).toHaveAttribute('href', '/guess');
+        // The glossary of chess terms (task 53.15).
+        expect(screen.getByTestId('learn-glossary-link')).toHaveAttribute('href', '/learn/glossary');
         const bars = await screen.findAllByRole('progressbar');
         expect(bars.some((bar) => bar.getAttribute('aria-valuenow') === '1')).toBe(true);
     });
