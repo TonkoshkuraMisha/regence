@@ -678,7 +678,8 @@ For each section: what it does → files → where the data comes from → how i
   `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`;
   every signed-in tab opens the WebSocket in `App.tsx`, which is what makes a player online.
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
-  server checks the link and stores a snapshot of the data as of the moment of sending).
+  server checks the link and stores a snapshot of the data as of the moment of sending). A conversation with a child who
+  turned kid mode on later and does not follow the viewer leaves the viewer's list and unread count (task 39.163).
 - **Nicknames** (`username_policy.py`, 30.11): a name is split into words (`_`, `-`, camelCase) and refused
   (`username_offensive`) when a word is an insult of the message dictionary or a refused word, or the glued name hides a
   strong root (slurs, obscenities, hate symbols); harmless carriers (Scunthorpe, Therapist, Nigeria) are allowed words. A
