@@ -122,7 +122,7 @@ async def test_the_overview_keeps_the_viewers_own_games_named(client, db_session
     assert "kid_o" in str(active)        # the adult plays this game: the opponent is named
 
 
-async def test_joining_a_childs_simul_or_team_does_not_name_the_child(client, people):
+async def test_joining_a_childs_simul_or_team_does_not_name_the_child(client, db_session, people):
     # Task 44.12: the write answers (join, leave) carry the same view as the masked reads - joining named the child.
     kid, _adult, stranger, friend = people
     simul = client.post("/api/v1/simuls", json={"boards": 2, "color": "white"}, headers=auth(kid))
@@ -133,8 +133,13 @@ async def test_joining_a_childs_simul_or_team_does_not_name_the_child(client, pe
     assert "kid_o" not in str(client.delete(f"/api/v1/simuls/{simul_id}/join", headers=auth(stranger)).json())
     assert client.post(f"/api/v1/simuls/{simul_id}/join", headers=auth(friend)).json()["host"] == "kid_o"
 
+    # A child does not create a team (task 39.162): this one was created before kid mode was turned on.
+    kid.kid_mode = False
+    await db_session.commit()
     team = client.post("/api/v1/teams", json={"name": "Kid Knights"}, headers=auth(kid))
     assert team.status_code == 201, team.text
+    kid.kid_mode = True
+    await db_session.commit()
     roster = client.post(f"/api/v1/teams/{team.json()['id']}/join", headers=auth(stranger)).json()
     assert "kid_o" not in str(roster) and any(m.get("hidden") for m in roster["members"])
 

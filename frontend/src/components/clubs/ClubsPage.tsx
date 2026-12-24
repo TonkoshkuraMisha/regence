@@ -15,6 +15,7 @@ import {clubsApi} from '../../services/clubs';
 import type {ClubCard, MyClubs} from '../../services/clubs';
 import {GuestNotice} from '../GuestNotice';
 import {Badge, Button, Card, CardGrid, EmptyState, Page, PageHeader, Section} from '../ui';
+import {coachName} from './coachName';
 
 const FIELD = 'field';
 
@@ -25,7 +26,7 @@ function ClubCards({clubs, empty}: { clubs: ClubCard[]; empty: string }) {
         <CardGrid cols={2}>
             {clubs.map((club) => (
                 <Card key={club.id} to={`/clubs/${club.id}`} testId={`club-card-${club.id}`} title={club.name}
-                      description={club.about || t('clubs.coachLine', {coach: club.coach ?? '?'})}
+                      description={club.about || t('clubs.coachLine', {coach: coachName(club, t)})}
                       badge={<Badge tone={club.is_coach ? 'accent' : 'neutral'}>
                           {tp('clubs.studentsCount', club.students)}
                       </Badge>}/>
