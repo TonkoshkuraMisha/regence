@@ -536,6 +536,10 @@ For each section: what it does → files → where the data comes from → how i
   no WebSocket. A player may have up to `MAX_ACTIVE_GAMES` at once (a live game is one at a time,
   `matchmaker._ensure_not_in_game`). Each move is checked against the stored line and the number of moves the page
   showed (`move_out_of_sync` for an outdated page) under a row lock, and resets the deadline of the other side.
+- **Who may challenge whom.** A challenge by name is a personal invitation (`contact_rules.invite_refusal`: blocks, and
+  a child in kid mode only with a player the child follows), checked when it is sent and again when it is accepted
+  (task 39.164, like direct challenges, task 51.5). An open challenge is public, like a lobby seek: only a block
+  closes it.
 - **The end.** On the board (`game_engine.terminal_outcome`), resignation, an accepted draw offer, or on time: the beat
   task `expire_correspondence` (every 10 minutes) gives a loss to the side past its deadline, a draw if the opponent
   cannot mate (`flag_outcome`). A passed deadline is final even before that task runs (task 39.3): a player's action
