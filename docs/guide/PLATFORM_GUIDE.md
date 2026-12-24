@@ -252,6 +252,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   The mating patterns course (`/learn/mates`) shows each of its twenty patterns as a card with the mate it is named for
   (from its first demonstration, seen from the side that mates), a one-line description and the number of puzzles, with
   a bar of the completed patterns; the final test has its own part below.
+  The School page (`/learn`) lists its lessons by course: each course shows a bar of the lessons you completed, and each
+  lesson is a card with its first position, a one-line summary, your exam result and a **Start**, **Continue** or
+  **Go through again** button.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
