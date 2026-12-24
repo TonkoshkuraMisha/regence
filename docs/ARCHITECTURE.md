@@ -712,7 +712,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Tournament chat** (`arena_chat.py`, routes `GET`/`POST /arenas/{id}/chat`, client `arena/ArenaChat.tsx`): one
   conversation per arena (divisions share the root's), a Redis stream `arena_chat:{root}` of the last 100 lines for two
   days after the last one; the stream entry id is the line id and the poll cursor, so a late line is never skipped.
-  Participants write (rate-limited, civility filter, chat ban); a child gets no chat; a block hides the other side's
+  Participants write (rate-limited, civility filter, chat ban; one who left still writes, one the organiser of a custom
+  tournament removed only reads, `events.removed_from`); a child gets no chat; a block hides the other side's
   lines; a report on a line is checked against the stream (`moderation.report`, context `arena:<id>`).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams. The standing

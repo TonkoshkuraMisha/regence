@@ -494,6 +494,16 @@ async def _removed(db: AsyncSession, event_id: int, user_id: int) -> bool:
         .limit(1)) is not None
 
 
+async def removed_from(db: AsyncSession, arena_id: int, user_id: int) -> bool:
+    """
+    Whether the organiser of the custom tournament on this arena (its root row) removed this player. After the start such
+    a player keeps the entry, for the results, but is no longer a participant: they do not write in its chat (cold audit
+    24.12.2026, task 39.169). A site arena has no organiser, so no one is removed from it.
+    """
+    event_id = await db.scalar(select(Event.id).where(Event.arena_id == arena_id))
+    return event_id is not None and await _removed(db, event_id, user_id)
+
+
 async def remove(db: AsyncSession, event_id: int, organizer: User, entry_id: int, reason: str,
                  now: datetime | None = None) -> JsonObject:
     """
