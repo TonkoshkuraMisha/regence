@@ -33,7 +33,7 @@ from src.models.game import Game, GameStatus
 from src.models.game_outcome import FINISHED_RESULTS, GameResult
 from src.models.team import Team, TeamMember
 from src.models.user import User
-from src.services import civility, moderation
+from src.services import civility, kid_mode, moderation
 
 logger = logging.getLogger(__name__)
 
@@ -97,8 +97,11 @@ async def team_of(db: AsyncSession, user_id: int) -> Team | None:
 async def create_team(db: AsyncSession, user: User, name: str) -> Team:
     """
     Creates a team: a name from NAME_MIN to NAME_MAX characters, unique case-insensitively, without insults (text_offensive);
-    the player must not belong to another team. The creator becomes the owner and the first member.
+    the player must not belong to another team. The creator becomes the owner and the first member. A player in kid mode
+    does not create one (team_kid_mode, task 39.162): the name is free text everyone reads in the league table; joining a
+    team is open to a child as before.
     """
+    kid_mode.ensure_not_kid(user, "team_kid_mode")
     moderation.ensure_may_write(user)   # a team name is read by everyone (task 46.9)
     clean = " ".join(name.split())
     if not NAME_MIN <= len(clean) <= NAME_MAX:

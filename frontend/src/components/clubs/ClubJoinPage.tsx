@@ -14,6 +14,7 @@ import {clubsApi, isPending} from '../../services/clubs';
 import type {ClubPending, ClubPreview} from '../../services/clubs';
 import {GuestNotice} from '../GuestNotice';
 import {Button, ButtonLink, Page, PageHeader, Section} from '../ui';
+import {coachName} from './coachName';
 
 export function ClubJoinPage() {
     const {t, tp} = useI18n();
@@ -42,7 +43,7 @@ export function ClubJoinPage() {
     return (
         <Page width="narrow" testId="club-join-page">
             <PageHeader icon={<School size={22}/>} title={club?.name ?? t('clubs.invitation')}
-                        description={club ? t('clubs.coachLine', {coach: club.coach ?? '?'}) : undefined}/>
+                        description={club ? t('clubs.coachLine', {coach: coachName(club, t)}) : undefined}/>
             {!signedIn && <GuestNotice text="clubs.guestJoin"/>}
             {error && <p role="alert" className="text-rose-300 text-sm mb-3">{renderUiMessage(error, t)}</p>}
             {club && (

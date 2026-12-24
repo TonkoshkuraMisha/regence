@@ -26,6 +26,7 @@ import {ProgressTable} from './ProgressTable';
 import {ClubTableSection} from './ClubTableSection';
 import {PlayerNameLink} from '../PlayerNameLink';
 import {confirmAction} from '../../services/confirm';
+import {coachName} from './coachName';
 
 const FIELD = 'field';
 
@@ -169,7 +170,7 @@ export function ClubPage() {
     if (club.public === true) {
         return (
             <Page width="narrow" testId="club-page">
-                <PageHeader icon={<School size={22}/>} title={club.name} description={t('clubs.coachLine', {coach: club.coach ?? '?'})}/>
+                <PageHeader icon={<School size={22}/>} title={club.name} description={t('clubs.coachLine', {coach: coachName(club, t)})}/>
                 {getToken() && <p className="-mt-2 mb-3 text-right"><TextReportButton subject={`club:${id}`}/></p>}
                 {error && <p role="alert" className="text-rose-300 text-sm mb-3">{renderUiMessage(error, t)}</p>}
                 {guardianSent && (
@@ -191,7 +192,7 @@ export function ClubPage() {
     return (
         <Page width="wide" testId="club-page">
             <PageHeader icon={<School size={22}/>} title={view.name}
-                        description={view.about || t('clubs.coachLine', {coach: view.coach ?? '?'})}/>
+                        description={view.about || t('clubs.coachLine', {coach: coachName(view, t)})}/>
             {!view.is_coach && <p className="-mt-2 mb-3 text-right"><TextReportButton subject={`club:${id}`}/></p>}
             {error && <p role="alert" className="text-rose-300 text-sm mb-3">{renderUiMessage(error, t)}</p>}
             {view.is_coach && view.invite_code && (
