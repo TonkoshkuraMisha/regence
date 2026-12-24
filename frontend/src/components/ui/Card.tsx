@@ -3,7 +3,9 @@
 // tournaments and puzzle modes: icon, title, short description, status badge, progress and an action at the bottom. Variants:
 // default - regular, muted - secondary (closed tournament, "coming soon"), hero - the main one on a page (for example,
 // "Grand Course"). With to the whole card is a link; with onClick - a button; otherwise just a block (then actions go
-// into footer). CardGrid - a card grid: one column on a phone, two on a tablet, three on a wide screen (or two - cols=2).
+// into footer). media - a picture on the left of the text (a position diagram: ui/PositionCard.tsx, owner request of
+// 24.12.2026); the title, the description and the footer then stand in one column beside it. CardGrid - a card grid: one
+// column on a phone, two on a tablet, three on a wide screen (or two - cols=2).
 
 import type {ReactNode} from 'react';
 import {Link} from 'react-router-dom';
@@ -29,6 +31,10 @@ interface CardProps {
     badge?: ReactNode;
     /** Bottom part: progress, buttons. */
     footer?: ReactNode;
+    /** A picture on the left (a position diagram); the text column stands beside it. */
+    media?: ReactNode;
+    /** The title's heading level: 4 for a card under a third-level subsection heading. */
+    headingLevel?: 3 | 4;
     variant?: CardVariant;
     to?: string;
     onClick?: () => void;
@@ -37,8 +43,10 @@ interface CardProps {
 }
 
 /** Card: the root element is chosen by to / onClick (link, button or block). */
-export function Card({title, description, icon, badge, footer, variant = 'default', to, onClick, testId, children}: CardProps) {
-    const body = (
+export function Card({title, description, icon, badge, footer, media, headingLevel = 3, variant = 'default', to, onClick, testId,
+                         children}: CardProps) {
+    const Heading = headingLevel === 4 ? 'h4' : 'h3';
+    const text = (
         <>
             <div className="flex items-start gap-3">
                 {icon && (
@@ -47,9 +55,9 @@ export function Card({title, description, icon, badge, footer, variant = 'defaul
                 )}
                 <div className="flex flex-col gap-1 min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                        <h3 className={`font-bold leading-snug min-w-0 break-words ${variant === 'hero' ? 'text-lg text-amber-100' : 'text-amber-200'}`}>
+                        <Heading className={`font-bold leading-snug min-w-0 break-words ${variant === 'hero' ? 'text-lg text-amber-100' : 'text-amber-200'}`}>
                             {title}
-                        </h3>
+                        </Heading>
                         {badge && <span className="shrink-0">{badge}</span>}
                     </div>
                     {description && <p className="text-sm text-boxwood/80 leading-snug">{description}</p>}
@@ -59,6 +67,12 @@ export function Card({title, description, icon, badge, footer, variant = 'defaul
             {footer && <div className="mt-auto pt-1 flex flex-wrap items-center gap-2">{footer}</div>}
         </>
     );
+    const body = media ? (
+        <div className="flex gap-3 flex-1 min-w-0">
+            <div className="shrink-0">{media}</div>
+            <div className="flex flex-col gap-2 min-w-0 flex-1">{text}</div>
+        </div>
+    ) : text;
     const classes = `rounded-lg border p-4 flex flex-col gap-3 text-left text-boxwood-light ${VARIANTS[variant]}`;
     if (to) {
         return <Link to={to} data-testid={testId} className={`${classes} ${INTERACTIVE}`}>{body}</Link>;

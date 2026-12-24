@@ -3,13 +3,19 @@
 // the same texts as in the sections, to agree on the look before porting the pages. Components are components/ui, rules are
 // docs/ARCHITECTURE.md#regence-shared-design-components. Showcase labels are the design.* catalog, card examples are texts of the real sections.
 // The colour glyphs (ui/glyphs) are shown as the header menu draws them: every group with its pages (nav/navGroups.ts).
-// There is no server data: numbers in the examples (progress, counters) are made up for display. Route is App.tsx.
+// There is no server data: numbers in the examples (progress, counters) are made up for display; the position cards show two
+// exercises of the endgame trainer (content/endgames.json), one from each side. Route is App.tsx.
 
 import {useState} from 'react';
 import {BookOpen, Crown, GraduationCap, Layers, Puzzle, Swords, Trophy} from 'lucide-react';
 import {useI18n} from '../i18n';
-import {Badge, Button, ButtonLink, Card, CardGrid, EmptyState, Glyph, Page, PageHeader, ProgressBar, Section, SegmentedControl} from './ui';
+import type {MessageKey} from '../i18n';
+import {Badge, Button, ButtonLink, Card, CardGrid, EmptyState, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section, SegmentedControl} from './ui';
 import {NAV_GROUPS} from './nav/navGroups';
+import endgames from '../content/endgames.json';
+
+// The position card examples: an exercise for White and a defence for Black, each with its goal's section name.
+const POSITION_EXAMPLES = ['lucena', 'philidor'].flatMap((id) => endgames.find((e) => e.id === id) ?? []);
 
 // Tabs of the SegmentedControl example.
 type Demo = 'rated' | 'themes' | 'daily';
@@ -52,6 +58,15 @@ export function DesignGallery() {
                           badge={<Badge tone="success">{t('design.done')}</Badge>} footer={<ProgressBar value={20} max={20} label={t('design.progress')}/>}/>
                     <Card to="/learn/endgames" icon={<BookOpen size={20}/>} title={t('design.cardEndgames')} footer={<ProgressBar value={7} max={33} label={t('design.progress')}/>}/>
                     <Card variant="muted" icon={<Trophy size={20}/>} title={t('design.cardLocked')} badge={<Badge tone="danger">{t('design.locked')}</Badge>}/>
+                </CardGrid>
+                <h3 className="text-sm font-bold text-boxwood/80">{t('design.positionCards')}</h3>
+                <CardGrid>
+                    {POSITION_EXAMPLES.map((e, index) => (
+                        <PositionCard key={e.id} fen={e.fen} orientation={e.side === 'black' ? 'black' : 'white'} to={`/learn/endgames/${e.id}`}
+                                      title={t(`endgames.items.${e.id}` as MessageKey)} description={t(`endgames.goals.${e.goal}.section` as MessageKey)}
+                                      badge={index === 0 ? <Badge tone="success">{t('learn.completed')}</Badge> : undefined}
+                                      action={t(index === 0 ? 'learn.review' : 'learn.start')}/>
+                    ))}
                 </CardGrid>
             </Section>
 

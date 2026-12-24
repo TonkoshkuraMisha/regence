@@ -21,7 +21,7 @@ import type {ArchiveFilters, ArchiveGame, BotGameItem, CollectionKey} from '../.
 import type {LiveGameItem} from '../chessboard/types';
 import {HISTORICAL_BOTS} from '../../config/champions';
 import type {HistoricalBotId} from '../../config/champions';
-import {MiniDiagram} from '../social/AttachmentCard';
+import {MiniDiagram} from '../ui/MiniDiagram';
 
 /** How often the games against bots are refreshed, ms: about one bot reply. */
 export const BOT_GAMES_POLL_MS = 3000;
