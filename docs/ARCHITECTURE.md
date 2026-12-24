@@ -617,7 +617,9 @@ For each section: what it does → files → where the data comes from → how i
   progress record once the game is played to the end. A "demo" step (`{kind: 'classics', id, demo: true}` →
   `/learn/classics/<id>?stops=off`) opens the same game without questions and is credited the same way. Games of the
   collection are built by `scripts/build_classics.py`: from the champions' archive, or chosen ones from the game library
-  (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection.
+  (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection. The collection
+  page `/learn/classics` shows the games by century (`CLASSIC_ERAS`, `eraOf`) as position cards with the position of each
+  game's first stop, from the side to move there (`firstStopPreview`, `content/classics/index.ts`, task 48.31).
   Level exams — `level_exam.py`, diagnostics — `exam.py`.
   **Auto-credit:** `GET /learn/course-progress` (`src/services/course_progress.py`) collects what has been done against
   the standards (`lesson_progress` records, the `theme_progress` theme steps, `trainer_results` attempts, `exam_results`

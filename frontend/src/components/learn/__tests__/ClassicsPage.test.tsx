@@ -1,12 +1,13 @@
 // Master games (task 14.7): the list, the intro text, the mentor's comment, the "what would you play?" stop.
 
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import game from '../../../content/classics/botvinnik-tal-1961.json';
 import {ClassicGamePage, ClassicsPage} from '../ClassicsPage';
 import {playMove} from '../../../test/boardMoves';
 import {classicLink} from '../../../content/classics';
+import {clearToken, setToken} from '../../../services/authToken';
 
 
 function renderAt(path: string) {
@@ -20,13 +21,60 @@ function renderAt(path: string) {
     );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    clearToken();
+});
 
 describe('Master games', () => {
     it('a list of fifty-five games', async () => {
         renderAt('/learn/classics');
         expect(await screen.findByTestId('classic-botvinnik-tal-1961')).toHaveTextContent('Botvinnik');
         expect(screen.getAllByTestId(/^classic-[a-z]/)).toHaveLength(55);
+    });
+
+    it('the collection has a part per century, in order, each game in the part of its year (task 48.31)', async () => {
+        renderAt('/learn/classics');
+        await screen.findByTestId('classic-botvinnik-tal-1961');
+        const parts = screen.getAllByTestId(/^classics-century/);
+        expect(parts.map((part) => part.getAttribute('data-testid'))).toEqual(['classics-century19', 'classics-century20', 'classics-century21']);
+        expect(within(parts[0]).getByRole('heading', {level: 2})).toHaveTextContent('The 19th century');
+        expect(within(parts[0]).getByTestId('classic-steinitz-chigorin-1889')).toBeInTheDocument();
+        expect(within(parts[1]).getByTestId('classic-botvinnik-tal-1961')).toBeInTheDocument();
+        expect(within(parts[2]).getByTestId('classic-carlsen-vachier-lagrave-2019')).toBeInTheDocument();
+        // A guest sees the number of games of a part, not a bar of progress.
+        expect(within(parts[0]).getByText('4 games')).toBeInTheDocument();
+        expect(screen.queryByRole('progressbar')).toBeNull();
+        // The intro names no number: the collection grew from 45 to 55 games and the text said "Forty-five".
+        expect(screen.getByTestId('classics-page')).not.toHaveTextContent(/forty|\b45\b/i);
+    });
+
+    it('a game card: its first stop from the side to move, the players, event, year and result, the stops, the action', async () => {
+        renderAt('/learn/classics');
+        const card = await screen.findByTestId('classic-carlsen-vachier-lagrave-2019');
+        expect(card).toHaveAttribute('href', '/learn/classics/carlsen-vachier-lagrave-2019');
+        expect(within(card).getByTestId('mini-diagram')).toHaveAttribute('data-orientation', 'black');  // the first stop is Black's move
+        expect(within(card).getByRole('heading', {level: 3})).toHaveTextContent('Carlsen,M — Vachier Lagrave,M');
+        expect(within(card).getByTestId('position-card-caption')).toHaveTextContent('11th London Classic 2019, 2019 · 0-1');
+        expect(card).toHaveTextContent('4 stops: what would you play?');
+        expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Start');
+        expect(within(screen.getByTestId('classic-botvinnik-tal-1961')).getByTestId('mini-diagram')).toHaveAttribute('data-orientation', 'white');
+    });
+
+    it('signed in: a part has the bar of the games played to the end; such a game says Completed and Go through again', async () => {
+        setToken('jwt');
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true, status: 200,
+            json: async () => [{lesson_id: 'classics-botvinnik-tal-1961', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null}],
+        }) as Response));
+        renderAt('/learn/classics');
+        const card = await screen.findByTestId('classic-botvinnik-tal-1961');
+        await waitFor(() => expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Go through again'));
+        expect(within(card).getByText('Completed')).toBeInTheDocument();
+        const twentieth = screen.getByTestId('classics-century20');
+        expect(within(twentieth).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+        expect(within(twentieth).getByText('1 / 40')).toBeInTheDocument();
+        expect(within(screen.getByTestId('classics-century19')).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
     });
 
     it('the intro text, then a stop before the key move and points for the master\'s move', async () => {

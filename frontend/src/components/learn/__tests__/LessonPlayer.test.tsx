@@ -8,6 +8,7 @@ import {setLanguage, translatePlural} from '../../../i18n';
 import {LESSONS, lessonById} from '../../../content/lessons';
 import {lessonPreview} from '../../../content/lessons/format';
 import endgameExercises from '../../../content/endgames.json';
+import {CLASSIC_IDS} from '../../../content/classics';
 import {LessonPlayer} from '../LessonPlayer';
 import {LearnPage, LessonPage} from '../LearnPage';
 import {setToken} from '../../../services/authToken';
@@ -235,6 +236,14 @@ describe('school pages', () => {
         expect(translatePlural('uk', 'endgames.card', 42)).toMatch(/^42 закінчення /);
         expect(translatePlural('uk', 'endgames.card', 45)).toMatch(/^45 закінчень /);
         expect(translatePlural('en', 'endgames.card', 1)).toMatch(/^1 ending against/);
+    });
+
+    it('the master games card counts the games of the collection (task 48.31, step 5)', () => {
+        stubProgress([]);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        expect(screen.getByTestId('learn-classics-link')).toHaveTextContent(`${CLASSIC_IDS.length} games by champions and masters`);
+        expect(translatePlural('uk', 'classics.card', 55)).toMatch(/^55 партій /);
+        expect(translatePlural('uk', 'classics.card', 52)).toMatch(/^52 партії /);
     });
 
     it('the lesson continues from a saved step and saves new steps', async () => {

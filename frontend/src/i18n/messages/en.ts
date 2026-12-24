@@ -2445,8 +2445,16 @@ export const en = {
     },
     classics: {
         title: 'Master games explained',
-        intro: 'Forty-five classical-time-control games by world champions and leading masters — from Steinitz to Carlsen. The coach explains the idea or the error behind key moves, and in stop mode you can try to find an important move yourself before it is played.',
-        card: '45 games by champions and masters with "what would you play?" stops.',
+        intro: 'Classical-time-control games by world champions and leading masters — from Steinitz to Carlsen. The coach explains the idea or the error behind key moves, and in stop mode you can try to find an important move yourself before it is played.',
+        card: plural({
+            one: '{count} game by champions and masters with "what would you play?" stops.',
+            other: '{count} games by champions and masters with "what would you play?" stops.',
+        }),
+        century19: 'The 19th century',
+        century20: 'The 20th century',
+        century21: 'The 21st century',
+        stopsTask: plural({one: '{count} stop: what would you play?', other: '{count} stops: what would you play?'}),
+        gamesCount: plural({one: '{count} game', other: '{count} games'}),
         first: 'To the start',
         prev: 'Move back',
         next: 'Move forward',

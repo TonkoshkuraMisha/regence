@@ -255,6 +255,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   The School page (`/learn`) lists its lessons by course: each course shows a bar of the lessons you completed, and each
   lesson is a card with its first position, a one-line summary, your exam result and a **Start**, **Continue** or
   **Go through again** button.
+  The master games collection (`/learn/classics`) groups its games by century. Each game is a card with the position of
+  its first "what would you play?" stop, seen from the side to move, the players, the event, year and result, and the
+  number of stops.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).

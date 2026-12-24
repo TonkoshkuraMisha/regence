@@ -1,5 +1,9 @@
 // --- FILE: frontend/src/components/learn/ClassicsPage.tsx ---
-// Annotated master games (task 14.7): /learn/classics is a collection, /learn/classics/:id is a game viewer:
+// Annotated master games (task 14.7): /learn/classics is a collection, /learn/classics/:id is a game viewer.
+// The collection (task 48.31, owner request of 24.12) has a part per century (CLASSIC_ERAS), each with the bar of the games
+// played to the end (the number of games for a guest); a game is a position card - the position of its first stop from
+// the side to move there, the players, the event, year and result, the number of stops, "Completed" and the action.
+// The viewer:
 // an intro text, moves with coach comments, a "with stops" mode (before a key move, "what would you play?",
 // points as in "Guess the master's move"), a final text at the end. The page starts with stops unless the link is a
 // demonstration (?stops=off, classicLink with demo - the Big course "demo" step).
@@ -11,13 +15,14 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {ArrowLeft, ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Check} from 'lucide-react';
+import {Badge, Card, CardGrid, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section} from '../ui';
 import {useI18n} from '../../i18n';
 import {coachArrows, coachText} from '../../services/coach';
 import {getToken} from '../../services/authToken';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
 import type {LessonProgress} from '../../services/lessonProgress';
-import {classicLink, loadAllClassics, loadClassic, progressId, scoreStop, startsWithStops} from '../../content/classics';
-import type {ClassicGame} from '../../content/classics';
+import {CLASSIC_ERAS, classicLink, eraOf, firstStopPreview, loadAllClassics, loadClassic, progressId, scoreStop, startsWithStops} from '../../content/classics';
+import type {ClassicEra, ClassicGame} from '../../content/classics';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
@@ -40,10 +45,48 @@ function evalText(cp: number): string {
 }
 
 /** Collection of master games; completed ones (by a signed-in player's progress) have a checkmark. */
+/** One game as a position card: its first stop's position, the players, the event, year and result, the number of stops. */
+function GameCard({game, done}: { game: ClassicGame; done: boolean }) {
+    const {t, tp} = useI18n();
+    const preview = firstStopPreview(game);
+    const caption = [[game.event, game.year].filter(Boolean).join(', '), game.result].filter(Boolean).join(' · ');
+    const badge = done ? <Badge tone="success" icon={<Check size={12}/>}>{t('learn.completed')}</Badge> : undefined;
+    if (!preview) {
+        // Every game has stops (the content test); one without stays reachable, as a card without a diagram.
+        return <Card to={classicLink(game.id)} testId={`classic-${game.id}`} title={title(game)} description={caption} badge={badge}/>;
+    }
+    return (
+        <PositionCard fen={preview.fen} orientation={preview.orientation} to={classicLink(game.id)} testId={`classic-${game.id}`}
+                      title={title(game)} caption={caption} description={tp('classics.stopsTask', game.stops.length)}
+                      badge={badge} action={t(done ? 'learn.review' : 'learn.start')}/>
+    );
+}
+
+/** A part of the collection: its century as the heading, the bar of the games played to the end (signed in) or their number. */
+function EraSection({era, games, progress, signedIn}: {
+    era: ClassicEra | null; games: ClassicGame[]; progress: Record<string, LessonProgress>; signedIn: boolean;
+}) {
+    const {t, tp} = useI18n();
+    const done = (game: ClassicGame) => Boolean(progress[progressId(game.id)]?.completed);
+    // A game outside CLASSIC_ERAS (refused by the content test) still shows, in a part headed by the collection's title.
+    const heading = era ? t(`classics.${era}`) : t('classics.title');
+    return (
+        <Section title={heading} testId={`classics-${era ?? 'other'}`}
+                 beside={signedIn
+                     ? <div className="w-40"><ProgressBar value={games.filter(done).length} max={games.length} label={heading}/></div>
+                     : <span className="text-xs text-boxwood/70">{tp('classics.gamesCount', games.length)}</span>}>
+            <CardGrid>
+                {games.map((game) => <GameCard key={game.id} game={game} done={done(game)}/>)}
+            </CardGrid>
+        </Section>
+    );
+}
+
 export function ClassicsPage() {
     const {t} = useI18n();
     const [games, setGames] = useState<ClassicGame[]>([]);
     const [progress, setProgress] = useState<Record<string, LessonProgress>>({});
+    const signedIn = Boolean(getToken());
     useEffect(() => {
         void loadAllClassics().then(setGames);
         const token = getToken();
@@ -53,26 +96,18 @@ export function ClassicsPage() {
                 .catch(showFailure('learn.progressNotLoaded'));
         }
     }, []);
+    const parts: { era: ClassicEra | null; games: ClassicGame[] }[] = [
+        ...CLASSIC_ERAS.map(({id}) => ({era: id, games: games.filter((game) => eraOf(game) === id)})),
+        {era: null, games: games.filter((game) => !eraOf(game))},
+    ];
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="classics-page">
-            <Link to="/learn" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('learn.title')}</Link>
-            <h1 className="text-2xl font-bold text-amber-200">{t('classics.title')}</h1>
-            <p className="text-boxwood/85">{t('classics.intro')}</p>
-            <ol className="flex flex-col gap-2">
-                {games.map((game) => (
-                    <li key={game.id}>
-                        <Link to={classicLink(game.id)} data-testid={`classic-${game.id}`}
-                              className="flex items-center justify-between gap-3 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
-                            <span>
-                                <span className="font-bold text-amber-200">{title(game)}</span>
-                                <span className="text-xs text-boxwood/70"> · {[game.event, game.year].filter(Boolean).join(', ')} · {game.result}</span>
-                            </span>
-                            {progress[progressId(game.id)]?.completed && <Check size={16} className="text-emerald-400 shrink-0"/>}
-                        </Link>
-                    </li>
-                ))}
-            </ol>
-        </div>
+        <Page testId="classics-page">
+            <Link to="/learn" className="text-sm text-amber-400 hover:underline flex items-center gap-1 self-start"><ArrowLeft size={14}/> {t('learn.title')}</Link>
+            <PageHeader title={t('classics.title')} icon={<Glyph name="scroll" size={28}/>} description={t('classics.intro')}/>
+            {parts.filter((part) => part.games.length > 0).map((part) => (
+                <EraSection key={part.era ?? 'other'} era={part.era} games={part.games} progress={progress} signedIn={signedIn}/>
+            ))}
+        </Page>
     );
 }
 

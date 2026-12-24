@@ -3,7 +3,7 @@
 // Progress is stored on the server only for signed-in users; without sign-in a lesson can be completed but is not remembered.
 // Layout (owner's plan 18.11, shared components): the "Great Course" is the main card, courses and trainers are
 // a grid of cards (SCHOOL_CARDS, each with the colour glyph of its menu item; the endgame trainer's states its number of
-// exercises, counted from content/endgames.json). Lessons are by course: a course is a subsection with a "completed N of
+// exercises, counted from content/endgames.json, and the master games' the number of games, CLASSIC_IDS). Lessons are by course: a course is a subsection with a "completed N of
 // M" bar for signed-in users (the number of lessons for a guest), and every lesson is a position card (task 48.31, owner
 // request of 24.12): the lesson's first position from the side its board shows (lessonPreview), its summary, the exam
 // result, "Completed" and a labelled action - Start, Continue or Go through again.
@@ -20,6 +20,7 @@ import {COURSES, lessonById, lessonsOfCourse, localized, nextLesson} from '../..
 import {lessonPreview} from '../../content/lessons/format';
 import type {CourseInfo, Lesson} from '../../content/lessons/format';
 import endgameExercises from '../../content/endgames.json';
+import {CLASSIC_IDS} from '../../content/classics';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
 import type {LessonProgress} from '../../services/lessonProgress';
 import {LessonPlayer} from './LessonPlayer';
@@ -60,7 +61,8 @@ const SCHOOL_CARDS: ({ id: string; to: string; title: MessageKey; glyph: GlyphNa
     {id: 'mates', to: '/learn/mates', title: 'mateCourse.title', text: 'mateCourse.card', glyph: 'mate'},
     // Every exercise of the catalogue is on the trainer's page once (task 48.31, step 1), so its length is the number shown.
     {id: 'endgames', to: '/learn/endgames', title: 'endgames.title', countText: 'endgames.card', count: endgameExercises.length, glyph: 'finish'},
-    {id: 'classics', to: '/learn/classics', title: 'classics.title', text: 'classics.card', glyph: 'scroll'},
+    // The collection's files are known without loading them (CLASSIC_IDS), so the card's number follows the collection.
+    {id: 'classics', to: '/learn/classics', title: 'classics.title', countText: 'classics.card', count: CLASSIC_IDS.length, glyph: 'scroll'},
     {id: 'guess', to: '/guess', title: 'guess.title', text: 'guess.fromLearn', glyph: 'thought'},
     {id: 'explorer', to: '/tools', title: 'explorer.title', text: 'explorer.card', glyph: 'compass'},
 ];
