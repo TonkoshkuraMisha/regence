@@ -14,6 +14,8 @@ export interface ClubCard {
     name: string;
     about: string;
     coach: string | null;
+    /** A child coach this viewer may not see (task 39.162): no name, and the description is empty. */
+    coach_hidden?: boolean;
     students: number;
     is_coach: boolean;
     /** The coach lists the club in the public catalogue (task 26.2). */

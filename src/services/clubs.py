@@ -23,6 +23,14 @@ player may join it without the code. The members, the homework and the progress 
 Privacy. An unlisted club is visible only to its coach and students (club_not_found for anyone else); the invite code
 opens only the preview of the club. A block between the coach and the player closes joining (club_join_closed, or
 contact_you_blocked to the one who blocked).
+
+Children (task 39.162, owner decision 9.1: a child is closed to strangers). A player in kid mode does not lead a club:
+opening one, changing its name or description and giving homework are refused (club_kid_mode) - all are free text read
+by others. A coach whose kid mode was turned on after the club was opened is a child too: the club leaves the catalogue
+and has no public page (club_not_found, as an unlisted one), a card shows a viewer the child does not follow neither the
+coach's name ("coach_hidden") nor the description, and the invite code - the child's own invitation - lets in only a
+player the child follows (club_join_closed), as every personal invitation to or from a child. Nothing is deleted:
+turning kid mode off restores all of it.
 Accounts waiting for deletion are left out of the student lists. Tables clubs, club_members, club_assignments
 (src/models/club.py); routes src/api/clubs.py; the account export and deletion handle the rows (src/services/account.py).
 """
@@ -142,6 +150,22 @@ async def _fresh_code(db: AsyncSession) -> str:
     raise DomainError("club_code_busy")
 
 
+async def _hidden_coach(db: AsyncSession, club: Club, viewer_id: int | None) -> bool:
+    """Whether the club's coach is a child (kid mode) this viewer may not see (kid_mode.hidden_kids: never the coach)."""
+    return bool(await kid_mode.hidden_kids(db, viewer_id, [club.coach_id]))
+
+
+async def _public(db: AsyncSession, club: Club) -> bool:
+    """
+    Whether the club shows its card to anyone (task 26.2): it is listed and its coach is not in kid mode - a child's club
+    is never public (task 39.162), whatever the listing says, so turning the mode off brings the listing back.
+    """
+    if not club.listed:
+        return False
+    coach = await db.get(User, club.coach_id)
+    return coach is not None and not kid_mode.is_kid(coach)
+
+
 def _open_students(club_id: int | InstrumentedAttribute[int]) -> Select[tuple[int]]:
     """The SQL count of a club's students with open accounts."""
     return (select(func.count()).select_from(ClubMember).join(User, User.id == ClubMember.user_id)
@@ -151,9 +175,14 @@ def _open_students(club_id: int | InstrumentedAttribute[int]) -> Select[tuple[in
 async def _card(db: AsyncSession, club: Club, viewer: User | None) -> JsonObject:
     coach = await db.get(User, club.coach_id)
     count = await db.scalar(_open_students(club.id))
-    return {"id": club.id, "name": club.name, "about": club.about, "coach": coach.username if coach else None,
-            "students": count or 0, "is_coach": viewer is not None and club.coach_id == viewer.id,
-            "listed": club.listed}
+    card: JsonObject = {"id": club.id, "name": club.name, "about": club.about,
+                        COACH_KEY: coach.username if coach else None, "students": count or 0,
+                        "is_coach": viewer is not None and club.coach_id == viewer.id, "listed": club.listed}
+    if coach is not None and kid_mode.is_kid(coach) and await _hidden_coach(db, club, viewer.id if viewer else None):
+        # A child coach (task 39.162): a viewer the child does not follow sees neither the name nor the description the
+        # child wrote - the client shows "Hidden player", as for a hidden child in the club's own student list.
+        card.update({COACH_KEY: None, COACH_HIDDEN_KEY: True, "about": ""})
+    return card
 
 
 def _assignment(row: ClubAssignment) -> JsonObject:
@@ -177,7 +206,8 @@ async def _clubs_coached(db: AsyncSession, coach_id: int) -> int:
 
 
 async def create(db: AsyncSession, coach: User, *, name: str, about: str | None) -> JsonObject:
-    """Open a club with a fresh invite code."""
+    """Open a club with a fresh invite code (not in kid mode: a club's name and description are read by others)."""
+    kid_mode.ensure_not_kid(coach, "club_kid_mode")
     moderation.ensure_may_write(coach)
     clean_name, clean_about = club_rules.club_name(name), club_rules.free_text(about, club_rules.ABOUT_MAX)
     # The coach's row is locked until the commit: two clubs opened at once each counted without the other and both
@@ -192,16 +222,23 @@ async def create(db: AsyncSession, coach: User, *, name: str, about: str | None)
 
 
 async def catalog(db: AsyncSession, viewer: User | None) -> list[JsonObject]:
-    """The listed clubs of open-account coaches, the biggest first (then the oldest), as cards."""
+    """
+    The listed clubs of open-account coaches, the biggest first (then the oldest), as cards. A coach in kid mode (turned
+    on after the club was opened) is left out: the card is the child's own name and text (task 39.162, _public).
+    """
     students = _open_students(Club.id).scalar_subquery()
     rows = (await db.execute(
-        select(Club).join(User, User.id == Club.coach_id).where(Club.listed.is_(True), *account_state.open_account())
+        select(Club).join(User, User.id == Club.coach_id)
+        .where(Club.listed.is_(True), User.kid_mode.is_(False), *account_state.open_account())
         .order_by(students.desc(), Club.id).limit(club_rules.CATALOG_SHOWN))).scalars().all()
     return [await _card(db, club, viewer) for club in rows]
 
 
 # The key of the students' names on the club page; a child the viewer may not see is None there (task 39.91).
 MEMBERS_KEY = "members"
+# The coach's name on a card, and the mark of a child coach this viewer may not see (task 39.162).
+COACH_KEY = "coach"
+COACH_HIDDEN_KEY = "coach_hidden"
 
 
 async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObject:
@@ -210,11 +247,11 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObjec
     sees their classmates' names, not their progress - except a child they may not see (kid_mode.visible_clause), whose
     name is None, as in arenas and leagues (task 39.91: a listed club lets any adult in without the code). The coach sees
     every student, the child too: the guardian agreed to that coach. Anyone else (a guest too) gets the public page of a
-    listed club - the card only, with public=True - and club_not_found for an unlisted one.
+    listed club - the card only, with public=True - and club_not_found for an unlisted one or a child coach's (_public).
     """
     club = await _club(db, club_id)
     if not await _inside(db, club, viewer):
-        if not club.listed:
+        if not await _public(db, club):
             raise DomainError("club_not_found")
         return {**await _card(db, club, viewer), "public": True}
     homework = (await db.execute(select(ClubAssignment).where(ClubAssignment.club_id == club.id)
@@ -232,7 +269,11 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObjec
 
 async def update(db: AsyncSession, coach: User, club_id: int, *, name: str, about: str | None,
                  listed: bool | None = None) -> JsonObject:
-    """The coach renames the club, changes its description or lists it in the catalogue (None keeps the choice)."""
+    """
+    The coach renames the club, changes its description or lists it in the catalogue (None keeps the choice); not in kid
+    mode (club_kid_mode).
+    """
+    kid_mode.ensure_not_kid(coach, "club_kid_mode")
     moderation.ensure_may_write(coach)
     club = await _coached(db, club_id, coach)
     club.name, club.about = club_rules.club_name(name), club_rules.free_text(about, club_rules.ABOUT_MAX)
@@ -279,9 +320,9 @@ async def join(db: AsyncSession, user: User, code: str) -> JsonObject:
 
 
 async def join_listed(db: AsyncSession, user: User, club_id: int) -> JsonObject:
-    """Join a listed club from its public page, without the code."""
+    """Join a listed club from its public page, without the code (a child coach's club has none, _public)."""
     club = await _club(db, club_id)
-    if not club.listed:
+    if not await _public(db, club):
         raise DomainError("club_not_found")
     return await _admit(db, club, user)
 
@@ -313,6 +354,10 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
     refusal = await contact_rules.block_refusal(db, user.id, club.coach_id, "club_join_closed")
     if refusal is not None:
         raise DomainError(refusal)
+    if await _hidden_coach(db, club, user_id):
+        # A child coach (task 39.162): the invite code is the child's own invitation, so it lets in only a player the
+        # child follows - the rule of every personal invitation to or from a child (src/services/contact_rules.py).
+        raise DomainError("club_join_closed")
     if user.kid_mode:
         # A child joins only the club of a coach the owner has checked (task 41.11, owner decision P4).
         coach = await db.get(User, club.coach_id)
@@ -420,7 +465,8 @@ async def remove(db: AsyncSession, coach: User, club_id: int, username: str) -> 
 
 async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, note: str | None,
                  due_at: datetime | None, items: list[JsonObject]) -> JsonObject:
-    """The coach gives a homework; every student gets a notification."""
+    """The coach gives a homework; every student gets a notification. Not in kid mode: its title and note are free text."""
+    kid_mode.ensure_not_kid(coach, "club_kid_mode")
     moderation.ensure_may_write(coach)
     club = await _coached(db, club_id, coach)
     if due_at is not None and due_at <= _now():

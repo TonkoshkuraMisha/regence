@@ -171,6 +171,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "team_name_taken": "This team name is already taken",
     "name_reserved": "A name cannot start with {prefix}",
     "team_already_member": "You are already in a team",
+    "team_kid_mode": "In kid mode you cannot create a team",
     "team_not_member": "You are not in a team",
     "arena_finished": "This arena is over",
     "arena_not_running": "This arena is not running",
@@ -345,6 +346,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # --- coaching clubs (task 25.3) --------------------------------------------------------------------------
     "club_guardian_email_required": "A child joins with a guardian's consent: confirm their e-mail in the settings first",
     "club_coach_not_verified": "A child can join only the club of a coach the site has checked",
+    "club_kid_mode": "In kid mode you cannot open a club, change its texts or give homework",
     "club_not_found": "There is no such club, or you are not in it",
     "club_name_invalid": "A club name must be {min} to {max} characters long",
     "club_limit": "You already lead {max} clubs",

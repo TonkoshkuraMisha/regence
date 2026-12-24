@@ -117,6 +117,15 @@ describe('ClubPage', () => {
         expect(members.querySelectorAll('a')).toHaveLength(1);
     });
 
+    it('names a child coach the server hid as "Hidden player", with no description (task 39.162)', async () => {
+        stub((url) => (url.endsWith('/clubs')
+            ? {coached: [], joined: [{...CLUB, is_coach: false, coach: null, coach_hidden: true}], max_clubs: 5}
+            : {...CLUB, is_coach: false, invite_code: undefined, coach: null, coach_hidden: true, about: ''}));
+        renderAt('/clubs/7');
+        expect(await screen.findByText('Coach: Hidden player')).toBeInTheDocument();
+        expect(screen.queryByText('Coach: ?')).toBeNull();
+    });
+
     it('shows an outsider the public page of a listed club and joins without the code', async () => {
         const outside = {id: 7, name: 'Open school', about: 'Everyone welcome', coach: 'coach', students: 3, is_coach: false,
             listed: true, public: true};
