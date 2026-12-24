@@ -3,8 +3,12 @@
 
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import func, select
+
 from src.models.game import Game, GameStatus
 from src.models.puzzle import Puzzle
+from src.models.social import DirectMessage, HiddenConversation
+from src.models.user import User
 from src.services import direct_messages as dm
 
 API = "/api/v1/messages"
@@ -13,6 +17,41 @@ START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
 def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
+
+
+async def test_skipped_conversations_take_no_places_in_the_list(client, db_session, monkeypatch, test_user_1,
+                                                                token_user_1):
+    """
+    Task 39.172 (independent review of 39.163): the list took the CONVERSATIONS freshest conversations and only then
+    skipped a hidden one, a closed account and a child the viewer may not see, so older visible conversations fell out
+    of it. The filters now apply before the limit.
+    """
+    monkeypatch.setattr(dm, "CONVERSATIONS", 2)
+    names = ["older", "newer", "closed", "kid", "hidden"]
+    people = {name: User(username=f"dm_{name}", hashed_password="x") for name in names}
+    db_session.add_all(people.values())
+    await db_session.flush()
+
+    async def writes(name: str) -> None:
+        db_session.add(DirectMessage(pair_key=dm.pair_key(test_user_1.id, people[name].id), sender_id=people[name].id,
+                                     recipient_id=test_user_1.id, body=name))
+        await db_session.flush()
+
+    for name in names:  # oldest first: each conversation's message gets a larger id
+        await writes(name)
+    people["closed"].deletion_requested_at = datetime.now(UTC)
+    people["kid"].kid_mode = True
+    db_session.add(HiddenConversation(user_id=test_user_1.id, other_id=people["hidden"].id,
+                                      up_to_id=await db_session.scalar(select(func.max(DirectMessage.id)))))
+    await db_session.commit()
+
+    listed = client.get(API, headers=auth(token_user_1)).json()["conversations"]
+    assert [c["username"] for c in listed] == ["dm_newer", "dm_older"]
+    # The hidden correspondent writes again: their conversation comes back first and the oldest leaves the two.
+    await writes("hidden")
+    await db_session.commit()
+    listed = client.get(API, headers=auth(token_user_1)).json()["conversations"]
+    assert [c["username"] for c in listed] == ["dm_hidden", "dm_newer"]
 
 
 async def test_conversation_unread_and_read(client, token_user_1, token_user_2, monkeypatch):

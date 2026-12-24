@@ -713,7 +713,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Tournament chat** (`arena_chat.py`, routes `GET`/`POST /arenas/{id}/chat`, client `arena/ArenaChat.tsx`): one
   conversation per arena (divisions share the root's), a Redis stream `arena_chat:{root}` of the last 100 lines for two
   days after the last one; the stream entry id is the line id and the poll cursor, so a late line is never skipped.
-  Participants write (rate-limited, civility filter, chat ban); a child gets no chat; a block hides the other side's
+  Participants write (rate-limited, civility filter, chat ban; one who left still writes, one the organiser of a custom
+  tournament removed only reads, `events.removed_from`); a child gets no chat; a block hides the other side's
   lines; a report on a line is checked against the stream (`moderation.report`, context `arena:<id>`).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams. The standing
@@ -744,6 +745,8 @@ For each section: what it does → files → where the data comes from → how i
   (`club_members.pending_guardian`), a one-time link goes to the account's confirmed address (`email_links`, purpose
   `club`, `CLUB_CONSENT_TTL_S`) - on an account with a guardian code only that code binds or changes the address, and a
   child's Google address is not recorded at sign-up (task 39.2), so the letter reaches the guardian, not the child; the coach sees and hears nothing until `/clubs/guardian` confirms it.
+  At that answer the club must still take the child by the join's rules - places, no block either way (task 39.167),
+  not a coach who became a hidden child - or the link is refused and stays usable; the coach's check is not asked again.
   Kid mode turned on for a student already in clubs puts every membership back on the guardian's consent, whoever the
   coach (task 39.165: `clubs.hold_for_kid_mode`, in the switch's transaction; a join at that moment reads kid mode under
   the player's row lock). The letters go to the address the switch left, or, when a guardian code set with it forgot that

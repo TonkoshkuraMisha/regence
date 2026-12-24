@@ -15,7 +15,7 @@ hidden_conversations (hidden conversations), follows (for the setting "only thos
 the recipient's setting is users.dm_policy. The abuse filter and quotas are in src/services/civility.py, the chat ban is in
 src/services/moderation.py. Kid mode (src/services/kid_mode.py): a kid neither writes nor is written to; a closed or
 deleted account (src/services/account.py) is not a correspondent. A conversation with a child who turned kid mode on
-later and does not follow the viewer (kid_mode.hidden_kids) leaves the viewer's list and unread count (task 39.163):
+later and does not follow the viewer (kid_mode.visible_clause) leaves the viewer's list and unread count (task 39.163):
 the child's account does not exist for that viewer, as the conversation page and the profile say; nothing is deleted.
 """
 
@@ -23,7 +23,7 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import ColumnElement, delete, func, not_, or_, select, update
+from sqlalchemy import ColumnElement, case, delete, func, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -200,14 +200,28 @@ async def unread_total(db: AsyncSession, me_id: int) -> int:
 
 
 async def conversations(db: AsyncSession, me: User) -> list[JsonObject]:
-    """Correspondents: last message, how many unread; freshest first. Conversations I hid
-    are not shown until the correspondent writes again. The CONVERSATIONS freshest conversations are taken; correspondents
-    with a deleted account are skipped, and so are children I may not see (kid mode turned on after the conversation,
-    task 39.163); blocked -- whether I blocked the correspondent."""
+    """
+    Correspondents: last message, how many unread; freshest first; blocked -- whether I blocked the correspondent. The
+    CONVERSATIONS freshest conversations I may see are listed. These are skipped in SQL, before the limit:
+    - a conversation I hid, until the correspondent writes again (hidden_conversations.up_to_id);
+    - a correspondent with a closed or deleted account (account_state.open_account);
+    - a child I may not see (kid mode turned on after the conversation, task 39.163; kid_mode.visible_clause).
+    Task 39.172: they were skipped in Python after the limit, so they took places among the CONVERSATIONS and older
+    visible conversations fell out of the list.
+    """
     mine = or_(DirectMessage.sender_id == me.id, DirectMessage.recipient_id == me.id)
+    # Grouped by pair_key, as the list always was; the correspondent is the same in every message of a pair, so an
+    # aggregate takes it for the joins below.
+    correspondent = case((DirectMessage.sender_id == me.id, DirectMessage.recipient_id), else_=DirectMessage.sender_id)
+    pairs = (select(func.max(correspondent).label("other_id"), func.max(DirectMessage.id).label("last_id"))
+             .where(mine, _seen_by(me.id)).group_by(DirectMessage.pair_key).subquery())
     last_ids = (await db.execute(
-        select(func.max(DirectMessage.id)).where(mine, _seen_by(me.id)).group_by(DirectMessage.pair_key)
-        .order_by(func.max(DirectMessage.id).desc()).limit(CONVERSATIONS)
+        select(pairs.c.last_id).join(User, User.id == pairs.c.other_id)
+        .outerjoin(HiddenConversation, (HiddenConversation.user_id == me.id)
+                   & (HiddenConversation.other_id == pairs.c.other_id))
+        .where(*account_state.open_account(), kid_mode.visible_clause(me.id),
+               pairs.c.last_id > func.coalesce(HiddenConversation.up_to_id, 0))
+        .order_by(pairs.c.last_id.desc()).limit(CONVERSATIONS)
     )).scalars().all()
     if not last_ids:
         return []
@@ -218,19 +232,15 @@ async def conversations(db: AsyncSession, me: User) -> list[JsonObject]:
     )).all()}
     others = {m.recipient_id if m.sender_id == me.id else m.sender_id for m in lasts}
     users = {u.id: u for u in (await db.execute(select(User).where(User.id.in_(others)))).scalars().all()}
-    hidden_kids = await kid_mode.hidden_kids(db, me.id, others)
     blocked = set((await db.execute(select(Block.blocked_id).where(
         Block.blocker_id == me.id, Block.blocked_id.in_(others)))).scalars().all())
-    hidden: dict[int, int] = {other: up_to for other, up_to in (await db.execute(
-        select(HiddenConversation.other_id, HiddenConversation.up_to_id).where(HiddenConversation.user_id == me.id)
-    )).all()}
     marks = await player_marks.of_users(db, users.values())
     last_views = dict(zip((m.id for m in lasts), await views(db, lasts, me.id), strict=True))
     out = []
     for m in lasts:
         other_id = m.recipient_id if m.sender_id == me.id else m.sender_id
         other = users.get(other_id)
-        if other is None or account_state.is_closed(other) or other_id in hidden_kids or m.id <= hidden.get(other_id, 0):
+        if other is None:  # erased since the query above (its messages go with it)
             continue
         out.append({"username": other.username, "avatar": other.avatar, **marks[other.id],
                     "last": last_views[m.id],
