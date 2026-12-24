@@ -5,8 +5,10 @@
 // that only repeats the text already on screen is an error too: it pops up as a stray box (owner remark 01.12.2026, the
 // header menu). From the tablet width
 // up, a board for playing or analysis (its `data-square` cells) must be wholly inside the window without scrolling
-// (owner rule: board screens never scroll; the analysis page once cut the board at the window bottom). On failure a page
-// screenshot is attached to the report; E2E_LAYOUT_SHOTS=1 — screenshots of all pages (for the eyes).
+// (owner rule: board screens never scroll; the analysis page once cut the board at the window bottom). Every square of a
+// position diagram (ui/MiniDiagram.tsx) is as tall as the others: the grid had no row template, so an empty rank shrank
+// under the ranks with pieces on every diagram for a month (found in task 48.31). On failure a page screenshot is attached
+// to the report; E2E_LAYOUT_SHOTS=1 — screenshots of all pages (for the eyes).
 
 import {expect, test} from '@playwright/test';
 import type {Page, TestInfo} from '@playwright/test';
@@ -42,7 +44,7 @@ const ROUTES = [
 const BOARD_FIT_MIN_WIDTH = 768;
 
 interface Problem {
-    kind: 'page-scroll' | 'off-screen' | 'clipped' | 'board-cut' | 'title-dup';
+    kind: 'page-scroll' | 'off-screen' | 'clipped' | 'board-cut' | 'title-dup' | 'diagram-uneven';
     text: string;
     detail: string;
 }
@@ -50,7 +52,7 @@ interface Problem {
 /** Layout problems on the open page (runs in the browser). */
 async function findProblems(page: Page): Promise<Problem[]> {
     return page.evaluate((boardFitMinWidth) => {
-        const problems: { kind: 'page-scroll' | 'off-screen' | 'clipped' | 'board-cut' | 'title-dup'; text: string; detail: string }[] = [];
+        const problems: { kind: Problem['kind']; text: string; detail: string }[] = [];
         const doc = document.documentElement;
         if (window.innerWidth >= boardFitMinWidth) {
             const cells = Array.from(document.querySelectorAll('[data-square]'))
@@ -58,6 +60,14 @@ async function findProblems(page: Page): Promise<Problem[]> {
             const bottom = Math.max(...cells.map((r) => r.bottom));
             if (cells.length > 0 && (bottom > window.innerHeight + 1 || Math.min(...cells.map((r) => r.top)) < -1)) {
                 problems.push({kind: 'board-cut', text: '', detail: `board bottom ${Math.round(bottom)} > ${window.innerHeight}`});
+            }
+        }
+        for (const diagram of Array.from(document.querySelectorAll('[data-testid="mini-diagram"]'))) {
+            const heights = Array.from(diagram.children).map((square) => square.getBoundingClientRect().height);
+            if (heights.length > 0 && Math.max(...heights) - Math.min(...heights) > 1) {
+                problems.push({kind: 'diagram-uneven', text: '',
+                    detail: `squares ${Math.round(Math.min(...heights))}..${Math.round(Math.max(...heights))} px tall`});
+                break;
             }
         }
         for (const el of Array.from(document.querySelectorAll<HTMLElement>('[title]'))) {
