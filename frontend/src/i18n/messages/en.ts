@@ -2377,6 +2377,18 @@ export const en = {
         rating: 'Rating: {stars} of 3',
         allDone: 'You have finished the basics! Now for real tactics: puzzle themes start at stage one.',
         toThemes: 'To puzzle themes',
+        // The certificate for completing every section (task 53.8, components/learn/BasicsCertificate.tsx).
+        certificate: {
+            pageTitle: 'Your certificate',
+            link: 'Get your certificate',
+            title: 'Certificate',
+            awarded: 'is awarded to',
+            forSections: 'for completing every section of the course',
+            left: 'The certificate is awarded once every section of the basics is completed. Sections left: {left}.',
+            signIn: 'Sign in: the certificate is awarded to a player who has completed every section of the basics.',
+            save: 'Save as PNG',
+            print: 'Print',
+        },
         goals: {
             stars: 'Collect all the stars in as few moves as possible. You may not step onto a square the opponent attacks.',
             capture: 'Capture the pieces marked with a star. Never stand where you can be taken — think about which one to take first.',
