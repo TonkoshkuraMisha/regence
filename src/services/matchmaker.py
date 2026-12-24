@@ -466,6 +466,19 @@ class Matchmaker:
         await self.redis.set(_withdrawn_key(user_id), "1", ex=WITHDRAWN_TTL_S)
         await self.leave_queue(user_id)
 
+    async def withdraw_rated_challenge(self, user_id: int) -> bool:
+        """
+        Takes a player's rated lobby challenge out of the lobby; a casual one stays. Called when the fair-play flag is
+        set (moderation.resolve, mark_cheater): the challenge was published rated before the flag, so the lobby would
+        show "rated" while the game would start casual (rated_game at the start). The player may publish again, and a
+        new challenge is casual. Returns whether a challenge was withdrawn.
+        """
+        prefs = await self.redis.hgetall(f"queue:prefs:{int(user_id)}")
+        if not prefs or not _prefs_rated(prefs):
+            return False
+        await self.leave_queue(user_id)
+        return True
+
     async def leave_queue(self, user_id: int) -> None:
         """
         Removes a player's challenge from the lobby: from the queue of their time control, from the challenge settings and --

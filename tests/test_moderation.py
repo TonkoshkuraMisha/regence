@@ -374,3 +374,49 @@ async def test_the_queue_lists_a_page_of_the_oldest_and_counts_all(client, db_se
     answer = client.get(f"{API}/queue", headers=auth(mod_token)).json()
     assert answer["total"] == 3 and [r["subject"] for r in answer["reports"]] == ["dm:1", "dm:2"]
     assert {r["reports_on_target"] for r in answer["reports"]} == {3}
+
+
+async def _flag_through_the_queue(client, db_session, player: User, mod_token: str) -> None:
+    """A moderator marks the player through the review queue - the client's path of the decision."""
+    await moderation.flag_for_review(db_session, player, None)
+    await db_session.commit()
+    review_id = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"][0]["id"]
+    done = client.post(f"{API}/reports/{review_id}/resolve", json={"action": "mark_cheater", "note": "engine rhythm"},
+                       headers=auth(mod_token))
+    assert done.status_code == 200, done.text
+
+
+@pytest.mark.parametrize(("rated", "stays"), [(True, False), (False, True)])
+async def test_the_flag_takes_a_rated_lobby_challenge_out_and_leaves_a_casual_one(
+        client, db_session, test_user_2, token_user_2, moderator, rated, stays):
+    """
+    The independent review of task 53.13: a rated challenge published before the flag would still show "rated" (and
+    the stakes) while its game would start casual (rating.rated_game at the start), so setting the flag withdraws it.
+    A casual challenge is unaffected by the flag and stays (forbid as little as possible).
+    """
+    _mod, mod_token = moderator
+    joined = client.post("/api/v1/profile/matchmaking/join",
+                         json={"base_time_ms": 180_000, "increment_ms": 0, "rated": rated}, headers=auth(token_user_2))
+    assert joined.json() == {"active": False, "queued": True}
+
+    await _flag_through_the_queue(client, db_session, test_user_2, mod_token)
+
+    rows = client.get("/api/v1/profile/matchmaking/queue").json()
+    assert [row["user_id"] for row in rows] == ([test_user_2.id] if stays else [])
+
+
+async def test_a_redis_failure_while_withdrawing_the_challenge_does_not_undo_the_decision(
+        client, db_session, test_user_2, token_user_2, moderator, monkeypatch):
+    # The decision is committed first; a failed withdrawal is logged and the game would start casual anyway.
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from src.services.matchmaker import matchmaker
+
+    async def broken(_user_id: int) -> bool:
+        raise RedisConnectionError("redis is down")
+
+    monkeypatch.setattr(matchmaker, "withdraw_rated_challenge", broken)
+    _mod, mod_token = moderator
+    await _flag_through_the_queue(client, db_session, test_user_2, mod_token)
+    await db_session.refresh(test_user_2)
+    assert test_user_2.is_cheater is True
