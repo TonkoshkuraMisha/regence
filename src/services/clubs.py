@@ -28,9 +28,11 @@ Children (task 39.162, owner decision 9.1: a child is closed to strangers). A pl
 opening one, changing its name or description and giving homework are refused (club_kid_mode) - all are free text read
 by others. A coach whose kid mode was turned on after the club was opened is a child too: the club leaves the catalogue
 and has no public page (club_not_found, as an unlisted one), a card shows a viewer the child does not follow neither the
-coach's name ("coach_hidden") nor the description, and the invite code - the child's own invitation - lets in only a
-player the child follows (club_join_closed), as every personal invitation to or from a child. Nothing is deleted:
-turning kid mode off restores all of it.
+coach's name ("coach_hidden") nor the description, the club page shows such a student the homework's exercises without
+its title and note ("text_hidden" - the child's own words, hidden as the child's earlier feed posts are), and the invite
+code - the child's own invitation - lets in only a player the child follows (club_join_closed), as every personal
+invitation to or from a child; the guardian's confirmation of a child's request applies the same rule. The club's name
+stays, as a team's does (owner decision 24.12). Nothing is deleted: turning kid mode off restores all of it.
 Accounts waiting for deletion are left out of the student lists. Tables clubs, club_members, club_assignments
 (src/models/club.py); routes src/api/clubs.py; the account export and deletion handle the rows (src/services/account.py).
 """
@@ -239,6 +241,9 @@ MEMBERS_KEY = "members"
 # The coach's name on a card, and the mark of a child coach this viewer may not see (task 39.162).
 COACH_KEY = "coach"
 COACH_HIDDEN_KEY = "coach_hidden"
+# The mark on a homework whose title and note this viewer may not read (a child coach, task 39.162) - the same mark as a
+# hidden question text in the study room (src/api/study.py).
+TEXT_HIDDEN_KEY = "text_hidden"
 
 
 async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObject:
@@ -246,8 +251,10 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObjec
     The club page: the card, the students' names and the latest homework. The coach also gets the invite code; a student
     sees their classmates' names, not their progress - except a child they may not see (kid_mode.visible_clause), whose
     name is None, as in arenas and leagues (task 39.91: a listed club lets any adult in without the code). The coach sees
-    every student, the child too: the guardian agreed to that coach. Anyone else (a guest too) gets the public page of a
-    listed club - the card only, with public=True - and club_not_found for an unlisted one or a child coach's (_public).
+    every student, the child too: the guardian agreed to that coach. A student a child coach does not follow gets the
+    homework without its title and note (text_hidden, task 39.162); the exercises stay. Anyone else (a guest too) gets the
+    public page of a listed club - the card only, with public=True - and club_not_found for an unlisted one or a child
+    coach's (_public).
     """
     club = await _club(db, club_id)
     if not await _inside(db, club, viewer):
@@ -260,6 +267,11 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObjec
                MEMBERS_KEY: [u.username for u in await _students(db, club.id)],
                "assignments": [_assignment(row) for row in homework], "max_students": club_rules.MAX_STUDENTS,
                "max_items": club_rules.MAX_ITEMS}
+    if payload.get(COACH_HIDDEN_KEY):
+        # A child coach this viewer may not see (task 39.162): the title and note are the child's own words, hidden as
+        # the child's earlier feed posts are; the exercises are no one's words and stay, so the homework can be done.
+        for assignment in payload["assignments"]:
+            assignment.update({"title": "", "note": "", TEXT_HIDDEN_KEY: True})
     if viewer is not None and club.coach_id == viewer.id:
         payload["invite_code"] = club.invite_code
     else:
@@ -408,7 +420,9 @@ async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: Club
 async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
     """
     The guardian's link (task 36.2b): the child's pending membership becomes a real one and the coach is told. A link
-    whose membership is gone (the child left, the club was disbanded) - club_not_found.
+    whose membership is gone (the child left, the club was disbanded) - club_not_found; a coach who turned kid mode on
+    while the letter waited and does not follow the child - club_join_closed, the rule of the invite code (_admit, task
+    39.162), and the link stays usable.
     """
     row = await email_links.consume_club_consent(db, token)
     member = await _member(db, row.subject_id or 0, row.user_id)
@@ -427,6 +441,9 @@ async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
     if member is None:
         await db.commit()  # the link is spent anyway
         raise DomainError("club_not_found")
+    if await _hidden_coach(db, club, child.id):
+        await db.rollback()  # the link stays usable should the coach follow the child or leave kid mode
+        raise DomainError("club_join_closed")
     if len(await _students(db, club.id)) >= club_rules.MAX_STUDENTS:
         await db.rollback()  # the link stays usable once a place frees up
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)

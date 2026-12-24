@@ -1,7 +1,8 @@
 // The homework of a coaching club (task 25.3): every homework with its title, due date, note and exercises; an exercise
 // is a link to its section (activityLink) with its label from the section's catalog (activityLabel). A student sees a
 // check on the exercises already done (by the course facts, services/courseProgress.ts activityDone); the coach gets a
-// delete button.
+// delete button. A homework of a child coach the viewer may not see comes without its title and note (text_hidden, task
+// 39.162): it is headed "Homework" and has nothing to report.
 
 import {Link} from 'react-router-dom';
 import {Check, Trash2} from 'lucide-react';
@@ -34,10 +35,10 @@ export function HomeworkList({assignments, facts, onDelete, canReport = false}: 
                 <li key={assignment.id} className="rounded-md border border-amber-900/50 bg-black/25 p-3 flex flex-col gap-2"
                     data-testid={`homework-${assignment.id}`}>
                     <div className="flex items-baseline justify-between gap-3">
-                        <h3 className="font-bold text-amber-200">{assignment.title}</h3>
+                        <h3 className="font-bold text-amber-200">{assignment.text_hidden ? t('clubs.homeworkHidden') : assignment.title}</h3>
                         <div className="flex items-center gap-2 text-xs text-boxwood/75">
                             {assignment.due_at && t('clubs.due', {date: date(assignment.due_at, 'numericDate')})}
-                            {canReport && <TextReportButton subject={`homework:${assignment.id}`}/>}
+                            {canReport && !assignment.text_hidden && <TextReportButton subject={`homework:${assignment.id}`}/>}
                             {onDelete && (
                                 <Button size="sm" variant="ghost" icon={<Trash2 size={13}/>} aria-label={t('clubs.deleteHomework')}
                                         onClick={() => onDelete(assignment.id)}/>

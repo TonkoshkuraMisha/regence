@@ -26,6 +26,8 @@ export interface Assignment {
     id: number;
     title: string;
     note: string;
+    /** A child coach this viewer may not see (task 39.162): the title and note are empty, the exercises stay. */
+    text_hidden?: boolean;
     items: HomeworkItem[];
     due_at: string | null;
     created_at: string | null;

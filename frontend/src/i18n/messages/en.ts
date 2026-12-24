@@ -3228,6 +3228,7 @@ export const en = {
         },
         homework: 'Homework',
         noHomework: 'No homework yet.',
+        homeworkHidden: 'Homework',
         due: 'due {date}',
         deleteHomework: 'Delete the homework',
         members: 'Students',

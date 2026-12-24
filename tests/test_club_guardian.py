@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import select
 
 from src.models.club import ClubMember
-from src.models.social import Notification
+from src.models.social import Follow, Notification
 from src.services import mailer
 
 API = "/api/v1/clubs"
@@ -211,4 +211,31 @@ async def test_a_pending_child_who_leaves_kid_mode_joins_on_their_own(
     joined = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
     assert joined.status_code == 200 and joined.json()["public"] is False and joined.json()["members"] == ["player2"]
     assert client.get(f"{API}/{club['id']}", headers=_auth(token_user_1)).json()["members"] == ["player2"]
+    assert await _coach_told(db_session)
+
+
+async def test_the_guardian_cannot_bring_a_child_to_a_coach_who_became_a_hidden_child(
+        client, db_session, letters, test_user_1, token_user_1, token_user_2, test_user_2):
+    """
+    Task 39.162 (independent review): the coach turned kid mode on while the letter waited. The child gets in only if
+    the coach follows them - the rule of the invite code (clubs._admit); a refusal keeps the link usable and tells the
+    coach nothing.
+    """
+    await _kid(db_session, test_user_2)
+    club = _club(client, token_user_1)
+    assert client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2)).status_code == 200
+    test_user_1.kid_mode = True
+    await db_session.commit()
+    token = re.search(r"token=([\w-]+)", letters[0][2]).group(1)
+
+    closed = client.post(f"{API}/guardian-confirm", json={"token": token})
+    assert closed.status_code == 403 and closed.json()["detail"]["code"] == "club_join_closed"
+    member = await db_session.scalar(select(ClubMember).where(ClubMember.user_id == test_user_2.id)
+                                     .execution_options(populate_existing=True))
+    assert member is not None and member.pending_guardian is True
+    assert not await _coach_told(db_session)
+    # The coach follows the child: the same link lets the child in.
+    db_session.add(Follow(follower_id=test_user_1.id, followee_id=test_user_2.id))
+    await db_session.commit()
+    assert client.post(f"{API}/guardian-confirm", json={"token": token}).status_code == 200
     assert await _coach_told(db_session)

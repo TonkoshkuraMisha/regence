@@ -37,8 +37,8 @@ What the mode changes (each check sits where the action is; the codes are in src
   its name or description and giving homework are refused (club_kid_mode) - nor create a team (team_kid_mode): their
   names and texts are read by strangers; joining a club (with the guardian's consent) or a team stays open. A coach whose
   kid mode was turned on after the club was opened is hidden like any child: the club leaves the catalogue and has no
-  public page, a card names the coach and shows the description only to the players the child follows, and the invite
-  code lets in only them;
+  public page, a card names the coach and shows the description, and the club page the homework's title and note, only
+  to the players the child follows, and the invite code (and a guardian's confirmation) lets in only them;
 - attachment cards (task 45.1, src/services/attachments.py): a game or tournament card in a message or a feed post never
   stores a child's name, a child's game in progress cannot be attached by a stranger (live_game_hidden), and a card
   stored earlier hides the child from every reader hidden_kids hides the child from.

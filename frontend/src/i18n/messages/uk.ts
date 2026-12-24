@@ -3262,6 +3262,7 @@ export const uk: Messages = {
         },
         homework: 'Домашні завдання',
         noHomework: 'Домашніх завдань ще немає.',
+        homeworkHidden: 'Домашнє завдання',
         due: 'до {date}',
         deleteHomework: 'Видалити завдання',
         members: 'Учні',

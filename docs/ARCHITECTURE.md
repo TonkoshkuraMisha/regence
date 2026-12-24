@@ -726,8 +726,9 @@ For each section: what it does → files → where the data comes from → how i
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
   (`club_joined`). A child does not lead a club or create a team (task 39.162: `club_kid_mode`, `team_kid_mode`); a
-  club whose coach turned kid mode on later leaves the catalogue and its public page, its card hides the coach's name
-  and description from the players the child does not follow, and its invite code lets in only those the child follows.
+  club whose coach turned kid mode on later leaves the catalogue and its public page. Its card hides the coach's name
+  and description from the players the child does not follow, and its page hides the homework's title and note from them
+  (`text_hidden`). Its invite code, like a guardian's confirmation, lets in only those the child follows.
   A child in kid mode joins only with a guardian's consent (task 36.2b): the membership is pending
   (`club_members.pending_guardian`), a one-time link goes to the account's confirmed address (`email_links`, purpose
   `club`, `CLUB_CONSENT_TTL_S`) - on an account with a guardian code only that code binds or changes the address, and a
