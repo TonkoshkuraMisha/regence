@@ -6,7 +6,10 @@ How. A player turns push on in the settings: the browser subscribes at its push 
 key (GET /push/config) and the client stores the endpoint and keys here (POST /push/subscriptions). When a notification
 of PUSH_KINDS is delivered (notifications.deliver), a Celery task (send_web_push, src/worker/tasks.py) sends it to every
 subscription of the player, encrypted for the browser (pywebpush, RFC 8291) and signed with the installation's VAPID key
-(RFC 8292). A subscription the push service answers 404 or 410 for is gone and is deleted.
+(RFC 8292). A subscription the push service answers 404 or 410 for is gone and is deleted. A push service out of reach
+(a refused connection, a timeout - pywebpush lets the requests error through) fails only its own browser, and so does
+any other error of one browser: the others still get the notification and the gone rows are still deleted (cold audit
+24.12.2026, task 39.170).
 
 Texts. The message carries no player-facing text (CLAUDE.md, invariant 1): only the notification id, kind and payload.
 The service worker (frontend/public/sw.js) builds the text and the link from the templates of the player's language that
@@ -34,6 +37,7 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import urlparse
 
+import requests
 from cryptography.hazmat.primitives import serialization
 from py_vapid import Vapid02
 from pywebpush import WebPushException, webpush
@@ -186,7 +190,10 @@ def _status(exc: WebPushException) -> int | None:
 
 
 async def _deliver(target: Target, data: str, user_id: int, sender: Callable[[Target, str], None]) -> str:
-    """One browser: "sent", "gone" (the push service forgot it, or its endpoint is not a push service) or "failed"."""
+    """
+    One browser: "sent", "gone" (the push service forgot it, or its endpoint is not a push service) or "failed" (an
+    error status, or a push service out of reach).
+    """
     if not endpoint_allowed(target.endpoint):  # stored before the push-service check (task 39.17)
         return "gone"
     try:
@@ -197,6 +204,9 @@ async def _deliver(target: Target, data: str, user_id: int, sender: Callable[[Ta
             return "gone"
         logger.warning("Web push to user %s failed: %s", user_id, exc)
         return "failed"
+    except requests.RequestException as exc:   # pywebpush posts with requests and lets its errors through
+        logger.warning("Web push to user %s could not reach the push service: %s", user_id, exc)
+        return "failed"
 
 
 async def send(db: AsyncSession, user_id: int, notification: JsonObject,
@@ -206,7 +216,9 @@ async def send(db: AsyncSession, user_id: int, notification: JsonObject,
     subscriptions and ones whose endpoint is not a push service (endpoint_allowed) are deleted, other failures are
     logged. The subscriptions are read first and the transaction ends before any request (cold audit 10.12, task 39.64:
     up to MAX_SUBSCRIPTIONS x SEND_TIMEOUT_S with a database connection held); the requests run side by side in threads
-    (pywebpush blocks), and the gone rows are deleted in a short transaction of their own.
+    (pywebpush blocks), and the gone rows are deleted in a short transaction of their own. An error of one browser that
+    _deliver does not expect counts as a failure of that browser and is logged with its traceback, so it neither stops
+    the others nor keeps the gone rows (task 39.170).
     """
     if not wanted(notification):
         return 0
@@ -214,7 +226,15 @@ async def send(db: AsyncSession, user_id: int, notification: JsonObject,
     targets = [Target(row.id, row.endpoint, row.p256dh, row.auth) for row in rows]
     await end_reads(db)
     data = message(notification)
-    outcomes = await asyncio.gather(*(_deliver(target, data, user_id, sender) for target in targets))
+    results = await asyncio.gather(*(_deliver(target, data, user_id, sender) for target in targets),
+                                   return_exceptions=True)
+    outcomes: list[str] = []
+    for result in results:
+        if isinstance(result, BaseException):
+            logger.error("Web push to user %s failed unexpectedly", user_id, exc_info=result)
+            outcomes.append("failed")
+        else:
+            outcomes.append(result)
     gone = [target.id for target, outcome in zip(targets, outcomes, strict=True) if outcome == "gone"]
     if gone:
         await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(gone)))

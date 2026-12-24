@@ -2,17 +2,23 @@
 Web Push (task 24.2, src/services/web_push.py): the config route gives the public key derived from the installation's
 key (null while push is off), a browser's subscription is stored, moved to another player and forgotten, a delivered
 notification of PUSH_KINDS is queued as a push (other kinds and an installation without a key are not), sending reaches
-every subscription and deletes the ones the push service says are gone, and the message carries no text. The client has
-a text template for every push kind.
+every subscription and deletes the ones the push service says are gone, and the message carries no text. A push service
+out of reach, or any other error of one browser, fails only that browser (task 39.170). The client has a text template
+for every push kind.
 """
 
 import base64
 import json
+import logging
 import re
+import secrets
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from py_vapid import Vapid02
 from pywebpush import WebPushException
 from sqlalchemy import select
@@ -40,6 +46,14 @@ def _key() -> str:
 @pytest.fixture
 def push_on(monkeypatch):
     monkeypatch.setattr(settings, "WEB_PUSH_PRIVATE_KEY", _key())
+
+
+def _browser_keys() -> dict[str, str]:
+    """Keys a real browser gives: an uncompressed P-256 public point and a 16-byte secret, so pywebpush can encrypt."""
+    public = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode()  # noqa: E731
+    return {"p256dh": b64(public), "auth": b64(secrets.token_bytes(16))}
 
 
 def test_config_is_null_while_push_is_off(client, monkeypatch):
@@ -142,6 +156,67 @@ async def test_send_reaches_every_browser_and_drops_gone_ones(push_on, test_user
     assert seen[0][1] == {"id": 9, "kind": "club_assignment", "payload": {"club_id": 4, "club": "Juniors", "title": "Pins"}}
     left = (await db_session.execute(select(PushSubscription.endpoint))).scalars().all()
     assert sorted(left) == [f"{ENDPOINT}/1", f"{ENDPOINT}/3"]
+
+
+async def test_a_push_service_out_of_reach_fails_only_its_browser(push_on, test_user_1, db_session, caplog):
+    """
+    Task 39.170 (cold audit 24.12): a refused connection or a timeout is a requests error, not a WebPushException; it
+    went through asyncio.gather, failed the whole sending and left the gone rows of the other browsers in place.
+    """
+    db_session.add_all([PushSubscription(user_id=test_user_1.id, endpoint=f"{ENDPOINT}/{n}", **KEYS) for n in (1, 2, 3, 4)])
+    await db_session.commit()
+
+    def sender(row, data):
+        if row.endpoint.endswith("/2"):
+            raise WebPushException("gone", response=SimpleNamespace(status_code=410))
+        if row.endpoint.endswith("/3"):
+            raise requests.ConnectionError("connection refused")
+        if row.endpoint.endswith("/4"):
+            raise requests.Timeout("read timed out")
+
+    notification = {"id": 5, "kind": "correspondence_move", "payload": {}}
+    with caplog.at_level(logging.WARNING, logger="src.services.web_push"):
+        assert await web_push.send(db_session, test_user_1.id, notification, sender=sender) == 1
+    left = (await db_session.execute(select(PushSubscription.endpoint))).scalars().all()
+    assert sorted(left) == [f"{ENDPOINT}/1", f"{ENDPOINT}/3", f"{ENDPOINT}/4"]
+    assert sum("could not reach the push service" in r.getMessage() for r in caplog.records) == 2
+
+
+async def test_pywebpush_lets_a_network_error_through_and_it_fails_only_its_browser(push_on, test_user_1, db_session,
+                                                                                   monkeypatch):
+    """The real sender: pywebpush posts with requests and does not catch its errors - the case task 39.170 is about."""
+    db_session.add(PushSubscription(user_id=test_user_1.id, endpoint=f"{ENDPOINT}/1", **_browser_keys()))
+    await db_session.commit()
+
+    def unreachable(*args, **kwargs):
+        raise requests.ConnectionError("connection refused")
+
+    monkeypatch.setattr(requests, "post", unreachable)
+    target = web_push.Target(1, f"{ENDPOINT}/1", **_browser_keys())
+    with pytest.raises(requests.ConnectionError):
+        web_push._send(target, "{}")
+    assert await web_push.send(db_session, test_user_1.id, {"id": 6, "kind": "correspondence_move", "payload": {}}) == 0
+    assert (await db_session.execute(select(PushSubscription.endpoint))).scalars().all() == [f"{ENDPOINT}/1"]
+
+
+async def test_an_unexpected_error_of_one_browser_spares_the_others(push_on, test_user_1, db_session, caplog):
+    """Any other error of one browser counts as its failure, logged with the traceback; the gone rows still go."""
+    db_session.add_all([PushSubscription(user_id=test_user_1.id, endpoint=f"{ENDPOINT}/{n}", **KEYS) for n in (1, 2, 3)])
+    await db_session.commit()
+
+    def sender(row, data):
+        if row.endpoint.endswith("/2"):
+            raise WebPushException("gone", response=SimpleNamespace(status_code=410))
+        if row.endpoint.endswith("/3"):
+            raise ValueError("a broken key")
+
+    with caplog.at_level(logging.ERROR, logger="src.services.web_push"):
+        assert await web_push.send(db_session, test_user_1.id, {"id": 7, "kind": "correspondence_move", "payload": {}},
+                                   sender=sender) == 1
+    left = (await db_session.execute(select(PushSubscription.endpoint))).scalars().all()
+    assert sorted(left) == [f"{ENDPOINT}/1", f"{ENDPOINT}/3"]
+    failure = next(r for r in caplog.records if "failed unexpectedly" in r.getMessage())
+    assert failure.levelno == logging.ERROR and failure.exc_info is not None
 
 
 async def test_subscriptions_are_exported_and_erased(push_on, test_user_1, db_session):
