@@ -195,26 +195,35 @@ describe('school pages', () => {
         stubProgress([]);
         render(<MemoryRouter><LearnPage/></MemoryRouter>);
         expect(LESSONS.some((l) => lessonPreview(l)?.orientation === 'black')).toBe(true);  // some lessons are seen from Black's side
+        // One lookup of the cards and plain DOM queries inside them: role queries over 118 boards of 64 squares took
+        // over 5 s in CI with coverage on (train 182). The accessible heading is checked by role on the first card.
+        const cards = new Map(screen.getAllByTestId(/^learn-lesson-/).map((card) => [card.dataset.testid, card]));
+        expect(within(cards.get('learn-lesson-tactics-double-attack')!).getByRole('heading', {level: 4}))
+            .toHaveTextContent(lessonById('tactics-double-attack')!.title.en);
         for (const l of LESSONS) {
-            const card = screen.getByTestId(`learn-lesson-${l.id}`);
-            expect(within(card).getByRole('heading', {level: 4})).toHaveTextContent(l.title.en);
-            expect(within(card).getByTestId('mini-diagram')).toHaveAttribute('data-orientation', lessonPreview(l)?.orientation);
+            const card = cards.get(`learn-lesson-${l.id}`)!;
+            expect(card.querySelector('h4')).toHaveTextContent(l.title.en);
+            expect(card.querySelector('[data-testid="mini-diagram"]')).toHaveAttribute('data-orientation', lessonPreview(l)?.orientation);
         }
         // The double attack lesson opens on a knight fork: the knight, Black's king and rook and White's king - four pieces.
-        const fork = within(screen.getByTestId('learn-lesson-tactics-double-attack')).getByTestId('mini-diagram');
+        const fork = cards.get('learn-lesson-tactics-double-attack')!.querySelector('[data-testid="mini-diagram"]')!;
         expect(fork.querySelectorAll('img')).toHaveLength(4);
     });
 
-    it('a course is a subsection: the number of lessons for a guest, the bar of completed ones when signed in', async () => {
+    // A course is a subsection. Plain DOM queries inside it, and one page per test: role queries over its 33 boards
+    // and two renders of 118 cards were slow under coverage in CI (train 182).
+    it('a course is a subsection: a guest sees its number of lessons and no bar', () => {
         const tactics = LESSONS.filter((l) => l.course === 'tactics').length;
         stubProgress([]);
-        const {unmount} = render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
         const guestCourse = screen.getByTestId('learn-course-tactics');
-        expect(within(guestCourse).getByRole('heading', {level: 3})).toHaveTextContent('Tactics');
+        expect(guestCourse.querySelector('h3')).toHaveTextContent('Tactics');
         expect(within(guestCourse).getByText(`${tactics} lessons`)).toBeInTheDocument();
-        expect(within(guestCourse).queryByRole('progressbar')).toBeNull();
-        unmount();
+        expect(guestCourse.querySelector('[role="progressbar"]')).toBeNull();
+    });
 
+    it('a course is a subsection: a signed-in player sees the bar of its completed lessons', async () => {
+        const tactics = LESSONS.filter((l) => l.course === 'tactics').length;
         setToken('jwt');
         stubProgress([
             {lesson_id: 'tactics-double-attack', step: 5, steps_total: 6, completed: true, exam_score: 2, exam_total: 3},
@@ -222,7 +231,7 @@ describe('school pages', () => {
         ]);
         render(<MemoryRouter><LearnPage/></MemoryRouter>);
         const course = screen.getByTestId('learn-course-tactics');
-        await waitFor(() => expect(within(course).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1'));
+        await waitFor(() => expect(course.querySelector('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '1'));
         expect(within(course).getByText(`1 / ${tactics}`)).toBeInTheDocument();
         expect(within(screen.getByTestId('learn-lesson-tactics-pin')).getByTestId('position-card-action')).toHaveTextContent('Continue');
         expect(within(screen.getByTestId('learn-lesson-tactics-pin')).queryByText('Completed')).toBeNull();
