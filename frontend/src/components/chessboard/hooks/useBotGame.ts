@@ -194,6 +194,8 @@ export interface LadderOutcome {
 export interface BotGameStartOptions {
     /** Club ladder game: no take-backs, the result changes the ladder rating. */
     ladder?: boolean;
+    /** The ladder game's session id from its start (task 39.158): "Cancel" names the game with it. */
+    ladderSessionId?: string | null;
     /** Tournament game (task 15.3): no take-backs, the result is recorded in the tournament. */
     tournamentGameId?: number;
     /** Handicap (task 21.1): material means the starting position, time means the sides' clocks, "hourglass clock". */
@@ -282,7 +284,9 @@ export interface UseBotGameResult {
     /** Puts the snapshot's game on the board; false when its PGN does not load (nothing started). */
     resumeBotGame: (snapshot: BotGameSnapshot) => boolean;
     /** Flags of the game in progress for a snapshot: ladder, tournament game number, workshop opponent. */
-    botGameInfo: () => { ladder: boolean; tournamentGameId: number | null; custom: CustomOpponent | null };
+    botGameInfo: () => {
+        ladder: boolean; ladderSessionId: string | null; tournamentGameId: number | null; custom: CustomOpponent | null;
+    };
     /** Which bot game this is: changes whenever a bot game is entered or left (task 39.68). */
     botGameGeneration: () => number;
 }
@@ -367,6 +371,8 @@ export function useBotGame({
     clocksRef.current = {white: whiteTimeMs, black: blackTimeMs};
     // Flags of a counted game are both in a ref (saving reads them) and in state (Chessboard hides help by them).
     const ladderRef = useRef<boolean>(false);
+    // The ladder game's session id (task 39.158): kept with the game and its snapshot, sent by "Cancel".
+    const ladderSessionRef = useRef<string | null>(null);
     const [isLadderGame, setIsLadderGame] = useState<boolean>(false);
     const tournamentGameRef = useRef<number | null>(null);
     const [isTournamentGame, setIsTournamentGame] = useState<boolean>(false);
@@ -577,6 +583,7 @@ export function useBotGame({
         options: BotGameStartOptions = {},
     ) => {
         ladderRef.current = Boolean(options.ladder);
+        ladderSessionRef.current = options.ladder ? options.ladderSessionId ?? null : null;
         setIsLadderGame(Boolean(options.ladder));
         tournamentGameRef.current = options.tournamentGameId ?? null;
         setIsTournamentGame(Boolean(options.tournamentGameId));
@@ -621,6 +628,7 @@ export function useBotGame({
             return false;   // a damaged snapshot: the board stays free
         }
         ladderRef.current = snapshot.ladder;
+        ladderSessionRef.current = snapshot.ladder ? snapshot.ladderSessionId ?? null : null;
         setIsLadderGame(snapshot.ladder);
         tournamentGameRef.current = snapshot.tournamentGameId;
         setIsTournamentGame(Boolean(snapshot.tournamentGameId));
@@ -780,6 +788,7 @@ export function useBotGame({
 
     const exitBotGame = useCallback(() => {
         ladderRef.current = false;
+        ladderSessionRef.current = null;
         setIsLadderGame(false);
         tournamentGameRef.current = null;
         setIsTournamentGame(false);
@@ -793,7 +802,8 @@ export function useBotGame({
 
     const customArchetypeId = useCallback(() => customOpponentRef.current?.archetypeId ?? null, []);
     const botGameInfo = useCallback(() => ({
-        ladder: ladderRef.current, tournamentGameId: tournamentGameRef.current, custom: customOpponentRef.current,
+        ladder: ladderRef.current, ladderSessionId: ladderSessionRef.current, tournamentGameId: tournamentGameRef.current,
+        custom: customOpponentRef.current,
     }), []);
 
     // The game as the last render saw it, for offerDrawToBot after its request (task 39.74): its closure holds the values

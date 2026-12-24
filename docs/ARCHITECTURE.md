@@ -204,7 +204,9 @@ For each section: what it does → files → where the data comes from → how i
   `/profile/me`, `/privacy`, `/terms`); client — `services/authToken.ts`, `components/auth/TermsUpdateModal.tsx`,
   `services/account.ts` (sign-in, restore, registration, e-mail, password, export, deletion, kid mode),
   `services/kidMode.ts` (the shared flag that hides social UI), `components/AuthModal.tsx`, `components/Settings.tsx`,
-  `components/settings/KidModeSection.tsx`, `components/EmailLinkPages.tsx`.
+  `components/settings/KidModeSection.tsx`, `components/EmailLinkPages.tsx`. Every form that takes the account password
+  carries the account's name in a hidden field for the browser's password manager
+  (`components/settings/AccountNameField.tsx`, guard `tests/test_password_form_guard.py`).
 - **How.** A short-lived access token (15 minutes) lives only in the page's memory; the long-lived sign-in keeps a
   refresh token in an HttpOnly cookie, and only its hash is stored in Redis. Every refresh rotates it (task 36.12): the
   replaced token works only for a 60-second grace (another tab) and only while that device is still signed in (task
@@ -446,7 +448,8 @@ For each section: what it does → files → where the data comes from → how i
 - **What.** Timed tournaments: a player plays game after game against whoever is also waiting. A win is 2 points, a
   draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds: their
   pairs follow the FIDE Dutch criteria through a maximum weight matching (`swiss_pairing.py`, task 47.3, ADR-010), in
-  a thread (the loop keeps serving, slower for those ~3 s); a Swiss division holds 256 players.
+  a thread (the loop keeps serving, slower for those ~3 s); a Swiss division holds 256 players and up to 16 more
+  (task 39.151).
 - **Pairing on "Play"** (`arena.ready`). The nearest waiting player is tried first; if that opponent cannot start (in
   another game, reserved by a parallel start), the next nearest is tried, up to `MAX_PAIRING_ATTEMPTS`. A player in a
   live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6).
@@ -459,7 +462,9 @@ For each section: what it does → files → where the data comes from → how i
 - **Entry is open to everyone.** Any registered player can enter any arena: there is no threshold of games played and
   no arenas "only up to such-and-such rating" (owner's decision of 17.11.2026) — a beginner may meet the strongest
   player. Only a player with the unfair-play flag is barred. At 500 participants (256 in a Swiss) the next division opens — that is the
-  capacity of the table, not a selection.
+  capacity of the table, not a selection. A full Swiss division takes up to 16 more first, and a division opened before
+  the start takes the latest entrants of the full one with it, so no division starts with a single player, who would
+  get no game (`arena._swiss_overflow`, task 39.151).
 - **Awards** (`arena_awards.py`, the `arena_awards` table): when the results are final, the top three of the table
   (those who played at least one game) receive places — a notification, trophies in the profile, the achievements
   "arena podium finisher" and "arena winner". They are handed out by the scheduled task `arena_awards` every 5 minutes.
@@ -956,7 +961,9 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `tournament_game_abort_unavailable` (started, its session gone) - since the
   board shows any success as a cancelled game, and its game check is under the WATCH it removes under, task 39.156; the
   start and the cancel refuse a game of another tournament than the one in their address before acting on it, task
-  39.160). On the left — the "New game" button (a step-by-step window
+  39.160; a ladder cancel names its game by the session id its start returned and is refused with
+  `ladder_game_abort_unavailable` when that session is gone, so a cancel in one tab never removes the session of a game
+  another tab has started since, task 39.158). On the left — the "New game" button (a step-by-step window
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
   the board on a narrow screen and at the top and the bottom of the right column from 1280 px (`useMediaQuery`,

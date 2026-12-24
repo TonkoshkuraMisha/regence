@@ -4,7 +4,8 @@
 // (settings/KidModeSection.tsx), export and deletion of one's own data (deletion closes the account at once and erases it
 // after a grace period; a child's account may confirm it with the guardian code instead of the password, task 39.88). Appearance is stored in localStorage (config/siteSkin.ts, boardAppearance.ts, pageBackground.ts, boardPrefs.ts);
 // the avatar, theme set and translation mode are in the profile on the server (services/profileSettings.ts, GET /profile/me);
-// password, e-mail and deletion are /auth/change-password and /account/*. Route is App.tsx.
+// password, e-mail and deletion are /auth/change-password and /account/*. Route is App.tsx. Every form that takes the
+// account password carries the account's name for the password manager (settings/AccountNameField.tsx, task 41.21).
 
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
@@ -49,6 +50,7 @@ import {DevicesSection} from './settings/DevicesSection';
 import {TwoStepSection} from './settings/TwoStepSection';
 import {InviteFriend} from './InviteFriend';
 import {KidModeSection} from './settings/KidModeSection';
+import {AccountNameField} from './settings/AccountNameField';
 import {downloadMyGamesPgn} from '../services/transparency';
 import {saveProfileSettings, setTranslationHelper} from '../services/profileSettings';
 import {clearToken, setToken} from '../services/authToken';
@@ -527,7 +529,8 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
             <InstallAppSection sectionClass={sectionClass} headingClass={headingClass}/>
             <PushSection sectionClass={sectionClass} headingClass={headingClass}/>
             <SignInMethodsSection sectionClass={sectionClass} headingClass={headingClass}/>
-            {token && <TwoStepSection sectionClass={sectionClass} headingClass={headingClass} onTokenChange={onTokenChange}/>}
+            {token && <TwoStepSection sectionClass={sectionClass} headingClass={headingClass} onTokenChange={onTokenChange}
+                                      username={username}/>}
             {token && <DevicesSection sectionClass={sectionClass} headingClass={headingClass}/>}
             <InviteFriend/>
 
@@ -576,6 +579,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     <section className={sectionClass}>
                         <h2 className={headingClass}><KeyRound size={18} className="text-amber-400"/> {t('settings.password')}</h2>
                         <form onSubmit={handleChangePassword} className="flex flex-col gap-3 max-w-md">
+                            <AccountNameField username={username}/>
                             <label className="text-xs text-boxwood/80 flex flex-col gap-1">
                                 {t('settings.currentPassword')}
                                 <input
@@ -660,6 +664,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                             {email ? t('settings.emailCurrent', {email}) : t('settings.emailNone')}
                         </p>
                         <form onSubmit={sendEmailLink} className="flex flex-col gap-2 max-w-sm">
+                            <AccountNameField username={username}/>
                             <input type="email" autoComplete="email" value={emailInput} required
                                    onChange={(e) => setEmailInput(e.target.value)} className={inputClass}
                                    placeholder={t(email ? 'settings.emailChange' : 'settings.email')}
@@ -687,6 +692,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
                     <KidModeSection sectionClass={sectionClass} headingClass={headingClass} inputClass={inputClass}
                                     enabled={kidMode} guardianCodeSet={guardianCodeSet} emailBound={email !== null}
+                                    username={username}
                                     onChange={(enabled, codeSet, boundEmail) => {
                                         setKidMode(enabled);
                                         setGuardianCodeSet(codeSet);
@@ -715,6 +721,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                             </button>
                         </div>
                         <form onSubmit={(e) => void deleteAccount(e)} className="mt-5 flex flex-col gap-2 max-w-sm">
+                            <AccountNameField username={username}/>
                             <p className="text-sm text-red-200 font-bold flex items-center gap-1.5">
                                 <Trash2 size={15}/> {t('settings.deleteAccount')}
                             </p>

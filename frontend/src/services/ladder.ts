@@ -1,7 +1,8 @@
 // --- FILE: frontend/src/services/ladder.ts ---
 // Club ladder (games against bots by rungs): GET /api/v1/bots/ladder — ladder rating and rungs,
 // POST /bots/ladder/start — the current rung's opponent and colour (src/api/ladder.py, rules — src/services/ladder.py);
-// the start carries the hall's time control, which the server keeps for the game (task 39.141).
+// the start carries the hall's time control, which the server keeps for the game (task 39.141), and answers the game's
+// session id, which "Cancel" sends back so it cancels only that game (task 39.158).
 // Login only. Used by chessboard/LadderPanel.tsx (ladder tab) and Chessboard.tsx (game start).
 // Request and errors — http.ts; the progress and the start answers are checked on arrival against the server's models
 // (src/api/ladder.py LadderState, LadderStartResponse; task 48.16): a broken answer is the panel's error line, not a crash.
@@ -52,6 +53,8 @@ export interface LadderStart {
     step: number;
     /** Result of the previous ladder game that was started and abandoned: the server counted it as a loss. */
     forfeited: LadderOutcome | null;
+    /** The game's fair-play session id (task 39.158): "Cancel" names the game with it. Absent from an older server. */
+    session_id?: string | null;
 }
 
 /** A rung and the ladder's progress (src/api/ladder.py RungOut, LadderState); a status word is checked as a string. */
@@ -74,7 +77,7 @@ export const isLadderStart: Guard<LadderStart> = shape<LadderStart>({
     opponent: shape<LadderOpponent>({key: isString, kind: isString, id: isString, rating: isNumber},
         {bot_id: nullable(isString), config: nullable(isRecord)}),
     color: isString, step: isNumber,
-}, {forfeited: nullable(isLadderOutcome)});
+}, {forfeited: nullable(isLadderOutcome), session_id: nullable(isString)});
 
 export const ladderApi = {
     state: () => apiChecked('/bots/ladder', isLadderState, {}, 'ladder.loadFailed'),
@@ -85,6 +88,13 @@ export const ladderApi = {
     start: (color: 'white' | 'black' | 'random', control: ControlFields) =>
         apiChecked('/bots/ladder/start', isLadderStart,
             {method: 'POST', body: JSON.stringify({color, ...control})}, 'ladder.startFailed'),
-    /** Cancel the open game before the player's first move (task 44.7): no result, no rating; abort_too_late after it. */
-    abort: () => apiRequest<{ aborted: boolean }>('/bots/ladder/abort', {method: 'POST'}, 'common.actionFailed'),
+    /**
+     * Cancel the game before the player's first move (task 44.7): no result, no rating; abort_too_late after it. The game
+     * is named by its start's session id (task 39.158): when its session is gone - another ladder game started since, in
+     * another tab - nothing is cancelled and the server refuses (ladder_game_abort_unavailable). Without an id (a game
+     * started before the release) the open game is cancelled.
+     */
+    abort: (sessionId: string | null) => apiRequest<{ aborted: boolean }>(
+        sessionId ? `/bots/ladder/abort?session_id=${encodeURIComponent(sessionId)}` : '/bots/ladder/abort',
+        {method: 'POST'}, 'common.actionFailed'),
 };

@@ -8,7 +8,7 @@ both race on the same version; the in-memory Redis of the unit tests cannot prov
 the write made non-atomic the first test fails (checked by hand on 09.12: one change is lost). The same WATCH/MULTI
 (ladder._apply) takes a closed game's tournament session back (task 39.153): a session another start writes between the
 read and the removal stays; a cancel before the first move checks its game under its own WATCH the same way (task
-39.156).
+39.156; a ladder game by its session id, task 39.158).
 """
 
 import asyncio
@@ -117,3 +117,21 @@ async def test_a_cancel_never_removes_a_session_written_meanwhile(real_redis, mo
     assert await ladder.abort_unstarted(PLAYER_ID, "tournament", tournament_game_id=1) is None
     session = await ladder.get_session(PLAYER_ID, "tournament")
     assert written and session is not None and session.tournament_game_id == 2
+
+
+async def test_a_ladder_cancel_never_removes_the_session_of_a_game_started_meanwhile(real_redis, monkeypatch):
+    # Task 39.158: the ladder cancel names its game by the session id. A start of another game (another tab) writing the
+    # session between the cancel's read and its removal keeps it: the WATCH fails, the fresh read finds another id.
+    first = await ladder.open_session(PLAYER_ID, RUNG, "white")
+    original, second = ladder._watched, []
+
+    async def written_after_the_read(pipe, key):
+        raw = await original(pipe, key)
+        if not second:
+            second.append(await ladder.open_session(PLAYER_ID, RUNG, "black"))
+        return raw
+
+    monkeypatch.setattr(ladder, "_watched", written_after_the_read)
+    assert await ladder.abort_unstarted(PLAYER_ID, session_id=first.session_id) is None
+    session = await ladder.get_session(PLAYER_ID)
+    assert second and session is not None and session.session_id == second[0].session_id

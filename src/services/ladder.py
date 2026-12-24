@@ -29,7 +29,9 @@ client could time its requests to lose the mark; a request that keeps losing the
 A new game while the previous one is unfinished counts the previous one as a loss (otherwise unsuccessful
 games could simply be abandoned) - once: forfeit_abandoned takes the old session from Redis in one step (GETDEL) before
 writing the loss (task 45.6). A previous game with no move of the player is cancelled instead, as "Cancel" would
-(task 44.7; Black's opponent moving first is not the player's move, task 39.142).
+(task 44.7; Black's opponent moving first is not the player's move, task 39.142). Each session carries the id of the
+game it was opened for (session_id, task 39.158): "Cancel" names it, so a cancel from one tab never removes the session
+of a game another tab has started since.
 
 The same mechanism guards a tournament game (task A.2): the session has its own scope (SCOPES) -- "ladder" or
 "tournament" -- the move and analysis checks apply to both. A tournament game session is opened by
@@ -47,6 +49,7 @@ import json
 import logging
 import random
 import time
+import uuid
 from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass, field, fields
 from typing import Literal
@@ -114,7 +117,14 @@ class LadderSession:
     # without one (started by a client from before the release, or rewritten by the older API during an update).
     base_time_ms: int | None = None
     increment_ms: int | None = None
+    # The id of the game this session was opened for (task 39.158): random, written by open_session and returned by the
+    # ladder start, so "Cancel" names its game. None - a session a release from before it wrote, or one an older API
+    # rewrote during an update (_load drops what it does not know); a cancel takes such a session as the named game's.
+    session_id: str | None = None
 
+
+# A game's session id as open_session writes it (uuid4 hex) - the pattern a cancel's id must match.
+SESSION_ID_PATTERN = r"^[0-9a-f]{32}$"
 
 # The session scope: "ladder" -- a ladder game, "tournament" -- a tournament game; the Redis key depends on it.
 Scope = str
@@ -239,15 +249,17 @@ ABORT_ATTEMPTS = 3
 
 
 async def abort_unstarted(user_id: int, scope: Scope = "ladder", tournament_game_id: int | None = None,
-                          ) -> LadderSession | None:
+                          session_id: str | None = None) -> LadderSession | None:
     """
     Cancels the player's game in this scope while they have made no move of their own (owner decision of 08.12.2026,
     task 44.7: if no move has been made, a game can always be cancelled): the session is removed under WATCH, so a bot
     move request racing the cancel either lands first (then the player may have moved: refused) or finds no session.
     Returns the removed session, None when there was none - or, with tournament_game_id, when the session is another
     game's (task 39.156): the check is under the same WATCH, so a session a start of another game wrote meanwhile is never
-    removed. abort_too_late when the player has already moved - then the session stays and the usual rules apply (a
-    restart is a forfeit).
+    removed. With session_id the same holds for a ladder game (task 39.158): a session with another id is another game's,
+    and None is returned; a session without one (see LadderSession.session_id) is taken as the named game's. Without
+    session_id (a client from before 39.158) the open session is cancelled, whichever game it is. abort_too_late when
+    the player has already moved - then the session stays and the usual rules apply (a restart is a forfeit).
     """
     key = _key(user_id, scope)
     for _ in range(ABORT_ATTEMPTS):
@@ -257,6 +269,8 @@ async def abort_unstarted(user_id: int, scope: Scope = "ladder", tournament_game
                 return None
             session = _load(raw)
             if tournament_game_id is not None and session.tournament_game_id != tournament_game_id:
+                return None
+            if session_id is not None and session.session_id not in (None, session_id):
                 return None
             if session.max_ply > NO_PLAYER_MOVE_MAX_PLY:
                 raise DomainError("abort_too_late")
@@ -302,7 +316,7 @@ async def open_session(
     """
     key = rung if isinstance(rung, str) else rung.key
     session = LadderSession(rung_key=key, color=color, started_at=time.time(), tournament_game_id=tournament_game_id,
-                            base_time_ms=base_time_ms, increment_ms=increment_ms)
+                            base_time_ms=base_time_ms, increment_ms=increment_ms, session_id=uuid.uuid4().hex)
     await _store(user_id, session, scope)
     return session
 

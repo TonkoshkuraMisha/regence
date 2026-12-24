@@ -33,6 +33,19 @@ describe('bot game snapshot', () => {
         expect(localStorage.getItem('regence_bot_game')).toBeNull();
     });
 
+    it("a ladder game's session id is kept, and a snapshot from before it is still read (task 39.158)", () => {
+        const session = '0123456789abcdef0123456789abcdef';
+        saveBotGameSnapshot({...BASE, ladder: true, ladderSessionId: session, tournamentGameId: null, tournamentId: null}, 1000);
+        expect(loadBotGameSnapshot('Anna', 2000)?.ladderSessionId).toBe(session);
+        saveBotGameSnapshot({...BASE, ladder: true, tournamentGameId: null, tournamentId: null}, 1000);
+        const older = loadBotGameSnapshot('Anna', 2000);
+        expect(older).not.toBeNull();
+        expect(older?.ladderSessionId ?? null).toBeNull();
+        localStorage.setItem('regence_bot_game', JSON.stringify({...JSON.parse(localStorage.getItem('regence_bot_game')!),
+            ladderSessionId: 42}));
+        expect(loadBotGameSnapshot('Anna', 2000)).toBeNull();          // a broken id: the snapshot is not trusted
+    });
+
     it('clear erases the snapshot', () => {
         saveBotGameSnapshot(BASE, 1000);
         clearBotGameSnapshot();

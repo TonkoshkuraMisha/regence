@@ -45,6 +45,8 @@ export interface BotGameSnapshot {
     incrementSeconds: number;
     odds: SnapshotOdds | null;
     ladder: boolean;
+    /** A ladder game's session id from its start (task 39.158) - "Cancel" names the game with it; absent or null - none. */
+    ladderSessionId?: string | null;
     /** Tournament game: the number of the schedule game and of the tournament — otherwise null. */
     tournamentGameId: number | null;
     tournamentId: number | null;
@@ -80,6 +82,7 @@ function isSnapshot(value: unknown): value is BotGameSnapshot {
         && typeof s.whiteTimeMs === 'number' && typeof s.blackTimeMs === 'number'
         && typeof s.baseMinutes === 'number' && typeof s.incrementSeconds === 'number'
         && typeof s.ladder === 'boolean'
+        && (s.ladderSessionId === undefined || s.ladderSessionId === null || typeof s.ladderSessionId === 'string')
         && (s.tournamentGameId === null || typeof s.tournamentGameId === 'number')
         && (s.tournamentId === null || typeof s.tournamentId === 'number');
 }
