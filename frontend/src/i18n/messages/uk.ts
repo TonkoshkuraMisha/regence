@@ -683,6 +683,7 @@ export const uk: Messages = {
         ownChallenge: 'Ваш виклик — його бачать усі в лобі',
         you: 'ви',
         casualBadge: 'товариська',
+        stakes: 'Ваш рейтинг: перемога {win} · нічия {draw} · поразка {loss}',
         accept: 'Прийняти',
         noLiveGames: 'Зараз немає активних PvP-партій.',
         botGamesLink: 'Партії проти ботів — на сторінці «Перегляд»',

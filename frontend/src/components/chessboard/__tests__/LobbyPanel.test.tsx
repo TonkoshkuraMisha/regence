@@ -1,6 +1,7 @@
 // The "Lobby / Live" tab (LobbyPanel): empty states, rows of challenges and of games in progress, the casual
-// game badge, blocking buttons during one's own game, switching tabs, the filter by game type (chips, counters, the
-// "show all" reset, remembering the choice). The arena announcement is a fetch stub.
+// game badge, what a rated challenge would give (task 53.13), blocking buttons during one's own game, switching tabs,
+// the filter by game type (chips, counters, the "show all" reset, remembering the choice). The arena announcement is a
+// fetch stub.
 
 import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
@@ -46,6 +47,27 @@ describe('LobbyPanel', () => {
         expect(row.querySelector('button')).toBeNull();
         // Anna's blitz challenge is filtered out (bullet only); the own one stays and is the only one counted.
         expect(screen.getByRole('button', {name: new RegExp(t('lobby.challenges'))})).toHaveTextContent(/1$/);
+    });
+
+    it("a rated challenge shows the server's stakes compactly, in words for the title and screen readers", () => {
+        setup({queuePlayers: [
+            {...CHALLENGE, rated: true, stakes: {win: 15, draw: 5, loss: -5}},
+            {...CHALLENGE, user_id: 6, username: 'Bob', rated: true, stakes: {win: 5, draw: -5, loss: -15}},
+            {...CHALLENGE, user_id: 7, username: 'Cleo', rated: false},
+        ]});
+        const [anna, bob] = screen.getAllByTestId('lobby-stakes');
+        expect(screen.getAllByTestId('lobby-stakes')).toHaveLength(2);    // none on the friendly game
+        const words = t('lobby.stakes', {win: '+15', draw: '+5', loss: '-5'});
+        expect(anna).toHaveAttribute('title', words);
+        expect(anna.querySelector('[aria-hidden="true"]')).toHaveTextContent(/^\+15\/\+5\/-5$/);
+        expect(anna.querySelector('.sr-only')).toHaveTextContent(words);
+        expect(bob.querySelector('[aria-hidden="true"]')).toHaveTextContent(/^\+5\/-5\/-15$/);
+        // An even draw is plain 0, and the row keeps the challenge line beside the stakes.
+        cleanup();
+        setup({queuePlayers: [{...CHALLENGE, rated: true, stakes: {win: 10, draw: 0, loss: -10}}]});
+        expect(screen.getByTestId('lobby-stakes').querySelector('[aria-hidden="true"]'))
+            .toHaveTextContent(/^\+10\/0\/-10$/);
+        expect(screen.getByTestId('lobby-stakes').parentElement).toHaveTextContent('Rating: 1500 • 3+2');
     });
 
     it('an empty lobby shows a hint', () => {

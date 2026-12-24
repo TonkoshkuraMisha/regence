@@ -56,8 +56,13 @@ const ACTIVITY = {from: day(364), to: day(0), today_games: 0, streak: 10, best_s
 const LIVE = ['Queen', 'Rook', 'Knight', 'Pawn'].map((name, i) => ({game_id: 900 + i, white_username: `${name}Bot_E`,
     white_rating: 1500 + i * 40, black_username: `BishopBot_${'EFGH'[i]}`, black_rating: 1480 + i * 30, base_time_ms: 180_000,
     increment_ms: 2_000, spectators_count: i, is_rated: true, white_bot: true, black_bot: true, category: 'blitz'}));
+/**
+ * --hall: the lobby's challenges, each with what accepting would give the player (task 53.13): the stakes the server's
+ * rating.rating_stakes gives for the player's blitz 1379 (40 games) against 1400, 1450 and 1500.
+ */
+const STAKES = [{win: 11, draw: 1, loss: -9}, {win: 12, draw: 2, loss: -8}, {win: 13, draw: 3, loss: -7}];
 const QUEUE = ['Kosh_from_Vorlon', 'Morphy_fan', 'Tal1960'].map((username, i) => ({user_id: 10 + i, username,
-    rating: 1400 + i * 50, base_time_ms: 180_000, increment_ms: 2_000, rated: true, category: 'blitz'}));
+    rating: 1400 + i * 50, base_time_ms: 180_000, increment_ms: 2_000, rated: true, category: 'blitz', stakes: STAKES[i]}));
 const READY = [1883, 1911, 1870].map((year, i) => ({id: 50 + i, format: 'round_robin', size: 8, status: 'active',
     created_at: new Date().toISOString(), my_place: null, event_key: null, current_round: 2 + i, my_game_ready: true}));
 /** --hall: the running arena the lobby announces (GET /arenas/current), as in the owner's report of 19.12. */

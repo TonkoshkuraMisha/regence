@@ -140,7 +140,9 @@ On **Play → New game** (`/`):
   strip or the quarter is remembered for your next visit. A day not yet played does not break the run; the day changes
   at 00:00 UTC. The calendar hides while a game is on and while your own challenge waits; the whole year is in your profile.
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
-  rated or casual. Click a challenge to accept it.
+  rated or casual. Click a challenge to accept it. A signed-in player sees on each rated challenge what accepting
+  would change their rating by: win / draw / loss, such as **+11/+1/-9**. Hold the pointer over the numbers to read them
+  in words. The site works them out by the same rule it applies when the game ends.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
   lobby. If nobody takes it within 30 seconds, the card of your challenge offers a bot instead (the challenge is then
   withdrawn).

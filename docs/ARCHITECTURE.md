@@ -243,7 +243,10 @@ For each section: what it does → files → where the data comes from → how i
   time goes to the opponent, the `games.hourglass` flag), Fischer random chess. Fair pairing (task 35.14): players
   blocked either way are never paired (auto-matching, accepting a lobby challenge, an invitation link -
   `challenge_closed`); a waiting challenge's rating window widens with its wait (`matchmaking_rules.py`: +50 per 10 s,
-  at most +500); colours come from `Matchmaker.rng` (a seeded source in tests).
+  at most +500); colours come from `Matchmaker.rng` (a seeded source in tests). A signed-in viewer's lobby rows carry
+  the stakes of each rated challenge of another player - their change for a win, a draw and a loss
+  (`rating.rating_stakes` over the same `calculate_new_ratings` the finished game applies, `matchmaker.add_lobby_stakes`,
+  after the kid-mode masking, task 53.13).
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
