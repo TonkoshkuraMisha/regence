@@ -246,6 +246,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **The big course** (`/learn/course`): one programme from the rules to master level, levels 0-5 by branch. Steps
   lead into the right section and are credited automatically when you complete them; level exams confirm a level.
 - **Chess basics, mating patterns, endgame trainer, master games explained** - lessons with questions on the board.
+  The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
+  its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
+  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).

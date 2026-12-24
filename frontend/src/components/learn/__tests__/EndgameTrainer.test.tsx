@@ -1,11 +1,14 @@
-// Endgame trainer (task 14.4): exercise data, the perfect defender's reply, a missed win, mate against
-// the optimum, a held draw; the engine's fallback reply when the tablebases are unavailable. The tables are mocked.
+// Endgame trainer (task 14.4): exercise data, the catalogue of position cards (owner request of 24.12), the perfect
+// defender's reply, a missed win, mate against the optimum, a held draw; the engine's fallback reply when the tablebases
+// are unavailable. The tables are mocked.
 
-import {render, screen} from '@testing-library/react';
+import {render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
-import {EndgamesPage, EndgameTrainerPage, EXERCISES} from '../EndgameTrainer';
+import {EndgamesPage, EndgameTrainerPage, EXERCISES, MORE_EXERCISES} from '../EndgameTrainer';
+import {MUST_KNOW, STUDIES} from '../../../content/mustKnow';
+import {setToken} from '../../../services/authToken';
 import {trainerVerdict} from '../../../services/tablebase';
 import {playMove} from '../../../test/boardMoves';
 
@@ -27,7 +30,10 @@ function open(id: string) {
     );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    setToken(null);
+});
 
 describe('exercise data', () => {
     it('42 legal positions, for mates — the optimum is within the limit', () => {
@@ -40,10 +46,48 @@ describe('exercise data', () => {
         }
     });
 
-    it('a list by goals', () => {
+    it('the catalogue: every exercise once, in its subsection - the must-know stages, more exercises by goal, the studies', () => {
         render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
-        expect(screen.getAllByTestId(/^endgame-/)).toHaveLength(42);
+        const cards = screen.getAllByTestId(/^endgame-/);
+        expect(cards).toHaveLength(42);
+        expect(new Set(cards.map((card) => card.dataset.testid)).size).toBe(42);
         expect(screen.getByTestId('endgame-lucena')).toHaveTextContent('Lucena');
+        MUST_KNOW.forEach((ids, stage) => {
+            const group = screen.getByTestId(`must-know-${stage + 1}`);
+            expect(within(group).getAllByTestId(/^endgame-/).map((card) => card.dataset.testid)).toEqual(ids.map((id) => `endgame-${id}`));
+        });
+        expect(within(screen.getByTestId('endgames-more')).getAllByTestId(/^endgame-/)).toHaveLength(MORE_EXERCISES.length);
+        expect(within(screen.getByTestId('endgames-more-mate')).getByTestId('endgame-kr_box')).toBeInTheDocument();
+        const studies = within(screen.getByTestId('endgames-studies')).getAllByTestId(/^endgame-/).map((card) => card.dataset.testid);
+        expect([...studies].sort()).toEqual(STUDIES.map((id) => `endgame-${id}`).sort());
+        // The studies to win and to draw, by the exercise's goal.
+        expect(within(screen.getByTestId('endgames-studies-draw')).getAllByTestId(/^endgame-/).map((card) => card.dataset.testid))
+            .toEqual(['endgame-study_reti', 'endgame-study_kling_horwitz', 'endgame-study_grigoriev_1936_draw']);
+        expect(within(screen.getByTestId('endgames-studies-win')).getByTestId('endgame-study_saavedra')).toBeInTheDocument();
+    });
+
+    it('a card: the diagram from the player\'s side, the task, a labelled button; the whole card opens the exercise', () => {
+        render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
+        const card = screen.getByTestId('endgame-philidor');
+        expect(card).toHaveAttribute('href', '/learn/endgames/philidor');
+        expect(within(card).getByTestId('mini-diagram')).toHaveAttribute('data-orientation', 'black');
+        expect(card).toHaveTextContent('Playing Black, hold the draw for');
+        expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Start');
+        expect(within(screen.getByTestId('endgame-lucena')).getByTestId('mini-diagram')).toHaveAttribute('data-orientation', 'white');
+    });
+
+    it('a solved exercise is marked Completed, offers to go through it again and counts in its stage', async () => {
+        setToken('jwt');
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true, status: 200,
+            json: async () => [{lesson_id: 'endgame-lucena', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null}],
+        } as Response)));
+        render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
+        const card = screen.getByTestId('endgame-lucena');
+        expect(await within(card).findByText('Completed')).toBeInTheDocument();
+        expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Go through again');
+        expect(screen.getByTestId('must-know-2')).toHaveTextContent('Stage 2: mastered 1 of 9');
+        expect(within(screen.getByTestId('endgame-philidor')).getByTestId('position-card-action')).toHaveTextContent('Start');
     });
 });
 

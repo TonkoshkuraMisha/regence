@@ -582,7 +582,10 @@ For each section: what it does → files → where the data comes from → how i
   trainer (`frontend/src/content/endgames.json`) and the mating-technique trainer `/train/mating`
   (`frontend/src/content/matingTechnique.json` - classes with pools of verified positions, a random new setup each
   time; built offline by `scripts/dev/build_mating_pool.py`) share `EndgamePlay`
-  (`components/learn/EndgameTrainer.tsx`). Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
+  (`components/learn/EndgameTrainer.tsx`). The School's catalogue `/learn/endgames` shows each exercise once as a position
+  card (`ui/PositionCard.tsx`: the diagram from the player's side, the task, a labelled button; owner request of 24.12) in
+  three subsections: the must-know positions by stage (`content/mustKnow.ts`), more exercises by goal, and the studies to
+  win and to draw. Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
   answers cached in Redis): the verdict on the player's move and the computer's reply at the chosen level - picked
   from the tablebase's move list by `src/services/endgame_opponent.py` (the best move with the level's probability,
   else another of the same result; no engine time). The mating trainer leaves the 50-move rule out (`ignore_fifty`).
@@ -1053,7 +1056,9 @@ components is the `/design` page (it is not in the menu).
 |---|---|
 | `Page` + `PageHeader` | Every page. Width: `narrow` — reading and lists (school, rules), `default` — pages with panels (puzzles, tournaments), `wide` — a board with panels (game hall, review). |
 | `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). |
-| `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. |
+| `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `media` a picture stands on the left of the text (a position diagram). |
+| `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. |
+| `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. |
 | `Button`, `ButtonLink` | Actions. `primary` — **one** main action per screen; `secondary` — ordinary ones; `ghost` — secondary ones; `danger` — irreversible ones. |
 | `SegmentedControl` | Modes and filters in a single row instead of a scatter of identical buttons. |
 | `Badge` | State: `success` — completed, `accent` — current/new, `danger` — closed/error, `neutral` — reference. |

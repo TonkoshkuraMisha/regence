@@ -1,0 +1,48 @@
+// --- FILE: frontend/src/components/ui/MiniDiagram.tsx ---
+// Mini diagram (shared design components; docs/ARCHITECTURE.md#regence-shared-design-components): a position drawn without
+// interaction, on the player's own board theme and piece set (config/boardAppearance.ts, kept in localStorage). An invalid
+// FEN draws nothing at all, never an empty board. orientation "black" turns the board, so a preview shows the position from
+// the side the player will play (an exercise for Black). Used by attachment cards (social/AttachmentCard.tsx), simul boards
+// (simuls/SimulPage.tsx), the Watch page (watch/WatchPage.tsx) and position cards (ui/PositionCard.tsx).
+
+import {useMemo} from 'react';
+import {Chess} from 'chess.js';
+import {boardThemeOf, getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey} from '../../config/boardAppearance';
+
+/** The side at the bottom of the diagram. */
+export type DiagramOrientation = 'white' | 'black';
+
+interface MiniDiagramProps {
+    fen: string;
+    /** Width and height in pixels. */
+    size?: number;
+    orientation?: DiagramOrientation;
+}
+
+/** Position diagram without interaction; an invalid FEN gives no empty board at all. */
+export function MiniDiagram({fen, size = 160, orientation = 'white'}: MiniDiagramProps) {
+    const board = useMemo(() => {
+        try {
+            // board() is a fresh array of rows from the 8th rank down: turned in place for Black's side.
+            const rows = new Chess(fen).board();
+            return orientation === 'black' ? rows.reverse().map((row) => row.reverse()) : rows;
+        } catch {
+            return null;
+        }
+    }, [fen, orientation]);
+    if (!board) return null;
+    const theme = boardThemeOf(getSavedBoardThemeKey());
+    const pieces = getSavedPieceSetKey();
+    return (
+        <div className="grid grid-cols-8 rounded-sm overflow-hidden border border-black/60" style={{width: size, height: size}}
+             data-testid="mini-diagram" data-orientation={orientation}>
+            {/* The corner squares are light from either side (a8 and h1), so the colour follows the drawn row and column. */}
+            {board.flatMap((row, r) => row.map((piece, f) => (
+                <div key={`${r}${f}`} className="flex items-center justify-center"
+                     style={{backgroundColor: (r + f) % 2 === 1 ? theme.dark : theme.light}}>
+                    {piece && <img loading="lazy" decoding="async" src={getPieceSvgUrl(pieces, piece.color, piece.type)} alt="" draggable={false} className="w-[88%] h-[88%]"/>}
+                </div>
+            )))}
+        </div>
+    );
+}

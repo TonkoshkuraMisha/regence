@@ -1,5 +1,8 @@
 // --- FILE: frontend/src/components/learn/EndgameTrainer.tsx ---
-// Endgame trainer (task 14.4): /learn/endgames has exercises from content/endgames.json (with "must-know positions" and studies 27.9), /learn/endgames/:id is a game against
+// Endgame trainer (task 14.4): /learn/endgames is the catalogue of the exercises of content/endgames.json - a position card
+// (ui/PositionCard.tsx: the diagram from the player's side, the task, a labelled button) per exercise in three subsections:
+// the must-know positions by stage and the studies (content/mustKnow.ts, task 27.9) and the other exercises by goal (owner
+// request of 24.12.2026). /learn/endgames/:id is a game against
 // the endgame tablebases (POST /analysis/tablebase): perfect defence until the player picks a weaker computer level (task 48.26,
 // EndgamePlay - shared with the mating-technique trainer, components/trainers/MatingTechnique.tsx). Goals: mate (a move counter against the tablebase optimum),
 // promote a pawn or convert an advantage without losing the win, hold a draw for a given number of moves. After every move
@@ -21,10 +24,10 @@ import {OPPONENT_LEVELS, probeTablebase, trainerVerdict} from '../../services/ta
 import type {OpponentLevel} from '../../services/tablebase';
 import {readStored, writeStored} from '../../services/storage';
 import exercisesData from '../../content/endgames.json';
-import {MUST_KNOW} from '../../content/mustKnow';
+import {MUST_KNOW, STUDIES} from '../../content/mustKnow';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {showFailure} from '../../services/failures';
-import {buttonClasses} from '../ui/Button';
+import {Badge, buttonClasses, CardGrid, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section} from '../ui';
 import {uciMove, uciSquares} from '../../services/uci';
 
 /**
@@ -48,7 +51,7 @@ const LEARN_LEVEL_KEY = 'regence.endgames.level';
 
 /** Catalogue of exercises from content/endgames.json. */
 export const EXERCISES = exercisesData as EndgameExercise[];
-/** Order of goal groups on the list page. */
+/** Order of the goal groups in the catalogue's "More exercises" subsection. */
 const GOALS: EndgameGoal[] = ['mate', 'promote', 'convert', 'draw'];
 
 /** Lesson identifier for exercise progress: "endgame-<id>", underscores replaced with hyphens. */
@@ -61,7 +64,60 @@ function loneKing(game: Chess, color: 'w' | 'b'): boolean {
     return game.board().flat().filter((p) => p && p.color === color).length === 1;
 }
 
-/** List of exercises by goal, a "must-know positions" block (MUST_KNOW) and checkmarks next to solved ones (for signed-in users). */
+/** The exercises below the must-know stages: neither a must-know position nor a study (each exercise is in one group only). */
+const IN_OTHER_GROUPS = new Set<string>([...MUST_KNOW.flat(), ...STUDIES]);
+export const MORE_EXERCISES = EXERCISES.filter((e) => !IN_OTHER_GROUPS.has(e.id));
+
+/** The exercises of a list of ids, in its order (an id the catalogue lacks is skipped). */
+function exercisesOf(ids: readonly string[]): EndgameExercise[] {
+    return ids.flatMap((id) => EXERCISES.find((e) => e.id === id) ?? []);
+}
+
+/** The task line of an exercise: its goal, the player's side and the move limit (the card and the trainer page). */
+function taskText(t: ReturnType<typeof useI18n>['t'], exercise: EndgameExercise): string {
+    return t(`endgames.goals.${exercise.goal}.task`, {limit: exercise.limit, side: t(exercise.side === 'white' ? 'endgames.white' : 'endgames.black')});
+}
+
+/** One exercise as a position card: the diagram from the player's side, the task, "Completed" once solved. */
+function ExerciseCard({exercise, done}: { exercise: EndgameExercise; done: boolean }) {
+    const {t} = useI18n();
+    return (
+        <PositionCard fen={exercise.fen} orientation={exercise.side} to={`/learn/endgames/${exercise.id}`} testId={`endgame-${exercise.id}`}
+                      title={t(`endgames.items.${exercise.id}` as MessageKey)} description={taskText(t, exercise)}
+                      badge={done ? <Badge tone="success" icon={<Check size={12}/>}>{t('learn.completed')}</Badge> : undefined}
+                      action={t(done ? 'learn.review' : 'learn.start')} headingLevel={4}/>
+    );
+}
+
+/** A subsection: its heading, a progress bar of the solved exercises (with the numbers unless the heading has them) and the cards. */
+function ExerciseGroup({title, exercises, done, numbers, testId}: {
+    title: string; exercises: EndgameExercise[]; done: Set<string>; numbers: boolean; testId: string;
+}) {
+    const solved = exercises.filter((e) => done.has(progressId(e.id))).length;
+    return (
+        <div className="flex flex-col gap-2" data-testid={testId}>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <h3 className="font-bold text-amber-300">{title}</h3>
+                <div className="w-40"><ProgressBar value={solved} max={exercises.length} label={title} showNumbers={numbers}/></div>
+            </div>
+            <CardGrid>
+                {exercises.map((e) => <ExerciseCard key={e.id} exercise={e} done={done.has(progressId(e.id))}/>)}
+            </CardGrid>
+        </div>
+    );
+}
+
+/** The two kinds of composed study, as the genre divides them: a study to win and a study to draw (its exercise's goal). */
+const STUDY_KINDS = [
+    {kind: 'win', exercises: exercisesOf(STUDIES).filter((e) => e.goal !== 'draw')},
+    {kind: 'draw', exercises: exercisesOf(STUDIES).filter((e) => e.goal === 'draw')},
+] as const;
+
+/**
+ * The trainer's catalogue (owner request of 24.12: a card with a diagram and a labelled button for each exercise, in clear
+ * subsections): the must-know positions in their three stages (MUST_KNOW), the other exercises by goal, and the studies
+ * (STUDIES) to win and to draw. Each exercise appears once. A signed-in player's solved exercises are marked "Completed".
+ */
 export function EndgamesPage() {
     const {t} = useI18n();
     const [done, setDone] = useState<Set<string>>(new Set());
@@ -73,44 +129,38 @@ export function EndgamesPage() {
             .catch(showFailure('learn.progressNotLoaded'));
     }, []);
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="endgames-page">
-            <Link to="/learn" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('learn.title')}</Link>
-            <h1 className="text-2xl font-bold text-amber-200">{t('endgames.title')}</h1>
-            <p className="text-boxwood/85">{t('endgames.intro')}</p>
-            <section className="flex flex-col gap-2 bg-amber-900/20 border border-amber-800/60 rounded-lg p-3" data-testid="must-know">
-                <h2 className="font-bold text-amber-200">{t('endgames.mustKnow.title')}</h2>
+        <Page testId="endgames-page">
+            <Link to="/learn" className="text-sm text-amber-400 hover:underline flex items-center gap-1 self-start"><ArrowLeft size={14}/> {t('learn.title')}</Link>
+            <PageHeader title={t('endgames.title')} icon={<Glyph name="finish" size={28}/>} description={t('endgames.intro')}/>
+            <Section title={t('endgames.mustKnow.title')} testId="must-know">
                 <p className="text-sm text-boxwood/80">{t('endgames.mustKnow.intro')}</p>
-                {MUST_KNOW.map((ids, stage) => (
-                    <div key={stage} className="flex flex-col gap-1" data-testid={`must-know-${stage + 1}`}>
-                        <h3 className="text-sm font-bold text-amber-300">
-                            {t('endgames.mustKnow.stage', {n: stage + 1, done: ids.filter((id) => done.has(progressId(id))).length, total: ids.length})}
-                        </h3>
-                        <div className="flex flex-wrap gap-1.5">
-                            {ids.map((id) => (
-                                <Link key={id} to={`/learn/endgames/${id}`}
-                                      className={`text-xs px-2 py-1 rounded border flex items-center gap-1 ${done.has(progressId(id)) ? 'border-emerald-600 text-emerald-200' : 'border-amber-800 hover:border-amber-500'}`}>
-                                    {done.has(progressId(id)) && <Check size={12}/>}{t(`endgames.items.${id}` as MessageKey)}
-                                </Link>
-                            ))}
-                        </div>
-                    </div>
+                {MUST_KNOW.map((ids, stage) => {
+                    const exercises = exercisesOf(ids);
+                    const solved = exercises.filter((e) => done.has(progressId(e.id))).length;
+                    return (
+                        <ExerciseGroup key={stage} title={t('endgames.mustKnow.stage', {n: stage + 1, done: solved, total: exercises.length})}
+                                       exercises={exercises} done={done} numbers={false} testId={`must-know-${stage + 1}`}/>
+                    );
+                })}
+            </Section>
+            <Section title={t('endgames.more.title')} testId="endgames-more">
+                <p className="text-sm text-boxwood/80">{t('endgames.more.intro')}</p>
+                {GOALS.map((goal) => {
+                    const exercises = MORE_EXERCISES.filter((e) => e.goal === goal);
+                    return exercises.length === 0 ? null : (
+                        <ExerciseGroup key={goal} title={t(`endgames.goals.${goal}.section`)} exercises={exercises} done={done} numbers
+                                       testId={`endgames-more-${goal}`}/>
+                    );
+                })}
+            </Section>
+            <Section title={t('endgames.studies.title')} testId="endgames-studies">
+                <p className="text-sm text-boxwood/80">{t('endgames.studies.intro')}</p>
+                {STUDY_KINDS.map(({kind, exercises}) => (
+                    <ExerciseGroup key={kind} title={t(`endgames.studies.${kind}`)} exercises={exercises} done={done} numbers
+                                   testId={`endgames-studies-${kind}`}/>
                 ))}
-            </section>
-            {GOALS.map((goal) => (
-                <section key={goal} className="flex flex-col gap-2">
-                    <h2 className="font-bold text-amber-200">{t(`endgames.goals.${goal}.section`)}</h2>
-                    <div className="grid sm:grid-cols-2 gap-2">
-                        {EXERCISES.filter((e) => e.goal === goal).map((e) => (
-                            <Link key={e.id} to={`/learn/endgames/${e.id}`} data-testid={`endgame-${e.id}`}
-                                  className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
-                                <span>{t(`endgames.items.${e.id}` as MessageKey)}</span>
-                                {done.has(progressId(e.id)) && <Check size={16} className="text-emerald-400"/>}
-                            </Link>
-                        ))}
-                    </div>
-                </section>
-            ))}
-        </div>
+            </Section>
+        </Page>
     );
 }
 
@@ -306,9 +356,7 @@ export function EndgameTrainerPage() {
             <Link to="/learn/endgames" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('endgames.title')}</Link>
             <div>
                 <h1 className="text-2xl font-bold text-amber-200">{t(`endgames.items.${exercise.id}` as MessageKey)}</h1>
-                <p className="text-boxwood/85" data-testid="endgame-goal">
-                    {t(`endgames.goals.${exercise.goal}.task`, {limit: exercise.limit, side: t(exercise.side === 'white' ? 'endgames.white' : 'endgames.black')})}
-                </p>
+                <p className="text-boxwood/85" data-testid="endgame-goal">{taskText(t, exercise)}</p>
             </div>
             <EndgamePlay key={exercise.id} exercise={exercise} levelKey={LEARN_LEVEL_KEY} defaultLevel="perfect" onSolved={solved}/>
         </div>
