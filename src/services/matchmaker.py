@@ -174,6 +174,10 @@ def add_lobby_stakes(rows: list[JsonObject], viewer: User) -> list[JsonObject]:
     challenger's challenge is published as casual already) - the challenge is someone else's, and its rating is shown.
     A child the viewer may not see has no rating in the row, and stakes would give it away: call this after
     kid_mode.mask_hidden_players. Changes the rows in place and returns them.
+
+    The row carries the challenger's rating and rated flag as published with the challenge; the game reads both fresh
+    at its start, so a rating moved meanwhile shifts the real change by a point or two, and a challenger flagged after
+    publishing gets a casual game (the follow-up is recorded under task 53.13 in ToDo.md).
     """
     for row in rows:
         if row.get("rating") is None or row.get("hidden") or row["user_id"] == viewer.id:
