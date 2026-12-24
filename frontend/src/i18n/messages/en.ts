@@ -3676,7 +3676,6 @@ export const en = {
     mating: {
         title: 'Mating technique in the endgame',
         intro: 'Won endings to mate and hard ones to hold against the computer: each time a new setup, checked by the endgame tables. The 50-move rule does not stop the play.',
-        setups: 'Setups: {count}',
         setup: 'Setup {n} of {total}',
         newSetup: 'New setup',
         groups: {

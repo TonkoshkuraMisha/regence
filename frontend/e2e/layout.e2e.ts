@@ -32,7 +32,7 @@ const VIEWPORTS = [
 ];
 // Pages without parameters and the sections that have their own first page.
 const ROUTES = [
-    '/', '/puzzles', '/learn', '/learn/basics', '/learn/classics', '/learn/endgames', '/learn/mates', '/train', '/tools',
+    '/', '/puzzles', '/learn', '/learn/basics', '/learn/classics', '/learn/endgames', '/learn/mates', '/train', '/train/mating', '/tools',
     '/watch', '/guess', '/train/games', '/tournaments', '/arenas', '/conferences', '/teams', '/study', '/leaderboard', '/about', '/settings', '/moderation',
     '/learn/course', '/library', '/programs', '/exam', '/workout', '/repertoire', '/play/960', '/train/structure_quiz',
     '/import', '/transparency', '/time-machine', '/masters', '/champions', '/correspondence', '/simuls', '/support', '/clubs', 'PROFILE',

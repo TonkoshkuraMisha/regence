@@ -73,8 +73,8 @@ function exercisesOf(ids: readonly string[]): EndgameExercise[] {
     return ids.flatMap((id) => EXERCISES.find((e) => e.id === id) ?? []);
 }
 
-/** The task line of an exercise: its goal, the player's side and the move limit (the card and the trainer page). */
-function taskText(t: ReturnType<typeof useI18n>['t'], exercise: EndgameExercise): string {
+/** The task line of an exercise: its goal, the player's side and the move limit (the cards and the exercise pages, here and in the mating trainer). */
+export function taskText(t: ReturnType<typeof useI18n>['t'], exercise: EndgameExercise): string {
     return t(`endgames.goals.${exercise.goal}.task`, {limit: exercise.limit, side: t(exercise.side === 'white' ? 'endgames.white' : 'endgames.black')});
 }
 

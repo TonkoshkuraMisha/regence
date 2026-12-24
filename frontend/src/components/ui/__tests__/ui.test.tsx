@@ -1,11 +1,12 @@
 // Shared design components (owner plan 18.11): button kinds, a link card and a button card, progress with a role,
-// tabs with keyboard arrows, the page frame, the mini diagram from either side and the position card (owner request of
-// 24.12); the /design showcase is drawn in both languages.
+// tabs with keyboard arrows, the page frame and a section's slots beside and right of its heading, the mini diagram from
+// either side and the position card with its caption (owner request of 24.12); the /design showcase is drawn in both
+// languages.
 
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {describe, expect, it, vi} from 'vitest';
-import {Badge, Button, ButtonLink, buttonClasses, Card, EmptyState, MiniDiagram, Page, PageHeader, PositionCard, ProgressBar, SegmentedControl} from '..';
+import {Badge, Button, ButtonLink, buttonClasses, Card, EmptyState, MiniDiagram, Page, PageHeader, PositionCard, ProgressBar, Section, SegmentedControl} from '..';
 import {DesignGallery} from '../../DesignGallery';
 import {setLanguage} from '../../../i18n';
 
@@ -73,6 +74,28 @@ describe('mini diagram and position card', () => {
         // No second control inside the link: the action is a label drawn as a button.
         expect(within(card).queryAllByRole('link')).toHaveLength(0);
         expect(within(card).queryAllByRole('button')).toHaveLength(0);
+        expect(within(card).queryByTestId('position-card-caption')).toBeNull();
+    });
+
+    it('a caption shows on a phone too, unlike the task', () => {
+        render(<MemoryRouter>
+            <PositionCard fen={ROOK_A1} title="Rook mate" caption="Setup 7 of 20" description="Mate in 12" to="/x" action="Start"/>
+        </MemoryRouter>);
+        const caption = screen.getByTestId('position-card-caption');
+        expect(caption).toHaveTextContent('Setup 7 of 20');
+        expect(caption.className).not.toContain('hidden');
+        expect(screen.getByText('Mate in 12').className).toContain('hidden sm:block');
+    });
+});
+
+describe('section', () => {
+    it('a slot beside the heading shares its row; without it the heading stands alone as before', () => {
+        const {rerender} = render(<Section title="Basic mates" beside={<span>2 / 6</span>} aside={<span>All</span>}>x</Section>);
+        const heading = screen.getByRole('heading', {level: 2, name: 'Basic mates'});
+        expect(heading.parentElement).toHaveTextContent(/^Basic mates2 \/ 6$/);
+        expect(heading.parentElement?.parentElement).toHaveTextContent('All');
+        rerender(<Section title="Basic mates" aside={<span>All</span>}>x</Section>);
+        expect(screen.getByRole('heading', {level: 2}).parentElement).toHaveTextContent(/^Basic matesAll$/);
     });
 });
 
