@@ -3027,6 +3027,7 @@ export const uk: Messages = {
         moves: 'Ходів: {moves} з {limit}',
         movesOptimum: 'Ходів: {moves} · оптимум {optimum} · ліміт {limit}',
         thinking: 'Суперник думає…',
+        firstMoveMissing: 'Перший хід комп’ютера не надійшов. Натисніть «Почати заново».',
         engineFallback: 'Таблиці ендшпілю зараз недоступні: суперник ходить за оцінкою рушія, без відстані до мату.',
         again: 'Почати заново',
         level: {

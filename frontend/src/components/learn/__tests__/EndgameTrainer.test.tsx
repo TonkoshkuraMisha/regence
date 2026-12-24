@@ -213,6 +213,21 @@ describe('the computer starts (task 53.1)', () => {
         expect(pieceOn('g7')).toBe('white pawn');
     });
 
+    it('the tables give no first move: a notice, the board stays still; an engine answer shows its mark', async () => {
+        const probes = holdProbes();
+        open(LAST_RANK);
+        await act(async () => probes[0].answer({...G7, best: null}));
+        expect(screen.getByRole('alert')).toHaveTextContent('The computer\'s first move did not come');
+        await playMove('b8', 'b6');
+        await playMove('g6', 'g7');
+        expect([pieceOn('b8'), pieceOn('g6'), probes.length]).toEqual(['black rook', 'white pawn', 1]);
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        await act(async () => probes[1].answer({...G7, source: 'engine'}));
+        expect(pieceOn('g7')).toBe('white pawn');
+        expect(screen.getByTestId('endgame-engine-fallback')).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('Start again while the opponent thinks over the player\'s move: its late answer does not land on the new board', async () => {
         const probes = holdProbes();
         open('kq_center');

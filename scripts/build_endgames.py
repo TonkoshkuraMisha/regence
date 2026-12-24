@@ -115,7 +115,9 @@ MATE_SLACK = 8
 # to queen with best play on both sides (the tablebases' first moves, counted when the position was added), more than 30
 # leaves room for a human.
 LIMIT_OVERRIDES = {"lucena": 25, "rook_rule_of_five": 40}
-# The tablebase result for the side not to move: the same position seen from the other side.
+# The tablebase result for the side not to move: the same position seen from the other side. Other categories (a win or
+# loss only past the 50-move rule, the engine's maybe-*) are left as they are on purpose: neither is "win" nor "draw",
+# so the goal check below stops the build.
 OTHER_SIDE = {"win": "loss", "loss": "win", "draw": "draw"}
 
 
@@ -153,6 +155,8 @@ def main() -> None:
         if exercise_id.startswith(STUDY_PREFIX) and len(keys) != 1:
             raise SystemExit(f"{exercise_id}: a study needs a single key move, the tablebases keep the result with {keys}")
         optimum = math.ceil(data["dtm"] / 2) if goal == "mate" and data.get("dtm") else None
+        if goal == "mate" and optimum is None:
+            raise SystemExit(f"{exercise_id}: the tablebases give no distance to mate, the optimum cannot be set")
         limit = LIMIT_OVERRIDES.get(exercise_id) or (optimum + MATE_SLACK if optimum else LIMITS[goal])
         result.append({"id": exercise_id, "fen": fen, "goal": goal, "limit": limit, "optimum": optimum, "side": side,
                        "result": players})

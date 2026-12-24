@@ -17,7 +17,7 @@ import type {ReactNode} from 'react';
 import {Link, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {ArrowLeft, Check, RotateCcw} from 'lucide-react';
-import {renderUiMessage, useI18n} from '../../i18n';
+import {renderUiMessage, uiMessage, useI18n} from '../../i18n';
 import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
@@ -290,8 +290,9 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
     const askFirstMove = useEffectEvent(() => probeTablebase(exercise.fen, {level, ignoreFifty}));
     const playFirstMove = useEffectEvent((probe: TablebaseProbe) => {
         setEngineFallback(probe.source === 'engine');
-        if (!probe.best) return setStatus('stalled');
-        reply(new Chess(exercise.fen), probe.best.uci, 0);
+        if (probe.best) return reply(new Chess(exercise.fen), probe.best.uci, 0);
+        setError(uiMessage('endgames.firstMoveMissing'));
+        setStatus('stalled');
     });
     const firstMoveFailed = useEffectEvent((err: unknown) => {
         setError(errorMessage(err, 'common.networkError'));
