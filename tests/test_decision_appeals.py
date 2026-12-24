@@ -182,3 +182,21 @@ async def test_overturning_a_text_decision_keeps_the_ban_for_another_text(db_ses
     await db_session.refresh(test_user_2)
     await db_session.refresh(later)
     assert moderation.chat_banned(test_user_2) and later.action == "chat_ban"
+
+
+async def test_overturning_a_text_decision_keeps_a_later_decision_on_the_same_text(db_session, test_user_1, test_user_2):
+    """
+    Task 39.166 (its independent review): a report about the same text after the first decision is decided on its own -
+    the overturn of the first leaves it standing (the siblings are found by the first decision's own time).
+    """
+    first, second = await _moderators(db_session)
+    post, (decision,) = await _post_with_reports(db_session, test_user_2, [test_user_1])
+    await moderation.resolve(db_session, first, decision.id, "chat_ban")
+    later = await _report(db_session, test_user_1, test_user_2, kind="content", subject=f"post:{post.id}")
+    await moderation.resolve(db_session, first, later.id, "chat_ban")
+
+    appeal = await moderation.decision_appeal(db_session, test_user_2, decision.id, None)
+    await moderation.resolve(db_session, second, appeal.id, "overturn")
+    await db_session.refresh(test_user_2)
+    await db_session.refresh(later)
+    assert later.action == "chat_ban" and moderation.chat_banned(test_user_2)
