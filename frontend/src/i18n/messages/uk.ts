@@ -1378,6 +1378,8 @@ export const uk: Messages = {
         botGameInOtherTab: 'Ваша партія з ботом відкрита в іншій вкладці — продовжуйте її там.',
         resigned: 'Ви здалися. Перемога за {bot} ({result}).',
         botAborted: 'Партію скасовано до вашого першого ходу: вона не записується й не рахується.',
+        sidesSwitchedWhite: 'Тепер ви граєте білими з цієї позиції.',
+        sidesSwitchedBlack: 'Тепер ви граєте чорними з цієї позиції.',
         fideResult: 'Підсумок за правилами FIDE: {result}',
         reasons: {
             checkmate: 'мат',

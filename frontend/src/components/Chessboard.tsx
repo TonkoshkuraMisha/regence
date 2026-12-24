@@ -705,14 +705,18 @@ export default function Chessboard() {
     };
 
     // Play the other side of a bot game (task 53.12): the player confirms that the game so far is not saved, and the answer
-    // acts only on the same game still in progress (gameQuestion, as for resigning) - a game that ended meanwhile stays.
+    // acts only on the same game still in progress (gameQuestion, as for resigning) - a game that ended meanwhile stays, and
+    // a second quick click, asked about the game the first click already left, does nothing. Entering the new game drops
+    // the move in hand (a premove, a promotion window); the status line, a live region, says which side the player now
+    // has, for a screen reader as much as for the eye.
     const handleSwitchSides = async () => {
         const asked = gameQuestion.ask();
         if (!asked.game.activeBot || asked.game.gameOverResult) return;
         if (!(await confirmAction(t('controls.switchSidesConfirm')))) return;
         if (!gameQuestion.stillOn(asked)) return;
-        dropMoveInHand();
-        switchSides();
+        if (switchSides()) {
+            setDrawOfferStatus(status(asked.game.myColor === 'white' ? 'status.sidesSwitchedBlack' : 'status.sidesSwitchedWhite'));
+        }
     };
 
     // Return to an empty free board: sandbox reset, "To lobby" after a game against a human, leaving spectating.

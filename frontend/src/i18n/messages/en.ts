@@ -1374,6 +1374,8 @@ export const en = {
         botGameInOtherTab: 'Your game against the bot is open in another tab - continue it there.',
         resigned: 'You resigned. {bot} wins ({result}).',
         botAborted: 'The game was cancelled before your first move: it is not saved and does not count.',
+        sidesSwitchedWhite: 'You now play White from this position.',
+        sidesSwitchedBlack: 'You now play Black from this position.',
         fideResult: 'Result under FIDE rules: {result}',
         reasons: {
             checkmate: 'checkmate',
