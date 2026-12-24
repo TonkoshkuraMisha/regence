@@ -834,7 +834,10 @@ For each section: what it does → files → where the data comes from → how i
   terms, problem report, and the tournament celebration on the board, which `TournamentGameBar` fetches as soon as it
   shows) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
   is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a
-  caught error through `services/renderErrors.ts`.
+  caught error through `services/renderErrors.ts`. An optional block in a chunk of its own (the "Club coach" cards of the
+  game result, which the board fetches as a game starts) is `components/ui/lazyOptional.tsx`: a chunk that fails to
+  download leaves nothing in its place - as when the block's own request fails - and is reported the same way; an error
+  in the block's code goes up to the page's boundary.
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
   browser's automatic translation replaces text nodes React still holds; the guard keeps `insertBefore` /
   `removeChild` from throwing on such nodes, so a translated page keeps working instead of going blank (task 41.22).

@@ -15,9 +15,11 @@ import {gzipSync} from 'node:zlib';
  * 48.10), so the budget came down from 400 to 375 KB; 16.12.2026 at 365 KB after date-fns left the client (its patterns
  * are formatted by i18n/format.ts), so 370 KB; 20.12.2026 at 363 KB after the arena pages left the board's first load
  * (task 48.28), so 366 KB; 22.12.2026 at 361.7 KB, with the skins and avatars of release 0.19.29, after the tournament
- * celebration became a chunk of its own (TournamentGameBar fetches it as soon as it shows), so 364 KB.
+ * celebration became a chunk of its own (TournamentGameBar fetches it as soon as it shows), so 364 KB; 25.12.2026 at
+ * 354.4 KB on the tree of train 187 (363.9 KB before) after the "Club coach" cards of the game result became a chunk of
+ * their own (GameSummaryPanel.tsx, fetched as a game starts), so 357 KB.
  */
-const FIRST_LOAD_BUDGET_KB = 364;
+const FIRST_LOAD_BUDGET_KB = 357;
 
 const DIST = join(import.meta.dirname, '..', 'dist');
 const html = readFileSync(join(DIST, 'index.html'), 'utf8');
