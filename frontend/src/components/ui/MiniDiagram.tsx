@@ -2,7 +2,9 @@
 // Mini diagram (shared design components; docs/ARCHITECTURE.md#regence-shared-design-components): a position drawn without
 // interaction, on the player's own board theme and piece set (config/boardAppearance.ts, kept in localStorage). An invalid
 // FEN draws nothing at all, never an empty board. orientation "black" turns the board, so a preview shows the position from
-// the side the player will play (an exercise for Black). Used by attachment cards (social/AttachmentCard.tsx), simul boards
+// the side the player will play (an exercise for Black). The grid has eight equal rows as well as eight columns
+// (grid-rows-8): an implicit row takes its height from its content, so an empty rank shrank under the ranks with pieces -
+// on every diagram since the first one (task 30.1), until task 48.31 put many side by side. Used by attachment cards (social/AttachmentCard.tsx), simul boards
 // (simuls/SimulPage.tsx), the Watch page (watch/WatchPage.tsx) and position cards (ui/PositionCard.tsx).
 
 import {useMemo} from 'react';
@@ -34,7 +36,7 @@ export function MiniDiagram({fen, size = 160, orientation = 'white'}: MiniDiagra
     const theme = boardThemeOf(getSavedBoardThemeKey());
     const pieces = getSavedPieceSetKey();
     return (
-        <div className="grid grid-cols-8 rounded-sm overflow-hidden border border-black/60" style={{width: size, height: size}}
+        <div className="grid grid-cols-8 grid-rows-8 rounded-sm overflow-hidden border border-black/60" style={{width: size, height: size}}
              data-testid="mini-diagram" data-orientation={orientation}>
             {/* The corner squares are light from either side (a8 and h1), so the colour follows the drawn row and column. */}
             {board.flatMap((row, r) => row.map((piece, f) => (
