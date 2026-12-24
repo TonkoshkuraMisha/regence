@@ -623,7 +623,8 @@ For each section: what it does → files → where the data comes from → how i
   itself. Only modules without verifiable steps are marked manually.
 - **Personal coach:** the skill map (`skills.py`), the daily warm-up (`workout.py`, the reminder is a beat task at 16:00
   UTC), training programmes (`content/programs.ts`). There are no new tables: everything is computed from data already
-  collected.
+  collected. The skill map's endgame total is counted from the client's content (`endgame_steps`: every endgame trainer
+  exercise and every school lesson whose id starts with `endgame-`, a shared progress id once), not written by hand.
 - **Tests.** `learn_progress`, `course_progress`, `exam`, `level_exams`, `skills`, `workout`; client —
   `courseProgress.test.ts`, `SupercoursePage.test.tsx`; browser — `e2e/course-library.e2e.ts`.
 
@@ -1023,7 +1024,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `tests/test_spa_routes.py`) and 404 with the app's "not found" page to the rest. `/sitemap.xml` is built by the API
   (`src/services/sitemap.py`, `src/api/sitemap.py`): the public pages, the mate course and the client's content files
   (classic games, endgame exercises, lessons - copied into the API image) in both languages, `lastmod` from the
-  content file's time; `robots.txt` names it.
+  content file's time; `robots.txt` names it. The content readers are shared with the skill map
+  (`src/services/client_content.py`).
 
 ## 7. Rules that must not be broken, and how they are checked
 

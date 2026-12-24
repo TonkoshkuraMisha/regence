@@ -15,6 +15,7 @@ from xml.etree import ElementTree
 from src.core.config import settings
 from src.core.languages import DEFAULT_LANGUAGE, SITE_LANGUAGES
 from src.services import sitemap
+from src.services.client_content import LESSON_COURSES_FILE
 from src.services.mate_course import COURSE
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,7 +45,7 @@ def test_the_sitemap_lists_the_public_pages_in_every_language(client):
     classic = sorted((sitemap.CONTENT_ROOT / "classics").glob("*.json"))[0].stem
     exercise = json.loads((sitemap.CONTENT_ROOT / "endgames.json").read_text(encoding="utf-8"))[0]["id"]
     lesson = json.loads(next(file for file in sorted((sitemap.CONTENT_ROOT / "lessons").glob("*.json"))
-                             if file.name != sitemap.LESSON_COURSES_FILE).read_text(encoding="utf-8"))["id"]
+                             if file.name != LESSON_COURSES_FILE).read_text(encoding="utf-8"))["id"]
     for path in ("/", "/learn", "/puzzles", "/terms", f"/learn/mates/{COURSE[0]}", f"/learn/classics/{classic}",
                  f"/learn/endgames/{exercise}", f"/learn/{lesson}"):
         plain, other = f"{base}{path}", f"{base}{path}?lang={OTHER}"
@@ -66,7 +67,7 @@ def test_lastmod_is_the_day_the_page_s_own_content_file_was_written(tmp_path):
     endgames.write_text(json.dumps([{"id": "kq-k"}, {"id": "kr-k"}]), encoding="utf-8")
     lesson = tmp_path / "lessons" / "first.json"
     lesson.write_text(json.dumps({"id": "first-steps"}), encoding="utf-8")
-    (tmp_path / "lessons" / sitemap.LESSON_COURSES_FILE).write_text("[]", encoding="utf-8")
+    (tmp_path / "lessons" / LESSON_COURSES_FILE).write_text("[]", encoding="utf-8")
     written = {classic: datetime(2026, 11, 20, 23, 30, tzinfo=UTC), endgames: datetime(2026, 12, 1, tzinfo=UTC),
                lesson: datetime(2026, 12, 19, 8, tzinfo=UTC)}
     for file, moment in written.items():
