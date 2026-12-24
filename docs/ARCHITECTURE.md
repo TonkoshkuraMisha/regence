@@ -975,7 +975,13 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   (`services/pendingBotSave.ts`, key `regence_pending_bot_saves`, keyed by `save_id`) until the server takes or refuses it; it is repeated
   while the network is down and sent again when the board next opens, and the server answers a repeat with the game
   already written (`games.client_save_id`, unique - task 41.44). In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the
-  position is hidden; stored in the snapshot as `paused`; not in a ladder or tournament game). Every bot game has "Abort
+  position is hidden; stored in the snapshot as `paused`; not in a ladder or tournament game). In a casual bot game "Play
+  the other side" (task 53.12, `useBotGame.switchSides`, after a confirmation) ends the game without a result - not saved,
+  like any unfinished game - and starts a new game against the same bot from the current position with the other colour,
+  the same handicap (also after a resume from a snapshot) and full clocks of the same control; a pause ends with the old
+  game. It is saved as a game from a position (`start_fen`), so the bot's memory and the rival's error log skip it, and
+  nothing of the old game (a late bot reply, a draw answer, a premove) acts on the new one; the button and the hook share
+  one rule (`switchSidesAllowed`): never in a ladder or tournament game, whose session keeps the colour. Every bot game has "Abort
   game" until the player's first move (no result, nothing saved - owner decision of 08.12.2026, task 44.7); a ladder or
   tournament game is cancelled on the server too (`ladder.abort_unstarted`, `tournaments.abort_unstarted_game`: the
   session goes, the tournament game becomes unstarted; `abort_too_late` once the player has moved; a tournament cancel

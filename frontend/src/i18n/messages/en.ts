@@ -1272,6 +1272,8 @@ export const en = {
         berserkHint: 'Half of your time and no increment: a win brings 1 extra point. Only before your first move.',
         resign: 'Resign',
         offerDraw: 'Draw',
+        switchSides: 'Play the other side',
+        switchSidesConfirm: 'This game will not be saved. Play on from this position with the other side?',
         earlyArenaDraw: 'In an arena a draw before move {moves} brings no points.',
         rematchOffered: 'Your opponent offers a rematch (colors switched)!',
         acceptRematch: 'Accept rematch',
@@ -1372,6 +1374,8 @@ export const en = {
         botGameInOtherTab: 'Your game against the bot is open in another tab - continue it there.',
         resigned: 'You resigned. {bot} wins ({result}).',
         botAborted: 'The game was cancelled before your first move: it is not saved and does not count.',
+        sidesSwitchedWhite: 'You now play White from this position.',
+        sidesSwitchedBlack: 'You now play Black from this position.',
         fideResult: 'Result under FIDE rules: {result}',
         reasons: {
             checkmate: 'checkmate',
