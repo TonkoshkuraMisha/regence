@@ -77,9 +77,10 @@ ACTIVE_DAYS = 30
 # How many times a fresh invite code is drawn before giving up (a clash of two random codes is very unlikely).
 CODE_ATTEMPTS = 5
 # The refusals of the account's address that stop the guardian's letters (ask_guardian_for_pending, task 39.165): its
-# daily allowance of consent letters is used up, or the provider reported it undeliverable. The memberships left keep
-# waiting, as a join request without a letter does.
-LETTER_STOPS = ("too_many_emails", "email_undeliverable")
+# daily allowance of consent letters is used up, the provider reported it undeliverable, or it is gone - a parallel
+# request unlinked it after the round began (review of 39.165). The memberships left keep waiting, as a join request
+# without a letter does; the switch or the confirmation that called the round has committed and still succeeds.
+LETTER_STOPS = ("too_many_emails", "email_undeliverable", "club_guardian_email_required")
 
 logger = logging.getLogger(__name__)
 
@@ -449,9 +450,11 @@ async def hold_for_kid_mode(db: AsyncSession, user_id: int) -> None:
     the coach's list, table and homework until the guardian opens the link (ask_guardian_for_pending); nothing is deleted,
     and the coach is not told. The caller commits, in the transaction that turns the mode on.
 
-    The player's row is locked first (FOR NO KEY UPDATE): a join running at the same moment (_admit) holds it FOR SHARE
-    from its kid-mode read to its commit, so either that join commits first and the membership it added is held here, or
-    it waits and then finds the player in kid mode.
+    The player's row is locked before any membership row (FOR NO KEY UPDATE) - here, and already by the switch's first
+    write, club_table.forget_consents (email_links._lock_player). A join running at the same moment (_admit) holds that
+    row FOR SHARE from its kid-mode read to its commit, so either the join commits first and the membership it added or
+    confirmed is held here, or it waits and then finds the player in kid mode. Both take the player before the membership,
+    so neither waits on the other in a cycle (review of 39.165, proved on PostgreSQL through the route).
     """
     await db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
     await db.execute(sql_update(ClubMember).where(ClubMember.user_id == user_id, ClubMember.pending_guardian.is_(False))
