@@ -51,6 +51,32 @@ describe('The chess basics certificate', () => {
         expect(screen.queryByTestId('basics-certificate-left')).toBeNull();
     });
 
+    it('stands every section in one of the two columns, above the date', async () => {
+        stubServer();
+        await openPage();
+        const rows = screen.getAllByTestId('basics-certificate-section');
+        const xs = new Set(rows.map((node) => node.getAttribute('x')));
+        const ys = rows.map((node) => Number(node.getAttribute('y')));
+        expect(xs.size).toBe(2);
+        expect([...xs].every((x) => Number.isFinite(Number(x)))).toBe(true);
+        // The date stands at least one row step below the last section, so the list never overprints it.
+        const dateY = Number(screen.getByTestId('basics-certificate-date').getAttribute('y'));
+        expect(dateY - Math.max(...ys)).toBeGreaterThanOrEqual(ys[1] - ys[0]);
+    });
+
+    it('a failed load says so, and "Try again" brings the sheet', async () => {
+        const answer = stubServer();
+        const working = answer.getMockImplementation()!;
+        answer.mockImplementationOnce(async () => ({ok: false, status: 503, json: async () => ({})} as Response));
+        await openPage();
+        expect(screen.getByTestId('basics-certificate-failed')).toBeInTheDocument();
+        expect(screen.queryByTestId('basics-certificate')).toBeNull();
+        answer.mockImplementation(working);
+        await act(async () => screen.getByTestId('basics-certificate-failed-retry').click());
+        expect(screen.getByTestId('basics-certificate')).toHaveTextContent('alice');
+        expect(screen.queryByTestId('basics-certificate-failed')).toBeNull();
+    });
+
     it('says how many sections are left instead of the sheet', async () => {
         stubServer(['special', 'capture']);
         await openPage();

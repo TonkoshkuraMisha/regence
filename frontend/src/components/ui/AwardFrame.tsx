@@ -1,4 +1,6 @@
 // --- FILE: frontend/src/components/ui/AwardFrame.tsx ---
+// One sheet per page: the ids of the gradients and shapes in <defs> are fixed (the diploma's markup is kept exactly as it
+// was), so a second sheet on the same page would draw with the first one's palette.
 // The award sheet shared by the tournament diploma (tournaments/Diploma.tsx, task 15.3) and the chess basics
 // certificate (learn/BasicsCertificate.tsx, task 53.8): custom SVG drawn by code on the client (no third-party images),
 // saving to PNG and printing. The sheet draws the parchment, the triple frame, the corner scrolls, the title, the
