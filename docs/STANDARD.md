@@ -1455,6 +1455,11 @@ FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
   month (task 30.1, 17.11). The cards of task 48.31 put dozens of diagrams in a grid; a cropped screenshot of step 4
   showed it. The rule that should have caught it: rule 9, the side-by-side comparison by eye - steps 1-3 compared the
   cards, not their squares. Guard: `frontend/e2e/layout.e2e.ts`, `frontend/src/components/ui/__tests__/ui.test.tsx`.
+  Even ranks were half of it, and a picture is checked at the screen scale the players use: at Windows' 125 % (the
+  owner's laptop) a 13.75 px square is 17.19 device pixels, and Chrome painted the squares 17 and 18 pixels side by
+  side; every square now spans a whole number of device pixels (`ui/diagramGeometry.ts`). Playwright's emulated scale
+  resamples the page, so a painted size is measured in Chrome at a real scale (`--force-device-scale-factor`). Guard:
+  `frontend/e2e/diagram-pixels.e2e.ts` (the catalogue pages at 1.25), `ui/__tests__/diagramGeometry.test.ts`.
 - 23.12.2026 - A change of behaviour is checked against every test that names what changed, not only its own test
   file. Task 39.147 changed what a simul start does; `tests/test_simuls.py` passed, but a test of task 46.9 in another
   file (`tests/test_notification_last_filter.py`) asserted the old boards, and train 168's run failed after 20 minutes.
