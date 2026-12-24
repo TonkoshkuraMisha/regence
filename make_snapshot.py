@@ -64,7 +64,9 @@ EXCLUDED_DIRS = {
 }
 
 EXCLUDED_FILES = {
-    "package-lock.json", "npm-shrinkwrap.json",
+    # Lock files: thousands of lines of versions and hashes, nothing a reviewer reads (uv.lock alone is ~320 KB, two
+    # parts); the manifests pyproject.toml and package.json say what the project depends on.
+    "package-lock.json", "npm-shrinkwrap.json", "uv.lock",
     "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock",
     ".env", ".env.local", ".env.development", ".env.production",
     ".env.test", ".env.staging",
@@ -108,8 +110,6 @@ SECRET_PATH_PARTS = {
 
 PRIORITY_FILES = [
     "ToDo.md",
-    "pyproject.toml",
-    "uv.lock",
     "pyproject.toml",
     "pytest.ini",
     "alembic.ini",
@@ -432,11 +432,11 @@ CORE_SECTIONS: list[tuple[str, list[str]]] = [
         "src/api/rate_limit.py", "src/api/fair_play.py",
     ]),
     ("5. Game core services", [
-        "src/services/game_engine.py", "src/services/game_state.py", "src/services/matchmaker.py",
-        "src/services/connection_manager.py", "src/services/drain.py", "src/services/rating.py",
-        "src/services/rating_ledger.py", "src/services/anticheat.py", "src/services/odds.py", "src/services/arena.py",
-        "src/services/engine_pool.py", "src/services/auth_sessions.py", "src/services/account.py",
-        "src/services/kid_mode.py",
+        "src/services/game_engine.py", "src/services/game_state.py", "src/services/lag_probe.py",
+        "src/services/matchmaker.py", "src/services/matchmaking_rules.py", "src/services/connection_manager.py",
+        "src/services/drain.py", "src/services/elo.py", "src/services/rating.py", "src/services/rating_ledger.py",
+        "src/services/anticheat.py", "src/services/odds.py", "src/services/arena.py", "src/services/engine_pool.py",
+        "src/services/auth_sessions.py", "src/services/account.py", "src/services/kid_mode.py",
     ]),
     ("6. Infrastructure and CI", [
         "Dockerfile", "docker-compose.prod.yml", "frontend/nginx_locations.inc", "scripts/backup/pg_backup.sh",
