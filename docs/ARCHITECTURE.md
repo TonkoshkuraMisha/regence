@@ -609,6 +609,12 @@ For each section: what it does → files → where the data comes from → how i
   `validate.ts`, the course list — `courses.json`), components — `components/learn/`. The server stores only progress
   (`lesson_progress`). The legality of the lessons' moves is checked by a client test, the answers are checked against
   the engine by `scripts/verify_lessons.py`.
+  The glossary of chess terms (`/learn/glossary`, `components/learn/GlossaryPage.tsx`, task 53.15) is one registry,
+  `content/glossary.ts`: a row per term with its part (rules, tactics, strategy, endgame) and the lessons and basics
+  sections that teach it. A term that is a puzzle theme takes the theme's name and explanation (catalogue `themes.*`),
+  so a term reads the same across the site; the others keep their texts in `content/glossaryTexts.json` (content of
+  the lazy section, out of the first-load catalogue). The lesson player shows a lesson's terms under its steps
+  (`LessonTerms.tsx`), each opening in place with a link to `#term-<id>` on the page.
 - **The Grand Course** (`content/supercourse.ts`, concept — `docs/RESEARCH.md#the-big-course-a-single-study-program-design-15112026`): levels 0–5 by rank and
   branch; a course step leads into an already existing section. A "game with stops" step opens one master game of the
   classics collection (`{kind: 'classics', id}` → `/learn/classics/<id>`) and is credited by its `classics-<id>`

@@ -52,6 +52,7 @@ const SCHOOL_CARDS: { id: string; to: string; title: MessageKey; text: MessageKe
     {id: 'classics', to: '/learn/classics', title: 'classics.title', text: 'classics.card', glyph: 'scroll'},
     {id: 'guess', to: '/guess', title: 'guess.title', text: 'guess.fromLearn', glyph: 'thought'},
     {id: 'explorer', to: '/tools', title: 'explorer.title', text: 'explorer.card', glyph: 'compass'},
+    {id: 'glossary', to: '/learn/glossary', title: 'glossaryPage.title', text: 'glossaryPage.card', glyph: 'tags'},
 ];
 
 /** School home: the great course card, section cards and lessons by course with a progress bar. */

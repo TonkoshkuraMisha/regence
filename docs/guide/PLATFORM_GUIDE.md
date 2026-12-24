@@ -249,6 +249,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
   its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
   studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**.
+- **Chess terms** (`/learn/glossary`) - fork, pin, opposition, zugzwang and about forty other words of chess, each
+  explained in a few lines, in four parts: rules, tactics, strategy and endgame, alphabetically. Each term names the
+  lessons that teach it. Under the steps of a lesson, **Terms of this lesson** opens a term's explanation right there.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
