@@ -221,7 +221,9 @@ function ModuleDiagram({steps, onOpen}: { steps: Activity[]; onOpen: (step: Acti
 
 /**
  * The module's button: to its first step not done yet - Start, Continue, or Go through again (content/courseCards.ts).
- * The step it opens is in its accessible name and its tooltip, since the page holds many buttons of the same word.
+ * The step it opens is in its accessible name and its tooltip, since the page holds many buttons of the same word. The
+ * name is an aria-label that starts with the visible word (label in name): a visually hidden span would be clipped text
+ * to the layout check of e2e/layout.e2e.ts on every width.
  */
 function NextStepButton({code, steps, moduleDone, isDone, isOpen, onOpen, stepLabel}: {
     code: string; steps: Activity[]; moduleDone: boolean; isDone: (step: Activity) => boolean;
@@ -231,10 +233,11 @@ function NextStepButton({code, steps, moduleDone, isDone, isOpen, onOpen, stepLa
     const next = steps.length > 0 ? nextModuleStep({steps}, moduleDone, isDone, isOpen) : undefined;
     if (!next) return null;
     const label = stepLabel(next.step);
+    const word = t(next.label);
     return (
         <button type="button" onClick={() => onOpen(next.step)} data-testid={`course-next-${code}`} title={label}
-                className={buttonClasses('secondary', 'sm', 'self-start mt-1')}>
-            {t(next.label)}<span className="sr-only">: {label}</span>
+                aria-label={`${word}: ${label}`} className={buttonClasses('secondary', 'sm', 'self-start mt-1')}>
+            {word}
         </button>
     );
 }
