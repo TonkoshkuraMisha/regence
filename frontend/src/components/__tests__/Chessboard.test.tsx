@@ -1114,6 +1114,22 @@ describe('board x-ray', () => {
     });
 });
 
+describe('the auxiliary board (a chunk of its own, task 48.13, step 103)', () => {
+    it('opens from the coach panel once its chunk arrives, with the game position, and closes', async () => {
+        await startBotGame('white');
+        fireEvent.click(screen.getByTestId('coach-toggle'));
+        expect(screen.queryByTestId('aux-board')).toBeNull();
+
+        fireEvent.click(screen.getByTestId('aux-toggle'));
+        const aux = await screen.findByTestId('aux-board');
+        expect(aux.querySelectorAll('[data-aux-square]')).toHaveLength(64);
+        expect(aux.querySelector('[data-aux-square="e2"]')?.getAttribute('aria-label')).toMatch(/pawn/i);
+
+        fireEvent.click(screen.getByTestId('aux-close'));
+        expect(screen.queryByTestId('aux-board')).toBeNull();
+    });
+});
+
 describe('the first game after registration (task 17.8)', () => {
     it('an archetype by the starting rating, the player is White', async () => {
         const archetypeOf = (id: string, rating: number) => ({
