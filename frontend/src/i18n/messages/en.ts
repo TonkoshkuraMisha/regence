@@ -2976,8 +2976,18 @@ export const en = {
             stage: 'Stage {n}: mastered {done} of {total}',
         },
         title: 'Endgame trainer',
-        intro: 'Thirty-three classic endings against perfect defence: the opponent answers with the best move from the endgame tables. The tables also check that you have not let the result slip, and in mates they count your moves against the optimum.',
-        card: '33 endings against perfect defence from the endgame tables.',
+        intro: 'Classic endings against perfect defence: the opponent answers with the best move from the endgame tables. The tables also check that you have not let the result slip, and in mates they count your moves against the optimum.',
+        card: 'Endings against perfect defence from the endgame tables.',
+        more: {
+            title: 'More exercises',
+            intro: 'The other endings of the trainer, by goal: more mates, pawns to promote and fortresses to hold.',
+        },
+        studies: {
+            title: 'Studies',
+            intro: 'Composed endings by the classic study composers: one surprising idea wins or saves a position that looks hopeless.',
+            win: 'To win',
+            draw: 'To draw',
+        },
         white: 'White',
         black: 'Black',
         moves: 'Moves: {moves} of {limit}',
@@ -3666,7 +3676,6 @@ export const en = {
     mating: {
         title: 'Mating technique in the endgame',
         intro: 'Won endings to mate and hard ones to hold against the computer: each time a new setup, checked by the endgame tables. The 50-move rule does not stop the play.',
-        setups: 'Setups: {count}',
         setup: 'Setup {n} of {total}',
         newSetup: 'New setup',
         groups: {
@@ -5515,7 +5524,7 @@ export const en = {
         buttons: 'Buttons', primary: 'Play', secondary: 'Settings', ghost: 'More', danger: 'Resign',
         small: 'Small', large: 'Main action', disabled: 'Unavailable',
         tabs: 'Tabs', tabRated: 'By rating', tabThemes: 'Techniques', tabDaily: 'Of the day',
-        cards: 'Cards', cardEndgames: 'Endgame trainer', cardLocked: 'Tournament 4', continue: 'Continue',
+        cards: 'Cards', positionCards: 'Position cards', cardEndgames: 'Endgame trainer', cardLocked: 'Tournament 4', continue: 'Continue',
         indicators: 'Badges and progress', neutral: 'Info', current: 'Current', done: 'Done', locked: 'Locked',
         progress: 'Progress',
         empty: 'Empty state', emptyTitle: 'No puzzles yet', emptyText: 'Solve a few puzzles and your history will appear here.',

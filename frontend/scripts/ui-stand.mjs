@@ -20,7 +20,9 @@
 // running arena, whose page is --path /arenas/42 with house bots among the players, the data of /arenas, /conferences,
 // /teams, /leaderboard and /watch, and the players' status dots), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
-// config/siteSkin.ts: classic, calm, forest, ...; task 48.21). The replaced answers are the minimum the game page reads at start
+// config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --full (the whole page, not only the window: a catalogue of
+// position cards, owner request of 24.12.2026), --done (lesson ids the player has completed, comma-separated: GET
+// /learn/progress answers them, so the catalogues mark them). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -44,6 +46,8 @@ const {values: opt} = parseArgs({options: {
     hall: {type: 'boolean', default: false},
     tournament: {type: 'boolean', default: false},
     skin: {type: 'string', default: ''},
+    full: {type: 'boolean', default: false},
+    done: {type: 'string', default: ''},
 }});
 /** --hall: a quarter of game days ending today (the hall's activity calendar), a busy lobby and three waiting tournaments. */
 const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
@@ -160,7 +164,8 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
-        '/learn/progress': [],
+        '/learn/progress': opt.done.split(',').filter(Boolean).map((lesson_id) => ({lesson_id, step: 0, steps_total: 1,
+            completed: true, exam_score: null, exam_total: null})),
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
@@ -204,7 +209,7 @@ for (const testId of opt.click.split(',').filter(Boolean)) {
 await page.waitForTimeout(Number(opt.wait));
 
 mkdirSync(opt.out, {recursive: true});
-await page.screenshot({path: `${opt.out}/page.png`});
+await page.screenshot({path: `${opt.out}/page.png`, fullPage: opt.full});
 const box = (selector) => page.locator(selector).first().boundingBox({timeout: 2000}).catch(() => null);
 const report = {
     window: {width: Number(opt.width), height: Number(opt.height), scale: Number(opt.scale)},

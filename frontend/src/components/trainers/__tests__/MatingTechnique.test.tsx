@@ -1,16 +1,18 @@
 // The mating-technique trainer (task 48.26): the pools of content/matingTechnique.json (legal, the right side to move,
-// the optimum within the limit), a new setup each time (pickPosition / remember), the computer level sent with every
-// lookup and remembered, the 50-move rule shown but not ending the game. The tables are mocked.
+// the optimum within the limit), a new setup each time (pickPosition / remember), the list's cards that preview a setup
+// and open it (task 48.31, the "setup" URL parameter), the computer level sent with every lookup and remembered, the
+// 50-move rule shown but not ending the game. The tables are mocked.
 
-import {fireEvent, render, screen} from '@testing-library/react';
-import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {fireEvent, render, screen, within} from '@testing-library/react';
+import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
-import {MatingTechniquePage, MatingTrainerPage} from '../MatingTechnique';
+import {MatingTechniquePage, MatingTrainerPage, requestedSetup} from '../MatingTechnique';
 import {EndgamePlay} from '../../learn/EndgameTrainer';
 import {exerciseOf, MATING_CLASS_NAMES, MATING_CLASSES, MATING_GROUPS, moveLimit, pickPosition, RECENT, remember} from '../../../content/matingTechnique';
 import type {MatingClass} from '../../../content/matingTechnique';
 import {playMove} from '../../../test/boardMoves';
+import {setToken} from '../../../services/authToken';
 
 /** Least positions a class's pool has - a new setup each time needs a choice. */
 const LEAST_POOL = 20;
@@ -29,7 +31,33 @@ const sentBody = (fetchMock: ReturnType<typeof stubProbe>, call = 0) =>
     JSON.parse(String((fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1].body)) as Record<string, unknown>;
 
 beforeEach(() => localStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    setToken(null);
+});
+
+/** The occupied squares of a mini diagram, in its order (from the top left corner as shown). */
+const shownPieces = (diagram: HTMLElement) => Array.from(diagram.children).map((square) => square.querySelector('img') !== null);
+/** The occupied squares of a position from the given side, in the same order. */
+const piecesFrom = (fen: string, side: 'white' | 'black') => {
+    const fromWhite = new Chess(fen).board().flat().map((piece) => piece !== null);
+    return side === 'white' ? fromWhite : fromWhite.reverse();
+};
+
+/** The current address, shown for the test to read. */
+function ShowLocation() {
+    const location = useLocation();
+    return <span data-testid="location">{location.pathname + location.search}</span>;
+}
+
+function renderClassPage(address: string) {
+    return render(
+        <MemoryRouter initialEntries={[address]}>
+            <Routes><Route path="/train/mating/:classId" element={<><MatingTrainerPage/><ShowLocation/></>}/></Routes>
+        </MemoryRouter>,
+    );
+}
 
 describe('the pools', () => {
     it('every class: a section, a large pool of distinct legal positions with the player to move', () => {
@@ -106,10 +134,72 @@ describe('a new setup each time', () => {
         expect(screen.getByTestId('mating-setup')).toHaveTextContent(`of ${kq.positions.length}`);
     });
 
-    it('the list page shows every class by section', () => {
+    it('the list page: every class a card in its section, previewing a fresh setup from the player\'s side and opening it', () => {
+        vi.spyOn(Math, 'random').mockReturnValue(0);   // the first fresh setup of each pool
+        localStorage.setItem('regence.mating.recent.kq', JSON.stringify([0]));   // played lately: not previewed again
         render(<MemoryRouter><MatingTechniquePage/></MemoryRouter>);
-        for (const cls of MATING_CLASSES) expect(screen.getByTestId(`mating-${cls.id}`)).toBeInTheDocument();
+        for (const group of MATING_GROUPS) {
+            const section = screen.getByTestId(`mating-group-${group}`);
+            for (const cls of MATING_CLASSES.filter((c) => c.group === group)) {
+                expect(within(section).getByTestId(`mating-${cls.id}`)).toBeInTheDocument();
+            }
+        }
+        const kq = MATING_CLASSES.find((c) => c.id === 'kq')!;
+        const card = screen.getByTestId('mating-kq');
+        expect(card).toHaveAttribute('href', '/train/mating/kq?setup=2');
+        expect(within(card).getByTestId('position-card-caption')).toHaveTextContent(`Setup 2 of ${kq.positions.length}`);
+        expect(shownPieces(within(card).getByTestId('mini-diagram'))).toEqual(piecesFrom(kq.positions[1][0], 'white'));
+        expect(card).toHaveTextContent(`Playing White, deliver mate within ${exerciseOf(kq, 1).limit} moves.`);
+        expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Start');
+        expect(screen.getByTestId('mating-kp')).toHaveAttribute('href', '/train/mating/kp?setup=1');
         expect(screen.getByTestId('mating-knnkp')).toHaveTextContent('Two knights against a pawn');
+        const hold = MATING_CLASSES.find((c) => c.id === 'hold_kpk')!;
+        const holdDiagram = within(screen.getByTestId('mating-hold_kpk')).getByTestId('mini-diagram');
+        expect(holdDiagram).toHaveAttribute('data-orientation', 'black');
+        expect(shownPieces(holdDiagram)).toEqual(piecesFrom(hold.positions[0][0], 'black'));
+    });
+
+    it('a solved class is marked Completed, offers to go through it again and counts in its section\'s bar', async () => {
+        setToken('jwt');
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true, status: 200,
+            json: async () => [{lesson_id: 'endgame-mating-kq', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null}],
+        } as Response)));
+        render(<MemoryRouter><MatingTechniquePage/></MemoryRouter>);
+        const card = screen.getByTestId('mating-kq');
+        expect(await within(card).findByText('Completed')).toBeInTheDocument();
+        expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Go through again');
+        const basic = MATING_CLASSES.filter((c) => c.group === 'basic').length;
+        expect(within(screen.getByTestId('mating-group-basic')).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+        expect(within(screen.getByTestId('mating-group-basic')).getByRole('progressbar')).toHaveAttribute('aria-valuemax', String(basic));
+        expect(within(screen.getByTestId('mating-kp')).getByTestId('position-card-action')).toHaveTextContent('Start');
+    });
+
+    it('a class page opens the setup the address names, remembers it, and "New setup" takes the name off the address', () => {
+        const kq = MATING_CLASSES.find((c) => c.id === 'kq')!;
+        renderClassPage('/train/mating/kq?setup=5');
+        expect(screen.getByTestId('mating-setup')).toHaveTextContent(`Setup 5 of ${kq.positions.length}`);
+        expect(JSON.parse(localStorage.getItem('regence.mating.recent.kq') ?? '[]')).toEqual([4]);
+        fireEvent.click(screen.getByTestId('mating-new-setup'));
+        expect(screen.getByTestId('mating-setup')).not.toHaveTextContent(`Setup 5 of ${kq.positions.length}`);
+        expect(screen.getByTestId('location')).toHaveTextContent(/^\/train\/mating\/kq$/);
+    });
+
+    it('an address that names no setup of the class deals a fresh one', () => {
+        vi.spyOn(Math, 'random').mockReturnValue(0);
+        localStorage.setItem('regence.mating.recent.kq', JSON.stringify([0]));
+        renderClassPage('/train/mating/kq?setup=999');
+        expect(screen.getByTestId('mating-setup')).toHaveTextContent('Setup 2 of');
+    });
+
+    it('the address names a setup by its number in the pool; anything else is no request', () => {
+        const cls = MATING_CLASSES[0];
+        const size = cls.positions.length;
+        expect(requestedSetup(cls, '1')).toBe(0);
+        expect(requestedSetup(cls, String(size))).toBe(size - 1);
+        for (const raw of [null, '', '0', String(size + 1), '1.5', '1e1', '-1', ' 2', '2 ', 'abc']) {
+            expect(requestedSetup(cls, raw), String(raw)).toBeNull();
+        }
     });
 });
 

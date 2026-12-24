@@ -246,6 +246,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **The big course** (`/learn/course`): one programme from the rules to master level, levels 0-5 by branch. Steps
   lead into the right section and are credited automatically when you complete them; level exams confirm a level.
 - **Chess basics, mating patterns, endgame trainer, master games explained** - lessons with questions on the board.
+  The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
+  its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
+  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
@@ -255,8 +258,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   pawn, queen, rook, two rooks, two bishops, bishop and knight against a king; the queen against a rook, minor pieces
   and a pawn; rook and bishop against rook; exotic wins longer than 50 moves (two knights against a pawn, two bishops
   against a knight). The "Hold the draw" section turns it round: you are the weaker side (knight or bishop against a
-  rook, a lone king against a pawn...). Every opening and **New setup** deals another position of the same pieces,
-  checked by the endgame tables. Pick the computer's level - novice, club player, strong or perfect; the 50-move rule
+  rook, a lone king against a pawn...). The list shows each ending as a card with one of its setups, from the side you
+  play, and its task; the card opens that very setup. Opening an ending again and **New setup** deal another position
+  of the same pieces, checked by the endgame tables. Pick the computer's level - novice, club player, strong or perfect; the 50-move rule
   is counted on screen but does not stop the game. The endgame trainer of the School has the same level choice
   (perfect until you pick another).
 

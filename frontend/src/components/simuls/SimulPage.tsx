@@ -16,7 +16,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {confirmAction} from '../../services/confirm';
 import {simulsApi} from '../../services/simuls';
 import type {SimulBoard, SimulView} from '../../services/simuls';
-import {MiniDiagram} from '../social/AttachmentCard';
+import {MiniDiagram} from '../ui/MiniDiagram';
 import {Badge, Button, Page, PageHeader, Section} from '../ui';
 
 /** How often the page refreshes while players join or boards are played. */

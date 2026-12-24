@@ -1,52 +1,24 @@
 // --- FILE: frontend/src/components/social/AttachmentCard.tsx ---
 // Direct message attachment card (task 30.1): a game, a position, a puzzle, a lesson, a tournament. A position and a puzzle are
-// a small diagram on the player's board and pieces, the rest is a line with a link.
-// Data: an Attachment from services/messages.ts (the feed uses it too); the link is given by attachmentLink, the diagram's
-// look is the board theme and piece set from the player's settings (config/boardAppearance.ts, localStorage). Used by
+// a small diagram on the player's board and pieces (ui/MiniDiagram.tsx), the rest is a line with a link.
+// Data: an Attachment from services/messages.ts (the feed uses it too); the link is given by attachmentLink. Used by
 // MessagesPage.tsx and FeedPage.tsx; labels are the dm.* catalog. A game side the server hid (a child the reader may not see,
 // task 45.1: the name is null with <side>_hidden) is shown as "Hidden player" (common.hiddenPlayer).
 
-import {useMemo} from 'react';
 import {Link} from 'react-router-dom';
-import {Chess} from 'chess.js';
 import {Award, BookOpen, Crown, Library, Puzzle, Swords, Trophy} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
-import {getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey, boardThemeOf} from '../../config/boardAppearance';
 import {lessonById, localized} from '../../content/lessons';
 import {attachmentLink} from '../../services/messages';
 import type {Attachment, AttachmentKind} from '../../services/messages';
 import {buttonClasses} from '../ui/Button';
+import {MiniDiagram} from '../ui/MiniDiagram';
 
 // Card icon by attachment kind.
 const ICONS: Record<AttachmentKind, typeof Swords> = {
     game: Swords, position: Crown, puzzle: Puzzle, lesson: BookOpen, tournament: Trophy, library: Library, achievement: Award,
 };
-
-/** Position diagram without interaction; an invalid FEN gives no empty board at all. */
-export function MiniDiagram({fen, size = 160}: { fen: string; size?: number }) {
-    const board = useMemo(() => {
-        try {
-            return new Chess(fen).board();
-        } catch {
-            return null;
-        }
-    }, [fen]);
-    if (!board) return null;
-    const theme = boardThemeOf(getSavedBoardThemeKey());
-    const pieces = getSavedPieceSetKey();
-    return (
-        <div className="grid grid-cols-8 rounded-sm overflow-hidden border border-black/60" style={{width: size, height: size}}
-             data-testid="mini-diagram">
-            {board.flatMap((row, r) => row.map((piece, f) => (
-                <div key={`${r}${f}`} className="flex items-center justify-center"
-                     style={{backgroundColor: (r + f) % 2 === 1 ? theme.dark : theme.light}}>
-                    {piece && <img loading="lazy" decoding="async" src={getPieceSvgUrl(pieces, piece.color, piece.type)} alt="" draggable={false} className="w-[88%] h-[88%]"/>}
-                </div>
-            )))}
-        </div>
-    );
-}
 
 /** Whose turn it is by the FEN: White by default. */
 function sideToMove(fen: string): 'w' | 'b' {
