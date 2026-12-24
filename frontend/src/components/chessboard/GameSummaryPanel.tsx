@@ -36,7 +36,7 @@ import {otherColor} from './boardUtils';
 // even if a release replaces the files meanwhile. A download that fails never takes the result panel with it: the cards
 // are not shown, as when their own request fails (lazyOptional).
 const loadCoachCards = () => import('./CoachCards');
-const CoachCards = lazyOptional(() => loadCoachCards().then((m) => ({default: m.CoachCards})));
+const CoachCards = lazyOptional(loadCoachCards, (module) => module.CoachCards);
 
 /**
  * Fetches the "Club coach" chunk ahead of the game's end. A failure is caught here - the end of the game asks again -
