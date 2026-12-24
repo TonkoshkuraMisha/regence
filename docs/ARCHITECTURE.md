@@ -590,7 +590,10 @@ For each section: what it does → files → where the data comes from → how i
   (`components/learn/EndgameTrainer.tsx`). The School's catalogue `/learn/endgames` shows each exercise once as a position
   card (`ui/PositionCard.tsx`: the diagram from the player's side, the task, a labelled button; owner request of 24.12) in
   three subsections: the must-know positions by stage (`content/mustKnow.ts`), more exercises by goal, and the studies to
-  win and to draw. Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
+  win and to draw. Each exercise carries its result for the player's side (`result`), read from the tablebases by
+  `scripts/build_endgames.py`, which refuses a position of more than seven pieces (the tablebase lookup's limit); in a
+  defence where the attacker starts the player's side is not the side to move, and `EndgamePlay` asks for the computer's
+  first move before the player's (task 53.1). Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
   answers cached in Redis): the verdict on the player's move and the computer's reply at the chosen level - picked
   from the tablebase's move list by `src/services/endgame_opponent.py` (the best move with the level's probability,
   else another of the same result; no engine time). The mating trainer leaves the 50-move rule out (`ignore_fifty`).

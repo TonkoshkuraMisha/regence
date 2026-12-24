@@ -7,10 +7,12 @@
 // EndgamePlay - shared with the mating-technique trainer, components/trainers/MatingTechnique.tsx). Goals: mate (a move counter against the tablebase optimum),
 // promote a pawn or convert an advantage without losing the win, hold a draw for a given number of moves. After every move
 // of the player the tablebases check whether the result was lost (trainerVerdict in services/tablebase.ts). If the tablebase server is unavailable,
-// an engine evaluation answers (source: 'engine'): the trainer keeps working and shows a mark about it.
+// an engine evaluation answers (source: 'engine'): the trainer keeps working and shows a mark about it. A position may have
+// the computer side to move (a defence where the attacker starts, task 53.1): the computer then plays the first move.
+// Every catalogue exercise carries its result for the player's side, read from the tablebases by scripts/build_endgames.py.
 // Progress is the lesson "endgame-<id>" (progressId; services/courseProgress.ts also counts auto-credit by it). The pages are wired in App.tsx.
 
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useEffectEvent, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {Link, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
@@ -21,7 +23,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
 import {OPPONENT_LEVELS, probeTablebase, trainerVerdict} from '../../services/tablebase';
-import type {OpponentLevel} from '../../services/tablebase';
+import type {OpponentLevel, TablebaseProbe} from '../../services/tablebase';
 import {readStored, writeStored} from '../../services/storage';
 import exercisesData from '../../content/endgames.json';
 import {MUST_KNOW, STUDIES} from '../../content/mustKnow';
@@ -36,7 +38,10 @@ import {uciMove, uciSquares} from '../../services/uci';
  */
 export type EndgameGoal = 'mate' | 'promote' | 'convert' | 'draw';
 
-/** Exercise: starting position, goal and the player's side; limit is how many player moves are allowed, optimum is the tablebase optimum (null means not set). */
+/**
+ * Exercise: starting position, goal and the player's side; limit is how many player moves are allowed, optimum is the tablebase
+ * optimum (null means not set). The player's side need not be the side to move: then the computer moves first.
+ */
 export interface EndgameExercise {
     id: string;
     fen: string;
@@ -46,11 +51,17 @@ export interface EndgameExercise {
     side: 'white' | 'black';
 }
 
+/** An exercise of the trainer's catalogue (content/endgames.json): result is the outcome for the player's side with best
+ * play on both sides, read from the endgame tablebases when the exercise was added (task 53.1); the data test holds the goal to it. */
+export interface CatalogueExercise extends EndgameExercise {
+    result: 'win' | 'draw';
+}
+
 /** Where the Learn trainer remembers the chosen computer level ("perfect" until one is chosen - the former behaviour). */
 const LEARN_LEVEL_KEY = 'regence.endgames.level';
 
 /** Catalogue of exercises from content/endgames.json. */
-export const EXERCISES = exercisesData as EndgameExercise[];
+export const EXERCISES = exercisesData as CatalogueExercise[];
 /** Order of the goal groups in the catalogue's "More exercises" subsection. */
 const GOALS: EndgameGoal[] = ['mate', 'promote', 'convert', 'draw'];
 
@@ -164,8 +175,16 @@ export function EndgamesPage() {
     );
 }
 
-/** Attempt status: playing is the player's move; thinking means waiting for the tablebase answer; success / failed is the outcome. */
-type Status = 'playing' | 'thinking' | 'success' | 'failed';
+/**
+ * Attempt status: playing is the player's move; thinking means waiting for the tablebase answer; success / failed is the outcome;
+ * stalled - the computer's first move could not be had, the board waits for "Start again".
+ */
+type Status = 'playing' | 'thinking' | 'success' | 'failed' | 'stalled';
+
+/** The side to move in a FEN. */
+function turnOf(fen: string): 'w' | 'b' {
+    return fen.split(' ')[1] === 'b' ? 'b' : 'w';
+}
 
 /** The 50-move rule in plies: past this many half-moves without a capture or a pawn move a game could be claimed drawn. */
 const FIFTY_MOVE_PLIES = 100;
@@ -203,33 +222,44 @@ export interface EndgamePlayProps {
 
 /**
  * One exercise on the board: after the player's move the tablebases evaluate the position (trainerVerdict) and answer
- * with the computer side's reply at the chosen level (OPPONENT_LEVELS; "perfect" - the tablebase's best move). A network
- * error rolls the move back; busy guards against a second move during a request. Remount it (key) for a new position.
+ * with the computer side's reply at the chosen level (OPPONENT_LEVELS; "perfect" - the tablebase's best move). When the
+ * position has the computer side to move (task 53.1), its first move is asked the same way before the player may touch a
+ * piece, again on every "Start again"; if it cannot be had, the board stays still until "Start again". A network error
+ * after the player's move rolls that move back; busy guards against a second move during a request, and an answer that
+ * comes after "Start again" belongs to the old attempt and is dropped. Remount it (key) for a new position.
  */
 export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLevel, onSolved, actions}: EndgamePlayProps) {
     const {t} = useI18n();
+    const them: 'w' | 'b' = exercise.side === 'white' ? 'b' : 'w';
+    const computerStarts = turnOf(exercise.fen) === them;
     const [fen, setFen] = useState(exercise.fen);
     const [moves, setMoves] = useState(0);
-    const [status, setStatus] = useState<Status>('playing');
+    const [status, setStatus] = useState<Status>(computerStarts ? 'thinking' : 'playing');
     const [result, setResult] = useState<MessageKey | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
     const [engineFallback, setEngineFallback] = useState(false);
     const [level, setLevel] = useState<OpponentLevel>(() => storedLevel(levelKey, defaultLevel));
+    // The attempt's number: "Start again" begins the next one (round starts the computer's first move again, attempt tells
+    // a request still on its way that the board it answers is gone).
+    const [round, setRound] = useState(0);
+    const attempt = useRef(0);
     const busy = useRef(false);
 
-    const them: 'w' | 'b' = exercise.side === 'white' ? 'b' : 'w';
     const winning = exercise.goal !== 'draw';
     const clock = halfmoveClock(fen);
 
     function reset() {
+        attempt.current += 1;
+        busy.current = false;
         setFen(exercise.fen);
         setMoves(0);
-        setStatus('playing');
+        setStatus(computerStarts ? 'thinking' : 'playing');
         setResult(null);
         setError(null);
         setLastMove(null);
         setEngineFallback(false);
+        setRound(attempt.current);
     }
 
     const chooseLevel = (next: OpponentLevel) => {
@@ -243,6 +273,40 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
         if (ok) onSolved();
     };
 
+    /** The computer side's move on the board: a mate or a board draw it brings ends the attempt, and so does the player's
+     * last allowed move (made - the player's moves so far; none before the computer's first move). */
+    const reply = (game: Chess, uci: string, made: number) => {
+        game.move(uciMove(uci));
+        setFen(game.fen());
+        setLastMove(uciSquares(uci));
+        if (game.isCheckmate()) return finish(false, 'endgames.result.mated');
+        if (boardDraw(game, ignoreFifty)) return finish(!winning, winning ? 'endgames.result.drawnWin' : 'endgames.result.held');
+        if (made >= exercise.limit) return finish(!winning, winning ? 'endgames.result.outOfMoves' : 'endgames.result.held');
+        setStatus('playing');
+    };
+
+    // The computer's first move when the position has it to move: asked at the start of every attempt at the level chosen
+    // then. The answer of an attempt started again, or of an effect run React repeats in development, is dropped.
+    const askFirstMove = useEffectEvent(() => probeTablebase(exercise.fen, {level, ignoreFifty}));
+    const playFirstMove = useEffectEvent((probe: TablebaseProbe) => {
+        setEngineFallback(probe.source === 'engine');
+        if (!probe.best) return setStatus('stalled');
+        reply(new Chess(exercise.fen), probe.best.uci, 0);
+    });
+    const firstMoveFailed = useEffectEvent((err: unknown) => {
+        setError(errorMessage(err, 'common.networkError'));
+        setStatus('stalled');
+    });
+    useEffect(() => {
+        if (!computerStarts) return;
+        let current = true;
+        askFirstMove().then(
+            (probe) => { if (current) playFirstMove(probe); },
+            (err: unknown) => { if (current) firstMoveFailed(err); },
+        );
+        return () => { current = false; };
+    }, [computerStarts, round]); // eslint-disable-line react-hooks/exhaustive-deps -- effect events (useEffectEvent) are not dependencies; round starts the next attempt
+
     const onMove = async (uci: string) => {
         if (status !== 'playing' || busy.current) return;
         const game = new Chess(fen);
@@ -252,6 +316,7 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
             return;
         }
         const made = moves + 1;
+        const started = attempt.current;
         setFen(game.fen());
         setMoves(made);
         setLastMove(uciSquares(uci));
@@ -263,6 +328,7 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
         setStatus('thinking');
         try {
             const probe = await probeTablebase(game.fen(), {level, ignoreFifty});
+            if (attempt.current !== started) return;
             setEngineFallback(probe.source === 'engine');
             // The evaluation is for the opponent (who is to move): for a win, the opponent must have a loss; for a draw, not a win.
             const verdict = trainerVerdict(probe, winning);
@@ -271,20 +337,15 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
             if (exercise.goal === 'promote' && promoted) return finish(true, 'endgames.result.promoted');
             if (exercise.goal === 'convert' && loneKing(game, them)) return finish(true, 'endgames.result.converted');
             if (!probe.best) return finish(!winning, 'endgames.result.held');
-            game.move(uciMove(probe.best.uci));
-            setFen(game.fen());
-            setLastMove(uciSquares(probe.best.uci));
-            if (game.isCheckmate()) return finish(false, 'endgames.result.mated');
-            if (boardDraw(game, ignoreFifty)) return finish(!winning, winning ? 'endgames.result.drawnWin' : 'endgames.result.held');
-            if (made >= exercise.limit) return finish(!winning, winning ? 'endgames.result.outOfMoves' : 'endgames.result.held');
-            setStatus('playing');
+            reply(game, probe.best.uci, made);
         } catch (err) {
+            if (attempt.current !== started) return;
             setError(errorMessage(err, 'common.networkError'));
             setFen(new Chess(fen).fen());
             setMoves(moves);
             setStatus('playing');
         } finally {
-            busy.current = false;
+            if (attempt.current === started) busy.current = false;
         }
     };
 

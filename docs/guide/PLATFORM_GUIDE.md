@@ -248,7 +248,11 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Chess basics, mating patterns, endgame trainer, master games explained** - lessons with questions on the board.
   The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
   its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
-  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**.
+  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**. Among the exercises
+  are the classic positions every player meets: triangulation, queen against a pawn on the seventh, the rook-ending
+  defences (on the last rank, on the short side, from the front), the rule of five, the Centurini position, queen
+  against rook, and rook and bishop against rook. In some defences the attacker starts: the computer makes the first
+  move, then you hold the draw.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
