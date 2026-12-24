@@ -1,30 +1,38 @@
 // --- FILE: frontend/src/components/trainers/MatingTechnique.tsx ---
 // The mating-technique trainer (task 48.26, owner request 19.12.2026): /train/mating lists the endgame classes by
 // section (content/matingTechnique.ts) - basic mates, the queen and the rook against pieces, wins longer than 50 moves,
-// holding a draw; /train/mating/:classId plays one of them. Each opening and each "New setup" gives another position of
-// the class's pool (pickPosition, the latest ones remembered in the browser). The game is EndgamePlay against the
-// endgame tablebases with the computer level the player picks (club until one is picked) and the 50-move rule left out:
-// its counter is shown, and a note where a game could be claimed drawn, so the wins longer than 50 moves can be played
-// to the end. A solved class is the lesson "endgame-mating-<class>" (progressId), like the Learn trainer's exercises.
-// The list is a menu page (Trainers, navGroups.ts); a class page goes back to it through the shared back bar (BackBar).
+// holding a draw; /train/mating/:classId plays one of them. Each class is a position card (owner request of 24.12.2026,
+// task 48.31): one of its setups as the preview - a fresh pick of its pool, not among the player's latest ones, chosen
+// once per visit of the list - with its task, and a link that opens that very setup (the "setup" URL parameter, the
+// number the class page shows). A class page opened without it, and each "New setup", gives another position of the
+// pool (pickPosition, the latest ones remembered in the browser). The game is EndgamePlay against the endgame
+// tablebases with the computer level the player picks (club until one is picked) and the 50-move rule left out: its
+// counter is shown, and a note where a game could be claimed drawn, so the wins longer than 50 moves can be played to
+// the end. A solved class is the lesson "endgame-mating-<class>" (progressId), like the Learn trainer's exercises; each
+// section's bar counts its solved classes. The list is a menu page (Trainers, navGroups.ts); a class page goes back to
+// it through the shared back bar (BackBar).
 
 import {useEffect, useState} from 'react';
-import {Link, useParams} from 'react-router-dom';
+import {Link, useParams, useSearchParams} from 'react-router-dom';
 import {ArrowLeft, Check, Shuffle} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {getToken} from '../../services/authToken';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
 import {readStored, writeStored} from '../../services/storage';
 import {showFailure} from '../../services/failures';
-import {EndgamePlay, progressId} from '../learn/EndgameTrainer';
+import {EndgamePlay, progressId, taskText} from '../learn/EndgameTrainer';
 import {exerciseOf, MATING_CLASS_NAMES, MATING_CLASSES, MATING_GROUPS, pickPosition, remember} from '../../content/matingTechnique';
 import type {MatingClass} from '../../content/matingTechnique';
-import {buttonClasses} from '../ui/Button';
+import {Badge, buttonClasses, CardGrid, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section} from '../ui';
 
 /** Where the trainer remembers the chosen computer level. */
 const LEVEL_KEY = 'regence.mating.level';
 /** Where the latest positions of a class are remembered (a JSON list of pool indexes). */
 const recentKey = (cls: MatingClass) => `regence.mating.recent.${cls.id}`;
+/** The URL parameter that names the setup a class page opens with: its number as the page shows it (1 is the first). */
+const SETUP_PARAM = 'setup';
+/** A whole number written in digits only: "1e1", "1.5" or " 2" name no setup. */
+const SETUP_NUMBER = /^\d+$/;
 
 /** The progress lesson of a class: "endgame-mating-<class>". */
 export function classProgressId(cls: MatingClass): string {
@@ -41,17 +49,41 @@ function readRecent(cls: MatingClass): number[] {
     }
 }
 
-/** Picks the next position of the class and remembers it. */
-function nextPosition(cls: MatingClass): number {
+/** The setup the address asks for, as a pool index; anything but a setup number of the class is no request. */
+export function requestedSetup(cls: MatingClass, raw: string | null): number | null {
+    if (raw === null || !SETUP_NUMBER.test(raw)) return null;
+    const number = Number(raw);
+    return number >= 1 && number <= cls.positions.length ? number - 1 : null;
+}
+
+/** Deals the class's next position - the one the address asks for, else a fresh pick - and remembers it. */
+function nextPosition(cls: MatingClass, requested: number | null = null): number {
     const recent = readRecent(cls);
-    const index = pickPosition(cls, recent);
+    const index = requested ?? pickPosition(cls, recent);
     writeStored(recentKey(cls), JSON.stringify(remember(recent, index)));
     return index;
 }
 
-/** The section list: every class with its pool size and a check when solved (signed-in players). */
-export function MatingTechniquePage() {
+/**
+ * A class's card: one of its setups as the preview (a fresh pick, chosen once while the list is shown), the setup's
+ * number and task, "Completed" once the class is solved, and a link that opens this very setup.
+ */
+function ClassCard({cls, done}: { cls: MatingClass; done: boolean }) {
     const {t, language} = useI18n();
+    const [setup] = useState(() => pickPosition(cls, readRecent(cls)));
+    const exercise = exerciseOf(cls, setup);
+    return (
+        <PositionCard fen={exercise.fen} orientation={cls.side} to={`/train/mating/${cls.id}?${SETUP_PARAM}=${setup + 1}`}
+                      testId={`mating-${cls.id}`} title={MATING_CLASS_NAMES[cls.id][language]}
+                      caption={t('mating.setup', {n: setup + 1, total: cls.positions.length})} description={taskText(t, exercise)}
+                      badge={done ? <Badge tone="success" icon={<Check size={12}/>}>{t('learn.completed')}</Badge> : undefined}
+                      action={t(done ? 'learn.review' : 'learn.start')}/>
+    );
+}
+
+/** The section list: every class as a card, by section, each section with a bar of its solved classes (signed-in players). */
+export function MatingTechniquePage() {
+    const {t} = useI18n();
     const [done, setDone] = useState<Set<string>>(new Set());
     useEffect(() => {
         const token = getToken();
@@ -61,31 +93,25 @@ export function MatingTechniquePage() {
             .catch(showFailure('learn.progressNotLoaded'));
     }, []);
     return (
-        <div className="w-full max-w-4xl xl:max-w-7xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="mating-page">
-            <Link to="/train" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('trainers.title')}</Link>
-            <h1 className="text-2xl font-bold text-amber-200">{t('mating.title')}</h1>
-            <p className="text-boxwood/85">{t('mating.intro')}</p>
-            {MATING_GROUPS.map((group) => (
-                <section key={group} className="flex flex-col gap-2" data-testid={`mating-group-${group}`}>
-                    <h2 className="font-bold text-amber-200">{t(`mating.groups.${group}`)}</h2>
-                    {(group === 'beyondFifty' || group === 'hold') && (
-                        <p className="text-sm text-boxwood/80">{t(`mating.groupIntros.${group}`)}</p>
-                    )}
-                    <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2">
-                        {MATING_CLASSES.filter((cls) => cls.group === group).map((cls) => (
-                            <Link key={cls.id} to={`/train/mating/${cls.id}`} data-testid={`mating-${cls.id}`}
-                                  className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
-                                <span>{MATING_CLASS_NAMES[cls.id][language]}</span>
-                                <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-boxwood/70">
-                                    {t('mating.setups', {count: cls.positions.length})}
-                                    {done.has(classProgressId(cls)) && <Check size={16} className="text-emerald-400"/>}
-                                </span>
-                            </Link>
-                        ))}
-                    </div>
-                </section>
-            ))}
-        </div>
+        <Page testId="mating-page">
+            <Link to="/train" className="text-sm text-amber-400 hover:underline flex items-center gap-1 self-start"><ArrowLeft size={14}/> {t('trainers.title')}</Link>
+            <PageHeader title={t('mating.title')} icon={<Glyph name="finish" size={28}/>} description={t('mating.intro')}/>
+            {MATING_GROUPS.map((group) => {
+                const classes = MATING_CLASSES.filter((cls) => cls.group === group);
+                const solved = classes.filter((cls) => done.has(classProgressId(cls))).length;
+                return (
+                    <Section key={group} title={t(`mating.groups.${group}`)} testId={`mating-group-${group}`}
+                             beside={<div className="w-40"><ProgressBar value={solved} max={classes.length} label={t(`mating.groups.${group}`)} showNumbers/></div>}>
+                        {(group === 'beyondFifty' || group === 'hold') && (
+                            <p className="text-sm text-boxwood/80">{t(`mating.groupIntros.${group}`)}</p>
+                        )}
+                        <CardGrid>
+                            {classes.map((cls) => <ClassCard key={cls.id} cls={cls} done={done.has(classProgressId(cls))}/>)}
+                        </CardGrid>
+                    </Section>
+                );
+            })}
+        </Page>
     );
 }
 
@@ -93,13 +119,15 @@ export function MatingTechniquePage() {
 export function MatingTrainerPage() {
     const {t, language} = useI18n();
     const {classId = ''} = useParams<{ classId: string }>();
+    const [searchParams, setSearchParams] = useSearchParams();
     const cls = MATING_CLASSES.find((c) => c.id === classId);
-    const [index, setIndex] = useState<number | null>(() => (cls ? nextPosition(cls) : null));
+    const requested = cls ? requestedSetup(cls, searchParams.get(SETUP_PARAM)) : null;
+    const [index, setIndex] = useState<number | null>(() => (cls ? nextPosition(cls, requested) : null));
     // A different class in the same page (a link between classes): deal its own first position.
     const [shownClass, setShownClass] = useState(classId);
     if (cls && shownClass !== classId) {
         setShownClass(classId);
-        setIndex(nextPosition(cls));
+        setIndex(nextPosition(cls, requested));
     }
     if (!cls || index === null) return <p className="p-4 text-rose-300">{t('learn.notFound')}</p>;
     const exercise = exerciseOf(cls, index);
@@ -107,18 +135,26 @@ export function MatingTrainerPage() {
         const token = getToken();
         if (token) saveLessonProgress(token, classProgressId(cls), {step: 0, steps_total: 1, completed: true}).catch(showFailure('learn.progressNotSaved'));
     };
+    const newSetup = () => {
+        setIndex(nextPosition(cls));
+        // The address named the setup the page opened with: it must not name a setup no longer shown.
+        if (searchParams.has(SETUP_PARAM)) {
+            setSearchParams((params) => {
+                params.delete(SETUP_PARAM);
+                return params;
+            }, {replace: true});
+        }
+    };
     return (
         <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="mating-trainer">
             <div>
                 <h1 className="text-2xl font-bold text-amber-200">{MATING_CLASS_NAMES[cls.id][language]}</h1>
-                <p className="text-boxwood/85" data-testid="endgame-goal">
-                    {t(`endgames.goals.${exercise.goal}.task`, {limit: exercise.limit, side: t(exercise.side === 'white' ? 'endgames.white' : 'endgames.black')})}
-                </p>
+                <p className="text-boxwood/85" data-testid="endgame-goal">{taskText(t, exercise)}</p>
                 <p className="text-xs text-boxwood/70" data-testid="mating-setup">{t('mating.setup', {n: index + 1, total: cls.positions.length})}</p>
             </div>
             <EndgamePlay key={`${cls.id}-${index}`} exercise={exercise} ignoreFifty levelKey={LEVEL_KEY} defaultLevel="club" onSolved={solved}
                          actions={(
-                             <button type="button" onClick={() => setIndex(nextPosition(cls))} data-testid="mating-new-setup"
+                             <button type="button" onClick={newSetup} data-testid="mating-new-setup"
                                      className={buttonClasses('secondary', 'md', 'self-start')}>
                                  <Shuffle size={14}/> {t('mating.newSetup')}
                              </button>

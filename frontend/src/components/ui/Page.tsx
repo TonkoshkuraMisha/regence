@@ -2,7 +2,8 @@
 // Page frame (shared design components, owner plan of 18.11; docs/ARCHITECTURE.md#regence-shared-design-components): identical width, margins and
 // heading across all sections. Widths: narrow - reading and lists (school, rules), default - pages with panels
 // (puzzles, tournaments), wide - board with panels (game hall, analysis). Heading: icon, title, a single line
-// of explanation and a place for actions on the right (below the title on a phone).
+// of explanation and a place for actions on the right (below the title on a phone). A section: a second-level heading
+// with a slot on the right ("All", a counter) and one right beside it, read with the heading (its progress bar).
 
 import type {ReactNode} from 'react';
 
@@ -67,16 +68,19 @@ interface SectionProps {
     title: ReactNode;
     /** To the right of the section heading: an "All" link, a counter, etc. */
     aside?: ReactNode;
+    /** Right beside the heading, read together with it: the section's progress bar. */
+    beside?: ReactNode;
     children: ReactNode;
     testId?: string;
 }
 
 /** Page section: a second-level heading and content indented by 8 px. */
-export function Section({title, aside, children, testId}: SectionProps) {
+export function Section({title, aside, beside, children, testId}: SectionProps) {
+    const heading = <h2 className="text-lg font-bold text-amber-200">{title}</h2>;
     return (
         <section className="flex flex-col gap-2" data-testid={testId}>
             <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-lg font-bold text-amber-200">{title}</h2>
+                {beside ? <div className="flex flex-wrap items-center gap-x-4 gap-y-1">{heading}{beside}</div> : heading}
                 {aside && <div className="text-sm text-boxwood/75">{aside}</div>}
             </div>
             {children}

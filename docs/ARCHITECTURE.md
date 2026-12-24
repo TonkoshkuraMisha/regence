@@ -581,7 +581,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Endgame trainers against the tablebases** (task 14.4, levels and mating technique - 48.26): the School's endgame
   trainer (`frontend/src/content/endgames.json`) and the mating-technique trainer `/train/mating`
   (`frontend/src/content/matingTechnique.json` - classes with pools of verified positions, a random new setup each
-  time; built offline by `scripts/dev/build_mating_pool.py`) share `EndgamePlay`
+  time; built offline by `scripts/dev/build_mating_pool.py`; its list shows each class as a position card previewing one
+  of its setups, and the card opens that setup through the `setup` URL parameter) share `EndgamePlay`
   (`components/learn/EndgameTrainer.tsx`). The School's catalogue `/learn/endgames` shows each exercise once as a position
   card (`ui/PositionCard.tsx`: the diagram from the player's side, the task, a labelled button; owner request of 24.12) in
   three subsections: the must-know positions by stage (`content/mustKnow.ts`), more exercises by goal, and the studies to
@@ -1055,7 +1056,7 @@ components is the `/design` page (it is not in the menu).
 | Component | When |
 |---|---|
 | `Page` + `PageHeader` | Every page. Width: `narrow` — reading and lists (school, rules), `default` — pages with panels (puzzles, tournaments), `wide` — a board with panels (game hall, review). |
-| `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). |
+| `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). `beside` puts a slot right next to the heading, read with it: the section's progress bar. |
 | `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `media` a picture stands on the left of the text (a position diagram). |
 | `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. |
 | `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. |

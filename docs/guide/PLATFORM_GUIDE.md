@@ -258,8 +258,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   pawn, queen, rook, two rooks, two bishops, bishop and knight against a king; the queen against a rook, minor pieces
   and a pawn; rook and bishop against rook; exotic wins longer than 50 moves (two knights against a pawn, two bishops
   against a knight). The "Hold the draw" section turns it round: you are the weaker side (knight or bishop against a
-  rook, a lone king against a pawn...). Every opening and **New setup** deals another position of the same pieces,
-  checked by the endgame tables. Pick the computer's level - novice, club player, strong or perfect; the 50-move rule
+  rook, a lone king against a pawn...). The list shows each ending as a card with one of its setups, from the side you
+  play, and its task; the card opens that very setup. Opening an ending again and **New setup** deal another position
+  of the same pieces, checked by the endgame tables. Pick the computer's level - novice, club player, strong or perfect; the 50-move rule
   is counted on screen but does not stop the game. The endgame trainer of the School has the same level choice
   (perfect until you pick another).
 
