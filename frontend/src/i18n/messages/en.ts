@@ -1272,6 +1272,8 @@ export const en = {
         berserkHint: 'Half of your time and no increment: a win brings 1 extra point. Only before your first move.',
         resign: 'Resign',
         offerDraw: 'Draw',
+        switchSides: 'Play the other side',
+        switchSidesConfirm: 'This game will not be saved. Play on from this position with the other side?',
         earlyArenaDraw: 'In an arena a draw before move {moves} brings no points.',
         rematchOffered: 'Your opponent offers a rematch (colors switched)!',
         acceptRematch: 'Accept rematch',

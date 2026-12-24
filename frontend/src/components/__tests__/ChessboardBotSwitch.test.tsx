@@ -171,6 +171,43 @@ describe('playing the other side against a bot', () => {
         expect(pieceAt('f3')).toBe('white knight');
     });
 
+    it('is not offered in a ladder game, whose result counts and whose session keeps the colour', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}),
+            '/bots/ladder/start': () => ({
+                opponent: {key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, bot_id: 'morphy', config: null},
+                color: 'white', step: 0, forfeited: null, session_id: '0123456789abcdef0123456789abcdef',
+            }),
+            '/bots/ladder': () => ({
+                rating: 1000, games: 0, step: 0, total: 1, active_opponent: null,
+                rungs: [{key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, measured: true, status: 'current'}],
+            }),
+            '/bots/move': () => new Promise(() => {}),
+        }));
+        render(
+            <MemoryRouter initialEntries={['/']}>
+                <Chessboard/>
+            </MemoryRouter>,
+        );
+        await openBots();
+        fireEvent.click(await screen.findByRole('tab', {name: 'Ladder'}));
+        // Found outside act: the button comes with the ladder's answer, which act would hold back until it ends.
+        const white = await screen.findByRole('button', {name: /White/});
+        await act(async () => {
+            fireEvent.click(white);
+        });
+        await playMove('e2', 'e4');
+
+        // The ladder game is on (the move stands, Resign is offered), and the switch is not.
+        expect(pieceAt('e4')).toBe('white pawn');
+        expect(screen.getByRole('button', {name: /Resign/})).toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: SWITCH})).toBeNull();
+    });
+
     it('is not offered once the game is over', async () => {
         await startBotGame([{uci: 'f7f6', san: 'f6'}, {uci: 'g7g5', san: 'g5'}]);
         await playMove('e2', 'e4');

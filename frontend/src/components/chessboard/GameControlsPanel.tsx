@@ -8,7 +8,7 @@
 // (earlyDraw.ts, task 46.6).
 
 import type {GamePlayer} from './types';
-import {Flag, Handshake, X, RefreshCw, RotateCcw, Undo2, Eye, Download, Zap, Pause, Play} from 'lucide-react';
+import {Flag, Handshake, X, RefreshCw, RotateCcw, Undo2, Eye, Download, Zap, Pause, Play, ArrowLeftRight} from 'lucide-react';
 import type {NavigateFunction} from 'react-router-dom';
 import {API_BASE_URL} from '../../config/api';
 import {useI18n} from '../../i18n';
@@ -42,6 +42,8 @@ export interface GameControlsPanelProps {
     onBerserk?: () => void;
     onResign: () => void;
     onOfferDraw: () => void;
+    /** Play the other side of a bot game (task 53.12): a casual game in progress; undefined - not offered. */
+    onSwitchSides?: () => void;
     onAcceptRematch: () => void;
     onDeclineRematch: () => void;
     onOfferRematch: () => void;
@@ -64,7 +66,7 @@ export function GameControlsPanel({
     mode, gameId, savedBotGameId, historyLength, earlyDrawPlies = 0, gameOverResult, rematchStatus, isBotThinking,
     whitePlayer, blackPlayer, navigate, onAbortGame, canAbortBotGame = false, onResign, onOfferDraw, onAcceptRematch,
     onDeclineRematch, onOfferRematch, onResetSandbox, onUndoSandboxMove, undoLocked = false,
-    hideRematch = false, onBerserk, onPauseToggle, paused = false,
+    hideRematch = false, onBerserk, onPauseToggle, paused = false, onSwitchSides,
 }: GameControlsPanelProps) {
     const {t} = useI18n();
 
@@ -273,6 +275,17 @@ export function GameControlsPanel({
                             className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-acacia-dark text-boxwood-light text-xs font-bold rounded-md hover:bg-black/50 transition shadow border border-amber-700/30 disabled:opacity-40 cursor-pointer"
                         >
                             <Handshake size={14}/> {t('controls.offerDraw')}
+                        </button>
+                    )}
+                    {/* Play the other side (task 53.12): the handler asks first, since the game so far is not saved. */}
+                    {onSwitchSides && !gameOverResult && (
+                        <button
+                            type="button"
+                            onClick={onSwitchSides}
+                            data-testid="bot-switch-sides"
+                            className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-acacia-dark text-boxwood-light text-xs font-bold rounded-md hover:bg-black/50 transition shadow border border-amber-700/30 disabled:opacity-40 cursor-pointer"
+                        >
+                            <ArrowLeftRight size={14}/> {t('controls.switchSides')}
                         </button>
                     )}
 

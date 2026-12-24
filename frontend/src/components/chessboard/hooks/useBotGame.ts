@@ -276,6 +276,11 @@ export interface UseBotGameResult {
     ) => Promise<void>;
     /** Offer the bot a draw (task 21.4): the answer is based on the position evaluation and the bot's attitude to draws. */
     offerDrawToBot: () => Promise<void>;
+    /**
+     * Play the other side (task 53.12): a new game against the same bot from the current position with the other colour;
+     * false - not allowed here (no bot game, a counted one, or the game is over).
+     */
+    switchSides: () => boolean;
     /** Full exit from a bot game (matchmaking/challenge/rematch/sandbox reset). */
     exitBotGame: () => void;
     /** Archetype of the current (or last) workshop opponent, if it is an unchanged archetype. */
@@ -365,6 +370,8 @@ export function useBotGame({
     // The clock terms of the current game (botClockTerms; set at its start and its resume): the bot move request reads
     // them here, so a change of the time picker cannot restart a request on its way (task 39.134).
     const clockTermsRef = useRef<BotClockTerms | null>(null);
+    // The handicap the bot game started with: a switch of sides (task 53.12) starts the new game with the same one.
+    const startOddsRef = useRef<OddsChoice | null>(null);
     // The clocks as the last render saw them, for the bot move request (task 39.134): read when the request leaves, not a
     // dependency of the move effect - a ticking clock must not restart the request. Written on every render.
     const clocksRef = useRef({white: whiteTimeMs, black: blackTimeMs});
@@ -601,6 +608,7 @@ export function useBotGame({
         // Handicap: material sets the starting position (unless the game started from a custom position), time
         // reduces the giver's clock, "hourglass clock" turns on a special clock mode in useClock.
         const odds = options.odds && options.odds.kind !== 'none' ? options.odds : null;
+        startOddsRef.current = odds;
         const giver = odds ? giverColor(odds.giver, chosenColor) : 'white';
         const oddsStart = odds && !startFen ? oddsFen(odds.kind, giver) : null;
         const times = oddsTimes(odds?.kind ?? 'none', giver,
@@ -811,6 +819,21 @@ export function useBotGame({
     const liveGameRef = useRef({game, gameOverResult});
     liveGameRef.current = {game, gameOverResult};
 
+    // Playing the other side (task 53.12, mini-spec in pull request #1583): the game so far ends without a result - it is
+    // not saved, as an unfinished game is not - and a new game starts against the same bot (a custom one stays in
+    // customOpponentRef) from the current position with the other colour. It is a game from a position, saved as one, so
+    // the bot's memory and the rival's error log skip it on the server, and every move of a colour in it has one owner.
+    // The first start's handicap goes on (a material one is already on the board). Entering the new game bumps the save
+    // generation, so nothing of the old game - a bot reply, a draw answer, a save - acts on it. Never in a counted game
+    // (ladder, tournament: their session keeps the colour) or after the end.
+    const switchSides = useCallback((): boolean => {
+        const {game: current, gameOverResult: over} = liveGameRef.current;
+        if (!activeBot || over || current.isGameOver() || ladderRef.current || tournamentGameRef.current) return false;
+        startHistoricalBotGame(activeBot, otherColor(myColorRef.current), current.fen(),
+            {odds: startOddsRef.current ?? undefined});
+        return true;
+    }, [activeBot, myColorRef, startHistoricalBotGame]);
+
     const offerDrawToBot = useCallback(async () => {
         if (!activeBot || gameOverResult) return;
         // In the ladder and tournament the server does not remember the bot's agreement: a draw there is on the board only.
@@ -861,6 +884,6 @@ export function useBotGame({
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
         startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, concludeBotGame, exitBotGame,
         isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
-        resumeBotGame, botGameInfo, botGameGeneration,
+        switchSides, resumeBotGame, botGameInfo, botGameGeneration,
     };
 }

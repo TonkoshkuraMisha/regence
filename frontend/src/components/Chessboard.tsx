@@ -387,7 +387,7 @@ export default function Chessboard() {
     const {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
         startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, concludeBotGame, exitBotGame,
-        isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
+        isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot, switchSides,
         resumeBotGame, botGameInfo, botGameGeneration,
     } = useBotGame({
         game, myColor, gameOverResult, whiteTimeMs, blackTimeMs, isSearching, setIsSearching,
@@ -702,6 +702,17 @@ export default function Chessboard() {
             concludeBotGame(now.activeBot, now.myColor, res,
                 status('status.resigned', {bot: botNameParam(now.activeBot), result: res}), now.game, 'resignation');
         }
+    };
+
+    // Play the other side of a bot game (task 53.12): the player confirms that the game so far is not saved, and the answer
+    // acts only on the same game still in progress (gameQuestion, as for resigning) - a game that ended meanwhile stays.
+    const handleSwitchSides = async () => {
+        const asked = gameQuestion.ask();
+        if (!asked.game.activeBot || asked.game.gameOverResult) return;
+        if (!(await confirmAction(t('controls.switchSidesConfirm')))) return;
+        if (!gameQuestion.stillOn(asked)) return;
+        dropMoveInHand();
+        switchSides();
     };
 
     // Return to an empty free board: sandbox reset, "To lobby" after a game against a human, leaving spectating.
@@ -1153,6 +1164,7 @@ export default function Chessboard() {
             onBerserk={canBerserk ? handleBerserk : undefined}
             onResign={handleResign}
             onOfferDraw={activeBot ? () => void offerDrawToBot() : handleOfferDraw}
+            onSwitchSides={activeBot && !isRatedBotGame && !gameOverResult ? () => void handleSwitchSides() : undefined}
             onAcceptRematch={handleAcceptRematch}
             onDeclineRematch={handleDeclineRematch}
             onOfferRematch={handleOfferRematch}
