@@ -166,24 +166,26 @@ async def test_a_conversation_with_a_child_leaves_a_strangers_list_and_unread_co
     lists the conversation - no name, avatar or marks - nor counts its unread messages, and the badge cannot stick. A
     player the child follows keeps it; nothing is deleted - once the child follows the stranger, it is back.
     """
-    kid, _adult, stranger, friend = people
+    kid, adult, stranger, friend = people
     kid.kid_mode = False
     await db_session.commit()
     for other in (stranger, friend):
         assert client.post("/api/v1/messages/with/kid_o", json={"body": "hi"}, headers=auth(other)).status_code == 200
         reply = client.post(f"/api/v1/messages/with/{other.username}", json={"body": "hello"}, headers=auth(kid))
         assert reply.status_code == 200, reply.text
+    # The stranger's conversation with an adult stays as it was beside the hidden one.
+    assert client.post("/api/v1/messages/with/stranger_o", json={"body": "gg"}, headers=auth(adult)).status_code == 200
     kid.kid_mode = True
     await db_session.commit()
 
     inbox = client.get("/api/v1/messages", headers=auth(stranger))
-    assert inbox.status_code == 200 and inbox.json() == {"conversations": [], "unread": 0}
-    assert "kid_o" not in inbox.text
-    assert client.get("/api/v1/messages/unread", headers=auth(stranger)).json() == {"unread": 0}
+    assert inbox.status_code == 200 and inbox.json()["unread"] == 1
+    assert [c["username"] for c in inbox.json()["conversations"]] == ["adult_o"] and "kid_o" not in inbox.text
+    assert client.get("/api/v1/messages/unread", headers=auth(stranger)).json() == {"unread": 1}
     kept = client.get("/api/v1/messages", headers=auth(friend)).json()
     assert [c["username"] for c in kept["conversations"]] == ["kid_o"] and kept["unread"] == 1
 
     db_session.add(Follow(follower_id=kid.id, followee_id=stranger.id))
     await db_session.commit()
     back = client.get("/api/v1/messages", headers=auth(stranger)).json()
-    assert [c["username"] for c in back["conversations"]] == ["kid_o"] and back["unread"] == 1
+    assert [c["username"] for c in back["conversations"]] == ["adult_o", "kid_o"] and back["unread"] == 2

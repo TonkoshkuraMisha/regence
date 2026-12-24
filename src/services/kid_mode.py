@@ -13,7 +13,8 @@ What the mode changes (each check sits where the action is; the codes are in src
 - the game chat (src/api/websockets.py): free text is refused in a game where either player is in kid mode
   (chat_kid_mode); preset phrases (codes, translated by the client) still work - the ChessKid pattern;
 - direct messages (src/services/direct_messages.py): a player in kid mode does not write (dm_kid_mode) and cannot be
-  written to (dm_closed, the same answer as a closed setting); the whole /messages section answers dm_kid_mode;
+  written to (dm_closed, the same answer as a closed setting); the whole /messages section answers dm_kid_mode; an
+  earlier conversation with a child leaves the list and unread count of a player the child does not follow (task 39.163);
 - the feed (src/services/feed.py, src/api/feed.py): no posts, comments or likes (feed_kid_mode); the player's own posts
   and comments are not shown to others while the mode is on;
 - the shared study room (src/api/study.py): the chat is refused (chat_kid_mode) and not shown; the host's question text
