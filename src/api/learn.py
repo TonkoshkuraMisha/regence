@@ -2,7 +2,9 @@
 """
 School (task 14.1): lesson progress. Lessons are client data, so the server accepts any lesson id in the
 slug format and stores for it the step, completion and the best result of the quiz questions. Progress only grows: repeating
-a lesson does not reset what was passed, and the exam result stored is the best one.
+a lesson does not reset what was passed, and the exam result stored is the best one. A row carries the moment the lesson was
+first completed (completed_at, it never moves after that): the chess basics certificate is dated by the last of its sections
+(task 53.8).
 
 GET /learn/after-game/{game_id} - the "Club Coach" cards after one's own finished game
 (src/services/coach_cards.py).
@@ -21,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit, section_limit
 from src.core.errors import ApiError
+from src.core.moments import as_utc
 from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -70,12 +73,15 @@ class ProgressOut(BaseModel):
     completed: bool
     exam_score: int | None
     exam_total: int | None
+    # When the lesson was first completed; None while it is not.
+    completed_at: datetime | None
 
 
 def _out(p: LessonProgress) -> ProgressOut:
     return ProgressOut(
         lesson_id=p.lesson_id, step=p.step, steps_total=p.steps_total, completed=p.completed_at is not None,
         exam_score=p.exam_score, exam_total=p.exam_total,
+        completed_at=as_utc(p.completed_at) if p.completed_at is not None else None,
     )
 
 

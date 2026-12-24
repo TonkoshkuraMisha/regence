@@ -1,6 +1,8 @@
 # --- FILE: tests/test_learn_progress.py ---
 """School lesson progress (task 14.1): only grows, best exam result, other players' progress is not visible."""
 
+from datetime import datetime
+
 import pytest
 
 API = "/api/v1/learn/progress"
@@ -22,7 +24,7 @@ def test_progress_round_trip(client, token_user_1):
     assert saved.status_code == 200, saved.text
     assert saved.json() == {
         "lesson_id": "tactics-fork", "step": 3, "steps_total": 8, "completed": False,
-        "exam_score": None, "exam_total": None,
+        "exam_score": None, "exam_total": None, "completed_at": None,
     }
     assert [p["lesson_id"] for p in client.get(API, headers=auth(token_user_1)).json()] == ["tactics-fork"]
 
@@ -31,6 +33,16 @@ def test_step_never_goes_back_and_completion_sticks(client, token_user_1):
     put(client, token_user_1, step=6, completed=True, exam_score=2, exam_total=3)
     again = put(client, token_user_1, step=1).json()  # replaying from the start
     assert again["step"] == 6 and again["completed"] is True and again["exam_score"] == 2
+
+
+def test_the_first_completion_time_is_kept_and_listed(client, token_user_1):
+    # The chess basics certificate is dated by it (task 53.8): replaying a completed lesson does not move it.
+    assert put(client, token_user_1, step=2).json()["completed_at"] is None
+    first = put(client, token_user_1, step=7, completed=True).json()["completed_at"]
+    assert first is not None and datetime.fromisoformat(first).tzinfo is not None
+    assert put(client, token_user_1, step=7, completed=True).json()["completed_at"] == first
+    listed = client.get(API, headers=auth(token_user_1)).json()
+    assert [(row["lesson_id"], row["completed_at"]) for row in listed] == [("tactics-fork", first)]
 
 
 def test_best_exam_score_is_kept_until_the_exam_changes(client, token_user_1):

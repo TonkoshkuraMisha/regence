@@ -91,6 +91,7 @@ const LessonPage = lazy(() => import('./components/learn/LearnPage').then((m) =>
 const GuessPage = lazy(() => import('./components/guess/GuessPage').then((m) => ({default: m.GuessPage})));
 const BasicsPage = lazy(() => import('./components/learn/BasicsPage').then((m) => ({default: m.BasicsPage})));
 const BasicsSectionPage = lazy(() => import('./components/learn/BasicsPage').then((m) => ({default: m.BasicsSectionPage})));
+const BasicsCertificatePage = lazy(() => import('./components/learn/BasicsCertificate').then((m) => ({default: m.BasicsCertificatePage})));
 const MateConstructionPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateConstructionPage})));
 const MateCoursePage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateCoursePage})));
 const MateExamPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateExamPage})));
@@ -649,6 +650,7 @@ export default function App() {
                     <Route path="/learn" element={<LearnPage/>}/>
                         <Route path="/learn/course" element={<SupercoursePage/>}/>
                         <Route path="/learn/basics" element={<BasicsPage/>}/>
+                        <Route path="/learn/basics/certificate" element={<BasicsCertificatePage/>}/>
                         <Route path="/learn/basics/:sectionId" element={<BasicsSectionPage/>}/>
                         <Route path="/learn/mates" element={<MateCoursePage/>}/>
                         <Route path="/learn/mates/exam" element={<MateExamPage/>}/>

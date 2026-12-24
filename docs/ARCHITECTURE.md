@@ -608,7 +608,11 @@ For each section: what it does → files → where the data comes from → how i
 - **Lessons** are client data files: `frontend/src/content/lessons/*.json` (format — `format.ts`, validation —
   `validate.ts`, the course list — `courses.json`), components — `components/learn/`. The server stores only progress
   (`lesson_progress`). The legality of the lessons' moves is checked by a client test, the answers are checked against
-  the engine by `scripts/verify_lessons.py`.
+  the engine by `scripts/verify_lessons.py`. A progress row carries the moment the lesson was first completed
+  (`completed_at`): the chess basics certificate (`/learn/basics/certificate`, `components/learn/BasicsCertificate.tsx`,
+  rules — `content/basics/certificate.ts`, task 53.8) is earned once every basics section is completed and dated by the
+  last of them. It and the tournament diploma share one award sheet (`components/ui/AwardFrame.tsx`); the certificate
+  names only the nick.
 - **The Grand Course** (`content/supercourse.ts`, concept — `docs/RESEARCH.md#the-big-course-a-single-study-program-design-15112026`): levels 0–5 by rank and
   branch; a course step leads into an already existing section. A "game with stops" step opens one master game of the
   classics collection (`{kind: 'classics', id}` → `/learn/classics/<id>`) and is credited by its `classics-<id>`

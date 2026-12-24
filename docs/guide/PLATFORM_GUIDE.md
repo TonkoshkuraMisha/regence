@@ -249,6 +249,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
   its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
   studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**.
+  Once every section of the chess basics is completed, the basics page offers **Get your certificate**: a certificate
+  with your nick, the sections and the day you completed the last one, to save as a picture or print.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
