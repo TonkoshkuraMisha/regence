@@ -463,7 +463,9 @@ description and homework without its title and note (the exercises stay), and th
 consent, lets in only the players the child follows. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
-the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
+the child. If kid mode is turned on for an account that is already in clubs, the child leaves every club at once, whoever
+the coach, until the guardian agrees again by the link in a letter for each club; with a new guardian code the letters
+come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
 (Settings → E-mail), and signing a child up with Google does not take the child's Google address. Setting a guardian
 code on an existing account unlinks the address linked before it (the child may have linked their own); the guardian
 then links theirs with the code. A forgotten guardian
