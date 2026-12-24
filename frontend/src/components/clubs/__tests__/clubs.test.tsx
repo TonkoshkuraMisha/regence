@@ -117,6 +117,21 @@ describe('ClubPage', () => {
         expect(members.querySelectorAll('a')).toHaveLength(1);
     });
 
+    it('names a child coach the server hid as "Hidden player" and heads the hidden homework "Homework" (task 39.162)', async () => {
+        const hidden = {...CLUB.assignments[0], title: '', note: '', text_hidden: true};
+        stub((url) => (url.endsWith('/clubs')
+            ? {coached: [], joined: [{...CLUB, is_coach: false, coach: null, coach_hidden: true}], max_clubs: 5}
+            : {...CLUB, is_coach: false, invite_code: undefined, coach: null, coach_hidden: true, about: '',
+                assignments: [hidden]}));
+        renderAt('/clubs/7');
+        expect(await screen.findByText('Coach: Hidden player')).toBeInTheDocument();
+        expect(screen.queryByText('Coach: ?')).toBeNull();
+        const homework = screen.getByTestId('homework-3');
+        expect(homework.querySelector('h3')).toHaveTextContent('Homework');
+        expect(homework.querySelectorAll('a')).toHaveLength(2);   // the exercises stay
+        expect(homework.querySelector('button')).toBeNull();      // no words to report
+    });
+
     it('shows an outsider the public page of a listed club and joins without the code', async () => {
         const outside = {id: 7, name: 'Open school', about: 'Everyone welcome', coach: 'coach', students: 3, is_coach: false,
             listed: true, public: true};

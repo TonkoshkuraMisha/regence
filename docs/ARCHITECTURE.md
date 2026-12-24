@@ -199,7 +199,8 @@ For each section: what it does → files → where the data comes from → how i
   in `notifications.NAME_KEYS`; they do not follow a name returned by another function or a column with an unrelated
   name - the module docstring lists exactly what they prove),
   `account_state.py` (one rule "the account is open" for profiles, search, leaderboards, feeds and messages),
-  `kid_mode.py` (what kid mode closes: free-text game chat, messages, the feed, the study room chat), `onboarding.py`,
+  `kid_mode.py` (what kid mode closes: free-text game chat, messages, the feed, the study room chat, leading a club,
+  creating a team), `onboarding.py`,
   `legal.py` (consent and the age rule at registration, re-acceptance of a new edition via `consent_outdated` in
   `/profile/me`, `/privacy`, `/terms`); client — `services/authToken.ts`, `components/auth/TermsUpdateModal.tsx`,
   `services/account.ts` (sign-in, restore, registration, e-mail, password, export, deletion, kid mode),
@@ -724,7 +725,11 @@ For each section: what it does → files → where the data comes from → how i
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
-  (`club_joined`). A child in kid mode joins only with a guardian's consent (task 36.2b): the membership is pending
+  (`club_joined`). A child does not lead a club or create a team (task 39.162: `club_kid_mode`, `team_kid_mode`); a
+  club whose coach turned kid mode on later leaves the catalogue and its public page. Its card hides the coach's name
+  and description from the players the child does not follow, and its page hides the homework's title and note from them
+  (`text_hidden`). Its invite code, like a guardian's confirmation, lets in only those the child follows.
+  A child in kid mode joins only with a guardian's consent (task 36.2b): the membership is pending
   (`club_members.pending_guardian`), a one-time link goes to the account's confirmed address (`email_links`, purpose
   `club`, `CLUB_CONSENT_TTL_S`) - on an account with a guardian code only that code binds or changes the address, and a
   child's Google address is not recorded at sign-up (task 39.2), so the letter reaches the guardian, not the child; the coach sees and hears nothing until `/clubs/guardian` confirms it. **The table for the club's own website** (task 41.34,

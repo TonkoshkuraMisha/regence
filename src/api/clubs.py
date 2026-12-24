@@ -35,6 +35,7 @@ _CODES = {
     "club_coach_only": status.HTTP_403_FORBIDDEN, "club_join_closed": status.HTTP_403_FORBIDDEN,
     "contact_you_blocked": status.HTTP_403_FORBIDDEN,
     "club_coach_not_verified": status.HTTP_403_FORBIDDEN, "writing_banned": status.HTTP_403_FORBIDDEN,
+    "club_kid_mode": status.HTTP_403_FORBIDDEN,
     "club_table_unavailable": status.HTTP_404_NOT_FOUND,
 }
 CODE = r"^[A-Za-z0-9 -]{4,20}$"

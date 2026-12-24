@@ -25,6 +25,7 @@ import {Chess} from 'chess.js';
 import type {Square} from 'chess.js';
 import {ListOrdered, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
+import {lazyWindow} from './ui/lazyWindow';
 import {NewGameDialog} from './chessboard/NewGameDialog';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
@@ -70,7 +71,6 @@ import {CoachPanel} from './chessboard/CoachPanel';
 import {CoachArrowsOverlay} from './chessboard/CoachArrowsOverlay';
 import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
 import {coachArrows, coachHighlights} from '../services/coach';
-import {AuxBoard} from './chessboard/AuxBoard';
 import {XrayOverlay} from './xray/XrayOverlay';
 import {XrayPanel} from './xray/XrayPanel';
 import {useXraySettings} from './xray/useXraySettings';
@@ -155,15 +155,19 @@ import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
 import {moveUci} from '../services/uci';
 
-// The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
 /** The sound of a finished game's outcome for the player (services/gameSummary.ts, resultOutcome). */
 const OUTCOME_SOUNDS: Record<GameOutcome | 'none', SoundEventType> = {none: 'decline', draw: 'draw', win: 'victory', loss: 'defeat'};
 
+// The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
 const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
 // The tournament beside an arena game (owner request 19.12.2026) and the way back to it after the game: one chunk of their
 // own, loaded only for an arena game - with the panel shown from the game's start, the button is there by its end.
 const ArenaGamePanel = lazy(() => import('./arena/ArenaGamePanel'));
 const ArenaReturnButton = lazy(() => import('./arena/ArenaGamePanel').then((m) => ({default: m.ArenaReturnButton})));
+// The auxiliary board (task 11.4) opens only by its button in the coach panel: a chunk of its own (task 48.13, step 103),
+// so it left the board's first load, which stood 0.8 KB under its budget. lazyWindow retries a failed download, and
+// "Close" of its failure message closes the board.
+const AuxBoard = lazyWindow(() => import('./chessboard/AuxBoard').then((m) => ({default: m.AuxBoard})), 'onClose');
 
 // Re-export for modules that historically import these names from Chessboard (GameViewer, tests).
 export {MIN_BOARD_SIZE, MAX_BOARD_SIZE, getMaxViewportBoardSize, getDefaultBoardSize, TIME_CONTROLS};
