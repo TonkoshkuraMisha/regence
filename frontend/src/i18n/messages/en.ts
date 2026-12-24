@@ -2979,7 +2979,10 @@ export const en = {
         },
         title: 'Endgame trainer',
         intro: 'Classic endings against perfect defence: the opponent answers with the best move from the endgame tables. The tables also check that you have not let the result slip, and in mates they count your moves against the optimum.',
-        card: 'Endings against perfect defence from the endgame tables.',
+        card: plural({
+            one: '{count} ending against perfect defence from the endgame tables.',
+            other: '{count} endings against perfect defence from the endgame tables.',
+        }),
         more: {
             title: 'More exercises',
             intro: 'The other endings of the trainer, by goal: more mates, pawns to promote and fortresses to hold.',

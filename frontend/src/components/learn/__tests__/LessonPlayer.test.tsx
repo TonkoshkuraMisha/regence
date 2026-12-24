@@ -1,11 +1,13 @@
 // Lesson player (task 14.1): steps, a demonstration, "find the move" with responses to wrong moves and the opponent's reply,
 // a multiple-choice question, an exam counting answers correct on the first try; school pages and saving progress.
 
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {setLanguage} from '../../../i18n';
+import {setLanguage, translatePlural} from '../../../i18n';
 import {LESSONS, lessonById} from '../../../content/lessons';
+import {lessonPreview} from '../../../content/lessons/format';
+import endgameExercises from '../../../content/endgames.json';
 import {LessonPlayer} from '../LessonPlayer';
 import {LearnPage, LessonPage} from '../LearnPage';
 import {setToken} from '../../../services/authToken';
@@ -155,7 +157,12 @@ describe('school pages', () => {
         stubProgress([{lesson_id: 'tactics-double-attack', step: 5, steps_total: 6, completed: true, exam_score: 2, exam_total: 3}]);
         render(<MemoryRouter><LearnPage/></MemoryRouter>);
         expect(await screen.findByText('Exam 2/3')).toBeInTheDocument();
-        expect(screen.getByRole('link', {name: 'Go through again'})).toHaveAttribute('href', '/learn/tactics-double-attack');
+        // The whole card is the lesson's link (task 48.31); its action says what the click does.
+        const card = screen.getByTestId('learn-lesson-tactics-double-attack');
+        expect(card).toHaveAttribute('href', '/learn/tactics-double-attack');
+        expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Go through again');
+        expect(within(card).getByText('Exam 2/3')).toBeInTheDocument();
+        expect(within(card).getByText('Completed')).toBeInTheDocument();
     });
 
     it('school layout: "Big course" is the main card, courses and trainers are cards, a course has progress', async () => {
@@ -177,10 +184,57 @@ describe('school pages', () => {
         const fetchMock = stubProgress([]);
         render(<MemoryRouter><LearnPage/></MemoryRouter>);
         expect(screen.getByText('Log in to save your progress.')).toBeInTheDocument();
-        const starts = screen.getAllByRole('link', {name: 'Start'});
-        expect(starts).toHaveLength(LESSONS.length);  // every lesson has its own button
-        expect(starts[0]).toHaveAttribute('href', '/learn/tactics-double-attack');
+        const cards = screen.getAllByTestId(/^learn-lesson-/);
+        expect(cards).toHaveLength(LESSONS.length);  // every lesson has its own card, a link with the action Start
+        cards.forEach((card) => expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Start'));
+        expect(cards[0]).toHaveAttribute('href', '/learn/tactics-double-attack');
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('every lesson card draws the lesson\'s first position, from the side its board shows', () => {
+        stubProgress([]);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        expect(LESSONS.some((l) => lessonPreview(l)?.orientation === 'black')).toBe(true);  // some lessons are seen from Black's side
+        for (const l of LESSONS) {
+            const card = screen.getByTestId(`learn-lesson-${l.id}`);
+            expect(within(card).getByRole('heading', {level: 4})).toHaveTextContent(l.title.en);
+            expect(within(card).getByTestId('mini-diagram')).toHaveAttribute('data-orientation', lessonPreview(l)?.orientation);
+        }
+        // The double attack lesson opens on a knight fork: the knight, Black's king and rook and White's king - four pieces.
+        const fork = within(screen.getByTestId('learn-lesson-tactics-double-attack')).getByTestId('mini-diagram');
+        expect(fork.querySelectorAll('img')).toHaveLength(4);
+    });
+
+    it('a course is a subsection: the number of lessons for a guest, the bar of completed ones when signed in', async () => {
+        const tactics = LESSONS.filter((l) => l.course === 'tactics').length;
+        stubProgress([]);
+        const {unmount} = render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        const guestCourse = screen.getByTestId('learn-course-tactics');
+        expect(within(guestCourse).getByRole('heading', {level: 3})).toHaveTextContent('Tactics');
+        expect(within(guestCourse).getByText(`${tactics} lessons`)).toBeInTheDocument();
+        expect(within(guestCourse).queryByRole('progressbar')).toBeNull();
+        unmount();
+
+        setToken('jwt');
+        stubProgress([
+            {lesson_id: 'tactics-double-attack', step: 5, steps_total: 6, completed: true, exam_score: 2, exam_total: 3},
+            {lesson_id: 'tactics-pin', step: 1, steps_total: 6, completed: false, exam_score: null, exam_total: null},
+        ]);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        const course = screen.getByTestId('learn-course-tactics');
+        await waitFor(() => expect(within(course).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1'));
+        expect(within(course).getByText(`1 / ${tactics}`)).toBeInTheDocument();
+        expect(within(screen.getByTestId('learn-lesson-tactics-pin')).getByTestId('position-card-action')).toHaveTextContent('Continue');
+        expect(within(screen.getByTestId('learn-lesson-tactics-pin')).queryByText('Completed')).toBeNull();
+    });
+
+    it('the endgame trainer card counts its exercises from the catalogue, in both languages\' plural forms', () => {
+        stubProgress([]);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        expect(screen.getByTestId('learn-endgames-link')).toHaveTextContent(`${endgameExercises.length} endings against perfect defence`);
+        expect(translatePlural('uk', 'endgames.card', 42)).toMatch(/^42 закінчення /);
+        expect(translatePlural('uk', 'endgames.card', 45)).toMatch(/^45 закінчень /);
+        expect(translatePlural('en', 'endgames.card', 1)).toMatch(/^1 ending against/);
     });
 
     it('the lesson continues from a saved step and saves new steps', async () => {

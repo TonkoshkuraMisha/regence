@@ -4,6 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import {COURSES, LESSONS, lessonById, nextLesson} from '..';
 import type {Lesson} from '../format';
+import {lessonPreview} from '../format';
 import {validateLesson} from '../validate';
 
 describe('lesson content', () => {
@@ -96,5 +97,27 @@ describe('validator catches errors', () => {
             const q = l.exam.find((s) => s.type === 'find_move')!;
             if (q.type === 'find_move') delete q.line[0].reply;
         })).toMatch(/no computer reply/);
+    });
+});
+
+describe('the position on a lesson card (task 48.31)', () => {
+    const FORK = 'r3k3/2N5/8/8/8/8/8/4K3 b - - 0 1';
+    const PIN = '4k3/8/2n5/1B6/8/8/8/4K3 w - - 0 1';
+    const text = {en: 'x', uk: 'x'};
+    const board = (fen: string, orientation?: 'white' | 'black'): Lesson['steps'][number] =>
+        ({type: 'text', fen, text, ...(orientation ? {orientation} : {})});
+    const noBoard: Lesson['steps'][number] = {type: 'choice', text, options: [{text, correct: true}, {text}]};
+    const lessonWith = (steps: Lesson['steps']): Lesson => ({...structuredClone(lessonById('tactics-double-attack')!), steps});
+
+    it('is the first position of the lesson, from the side its board shows, White by default', () => {
+        expect(lessonPreview(lessonWith([noBoard, board(FORK, 'black'), board(PIN)]))).toEqual({fen: FORK, orientation: 'black'});
+        expect(lessonPreview(lessonWith([board(PIN), board(FORK, 'black')]))).toEqual({fen: PIN, orientation: 'white'});
+    });
+
+    it('a lesson with no position has none, and the validator refuses it', () => {
+        const lesson = lessonWith([noBoard]);
+        expect(lessonPreview(lesson)).toBeUndefined();
+        expect(validateLesson(lesson, COURSES).join('\n')).toMatch(/no step shows a position/);
+        expect(validateLesson(lessonWith([noBoard, board(PIN)]), COURSES).join('\n')).not.toMatch(/no step shows a position/);
     });
 });

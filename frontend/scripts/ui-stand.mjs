@@ -21,8 +21,10 @@
 // /teams, /leaderboard and /watch, and the players' status dots), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
 // config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --full (the whole page, not only the window: a catalogue of
-// position cards, owner request of 24.12.2026), --done (lesson ids the player has completed, comma-separated: GET
-// /learn/progress answers them, so the catalogues mark them). The replaced answers are the minimum the game page reads at start
+// position cards, owner request of 24.12.2026), --done (lesson ids the player has completed, comma-separated, each with an
+// optional exam result - tactics-pin:2/3: GET /learn/progress answers them, so the catalogues mark them), --started (lesson
+// ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
+// a page, such as the school's lessons, learn-course-tactics). The replaced answers are the minimum the game page reads at start
 // (auth refresh, the profile, my-active, the lobby lists) and the mating course overview of /learn/mates; every other API
 // call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -49,7 +51,19 @@ const {values: opt} = parseArgs({options: {
     skin: {type: 'string', default: ''},
     full: {type: 'boolean', default: false},
     done: {type: 'string', default: ''},
+    started: {type: 'string', default: ''},
+    scroll: {type: 'string', default: ''},
 }});
+/** --done id[:score/total] and --started id: the rows of GET /learn/progress - completed (with the exam result if given) or begun. */
+const PROGRESS = [
+    ...opt.done.split(',').filter(Boolean).map((item) => {
+        const [lesson_id, exam] = item.split(':');
+        const [score, total] = exam ? exam.split('/').map(Number) : [null, null];
+        return {lesson_id, step: 0, steps_total: 1, completed: true, exam_score: score, exam_total: total};
+    }),
+    ...opt.started.split(',').filter(Boolean).map((lesson_id) => ({lesson_id, step: 1, steps_total: 6, completed: false,
+        exam_score: null, exam_total: null})),
+];
 /** --hall: a quarter of game days ending today (the hall's activity calendar), a busy lobby and three waiting tournaments. */
 const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
 const ACTIVITY = {from: day(364), to: day(0), today_games: 0, streak: 10, best_streak: 10,
@@ -191,8 +205,7 @@ await page.route('**/api/v1/**', (route) => {
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
         '/puzzles/course/mates': MATE_COURSE,
-        '/learn/progress': opt.done.split(',').filter(Boolean).map((lesson_id) => ({lesson_id, step: 0, steps_total: 1,
-            completed: true, exam_score: null, exam_total: null})),
+        '/learn/progress': PROGRESS,
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
@@ -234,6 +247,10 @@ for (const testId of opt.click.split(',').filter(Boolean)) {
     await page.waitForTimeout(300);
 }
 await page.waitForTimeout(Number(opt.wait));
+if (opt.scroll) {
+    await page.getByTestId(opt.scroll).evaluate((el) => el.scrollIntoView({block: 'start'}));
+    await page.waitForTimeout(500);
+}
 
 mkdirSync(opt.out, {recursive: true});
 await page.screenshot({path: `${opt.out}/page.png`, fullPage: opt.full});
