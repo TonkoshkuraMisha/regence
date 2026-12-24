@@ -58,6 +58,12 @@ describe('mini diagram and position card', () => {
         expect(screen.queryByTestId('mini-diagram')).toBeNull();
     });
 
+    it('declares eight equal rows, so an empty rank is as tall as one with pieces', () => {
+        // jsdom lays nothing out: the e2e layout check (diagram-uneven) measures the squares on every page.
+        render(<MiniDiagram fen={ROOK_A1}/>);
+        expect(screen.getByTestId('mini-diagram')).toHaveClass('grid-cols-8', 'grid-rows-8');
+    });
+
     it('a position card is one link: the diagram, the title, the task, the badge and the action label', () => {
         render(<MemoryRouter>
             <PositionCard fen={ROOK_A1} orientation="black" title="Rook mate" description="Mate in 12" to="/learn/endgames/kr_edge"
