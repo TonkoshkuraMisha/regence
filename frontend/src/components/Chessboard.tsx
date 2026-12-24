@@ -74,7 +74,7 @@ import {coachArrows, coachHighlights} from '../services/coach';
 import {XrayOverlay} from './xray/XrayOverlay';
 import {XrayPanel} from './xray/XrayPanel';
 import {useXraySettings} from './xray/useXraySettings';
-import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
+import {GameSummaryPanel, preloadCoachCards} from './chessboard/GameSummaryPanel';
 import {resultOutcome} from '../services/gameSummary';
 import type {GameOutcome} from '../services/gameSummary';
 import {slideOffset, useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
@@ -423,6 +423,13 @@ export default function Chessboard() {
         if (botPaused && !canPauseBot) setBotPaused(false);
     }, [botPaused, canPauseBot]);
     const activeBotProfile = activeBot ? botProfileFor(activeBot) : null;
+    // The result panel's "Club coach" cards are a chunk of their own (task 48.10): fetched as the player's game starts, they
+    // are there when it ends (GameSummaryPanel.tsx). Watching a game clears the board's own game (useGameSocket), so a
+    // spectator, who gets no result panel, fetches nothing.
+    const playsGame = activeBot !== null || gameId !== null;
+    useEffect(() => {
+        if (playsGame) preloadCoachCards();
+    }, [playsGame]);
 
     const {
         arenaId, earlyDrawPlies, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
