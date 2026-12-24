@@ -400,21 +400,24 @@ async def _admit(db: AsyncSession, club: Club, user: User, *, waiting_only: bool
         return await view(db, club_id, user)
     if waiting_only and existing is None:
         raise DomainError("club_not_found")
-    await _lock_club(db, club_id)
     # The player read again, the row held FOR SHARE until the commit (task 39.165): kid mode turned on at this moment
     # either committed before - and this join takes the child's path, to the address that switch left - or waits for this
-    # join and then holds the membership it adds (hold_for_kid_mode).
+    # join and then holds the membership it adds (hold_for_kid_mode). The locks go the player, the club, the membership:
+    # the order of the guardian's answer (confirm_guardian locks the player in email_links._consume, then the club), of
+    # hold_for_kid_mode and of the switch's club_table.forget_consents. The club came first here before (task 39.173,
+    # independent review): a join and the guardian's answer at the same moment each held the lock the other waited for,
+    # and PostgreSQL aborted one of them (40P01).
     fresh = await db.scalar(select(User).where(User.id == user_id).with_for_update(read=True)
                             .execution_options(populate_existing=True))
     if fresh is None:
         raise DomainError("club_not_found")
     user = fresh
+    await _lock_club(db, club_id)
     if existing is not None:
         # Read again under the locks (review of 39.93), the row itself locked (task 39.173, as confirm_guardian does, task
         # 39.98): the guardian may have confirmed it, a parallel join may have, or the player may have withdrawn it - the
         # row read above would be stale, and confirming a withdrawn one failed with StaleDataError. A withdrawal still
-        # running is waited for; one that came first leaves no row. The player's row is locked first, as in
-        # hold_for_kid_mode, so the two never wait on each other in a cycle.
+        # running is waited for; one that came first leaves no row.
         existing = await db.scalar(select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id)
                                    .with_for_update().execution_options(populate_existing=True))
         if existing is not None and not existing.pending_guardian:
@@ -489,8 +492,9 @@ async def hold_for_kid_mode(db: AsyncSession, user_id: int) -> None:
     The player's row is locked before any membership row (FOR NO KEY UPDATE) - here, and already by the switch's first
     write, club_table.forget_consents (email_links._lock_player). A join running at the same moment (_admit) holds that
     row FOR SHARE from its kid-mode read to its commit, so either the join commits first and the membership it added or
-    confirmed is held here, or it waits and then finds the player in kid mode. Both take the player before the membership,
-    so neither waits on the other in a cycle (review of 39.165, proved on PostgreSQL through the route).
+    confirmed is held here, or it waits and then finds the player in kid mode. Both take the player before the membership
+    (a join: the player, the club, the membership - task 39.173), so neither waits on the other in a cycle (review of
+    39.165, proved on PostgreSQL through the route).
     """
     await db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
     await db.execute(sql_update(ClubMember).where(ClubMember.user_id == user_id, ClubMember.pending_guardian.is_(False))
