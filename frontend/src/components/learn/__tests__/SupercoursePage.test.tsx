@@ -140,12 +140,15 @@ describe('The module cards', () => {
         await openCourse(1);
         const next = (code: string) => screen.getByTestId(`course-next-${code}`);
         // T1.1 is closed by auto-credit and T1.2 was marked by hand: both start over from their first step.
-        expect(next('T1.1')).toHaveTextContent(/^Go through again: Double attack$/);
+        // The button shows its word; its accessible name adds the step it opens.
+        expect(next('T1.1')).toHaveTextContent(/^Go through again$/);
+        expect(next('T1.1')).toHaveAccessibleName('Go through again: Double attack');
         expect(next('T1.1').title).toBe('Double attack');
-        expect(next('T1.2')).toHaveTextContent(/^Go through again/);
+        expect(next('T1.2')).toHaveAccessibleName(/^Go through again: /);
         // T1.4: its lesson is done, its topic is not.
-        expect(next('T1.4')).toHaveTextContent(/^Continue: Puzzles: Skewer$/);
-        expect(next('X1')).toHaveTextContent(/^Start/);
+        expect(next('T1.4')).toHaveTextContent(/^Continue$/);
+        expect(next('T1.4')).toHaveAccessibleName('Continue: Puzzles: Skewer');
+        expect(next('X1')).toHaveAccessibleName(/^Start: /);
         fireEvent.click(next('T1.4'));
         expect(screen.getByTestId('where')).toHaveTextContent('/puzzles {"train":{"theme":"skewer","blind":false}}');
     });
@@ -165,7 +168,8 @@ describe('The module cards', () => {
         await openCourse(0);
         const buttons = screen.getAllByTestId(/^course-next-/);
         expect(buttons.length).toBeGreaterThan(3);
-        expect(buttons.filter((button) => !button.textContent!.startsWith('Start:'))).toEqual([]);
+        expect(buttons.filter((button) => button.textContent !== 'Start'
+            || !button.getAttribute('aria-label')!.startsWith('Start: '))).toEqual([]);
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 });
