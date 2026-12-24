@@ -461,8 +461,10 @@ timed puzzles, teams, the lobby, a joint review room and a club's student list (
 stranger cannot attach the child's game in progress. In a joint review room the child sees no chat and reads the host's
 question text only from a host the child follows - from anyone else the question shows as "Choose an answer" with
 numbered options, and the child can still answer it. A room holds at most 100 players at once. Only the guardian code turns kid mode off. A child cannot open a
-club or create a team (their names and texts are read by everyone), but can join them. If a coach's account is put into
-kid mode, the club leaves the catalogue, players the child does not follow see the coach as "Hidden player", no
+club or create a team (their names and texts are read by everyone), but can join them: the clubs and teams pages show
+a short note in place of those forms. If a coach's account is put into kid mode, the club leaves the catalogue, the
+coach's club page shows a note in place of the homework form and of the name, description and listing fields
+(replacing the invite code, removing a student and disbanding the club stay), players the child does not follow see the coach as "Hidden player", no
 description and homework without its title and note (the exercises stay), and the invite link, like a guardian's
 consent, lets in only the players the child follows. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses

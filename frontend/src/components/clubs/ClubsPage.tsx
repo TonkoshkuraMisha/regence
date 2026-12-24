@@ -1,6 +1,8 @@
 // Coaching clubs (task 25.3, owner decision 28.11.2026: free for everyone), route /clubs: the clubs the player studies
 // in and leads as cards, the form to join with a coach's invite code and the form to open a club, and - for everyone,
 // guests too - the catalogue of the clubs their coaches listed (task 26.2). A club opens on its own page (ClubPage).
+// In kid mode the form to open a club is a short note instead (task 39.171): the server refuses a child opening one
+// (club_kid_mode), and joining with a code stays.
 // Data: services/clubs.ts; the club limit comes from the server.
 
 import {useCallback, useEffect, useState} from 'react';
@@ -15,6 +17,7 @@ import {clubsApi} from '../../services/clubs';
 import type {ClubCard, MyClubs} from '../../services/clubs';
 import {GuestNotice} from '../GuestNotice';
 import {Badge, Button, Card, CardGrid, EmptyState, Page, PageHeader, Section} from '../ui';
+import {useKidMode} from '../../services/kidMode';
 import {coachName} from './coachName';
 
 const FIELD = 'field';
@@ -39,6 +42,7 @@ export function ClubsPage() {
     const {t} = useI18n();
     const navigate = useNavigate();
     const signedIn = Boolean(getToken());
+    const kidMode = useKidMode();
     const [data, setData] = useState<MyClubs | null>(null);
     const [catalog, setCatalog] = useState<ClubCard[] | null>(null);
     const [code, setCode] = useState('');
@@ -99,6 +103,7 @@ export function ClubsPage() {
                     <Section title={t('clubs.coached')}
                              aside={data ? t('clubs.limit', {count: data.coached.length, max: data.max_clubs}) : undefined}>
                         {data && <ClubCards clubs={data.coached} empty={t('clubs.noneCoached')}/>}
+                        {kidMode ? <p className="text-sm text-boxwood/80" data-testid="club-form-kid-mode">{t('clubs.kidCreateNote')}</p> : (
                         <form onSubmit={(e) => void create(e)} className="flex flex-col gap-2 text-sm" data-testid="club-form">
                             <label className="flex flex-col gap-1">
                                 <span className="text-boxwood/80">{t('clubs.name')}</span>
@@ -114,6 +119,7 @@ export function ClubsPage() {
                                 {t('clubs.create')}
                             </Button>
                         </form>
+                        )}
                     </Section>
                 </>
             )}

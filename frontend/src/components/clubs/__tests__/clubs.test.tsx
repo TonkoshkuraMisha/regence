@@ -10,6 +10,7 @@ import {ClubsPage} from '../ClubsPage';
 import {ClubJoinPage} from '../ClubJoinPage';
 import {ClubPage} from '../ClubPage';
 import {setToken} from '../../../services/authToken';
+import {setKidModeOn} from '../../../services/kidMode';
 import type {ClubProgress, ClubView} from '../../../services/clubs';
 
 const CLUB: ClubView = {
@@ -55,6 +56,7 @@ beforeEach(() => setToken('jwt'));
 afterEach(() => {
     vi.unstubAllGlobals();
     localStorage.clear();
+    setKidModeOn(false);
 });
 
 describe('ClubsPage', () => {
@@ -73,6 +75,15 @@ describe('ClubsPage', () => {
         expect(post?.url).toMatch(/\/api\/v1\/clubs$/);
         expect(post?.body).toEqual({name: 'Chess school', about: ''});
         expect(await screen.findByTestId('club-page')).toBeInTheDocument();
+    });
+
+    it('in kid mode a note replaces the form to open a club; joining with a code stays (task 39.171)', async () => {
+        setKidModeOn(true);
+        stub((url) => (url.endsWith('/catalog') ? {clubs: []} : {coached: [], joined: [], max_clubs: 5}));
+        renderAt('/clubs');
+        expect(await screen.findByTestId('club-form-kid-mode')).toHaveTextContent('Kid mode: you cannot open a club.');
+        expect(screen.queryByTestId('club-form')).toBeNull();
+        expect(screen.getByTestId('club-join-form')).toBeInTheDocument();
     });
 });
 
@@ -106,6 +117,18 @@ describe('ClubPage', () => {
         const post = calls.find((c) => c.method === 'POST');
         expect(post?.url).toMatch(/\/clubs\/7\/assignments$/);
         expect(post?.body).toEqual({title: 'Forks', note: '', due_at: null, items: [{kind: 'theme', id: 'fork'}]});
+    });
+
+    it('a coach in kid mode gets notes instead of the homework form and the text fields; disbanding stays (task 39.171)', async () => {
+        setKidModeOn(true);
+        stub((url) => (url.endsWith('/progress') ? PROGRESS : CLUB));
+        renderAt('/clubs/7');
+        expect(await screen.findByTestId('homework-kid-mode')).toHaveTextContent('Kid mode: you cannot give homework.');
+        expect(screen.queryByTestId('homework-form')).toBeNull();
+        expect(screen.getByTestId('club-settings-kid-mode')).toHaveTextContent('stay as they are');
+        expect(screen.queryByTestId('club-listed')).toBeNull();
+        expect(screen.getByTestId('club-disband')).toBeInTheDocument();
+        expect(screen.getByTestId('club-invite-code')).toHaveTextContent('ABCD2345');
     });
 
     it('shows a classmate the server hid as "Hidden player", without a profile link (task 39.91)', async () => {

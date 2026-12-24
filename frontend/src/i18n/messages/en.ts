@@ -3155,6 +3155,9 @@ export const en = {
         boardOf: 'A board of the simul',
     },
     clubs: {
+        kidCreateNote: 'Kid mode: you cannot open a club. You can ask to join a coach’s club with its invite code, and your guardian confirms it.',
+        kidSettingsNote: 'Kid mode: the club’s name, description and catalogue listing stay as they are.',
+        kidHomeworkNote: 'Kid mode: you cannot give homework.',
         table: {
             title: 'Table for the club’s website',
             intro: 'Your club’s website can show your students’ results from Regence: the name, the four ratings and the games, wins, draws and losses of the last 30 days. Nothing private. Give the site a key; children appear only after their guardian allows it.',
@@ -3536,6 +3539,7 @@ export const en = {
         owner: 'captain',
         leave: 'Leave the team',
         newName: 'New team name',
+        kidCreateNote: 'Kid mode: you cannot create a team, but you can join one from the league table.',
         create: 'Create team',
         join: 'Join',
     },
