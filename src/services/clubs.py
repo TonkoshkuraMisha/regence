@@ -22,7 +22,7 @@ player may join it without the code. The members, the homework and the progress 
 
 Privacy. An unlisted club is visible only to its coach and students (club_not_found for anyone else); the invite code
 opens only the preview of the club. A block between the coach and the player closes joining (club_join_closed, or
-contact_you_blocked to the one who blocked).
+contact_you_blocked to the one who blocked), and a guardian's consent link too (club_join_closed either way, task 39.167).
 
 Children (task 39.162, owner decision 9.1: a child is closed to strangers). A player in kid mode does not lead a club:
 opening one, changing its name or description and giving homework are refused (club_kid_mode) - all are free text read
@@ -490,10 +490,17 @@ async def ask_guardian_for_pending(db: AsyncSession, user: User) -> None:
 
 async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
     """
-    The guardian's link (task 36.2b): the child's pending membership becomes a real one and the coach is told. A link
-    whose membership is gone (the child left, the club was disbanded) - club_not_found; a coach who turned kid mode on
-    while the letter waited and does not follow the child - club_join_closed, the rule of the invite code (_admit, task
-    39.162), and the link stays usable.
+    The guardian's link (task 36.2b): the child's pending membership becomes a real one and the coach is told. At the
+    answer the club must still take the child, by the rules of _admit:
+    - a link whose membership is gone (the child left, the club was disbanded) - club_not_found;
+    - a block between the child and the coach either way, set while the letter waited - club_join_closed (task 39.167),
+      which tells the guardian neither who blocked nor that anyone did;
+    - a coach who turned kid mode on while the letter waited and does not follow the child - club_join_closed, the rule
+      of the invite code (task 39.162);
+    - a full club - club_full.
+    After a refusal the link stays usable, should the block be lifted, the coach follow the child or a place free up.
+    The coach's check (coach_verified_at) is not asked again: a membership kid mode turned on holds waits for the
+    guardian whoever the coach (task 39.165, owner decision of 24.12).
     """
     row = await email_links.consume_club_consent(db, token)
     member = await _member(db, row.subject_id or 0, row.user_id)
@@ -517,6 +524,9 @@ async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
         # the player's own join with kid mode off: the link is spent, and the coach is not told twice.
         await db.commit()
         return {"club": club.name, "username": child.username}
+    if await contact_rules.blocked_either_way(db, child.id, club.coach_id):
+        await db.rollback()  # the link stays usable should the block be lifted
+        raise DomainError("club_join_closed")
     if await _hidden_coach(db, club, child.id):
         await db.rollback()  # the link stays usable should the coach follow the child or leave kid mode
         raise DomainError("club_join_closed")
