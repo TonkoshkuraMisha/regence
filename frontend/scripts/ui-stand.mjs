@@ -26,9 +26,11 @@
 // ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
 // a page, such as the school's lessons, learn-course-tactics), --kid (the player is in kid mode: the pages that hide what the
 // server refuses a child, task 39.171). The replaced answers are the minimum the game page reads at start (auth refresh, the
-// profile, my-active, the lobby lists), the mating course overview of /learn/mates, the club list and catalogue (two clubs
-// whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite page of a request
-// that waits (/clubs/join/WAIT2345), the team league and no team of one's own; every other API call gets an empty object.
+// profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
+// (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
+// catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
+// page of a request that waits (/clubs/join/WAIT2345), the team league and no team of one's own; every other API call gets an
+// empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {chromium} from '@playwright/test';
@@ -229,6 +231,10 @@ await page.route('**/api/v1/**', (route) => {
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},
         '/learn/progress': PROGRESS,
+        '/learn/course-progress': {lessons: PROGRESS.filter((row) => row.completed).map((row) => row.lesson_id), themes: [],
+            trainers: [], exams: {}},
+        '/puzzles/training': {window: 10, pass: 8, themes: []},
+        '/exam': {tests: [], results: {}, overall: null, level: null},
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,

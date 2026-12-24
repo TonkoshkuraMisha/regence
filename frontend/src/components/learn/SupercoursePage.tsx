@@ -8,6 +8,11 @@
 // a module of unverifiable steps (library, repertoire...) is marked by the player themselves: a course-<code> lesson record.
 // The link ?level=N&module=CODE (the "Lesson on the mistake's theme" card in the game result) opens level N and highlights
 // the module, scrolling to it.
+// A module is a card (task 48.31, step 6; owner decision of 24.12.2026): the diagram of its first step that has a position
+// on the left, and under its steps a button to the first step not done yet - Start, Continue, or Go through again for a done
+// module (content/courseCards.ts). A module of steps without a position (an exam, the library, the repertoire) has no
+// diagram. From a laptop width the cards stand two in a row, so the diagrams do not make a level's page longer; below it
+// one card fills the row, since a module's list of steps needs the width.
 // Data: content/supercourse.ts (COURSE, BRANCHES, level exam thresholds), content/programs.ts (step links); level exams (modules X<n>) are
 // fetchExamSummary from ExamPage.tsx; topics without puzzles are puzzlesApi.training(). Wired in App.tsx.
 
@@ -28,6 +33,9 @@ import {activityLink} from '../../content/programs';
 import {activityLabel} from '../ProgramsPage';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {MiniDiagram, POSITION_CARD_DIAGRAM_PX} from '../ui';
+import {modulePreview, nextModuleStep} from '../../content/courseCards';
+import type {Activity} from '../../content/programs';
 
 /**
  * Great Course: level tabs, modules by branch. The done set is composed of four sources: lesson records, auto-credit
@@ -83,6 +91,14 @@ export function SupercoursePage() {
     const levelDone = (n: number) => COURSE.filter((m) => m.level === n && m.steps.length > 0 && done.has(m.code)).length;
     const levelTotal = (n: number) => COURSE.filter((m) => m.level === n && m.steps.length > 0).length;
 
+    // A puzzle topic without puzzles yet opens nothing: its step is marked, and the module's button skips it.
+    const opensNothing = (step: Activity): step is Extract<Activity, { kind: 'theme' | 'mates' }> =>
+        (step.kind === 'theme' || step.kind === 'mates') && emptyThemes.has(step.id);
+    const openStep = (step: Activity) => {
+        const link = activityLink(step);
+        navigate(link.to, {state: link.state});
+    };
+
     const markDone = async (code: string) => {
         const token = getToken();
         if (!token) return;
@@ -117,11 +133,13 @@ export function SupercoursePage() {
                 return (
                     <section key={branch} className="flex flex-col gap-1.5" data-testid={`course-branch-${branch}`}>
                         <h2 className="font-bold text-amber-200">{t(`supercourse.branches.${branch}`)}</h2>
-                        <ul className="flex flex-col gap-1.5">
+                        <ul className="grid gap-1.5 lg:grid-cols-2">
                             {items.map((module) => (
                                 <li key={module.code} data-testid={`course-module-${module.code}`}
                                     aria-current={focusModule === module.code ? 'true' : undefined}
-                                    className={`rounded-lg p-2.5 flex flex-col gap-1 text-sm border ${module.steps.length ? 'bg-acacia border-acacia-dark' : 'bg-black/20 border-dashed border-amber-900/50 opacity-70'} ${focusModule === module.code ? 'ring-2 ring-amber-400' : ''}`}>
+                                    className={`rounded-lg p-2.5 flex gap-3 text-sm border ${module.steps.length ? 'bg-acacia border-acacia-dark' : 'bg-black/20 border-dashed border-amber-900/50 opacity-70'} ${focusModule === module.code ? 'ring-2 ring-amber-400' : ''}`}>
+                                    <ModuleDiagram steps={module.steps} onOpen={openStep}/>
+                                    <div className="flex-1 min-w-0 flex flex-col gap-1">
                                     <div className="flex flex-wrap items-center gap-2">
                                         {done.has(module.code) ? <CheckCircle2 size={16} className="text-emerald-400"/> : <Circle size={16} className="text-amber-700"/>}
                                         <span className="font-mono text-xs text-amber-300">{module.code}</span>
@@ -150,7 +168,7 @@ export function SupercoursePage() {
                                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 pl-6">
                                             {module.steps.map((step, i) => {
                                                 const link = activityLink(step);
-                                                if ((step.kind === 'theme' || step.kind === 'mates') && emptyThemes.has(step.id)) {
+                                                if (opensNothing(step)) {
                                                     return (
                                                         <span key={i} className="text-xs text-boxwood/50" title={t('supercourse.noPuzzlesYet')}
                                                               data-testid={`course-step-empty-${step.id}`}>
@@ -170,6 +188,11 @@ export function SupercoursePage() {
                                             })}
                                         </div>
                                     )}
+                                    <NextStepButton code={module.code} steps={module.steps} moduleDone={done.has(module.code)}
+                                                    isDone={(step) => (facts ? activityDone(step, facts) === true : false)}
+                                                    isOpen={(step) => !opensNothing(step)} onOpen={openStep}
+                                                    stepLabel={(step) => activityLabel(t as never, language, step)}/>
+                                    </div>
                                 </li>
                             ))}
                         </ul>
@@ -177,6 +200,42 @@ export function SupercoursePage() {
                 );
             })}
         </div>
+    );
+}
+
+/**
+ * The diagram of the module's first step with a position (content/courseCards.ts), the size of the learning sections'
+ * position cards; nothing for a module without one. A click opens that step; it is out of the tab order and hidden from
+ * screen readers, since the step's own link and the module's button already lead there.
+ */
+function ModuleDiagram({steps, onOpen}: { steps: Activity[]; onOpen: (step: Activity) => void }) {
+    const preview = modulePreview({steps});
+    if (!preview) return null;
+    return (
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(preview.step)}
+                className="shrink-0 self-start" data-testid="course-module-diagram">
+            <MiniDiagram fen={preview.fen} orientation={preview.orientation} size={POSITION_CARD_DIAGRAM_PX}/>
+        </button>
+    );
+}
+
+/**
+ * The module's button: to its first step not done yet - Start, Continue, or Go through again (content/courseCards.ts).
+ * The step it opens is in its accessible name and its tooltip, since the page holds many buttons of the same word.
+ */
+function NextStepButton({code, steps, moduleDone, isDone, isOpen, onOpen, stepLabel}: {
+    code: string; steps: Activity[]; moduleDone: boolean; isDone: (step: Activity) => boolean;
+    isOpen: (step: Activity) => boolean; onOpen: (step: Activity) => void; stepLabel: (step: Activity) => string;
+}) {
+    const {t} = useI18n();
+    const next = steps.length > 0 ? nextModuleStep({steps}, moduleDone, isDone, isOpen) : undefined;
+    if (!next) return null;
+    const label = stepLabel(next.step);
+    return (
+        <button type="button" onClick={() => onOpen(next.step)} data-testid={`course-next-${code}`} title={label}
+                className={buttonClasses('secondary', 'sm', 'self-start mt-1')}>
+            {t(next.label)}<span className="sr-only">: {label}</span>
+        </button>
     );
 }
 
