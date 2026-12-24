@@ -202,6 +202,13 @@ export interface BotGameStartOptions {
     odds?: OddsChoice;
 }
 
+/** Whether the player may play the other side (task 53.12): a bot game in progress, with no result yet, that does not
+ * count - a ladder or tournament game keeps the colour its session or the tournament set, and its result counts. One
+ * rule for the board's button and for the hook's own check. */
+export function switchSidesAllowed(game: { bot: BotOpponentId | null; over: boolean; ladder: boolean; tournament: boolean }): boolean {
+    return game.bot !== null && !game.over && !game.ladder && !game.tournament;
+}
+
 /** Ladder game result for the status line: counted gives the new rating and the change, otherwise the reason by the server code. */
 export function ladderOutcomeMessage(outcome: LadderOutcome): GameStatus & { key: MessageKey } {
     if (!outcome.counted) {
@@ -370,7 +377,8 @@ export function useBotGame({
     // The clock terms of the current game (botClockTerms; set at its start and its resume): the bot move request reads
     // them here, so a change of the time picker cannot restart a request on its way (task 39.134).
     const clockTermsRef = useRef<BotClockTerms | null>(null);
-    // The handicap the bot game started with: a switch of sides (task 53.12) starts the new game with the same one.
+    // The handicap of the current bot game, set at its start and at its resume from a snapshot: a switch of sides (task
+    // 53.12) starts the new game with the same one.
     const startOddsRef = useRef<OddsChoice | null>(null);
     // The clocks as the last render saw them, for the bot move request (task 39.134): read when the request leaves, not a
     // dependency of the move effect - a ticking clock must not restart the request. Written on every render.
@@ -644,6 +652,7 @@ export function useBotGame({
         customOpponentRef.current = snapshot.botId === 'custom' ? snapshot.custom : null;
         setHourglass?.(snapshot.odds?.kind === 'hourglass');
         const odds = snapshot.odds as OddsChoice | null;
+        startOddsRef.current = odds && odds.kind !== 'none' ? odds : null;
         const baseMs = Math.round(snapshot.baseMinutes * 60_000);
         clockTermsRef.current = botClockTerms(odds?.kind ?? 'none',
             oddsTimes(odds?.kind ?? 'none', giverColor(odds?.giver ?? 'me', snapshot.color), baseMs, baseMs),
@@ -795,6 +804,7 @@ export function useBotGame({
     }, [whiteTimeMs, blackTimeMs, activeBot, gameOverResult, myColor, game, concludeBotGame, clearPremove, setPendingPromotion, botNameParam]);
 
     const exitBotGame = useCallback(() => {
+        startOddsRef.current = null;
         ladderRef.current = false;
         ladderSessionRef.current = null;
         setIsLadderGame(false);
@@ -823,12 +833,15 @@ export function useBotGame({
     // not saved, as an unfinished game is not - and a new game starts against the same bot (a custom one stays in
     // customOpponentRef) from the current position with the other colour. It is a game from a position, saved as one, so
     // the bot's memory and the rival's error log skip it on the server, and every move of a colour in it has one owner.
-    // The first start's handicap goes on (a material one is already on the board). Entering the new game bumps the save
-    // generation, so nothing of the old game - a bot reply, a draw answer, a save - acts on it. Never in a counted game
-    // (ladder, tournament: their session keeps the colour) or after the end.
+    // The game's handicap goes on (a material one is already on the board), also after a resume from a snapshot. The
+    // clocks start full, of the control the picker shows - the game's own: the picker cannot change while a game runs
+    // (the new-game window is closed to it), and a resume applies the snapshot's control to it. Entering the new game
+    // bumps the save generation, so nothing of the old game - a bot reply, a draw answer, a save - acts on it. Never in a
+    // counted game (ladder, tournament: their session keeps the colour) or after the end (switchSidesAllowed).
     const switchSides = useCallback((): boolean => {
         const {game: current, gameOverResult: over} = liveGameRef.current;
-        if (!activeBot || over || current.isGameOver() || ladderRef.current || tournamentGameRef.current) return false;
+        if (!switchSidesAllowed({bot: activeBot, over: Boolean(over) || current.isGameOver(), ladder: ladderRef.current,
+            tournament: Boolean(tournamentGameRef.current)})) return false;
         startHistoricalBotGame(activeBot, otherColor(myColorRef.current), current.fen(),
             {odds: startOddsRef.current ?? undefined});
         return true;

@@ -16,6 +16,7 @@ import {openBots} from '../../test/newGame';
 import {boardCell, playMove} from '../../test/boardMoves';
 import {loadBotGameSnapshot, saveBotGameSnapshot} from '../../services/botGameSnapshot';
 import {setConfirmAsker} from '../../services/confirm';
+import {switchSidesAllowed} from '../chessboard/hooks/useBotGame';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
@@ -285,6 +286,45 @@ describe('playing the other side against a bot', () => {
         expect(bodiesOf(fetchMock, '/bots/move')).toHaveLength(2);
     });
 
+    it('a game resumed after a reload keeps its handicap in the new game: the bot still gives time', async () => {
+        // The bot gives time odds (3+2: the giver plays on a minute); the player, White, is to move after 1.e4 e5.
+        const fetchMock = mockFetchRouter({...PLAYER_ROUTES, '/bots/move': () => new Promise(() => {})});
+        vi.stubGlobal('fetch', fetchMock);
+        saveBotGameSnapshot({
+            username: 'TestPlayer', botId: 'philidor', custom: null, color: 'white', pgn: '1. e4 e5',
+            whiteTimeMs: 175000, blackTimeMs: 58000, baseMinutes: 3, incrementSeconds: 2,
+            odds: {kind: 'time', giver: 'opponent'}, ladder: false, tournamentGameId: null, tournamentId: null,
+        });
+        render(
+            <MemoryRouter initialEntries={['/']}>
+                <Chessboard/>
+            </MemoryRouter>,
+        );
+        await waitFor(() => expect(pieceAt('e5')).toBe('black pawn'));
+
+        await switchSides();
+
+        // The bot, now White and to move, asks with the giver's clock of the same control, not with plain clocks.
+        await waitFor(() => expect(bodiesOf(fetchMock, '/bots/move')).toHaveLength(1));
+        expect(bodiesOf(fetchMock, '/bots/move')[0].clock).toMatchObject({base_ms: 60_000, increment_ms: 2_000});
+    });
+
+    it('a paused game goes on unpaused after the switch: the bot moves for its new side at once', async () => {
+        await startBotGame([{uci: 'e7e5', san: 'e5'}, {uci: 'g1f3', san: 'Nf3'}, {uci: 'f1b5', san: 'Bb5'}]);
+        await playMove('e2', 'e4');
+        await botReplies();
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('bot-pause'));
+        });
+        expect(screen.getByTestId('bot-paused-overlay')).toBeInTheDocument();
+
+        await switchSides();
+        await botReplies();
+
+        expect(screen.queryByTestId('bot-paused-overlay')).toBeNull();
+        expect(pieceAt('f3')).toBe('white knight');
+    });
+
     it.each([
         ['a casual game offers the switch', null, true],
         ['a tournament game does not: its result counts, and the tournament set the colour', 7, false],
@@ -353,5 +393,18 @@ describe('playing the other side against a bot', () => {
         await playMove('d1', 'h5');
 
         expect(screen.queryByRole('button', {name: SWITCH})).toBeNull();
+    });
+});
+
+describe('switchSidesAllowed: one rule for the button and the hook', () => {
+    const casual = {bot: 'philidor', over: false, ladder: false, tournament: false} as const;
+    it.each([
+        ['a casual game in progress allows it', casual, true],
+        ['no bot game does not', {...casual, bot: null}, false],
+        ['a finished game does not', {...casual, over: true}, false],
+        ['a ladder game does not', {...casual, ladder: true}, false],
+        ['a tournament game does not', {...casual, tournament: true}, false],
+    ] as const)('%s', (_name, game, allowed) => {
+        expect(switchSidesAllowed(game)).toBe(allowed);
     });
 });

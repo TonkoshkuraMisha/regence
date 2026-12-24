@@ -168,8 +168,10 @@ You can play **one live game at a time**. Correspondence games and simuls are se
   or a power cut continues when you come back: on your move your clock has kept running, as in a live game; on the
   bot's move neither clock pays for the break - the bot thinks its move again.
 - **Play the other side** in a casual game against a bot: after you confirm, the game so far ends without a result (it
-  is not saved), and a new game against the same bot goes on from the same position with the other colour. The board
-  turns; if it is now the bot's move, it moves at once. Not in a ladder or tournament game, whose result counts.
+  is not saved), and a new game against the same bot goes on from the same position with the other colour, the same
+  handicap and full clocks of the same time control. The board turns; if it is now the bot's move, it moves at once (a
+  pause ends with the old game). Moves before the switch do not count towards a repetition. Not in a ladder or
+  tournament game, whose result counts.
 - **Chat** with your opponent (up to 140 characters), or quick phrases that each player sees in their own language. The
   conversation stays when the page reloads or the connection drops. On a wide screen the Chat tab fills the whole side
   column, and a new message scrolls into view unless you are reading older ones; under the input there is a row of emoji

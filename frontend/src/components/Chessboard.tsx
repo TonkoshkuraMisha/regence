@@ -128,7 +128,7 @@ import {BotsChooser, type BotsView} from './chessboard/BotsChooser';
 import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
 import {ladderApi} from '../services/ladder';
-import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
+import {ladderOutcomeMessage, switchSidesAllowed} from './chessboard/hooks/useBotGame';
 import {botGameOverStatus, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
@@ -707,14 +707,16 @@ export default function Chessboard() {
     // Play the other side of a bot game (task 53.12): the player confirms that the game so far is not saved, and the answer
     // acts only on the same game still in progress (gameQuestion, as for resigning) - a game that ended meanwhile stays, and
     // a second quick click, asked about the game the first click already left, does nothing. Entering the new game drops
-    // the move in hand (a premove, a promotion window); the status line, a live region, says which side the player now
-    // has, for a screen reader as much as for the eye.
+    // the move in hand (a premove, a promotion window); a pause ends with the old game, since the new one starts like any
+    // new game - its clock runs and the bot moves if it is to move; the status line, a live region, says which side the
+    // player now has, for a screen reader as much as for the eye.
     const handleSwitchSides = async () => {
         const asked = gameQuestion.ask();
         if (!asked.game.activeBot || asked.game.gameOverResult) return;
         if (!(await confirmAction(t('controls.switchSidesConfirm')))) return;
         if (!gameQuestion.stillOn(asked)) return;
         if (switchSides()) {
+            setBotPaused(false);
             setDrawOfferStatus(status(asked.game.myColor === 'white' ? 'status.sidesSwitchedBlack' : 'status.sidesSwitchedWhite'));
         }
     };
@@ -1168,7 +1170,8 @@ export default function Chessboard() {
             onBerserk={canBerserk ? handleBerserk : undefined}
             onResign={handleResign}
             onOfferDraw={activeBot ? () => void offerDrawToBot() : handleOfferDraw}
-            onSwitchSides={activeBot && !isRatedBotGame && !gameOverResult ? () => void handleSwitchSides() : undefined}
+            onSwitchSides={switchSidesAllowed({bot: activeBot, over: Boolean(gameOverResult), ladder: isLadderGame,
+                tournament: isTournamentGame}) ? () => void handleSwitchSides() : undefined}
             onAcceptRematch={handleAcceptRematch}
             onDeclineRematch={handleDeclineRematch}
             onOfferRematch={handleOfferRematch}
