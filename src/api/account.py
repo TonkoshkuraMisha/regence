@@ -41,7 +41,7 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
 from src.services import account as service
-from src.services import club_table, email_links, kid_mode, kid_watchers, known_device, legal
+from src.services import club_table, clubs, email_links, kid_mode, kid_watchers, known_device, legal
 
 router = APIRouter(prefix="/account", tags=["Account"], dependencies=[Depends(section_limit("account"))])
 
@@ -257,9 +257,17 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     # asked again on an account already in it) keeps the consents: a child must not be able to wipe them (task 39.50).
     if (user.kid_mode, user.kid_guardian_hash) != period:
         await club_table.forget_consents(db, user_id)
+    turned_on = user.kid_mode and not period[0]
+    if turned_on:
+        # Every club membership waits for the guardian's consent again, in this same transaction (task 39.165).
+        await clubs.hold_for_kid_mode(db, user_id)
     await db.commit()
     # Turned on mid-game: the spectators the child does not follow stop watching now, not after the game (task 44.4).
     await kid_watchers.drop_hidden_spectators(db, user)
+    if turned_on:
+        # The guardian's letters, to the address the switch left - none when a guardian code set now forgot it: the
+        # guardian's own address, once confirmed, brings them (verify_email).
+        await clubs.ask_guardian_for_pending(db, user)
     return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None, "email": user.email}
 
 
@@ -311,6 +319,9 @@ async def verify_email(payload: TokenRequest, db: AsyncSession = Depends(get_db)
     """Link from the e-mail (no login - by the token in it): the address is confirmed and written to the profile
     (users.email)."""
     user = await email_links.confirm_verification(db, payload.token)
+    # A child's account (task 39.165): the confirmed address - with a guardian code, the guardian's own - gets the letters
+    # of the club memberships still waiting for consent.
+    await clubs.ask_guardian_for_pending(db, user)
     return {"email": user.email}
 
 

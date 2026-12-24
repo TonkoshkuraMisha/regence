@@ -732,7 +732,11 @@ For each section: what it does → files → where the data comes from → how i
   A child in kid mode joins only with a guardian's consent (task 36.2b): the membership is pending
   (`club_members.pending_guardian`), a one-time link goes to the account's confirmed address (`email_links`, purpose
   `club`, `CLUB_CONSENT_TTL_S`) - on an account with a guardian code only that code binds or changes the address, and a
-  child's Google address is not recorded at sign-up (task 39.2), so the letter reaches the guardian, not the child; the coach sees and hears nothing until `/clubs/guardian` confirms it. **The table for the club's own website** (task 41.34,
+  child's Google address is not recorded at sign-up (task 39.2), so the letter reaches the guardian, not the child; the coach sees and hears nothing until `/clubs/guardian` confirms it.
+  Kid mode turned on for a student already in clubs puts every membership back on the guardian's consent, whoever the
+  coach (task 39.165: `clubs.hold_for_kid_mode`, in the switch's transaction; a join at that moment reads kid mode under
+  the player's row lock). The letters go to the address the switch left, or, when a guardian code set with it forgot that
+  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`). **The table for the club's own website** (task 41.34,
   `club_table.py`): the coach makes a key (`clubs.table_key_hash` keeps only its SHA-256; shown once, replace/revoke), the
   site asks `GET /api/v1/public/clubs/{club_id}/table` with `X-Club-Key` and gets names, the four ratings and the games
   and W/D/L of 30 days; a child is in it only with `club_members.table_consent_at` - the guardian's e-mailed link
