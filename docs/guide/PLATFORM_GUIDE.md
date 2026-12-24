@@ -470,15 +470,20 @@ timed puzzles, teams, the lobby, a joint review room and a club's student list (
 stranger cannot attach the child's game in progress. In a joint review room the child sees no chat and reads the host's
 question text only from a host the child follows - from anyone else the question shows as "Choose an answer" with
 numbered options, and the child can still answer it. A room holds at most 100 players at once. Only the guardian code turns kid mode off. A child cannot open a
-club or create a team (their names and texts are read by everyone), but can join them. If a coach's account is put into
-kid mode, the club leaves the catalogue, players the child does not follow see the coach as "Hidden player", no
+club or create a team (their names and texts are read by everyone), but can join them: the clubs and teams pages show
+a short note in place of those forms. If a coach's account is put into kid mode, the club leaves the catalogue, the
+coach's club page shows a note in place of the homework form and of the name, description and listing fields
+(replacing the invite code, removing a student and disbanding the club stay), players the child does not follow see the coach as "Hidden player", no
 description and homework without its title and note (the exercises stay), and the invite link, like a guardian's
 consent, lets in only the players the child follows. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
 the child. If kid mode is turned on for an account that is already in clubs, the child leaves every club at once, whoever
 the coach, until the guardian agrees again by the link in a letter for each club; with a new guardian code the letters
-come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
+come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. The clubs
+page lists such clubs under "Waiting for the guardian's consent". From there a child sends the guardian the letter again
+(also for a club whose coach the site has not checked), and a player whose kid mode is off comes back with one button.
+Either can withdraw the request. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
 (Settings → E-mail), and signing a child up with Google does not take the child's Google address. Setting a guardian
 code on an existing account unlinks the address linked before it (the child may have linked their own); the guardian
 then links theirs with the code. A forgotten guardian

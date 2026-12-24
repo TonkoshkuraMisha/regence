@@ -24,9 +24,11 @@
 // position cards, owner request of 24.12.2026), --done (lesson ids the player has completed, comma-separated, each with an
 // optional exam result - tactics-pin:2/3: GET /learn/progress answers them, so the catalogues mark them), --started (lesson
 // ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
-// a page, such as the school's lessons, learn-course-tactics). The replaced answers are the minimum the game page reads at start
-// (auth refresh, the profile, my-active, the lobby lists) and the mating course overview of /learn/mates; every other API
-// call gets an empty object.
+// a page, such as the school's lessons, learn-course-tactics), --kid (the player is in kid mode: the pages that hide what the
+// server refuses a child, task 39.171). The replaced answers are the minimum the game page reads at start (auth refresh, the
+// profile, my-active, the lobby lists), the mating course overview of /learn/mates, the club list and catalogue (two clubs
+// whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite page of a request
+// that waits (/clubs/join/WAIT2345), the team league and no team of one's own; every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {chromium} from '@playwright/test';
@@ -53,6 +55,7 @@ const {values: opt} = parseArgs({options: {
     done: {type: 'string', default: ''},
     started: {type: 'string', default: ''},
     scroll: {type: 'string', default: ''},
+    kid: {type: 'boolean', default: false},
 }});
 /** --done id[:score/total] and --started id: the rows of GET /learn/progress - completed (with the exam result if given) or begun. */
 const PROGRESS = [
@@ -155,7 +158,19 @@ const MY_ARENA = {id: 41, schedule_key: null, format: 'arena', status: 'running'
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const TOKEN = `${b64({alg: 'HS256', typ: 'JWT'})}.${b64({sub: '1', exp: 9999999999})}.stand`;
 const ME = {id: 1, username: 'KarpovMisha356', blitz_rating: 1379, bullet_rating: 1200, rapid_rating: 1200,
-    classical_rating: 1200, kid_mode: false};
+    classical_rating: 1200, kid_mode: opt.kid};
+/** The club pages: the player coaches one club (/clubs/7) and studies in none; the catalogue is empty. */
+const MY_CLUB = {id: 7, name: 'Kyiv juniors', about: 'Tuesdays and Thursdays', coach: 'KarpovMisha356', students: 2,
+    is_coach: true, listed: false, public: false, members: ['Morphy_fan', 'Tal1960'], max_students: 60, max_items: 12,
+    invite_code: 'ABCD2345', assignments: []};
+/** Two clubs where the player's membership waits for the guardian's consent (task 39.173). */
+const WAITING_CLUBS = [
+    {id: 12, name: 'Lviv knights', about: 'Saturday mornings', coach: 'Morphy_fan', students: 8, is_coach: false, listed: false},
+    {id: 13, name: 'Odesa sea school', about: '', coach: 'Tal1960', students: 14, is_coach: false, listed: true},
+];
+const MY_CLUBS = {coached: [MY_CLUB], joined: [], pending: WAITING_CLUBS, max_clubs: 5};
+/** The invite page of a club whose request already waits for the guardian. */
+const WAITING_PREVIEW = {...WAITING_CLUBS[0], joined: false, pending_guardian: true};
 const GAME = {active: true, game_id: 77, color: 'white', state_version: 10, is_rated: true, fen: '',
     pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7',
     white_username: 'KarpovMisha356', white_rating: 1379, black_username: 'Kosh_from_Vorlon', black_rating: 1345,
@@ -205,6 +220,9 @@ await page.route('**/api/v1/**', (route) => {
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
         '/puzzles/course/mates': MATE_COURSE,
+        '/clubs': MY_CLUBS, '/clubs/catalog': {clubs: []}, '/clubs/7': MY_CLUB, '/clubs/join/WAIT2345': WAITING_PREVIEW,
+        '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
+        '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},
         '/learn/progress': PROGRESS,
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,

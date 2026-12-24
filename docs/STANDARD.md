@@ -1449,6 +1449,15 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 24.12.2026 - A lock order is proved against every writer that takes the same rows, not argued from the ones that
+  come to mind. Task 39.165 made a club join take the club, then the player (`FOR SHARE`), and its comments said the
+  order never cycles. But the guardian's answer takes the player first (`email_links._consume` locks the link's owner
+  before it spends the link), then the club. A child's join and the guardian's click at the same moment each held what
+  the other waited for: 40P01, a 500. The independent review of 39.173 found it, in the change that put a "send the
+  letter again" button exactly where the guardian is clicking. The rule that should have caught it: quality gate 3,
+  "concurrency is proved with two parallel calls, not argued" - 39.165 proved the join against the kid-mode switch
+  only. Before claiming an order, grep every taker of those rows (`with_for_update`, `_lock_player`, `_lock_club`) and
+  give each pair that can meet a race test. Guard: `tests/integration/test_club_rejoin_race.py`.
 - 24.12.2026 - A shared visual component is looked at where many of it stand side by side, at the size it is used,
   not only where it first appeared. The position diagram (`ui/MiniDiagram.tsx`) laid its squares in a grid with no row
   template, so an empty rank shrank under the ranks with pieces. A single diagram in a message attachment hid it for a

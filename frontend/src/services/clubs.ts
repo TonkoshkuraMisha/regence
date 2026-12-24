@@ -1,6 +1,7 @@
 // Coaching clubs (task 25.3): the player's clubs, opening one, the invite preview and joining, leaving, removing a
 // student, a new invite code, homework and the coach's progress table; the public catalogue of listed clubs and joining
-// a listed club without the code (task 26.2). Requests go to /api/v1/clubs (routes in
+// a listed club without the code (task 26.2), and the player's memberships that wait for the guardian - a new letter or
+// coming back (task 39.173). Requests go to /api/v1/clubs (routes in
 // src/api/clubs.py, rules in src/services/clubs.py and club_rules.py). Homework items are the Activity of
 // content/programs.ts; whether one is done is matched by services/courseProgress.ts (activityDone).
 
@@ -71,6 +72,9 @@ export function isPending(answer: ClubView | ClubPending): answer is ClubPending
 export interface MyClubs {
     coached: ClubCard[];
     joined: ClubCard[];
+    /** The clubs where the player's membership waits for the guardian's consent (task 39.173); absent from an API older
+     * than this client, for the seconds of a deploy. */
+    pending?: ClubCard[];
     max_clubs: number;
 }
 
@@ -132,6 +136,8 @@ export const clubsApi = {
     update: (id: number, name: string, about: string, listed: boolean) =>
         request<ClubView>(`/${id}`, json('PATCH', {name, about, listed})),
     joinListed: (id: number) => request<ClubView | ClubPending>(`/${id}/join`, {method: 'POST'}),
+    /** The player's own membership that waits for the guardian: a new letter in kid mode, else back in the club. */
+    rejoin: (id: number) => request<ClubView | ClubPending>(`/${id}/rejoin`, {method: 'POST'}),
     disband: (id: number) => request<void>(`/${id}`, {method: 'DELETE'}),
     newCode: (id: number) => request<ClubView>(`/${id}/code`, {method: 'POST'}),
     preview: (code: string) => request<ClubPreview>(`/join/${encodeURIComponent(code)}`),

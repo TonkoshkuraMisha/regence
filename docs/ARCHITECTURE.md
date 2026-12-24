@@ -753,7 +753,11 @@ For each section: what it does → files → where the data comes from → how i
   Kid mode turned on for a student already in clubs puts every membership back on the guardian's consent, whoever the
   coach (task 39.165: `clubs.hold_for_kid_mode`, in the switch's transaction; a join at that moment reads kid mode under
   the player's row lock). The letters go to the address the switch left, or, when a guardian code set with it forgot that
-  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`). **The table for the club's own website** (task 41.34,
+  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`).
+  The player's list shows the waiting memberships apart (`GET /clubs` `pending`, task 39.173), and
+  `POST /clubs/{id}/rejoin` acts on the player's own one: in kid mode a new letter, whoever the coach; with kid mode off
+  the membership becomes real. It never adds a membership. The join locks the membership row after the player's row,
+  so a parallel withdrawal waits instead of failing it. **The table for the club's own website** (task 41.34,
   `club_table.py`): the coach makes a key (`clubs.table_key_hash` keeps only its SHA-256; shown once, replace/revoke), the
   site asks `GET /api/v1/public/clubs/{club_id}/table` with `X-Club-Key` and gets names, the four ratings and the games
   and W/D/L of 30 days; a child is in it only with `club_members.table_consent_at` - the guardian's e-mailed link
