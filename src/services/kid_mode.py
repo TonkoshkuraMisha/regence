@@ -13,7 +13,8 @@ What the mode changes (each check sits where the action is; the codes are in src
 - the game chat (src/api/websockets.py): free text is refused in a game where either player is in kid mode
   (chat_kid_mode); preset phrases (codes, translated by the client) still work - the ChessKid pattern;
 - direct messages (src/services/direct_messages.py): a player in kid mode does not write (dm_kid_mode) and cannot be
-  written to (dm_closed, the same answer as a closed setting); the whole /messages section answers dm_kid_mode;
+  written to (dm_closed, the same answer as a closed setting); the whole /messages section answers dm_kid_mode; an
+  earlier conversation with a child leaves the list and unread count of a player the child does not follow (task 39.163);
 - the feed (src/services/feed.py, src/api/feed.py): no posts, comments or likes (feed_kid_mode); the player's own posts
   and comments are not shown to others while the mode is on;
 - the shared study room (src/api/study.py): the chat is refused (chat_kid_mode) and not shown; the host's question text
@@ -38,7 +39,9 @@ What the mode changes (each check sits where the action is; the codes are in src
   names and texts are read by strangers; joining a club (with the guardian's consent) or a team stays open. A coach whose
   kid mode was turned on after the club was opened is hidden like any child: the club leaves the catalogue and has no
   public page, a card names the coach and shows the description, and the club page the homework's title and note, only
-  to the players the child follows, and the invite code (and a guardian's confirmation) lets in only them;
+  to the players the child follows, and the invite code (and a guardian's confirmation) lets in only them. A player
+  whose kid mode is turned on is a child joining again (task 39.165): every club membership waits for the guardian's
+  consent (clubs.hold_for_kid_mode), and the guardian's letters go to the confirmed address (clubs.ask_guardian_for_pending);
 - attachment cards (task 45.1, src/services/attachments.py): a game or tournament card in a message or a feed post never
   stores a child's name, a child's game in progress cannot be attached by a stranger (live_game_hidden), and a card
   stored earlier hides the child from every reader hidden_kids hides the child from.

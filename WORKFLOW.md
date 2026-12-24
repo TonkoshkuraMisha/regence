@@ -399,7 +399,8 @@ up-to-date `dev`: the review brief first (the reviewer's task and report format 
 defects P0-P3 with file:line and their bug class - then the open tasks, every module with its description and test
 count, the routes, tables, settings, beat schedule, coverage floors, hotspots, recent fixes and risk markers;
 `snapshot_brief.py`), then the rules, the architecture and the live-game core. `--area <name>` (or `--area all`)
-writes one subject's code and tests whole; the areas together hold every source file. `INDEX.txt` says which part
+writes one subject's code and tests whole; the areas together hold every source file, and every server module
+of `src/` has a named area (`snapshot_brief.AREAS`; a new module is added there, a test holds it). `INDEX.txt` says which part
 holds which file. Give the reviewer the core parts in order, then the area packs they ask for.
 
 ---

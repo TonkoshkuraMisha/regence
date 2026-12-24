@@ -2,7 +2,8 @@
 The review brief and the area packs of the project snapshot (snapshot_brief.py, make_snapshot.py --area; task 48.29):
 the inventories read the right things from source text, a secret's default is never printed, the brief quotes all ten
 bug classes from docs/STANDARD.md, every area pattern still names a file of the repository (a renamed module would
-silently drop out of its pack), and the area packs together hold every source file.
+silently drop out of its pack), the area packs together hold every source file, and every server module of src/ has
+a named area (none left to the catch-all "other-server" pack).
 """
 
 import fnmatch
@@ -97,6 +98,21 @@ def test_the_area_packs_together_hold_every_source_file():
     files = brief.tracked_files(ROOT)
     covered = {f for area in (*brief.AREAS, *brief.OTHER_AREAS) for f in brief.area_files(files, area)[0]}
     assert set(brief.source_files(files)) <= covered
+
+
+def test_every_server_module_belongs_to_a_named_area():
+    # 24.12.2026: the map had fallen behind the code - 163 modules of src/ (registration, sign-up, Swiss pairing,
+    # presence...) sat in the catch-all "other-server" pack, so the "accounts" pack lacked the sign-up itself. A new
+    # module of src/ goes into its area of AREAS.
+    files = brief.tracked_files(ROOT)
+    loose = [f for f in brief.area_files(files, "other-server")[0]
+             if f.startswith("src/") and not f.endswith("__init__.py")]
+    assert not loose, f"server modules of no named area (add them to snapshot_brief.AREAS): {loose}"
+
+
+def test_the_client_test_helpers_are_tests_not_sources():
+    assert brief.is_test_path("frontend/src/test/boardMoves.ts")
+    assert not brief.is_test_path("frontend/src/services/http.ts")
 
 
 def test_an_area_pack_holds_its_files_whole_and_the_index_names_them(tmp_path):

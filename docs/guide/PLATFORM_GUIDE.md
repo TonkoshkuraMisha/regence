@@ -450,7 +450,8 @@ A player under 16 is registered by a parent or guardian in kid mode. In kid mode
 and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
 follow the other player first. A child can still block a player, and unblock them, from that player's profile. The child's online status dot is shown only to the players the child follows, and only
 they may watch the child's live games or see them in the list of games in progress. To everyone else the child's
-profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, and in
+profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, an
+earlier conversation with the child leaves their message list, and in
 the games of others, in the game cards of messages and posts, and in the tables of arenas, leagues, legends weeks,
 timed puzzles, teams, the lobby, a joint review room and a club's student list (the coach sees the name) the child appears as "Hidden player" in their own place; a
 stranger cannot attach the child's game in progress. In a joint review room the child sees no chat and reads the host's
@@ -462,7 +463,9 @@ description and homework without its title and note (the exercises stay), and th
 consent, lets in only the players the child follows. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
-the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
+the child. If kid mode is turned on for an account that is already in clubs, the child leaves every club at once, whoever
+the coach, until the guardian agrees again by the link in a letter for each club; with a new guardian code the letters
+come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
 (Settings → E-mail), and signing a child up with Google does not take the child's Google address. Setting a guardian
 code on an existing account unlinks the address linked before it (the child may have linked their own); the guardian
 then links theirs with the code. A forgotten guardian
