@@ -3,7 +3,8 @@ Statement of reasons and appeal (DSA arts. 17 and 20; src/services/moderation.py
 about a player tells the player what was done and why; the player appeals it once within the window; another moderator
 overturns it - the chat ban is lifted, a hidden post comes back, the decision stops counting - or keeps it. Refusals: an
 appeal of someone else's decision or a non-penalising one, a second appeal, a late one, the deciding moderator reviewing
-the appeal of their own decision, overturn on anything but an appeal.
+the appeal of their own decision, overturn on anything but an appeal. A text decision's sibling reports are overturned
+with it (task 39.166).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -133,3 +134,51 @@ async def test_overturning_one_chat_ban_keeps_a_later_one(db_session, test_user_
     await moderation.resolve(db_session, second, appeal.id, "overturn")
     await db_session.refresh(test_user_2)
     assert not moderation.chat_banned(test_user_2)                     # no standing ban is left
+
+
+async def _post_with_reports(db, author: User, reporters: list[User]) -> tuple[Post, list[Report]]:
+    """A post of the author and one content report about it from each reporter."""
+    post = Post(author_id=author.id, body="a strong opinion")
+    db.add(post)
+    await db.commit()
+    return post, [await _report(db, reporter, author, kind="content", subject=f"post:{post.id}") for reporter in reporters]
+
+
+async def test_overturning_a_text_decision_overturns_the_reports_it_closed(db_session, test_user_1, test_user_2):
+    """
+    Task 39.166 (cold audit 24.12): one decision on a text closes every open report about it with the same action. Two
+    reports on one post made two chat bans, and overturning the appealed decision left the sibling standing: the author
+    stayed banned and counted as a violator. Now the siblings are overturned with the decision.
+    """
+    first, second = await _moderators(db_session)
+    witness = User(username="witness", hashed_password="x")
+    db_session.add(witness)
+    await db_session.commit()
+    _post, (decision, sibling) = await _post_with_reports(db_session, test_user_2, [test_user_1, witness])
+    await moderation.resolve(db_session, first, decision.id, "chat_ban")
+    await db_session.refresh(sibling)
+    assert (sibling.status, sibling.action) == ("resolved", "chat_ban") and moderation.chat_banned(test_user_2)
+
+    appeal = await moderation.decision_appeal(db_session, test_user_2, decision.id, None)
+    await moderation.resolve(db_session, second, appeal.id, "overturn")
+    await db_session.refresh(test_user_2)
+    await db_session.refresh(sibling)
+    assert not moderation.chat_banned(test_user_2) and sibling.action == "overturn"
+    test_user_2.created_at = datetime.now(UTC) - timedelta(days=365)   # an old account: the newcomer limit is out of play
+    await db_session.commit()
+    assert not await civility.restricted(db_session, test_user_2)
+
+
+async def test_overturning_a_text_decision_keeps_the_ban_for_another_text(db_session, test_user_1, test_user_2):
+    """Task 39.166: only the decision's own siblings go - a later decision on another post still bans the author."""
+    first, second = await _moderators(db_session)
+    _post, (decision,) = await _post_with_reports(db_session, test_user_2, [test_user_1])
+    await moderation.resolve(db_session, first, decision.id, "chat_ban")
+    _other, (later,) = await _post_with_reports(db_session, test_user_2, [test_user_1])
+    await moderation.resolve(db_session, first, later.id, "chat_ban")
+
+    appeal = await moderation.decision_appeal(db_session, test_user_2, decision.id, None)
+    await moderation.resolve(db_session, second, appeal.id, "overturn")
+    await db_session.refresh(test_user_2)
+    await db_session.refresh(later)
+    assert moderation.chat_banned(test_user_2) and later.action == "chat_ban"
