@@ -33,20 +33,29 @@ its title and note ("text_hidden" - the child's own words, hidden as the child's
 code - the child's own invitation - lets in only a player the child follows (club_join_closed), as every personal
 invitation to or from a child; the guardian's confirmation of a child's request applies the same rule. The club's name
 stays, as a team's does (owner decision 24.12). Nothing is deleted: turning kid mode off restores all of it.
+
+A student whose kid mode is turned on (task 39.165, owner decision 24.12) is a child joining again: every membership
+waits for the guardian's consent (pending_guardian, hold_for_kid_mode), whoever the coach, so the child leaves the
+coach's list, table and homework at once. The guardian gets a letter per club (ask_guardian_for_pending) - at once, to
+the address the switch left, or, when a guardian code set with it forgot that address, once the guardian confirms their
+own. Nothing is deleted; with kid mode off again a membership still waiting comes back by the player's own join (the
+invite link), as a join request does.
 Accounts waiting for deletion are left out of the student lists. Tables clubs, club_members, club_assignments
 (src/models/club.py); routes src/api/clubs.py; the account export and deletion handle the rows (src/services/account.py).
 """
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Select, func, select
+from sqlalchemy import update as sql_update  # clubs.update is the coach's edit
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from src.core.errors import DomainError
+from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.game import Game
@@ -67,6 +76,13 @@ from src.services.played_games import finished_games
 ACTIVE_DAYS = 30
 # How many times a fresh invite code is drawn before giving up (a clash of two random codes is very unlikely).
 CODE_ATTEMPTS = 5
+# The refusals of the account's address that stop the guardian's letters (ask_guardian_for_pending, task 39.165): its
+# daily allowance of consent letters is used up, the provider reported it undeliverable, or it is gone - a parallel
+# request unlinked it after the round began (review of 39.165). The memberships left keep waiting, as a join request
+# without a letter does; the switch or the confirmation that called the round has committed and still succeeds.
+LETTER_STOPS = ("too_many_emails", "email_undeliverable", "club_guardian_email_required")
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -345,6 +361,8 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
     only the club of a coach the owner has checked (club_coach_not_verified otherwise, task 41.11) and (task
     36.2b) is added as pending and a letter goes to the guardian's address instead: the answer is
     {"pending_guardian": True, "club_id", "club", "email"} (the masked address) and the coach learns nothing yet.
+    Whether the player is in kid mode is read under a lock (task 39.165), so kid mode turned on at the same moment cannot
+    leave a membership it never saw.
     """
     if club.coach_id == user.id:
         raise DomainError("own_club")
@@ -361,6 +379,14 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
                                    .execution_options(populate_existing=True))
         if existing is not None and not existing.pending_guardian:
             return await view(db, club_id, user)
+    # The player read again, the row held FOR SHARE until the commit (task 39.165): kid mode turned on at this moment
+    # either committed before - and this join takes the child's path, to the address that switch left - or waits for this
+    # join and then holds the membership it adds (hold_for_kid_mode).
+    fresh = await db.scalar(select(User).where(User.id == user_id).with_for_update(read=True)
+                            .execution_options(populate_existing=True))
+    if fresh is None:
+        raise DomainError("club_not_found")
+    user = fresh
     if len(await _students(db, club_id)) >= club_rules.MAX_STUDENTS:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     refusal = await contact_rules.block_refusal(db, user.id, club.coach_id, "club_join_closed")
@@ -417,6 +443,51 @@ async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: Club
     return {"pending_guardian": True, "club_id": club_id, "club": club_name, "email": email}
 
 
+async def hold_for_kid_mode(db: AsyncSession, user_id: int) -> None:
+    """
+    Kid mode was just turned on (task 39.165, owner decision 24.12): every club membership of the player waits for the
+    guardian's consent again (pending_guardian), whoever the coach and whether the owner checked them. The child leaves
+    the coach's list, table and homework until the guardian opens the link (ask_guardian_for_pending); nothing is deleted,
+    and the coach is not told. The caller commits, in the transaction that turns the mode on.
+
+    The player's row is locked before any membership row (FOR NO KEY UPDATE) - here, and already by the switch's first
+    write, club_table.forget_consents (email_links._lock_player). A join running at the same moment (_admit) holds that
+    row FOR SHARE from its kid-mode read to its commit, so either the join commits first and the membership it added or
+    confirmed is held here, or it waits and then finds the player in kid mode. Both take the player before the membership,
+    so neither waits on the other in a cycle (review of 39.165, proved on PostgreSQL through the route).
+    """
+    await db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+    await db.execute(sql_update(ClubMember).where(ClubMember.user_id == user_id, ClubMember.pending_guardian.is_(False))
+                     .values(pending_guardian=True).execution_options(synchronize_session=False))
+
+
+async def ask_guardian_for_pending(db: AsyncSession, user: User) -> None:
+    """
+    The guardian's letters for a child's memberships that wait for consent (task 39.165): called after kid mode was turned
+    on (hold_for_kid_mode) and after the account's address was confirmed - a guardian code set with the switch forgot the
+    address, and the guardian's own one brings the letters then. One letter per club by the rules of a join request
+    (email_links.request_club_consent: one link at a time and the address's daily allowance); an adult or an account
+    without a confirmed address gets none. A refusal of the address (LETTER_STOPS) ends the round: the memberships left
+    keep waiting and are asked for again by the next confirmed address or by the child's own request (the invite link).
+    Each letter's link is committed as it is issued.
+    """
+    if not user.kid_mode or not user.email:
+        return
+    rows = (await db.execute(
+        select(Club.id, Club.name, User.username).join(ClubMember, ClubMember.club_id == Club.id)
+        .join(User, User.id == Club.coach_id)
+        .where(ClubMember.user_id == user.id, ClubMember.pending_guardian.is_(True)).order_by(ClubMember.id))).all()
+    for asked, (club_id, club_name, coach_name) in enumerate(rows):
+        try:
+            await email_links.request_club_consent(db, user, club_id, club_name, coach_name)
+        except ApiError as refusal:
+            if refusal.code not in LETTER_STOPS:
+                raise
+            logger.warning("club_consent_letters_stopped",
+                           extra={"user_id": user.id, "code": refusal.code, "left": len(rows) - asked})
+            return
+
+
 async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
     """
     The guardian's link (task 36.2b): the child's pending membership becomes a real one and the coach is told. A link
@@ -441,6 +512,11 @@ async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
     if member is None:
         await db.commit()  # the link is spent anyway
         raise DomainError("club_not_found")
+    if not member.pending_guardian:
+        # Already in - by another letter's link (task 39.165 may send two: the switch's and the confirmed address's) or by
+        # the player's own join with kid mode off: the link is spent, and the coach is not told twice.
+        await db.commit()
+        return {"club": club.name, "username": child.username}
     if await _hidden_coach(db, club, child.id):
         await db.rollback()  # the link stays usable should the coach follow the child or leave kid mode
         raise DomainError("club_join_closed")

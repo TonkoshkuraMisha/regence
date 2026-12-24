@@ -76,6 +76,13 @@ def test_a_run_without_flags_writes_only_the_core_and_clears_an_older_snapshot(t
     assert "Cleared 5 files" in capsys.readouterr().out
 
 
+def test_lock_files_stay_out_of_the_whole_repository_snapshot():
+    # uv.lock (~320 KB of hashes) used to open --parts as a priority file and fill two parts.
+    assert not make_snapshot.is_text_candidate(ROOT / "uv.lock", "uv.lock")
+    assert not make_snapshot.is_text_candidate(ROOT / "frontend" / "package-lock.json", "frontend/package-lock.json")
+    assert make_snapshot.is_text_candidate(ROOT / "pyproject.toml", "pyproject.toml")
+
+
 def test_the_english_catalog_is_the_source_and_uk_needs_all_i18n():
     catalog = ROOT / "frontend" / "src" / "i18n" / "messages"
     assert make_snapshot.is_text_candidate(catalog / "en.ts", "frontend/src/i18n/messages/en.ts")

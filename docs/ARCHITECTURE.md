@@ -536,6 +536,10 @@ For each section: what it does → files → where the data comes from → how i
   no WebSocket. A player may have up to `MAX_ACTIVE_GAMES` at once (a live game is one at a time,
   `matchmaker._ensure_not_in_game`). Each move is checked against the stored line and the number of moves the page
   showed (`move_out_of_sync` for an outdated page) under a row lock, and resets the deadline of the other side.
+- **Who may challenge whom.** A challenge by name is a personal invitation (`contact_rules.invite_refusal`: blocks, and
+  a child in kid mode only with a player the child follows), checked when it is sent and again when it is accepted
+  (task 39.164, like direct challenges, task 51.5). An open challenge is public, like a lobby seek: only a block
+  closes it.
 - **The end.** On the board (`game_engine.terminal_outcome`), resignation, an accepted draw offer, or on time: the beat
   task `expire_correspondence` (every 10 minutes) gives a loss to the side past its deadline, a draw if the opponent
   cannot mate (`flag_outcome`). A passed deadline is final even before that task runs (task 39.3): a player's action
@@ -674,7 +678,8 @@ For each section: what it does → files → where the data comes from → how i
   `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`;
   every signed-in tab opens the WebSocket in `App.tsx`, which is what makes a player online.
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
-  server checks the link and stores a snapshot of the data as of the moment of sending).
+  server checks the link and stores a snapshot of the data as of the moment of sending). A conversation with a child who
+  turned kid mode on later and does not follow the viewer leaves the viewer's list and unread count (task 39.163).
 - **Nicknames** (`username_policy.py`, 30.11): a name is split into words (`_`, `-`, camelCase) and refused
   (`username_offensive`) when a word is an insult of the message dictionary or a refused word, or the glued name hides a
   strong root (slurs, obscenities, hate symbols); harmless carriers (Scunthorpe, Therapist, Nigeria) are allowed words. A
@@ -697,7 +702,8 @@ For each section: what it does → files → where the data comes from → how i
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
-  20). The statement carries the moderator's note; setting or removing the fair-play mark sends `fair_play_flag` with
+  20). A decision on a text also closes the other open reports about it, stamped with the same time, and an overturn
+  overturns them with it (task 39.166). The statement carries the moderator's note; setting or removing the fair-play mark sends `fair_play_flag` with
   the note; a player files at most 20 reports a day (`too_many_reports`, task 36.5).
 - **Tournament chat** (`arena_chat.py`, routes `GET`/`POST /arenas/{id}/chat`, client `arena/ArenaChat.tsx`): one
   conversation per arena (divisions share the root's), a Redis stream `arena_chat:{root}` of the last 100 lines for two
@@ -732,7 +738,11 @@ For each section: what it does → files → where the data comes from → how i
   A child in kid mode joins only with a guardian's consent (task 36.2b): the membership is pending
   (`club_members.pending_guardian`), a one-time link goes to the account's confirmed address (`email_links`, purpose
   `club`, `CLUB_CONSENT_TTL_S`) - on an account with a guardian code only that code binds or changes the address, and a
-  child's Google address is not recorded at sign-up (task 39.2), so the letter reaches the guardian, not the child; the coach sees and hears nothing until `/clubs/guardian` confirms it. **The table for the club's own website** (task 41.34,
+  child's Google address is not recorded at sign-up (task 39.2), so the letter reaches the guardian, not the child; the coach sees and hears nothing until `/clubs/guardian` confirms it.
+  Kid mode turned on for a student already in clubs puts every membership back on the guardian's consent, whoever the
+  coach (task 39.165: `clubs.hold_for_kid_mode`, in the switch's transaction; a join at that moment reads kid mode under
+  the player's row lock). The letters go to the address the switch left, or, when a guardian code set with it forgot that
+  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`). **The table for the club's own website** (task 41.34,
   `club_table.py`): the coach makes a key (`clubs.table_key_hash` keeps only its SHA-256; shown once, replace/revoke), the
   site asks `GET /api/v1/public/clubs/{club_id}/table` with `X-Club-Key` and gets names, the four ratings and the games
   and W/D/L of 30 days; a child is in it only with `club_members.table_consent_at` - the guardian's e-mailed link

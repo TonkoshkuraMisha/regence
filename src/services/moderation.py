@@ -347,8 +347,17 @@ async def _overturn(db: AsyncSession, decision: Report, target: User | None) -> 
     """
     Reverse a penalising decision: lift its chat ban, bring a hidden post back, mark it overturned. Only this decision's
     ban goes (task 46.3): the player stays banned until the end of the latest other chat ban that still stands - one
-    successful appeal used to clear every ban.
+    successful appeal used to clear every ban. A decision on a text closed the other open reports about that text with it
+    (resolve: the same text, action, moderator and time); they are overturned with it (task 39.166) - left standing, they
+    kept the author banned and counted as penalties against them.
     """
+    if decision.kind in TEXT_KINDS and decision.subject:
+        for sibling in (await db.execute(select(Report).where(
+                Report.subject == decision.subject, Report.kind.in_(TEXT_KINDS), Report.action == decision.action,
+                Report.moderator_id == decision.moderator_id, Report.resolved_at == decision.resolved_at,
+                Report.id != decision.id))).scalars():
+            sibling.action = "overturn"
+        await db.flush()   # the query for the bans still standing below reads the siblings as overturned
     if target is not None and decision.action == "chat_ban":
         latest = await db.scalar(select(func.max(Report.resolved_at)).where(
             Report.target_id == target.id, Report.action == "chat_ban", Report.id != decision.id))
@@ -488,19 +497,21 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
             target.trust_factor = max(target.trust_factor, RESTORED_TRUST)
             await db.flush()
             await arena_awards.revise_for_player(db, target.id)
+    # One time for the decision and every request it closes with it: _overturn finds a text decision's siblings by it.
+    decided_at = _now()
     if item.kind in TEXT_KINDS and item.subject:
         await _apply_to_text(db, item.subject, action)
         for other in (await db.execute(select(Report).where(
                 Report.subject == item.subject, Report.kind.in_(TEXT_KINDS), Report.status == "open",
                 Report.id != item.id))).scalars():
-            other.status, other.action, other.moderator_id, other.resolved_at = "resolved", action, moderator.id, _now()
-    item.status, item.action, item.moderator_id, item.resolved_at = "resolved", action, moderator.id, _now()
+            other.status, other.action, other.moderator_id, other.resolved_at = "resolved", action, moderator.id, decided_at
+    item.status, item.action, item.moderator_id, item.resolved_at = "resolved", action, moderator.id, decided_at
     # The other open requests on the same flag are closed by this same decision.
     if action in ("mark_cheater", "clear_cheater"):
         for other in (await db.execute(select(Report).where(
                 Report.target_id == item.target_id, Report.kind.in_(("cheat_review", "appeal")),
                 Report.status == "open", Report.id != item.id))).scalars():
-            other.status, other.action, other.moderator_id, other.resolved_at = "resolved", action, moderator.id, _now()
+            other.status, other.action, other.moderator_id, other.resolved_at = "resolved", action, moderator.id, decided_at
     db.add(ModerationLogEntry(moderator_id=moderator.id, report_id=item.id, target_id=item.target_id, action=action,
                               note=note, created_at=item.resolved_at))
     await db.commit()

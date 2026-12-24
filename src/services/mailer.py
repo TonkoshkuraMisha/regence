@@ -115,17 +115,20 @@ TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
     },
     "club_consent": {
         "en": ("A coaching club for {username} on regence: your consent",
-               "Hello!\n\n{username} (an account in kid mode, registered with this address) asks to join the coaching "
-               "club \"{club}\" of the coach {coach}. In a club the coach gives homework and sees the child's progress: "
-               "lessons, puzzle themes, ratings and how many games were played. The coach does not get the child's e-mail "
-               "or messages.\n\nTo allow it, open the link:\n{link}\n\nThe link works for {days} days and only once. "
-               "If you do not allow it, just ignore this letter: the child will not join."),
+               "Hello!\n\n{username} (an account in kid mode, registered with this address) wants to study in the "
+               "coaching club \"{club}\" of the coach {coach}. In kid mode a child is in a club only with a guardian's "
+               "consent, also when kid mode was turned on after the child joined. In a club the coach gives homework and "
+               "sees the child's progress: lessons, puzzle themes, ratings and how many games were played. The coach does "
+               "not get the child's e-mail or messages.\n\nTo allow it, open the link:\n{link}\n\nThe link works for "
+               "{days} days and only once. If you do not allow it, just ignore this letter: the child will not be in the "
+               "club."),
         "uk": ("Тренерський клуб для {username} на regence: ваша згода",
-               "Вітаємо!\n\n{username} (акаунт у дитячому режимі, зареєстрований із цією адресою) просить вступити до "
-               "тренерського клубу «{club}» тренера {coach}. У клубі тренер дає домашні завдання й бачить прогрес дитини: "
-               "уроки, теми задач, рейтинги й кількість партій. Тренер не отримує e-mail дитини і її листування.\n\n"
-               "Щоб дозволити, відкрийте посилання:\n{link}\n\nПосилання діє {days} днів і лише один раз. Якщо не "
-               "дозволяєте, просто проігноруйте лист: дитина не вступить."),
+               "Вітаємо!\n\n{username} (акаунт у дитячому режимі, зареєстрований із цією адресою) хоче навчатися в "
+               "тренерському клубі «{club}» тренера {coach}. У дитячому режимі дитина буває в клубі лише зі згоди "
+               "опікуна, зокрема коли режим увімкнули вже після вступу. У клубі тренер дає домашні завдання й бачить "
+               "прогрес дитини: уроки, теми задач, рейтинги й кількість партій. Тренер не отримує e-mail дитини і її "
+               "листування.\n\nЩоб дозволити, відкрийте посилання:\n{link}\n\nПосилання діє {days} днів і лише один "
+               "раз. Якщо не дозволяєте, просто проігноруйте лист: дитини не буде в клубі."),
     },
     "club_table_consent": {
         "en": ("{username}'s results on the site of the club \"{club}\": your consent",

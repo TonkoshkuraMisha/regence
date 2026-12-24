@@ -21,7 +21,11 @@ would start during it starts when it ends (rules.deadline_after); it cannot be c
 The opponent learns of a challenge, an accepted challenge, a move and the end by a notification (notifications.py, kinds
 correspondence_*); the game page also polls. Openness (CLAUDE.md, invariant 7): anyone may challenge anyone; only a
 block between the two players (direct_messages blocks) closes challenges, and a closed account or a bot cannot be
-challenged. Correspondence games are casual (no rating), so the fair-play locks of rated games do not apply to them.
+challenged. A challenge by name is a personal invitation (contact_rules.invite_refusal: blocks, and a child in kid mode
+only with a player the child follows), checked when it is sent and again when it is accepted (task 39.164, as direct
+challenges do, task 51.5): kid mode turned on, or a child who stopped following, since it was sent closes it
+(challenge_closed). An open challenge is public, like a lobby seek: only a block closes it. Correspondence games are
+casual (no rating), so the fair-play locks of rated games do not apply to them.
 
 Limits (MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES, one waiting challenge per addressee) are checked under the players'
 row locks (_lock_players, task 39.57), so parallel requests are counted one after another; the unique index
@@ -242,7 +246,9 @@ async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
     """
     Accept a challenge addressed to the player or an open one of someone else: the game starts, the author is told. The
     challenge row is locked first (_locked_challenge, task 45.4): two acceptors of an open challenge, or a double click,
-    used to both read it and both start a game; now the second waits for the first to commit and finds it gone.
+    used to both read it and both start a game; now the second waits for the first to commit and finds it gone. A
+    challenge by name is checked again as the personal invitation it is (task 39.164): either player may have turned kid
+    mode on, or a child stopped following the other, while it waited.
     """
     challenge = await _locked_challenge(db, challenge_id)
     if challenge is None or (challenge.to_id is not None and challenge.to_id != user.id):
@@ -252,7 +258,12 @@ async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
     author = await db.get(User, challenge.from_id)
     if author is None or author.is_bot or account_state.is_closed(author):
         raise DomainError("challenge_gone")
-    await _ensure_not_blocked(db, user.id, author.id)
+    if challenge.to_id is not None:
+        refusal = await contact_rules.invite_refusal(db, user, author)
+        if refusal is not None:
+            raise DomainError(refusal)
+    else:
+        await _ensure_not_blocked(db, user.id, author.id)
     # Both players' game counts are checked under their row locks: two challenges of one author accepted at once
     # used to both pass the author's limit (the challenge lock above covers one challenge only).
     await _lock_players(db, author.id, user.id)
