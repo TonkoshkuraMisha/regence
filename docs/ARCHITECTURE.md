@@ -620,6 +620,10 @@ For each section: what it does → files → where the data comes from → how i
   (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection. The collection
   page `/learn/classics` shows the games by century (`CLASSIC_ERAS`, `eraOf`) as position cards with the position of each
   game's first stop, from the side to move there (`firstStopPreview`, `content/classics/index.ts`, task 48.31).
+  The course page `/learn/course` draws every module as a card (`content/courseCards.ts`, task 48.31): the diagram of its
+  first step with a position (a lesson's first position, a basics section's first level, an endgame exercise's start
+  from the solver's side; a click opens that step) and a button to the first step not done yet - Start, Continue, or Go
+  through again for a done module; a topic without puzzles yet is skipped. Two cards stand in a row from a laptop width.
   Level exams — `level_exam.py`, diagnostics — `exam.py`.
   **Auto-credit:** `GET /learn/course-progress` (`src/services/course_progress.py`) collects what has been done against
   the standards (`lesson_progress` records, the `theme_progress` theme steps, `trainer_results` attempts, `exam_results`

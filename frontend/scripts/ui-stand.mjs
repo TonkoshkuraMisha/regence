@@ -25,8 +25,9 @@
 // optional exam result - tactics-pin:2/3: GET /learn/progress answers them, so the catalogues mark them), --started (lesson
 // ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
 // a page, such as the school's lessons, learn-course-tactics). The replaced answers are the minimum the game page reads at start
-// (auth refresh, the profile, my-active, the lobby lists) and the mating course overview of /learn/mates; every other API
-// call gets an empty object.
+// (auth refresh, the profile, my-active, the lobby lists), the mating course overview of /learn/mates and what the Big Course
+// of /learn/course reads (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none
+// passed); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {chromium} from '@playwright/test';
@@ -206,6 +207,10 @@ await page.route('**/api/v1/**', (route) => {
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
         '/puzzles/course/mates': MATE_COURSE,
         '/learn/progress': PROGRESS,
+        '/learn/course-progress': {lessons: PROGRESS.filter((row) => row.completed).map((row) => row.lesson_id), themes: [],
+            trainers: [], exams: {}},
+        '/puzzles/training': {window: 10, pass: 8, themes: []},
+        '/exam': {tests: [], results: {}, overall: null, level: null},
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
