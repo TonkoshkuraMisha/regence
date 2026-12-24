@@ -1,7 +1,7 @@
 // Shared design components (owner plan 18.11): button kinds, a link card and a button card, progress with a role,
 // tabs with keyboard arrows, the page frame and a section's slots beside and right of its heading, the mini diagram from
-// either side and the position card with its caption (owner request of 24.12); the /design showcase is drawn in both
-// languages.
+// either side and on whole device pixels, and the position card with its caption (owner request of 24.12); the /design
+// showcase is drawn in both languages.
 
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
@@ -9,6 +9,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {Badge, Button, ButtonLink, buttonClasses, Card, EmptyState, MiniDiagram, Page, PageHeader, PositionCard, ProgressBar, Section, SegmentedControl} from '..';
 import {DesignGallery} from '../../DesignGallery';
 import {setLanguage} from '../../../i18n';
+import {setDevicePixelRatio} from '../../../test/devicePixelRatio';
 
 describe('buttons', () => {
     it('the kind and size give their own classes; a link looks the same', () => {
@@ -56,6 +57,26 @@ describe('mini diagram and position card', () => {
         expect(squares()[0].style.backgroundColor).toBe(light);
         rerender(<MiniDiagram fen="not a position"/>);
         expect(screen.queryByTestId('mini-diagram')).toBeNull();
+    });
+
+    it('declares eight equal rows, so an empty rank is as tall as one with pieces', () => {
+        // jsdom lays nothing out: the e2e layout check (diagram-uneven) measures the squares on every page.
+        render(<MiniDiagram fen={ROOK_A1}/>);
+        expect(screen.getByTestId('mini-diagram')).toHaveClass('grid-cols-8', 'grid-rows-8');
+    });
+
+    it("sizes the squares and the frame on whole device pixels of the player's screen", () => {
+        // At 125 % a 112 px board would have squares of 17.5 device px, painted unevenly (owner, 24.12.2026): squares of
+        // 17 make a 108.8 px board, its frame one device pixel.
+        setDevicePixelRatio(1.25);
+        try {
+            render(<MiniDiagram fen={ROOK_A1} size={112}/>);
+            const diagram = screen.getByTestId('mini-diagram');
+            expect([diagram.style.width, diagram.style.height, diagram.style.borderWidth]).toEqual(['108.8px', '108.8px', '0.8px']);
+            expect(diagram).toHaveClass('box-content');
+        } finally {
+            setDevicePixelRatio(1);
+        }
     });
 
     it('a position card is one link: the diagram, the title, the task, the badge and the action label', () => {

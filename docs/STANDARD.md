@@ -1449,6 +1449,21 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 24.12.2026 - A shared visual component is looked at where many of it stand side by side, at the size it is used,
+  not only where it first appeared. The position diagram (`ui/MiniDiagram.tsx`) laid its squares in a grid with no row
+  template, so an empty rank shrank under the ranks with pieces. A single diagram in a message attachment hid it for a
+  month (task 30.1, 17.11). The cards of task 48.31 put dozens of diagrams in a grid; a cropped screenshot of step 4
+  showed it. The rule that should have caught it: rule 9, the side-by-side comparison by eye - steps 1-3 compared the
+  cards, not their squares. Guard: `frontend/e2e/layout.e2e.ts`, `frontend/src/components/ui/__tests__/ui.test.tsx`.
+- 24.12.2026 - A picture is checked at the screen scale the players use, and a painted size is measured in a browser
+  started at that scale. Even ranks (#1572) were half of the owner's "deformed squares": at Windows' 125 % (the owner's
+  laptop) a 13.75 px square is 17.19 device pixels, and Chrome painted neighbouring squares 17 and 18 pixels; every
+  square now spans a whole number of device pixels (`ui/diagramGeometry.ts`, #1587). #1572 checked layout heights to
+  within 1 px, which that passes, and Playwright's emulated scale (`deviceScaleFactor`) resamples the painted picture -
+  it measured 15.7-17.9 px for every build - so painted sizes are measured in Chrome started with
+  `--force-device-scale-factor`; layout under emulation stays exact. The rule that should have caught it: rule 9 at the
+  owner's own scale. Guard: `frontend/e2e/diagram-pixels.e2e.ts` (the catalogue pages at 1.25, each square's box in
+  device pixels), `frontend/src/components/ui/__tests__/diagramGeometry.test.ts`.
 - 23.12.2026 - A change of behaviour is checked against every test that names what changed, not only its own test
   file. Task 39.147 changed what a simul start does; `tests/test_simuls.py` passed, but a test of task 46.9 in another
   file (`tests/test_notification_last_filter.py`) asserted the old boards, and train 168's run failed after 20 minutes.
