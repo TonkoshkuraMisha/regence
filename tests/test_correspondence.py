@@ -246,7 +246,7 @@ async def test_a_challenge_by_name_is_checked_again_when_it_is_accepted(client, 
     assert await games() == 2
 
     # An open challenge is public, like a lobby seek: the child accepts a stranger's (player1 unfollowed).
-    assert client.delete("/api/v1/social/follow/player1", headers=_auth(token_user_2)).status_code in (200, 204)
+    assert client.delete("/api/v1/social/follow/player1", headers=_auth(token_user_2)).status_code == 200
     assert accept(token_user_2, challenge(token_user_1)).status_code == 200
 
 

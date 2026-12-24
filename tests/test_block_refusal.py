@@ -79,6 +79,25 @@ async def test_accepting_an_open_correspondence_challenge_of_a_player_one_blocke
     assert refused.status_code == 403 and refused.json()["detail"]["code"] == "contact_you_blocked"
 
 
+async def test_accepting_a_correspondence_challenge_by_name_after_a_block(client, db_session, token_user_1,
+                                                                         token_user_2, test_user_1, test_user_2):
+    """
+    Task 39.164 (its independent review): a challenge by name takes the personal-invitation path at the answer
+    (contact_rules.invite_refusal). A block placed after it was sent closes it either way; who blocked picks the code.
+    """
+    waiting = client.post(f"{API}/correspondence/challenges", json={"opponent": "player2", "days": 3},
+                          headers=_auth(token_user_1))
+    assert waiting.status_code == 200, waiting.text
+    accept = f"{API}/correspondence/challenges/{waiting.json()['id']}/accept"
+    await _block(db_session, test_user_2, test_user_1)          # the addressee blocks the author
+    own = client.post(accept, headers=_auth(token_user_2))
+    assert own.status_code == 403 and own.json()["detail"]["code"] == "contact_you_blocked"
+    assert client.delete(f"{API}/messages/block/player1", headers=_auth(token_user_2)).status_code == 200
+    await _block(db_session, test_user_1, test_user_2)          # now the author blocks the addressee
+    closed = client.post(accept, headers=_auth(token_user_2))
+    assert closed.status_code == 403 and closed.json()["detail"]["code"] == "challenge_closed"
+
+
 async def test_may_invite_alone_still_refuses_a_block_either_way(db_session, test_user_1, test_user_2):
     """may_invite stays whole for callers that need only yes or no (the notifications' last filter)."""
     await _block(db_session, test_user_2, test_user_1)
