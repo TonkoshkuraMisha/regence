@@ -34,8 +34,10 @@ Where the data lives. Redis:
 - ``invites_by:{user_id}`` -- the author's live link codes (ZSET, score - the moment the link dies): past INVITE_MAX_LIVE
   the oldest are withdrawn (task 39.108); an accepted or withdrawn link leaves it at once, an expired one on the next link.
 PostgreSQL: the game record is created in ``games``; players' ratings are read from ``users`` by time control
-category (src/services/rating.classify_time_control). The state of a running game in Redis is created by
-src/services/game_state.py (``initialize_game``). Player actions come from src/api/websockets.py.
+category (src/services/rating.classify_time_control). The lobby list a signed-in viewer reads carries, on each rated
+challenge of another player, what it would give the viewer for a win, a draw and a loss (add_lobby_stakes, task 53.13).
+The state of a running game in Redis is created by src/services/game_state.py (``initialize_game``). Player actions come
+from src/api/websockets.py.
 """
 
 import asyncio
@@ -68,7 +70,7 @@ from src.services import account_state, contact_rules, drain, lag_probe, player_
 from src.services.game_engine import game_variant, starting_side
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
-from src.services.rating import classify_time_control, rated_game
+from src.services.rating import classify_time_control, rated_game, rating_stakes
 
 if TYPE_CHECKING:  # types only: both modules import this one on use
     from src.services.connection_manager import ConnectionManager
@@ -162,6 +164,29 @@ def _queue_name(base_ms: int, inc_ms: int, rated: bool) -> str:
 def _prefs_rated(prefs: JsonObject) -> bool:
     """Whether a challenge is rated by its parameters from Redis; a challenge without the ``rated`` field counts as rated."""
     return str(prefs.get("rated", "1")) != "0"
+
+
+def add_lobby_stakes(rows: list[JsonObject], viewer: User) -> list[JsonObject]:
+    """
+    The lobby's challenges with what accepting each would give the viewer (task 53.13): a row gets "stakes", the
+    viewer's rating change for a win, a draw and a loss in the challenge's category (rating.rating_stakes), when the
+    game would be rated - the challenge asks for it and the viewer carries no fair-play flag (rated_game; a flagged
+    challenger's challenge is published as casual already) - the challenge is someone else's, and its rating is shown.
+    A child the viewer may not see has no rating in the row, and stakes would give it away: call this after
+    kid_mode.mask_hidden_players. Changes the rows in place and returns them.
+
+    The row carries the challenger's rating and rated flag as published with the challenge; the game reads both fresh
+    at its start, so a rating moved meanwhile shifts the real change by a point or two, and a challenger flagged after
+    publishing gets a casual game (the follow-up is recorded under task 53.13 in ToDo.md).
+    """
+    for row in rows:
+        if row.get("rating") is None or row.get("hidden") or row["user_id"] == viewer.id:
+            continue
+        if not rated_game(bool(row.get("rated")), viewer):
+            continue
+        category = row["category"]
+        row["stakes"] = rating_stakes(viewer.rating_for(category), viewer.games_played_for(category), row["rating"])
+    return rows
 
 
 def _ratings_compatible(rating_a: int, window_a: tuple[int, int], rating_b: int, window_b: tuple[int, int]) -> bool:
