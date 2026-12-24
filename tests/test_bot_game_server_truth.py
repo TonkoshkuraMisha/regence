@@ -131,6 +131,17 @@ def test_a_ladder_save_with_another_time_control_than_its_start_is_refused(clien
 
 
 @pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_save_with_the_other_colour_than_its_start_is_refused(client, token_user_1):
+    # The session keeps the colour the game started with, so a game played on with the other side (task 53.12 offers
+    # that only outside counted games) can never be saved as a ladder game.
+    opponent = _ladder_start(client, token_user_1, **THREE_TWO)
+    line = SCHOLARS_MATE[:2]
+    ask_bot(client, token_user_1, line, "white", config=opponent["config"])
+    refused = save(client, token_user_1, opponent, line, "black", "1-0", termination="resignation", **THREE_TWO)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "ladder_game_mismatch"
+
+
+@pytest.mark.usefixtures("fake_calibration")
 def test_a_ladder_win_on_the_bots_time_before_its_kept_base_time_does_not_count(client, token_user_1, monkeypatch):
     opponent = _ladder_start(client, token_user_1, **ONE_ZERO)
     line = SCHOLARS_MATE[:2]
