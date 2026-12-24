@@ -287,11 +287,15 @@ async def _chat_view(db: AsyncSession, user: User, root_id: int, since: str | No
 
 
 async def _may_write(db: AsyncSession, arena: Arena, user: User) -> None:
-    """Who writes in the tournament chat: a participant (any division; one who left too), not a child, not chat-banned."""
+    """
+    Who writes in the tournament chat: a participant (any division; one who left by themselves too, but not one the
+    organiser of a custom tournament removed, task 39.169), not a child, not chat-banned.
+    """
     if kid_mode.is_kid(user):
         raise DomainError("arena_chat_kid_mode")
     moderation.ensure_may_write(user)
-    if not await service.has_entry(db, arena, user.id):
+    if (not await service.has_entry(db, arena, user.id)
+            or await events.removed_from(db, arena.parent_id or arena.id, user.id)):
         raise DomainError("arena_chat_participants_only")
 
 

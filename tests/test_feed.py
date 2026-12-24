@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from src.models.achievement import UserAchievement
 from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollection
-from src.models.social import Notification, Post
+from src.models.social import Notification, Post, PostComment
 from src.services import feed, notifications
 
 API = "/api/v1/feed"
@@ -137,6 +137,24 @@ async def test_hidden_and_deleted(client, token_user_1, token_user_2, db_session
     assert client.delete(f"{API}/posts/{other}", headers=auth(token_user_2)).status_code == 404   # someone else's: not allowed
     assert client.delete(f"{API}/posts/{other}", headers=auth(token_user_1)).json() == {"deleted": True}
     assert client.get(f"{API}/posts/{other}", headers=auth(token_user_1)).status_code == 404
+
+
+async def test_a_long_thread_shows_its_newest_comments_oldest_first(client, token_user_1, test_user_2, db_session,
+                                                                    monkeypatch):
+    """
+    Task 39.168 (cold audit 24.12): a post showed its first COMMENTS_PAGE comments, and no newer one ever appeared though
+    the counter and the author's notification counted it. Now it shows the newest ones, still oldest first.
+    """
+    monkeypatch.setattr(feed, "COMMENTS_PAGE", 3)
+    post_id = post(client, token_user_1, "Study").json()["id"]
+    db_session.add_all([PostComment(post_id=post_id, author_id=test_user_2.id, body=f"c{n}") for n in range(1, 6)])
+    await db_session.commit()
+    shown = client.get(f"{API}/posts/{post_id}", headers=auth(token_user_1)).json()["comments"]
+    assert [c["body"] for c in shown] == ["c3", "c4", "c5"]
+    reply = client.post(f"{API}/posts/{post_id}/comments", json={"body": "c6"}, headers=auth(token_user_1))
+    assert reply.status_code == 201, reply.text
+    shown = client.get(f"{API}/posts/{post_id}", headers=auth(token_user_1)).json()["comments"]
+    assert [c["body"] for c in shown] == ["c4", "c5", "c6"]
 
 
 async def test_comments_of_a_blocked_player_are_hidden_from_the_blocker(client, token_user_1, token_user_2):
