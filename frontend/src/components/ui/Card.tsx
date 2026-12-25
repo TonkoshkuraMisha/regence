@@ -4,8 +4,11 @@
 // default - regular, muted - secondary (closed tournament, "coming soon"), hero - the main one on a page (for example,
 // "Grand Course"). With to the whole card is a link; with onClick - a button; otherwise just a block (then actions go
 // into footer). media - a picture on the left of the text (a position diagram: ui/PositionCard.tsx, owner request of
-// 24.12.2026); the title, the description and the footer then stand in one column beside it. CardGrid - a card grid: one
-// column on a phone, two on a tablet, three on a wide screen (or two - cols=2).
+// 24.12.2026); the title, the description and the footer then stand in one column beside it. compactOnPhone - on a phone
+// the card is its title and the first three lines of its description, without the icon, so section cards two to a row
+// do not push a page's content screens down (the trainers list, visual step 19); there a title word longer than the line
+// runs into the padding whole instead of breaking mid-word ("Diagnostic" in Ukrainian at 360 px). CardGrid - a card
+// grid: one column on a phone, two on a tablet, three on a wide screen (or two - cols=2).
 
 import type {ReactNode} from 'react';
 import {Link} from 'react-router-dom';
@@ -33,34 +36,41 @@ interface CardProps {
     footer?: ReactNode;
     /** A picture on the left (a position diagram); the text column stands beside it. */
     media?: ReactNode;
-    /** The title's heading level: 4 for a card under a third-level subsection heading. */
-    headingLevel?: 3 | 4;
+    /** The title's heading level: 2 for a page's main card right under its title, 4 under a subsection heading. */
+    headingLevel?: 2 | 3 | 4;
     variant?: CardVariant;
+    /** On a phone: no icon, three lines of the description and a tighter padding (see the file header). */
+    compactOnPhone?: boolean;
     to?: string;
     onClick?: () => void;
     testId?: string;
     children?: ReactNode;
 }
 
+/** The heading element of each level a card's title may take. */
+const HEADINGS = {2: 'h2', 3: 'h3', 4: 'h4'} as const;
+
 /** Card: the root element is chosen by to / onClick (link, button or block). */
-export function Card({title, description, icon, badge, footer, media, headingLevel = 3, variant = 'default', to, onClick, testId,
-                         children}: CardProps) {
-    const Heading = headingLevel === 4 ? 'h4' : 'h3';
+export function Card({title, description, icon, badge, footer, media, headingLevel = 3, variant = 'default', compactOnPhone = false,
+                         to, onClick, testId, children}: CardProps) {
+    const Heading = HEADINGS[headingLevel];
     const text = (
         <>
             <div className="flex items-start gap-3">
                 {icon && (
-                    <span className={`shrink-0 rounded-md p-2 ${variant === 'hero' ? 'bg-amber-500/20 text-amber-200' : 'bg-black/25 text-amber-300'}`}
+                    <span className={`shrink-0 rounded-md p-2 ${variant === 'hero' ? 'bg-amber-500/20 text-amber-200' : 'bg-black/25 text-amber-300'} ${compactOnPhone ? 'hidden sm:block' : ''}`}
                           aria-hidden>{icon}</span>
                 )}
                 <div className="flex flex-col gap-1 min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                        <Heading className={`font-bold leading-snug min-w-0 break-words ${variant === 'hero' ? 'text-lg text-amber-100' : 'text-amber-200'}`}>
+                        <Heading className={`font-bold leading-snug min-w-0 ${compactOnPhone ? 'break-normal sm:break-words' : 'break-words'} ${variant === 'hero' ? 'text-lg text-amber-100' : 'text-amber-200'}`}>
                             {title}
                         </Heading>
                         {badge && <span className="shrink-0">{badge}</span>}
                     </div>
-                    {description && <p className="text-sm text-boxwood/80 leading-snug">{description}</p>}
+                    {description && (
+                        <p className={`text-sm text-boxwood/80 leading-snug ${compactOnPhone ? 'line-clamp-3 sm:line-clamp-none' : ''}`}>{description}</p>
+                    )}
                 </div>
             </div>
             {children}
@@ -73,7 +83,7 @@ export function Card({title, description, icon, badge, footer, media, headingLev
             <div className="flex flex-col gap-2 min-w-0 flex-1">{text}</div>
         </div>
     ) : text;
-    const classes = `rounded-lg border p-4 flex flex-col gap-3 text-left text-boxwood-light ${VARIANTS[variant]}`;
+    const classes = `rounded-lg border ${compactOnPhone ? 'p-3 sm:p-4' : 'p-4'} flex flex-col gap-3 text-left text-boxwood-light ${VARIANTS[variant]}`;
     if (to) {
         return <Link to={to} data-testid={testId} className={`${classes} ${INTERACTIVE}`}>{body}</Link>;
     }

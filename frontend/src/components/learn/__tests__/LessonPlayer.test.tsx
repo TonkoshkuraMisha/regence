@@ -178,6 +178,8 @@ describe('school pages', () => {
         stubProgress([{lesson_id: 'tactics-double-attack', step: 5, steps_total: 6, completed: true, exam_score: 2, exam_total: 3}]);
         render(<MemoryRouter><LearnPage/></MemoryRouter>);
         expect(screen.getByTestId('learn-course-link')).toHaveAttribute('href', '/learn/course');
+        // The main card stands right under the page title: a second-level heading, the cards below keep the third.
+        expect(within(screen.getByTestId('learn-course-link')).getByRole('heading', {level: 2})).toBeInTheDocument();
         const mates = screen.getByTestId('learn-mates-link');
         expect(mates).toHaveAttribute('href', '/learn/mates');
         // The title is the card heading, the description does not repeat it.

@@ -283,7 +283,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
 - **All trainers** (`/train`) - board vision, memory, calculation, "plan in this position", "recognise the
-  structure", mini-games; some can be played with a friend by link.
+  structure", mini-games; some can be played with a friend by link. The drills stand in groups: how pieces move and
+  strike, coordinates, memory and blindfold play, calculation, evaluation and plans. Each drill is a card with a
+  position of its kind, new on every visit, and your record.
 - **Mating technique in the endgame** (`/train/mating`) - two dozen endings to mate against the computer: king and
   pawn, queen, rook, two rooks, two bishops, bishop and knight against a king; the queen against a rook, minor pieces
   and a pawn; rook and bishop against rook; exotic wins longer than 50 moves (two knights against a pawn, two bishops

@@ -6,21 +6,28 @@
 // status badge and the action, drawn as a button. The badge is not beside the title, where it would
 // squeeze the title into a narrow column. The whole card is one link (one tab stop, the whole area clickable), so the
 // action is a label styled as a button inside it, not a second control. The texts come from the caller (the catalog keys
-// of its section).
+// of its section). A trainer's drill may mark squares on its diagram and have no kings (MiniDiagram's DiagramMarks); a
+// drill whose task has no position shows its emblem in the diagram's place, and a position still loading leaves that
+// place empty (DiagramSlot), so every card of a grid keeps one shape (task 48.31, step 7: the trainers list).
 
 import type {ReactNode} from 'react';
 import {buttonClasses} from './Button';
 import {Card} from './Card';
-import {MiniDiagram} from './MiniDiagram';
-import type {DiagramOrientation} from './MiniDiagram';
+import {DiagramSlot, MiniDiagram} from './MiniDiagram';
+import type {DiagramMarks, DiagramOrientation} from './MiniDiagram';
 
 /** The diagram's side in pixels: large enough to read the position, small enough for three cards in a row. */
 export const POSITION_CARD_DIAGRAM_PX = 112;
 
 interface PositionCardProps {
-    fen: string;
+    /** The position; without one the card shows `emblem` in the diagram's place, or that place empty while it loads. */
+    fen?: string;
+    /** A drill's sign where it has no position to show (a Glyph). */
+    emblem?: ReactNode;
     /** The side at the bottom: the side the player will play. */
     orientation?: DiagramOrientation;
+    /** The squares the exercise's board marks, and a board without kings. */
+    marks?: DiagramMarks;
     title: ReactNode;
     /** A short line under the title, shown on a phone too: which of a pool's setups the diagram is. */
     caption?: ReactNode;
@@ -37,10 +44,13 @@ interface PositionCardProps {
 }
 
 /** A card with the position's diagram, its title and task, and an action label; the whole card links to the exercise. */
-export function PositionCard({fen, orientation = 'white', title, caption, description, to, action, badge, headingLevel, testId}: PositionCardProps) {
+export function PositionCard({fen, emblem, orientation = 'white', marks, title, caption, description, to, action, badge, headingLevel,
+                                 testId}: PositionCardProps) {
     return (
         <Card to={to} testId={testId} title={title} headingLevel={headingLevel}
-              media={<MiniDiagram fen={fen} size={POSITION_CARD_DIAGRAM_PX} orientation={orientation}/>}
+              media={fen !== undefined
+                  ? <MiniDiagram fen={fen} size={POSITION_CARD_DIAGRAM_PX} orientation={orientation} {...marks}/>
+                  : <DiagramSlot size={POSITION_CARD_DIAGRAM_PX}>{emblem}</DiagramSlot>}
               footer={<>{badge}<span className={buttonClasses('secondary', 'sm', 'ml-auto')} data-testid="position-card-action">{action}</span></>}>
             {caption && <p className="text-xs text-boxwood/70" data-testid="position-card-caption">{caption}</p>}
             {description && <p className="hidden sm:block text-sm text-boxwood/80 leading-snug">{description}</p>}
