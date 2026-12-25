@@ -249,6 +249,15 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
   its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
   studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**.
+  The mating patterns course (`/learn/mates`) shows each of its twenty patterns as a card with the mate it is named for
+  (from its first demonstration, seen from the side that mates), a one-line description and the number of puzzles, with
+  a bar of the completed patterns; the final test has its own part below.
+  The School page (`/learn`) lists its lessons by course: each course shows a bar of the lessons you completed, and each
+  lesson is a card with its first position, a one-line summary, your exam result and a **Start**, **Continue** or
+  **Go through again** button.
+  The master games collection (`/learn/classics`) groups its games by century. Each game is a card with the position of
+  its first "what would you play?" stop, seen from the side to move, the players, the event, year and result, and the
+  number of stops.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
@@ -461,15 +470,20 @@ timed puzzles, teams, the lobby, a joint review room and a club's student list (
 stranger cannot attach the child's game in progress. In a joint review room the child sees no chat and reads the host's
 question text only from a host the child follows - from anyone else the question shows as "Choose an answer" with
 numbered options, and the child can still answer it. A room holds at most 100 players at once. Only the guardian code turns kid mode off. A child cannot open a
-club or create a team (their names and texts are read by everyone), but can join them. If a coach's account is put into
-kid mode, the club leaves the catalogue, players the child does not follow see the coach as "Hidden player", no
+club or create a team (their names and texts are read by everyone), but can join them: the clubs and teams pages show
+a short note in place of those forms. If a coach's account is put into kid mode, the club leaves the catalogue, the
+coach's club page shows a note in place of the homework form and of the name, description and listing fields
+(replacing the invite code, removing a student and disbanding the club stay), players the child does not follow see the coach as "Hidden player", no
 description and homework without its title and note (the exercises stay), and the invite link, like a guardian's
 consent, lets in only the players the child follows. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
 the child. If kid mode is turned on for an account that is already in clubs, the child leaves every club at once, whoever
 the coach, until the guardian agrees again by the link in a letter for each club; with a new guardian code the letters
-come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
+come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. The clubs
+page lists such clubs under "Waiting for the guardian's consent". From there a child sends the guardian the letter again
+(also for a club whose coach the site has not checked), and a player whose kid mode is off comes back with one button.
+Either can withdraw the request. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
 (Settings → E-mail), and signing a child up with Google does not take the child's Google address. Setting a guardian
 code on an existing account unlinks the address linked before it (the child may have linked their own); the guardian
 then links theirs with the code. A forgotten guardian

@@ -116,3 +116,21 @@ export interface CourseInfo {
 }
 
 export const MAX_EXAM_QUESTIONS = 5;
+
+/** The position on a lesson's card (task 48.31): the lesson's first position, from the side its board shows there. */
+export interface LessonPreview {
+    fen: string;
+    orientation: 'white' | 'black';
+}
+
+/**
+ * The lesson's first position and the side its board shows it from - the lesson's card on the School page draws it. A
+ * choice step may have no board, so the first step with a position counts; a lesson with none has no preview, and
+ * validateLesson refuses such a lesson, so none ships.
+ */
+export function lessonPreview(lesson: Lesson): LessonPreview | undefined {
+    for (const step of lesson.steps) {
+        if (step.fen) return {fen: step.fen, orientation: step.orientation ?? 'white'};
+    }
+    return undefined;
+}

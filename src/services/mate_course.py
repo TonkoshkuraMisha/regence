@@ -11,13 +11,19 @@ The course puzzles are solved by the ordinary /puzzles/{id}/move but do not chan
 repeatedly.
 The attempt is recorded in the history (puzzle_attempts) as for an ordinary puzzle.
 
+The course list shows each pattern as a card with a diagram (task 48.31, owner request of 24.12.2026): the overview gives
+the mate of the pattern's first demonstration, from the solver's side. The pattern page shows that demonstration with its
+solution, so the card gives away none of the course puzzles.
+
 Data: the puzzles and puzzle_themes tables (puzzles of the open lichess database, loaded by scripts/import_puzzles.py); the
 course has no
 tables of its own. Routes are in src/api/puzzles.py.
 """
 
 import random
+from collections.abc import Sequence
 
+import chess
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,12 +58,28 @@ async def task_ids(db: AsyncSession, theme: str) -> list[int]:
     return [rows[round(i * (len(rows) - 1) / (TASKS - 1))] for i in range(TASKS)]
 
 
+def mate_position(fen: str, moves: Sequence[str]) -> str:
+    """The position after the whole line of a puzzle (UCI moves from its FEN): for a mating pattern, the mate itself."""
+    board = chess.Board(fen)
+    for uci in moves:
+        board.push_uci(uci)
+    return board.fen()
+
+
 async def overview(db: AsyncSession) -> JsonObject:
-    """The course patterns in order and how many puzzles each has (0 -- the pattern has no puzzles yet)."""
-    return {
-        "tasks": TASKS, "exam_size": EXAM_SIZE, "exam_minutes": EXAM_MINUTES,
-        "constructions": [{"code": code, "available": len(await task_ids(db, code))} for code in COURSE],
-    }
+    """
+    The course patterns in order. Each pattern has:
+    - how many puzzles it has (0: none yet);
+    - the preview of its card: the mate of its first demonstration (puzzles.demo_puzzles, the most popular puzzle of the
+      easiest stage) and the solver's colour, the side at the bottom of the diagram; None when it has no puzzles.
+    """
+    constructions: list[JsonObject] = []
+    for code in COURSE:
+        demos = await puzzles_service.demo_puzzles(db, code, 1)
+        preview = ({"fen": mate_position(demos[0]["fen"], demos[0]["moves"]), "color": demos[0]["color"]}
+                   if demos else None)
+        constructions.append({"code": code, "available": len(await task_ids(db, code)), "preview": preview})
+    return {"tasks": TASKS, "exam_size": EXAM_SIZE, "exam_minutes": EXAM_MINUTES, "constructions": constructions}
 
 
 async def start_task(db: AsyncSession, user: User, theme: str, index: int) -> Puzzle:

@@ -1,5 +1,8 @@
 // --- FILE: frontend/src/components/learn/MateCourse.tsx ---
-// Mating patterns course (task 14.6): /learn/mates has 20 patterns in order and a final check;
+// Mating patterns course (task 14.6): /learn/mates has 20 patterns in order and a final check. The list (owner request of
+// 24.12.2026, task 48.31) has two sections: the patterns, with a bar of the completed ones, and the final check. Each pattern
+// is a card with a diagram of the mate of its first demonstration (the overview's preview, computed by the server), its
+// short description and a labelled button; a pattern without puzzles yet is a muted "soon" card.
 // /learn/mates/:theme is an explanation (catalog text), two demonstrations, 10 puzzles from easy to hard;
 // /learn/mates/exam is a mixed timed check. Puzzles are solved by the server (/puzzles/{id}/move) without a rating.
 // After a puzzle the board is free: the position can be played out (usePositionExplorer).
@@ -22,7 +25,7 @@ import {getToken} from '../../services/authToken';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
 import type {LessonProgress} from '../../services/lessonProgress';
 import {puzzlesApi} from '../../services/puzzles';
-import type {DemoExample, MateCourseOverview, PuzzleView} from '../../services/puzzles';
+import type {DemoExample, MateConstruction, MateCourseOverview, PuzzleView} from '../../services/puzzles';
 import {themeText} from '../../services/themes';
 import {DemoViewer} from '../puzzles/TrainingPanel';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -32,6 +35,7 @@ import type {ReplayView} from '../puzzles/SolutionReplay';
 import {sanMoves} from '../puzzles/puzzleNotation';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {Badge, Card, CardGrid, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section} from '../ui';
 import {GuestNotice} from '../GuestNotice';
 import {uciMove, uciSquares} from '../../services/uci';
 
@@ -202,6 +206,24 @@ export function CoursePuzzle({puzzle, onDone, children}: {
 }
 
 /** Patterns in order: a "completed" mark, the number of available puzzles and a link to the final check with the best result. */
+/** One pattern: a card with the mate of its first demonstration; a pattern without puzzles yet is a muted card. */
+function PatternCard({construction, number, done}: { construction: MateConstruction; number: number; done: boolean }) {
+    const {t} = useI18n();
+    const {code, available, preview} = construction;
+    const title = `${number}. ${themeText(code, 'name', t)}`;
+    // No preview: no puzzles yet, or (for the seconds of a deploy) an API older than this client, which sends none.
+    if (available === 0 || !preview) {
+        return <Card variant="muted" testId={`mates-item-${code}`} title={title} description={themeText(code, 'short', t)}
+                     badge={<Badge>{t('mateCourse.soon')}</Badge>}/>;
+    }
+    return (
+        <PositionCard fen={preview.fen} orientation={preview.color} to={`/learn/mates/${code}`} testId={`mates-item-${code}`}
+                      title={title} caption={t('mateCourse.puzzles', {count: available})} description={themeText(code, 'short', t)}
+                      badge={done ? <Badge tone="success" icon={<Check size={12}/>}>{t('learn.completed')}</Badge> : undefined}
+                      action={t(done ? 'learn.review' : 'learn.start')}/>
+    );
+}
+
 export function MateCoursePage() {
     const {t} = useI18n();
     const progress = useLessonProgress();
@@ -213,47 +235,37 @@ export function MateCoursePage() {
         puzzlesApi.mateCourse().then(setOverview).catch((err) => setError(errorMessage(err, 'common.networkError')));
     }, [loggedIn]);
     const exam = progress[EXAM_PROGRESS_ID];
+    const completed = (code: string) => Boolean(progress[mateProgressId(code)]?.completed);
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="mates-page">
+        <Page testId="mates-page">
             <BackLink to="/learn" label={t('learn.title')}/>
-            <h1 className="text-2xl font-bold text-amber-200">{t('mateCourse.title')}</h1>
-            <p className="text-boxwood/85">{t('mateCourse.intro')}</p>
+            <PageHeader title={t('mateCourse.title')} icon={<Glyph name="mate" size={28}/>} description={t('mateCourse.intro')}/>
             {!loggedIn && <NeedLogin/>}
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {overview && (
                 <>
-                    <ol className="grid sm:grid-cols-2 gap-2">
-                        {overview.constructions.map((c, i) => {
-                            const saved = progress[mateProgressId(c.code)];
-                            const done = saved?.completed;
-                            return (
-                                <li key={c.code}>
-                                    {c.available > 0 ? (
-                                        <Link to={`/learn/mates/${c.code}`} data-testid={`mates-item-${c.code}`}
-                                              className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
-                                            <span>{i + 1}. {themeText(c.code, 'name', t)}</span>
-                                            {done && <Check size={16} className="text-emerald-400"/>}
-                                        </Link>
-                                    ) : (
-                                        <span className="flex items-center justify-between gap-2 bg-black/20 px-3 py-2 rounded text-boxwood/50"
-                                              data-testid={`mates-item-${c.code}`}>
-                                            {i + 1}. {themeText(c.code, 'name', t)} <span className="text-xs">{t('mateCourse.soon')}</span>
-                                        </span>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ol>
-                    <Link to="/learn/mates/exam" data-testid="mates-exam-link"
-                          className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
-                        <Timer size={16}/> {t('mateCourse.examTitle', {minutes: overview.exam_minutes})}
-                    </Link>
-                    {exam?.exam_score != null && (
-                        <p className="text-sm">{t('mateCourse.examBest', {score: exam.exam_score, total: exam.exam_total ?? overview.exam_size})}</p>
-                    )}
+                    <Section title={t('mateCourse.patterns')} testId="mates-patterns"
+                             beside={<div className="w-40"><ProgressBar value={overview.constructions.filter((c) => completed(c.code)).length}
+                                                                        max={overview.constructions.length} label={t('mateCourse.patterns')} showNumbers/></div>}>
+                        <CardGrid>
+                            {overview.constructions.map((c, i) => (
+                                <PatternCard key={c.code} construction={c} number={i + 1} done={completed(c.code)}/>
+                            ))}
+                        </CardGrid>
+                    </Section>
+                    <Section title={t('mateCourse.examHeading')} testId="mates-exam-section">
+                        <p className="text-sm text-boxwood/80">{t('mateCourse.examIntro')}</p>
+                        <Link to="/learn/mates/exam" data-testid="mates-exam-link"
+                              className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
+                            <Timer size={16}/> {t('mateCourse.examTitle', {minutes: overview.exam_minutes})}
+                        </Link>
+                        {exam?.exam_score != null && (
+                            <p className="text-sm">{t('mateCourse.examBest', {score: exam.exam_score, total: exam.exam_total ?? overview.exam_size})}</p>
+                        )}
+                    </Section>
                 </>
             )}
-        </div>
+        </Page>
     );
 }
 

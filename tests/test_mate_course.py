@@ -52,6 +52,22 @@ async def test_overview_counts_available_tasks(client, token_user_1, back_rank):
     assert [c["code"] for c in body["constructions"]] == list(mate_course.COURSE)
 
 
+async def test_overview_previews_each_pattern_by_the_mate_of_its_first_demonstration(client, token_user_1, back_rank):
+    """
+    Task 48.31: a pattern's card shows the mate of its first demonstration, from the solver's side; a pattern without
+    puzzles has no preview. The demonstration line e8e2 d2d8 e2e8 d8e8 ends with White's rook mating on e8.
+    """
+    previews = {c["code"]: c["preview"] for c in client.get(API, headers=_auth(token_user_1)).json()["constructions"]}
+    assert previews["back_rank_mate"] == {"fen": "4R1k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 3", "color": "white"}
+    assert previews["smothered_mate"] is None
+
+
+def test_mate_position_plays_the_whole_line():
+    board_after = mate_course.mate_position("4r1k1/5ppp/8/8/8/8/3R1PPP/3R2K1 b - - 0 1", ["e8e2", "d2d8", "e2e8", "d8e8"])
+    assert board_after == "4R1k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 3"
+    assert mate_course.mate_position("8/8/8/8/8/8/8/K6k w - - 0 1", []) == "8/8/8/8/8/8/8/K6k w - - 0 1"
+
+
 async def test_course_task_is_solved_without_rating_change(client, token_user_1, back_rank):
     task = client.get(f"{API}/back_rank_mate/0", headers=_auth(token_user_1)).json()
     assert task["course"] == "back_rank_mate" and task["index"] == 0 and task["rating"] == 1000

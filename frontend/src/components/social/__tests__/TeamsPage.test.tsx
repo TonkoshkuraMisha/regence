@@ -4,6 +4,7 @@ import {act, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
+import {setKidModeOn} from '../../../services/kidMode';
 import {TeamsPage} from '../TeamsPage';
 
 const LEAGUE = {season: '2026-11', teams: [{id: 1, name: 'Pawn Storm', members: 3, points: 9, place: 1}]};
@@ -13,6 +14,7 @@ const MINE = {id: 2, name: 'Kings of Rook', season: '2026-11', points: 6,
 beforeEach(() => setToken('jwt'));
 afterEach(() => {
     setToken(null);
+    setKidModeOn(false);
     vi.unstubAllGlobals();
 });
 
@@ -39,6 +41,18 @@ describe('teams', () => {
         expect(JSON.parse(String(post[1].body))).toEqual({name: 'Kings of Rook'});
         expect(await screen.findByTestId('my-team')).toHaveTextContent('captain');
         expect(screen.queryByTestId('join-1')).toBeNull();
+    });
+
+    it('in kid mode a note replaces the creation form the server refuses; joining stays (task 39.171)', async () => {
+        setKidModeOn(true);
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const body = String(url).endsWith('/league') ? LEAGUE : {team: null};
+            return {ok: true, status: 200, json: async () => body} as Response;
+        }));
+        render(<MemoryRouter><TeamsPage/></MemoryRouter>);
+        expect(await screen.findByTestId('team-create-kid-mode')).toHaveTextContent('Kid mode: you cannot create a team');
+        expect(screen.queryByTestId('team-create')).toBeNull();
+        expect(await screen.findByTestId('join-1')).toBeInTheDocument();
     });
 
     it("another team's name can be reported, one's own cannot (task 46.2)", async () => {

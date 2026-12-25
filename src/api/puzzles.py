@@ -253,7 +253,7 @@ async def drills_records(user: User = Depends(get_current_user), db: AsyncSessio
 
 @router.get("/course/mates", response_model=None)
 async def mate_course(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
-    """The mating-pattern course (task 14.6): patterns in order and the number of puzzles for each."""
+    """The mating-pattern course (task 14.6): patterns in order, the number of puzzles and the card's preview of each."""
     return await mate_course_service.overview(db)
 
 

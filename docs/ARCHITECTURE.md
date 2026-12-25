@@ -575,7 +575,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Own mistakes** (`personal_puzzles.py`): from the review of one's own games, with repetition after 1, 3, 7 and 21
   days.
 - **Defence** (`defense_drills.py`), **generator exercises** (`drill_generator.py`, `generated_drills.py` — positions
-  are built from a seed and verified by exhaustive search), **mating patterns** (`mate_course.py`, `mate_patterns.py`),
+  are built from a seed and verified by exhaustive search), **mating patterns** (`mate_course.py`, `mate_patterns.py`;
+  the course overview gives each pattern's card the mate of its first demonstration, task 48.31),
   **"Guess the master's move"** (`guess.py`, position selection — `guess_selection.py`), **miniatures** and
   **"Recognise the structure"**.
 - **"Plan in this position"** (trainer `position_plan`, 27.9): a prepared set `frontend/src/content/positionPlans.json`
@@ -608,14 +609,17 @@ For each section: what it does → files → where the data comes from → how i
 - **Lessons** are client data files: `frontend/src/content/lessons/*.json` (format — `format.ts`, validation —
   `validate.ts`, the course list — `courses.json`), components — `components/learn/`. The server stores only progress
   (`lesson_progress`). The legality of the lessons' moves is checked by a client test, the answers are checked against
-  the engine by `scripts/verify_lessons.py`.
+  the engine by `scripts/verify_lessons.py`. The School page shows every lesson as a position card with the lesson's
+  first position (`lessonPreview` in `format.ts`, task 48.31), so `validate.ts` refuses a lesson without any position.
 - **The Grand Course** (`content/supercourse.ts`, concept — `docs/RESEARCH.md#the-big-course-a-single-study-program-design-15112026`): levels 0–5 by rank and
   branch; a course step leads into an already existing section. A "game with stops" step opens one master game of the
   classics collection (`{kind: 'classics', id}` → `/learn/classics/<id>`) and is credited by its `classics-<id>`
   progress record once the game is played to the end. A "demo" step (`{kind: 'classics', id, demo: true}` →
   `/learn/classics/<id>?stops=off`) opens the same game without questions and is credited the same way. Games of the
   collection are built by `scripts/build_classics.py`: from the champions' archive, or chosen ones from the game library
-  (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection.
+  (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection. The collection
+  page `/learn/classics` shows the games by century (`CLASSIC_ERAS`, `eraOf`) as position cards with the position of each
+  game's first stop, from the side to move there (`firstStopPreview`, `content/classics/index.ts`, task 48.31).
   Level exams — `level_exam.py`, diagnostics — `exam.py`.
   **Auto-credit:** `GET /learn/course-progress` (`src/services/course_progress.py`) collects what has been done against
   the standards (`lesson_progress` records, the `theme_progress` theme steps, `trainer_results` attempts, `exam_results`
@@ -749,7 +753,11 @@ For each section: what it does → files → where the data comes from → how i
   Kid mode turned on for a student already in clubs puts every membership back on the guardian's consent, whoever the
   coach (task 39.165: `clubs.hold_for_kid_mode`, in the switch's transaction; a join at that moment reads kid mode under
   the player's row lock). The letters go to the address the switch left, or, when a guardian code set with it forgot that
-  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`). **The table for the club's own website** (task 41.34,
+  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`).
+  The player's list shows the waiting memberships apart (`GET /clubs` `pending`, task 39.173), and
+  `POST /clubs/{id}/rejoin` acts on the player's own one: in kid mode a new letter, whoever the coach; with kid mode off
+  the membership becomes real. It never adds a membership. The join locks the membership row after the player's row,
+  so a parallel withdrawal waits instead of failing it. **The table for the club's own website** (task 41.34,
   `club_table.py`): the coach makes a key (`clubs.table_key_hash` keeps only its SHA-256; shown once, replace/revoke), the
   site asks `GET /api/v1/public/clubs/{club_id}/table` with `X-Club-Key` and gets names, the four ratings and the games
   and W/D/L of 30 days; a child is in it only with `club_members.table_consent_at` - the guardian's e-mailed link
