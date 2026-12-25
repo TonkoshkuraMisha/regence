@@ -10,6 +10,7 @@ import {Badge, Button, ButtonLink, buttonClasses, Card, EmptyState, MiniDiagram,
 import {DesignGallery} from '../../DesignGallery';
 import {setLanguage} from '../../../i18n';
 import {setDevicePixelRatio} from '../../../test/devicePixelRatio';
+import {SQUARE_DOT_CLASS, SQUARE_TINT_CLASS} from '../squareMarks';
 
 describe('buttons', () => {
     it('the kind and size give their own classes; a link looks the same', () => {
@@ -29,6 +30,7 @@ describe('cards', () => {
             <Card to="/learn" title="link" testId="c1"/>
             <Card onClick={onClick} title="button" testId="c2" badge={<Badge tone="success">ok</Badge>}/>
             <Card title="plain" testId="c3" footer={<span>foot</span>}/>
+            <Card to="/workout" title="main" variant="hero" headingLevel={2} testId="c4"/>
         </MemoryRouter>);
         expect(screen.getByTestId('c1').tagName).toBe('A');
         expect(screen.getByTestId('c1')).toHaveAttribute('href', '/learn');
@@ -37,6 +39,26 @@ describe('cards', () => {
         expect(screen.getByTestId('c2')).toHaveTextContent('ok');
         expect(screen.getByTestId('c3').tagName).toBe('DIV');
         expect(screen.getByTestId('c3')).toHaveTextContent('foot');
+        // A page's main card right under the page title takes a second-level heading; the others keep the third level.
+        expect(screen.getByRole('heading', {level: 2, name: 'main'})).toBeInTheDocument();
+        expect(screen.getByRole('heading', {level: 3, name: 'plain'})).toBeInTheDocument();
+    });
+
+    it('a card compact on a phone hides its icon and keeps three lines of its description there (visual step 19)', () => {
+        render(<MemoryRouter>
+            <Card to="/programs" title="Programmes" description="Eight-week routes" icon={<span data-testid="icon-compact"/>} compactOnPhone testId="c1"/>
+            <Card to="/exam" title="Exam" description="Ten tests" icon={<span data-testid="icon-full"/>} testId="c2"/>
+        </MemoryRouter>);
+        expect(screen.getByTestId('icon-compact').parentElement).toHaveClass('hidden', 'sm:block');
+        expect(screen.getByText('Eight-week routes')).toHaveClass('line-clamp-3', 'sm:line-clamp-none');
+        expect(screen.getByTestId('c1')).toHaveClass('p-3', 'sm:p-4');
+        // A word longer than the phone's line stays whole there, as the old section cards had it.
+        expect(screen.getByRole('heading', {name: 'Programmes'})).toHaveClass('break-normal', 'sm:break-words');
+        // A regular card keeps its icon and its whole description at every width.
+        expect(screen.getByTestId('icon-full').parentElement).not.toHaveClass('hidden');
+        expect(screen.getByText('Ten tests')).not.toHaveClass('line-clamp-3');
+        expect(screen.getByTestId('c2')).toHaveClass('p-4');
+        expect(screen.getByRole('heading', {name: 'Exam'})).toHaveClass('break-words');
     });
 });
 
@@ -110,6 +132,76 @@ describe('mini diagram and position card', () => {
         expect(caption).toHaveTextContent('Setup 7 of 20');
         expect(caption.className).not.toContain('hidden');
         expect(screen.getByText('Mate in 12').className).toContain('hidden sm:block');
+    });
+
+    it("draws a trainer's board without kings only when asked, and only a well-formed one", () => {
+        // A lone knight: chess.js refuses a position without kings, so a trainer's board says it has none (task 48.31).
+        const KNIGHT_E4 = '8/8/8/8/4N3/8/8/8 w - - 0 1';
+        const {rerender} = render(<MiniDiagram fen={KNIGHT_E4}/>);
+        expect(screen.queryByTestId('mini-diagram')).toBeNull();
+        rerender(<MiniDiagram fen={KNIGHT_E4} kingless/>);
+        expect(squares()).toHaveLength(64);
+        expect(squares()[4 * 8 + 4].querySelector('img')).not.toBeNull();
+        expect(squares().filter((square) => square.querySelector('img'))).toHaveLength(1);
+        // Still never a broken board: a rank of nine squares, or of seven, draws nothing.
+        rerender(<MiniDiagram fen="8/8/8/8/4N4/8/8/8 w - - 0 1" kingless/>);
+        expect(screen.queryByTestId('mini-diagram')).toBeNull();
+        rerender(<MiniDiagram fen="8/8/8/8/4N2/8/8/8 w - - 0 1" kingless/>);
+        expect(screen.queryByTestId('mini-diagram')).toBeNull();
+        rerender(<MiniDiagram fen="not a position" kingless/>);
+        expect(screen.queryByTestId('mini-diagram')).toBeNull();
+    });
+
+    it("marks the exercise's squares where its board marks them, from either side", () => {
+        const {rerender} = render(<MiniDiagram fen={ROOK_A1} highlights={['a1']} dots={['d5']} stars={['h8', 'e1']}/>);
+        // a1 is bottom left from White's side: the highlight lies on the rook's square.
+        expect(squares()[56]).toContainElement(screen.getByTestId('mini-diagram-highlight-a1'));
+        expect(squares()[7]).toContainElement(screen.getByTestId('mini-diagram-star-h8'));
+        // d5 is the fourth row from the top, the fourth column: a coordinate drill's dot.
+        expect(squares()[27]).toContainElement(screen.getByTestId('mini-diagram-dot-d5'));
+        // The marks are the drill boards' own (ui/squareMarks.ts), and the piece stands over its square's tint, as there.
+        expect(screen.getByTestId('mini-diagram-highlight-a1')).toHaveClass(...SQUARE_TINT_CLASS.split(' '));
+        expect(screen.getByTestId('mini-diagram-dot-d5')).toHaveClass(...SQUARE_DOT_CLASS.split(' '));
+        const rook = squares()[56].querySelector('img');
+        expect(rook).toHaveClass('relative');
+        expect(screen.getByTestId('mini-diagram-highlight-a1').compareDocumentPosition(rook!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        // A star beside a piece (the king on e1) is a corner sign, smaller than on an empty square.
+        const empty = Number.parseFloat(screen.getByTestId('mini-diagram-star-h8').style.fontSize);
+        const beside = Number.parseFloat(screen.getByTestId('mini-diagram-star-e1').style.fontSize);
+        expect(beside).toBeLessThan(empty);
+        rerender(<MiniDiagram fen={ROOK_A1} orientation="black" highlights={['a1']} dots={['d5']} stars={['h8']}/>);
+        expect(squares()[7]).toContainElement(screen.getByTestId('mini-diagram-highlight-a1'));
+        expect(squares()[56]).toContainElement(screen.getByTestId('mini-diagram-star-h8'));
+        // From Black's side d5 is the fifth row from the top, the fifth column.
+        expect(squares()[36]).toContainElement(screen.getByTestId('mini-diagram-dot-d5'));
+    });
+
+    it('a card without a position keeps the diagram\'s place: the emblem, or an empty place while it loads', () => {
+        const {rerender} = render(<MemoryRouter>
+            <PositionCard emblem={<span data-testid="emblem"/>} title="Square colour" to="/train/coord_color" action="Start" testId="pc"/>
+        </MemoryRouter>);
+        const slot = within(screen.getByTestId('pc')).getByTestId('diagram-slot');
+        expect(slot).toContainElement(screen.getByTestId('emblem'));
+        expect(within(screen.getByTestId('pc')).queryByTestId('mini-diagram')).toBeNull();
+        rerender(<MemoryRouter>
+            <PositionCard title="Blindfold" to="/train/blind_move" action="Start" testId="pc"/>
+        </MemoryRouter>);
+        expect(within(screen.getByTestId('pc')).getByTestId('diagram-slot')).toBeEmptyDOMElement();
+    });
+
+    it('the empty place is exactly as large as the diagram that replaces it', () => {
+        setDevicePixelRatio(1.25);
+        try {
+            const {rerender} = render(<MemoryRouter><PositionCard title="t" to="/x" action="a" testId="pc"/></MemoryRouter>);
+            const slot = screen.getByTestId('diagram-slot');
+            const place = [slot.style.width, slot.style.height, slot.style.borderWidth];
+            rerender(<MemoryRouter><PositionCard fen={ROOK_A1} title="t" to="/x" action="a" testId="pc"/></MemoryRouter>);
+            const diagram = screen.getByTestId('mini-diagram');
+            expect([diagram.style.width, diagram.style.height, diagram.style.borderWidth]).toEqual(place);
+            expect(slot).toHaveClass('box-content');
+        } finally {
+            setDevicePixelRatio(1);
+        }
     });
 });
 
