@@ -1449,6 +1449,16 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 25.12.2026 - A count fed by asynchronous work is claimed item by item, never by a high-water mark. A historical
+  bot counts a regular rival's mistakes from the reviews of their games, and it kept one mark per bot-player pair,
+  the highest game counted. A review that finished after a later game's (retried after a busy engine or a failed
+  start) was never counted, and two reviews at once did `row.errors += 1` on the same row, so one count was lost
+  (cold audit 25.12, task 39.178). The rule that should have caught it: "check, then write" without atomicity, from
+  the ten bug classes. The check was the mark, the write a read-modify-write, and the queue's retries make reviews
+  finish in any order. Each counted game now claims its own row (`bot_rival_error_games`, an insert that ignores a
+  duplicate, in the counts' transaction), and the counts are atomic increments in one order. Guard:
+  `tests/integration/test_rival_errors_races.py` (a held claim, a rollback, parallel reviews on a real PostgreSQL),
+  `tests/test_bot_memory.py` (reviews out of order, the old mark's floor, a failure after the claim).
 - 25.12.2026 - A fallback answer is shown, never stored as the real one. When the installed Stockfish did not start
   (`EngineUnavailableError`: a failed spawn under memory pressure, a pool closed by a stopping worker), a game review
   fell back to the static evaluator so the player still got one, and that review was stored in `games.analysis_json`
