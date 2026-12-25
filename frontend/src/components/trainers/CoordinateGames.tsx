@@ -10,6 +10,12 @@ import {FILES, coordQuestion, isCorrect, levelToOptions} from '../../trainers/co
 import type {CoordOptions, CoordTrainer} from '../../trainers/coordinates';
 import {ReservedSlot} from '../ReservedSlot';
 import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
+import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
+import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
+import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
+
+/** The board's border (border-2), CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
+const COORD_BOARD_BORDER_PX = 2;
 
 /** Game props: trainer kind, level (encodes the attempt settings), seed and onFinish(score, mistakes). */
 interface Props {
@@ -26,11 +32,19 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
     const theme = boardThemeOf(getSavedBoardThemeKey());
     const ranks = options.side === 'white' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
     const files = options.side === 'white' ? [...FILES] : [...FILES].reverse();
-    // No taller than the free window height (useBoardHeightFit), like every board.
+    // No taller than the free window height (useBoardHeightFit), like every board; within its room the squares are whole
+    // device pixels (ui/boardGeometry.ts), which the room measured by hooks/useBoardRoom.ts makes possible.
     const [heightFit, boardRef] = useBoardHeightFit();
+    const devicePixelRatio = useDevicePixelRatio();
+    const [roomRef, roomPx] = useBoardRoom();
+    const squares = roomPx === null ? null : squareGridIn(roomPx, devicePixelRatio, COORD_BOARD_BORDER_PX);
     return (
-        <div ref={boardRef} style={heightFit === null ? undefined : {maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
-             className="grid grid-cols-8 w-full max-w-[420px] aspect-square rounded overflow-hidden border-2 border-black/60 select-none"
+        <div ref={roomRef}
+             style={heightFit === null ? BOARD_ROOM_STYLE : {...BOARD_ROOM_STYLE, maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
+             className="w-full max-w-[420px]">
+        <div ref={boardRef}
+             style={squares ? framedSquaresStyle(squares) : undefined}
+             className={`grid grid-cols-8 grid-rows-8 rounded overflow-hidden border-2 border-black/60 select-none ${squares ? '' : 'w-full aspect-square'}`}
              data-testid="coord-board">
             {ranks.flatMap((rank) => files.map((file) => {
                 const square = `${file}${rank}`;
@@ -52,6 +66,7 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
                     </button>
                 );
             }))}
+        </div>
         </div>
     );
 }

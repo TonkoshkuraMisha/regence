@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {Chess} from 'chess.js';
 import type {ClassicGame} from '../index';
-import {CLASSIC_IDS, loadClassic, scoreStop} from '../index';
+import {CLASSIC_IDS, eraOf, firstStopPreview, loadClassic, scoreStop} from '../index';
 
 const DIR = join(__dirname, '..');
 const GAMES: ClassicGame[] = readdirSync(DIR).filter((f) => f.endsWith('.json'))
@@ -59,5 +59,34 @@ describe('master games with explanations', () => {
         expect(await loadClassic('__proto__')).toBeNull();
         expect(await loadClassic('no-such-game-1900')).toBeNull();
         expect((await loadClassic(CLASSIC_IDS[0]))?.id).toBe(CLASSIC_IDS[0]);
+    });
+});
+
+describe('the collection page: parts by century, the first stop on the card (task 48.31)', () => {
+    it('a game goes to its century, counted strictly; a game without a year or outside the parts to none', () => {
+        expect(eraOf({year: '1851'})).toBe('century19');
+        expect(eraOf({year: '1900'})).toBe('century19');
+        expect(eraOf({year: '1901'})).toBe('century20');
+        expect(eraOf({year: '2000'})).toBe('century20');
+        expect(eraOf({year: '2001'})).toBe('century21');
+        expect(eraOf({year: null})).toBeUndefined();
+        expect(eraOf({year: '2101'})).toBeUndefined();
+    });
+
+    for (const game of GAMES) {
+        it(`${game.id}: a part, and the card's position is the one before the first stop, from the side to move`, () => {
+            expect(eraOf(game)).toBeDefined();
+            const preview = firstStopPreview(game);
+            expect(preview).toBeDefined();
+            const position = new Chess(preview!.fen);
+            expect(position.turn()).toBe(preview!.orientation === 'white' ? 'w' : 'b');
+            // The master's move at the first stop is legal there: the card shows the stop's own position.
+            const uci = game.stops[0].move;
+            expect(() => position.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]})).not.toThrow();
+        });
+    }
+
+    it('a game without stops has no card position', () => {
+        expect(firstStopPreview({moves: GAMES[0].moves, stops: []})).toBeUndefined();
     });
 });

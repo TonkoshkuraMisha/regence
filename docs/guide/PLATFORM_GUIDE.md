@@ -140,7 +140,9 @@ On **Play → New game** (`/`):
   strip or the quarter is remembered for your next visit. A day not yet played does not break the run; the day changes
   at 00:00 UTC. The calendar hides while a game is on and while your own challenge waits; the whole year is in your profile.
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
-  rated or casual. Click a challenge to accept it.
+  rated or casual. Click a challenge to accept it. A signed-in player sees on each rated challenge what accepting
+  would change their rating by: win / draw / loss, such as **+11/+1/-9**. Hold the pointer over the numbers to read them
+  in words. The site works them out by the same rule it applies when the game ends.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
   lobby. If nobody takes it within 30 seconds, the card of your challenge offers a bot instead (the challenge is then
   withdrawn).
@@ -245,10 +247,31 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 - **The big course** (`/learn/course`): one programme from the rules to master level, levels 0-5 by branch. Steps
   lead into the right section and are credited automatically when you complete them; level exams confirm a level.
+  Every module is a card with the position of its first exercise (a click on it opens that exercise) and a button that
+  leads to the first step you have not done yet: **Start**, **Continue**, or **Go through again** for a module you have
+  passed.
 - **Chess basics, mating patterns, endgame trainer, master games explained** - lessons with questions on the board.
   The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
   its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
-  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**.
+  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**. Among the exercises
+  are the classic positions every player meets: triangulation, queen against a pawn on the seventh, the rook-ending
+  defences (on the last rank, on the short side, from the front), the rule of five, the Centurini position, queen
+  against rook, and rook and bishop against rook. In some defences the attacker starts: the computer makes the first
+  move, then you hold the draw.
+  The mating patterns course (`/learn/mates`) shows each of its twenty patterns as a card with the mate it is named for
+  (from its first demonstration, seen from the side that mates), a one-line description and the number of puzzles, with
+  a bar of the completed patterns; the final test has its own part below.
+  The School page (`/learn`) lists its lessons by course: each course shows a bar of the lessons you completed, and each
+  lesson is a card with its first position, a one-line summary, your exam result and a **Start**, **Continue** or
+  **Go through again** button.
+  The master games collection (`/learn/classics`) groups its games by century. Each game is a card with the position of
+  its first "what would you play?" stop, seen from the side to move, the players, the event, year and result, and the
+  number of stops.
+  Once every section of the chess basics is completed, the basics page offers **Get your certificate**: a certificate
+  with your nick, the sections and the day you completed the last one, to save as a picture or print.
+- **Chess terms** (`/learn/glossary`) - fork, pin, opposition, zugzwang and about forty other words of chess, each
+  explained in a few lines, in four parts: rules, tactics, strategy and endgame, alphabetically. Each term names the
+  lessons that teach it. Under the steps of a lesson, **Terms of this lesson** opens a term's explanation right there.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
@@ -461,15 +484,20 @@ timed puzzles, teams, the lobby, a joint review room and a club's student list (
 stranger cannot attach the child's game in progress. In a joint review room the child sees no chat and reads the host's
 question text only from a host the child follows - from anyone else the question shows as "Choose an answer" with
 numbered options, and the child can still answer it. A room holds at most 100 players at once. Only the guardian code turns kid mode off. A child cannot open a
-club or create a team (their names and texts are read by everyone), but can join them. If a coach's account is put into
-kid mode, the club leaves the catalogue, players the child does not follow see the coach as "Hidden player", no
+club or create a team (their names and texts are read by everyone), but can join them: the clubs and teams pages show
+a short note in place of those forms. If a coach's account is put into kid mode, the club leaves the catalogue, the
+coach's club page shows a note in place of the homework form and of the name, description and listing fields
+(replacing the invite code, removing a student and disbanding the club stay), players the child does not follow see the coach as "Hidden player", no
 description and homework without its title and note (the exercises stay), and the invite link, like a guardian's
 consent, lets in only the players the child follows. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
 the child. If kid mode is turned on for an account that is already in clubs, the child leaves every club at once, whoever
 the coach, until the guardian agrees again by the link in a letter for each club; with a new guardian code the letters
-come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
+come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. The clubs
+page lists such clubs under "Waiting for the guardian's consent". From there a child sends the guardian the letter again
+(also for a club whose coach the site has not checked), and a player whose kid mode is off comes back with one button.
+Either can withdraw the request. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
 (Settings → E-mail), and signing a child up with Google does not take the child's Google address. Setting a guardian
 code on an existing account unlinks the address linked before it (the child may have linked their own); the guardian
 then links theirs with the code. A forgotten guardian

@@ -335,11 +335,19 @@ const request = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/puz
  * Mate pattern course (task 14.6): patterns in course order and the number of puzzles found for each;
  * tasks — how many puzzles per pattern the player goes through, exam_size and exam_minutes — size and time of the final test.
  */
+/** A pattern of the mating course: how many puzzles it has and its card's preview (task 48.31). */
+export interface MateConstruction {
+    code: string;
+    available: number;
+    /** The mate of the pattern's first demonstration and the solver's colour, the side at the bottom; null: no puzzles yet. */
+    preview: { fen: string; color: 'white' | 'black' } | null;
+}
+
 export interface MateCourseOverview {
     tasks: number;
     exam_size: number;
     exam_minutes: number;
-    constructions: { code: string; available: number }[];
+    constructions: MateConstruction[];
 }
 
 /** Plan of the course's final test: puzzles of different patterns (theme and puzzle number within its set). */

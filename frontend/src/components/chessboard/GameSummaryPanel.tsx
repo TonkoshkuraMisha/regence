@@ -10,6 +10,7 @@
 // Also shown: the player's new rating and its change (a rated game against a human: the game_over event, passed by
 // Chessboard) and the evaluation graph of the review (chartPoints of the game viewer); a click on the graph or the
 // "full review" link opens /game/{id}.
+// The "Club coach" cards are a chunk of their own (task 48.10, see loadCoachCards below).
 
 import {useEffect, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
@@ -21,12 +22,29 @@ import {analysisApi} from '../../services/analysis';
 import {coachText} from '../../services/coach';
 import {isSummaryKind} from '../../services/gameSummary';
 import {formatRatingDelta} from '../../services/profile';
-import {CoachCards} from './CoachCards';
+import {quietFailure} from '../../services/failures';
 import {EvalChart} from '../gameViewer/AnalysisSummary';
 import {chartPoints} from '../gameViewer/viewerModel';
 import type {FullGameAnalysisReport, MoveEvaluationItem} from '../gameViewer/viewerModel';
 import {buttonClasses} from '../ui/Button';
+import {lazyOptional} from '../ui/lazyOptional';
 import {otherColor} from './boardUtils';
+
+// The "Club coach" cards come from the server after the game, so they are a chunk of their own (task 48.10): with the
+// Grand Course data and the puzzle board they need, they were about 9.5 KB of the board's first load, which stood 0.1 KB
+// under its budget. The board fetches the chunk when a game starts (preloadCoachCards), so it is there when the game ends
+// even if a release replaces the files meanwhile. A download that fails never takes the result panel with it: the cards
+// are not shown, as when their own request fails (lazyOptional).
+const loadCoachCards = () => import('./CoachCards');
+const CoachCards = lazyOptional(loadCoachCards, (module) => module.CoachCards);
+
+/**
+ * Fetches the "Club coach" chunk ahead of the game's end. A failure is caught here - the end of the game asks again -
+ * though in the built client Vite's preload error still lets staleBundle.ts reload the page once (task 39.176).
+ */
+export function preloadCoachCards(): void {
+    loadCoachCards().catch(quietFailure('after-game cards preload'));
+}
 
 type Report = FullGameAnalysisReport;
 type ReportMove = MoveEvaluationItem;

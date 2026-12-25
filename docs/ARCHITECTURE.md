@@ -243,7 +243,10 @@ For each section: what it does → files → where the data comes from → how i
   time goes to the opponent, the `games.hourglass` flag), Fischer random chess. Fair pairing (task 35.14): players
   blocked either way are never paired (auto-matching, accepting a lobby challenge, an invitation link -
   `challenge_closed`); a waiting challenge's rating window widens with its wait (`matchmaking_rules.py`: +50 per 10 s,
-  at most +500); colours come from `Matchmaker.rng` (a seeded source in tests).
+  at most +500); colours come from `Matchmaker.rng` (a seeded source in tests). A signed-in viewer's lobby rows carry
+  the stakes of each rated challenge of another player - their change for a win, a draw and a loss
+  (`rating.rating_stakes` over the same `calculate_new_ratings` the finished game applies, `matchmaker.add_lobby_stakes`,
+  after the kid-mode masking, task 53.13).
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
@@ -350,6 +353,8 @@ For each section: what it does → files → where the data comes from → how i
   `.env`, not in git — task 41.17). Below the review threshold — only a review request to the moderator: the automation never sets `is_cheater` (task 35.5, owner decision 7.5). The flag is a moderator's
   `mark_cheater` decision with a written reason (`src/services/moderation.py`); every decision lands in the append-only
   audit log `moderation_actions` (who, what, when, why; `GET /moderation/log`), and the player may file an appeal.
+  The flag also withdraws the player's rated lobby challenge (`matchmaker.withdraw_rated_challenge`, after the commit):
+  published before the flag, it would show "rated" while its game starts casual; a casual challenge stays.
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
@@ -383,6 +388,11 @@ For each section: what it does → files → where the data comes from → how i
   decision 7.7): every new game gets a random short `games.public_id` (`src/core/public_ids.py`); the route
   `/game/:ref` (`SiteGameRoute.tsx`) resolves an old numeric or a new public id (`GET /profile/games/ref/{ref}`), shows
   the public one in the address bar and gives the viewer the numeric id; message attachments accept both.
+- **The stored review.** `games.analysis_json` (and `imported_games.analysis_json`) holds the engine's review wherever
+  an engine is installed. When the installed engine does not start, the review falls back to the static evaluator so a
+  player who asked still gets one, but that review is never stored, a stored one is recomputed, and the background
+  review retries like a busy pool instead of building personal puzzles from it (`analysis_service.is_fallback_review`,
+  task 39.177; a guard test checks every writer of the column).
 - **Where the text comes from.** The server returns facts: the motif code, fields, pieces, the template key. The client
   assembles the sentence from the `coach.*` catalog. The detector's main principle: a false explanation is worse than
   silence.
@@ -392,8 +402,8 @@ For each section: what it does → files → where the data comes from → how i
   ready parts without the engine (`src/services/coach_cards.py`, `GET /learn/after-game/{id}`: the `personal_puzzles`
   table, the player's repertoires); the client picks the course module for the theme (`services/coachCards.ts`, data in
   `content/supercourse.ts`).
-- **Tests.** `analysis_service`, `mentor_motifs`, `mentor_pins`, `positional`, `coach`, `coach_mode`, `game_summary`,
-  `coach_cards`; client — `CoachCards.test.tsx`.
+- **Tests.** `analysis_service`, `review_engine_start`, `mentor_motifs`, `mentor_pins`, `positional`, `coach`,
+  `coach_mode`, `game_summary`, `coach_cards`; client — `CoachCards.test.tsx`.
 
 ### 4.6. Bots
 
@@ -575,7 +585,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Own mistakes** (`personal_puzzles.py`): from the review of one's own games, with repetition after 1, 3, 7 and 21
   days.
 - **Defence** (`defense_drills.py`), **generator exercises** (`drill_generator.py`, `generated_drills.py` — positions
-  are built from a seed and verified by exhaustive search), **mating patterns** (`mate_course.py`, `mate_patterns.py`),
+  are built from a seed and verified by exhaustive search), **mating patterns** (`mate_course.py`, `mate_patterns.py`;
+  the course overview gives each pattern's card the mate of its first demonstration, task 48.31),
   **"Guess the master's move"** (`guess.py`, position selection — `guess_selection.py`), **miniatures** and
   **"Recognise the structure"**.
 - **"Plan in this position"** (trainer `position_plan`, 27.9): a prepared set `frontend/src/content/positionPlans.json`
@@ -590,7 +601,10 @@ For each section: what it does → files → where the data comes from → how i
   (`components/learn/EndgameTrainer.tsx`). The School's catalogue `/learn/endgames` shows each exercise once as a position
   card (`ui/PositionCard.tsx`: the diagram from the player's side, the task, a labelled button; owner request of 24.12) in
   three subsections: the must-know positions by stage (`content/mustKnow.ts`), more exercises by goal, and the studies to
-  win and to draw. Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
+  win and to draw. Each exercise carries its result for the player's side (`result`), read from the tablebases by
+  `scripts/build_endgames.py`, which refuses a position of more than seven pieces (the tablebase lookup's limit); in a
+  defence where the attacker starts the player's side is not the side to move, and `EndgamePlay` asks for the computer's
+  first move before the player's (task 53.1). Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
   answers cached in Redis): the verdict on the player's move and the computer's reply at the chosen level - picked
   from the tablebase's move list by `src/services/endgame_opponent.py` (the best move with the level's probability,
   else another of the same result; no engine time). The mating trainer leaves the 50-move rule out (`ignore_fifty`).
@@ -608,14 +622,32 @@ For each section: what it does → files → where the data comes from → how i
 - **Lessons** are client data files: `frontend/src/content/lessons/*.json` (format — `format.ts`, validation —
   `validate.ts`, the course list — `courses.json`), components — `components/learn/`. The server stores only progress
   (`lesson_progress`). The legality of the lessons' moves is checked by a client test, the answers are checked against
-  the engine by `scripts/verify_lessons.py`.
+  the engine by `scripts/verify_lessons.py`. The School page shows every lesson as a position card with the lesson's
+  first position (`lessonPreview` in `format.ts`, task 48.31), so `validate.ts` refuses a lesson without any position.
+  A progress row carries the moment the lesson was first completed
+  (`completed_at`): the chess basics certificate (`/learn/basics/certificate`, `components/learn/BasicsCertificate.tsx`,
+  rules — `content/basics/certificate.ts`, task 53.8) is earned once every basics section is completed and dated by the
+  last of them. It and the tournament diploma share one award sheet (`components/ui/AwardFrame.tsx`); the certificate
+  names only the nick.
+  The glossary of chess terms (`/learn/glossary`, `components/learn/GlossaryPage.tsx`, task 53.15) is one registry,
+  `content/glossary.ts`: a row per term with its part (rules, tactics, strategy, endgame) and the lessons and basics
+  sections that teach it. A term that is a puzzle theme takes the theme's name and explanation (catalogue `themes.*`),
+  so a term reads the same across the site; the others keep their texts in `content/glossaryTexts.json` (content of
+  the lazy section, out of the first-load catalogue). The lesson player shows a lesson's terms under its steps
+  (`LessonTerms.tsx`), each opening in place with a link to `#term-<id>` on the page.
 - **The Grand Course** (`content/supercourse.ts`, concept — `docs/RESEARCH.md#the-big-course-a-single-study-program-design-15112026`): levels 0–5 by rank and
   branch; a course step leads into an already existing section. A "game with stops" step opens one master game of the
   classics collection (`{kind: 'classics', id}` → `/learn/classics/<id>`) and is credited by its `classics-<id>`
   progress record once the game is played to the end. A "demo" step (`{kind: 'classics', id, demo: true}` →
   `/learn/classics/<id>?stops=off`) opens the same game without questions and is credited the same way. Games of the
   collection are built by `scripts/build_classics.py`: from the champions' archive, or chosen ones from the game library
-  (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection.
+  (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection. The collection
+  page `/learn/classics` shows the games by century (`CLASSIC_ERAS`, `eraOf`) as position cards with the position of each
+  game's first stop, from the side to move there (`firstStopPreview`, `content/classics/index.ts`, task 48.31).
+  The course page `/learn/course` draws every module as a card (`content/courseCards.ts`, task 48.31): the diagram of its
+  first step with a position (a lesson's first position, a basics section's first level, an endgame exercise's start
+  from the solver's side; a click opens that step) and a button to the first step not done yet - Start, Continue, or Go
+  through again for a done module; a topic without puzzles yet is skipped. Two cards stand in a row from a laptop width.
   Level exams — `level_exam.py`, diagnostics — `exam.py`.
   **Auto-credit:** `GET /learn/course-progress` (`src/services/course_progress.py`) collects what has been done against
   the standards (`lesson_progress` records, the `theme_progress` theme steps, `trainer_results` attempts, `exam_results`
@@ -623,7 +655,8 @@ For each section: what it does → files → where the data comes from → how i
   itself. Only modules without verifiable steps are marked manually.
 - **Personal coach:** the skill map (`skills.py`), the daily warm-up (`workout.py`, the reminder is a beat task at 16:00
   UTC), training programmes (`content/programs.ts`). There are no new tables: everything is computed from data already
-  collected.
+  collected. The skill map's endgame total is counted from the client's content (`endgame_steps`: every endgame trainer
+  exercise and every school lesson whose id starts with `endgame-`, a shared progress id once), not written by hand.
 - **Tests.** `learn_progress`, `course_progress`, `exam`, `level_exams`, `skills`, `workout`; client —
   `courseProgress.test.ts`, `SupercoursePage.test.tsx`; browser — `e2e/course-library.e2e.ts`.
 
@@ -749,7 +782,11 @@ For each section: what it does → files → where the data comes from → how i
   Kid mode turned on for a student already in clubs puts every membership back on the guardian's consent, whoever the
   coach (task 39.165: `clubs.hold_for_kid_mode`, in the switch's transaction; a join at that moment reads kid mode under
   the player's row lock). The letters go to the address the switch left, or, when a guardian code set with it forgot that
-  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`). **The table for the club's own website** (task 41.34,
+  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`).
+  The player's list shows the waiting memberships apart (`GET /clubs` `pending`, task 39.173), and
+  `POST /clubs/{id}/rejoin` acts on the player's own one: in kid mode a new letter, whoever the coach; with kid mode off
+  the membership becomes real. It never adds a membership. The join locks the membership row after the player's row,
+  so a parallel withdrawal waits instead of failing it. **The table for the club's own website** (task 41.34,
   `club_table.py`): the coach makes a key (`clubs.table_key_hash` keeps only its SHA-256; shown once, replace/revoke), the
   site asks `GET /api/v1/public/clubs/{club_id}/table` with `X-Club-Key` and gets names, the four ratings and the games
   and W/D/L of 30 days; a child is in it only with `club_members.table_consent_at` - the guardian's e-mailed link
@@ -834,7 +871,10 @@ For each section: what it does → files → where the data comes from → how i
   terms, problem report, and the tournament celebration on the board, which `TournamentGameBar` fetches as soon as it
   shows) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
   is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a
-  caught error through `services/renderErrors.ts`.
+  caught error through `services/renderErrors.ts`. An optional block in a chunk of its own (the "Club coach" cards of the
+  game result, which the board fetches as a game starts) is `components/ui/lazyOptional.tsx`: a chunk that fails to
+  download leaves nothing in its place - as when the block's own request fails - and is reported the same way; an error
+  in the block's code goes up to the page's boundary.
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
   browser's automatic translation replaces text nodes React still holds; the guard keeps `insertBefore` /
   `removeChild` from throwing on such nodes, so a translated page keeps working instead of going blank (task 41.22).
@@ -994,7 +1034,14 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   the real page (`chessboard/hooks/useBoardHeightFit.ts`): the board and the controls under it never need scrolling; the
   side the player sets (slider, stretching by the corner, the saved side) is `chessboard/hooks/useBoardSize.ts`, and the
   bot catalog with the bots' memory of the player is `chessboard/hooks/useBotDirectory.ts` (task 48.13); the
-  layout e2e checks it (`board-cut`). Accessibility (26.3): squares are buttons with a
+  layout e2e checks it (`board-cut`). Within that room every board, the position diagrams too, lays out the largest grid
+  of squares of whole device pixels of the player's screen (`ui/boardGeometry.ts`, the ratio from
+  `hooks/useDevicePixelRatio.ts`): a board whose width comes from its column measures it (`hooks/useBoardRoom.ts`), and
+  the game page and the viewer round down the side they compute; a frame is drawn outside the squares
+  (`framedSquaresStyle`), so no rounding of a border reaches them. A side the page decides alone is a fraction of a
+  device pixel a square (107.5 on a full HD screen), which the browser paints a pixel apart - some ranks a pixel taller
+  than others (owner, 25.12.2026); `e2e/diagram-pixels.e2e.ts` checks the squares of the game, lesson and catalogue boards at 100-175 %, and the UI
+  stand (`frontend/scripts/ui-stand.mjs`) shoots at the real screen scale and lists each board's squares. Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
   the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys
@@ -1023,7 +1070,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `tests/test_spa_routes.py`) and 404 with the app's "not found" page to the rest. `/sitemap.xml` is built by the API
   (`src/services/sitemap.py`, `src/api/sitemap.py`): the public pages, the mate course and the client's content files
   (classic games, endgame exercises, lessons - copied into the API image) in both languages, `lastmod` from the
-  content file's time; `robots.txt` names it.
+  content file's time; `robots.txt` names it. The content readers are shared with the skill map
+  (`src/services/client_content.py`).
 
 ## 7. Rules that must not be broken, and how they are checked
 
@@ -1071,7 +1119,7 @@ components is the `/design` page (it is not in the menu).
 | `Page` + `PageHeader` | Every page. Width: `narrow` — reading and lists (school, rules), `default` — pages with panels (puzzles, tournaments), `wide` — a board with panels (game hall, review). |
 | `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). `beside` puts a slot right next to the heading, read with it: the section's progress bar. |
 | `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `media` a picture stands on the left of the text (a position diagram). |
-| `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. Every square spans the same whole number of device pixels of the player's screen, and so does the frame (`ui/diagramGeometry.ts`, `hooks/useDevicePixelRatio.ts`): at a fractional size the browser paints neighbouring squares a pixel apart. |
+| `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. Every square spans the same whole number of device pixels of the player's screen, and so does the frame (`ui/boardGeometry.ts`, `hooks/useDevicePixelRatio.ts`): at a fractional size the browser paints neighbouring squares a pixel apart. |
 | `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. |
 | `Button`, `ButtonLink` | Actions. `primary` — **one** main action per screen; `secondary` — ordinary ones; `ghost` — secondary ones; `danger` — irreversible ones. |
 | `SegmentedControl` | Modes and filters in a single row instead of a scatter of identical buttons. |

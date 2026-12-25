@@ -91,11 +91,13 @@ const LessonPage = lazy(() => import('./components/learn/LearnPage').then((m) =>
 const GuessPage = lazy(() => import('./components/guess/GuessPage').then((m) => ({default: m.GuessPage})));
 const BasicsPage = lazy(() => import('./components/learn/BasicsPage').then((m) => ({default: m.BasicsPage})));
 const BasicsSectionPage = lazy(() => import('./components/learn/BasicsPage').then((m) => ({default: m.BasicsSectionPage})));
+const BasicsCertificatePage = lazy(() => import('./components/learn/BasicsCertificate').then((m) => ({default: m.BasicsCertificatePage})));
 const MateConstructionPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateConstructionPage})));
 const MateCoursePage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateCoursePage})));
 const MateExamPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateExamPage})));
 const ClassicGamePage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicGamePage})));
 const ClassicsPage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicsPage})));
+const GlossaryPage = lazy(() => import('./components/learn/GlossaryPage').then((m) => ({default: m.GlossaryPage})));
 const EndgamesPage = lazy(() => import('./components/learn/EndgameTrainer').then((m) => ({default: m.EndgamesPage})));
 const EndgameTrainerPage = lazy(() => import('./components/learn/EndgameTrainer').then((m) => ({default: m.EndgameTrainerPage})));
 const ToolsPage = lazy(() => import('./components/tools/ToolsPage').then((m) => ({default: m.ToolsPage})));
@@ -649,12 +651,14 @@ export default function App() {
                     <Route path="/learn" element={<LearnPage/>}/>
                         <Route path="/learn/course" element={<SupercoursePage/>}/>
                         <Route path="/learn/basics" element={<BasicsPage/>}/>
+                        <Route path="/learn/basics/certificate" element={<BasicsCertificatePage/>}/>
                         <Route path="/learn/basics/:sectionId" element={<BasicsSectionPage/>}/>
                         <Route path="/learn/mates" element={<MateCoursePage/>}/>
                         <Route path="/learn/mates/exam" element={<MateExamPage/>}/>
                         <Route path="/learn/mates/:theme" element={<MateConstructionPage/>}/>
                         <Route path="/learn/classics" element={<ClassicsPage/>}/>
                         <Route path="/learn/classics/:gameId" element={<ClassicGamePage/>}/>
+                        <Route path="/learn/glossary" element={<GlossaryPage/>}/>
                         <Route path="/learn/endgames" element={<EndgamesPage/>}/>
                         <Route path="/learn/endgames/:exerciseId" element={<EndgameTrainerPage/>}/>
                         <Route path="/tools" element={<ToolsPage/>}/>

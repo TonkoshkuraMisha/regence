@@ -42,9 +42,9 @@ from src.core.types import JsonObject
 from src.db.redis import create_sync_redis_client
 from src.db.reread_guard import GuardedSession
 from src.services import game_import, mailer, personal_puzzles, position_index, tournament_simulation
-from src.services.analysis_service import analysis_service
+from src.services.analysis_service import analysis_service, is_fallback_review
 from src.services.bots import memory as bot_memory
-from src.services.engine_pool import EngineBusyError, engine_work, light_analysis
+from src.services.engine_pool import EngineBusyError, EngineFailedError, engine_work, light_analysis
 
 # The task is bound to our Celery application explicitly. With @shared_task an API process in which celery_app
 # was never imported published via the default application - to amqp://localhost:5672
@@ -103,7 +103,9 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
     """
     Performs the background computation and caching of a full game analysis after it finishes: first lays the game out
     into the position index, then computes the review (saved to games.analysis_json; a ready one is not recomputed) and from
-    it - personal puzzles from the players' mistakes. Returns the review report.
+    it - personal puzzles from the players' mistakes. Returns the review report. When the installed engine did not
+    start, the static review is not stored and EngineFailedError is raised before puzzles and rival errors, so the task
+    retries like a busy pool (task 39.177).
 
     Each Celery task runs in its own event loop (_run), and asyncpg connections
     are bound to the loop they were created in. The application's global engine with a connection
@@ -125,6 +127,8 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
                 # Not lost: the hourly sweep (index_missed_positions) indexes it again (task 45.20, F-1).
                 logger.exception("Position indexing failed for game %s", game_id)
             report = await analysis_service.analyze_full_game(db, game_id, force=False)
+            if is_fallback_review(report):
+                raise EngineFailedError(f"The engine did not start for the review of game {game_id}")
             # Puzzles from the player's mistakes (task 13.5) - from the ready review; a failure here does not cancel the
             # review.
             try:
@@ -197,7 +201,11 @@ def analyze_game_task(self: "Task[Any, Any]", game_id: int) -> JsonObject:  # no
 
 
 async def _analyze_imported_game_async(imported_id: int) -> int:
-    """A review of a game from another site (task 24.1) and personal puzzles from it; returns the number of new puzzles."""
+    """
+    A review of a game from another site (task 24.1) and personal puzzles from it; returns the number of new puzzles.
+    When the installed engine did not start, EngineFailedError is raised before the puzzles, so the task retries (task
+    39.177).
+    """
     from src.models.imported_game import ImportedGame
 
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
@@ -206,7 +214,9 @@ async def _analyze_imported_game_async(imported_id: int) -> int:
             game = await db.get(ImportedGame, imported_id)
             if game is None:
                 return 0
-            await game_import.analyze(db, game)
+            report = await game_import.analyze(db, game)
+            if is_fallback_review(report):
+                raise EngineFailedError(f"The engine did not start for the review of imported game {imported_id}")
             return await personal_puzzles.extract_for_imported(db, imported_id)
     finally:
         await engine.dispose()

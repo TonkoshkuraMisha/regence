@@ -15,11 +15,16 @@ import type {Cell, Piece} from '../../trainers/boardPuzzles';
 import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
+import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
+import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
+import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 
 /** Piece glyphs on the placement board. */
 const GLYPH: Record<Piece, string> = {Q: '♛', R: '♜', B: '♝', N: '♞'};
 /** File letters for the squares' data-cell attribute. */
 const FILES = 'abcdefgh';
+/** The board's border (border-2), CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
+const GRID_BORDER_PX = 2;
 
 /**
  * A size×size board of buttons. The square label and highlight come from render: bad - a conflict, dim - not covered,
@@ -28,9 +33,18 @@ const FILES = 'abcdefgh';
 function Grid({size, render, onCell}: { size: number; render: (cell: Cell) => { label?: string; tone?: 'bad' | 'dim' | 'hint' | 'last' }; onCell: (cell: Cell) => void }) {
     const theme = boardThemeOf(getSavedBoardThemeKey());
     const rows = Array.from({length: size}, (_, i) => size - 1 - i);
+    // Squares of whole device pixels within the room (ui/boardGeometry.ts, hooks/useBoardRoom.ts), and as many equal rows
+    // as columns: an implicit row took its height from its content, so a row with a piece stood taller than an empty one.
+    const devicePixelRatio = useDevicePixelRatio();
+    const [roomRef, roomPx] = useBoardRoom();
+    const squares = roomPx === null ? null : squareGridIn(roomPx, devicePixelRatio, GRID_BORDER_PX, size);
+    const tracks = `repeat(${size}, minmax(0, 1fr))`;
     return (
-        <div className="grid w-full max-w-[460px] aspect-square rounded overflow-hidden border-2 border-black/60 select-none"
-             style={{gridTemplateColumns: `repeat(${size}, 1fr)`}} data-testid="puzzle-grid">
+        <div ref={roomRef} className="w-full max-w-[460px]" style={BOARD_ROOM_STYLE}>
+        <div className={`grid rounded overflow-hidden border-2 border-black/60 select-none ${squares ? '' : 'w-full aspect-square'}`}
+             style={{gridTemplateColumns: tracks, gridTemplateRows: tracks,
+                 ...(squares ? framedSquaresStyle(squares) : {})}}
+             data-testid="puzzle-grid">
             {rows.flatMap((y) => Array.from({length: size}, (_, x) => {
                 const cell: Cell = [x, y];
                 const {label, tone} = render(cell);
@@ -46,6 +60,7 @@ function Grid({size, render, onCell}: { size: number; render: (cell: Cell) => { 
                     </button>
                 );
             }))}
+        </div>
         </div>
     );
 }

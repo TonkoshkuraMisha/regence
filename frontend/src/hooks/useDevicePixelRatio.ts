@@ -5,7 +5,7 @@
 // is another; the store then reads the new ratio and listens with a query for that one. One query serves every
 // component (a catalogue page draws dozens of diagrams), armed while anyone listens. Without matchMedia (tests, very old
 // browsers) the ratio is read as it is. chessboard/hooks/useMediaQuery.ts answers one fixed query with yes or no, so it
-// cannot give the number. Used where a size must fall on whole device pixels (ui/MiniDiagram.tsx).
+// cannot give the number. Used where a size must fall on whole device pixels: every board (ui/boardGeometry.ts).
 
 import {useSyncExternalStore} from 'react';
 

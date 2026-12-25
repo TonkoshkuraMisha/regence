@@ -74,7 +74,7 @@ import {coachArrows, coachHighlights} from '../services/coach';
 import {XrayOverlay} from './xray/XrayOverlay';
 import {XrayPanel} from './xray/XrayPanel';
 import {useXraySettings} from './xray/useXraySettings';
-import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
+import {GameSummaryPanel, preloadCoachCards} from './chessboard/GameSummaryPanel';
 import {resultOutcome} from '../services/gameSummary';
 import type {GameOutcome} from '../services/gameSummary';
 import {slideOffset, useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
@@ -154,6 +154,8 @@ import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
 import {moveUci} from '../services/uci';
+import {squareGridIn} from './ui/boardGeometry';
+import {useDevicePixelRatio} from '../hooks/useDevicePixelRatio';
 
 /** The sound of a finished game's outcome for the player (services/gameSummary.ts, resultOutcome). */
 const OUTCOME_SOUNDS: Record<GameOutcome | 'none', SoundEventType> = {none: 'decline', draw: 'draw', win: 'victory', loss: 'defeat'};
@@ -271,6 +273,7 @@ export default function Chessboard() {
     const timeChoice = useTimeControlChoice();
     const boardContainerRef = useRef<HTMLDivElement>(null);
     const [heightFitPx, measureBoardRef] = useBoardHeightFit();
+    const devicePixelRatio = useDevicePixelRatio();
     // The board element is both the container ref (resize, drag) and the measured board.
     const setBoardContainer = useCallback((el: HTMLDivElement | null) => {
         boardContainerRef.current = el;
@@ -423,6 +426,13 @@ export default function Chessboard() {
         if (botPaused && !canPauseBot) setBotPaused(false);
     }, [botPaused, canPauseBot]);
     const activeBotProfile = activeBot ? botProfileFor(activeBot) : null;
+    // The result panel's "Club coach" cards are a chunk of their own (task 48.10): fetched as the player's game starts, they
+    // are there when it ends (GameSummaryPanel.tsx). Watching a game clears the board's own game (useGameSocket), so a
+    // spectator, who gets no result panel, fetches nothing.
+    const playsGame = activeBot !== null || gameId !== null;
+    useEffect(() => {
+        if (playsGame) preloadCoachCards();
+    }, [playsGame]);
 
     const {
         arenaId, earlyDrawPlies, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
@@ -1117,8 +1127,11 @@ export default function Chessboard() {
     const filteredQueue = ownChallenge.others;
     // Size the board is drawn at: the saved one, but no wider than the window (on a phone almost the full width).
     // Also capped by the measured free height (useBoardHeightFit): the constants describe the usual layout, the
-    // measurement catches anything extra around the board (a banner, a bar), so the board is never cut.
-    const responsiveBoardPx = drawnBoardPx(boardSize, windowWidth(), BOARD_WINDOW_MARGIN_PX, heightFitPx);
+    // measurement catches anything extra around the board (a banner, a bar), so the board is never cut. Then rounded
+    // down to squares of whole device pixels (ui/boardGeometry.ts): the board fills its box with no frame, and a side the
+    // page computes is a fraction of a device pixel a square, which the browser paints a pixel apart.
+    const responsiveBoardPx = squareGridIn(
+        drawnBoardPx(boardSize, windowWidth(), BOARD_WINDOW_MARGIN_PX, heightFitPx), devicePixelRatio).outer;
 
     // Tournament game: the tournament, round, opponent, table; after the game, the next game and a path to the tournament. After the end of the
     // game it stands next to the end-of-game buttons, above the result (owner's feedback 18.11: the button back to the tournament was not
@@ -1565,7 +1578,7 @@ export default function Chessboard() {
                     {isResizing && (
                         <div
                             className="absolute bottom-5 right-5 z-40 px-2.5 py-1 rounded bg-black/85 border border-amber-500/60 text-amber-300 font-mono text-xs font-bold shadow-lg pointer-events-none">
-                            {responsiveBoardPx} × {responsiveBoardPx} px
+                            {Math.round(responsiveBoardPx)} × {Math.round(responsiveBoardPx)} px
                         </div>
                     )}
 
@@ -1641,7 +1654,7 @@ export default function Chessboard() {
                                 onPieceSetChange={boardLook.choosePieceSet}
                                 onThemeChange={boardLook.chooseTheme}
                                 boardSize={boardSize}
-                                responsiveBoardPx={responsiveBoardPx}
+                                responsiveBoardPx={Math.round(responsiveBoardPx)}
                                 onBoardSizeChange={handleBoardSizeChange}
                             />
                         </div>

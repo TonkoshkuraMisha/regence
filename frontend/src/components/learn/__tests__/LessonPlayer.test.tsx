@@ -1,11 +1,14 @@
 // Lesson player (task 14.1): steps, a demonstration, "find the move" with responses to wrong moves and the opponent's reply,
 // a multiple-choice question, an exam counting answers correct on the first try; school pages and saving progress.
 
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {setLanguage} from '../../../i18n';
+import {setLanguage, translatePlural} from '../../../i18n';
 import {LESSONS, lessonById} from '../../../content/lessons';
+import {lessonPreview} from '../../../content/lessons/format';
+import endgameExercises from '../../../content/endgames.json';
+import {CLASSIC_IDS} from '../../../content/classics';
 import {LessonPlayer} from '../LessonPlayer';
 import {LearnPage, LessonPage} from '../LearnPage';
 import {setToken} from '../../../services/authToken';
@@ -48,8 +51,13 @@ afterEach(() => {
 const topLeftSquare = () => document.querySelector('[data-square]')?.getAttribute('data-square');
 
 describe('LessonPlayer', () => {
+    it('shows the glossary terms the lesson teaches under its steps', () => {
+        render(<MemoryRouter><LessonPlayer lesson={lesson}/></MemoryRouter>);
+        expect(screen.getByTestId('lesson-term-fork')).toHaveTextContent('Fork');
+    });
+
     it('keeps the board on the player\'s side while the opponent replies in "find the move"', async () => {
-        render(<LessonPlayer lesson={lesson} initialStep={2}/>);
+        render(<MemoryRouter><LessonPlayer lesson={lesson} initialStep={2}/></MemoryRouter>);
         expect(topLeftSquare()).toBe('a8');
         move('d5e7');  // after the player's move it is Black's turn, but the board must not turn over
         expect(topLeftSquare()).toBe('a8');
@@ -61,7 +69,7 @@ describe('LessonPlayer', () => {
     it('goes through a whole lesson: demonstration, questions, exam', async () => {
         const onStep = vi.fn();
         const onFinish = vi.fn();
-        render(<LessonPlayer lesson={lesson} onStep={onStep} onFinish={onFinish}/>);
+        render(<MemoryRouter><LessonPlayer lesson={lesson} onStep={onStep} onFinish={onFinish}/></MemoryRouter>);
 
         // 1. An explanation with arrows.
         expect(screen.getByTestId('lesson-counter')).toHaveTextContent('Step 1 of 6');
@@ -109,6 +117,8 @@ describe('LessonPlayer', () => {
         expect(onStep.mock.calls.map(([s]) => s)).toEqual([0, 1, 2, 3, 4, 5]);
         expect(screen.getByTestId('lesson-exam-intro')).toHaveTextContent('3 control questions');
         fireEvent.click(screen.getByRole('button', {name: 'Start the exam'}));
+        // The glossary terms stay with the steps: the exam asks without them.
+        expect(screen.queryByTestId('lesson-terms')).toBeNull();
 
         // Exam: the first question right, the second with a mistake, the third right → 2 of 3.
         move('d1d8');
@@ -126,7 +136,7 @@ describe('LessonPlayer', () => {
     });
 
     it('resumes a lesson from a saved step and can go back', () => {
-        render(<LessonPlayer lesson={lesson} initialStep={3}/>);
+        render(<MemoryRouter><LessonPlayer lesson={lesson} initialStep={3}/></MemoryRouter>);
         expect(screen.getByTestId('lesson-counter')).toHaveTextContent('Step 4 of 6');
         fireEvent.click(screen.getByRole('button', {name: 'Back'}));
         expect(screen.getByTestId('lesson-counter')).toHaveTextContent('Step 3 of 6');
@@ -134,7 +144,7 @@ describe('LessonPlayer', () => {
 
     it('lesson texts are in the player\'s language', () => {
         setLanguage('uk', {persist: false});
-        render(<LessonPlayer lesson={lesson}/>);
+        render(<MemoryRouter><LessonPlayer lesson={lesson}/></MemoryRouter>);
         expect(screen.getByTestId('lesson-text')).toHaveTextContent('Подвійний удар — це хід');
         expect(screen.getByTestId('lesson-counter')).toHaveTextContent('Крок 1 з 6');
     });
@@ -155,7 +165,12 @@ describe('school pages', () => {
         stubProgress([{lesson_id: 'tactics-double-attack', step: 5, steps_total: 6, completed: true, exam_score: 2, exam_total: 3}]);
         render(<MemoryRouter><LearnPage/></MemoryRouter>);
         expect(await screen.findByText('Exam 2/3')).toBeInTheDocument();
-        expect(screen.getByRole('link', {name: 'Go through again'})).toHaveAttribute('href', '/learn/tactics-double-attack');
+        // The whole card is the lesson's link (task 48.31); its action says what the click does.
+        const card = screen.getByTestId('learn-lesson-tactics-double-attack');
+        expect(card).toHaveAttribute('href', '/learn/tactics-double-attack');
+        expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Go through again');
+        expect(within(card).getByText('Exam 2/3')).toBeInTheDocument();
+        expect(within(card).getByText('Completed')).toBeInTheDocument();
     });
 
     it('school layout: "Big course" is the main card, courses and trainers are cards, a course has progress', async () => {
@@ -169,6 +184,8 @@ describe('school pages', () => {
         expect(mates.querySelector('h3')).toHaveTextContent('Mating patterns course');
         expect(mates.querySelector('p')?.textContent).not.toContain('Mating patterns course');
         expect(screen.getByTestId('learn-guess-link')).toHaveAttribute('href', '/guess');
+        // The glossary of chess terms (task 53.15).
+        expect(screen.getByTestId('learn-glossary-link')).toHaveAttribute('href', '/learn/glossary');
         const bars = await screen.findAllByRole('progressbar');
         expect(bars.some((bar) => bar.getAttribute('aria-valuenow') === '1')).toBe(true);
     });
@@ -177,10 +194,74 @@ describe('school pages', () => {
         const fetchMock = stubProgress([]);
         render(<MemoryRouter><LearnPage/></MemoryRouter>);
         expect(screen.getByText('Log in to save your progress.')).toBeInTheDocument();
-        const starts = screen.getAllByRole('link', {name: 'Start'});
-        expect(starts).toHaveLength(LESSONS.length);  // every lesson has its own button
-        expect(starts[0]).toHaveAttribute('href', '/learn/tactics-double-attack');
+        const cards = screen.getAllByTestId(/^learn-lesson-/);
+        expect(cards).toHaveLength(LESSONS.length);  // every lesson has its own card, a link with the action Start
+        cards.forEach((card) => expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Start'));
+        expect(cards[0]).toHaveAttribute('href', '/learn/tactics-double-attack');
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('every lesson card draws the lesson\'s first position, from the side its board shows', () => {
+        stubProgress([]);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        expect(LESSONS.some((l) => lessonPreview(l)?.orientation === 'black')).toBe(true);  // some lessons are seen from Black's side
+        // One lookup of the cards and plain DOM queries inside them: role queries over 118 boards of 64 squares took
+        // over 5 s in CI with coverage on (train 182). The accessible heading is checked by role on the first card.
+        const cards = new Map(screen.getAllByTestId(/^learn-lesson-/).map((card) => [card.dataset.testid, card]));
+        expect(within(cards.get('learn-lesson-tactics-double-attack')!).getByRole('heading', {level: 4}))
+            .toHaveTextContent(lessonById('tactics-double-attack')!.title.en);
+        for (const l of LESSONS) {
+            const card = cards.get(`learn-lesson-${l.id}`)!;
+            expect(card.querySelector('h4')).toHaveTextContent(l.title.en);
+            expect(card.querySelector('[data-testid="mini-diagram"]')).toHaveAttribute('data-orientation', lessonPreview(l)?.orientation);
+        }
+        // The double attack lesson opens on a knight fork: the knight, Black's king and rook and White's king - four pieces.
+        const fork = cards.get('learn-lesson-tactics-double-attack')!.querySelector('[data-testid="mini-diagram"]')!;
+        expect(fork.querySelectorAll('img')).toHaveLength(4);
+    });
+
+    // A course is a subsection. Plain DOM queries inside it, and one page per test: role queries over its 33 boards
+    // and two renders of 118 cards were slow under coverage in CI (train 182).
+    it('a course is a subsection: a guest sees its number of lessons and no bar', () => {
+        const tactics = LESSONS.filter((l) => l.course === 'tactics').length;
+        stubProgress([]);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        const guestCourse = screen.getByTestId('learn-course-tactics');
+        expect(guestCourse.querySelector('h3')).toHaveTextContent('Tactics');
+        expect(within(guestCourse).getByText(`${tactics} lessons`)).toBeInTheDocument();
+        expect(guestCourse.querySelector('[role="progressbar"]')).toBeNull();
+    });
+
+    it('a course is a subsection: a signed-in player sees the bar of its completed lessons', async () => {
+        const tactics = LESSONS.filter((l) => l.course === 'tactics').length;
+        setToken('jwt');
+        stubProgress([
+            {lesson_id: 'tactics-double-attack', step: 5, steps_total: 6, completed: true, exam_score: 2, exam_total: 3},
+            {lesson_id: 'tactics-pin', step: 1, steps_total: 6, completed: false, exam_score: null, exam_total: null},
+        ]);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        const course = screen.getByTestId('learn-course-tactics');
+        await waitFor(() => expect(course.querySelector('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '1'));
+        expect(within(course).getByText(`1 / ${tactics}`)).toBeInTheDocument();
+        expect(within(screen.getByTestId('learn-lesson-tactics-pin')).getByTestId('position-card-action')).toHaveTextContent('Continue');
+        expect(within(screen.getByTestId('learn-lesson-tactics-pin')).queryByText('Completed')).toBeNull();
+    });
+
+    it('the endgame trainer card counts its exercises from the catalogue, in both languages\' plural forms', () => {
+        stubProgress([]);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        expect(screen.getByTestId('learn-endgames-link')).toHaveTextContent(`${endgameExercises.length} endings against perfect defence`);
+        expect(translatePlural('uk', 'endgames.card', 42)).toMatch(/^42 закінчення /);
+        expect(translatePlural('uk', 'endgames.card', 45)).toMatch(/^45 закінчень /);
+        expect(translatePlural('en', 'endgames.card', 1)).toMatch(/^1 ending against/);
+    });
+
+    it('the master games card counts the games of the collection (task 48.31, step 5)', () => {
+        stubProgress([]);
+        render(<MemoryRouter><LearnPage/></MemoryRouter>);
+        expect(screen.getByTestId('learn-classics-link')).toHaveTextContent(`${CLASSIC_IDS.length} games by champions and masters`);
+        expect(translatePlural('uk', 'classics.card', 55)).toMatch(/^55 партій /);
+        expect(translatePlural('uk', 'classics.card', 52)).toMatch(/^52 партії /);
     });
 
     it('the lesson continues from a saved step and saves new steps', async () => {

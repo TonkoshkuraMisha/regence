@@ -1049,8 +1049,11 @@ async def get_matchmaking_queue(db: AsyncSession = Depends(get_db),
     """
     Open lobby challenges (from Redis, src/services/matchmaker.get_queue_players). Open to everyone; a child's challenge
     stays open to accept (the openness rule) but without the child's name or rating for a viewer the child does not
-    follow (task 44.5).
+    follow (task 44.5). A signed-in viewer also sees what each rated challenge of another player would give them for a
+    win, a draw and a loss (task 53.13, matchmaker.add_lobby_stakes).
     """
-    from src.services.matchmaker import matchmaker
-    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, await matchmaker.get_queue_players(),
+    from src.services.matchmaker import add_lobby_stakes, matchmaker
+    rows = await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, await matchmaker.get_queue_players(),
                                               keep=("user_id",))   # the challenge is accepted by it
+    # After the masking: a hidden child's row has no rating left, so no stakes give it away.
+    return add_lobby_stakes(rows, viewer) if viewer else rows

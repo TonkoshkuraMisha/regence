@@ -2,17 +2,25 @@
 // School (task 14.1): /learn has courses and lessons with the player's progress; /learn/:lessonId is a lesson in the player.
 // Progress is stored on the server only for signed-in users; without sign-in a lesson can be completed but is not remembered.
 // Layout (owner's plan 18.11, shared components): the "Great Course" is the main card, courses and trainers are
-// a grid of cards (SCHOOL_CARDS, each with the colour glyph of its menu item), lessons are by course with a "completed N of M" bar for signed-in users.
+// a grid of cards (SCHOOL_CARDS, each with the colour glyph of its menu item; the endgame trainer's states its number of
+// exercises, counted from content/endgames.json, and the master games' the number of games, CLASSIC_IDS). Lessons are by course: a course is a subsection with a "completed N of
+// M" bar for signed-in users (the number of lessons for a guest), and every lesson is a position card (task 48.31, owner
+// request of 24.12): the lesson's first position from the side its board shows (lessonPreview), its summary, the exam
+// result, "Completed" and a labelled action - Start, Continue or Go through again.
 // Data: courses and lessons are content/lessons (COURSES, lessonById, lessonsOfCourse, nextLesson); progress is services/lessonProgress.ts. Wired in App.tsx.
 
 import {useEffect, useRef, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {CheckCircle2} from 'lucide-react';
-import type {MessageKey} from '../../i18n';
-import {ButtonLink, Card, CardGrid, Glyph, Page, PageHeader, ProgressBar, Section} from '../ui';
+import {Check} from 'lucide-react';
+import type {MessageKey, MessagePluralKey} from '../../i18n';
+import {Badge, Card, CardGrid, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section} from '../ui';
 import type {GlyphName} from '../ui';
 import {useI18n} from '../../i18n';
 import {COURSES, lessonById, lessonsOfCourse, localized, nextLesson} from '../../content/lessons';
+import {lessonPreview} from '../../content/lessons/format';
+import type {CourseInfo, Lesson} from '../../content/lessons/format';
+import endgameExercises from '../../content/endgames.json';
+import {CLASSIC_IDS} from '../../content/classics';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
 import type {LessonProgress} from '../../services/lessonProgress';
 import {LessonPlayer} from './LessonPlayer';
@@ -44,73 +52,86 @@ function useProgress(): [Record<string, LessonProgress>, boolean] {
     return [progress, loaded];
 }
 
+/** A school card's description: a fixed text, or a text with a number counted from the section's data (plural forms). */
+type CardText = { text: MessageKey } | { countText: MessagePluralKey; count: number };
+
 /** School courses and trainers: address, heading, description and card glyph (the same as in the header menu). A new section is a row here. */
-const SCHOOL_CARDS: { id: string; to: string; title: MessageKey; text: MessageKey; glyph: GlyphName }[] = [
+const SCHOOL_CARDS: ({ id: string; to: string; title: MessageKey; glyph: GlyphName } & CardText)[] = [
     {id: 'basics', to: '/learn/basics', title: 'basics.title', text: 'basics.card', glyph: 'block'},
     {id: 'mates', to: '/learn/mates', title: 'mateCourse.title', text: 'mateCourse.card', glyph: 'mate'},
-    {id: 'endgames', to: '/learn/endgames', title: 'endgames.title', text: 'endgames.card', glyph: 'finish'},
-    {id: 'classics', to: '/learn/classics', title: 'classics.title', text: 'classics.card', glyph: 'scroll'},
+    // Every exercise of the catalogue is on the trainer's page once (task 48.31, step 1), so its length is the number shown.
+    {id: 'endgames', to: '/learn/endgames', title: 'endgames.title', countText: 'endgames.card', count: endgameExercises.length, glyph: 'finish'},
+    // The collection's files are known without loading them (CLASSIC_IDS), so the card's number follows the collection.
+    {id: 'classics', to: '/learn/classics', title: 'classics.title', countText: 'classics.card', count: CLASSIC_IDS.length, glyph: 'scroll'},
     {id: 'guess', to: '/guess', title: 'guess.title', text: 'guess.fromLearn', glyph: 'thought'},
     {id: 'explorer', to: '/tools', title: 'explorer.title', text: 'explorer.card', glyph: 'compass'},
+    {id: 'glossary', to: '/learn/glossary', title: 'glossaryPage.title', text: 'glossaryPage.card', glyph: 'tags'},
 ];
 
-/** School home: the great course card, section cards and lessons by course with a progress bar. */
-export function LearnPage() {
+/** One lesson as a position card: its first position, the exam result as the caption, "Completed" and the action's label. */
+function LessonCard({lesson, progress}: { lesson: Lesson; progress: LessonProgress | undefined }) {
+    const {t, language} = useI18n();
+    const preview = lessonPreview(lesson);
+    const to = `/learn/${lesson.id}`;
+    const testId = `learn-lesson-${lesson.id}`;
+    const title = localized(lesson.title, language);
+    const summary = localized(lesson.summary, language);
+    const action = progress?.completed ? t('learn.review') : progress ? t('learn.continue') : t('learn.start');
+    const badge = progress?.completed ? <Badge tone="success" icon={<Check size={12}/>}>{t('learn.completed')}</Badge> : undefined;
+    const exam = progress?.exam_total != null && progress.exam_score != null
+        ? t('learn.examScore', {score: progress.exam_score, total: progress.exam_total}) : undefined;
+    if (!preview) {
+        // No shipped lesson lacks a position (validateLesson); a malformed one stays reachable, as a card without a diagram.
+        return <Card to={to} testId={testId} title={title} description={summary} badge={badge} headingLevel={4}/>;
+    }
+    return (
+        <PositionCard fen={preview.fen} orientation={preview.orientation} to={to} testId={testId} title={title}
+                      caption={exam} description={summary} badge={badge} action={action} headingLevel={4}/>
+    );
+}
+
+/** A course: its heading with the bar of completed lessons (signed in) or their number (a guest), its summary, the lesson cards. */
+function CourseGroup({course, progress, signedIn}: { course: CourseInfo; progress: Record<string, LessonProgress>; signedIn: boolean }) {
     const {t, tp, language} = useI18n();
+    const lessons = lessonsOfCourse(course.id);
+    const done = lessons.filter((lesson) => progress[lesson.id]?.completed).length;
+    return (
+        <div className="flex flex-col gap-2" data-testid={`learn-course-${course.id}`}>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <h3 className="font-bold text-amber-300">{localized(course.title, language)}</h3>
+                {signedIn
+                    ? <div className="w-40"><ProgressBar value={done} max={lessons.length} label={t('learn.lessonsDone')}/></div>
+                    : <span className="text-xs text-boxwood/70">{tp('learn.lessonsCount', lessons.length)}</span>}
+            </div>
+            <p className="text-sm text-boxwood/80">{localized(course.summary, language)}</p>
+            <CardGrid>
+                {lessons.map((lesson) => <LessonCard key={lesson.id} lesson={lesson} progress={progress[lesson.id]}/>)}
+            </CardGrid>
+        </div>
+    );
+}
+
+/** School home: the great course card, section cards and lessons by course, each lesson a position card. */
+export function LearnPage() {
+    const {t, tp} = useI18n();
     const [progress] = useProgress();
+    const signedIn = Boolean(getToken());
     return (
         <Page testId="learn-page">
             <PageHeader title={t('learn.title')} icon={<Glyph name="chalkboard" size={32}/>} description={t('learn.intro')}/>
-            {!getToken() && <GuestNotice text="learn.loginToSave" compact/>}
+            {!signedIn && <GuestNotice text="learn.loginToSave" compact/>}
             <Card variant="hero" to="/learn/course" testId="learn-course-link" icon={<Glyph name="books" size={32}/>}
                   title={t('supercourse.title')} description={t('supercourse.card')}/>
             <Section title={t('learn.trainers')}>
                 <CardGrid>
-                    {SCHOOL_CARDS.map(({id, to, title, text, glyph}) => (
-                        <Card key={id} to={to} testId={`learn-${id}-link`} icon={<Glyph name={glyph} size={28}/>}
-                              title={t(title)} description={t(text)}/>
+                    {SCHOOL_CARDS.map((card) => (
+                        <Card key={card.id} to={card.to} testId={`learn-${card.id}-link`} icon={<Glyph name={card.glyph} size={28}/>}
+                              title={t(card.title)} description={'count' in card ? tp(card.countText, card.count) : t(card.text)}/>
                     ))}
                 </CardGrid>
             </Section>
             <Section title={t('learn.lessons')}>
-                {COURSES.map((course) => {
-                    const lessons = lessonsOfCourse(course.id);
-                    const done = lessons.filter((lesson) => progress[lesson.id]?.completed).length;
-                    return (
-                        <section key={course.id} data-testid={`learn-course-${course.id}`}
-                                 className="bg-acacia p-4 rounded-lg border border-amber-900/50 flex flex-col gap-2">
-                            <div className="flex items-baseline justify-between gap-2">
-                                <h3 className="text-lg font-bold text-amber-200">{localized(course.title, language)}</h3>
-                                <span className="text-xs text-boxwood/70">{tp('learn.lessonsCount', lessons.length)}</span>
-                            </div>
-                            <p className="text-sm text-boxwood/80">{localized(course.summary, language)}</p>
-                            {getToken() && <ProgressBar value={done} max={lessons.length} label={t('learn.lessonsDone')}/>}
-                            <ol className="flex flex-col gap-1.5">
-                                {lessons.map((lesson) => {
-                                    const p = progress[lesson.id];
-                                    const action = p?.completed ? t('learn.review') : p ? t('learn.continue') : t('learn.start');
-                                    return (
-                                        <li key={lesson.id} className="flex items-center gap-2 bg-black/30 rounded px-3 py-2">
-                                            {p?.completed && <CheckCircle2 size={16} className="text-emerald-400" aria-label={t('learn.completed')}/>}
-                                            <div className="flex-1 min-w-0">
-                                                <div className="font-bold truncate">{localized(lesson.title, language)}</div>
-                                                <div className="text-xs text-boxwood/70">{localized(lesson.summary, language)}</div>
-                                            </div>
-                                            {p?.exam_total != null && p.exam_score != null && (
-                                                <span className="text-xs font-mono text-amber-300">
-                                                    {t('learn.examScore', {score: p.exam_score, total: p.exam_total})}
-                                                </span>
-                                            )}
-                                            <ButtonLink to={`/learn/${lesson.id}`} size="sm" variant={p?.completed ? 'secondary' : 'primary'}>
-                                                {action}
-                                            </ButtonLink>
-                                        </li>
-                                    );
-                                })}
-                            </ol>
-                        </section>
-                    );
-                })}
+                {COURSES.map((course) => <CourseGroup key={course.id} course={course} progress={progress} signedIn={signedIn}/>)}
             </Section>
         </Page>
     );

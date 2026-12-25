@@ -113,3 +113,14 @@ async def test_a_childs_lobby_challenge_stays_open_but_anonymous(client, people)
         assert row["user_id"] == kid.id      # the challenge can still be accepted
     (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(friend)).json()
     assert row["username"] == "kid_t"
+
+
+async def test_a_hidden_childs_challenge_gives_away_no_rating_through_the_stakes(client, people):
+    # Task 53.13: the stakes are computed from the challenger's rating, so a viewer who may not see the child gets none;
+    # the friend the child follows sees the rating, and the stakes with it.
+    kid, _adult, stranger, friend = people
+    client.post("/api/v1/profile/matchmaking/join", json={"base_time_ms": 180000, "increment_ms": 0}, headers=auth(kid))
+    (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(stranger)).json()
+    assert row["hidden"] is True and "stakes" not in row
+    (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(friend)).json()
+    assert row["rating"] is not None and set(row["stakes"]) == {"win", "draw", "loss"}
