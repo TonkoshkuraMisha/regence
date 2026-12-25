@@ -248,22 +248,33 @@ def test_rival_factor_leans_towards_lines_where_the_player_erred():
     assert base < more < base * memory.ERROR_MAX
 
 
-async def test_analysed_game_teaches_the_bot_where_its_rival_errs(client, token_user_1, test_user_1, db_session):
-    from src.models.game import Game
-
-    line = _morphy_line()
+def _morphy_games(client, token: str, line: list[str], count: int) -> list[int]:
+    """Games the player lost to Morphy along `line`, saved the way the client saves them; their ids in order."""
     game_ids = []
-    for _ in range(2):
-        response = client.post("/api/v1/bots/save-game", headers=auth(token_user_1), json={
+    for _ in range(count):
+        response = client.post("/api/v1/bots/save-game", headers=auth(token), json={
             "bot_id": "morphy", "player_color": "white", "result": "0-1", "moves_uci": line,
             "termination": "resignation",
         })
         assert response.status_code == 200, response.text
         game_ids.append(response.json()["game_id"])
-    # Analysis of the first game: after Morphy's book reply the player blundered (ply 3).
-    game = await db_session.get(Game, game_ids[0])
-    game.analysis_json = json.dumps({"moves": _report(line, {3: "Blunder"})})
+    return game_ids
+
+
+async def _reviewed(db_session, game_ids: list[int], line: list[str]) -> None:
+    """Ready reviews of the games: the player blundered right after Morphy's book reply (ply 3)."""
+    from src.models.game import Game
+
+    for game_id in game_ids:
+        (await db_session.get(Game, game_id)).analysis_json = json.dumps({"moves": _report(line, {3: "Blunder"})})
     await db_session.commit()
+
+
+async def test_analysed_game_teaches_the_bot_where_its_rival_errs(client, token_user_1, test_user_1, db_session):
+    line = _morphy_line()
+    game_ids = _morphy_games(client, token_user_1, line, 2)
+    # Analysis of the first game only: after Morphy's book reply the player blundered (ply 3).
+    await _reviewed(db_session, game_ids[:1], line)
     assert await memory.record_rival_errors(db_session, game_ids[0]) == 1
     assert await memory.record_rival_errors(db_session, game_ids[0]) == 0          # repeated analysis does not double-count
     rival = await memory.load_rival(db_session, "morphy", test_user_1.id)
@@ -271,3 +282,57 @@ async def test_analysed_game_teaches_the_bot_where_its_rival_errs(client, token_
     # Without analysis, and for an unknown game, nothing is recorded.
     assert await memory.record_rival_errors(db_session, game_ids[1]) == 0
     assert await memory.record_rival_errors(db_session, 10 ** 9) == 0
+
+
+async def test_reviews_finishing_out_of_order_count_every_game_once(client, token_user_1, test_user_1, db_session):
+    # Task 39.178 (cold audit 25.12): one mark a pair, the highest game counted, lost a game whose review finished after
+    # a later game's - the earlier review retried after a busy engine while the later one finished.
+    line = _morphy_line()
+    game_ids = _morphy_games(client, token_user_1, line, 3)
+    await _reviewed(db_session, game_ids, line)
+    assert await memory.record_rival_errors(db_session, game_ids[2]) == 1     # the latest game's review finishes first
+    assert await memory.record_rival_errors(db_session, game_ids[0]) == 1     # the earliest one still counts
+    assert await memory.record_rival_errors(db_session, game_ids[0]) == 0     # and only once
+    assert await memory.record_rival_errors(db_session, game_ids[1]) == 1
+    rival = await memory.load_rival(db_session, "morphy", test_user_1.id)
+    assert rival is not None and rival.errors == {(_after("e2e4"), line[1]): 3}
+
+
+async def test_a_review_that_fails_after_its_claim_leaves_the_game_for_the_retry(client, token_user_1, test_user_1,
+                                                                                 db_session, monkeypatch):
+    # The claim and the counts are one transaction: a review that fails between them (the worker dies, the database
+    # errs) rolls its claim back with it, so the retry counts the game - once.
+    line = _morphy_line()
+    game_ids = _morphy_games(client, token_user_1, line, 1)
+    await _reviewed(db_session, game_ids, line)
+
+    def failing(*_args: object) -> set[tuple[str, str]]:
+        raise RuntimeError("the review failed after its claim")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(memory, "erred_after", failing)
+        with pytest.raises(RuntimeError):
+            await memory.record_rival_errors(db_session, game_ids[0])
+    await db_session.rollback()
+    assert await memory.record_rival_errors(db_session, game_ids[0]) == 1
+    assert await memory.record_rival_errors(db_session, game_ids[0]) == 0
+    rival = await memory.load_rival(db_session, "morphy", test_user_1.id)
+    assert rival is not None and rival.errors == {(_after("e2e4"), line[1]): 1}
+
+
+async def test_a_game_counted_under_the_old_mark_is_not_counted_again(client, token_user_1, test_user_1, db_session):
+    # Before task 39.178 a pair kept only its last counted game (bot_rivals.errors_game_id): such games have no row of
+    # their own, so the old mark stays as the floor - a repeated review of one of them counts nothing.
+    from src.models.bot_memory import BotRival
+
+    line = _morphy_line()
+    game_ids = _morphy_games(client, token_user_1, line, 2)
+    await _reviewed(db_session, game_ids, line)
+    summary = await db_session.scalar(select(BotRival).where(BotRival.bot_id == "morphy",
+                                                             BotRival.user_id == test_user_1.id))
+    summary.errors_game_id = game_ids[0]
+    await db_session.commit()
+    assert await memory.record_rival_errors(db_session, game_ids[0]) == 0
+    assert await memory.record_rival_errors(db_session, game_ids[1]) == 1
+    await db_session.refresh(summary)
+    assert summary.errors_game_id == game_ids[0]                              # the floor no longer moves
