@@ -11,9 +11,9 @@ and the drill's only query to the live server is its read-only count. CI's produ
 against real PostgreSQL and proves the live server keeps a database the old check would have dropped.
 
 Every test runs under each shell the machine has: dash (Debian's sh), bash and busybox ash (the sh of the image the
-backup service runs in). busybox ash and bash do not apply set -e inside $(...), where the drill runs its restores,
-and dash does. A step that left its failure to set -e there passed under dash alone, so a base backup that did not
-unpack still passed the drill (task 39.179).
+backup service runs in). busybox ash and bash (run as bash, not as sh) do not apply set -e inside $(...), where the
+drill runs its restores, and dash does. A step that left its failure to set -e there passed under dash alone, so a
+base backup that did not unpack still passed the drill (task 39.179).
 """
 
 import io
@@ -31,6 +31,9 @@ SCRIPT = ROOT / "scripts" / "backup" / "pg_backup.sh"
 # The shells the script must be right under, each by the command that starts it. dash is Debian's sh (CI's machines),
 # busybox ash the sh of postgres:16-alpine (the backup service), and bash a common one.
 SHELLS = {"dash": ("dash",), "bash": ("bash",), "busybox ash": ("busybox", "sh")}
+# CI must not lose the guard to a skip: there dash and bash are required. busybox is not on GitHub's runner; the
+# production stack job runs the drill under busybox ash in the image itself, on a good and on a damaged base backup.
+REQUIRED_ON_CI = {"dash", "bash"}
 # A gzip member ends with the checksum and the size of its data, 4 bytes each: overwriting them leaves every file of
 # the archive unpackable while tar still exits with an error (the damage of task 39.179).
 GZIP_TRAILER = 8
@@ -43,11 +46,14 @@ def shell(request: pytest.FixtureRequest) -> tuple[str, ...]:
     """The command that starts this run's shell; the run is skipped where the machine lacks the shell."""
     command = SHELLS[request.param]
     if shutil.which(command[0]) is None or subprocess.run([*command, "-c", "true"], check=False).returncode:
+        if os.environ.get("CI") and request.param in REQUIRED_ON_CI:
+            pytest.fail(f"{request.param} is missing on CI: the shell guard of task 39.179 would not run")
         pytest.skip(f"{request.param} is not available here")
     return command
 
 # One stub for every tool: it records "<tool> host=<target> opts=<PGOPTIONS> <args>" and answers like PostgreSQL
-# would for the few queries the script reads back. FAIL_PG_RESTORE=1 makes pg_restore fail.
+# would for the few queries the script reads back. FAIL_PG_RESTORE=1 makes pg_restore fail, FAIL_LIVE_PSQL=1 every
+# query to the live server (PGHOST=db).
 STUB = r"""#!/bin/sh
 tool="$(basename "$0")"
 host="${PGHOST:-}"
@@ -75,6 +81,7 @@ case "$tool" in
     pg_restore) [ "${FAIL_PG_RESTORE:-0}" = 1 ] && exit 1 ;;
     pg_controldata) echo "max_connections setting:              100" ;;
     psql)
+        [ "${FAIL_LIVE_PSQL:-0}" = 1 ] && [ "$host" = db ] && exit 1
         case "$*" in
             *version_num*) echo "rev1 users=5 games=7" ;;
             *pg_is_in_recovery*) echo f ;;
@@ -136,7 +143,8 @@ def _stopped(calls: list[str]) -> bool:
 def _base_backup(env: dict[str, str], damage: str = "") -> Path:
     """
     A base backup of one file in BACKUP_DIR/base, and the WAL archive. `damage`: "trailer" overwrites the gzip trailer
-    (every file still unpacks, tar exits with an error), "cut" keeps the first half of the archive.
+    (every file still unpacks, tar exits with an error), "cut" keeps the first half of the archive, "link" adds a hard
+    link to a missing file (the archive lists cleanly, unpacking it fails).
     """
     base = Path(env["BACKUP_DIR"]) / "base" / "base_20261201_000000"
     base.mkdir(parents=True)
@@ -146,6 +154,10 @@ def _base_backup(env: dict[str, str], damage: str = "") -> Path:
         info = tarfile.TarInfo("PG_VERSION")
         info.size = len(content)
         tar.addfile(info, io.BytesIO(content))
+        if damage == "link":
+            link = tarfile.TarInfo("global")
+            link.type, link.linkname = tarfile.LNKTYPE, "missing"
+            tar.addfile(link)
     data = archive.getvalue()
     if damage == "trailer":
         data = data[:-GZIP_TRAILER] + b"\xff" * GZIP_TRAILER
@@ -239,20 +251,69 @@ def test_a_base_backup_that_does_not_unpack_fails_the_drill(tmp_path: Path, shel
     assert not drill_data.exists()
 
 
-def test_a_pitr_restore_that_does_not_unpack_says_where_the_old_files_are(tmp_path: Path,
-                                                                          shell: tuple[str, ...]) -> None:
-    """
-    The disaster path stops on the same archive (set -e applies there) and now says so itself: the database files that
-    were in the volume are saved, and the message names the copy instead of leaving only tar's error (task 39.179).
-    """
+def _pitr_restore(shell: tuple[str, ...], tmp_path: Path, damage: str) -> tuple[subprocess.CompletedProcess[str], Path,
+                                                                                Path, list[Path]]:
+    """pitr-restore of a base backup with `damage` over a volume holding PG_VERSION; the result, the base, the
+    volume and the copies of its files saved in BACKUP_DIR."""
     env = _environment(tmp_path)
-    base = _base_backup(env, "trailer")
+    base = _base_backup(env, damage)
     pgdata = tmp_path / "pgdata"
     pgdata.mkdir()
     (pgdata / "PG_VERSION").write_text("16\n", encoding="utf-8")        # the database files before the restore
     result, _ = _run(shell, tmp_path, env | {"PGDATA_RESTORE": str(pgdata)}, "pitr-restore", base.name)
+    return result, base, pgdata, sorted(Path(env["BACKUP_DIR"]).glob("pre_restore_*.tar.gz"))
+
+
+@pytest.mark.parametrize("damage", ["trailer", "cut"])
+def test_a_pitr_restore_of_a_base_that_does_not_unpack_leaves_the_database_files(tmp_path: Path,
+                                                                                 shell: tuple[str, ...],
+                                                                                 damage: str) -> None:
+    """
+    The disaster path read the archive only after it had emptied the volume (independent review of 39.179): it is read
+    through first now, and an archive that does not unpack leaves the database files where they were.
+    """
+    result, base, pgdata, saved = _pitr_restore(shell, tmp_path, damage)
     assert result.returncode != 0
-    (saved,) = Path(env["BACKUP_DIR"]).glob("pre_restore_*.tar.gz")
-    assert f"ERROR: {base.name} could not be prepared in {pgdata}" in result.stdout, result.stdout + result.stderr
-    assert f"saved in {saved.name}" in result.stdout
+    assert f"ERROR: {base.name} does not unpack - the database files were not touched" in result.stdout, (
+        result.stdout + result.stderr)
+    assert (pgdata / "PG_VERSION").read_text(encoding="utf-8") == "16\n" and not saved
     assert "start the db service now" not in result.stdout
+
+
+def test_a_pitr_restore_that_fails_to_unpack_after_the_check_says_where_the_old_files_are(
+        tmp_path: Path, shell: tuple[str, ...]) -> None:
+    """
+    An archive that lists cleanly can still fail to unpack (a hard link to a missing file): the files were saved and
+    the volume emptied by then, so the message names the copy instead of leaving only tar's error (task 39.179).
+    """
+    result, base, pgdata, saved = _pitr_restore(shell, tmp_path, "link")
+    assert result.returncode != 0
+    assert len(saved) == 1
+    assert f"ERROR: {base.name} could not be prepared in {pgdata}" in result.stdout, result.stdout + result.stderr
+    assert f"saved in {saved[0].name}" in result.stdout
+    assert "start the db service now" not in result.stdout
+
+
+def test_a_drill_that_cannot_read_the_live_counts_fails(tmp_path: Path, shell: tuple[str, ...]) -> None:
+    """
+    The scheduled drill reads the live counts where set -e does not reach: a failed query left them empty and the
+    drill "ok" (independent review of 39.179). It is a failed drill now, written and alerted like the others.
+    """
+    env = _environment(tmp_path) | {"FAIL_LIVE_PSQL": "1"}
+    _base_backup(env)
+    result, calls = _run(shell, tmp_path, env, "drill")
+    assert result.returncode == 1, result.stdout + result.stderr
+    drill_log = (Path(env["BACKUP_DIR"]) / "drills.log").read_text(encoding="utf-8")
+    assert '"ok": false' in drill_log and '"live_users_games": "failed"' in drill_log
+    assert any(line.startswith("wget ") and "alerts.invalid" in line for line in calls)
+
+
+def test_a_drill_without_a_snapshot_says_so(tmp_path: Path, shell: tuple[str, ...]) -> None:
+    env = _environment(tmp_path)
+    _base_backup(env)
+    (Path(env["BACKUP_DIR"]) / "regence_20261201_000000.dump").unlink()
+    result, _ = _run(shell, tmp_path, env, "drill")
+    assert result.returncode == 1
+    assert f"drill: no snapshots in {env['BACKUP_DIR']}" in result.stderr
+    drill_log = (Path(env["BACKUP_DIR"]) / "drills.log").read_text(encoding="utf-8")
+    assert '"dump_seconds_users_games_file": "failed"' in drill_log and '"ok": false' in drill_log

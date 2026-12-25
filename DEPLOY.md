@@ -308,8 +308,9 @@ ones). A failure is an `ERROR` line and an alert (`BACKUP_ALERT_WEBHOOK_URL`). O
 `drills.log`; if a drill took longer than the RTO, or the counts are far from the live ones, that is an incident.
 A backup that the real restore would refuse fails the drill too: a base backup whose archive does not unpack
 (a damaged gzip trailer leaves every file unpacked, but tar exits with an error) is `"ok": false`, its reason in
-the service's log. Before task 39.179 the drill started the side server from those files and wrote `"ok": true`.
-CI's production stack job runs the drill on such a damaged copy.
+the service's log (task 39.179); so is a drill that cannot read the live counts. CI's production stack job runs the
+drill on such a damaged copy. `pitr-restore` reads the base archive through before it touches the database files:
+one that does not unpack leaves them in place.
 
     docker compose run --rm --no-deps backup drill   # a drill right now
 

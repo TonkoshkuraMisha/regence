@@ -411,9 +411,12 @@ jobs:
           size=$(sudo stat -c %s "$damaged/base.tar.gz")
           printf '\377\377\377\377\377\377\377\377' | sudo dd of="$damaged/base.tar.gz" bs=1 seek=$((size - 8)) conv=notrunc status=none
           before=$(wc -l < backups/drills.log)
-          if docker compose -f docker-compose.prod.yml run --rm --no-deps backup drill; then
-            echo "the drill passed a base backup that does not unpack"; exit 1
+          if docker compose -f docker-compose.prod.yml run --rm --no-deps backup drill > drill-damaged.out 2>&1; then
+            cat drill-damaged.out; echo "the drill passed a base backup that does not unpack"; exit 1
           fi
+          cat drill-damaged.out
+          # It failed for the damaged copy, not for another reason the checks below would accept as well.
+          grep -q "base_99991231_235959 could not be prepared for recovery" drill-damaged.out
           tail -n +$((before + 1)) backups/drills.log | tee drill-damaged.log
           grep -q '"ok": false' drill-damaged.log
           grep -q '"pitr_seconds_users_games_lastgame_base": "failed"' drill-damaged.log

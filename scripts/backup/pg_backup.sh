@@ -43,10 +43,10 @@
 # BACKUP_ALERT_WEBHOOK_URL, BACKUP_SIDE_DIR (/tmp - the side servers; set only by tests); PGDATA_RESTORE (/pgdata - the
 # db volume, for pitr-restore only).
 #
-# set -e is a backstop here, not the check. busybox ash (the image's sh) and bash do not apply it inside $(...), and
-# no shell applies it in a function called from `||`, `&&`, `if` or `!`, which is how the drill and the scheduled
-# checks run. Their steps check their own results, and a new step there must too (task 39.179: a base backup that
-# did not unpack passed the drill).
+# set -e is a backstop here, not the check. busybox ash (the image's sh) and bash outside POSIX mode do not apply it
+# inside $(...), and no shell applies it in a function called from `if`, `!` or the left side of `||` / `&&`, which is
+# how the drill and the scheduled checks run. Their steps check their own results, and a new step there must too
+# (task 39.179: a base backup that did not unpack passed the drill).
 set -eu
 
 : "${POSTGRES_USER:?}" "${POSTGRES_PASSWORD:?}" "${POSTGRES_DB:?}"
@@ -138,10 +138,8 @@ check_psql() { psql -h "$SIDE_SOCKET" -p "$CHECK_PORT" "$@"; }
 # --no-owner creates everything as that user; a local socket only, so trust needs no password.
 check_server_start() {
     side_remove "$CHECK_DATA" "$CHECK_PORT"
-    mkdir -p "$CHECK_DATA"
-    chown postgres:postgres "$CHECK_DATA"
-    chmod 700 "$CHECK_DATA"
-    su-exec postgres initdb -D "$CHECK_DATA" -U "$POSTGRES_USER" --auth=trust -E UTF8 --locale=C >/dev/null \
+    mkdir -p "$CHECK_DATA" && chown postgres:postgres "$CHECK_DATA" && chmod 700 "$CHECK_DATA" \
+        && su-exec postgres initdb -D "$CHECK_DATA" -U "$POSTGRES_USER" --auth=trust -E UTF8 --locale=C >/dev/null \
         && side_start "$CHECK_DATA" "$CHECK_PORT" "$CHECK_SERVER_OPTIONS" \
         && check_psql -q -d postgres -c "CREATE DATABASE \"$CHECK_DB\""
 }
@@ -292,6 +290,11 @@ pitr_restore() {
     [ -f "$base/base.tar.gz" ] || { log "ERROR: base backup $1 not found"; return 1; }
     [ -d "$PGDATA_RESTORE" ] || { log "ERROR: $PGDATA_RESTORE is not mounted"; return 1; }
     [ ! -f "$PGDATA_RESTORE/postmaster.pid" ] || { log "ERROR: the database is running - stop the db service"; return 1; }
+    # The archive is read through once before the volume is touched: one that does not unpack - a damaged gzip trailer,
+    # a cut file - leaves the files where they are (independent review of 39.179). One that lists but still fails to
+    # unpack is caught below, after the files were saved.
+    tar -tzf "$base/base.tar.gz" >/dev/null \
+        || { log "ERROR: $(basename "$base") does not unpack - the database files were not touched"; return 1; }
     if [ -n "$(ls -A "$PGDATA_RESTORE")" ]; then
         saved="$BACKUP_DIR/pre_restore_$(date -u '+%Y%m%d_%H%M%S').tar.gz"
         tar -czf "$saved" -C "$PGDATA_RESTORE" .
@@ -347,7 +350,7 @@ drill_pitr() {
 # restore and the count, not the start of the empty server (a real restore goes into a server that already runs).
 drill_dump() {
     file="$(latest_backup)"
-    [ -n "$file" ] || return 1
+    [ -n "$file" ] || { log "drill: no snapshots in $BACKUP_DIR" >&2; return 1; }
     check_server_start || { side_remove "$CHECK_DATA" "$CHECK_PORT"; return 1; }
     started="$(now_s)"
     status=0
@@ -360,11 +363,13 @@ drill_dump() {
 }
 
 # The drill: both ways back, timed, with the live counts next to them; one JSON line in drills.log per run. The live
-# counts are the drill's only query to the live server, in a read-only transaction.
+# counts are the drill's only query to the live server, in a read-only transaction. Without them the restored counts
+# cannot be compared, so a failed count fails the drill too (the scheduled drill runs where set -e does not reach:
+# it left an empty count and "ok": true - independent review of 39.179).
 drill() {
-    live="$(PGOPTIONS='-c default_transaction_read_only=on' psql -At -F ' ' -d "$POSTGRES_DB" -c \
-        "SELECT count(*), (SELECT count(*) FROM games) FROM users")"
     ok=true
+    live="$(PGOPTIONS='-c default_transaction_read_only=on' psql -At -F ' ' -d "$POSTGRES_DB" -c \
+        "SELECT count(*), (SELECT count(*) FROM games) FROM users")" || { ok=false; live="failed"; }
     dump="$(drill_dump)" || { ok=false; dump="failed"; }
     pitr="$(drill_pitr)" || { ok=false; pitr="failed"; }
     line="{\"at\": \"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\", \"ok\": $ok, \"live_users_games\": \"$live\", \"dump_seconds_users_games_file\": \"$dump\", \"pitr_seconds_users_games_lastgame_base\": \"$pitr\"}"
