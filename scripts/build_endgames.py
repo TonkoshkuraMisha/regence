@@ -5,6 +5,9 @@ the endgame tablebases (settings.TABLEBASE_URL): the result for the player's sid
 mate/promote/convert, a draw for draw) and is written into the exercise as "result" (task 53.1: the client's data test
 holds the goal to it), and for mates the optimum is recorded - moves to mate per the tablebases.
 
+An exercise whose default lesson-progress identifier ("endgame-" + id) is a school lesson's id carries its own as
+"progress" (PROGRESS_IDS, task 39.175).
+
 The player plays the side to move unless an entry names the other side: then the computer side has the first move (a
 defence where the attacker starts, task 53.1; components/learn/EndgameTrainer.tsx plays that move first). A position has
 at most MAX_PIECES pieces, the most the trainer's tablebase lookup takes (src/services/tablebase.py).
@@ -115,6 +118,17 @@ MATE_SLACK = 8
 # to queen with best play on both sides (the tablebases' first moves, counted when the position was added), more than 30
 # leaves room for a human.
 LIMIT_OVERRIDES = {"lucena": 25, "rook_rule_of_five": 40}
+# Exercises whose default lesson-progress identifier ("endgame-" + id, "_" as "-") is a school lesson's id: each writes
+# its own (task 39.175), else a passed lesson marked the exercise passed and the other way round, and a Big Course module
+# with both steps counted them as one. Written into the exercise as "progress"; the client's progressId
+# (components/learn/EndgameTrainer.tsx) and the server's client_content.endgame_progress_id read it, and
+# tests/test_endgame_progress_ids.py holds every exercise's identifier apart from every lesson's.
+PROGRESS_IDS = {
+    "lucena": "endgame-exercise-lucena",
+    "wrong_bishop": "endgame-exercise-wrong-bishop",
+    "bishop_vs_knight": "endgame-exercise-bishop-vs-knight",
+    "rook_vs_pawn": "endgame-exercise-rook-vs-pawn",
+}
 # The tablebase result for the side not to move: the same position seen from the other side. Other categories (a win or
 # loss only past the 50-move rule, the engine's maybe-*) are left as they are on purpose: neither is "win" nor "draw",
 # so the goal check below stops the build.
@@ -158,8 +172,11 @@ def main() -> None:
         if goal == "mate" and optimum is None:
             raise SystemExit(f"{exercise_id}: the tablebases give no distance to mate, the optimum cannot be set")
         limit = LIMIT_OVERRIDES.get(exercise_id) or (optimum + MATE_SLACK if optimum else LIMITS[goal])
-        result.append({"id": exercise_id, "fen": fen, "goal": goal, "limit": limit, "optimum": optimum, "side": side,
-                       "result": players})
+        entry: dict[str, object] = {"id": exercise_id, "fen": fen, "goal": goal, "limit": limit, "optimum": optimum,
+                                    "side": side, "result": players}
+        if exercise_id in PROGRESS_IDS:
+            entry["progress"] = PROGRESS_IDS[exercise_id]
+        result.append(entry)
         print(f"{exercise_id:26} {goal:8} {side:5} {players:5} optimum={optimum} limit={limit}", flush=True)
         time.sleep(0.6)
     OUT.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

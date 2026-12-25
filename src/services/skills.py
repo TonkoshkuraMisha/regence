@@ -37,7 +37,7 @@ from src.services.client_content import (
     CONTENT_ROOT,
     ENDGAME_PROGRESS_PREFIX,
     ENDGAMES_FILE,
-    endgame_progress_id,
+    endgame_progress_ids,
     item_ids,
     lesson_files,
     read_json,
@@ -161,12 +161,12 @@ async def lessons_done(db: AsyncSession, user_id: int, prefix: str) -> int:
 def endgame_steps(root: Path = CONTENT_ROOT) -> int:
     """
     The endgame total: the lesson-progress identifiers lessons_done counts under "endgame-" - every exercise of the endgame
-    trainer (endgames.json, written as endgame_progress_id) and every school lesson whose id starts so. An identifier both
-    have counts once, as one record. Read once per process from the content the image carries (reads files: call it off
-    the event loop).
+    trainer (endgames.json, written as endgame_progress_id) and every school lesson whose id starts so. No exercise shares
+    a lesson's identifier any more (task 39.175, tests/test_endgame_progress_ids.py); the union would count one once.
+    Read once per process from the content the image carries (reads files: call it off the event loop).
     """
     endgames = root / ENDGAMES_FILE
-    exercises = {endgame_progress_id(exercise) for exercise in item_ids(endgames, read_json(endgames))}
+    exercises = set(endgame_progress_ids(endgames, read_json(endgames)))
     lessons = {lesson for file in lesson_files(root) for lesson in item_ids(file, [read_json(file)])
                if lesson.startswith(ENDGAME_PROGRESS_PREFIX)}
     return len(exercises | lessons)

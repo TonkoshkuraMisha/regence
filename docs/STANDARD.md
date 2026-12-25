@@ -1449,6 +1449,15 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 26.12.2026 - Two writers of one table never derive their keys by rules that can meet. The endgame trainer saved an
+  exercise's progress as the lesson record `endgame-<id>`, and four School lessons had exactly those ids (Lucena, the
+  wrong bishop, bishop against knight, rook against pawn), so each wrote the other's row: a passed lesson marked the
+  exercise passed, a save of one reset the other's step count, and a Big Course module with both steps counted them
+  as one. It was found while adding exercises (53.1), not by any test. The rule that should have caught it: "one
+  source of truth" - two content namespaces fed one key space and nothing proved them apart. The four exercises
+  write their own records (`progress` in `endgames.json`), a data migration copied the completed shared rows, and a
+  test holds every exercise's record apart from every lesson's (task 39.175). Guard:
+  `tests/test_endgame_progress_ids.py`, `tests/integration/test_endgame_progress_split_pg.py`.
 - 25.12.2026 - Content is checked against what it claims, not only against the engine. The endgame exercise
   `opposite_bishops_def` closes the Big Course module on opposite-coloured bishops and is titled so in both languages,
   but from 16.11 (task 27.9) to 25.12 its position had both bishops on light squares - a same-coloured ending. The
