@@ -306,6 +306,10 @@ restores the latest snapshot and the latest base backup + WAL on the side (the d
 both and appends one JSON line to `BACKUP_DIR/drills.log` (`ok`, seconds, user and game counts next to the live
 ones). A failure is an `ERROR` line and an alert (`BACKUP_ALERT_WEBHOOK_URL`). Once a month, read the last line of
 `drills.log`; if a drill took longer than the RTO, or the counts are far from the live ones, that is an incident.
+A backup that the real restore would refuse fails the drill too: a base backup whose archive does not unpack
+(a damaged gzip trailer leaves every file unpacked, but tar exits with an error) is `"ok": false`, its reason in
+the service's log. Before task 39.179 the drill started the side server from those files and wrote `"ok": true`.
+CI's production stack job runs the drill on such a damaged copy.
 
     docker compose run --rm --no-deps backup drill   # a drill right now
 

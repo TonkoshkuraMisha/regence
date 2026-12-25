@@ -9,6 +9,11 @@ every call with the host it targets: every psql and pg_restore of `verify` and o
 the side server's socket, the side server must be gone afterwards (on failure too), a failed check must still alert,
 and the drill's only query to the live server is its read-only count. CI's production stack job runs the same modes
 against real PostgreSQL and proves the live server keeps a database the old check would have dropped.
+
+Every test runs under each shell the machine has: dash (Debian's sh), bash and busybox ash (the sh of the image the
+backup service runs in). busybox ash and bash do not apply set -e inside $(...), where the drill runs its restores,
+and dash does. A step that left its failure to set -e there passed under dash alone, so a base backup that did not
+unpack still passed the drill (task 39.179).
 """
 
 import io
@@ -23,11 +28,23 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "backup" / "pg_backup.sh"
-SHELL = shutil.which("sh")
+# The shells the script must be right under, each by the command that starts it. dash is Debian's sh (CI's machines),
+# busybox ash the sh of postgres:16-alpine (the backup service), and bash a common one.
+SHELLS = {"dash": ("dash",), "bash": ("bash",), "busybox ash": ("busybox", "sh")}
+# A gzip member ends with the checksum and the size of its data, 4 bytes each: overwriting them leaves every file of
+# the archive unpackable while tar still exits with an error (the damage of task 39.179).
+GZIP_TRAILER = 8
 
-pytestmark = pytest.mark.skipif(
-    SHELL is None or sys.platform == "win32", reason="the backup script runs under a POSIX shell (Linux CI)"
-)
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the backup script runs under a POSIX shell (Linux CI)")
+
+
+@pytest.fixture(params=sorted(SHELLS))
+def shell(request: pytest.FixtureRequest) -> tuple[str, ...]:
+    """The command that starts this run's shell; the run is skipped where the machine lacks the shell."""
+    command = SHELLS[request.param]
+    if shutil.which(command[0]) is None or subprocess.run([*command, "-c", "true"], check=False).returncode:
+        pytest.skip(f"{request.param} is not available here")
+    return command
 
 # One stub for every tool: it records "<tool> host=<target> opts=<PGOPTIONS> <args>" and answers like PostgreSQL
 # would for the few queries the script reads back. FAIL_PG_RESTORE=1 makes pg_restore fail.
@@ -96,10 +113,12 @@ def _environment(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def _run(tmp_path: Path, env: dict[str, str], mode: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+def _run(shell: tuple[str, ...], tmp_path: Path, env: dict[str, str],
+         *args: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """Runs the script under `shell` with `args` (the mode and its arguments); its result and the recorded calls."""
     (tmp_path / "side").mkdir(exist_ok=True)
     result = subprocess.run(
-        [SHELL or "sh", str(SCRIPT), mode], env=env, capture_output=True, text=True, timeout=60, check=False
+        [*shell, str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60, check=False
     )
     calls_file = Path(env["CALLS"])
     calls = calls_file.read_text(encoding="utf-8").splitlines() if calls_file.exists() else []
@@ -114,9 +133,33 @@ def _stopped(calls: list[str]) -> bool:
     return any(line.startswith("pg_ctl ") and line.endswith(" stop") for line in calls)
 
 
-def test_verify_restores_into_the_side_server_and_never_touches_the_live_one(tmp_path: Path) -> None:
+def _base_backup(env: dict[str, str], damage: str = "") -> Path:
+    """
+    A base backup of one file in BACKUP_DIR/base, and the WAL archive. `damage`: "trailer" overwrites the gzip trailer
+    (every file still unpacks, tar exits with an error), "cut" keeps the first half of the archive.
+    """
+    base = Path(env["BACKUP_DIR"]) / "base" / "base_20261201_000000"
+    base.mkdir(parents=True)
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        content = b"16\n"
+        info = tarfile.TarInfo("PG_VERSION")
+        info.size = len(content)
+        tar.addfile(info, io.BytesIO(content))
+    data = archive.getvalue()
+    if damage == "trailer":
+        data = data[:-GZIP_TRAILER] + b"\xff" * GZIP_TRAILER
+    elif damage == "cut":
+        data = data[: len(data) // 2]
+    (base / "base.tar.gz").write_bytes(data)
+    (Path(env["BACKUP_DIR"]) / "wal").mkdir(exist_ok=True)
+    return base
+
+
+def test_verify_restores_into_the_side_server_and_never_touches_the_live_one(tmp_path: Path,
+                                                                            shell: tuple[str, ...]) -> None:
     env = _environment(tmp_path)
-    result, calls = _run(tmp_path, env, "verify")
+    result, calls = _run(shell, tmp_path, env, "verify")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "verified regence_20261201_000000.dump: revision rev1 users=5 games=7" in result.stdout
     side = f"host={env['BACKUP_SIDE_DIR']} "
@@ -128,16 +171,17 @@ def test_verify_restores_into_the_side_server_and_never_touches_the_live_one(tmp
     assert _stopped(calls) and not (Path(env["BACKUP_SIDE_DIR"]) / "check_pgdata").exists()
 
 
-def test_a_failed_restore_alerts_and_still_removes_the_side_server(tmp_path: Path) -> None:
+def test_a_failed_restore_alerts_and_still_removes_the_side_server(tmp_path: Path, shell: tuple[str, ...]) -> None:
     env = _environment(tmp_path) | {"FAIL_PG_RESTORE": "1"}
-    result, calls = _run(tmp_path, env, "verify")
+    result, calls = _run(shell, tmp_path, env, "verify")
     assert result.returncode == 1
     assert "ERROR: snapshot regence_20261201_000000.dump failed to restore" in result.stdout
     assert any(line.startswith("wget ") and "alerts.invalid" in line for line in calls)
     assert _stopped(calls) and not (Path(env["BACKUP_SIDE_DIR"]) / "check_pgdata").exists()
 
 
-def test_files_of_a_killed_side_server_are_removed_without_stopping_a_stranger(tmp_path: Path) -> None:
+def test_files_of_a_killed_side_server_are_removed_without_stopping_a_stranger(tmp_path: Path,
+                                                                              shell: tuple[str, ...]) -> None:
     """
     The container's /tmp survives a restart, the side server killed with it does not: its postmaster.pid names a
     number another process may hold now. The files go; only a process that is still postgres would be stopped.
@@ -147,27 +191,19 @@ def test_files_of_a_killed_side_server_are_removed_without_stopping_a_stranger(t
     stale.mkdir(parents=True)
     (stale / "postmaster.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")   # this test, not a postgres
     (stale / "PG_VERSION").write_text("16\n", encoding="utf-8")
-    result, calls = _run(tmp_path, env, "verify")
+    result, calls = _run(shell, tmp_path, env, "verify")
     assert result.returncode == 0, result.stdout + result.stderr
     stops = [line for line in calls if line.startswith("pg_ctl ") and line.endswith(" stop")]
     assert len(stops) == 1, stops    # the fresh server only, not the stranger before it
     assert calls.index(stops[0]) > next(i for i, line in enumerate(calls) if line.startswith("pg_restore "))
 
 
-def test_the_drill_reads_the_live_counts_read_only_and_restores_both_ways_on_the_side(tmp_path: Path) -> None:
+def test_the_drill_reads_the_live_counts_read_only_and_restores_both_ways_on_the_side(tmp_path: Path,
+                                                                                     shell: tuple[str, ...]) -> None:
     env = _environment(tmp_path)
-    base = Path(env["BACKUP_DIR"]) / "base" / "base_20261201_000000"
-    base.mkdir(parents=True)
-    archive = io.BytesIO()
-    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
-        content = b"16\n"
-        info = tarfile.TarInfo("PG_VERSION")
-        info.size = len(content)
-        tar.addfile(info, io.BytesIO(content))
-    (base / "base.tar.gz").write_bytes(archive.getvalue())
-    (Path(env["BACKUP_DIR"]) / "wal").mkdir()
+    _base_backup(env)
 
-    result, calls = _run(tmp_path, env, "drill")
+    result, calls = _run(shell, tmp_path, env, "drill")
     assert result.returncode == 0, result.stdout + result.stderr
     drill_log = (Path(env["BACKUP_DIR"]) / "drills.log").read_text(encoding="utf-8")
     assert '"ok": true' in drill_log and '"live_users_games": "5 7"' in drill_log
@@ -178,3 +214,45 @@ def test_the_drill_reads_the_live_counts_read_only_and_restores_both_ways_on_the
     assert sum(line.startswith("pg_ctl ") and line.endswith(" stop") for line in calls) == 2   # both side servers
     assert not (Path(env["BACKUP_SIDE_DIR"]) / "check_pgdata").exists()
     assert not (Path(env["BACKUP_SIDE_DIR"]) / "drill_pgdata").exists()
+
+
+@pytest.mark.parametrize("damage", ["trailer", "cut"])
+def test_a_base_backup_that_does_not_unpack_fails_the_drill(tmp_path: Path, shell: tuple[str, ...],
+                                                            damage: str) -> None:
+    """
+    Task 39.179 (cold audit 25.12): the drill unpacks the base backup inside $(...), where busybox ash and bash do not
+    apply set -e, and nothing checked tar's exit. A damaged gzip trailer leaves every file unpacked: the side server
+    started, counted the rows and the drill wrote "ok": true for a backup pitr-restore refuses.
+    """
+    env = _environment(tmp_path)
+    base = _base_backup(env, damage)
+    result, calls = _run(shell, tmp_path, env, "drill")
+    assert result.returncode == 1, result.stdout + result.stderr
+    drill_log = (Path(env["BACKUP_DIR"]) / "drills.log").read_text(encoding="utf-8")
+    assert '"ok": false' in drill_log and '"pitr_seconds_users_games_lastgame_base": "failed"' in drill_log
+    assert '"dump_seconds_users_games_file": "failed"' not in drill_log       # the snapshot half still passed
+    assert f"drill: {base.name} could not be prepared for recovery" in result.stderr
+    assert any(line.startswith("wget ") and "alerts.invalid" in line for line in calls)
+    drill_data = Path(env["BACKUP_SIDE_DIR"]) / "drill_pgdata"
+    assert not any(line.startswith("pg_ctl ") and line.endswith(" start") and str(drill_data) in line
+                   for line in calls)                                        # no server ran on the bad files
+    assert not drill_data.exists()
+
+
+def test_a_pitr_restore_that_does_not_unpack_says_where_the_old_files_are(tmp_path: Path,
+                                                                          shell: tuple[str, ...]) -> None:
+    """
+    The disaster path stops on the same archive (set -e applies there) and now says so itself: the database files that
+    were in the volume are saved, and the message names the copy instead of leaving only tar's error (task 39.179).
+    """
+    env = _environment(tmp_path)
+    base = _base_backup(env, "trailer")
+    pgdata = tmp_path / "pgdata"
+    pgdata.mkdir()
+    (pgdata / "PG_VERSION").write_text("16\n", encoding="utf-8")        # the database files before the restore
+    result, _ = _run(shell, tmp_path, env | {"PGDATA_RESTORE": str(pgdata)}, "pitr-restore", base.name)
+    assert result.returncode != 0
+    (saved,) = Path(env["BACKUP_DIR"]).glob("pre_restore_*.tar.gz")
+    assert f"ERROR: {base.name} could not be prepared in {pgdata}" in result.stdout, result.stdout + result.stderr
+    assert f"saved in {saved.name}" in result.stdout
+    assert "start the db service now" not in result.stdout
