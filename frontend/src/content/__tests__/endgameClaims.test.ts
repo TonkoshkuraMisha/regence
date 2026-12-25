@@ -30,15 +30,29 @@ function piecesOf(fen: string): Piece[] {
 const light = (file: number, rank: number) => (file + rank) % 2 === 1;
 const FILES = 'abcdefgh';
 
+/** One bishop a side, and whether the two stand on squares of one colour; null when the sides do not have a bishop each. */
+function bishopsOfOneColour(pieces: Piece[]): boolean | null {
+    const bishops = pieces.filter((piece) => piece.letter === 'B');
+    if (bishops.length !== 2 || bishops[0].white === bishops[1].white) return null;
+    return light(bishops[0].file, bishops[0].rank) === light(bishops[1].file, bishops[1].rank);
+}
+
+/** The pieces of one letter on the player's side (playerWhite: the exercise's side is White). */
+const own = (pieces: Piece[], letter: string, playerWhite: boolean) =>
+    pieces.filter((piece) => piece.letter === letter && piece.white === playerWhite);
+
 /** What an id promises about its position: the id pattern, the promise in words, and its check on the pieces. */
-const CLAIMS: { pattern: RegExp; promise: string; holds: (pieces: Piece[], match: RegExpMatchArray) => boolean }[] = [
+const CLAIMS: {
+    pattern: RegExp; promise: string; holds: (pieces: Piece[], match: RegExpMatchArray, playerWhite: boolean) => boolean;
+}[] = [
     {
         pattern: /opposite_bishops/, promise: 'one bishop a side, on squares of opposite colours',
-        holds: (pieces) => {
-            const bishops = pieces.filter((piece) => piece.letter === 'B');
-            return bishops.length === 2 && bishops[0].white !== bishops[1].white
-                && light(bishops[0].file, bishops[0].rank) !== light(bishops[1].file, bishops[1].rank);
-        },
+        holds: (pieces) => bishopsOfOneColour(pieces) === false,
+    },
+    {
+        // Centurini's position is the bishop ending with bishops of one colour: the one the stronger side wins.
+        pattern: /^centurini$/, promise: 'one bishop a side, on squares of one colour',
+        holds: (pieces) => bishopsOfOneColour(pieces) === true,
     },
     {
         pattern: /wrong_bishop/, promise: "a rook's pawn whose queening square the bishop does not cover",
@@ -60,17 +74,19 @@ const CLAIMS: { pattern: RegExp; promise: string; holds: (pieces: Piece[], match
             return pawns.length === 1 && FILES[pawns[0].file] === match[1];
         },
     },
-    {pattern: /^kq_/, promise: 'a queen', holds: (pieces) => pieces.some((piece) => piece.letter === 'Q')},
-    {pattern: /^kr_/, promise: 'a rook', holds: (pieces) => pieces.some((piece) => piece.letter === 'R')},
+    {pattern: /^kq_/, promise: "a queen on the player's side", holds: (pieces, _, white) => own(pieces, 'Q', white).length === 1},
+    {pattern: /^kr_/, promise: "a rook on the player's side", holds: (pieces, _, white) => own(pieces, 'R', white).length === 1},
     {
-        pattern: /^bn_/, promise: 'a bishop and a knight of one side',
-        holds: (pieces) => [true, false].some((white) => ['B', 'N'].every((letter) =>
-            pieces.some((piece) => piece.white === white && piece.letter === letter))),
+        pattern: /^bn_/, promise: "a bishop and a knight on the player's side",
+        holds: (pieces, _, white) => own(pieces, 'B', white).length === 1 && own(pieces, 'N', white).length === 1,
     },
     {
-        pattern: /^bb_/, promise: 'two bishops of one side',
-        holds: (pieces) => [true, false].some((white) =>
-            pieces.filter((piece) => piece.white === white && piece.letter === 'B').length === 2),
+        // Bishops of one colour cannot mate: the two bishops' mate needs one of each.
+        pattern: /^bb_/, promise: "two bishops on the player's side, on squares of opposite colours",
+        holds: (pieces, _, white) => {
+            const bishops = own(pieces, 'B', white);
+            return bishops.length === 2 && light(bishops[0].file, bishops[0].rank) !== light(bishops[1].file, bishops[1].rank);
+        },
     },
 ];
 
@@ -81,15 +97,22 @@ describe('an endgame position keeps the promise of its id (task 39.182)', () => 
             // A claim no exercise makes guards nothing: a renamed id must take its claim along.
             expect(named.length, String(pattern)).toBeGreaterThan(0);
             for (const exercise of named) {
-                expect(holds(piecesOf(exercise.fen), exercise.id.match(pattern)!), `${exercise.id}: ${exercise.fen}`).toBe(true);
+                expect(holds(piecesOf(exercise.fen), exercise.id.match(pattern)!, exercise.side === 'white'),
+                    `${exercise.id}: ${exercise.fen}`).toBe(true);
             }
         });
     }
 
-    it('the opposite-coloured bishops defence: a white dark-squared bishop, a black bishop on the colour of the queening square', () => {
+    it('the opposite-coloured bishops defence: the defender\'s bishop has the colour of the queening square, the attacker\'s the other', () => {
         const exercise = endgames.find((entry) => entry.id === 'opposite_bishops_def')!;
-        const bishops = piecesOf(exercise.fen).filter((piece) => piece.letter === 'B');
-        expect(bishops.map((piece) => [piece.white, light(piece.file, piece.rank)])).toEqual([[false, true], [true, false]]);
+        const pieces = piecesOf(exercise.fen);
+        const [pawn] = pieces.filter((piece) => piece.letter === 'P');
+        const [black] = own(pieces, 'B', false);
+        const [white] = own(pieces, 'B', true);
+        // A White pawn queens on the eighth rank (index 7); Black defends.
+        expect([pawn.white, exercise.side]).toEqual([true, 'black']);
+        expect(light(black.file, black.rank)).toBe(light(pawn.file, 7));
+        expect(light(white.file, white.rank)).toBe(!light(pawn.file, 7));
         expect(exercise.result).toBe('draw');
     });
 });
