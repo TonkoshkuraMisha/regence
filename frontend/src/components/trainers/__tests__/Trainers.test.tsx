@@ -102,6 +102,9 @@ describe('trainers page', () => {
         render(<MemoryRouter initialEntries={['/train']}><Routes><Route path="/train" element={<TrainersPage/>}/></Routes></MemoryRouter>);
         const sections = ['programs', 'exam', 'repertoire', 'chess960', 'mini-games'].map((id) => screen.getByTestId(`trainer-${id}`));
         expect(sections.map((link) => link.getAttribute('href'))).toEqual(['/programs', '/exam', '/repertoire', '/play/960', '/train/games']);
+        // Two to a row from a phone up, each compact there: title and the start of its description (visual step 19).
+        for (const link of sections) expect(link).toHaveClass('p-3', 'sm:p-4');
+        expect(sections[0].parentElement).toHaveClass('grid-cols-2');
         const heading = screen.getByRole('heading', {level: 2, name: 'Board vision drills'});
         // Every section precedes the heading, every drill follows it.
         for (const link of sections) expect(link.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

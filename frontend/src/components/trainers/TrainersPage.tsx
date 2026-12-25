@@ -102,18 +102,22 @@ export function TrainersPage() {
             <Card variant="hero" to="/workout" testId="trainer-workout" icon={<Glyph name="calendar" size={32}/>}
                   title={t('workout.title')} description={t('workout.intro')}/>
             <Section title={t('trainers.sectionsHeading')} testId="trainers-sections">
-                <CardGrid cols={2}>
+                {/* Two to a row from a phone up (visual step 19): on a phone each is its title and the start of its
+                    description, so the drills below are not pushed several screens down. */}
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
                     {SECTIONS.map((section) => (
                         <Card key={section.to} to={section.to} testId={section.testId} icon={<Glyph name={section.glyph} size={28}/>}
-                              title={t(`${section.key}.title`)} description={t(`${section.key}.intro`)}/>
+                              title={t(`${section.key}.title`)} description={t(`${section.key}.intro`)} compactOnPhone/>
                     ))}
-                </CardGrid>
+                </div>
             </Section>
             <Section title={t('trainers.drillsHeading')} testId="trainers-drills">
                 <p className="text-sm text-boxwood/80">{t('trainers.intro')}</p>
                 {TRAINER_GROUPS.map((group) => (
                     <div key={group.id} className="flex flex-col gap-2" data-testid={`trainers-group-${group.id}`}>
                         <h3 className="font-bold text-amber-300">{t(`trainers.groups.${group.id}`)}</h3>
+                        {/* Two to a row: a drill's rules are longer than a lesson's summary, and groups of four and six fill
+                            their rows. */}
                         <CardGrid cols={2}>
                             {group.trainers.map((id) => <DrillCard key={id} id={id} seed={seed} game={game} record={records[id]}/>)}
                         </CardGrid>

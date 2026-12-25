@@ -38,6 +38,23 @@ describe('cards', () => {
         expect(screen.getByTestId('c3').tagName).toBe('DIV');
         expect(screen.getByTestId('c3')).toHaveTextContent('foot');
     });
+
+    it('a card compact on a phone hides its icon and keeps three lines of its description there (visual step 19)', () => {
+        render(<MemoryRouter>
+            <Card to="/programs" title="Programmes" description="Eight-week routes" icon={<span data-testid="icon-compact"/>} compactOnPhone testId="c1"/>
+            <Card to="/exam" title="Exam" description="Ten tests" icon={<span data-testid="icon-full"/>} testId="c2"/>
+        </MemoryRouter>);
+        expect(screen.getByTestId('icon-compact').parentElement).toHaveClass('hidden', 'sm:block');
+        expect(screen.getByText('Eight-week routes')).toHaveClass('line-clamp-3', 'sm:line-clamp-none');
+        expect(screen.getByTestId('c1')).toHaveClass('p-3', 'sm:p-4');
+        // A word longer than the phone's line stays whole there, as the old section cards had it.
+        expect(screen.getByRole('heading', {name: 'Programmes'})).toHaveClass('break-normal', 'sm:break-words');
+        // A regular card keeps its icon and its whole description at every width.
+        expect(screen.getByTestId('icon-full').parentElement).not.toHaveClass('hidden');
+        expect(screen.getByText('Ten tests')).not.toHaveClass('line-clamp-3');
+        expect(screen.getByTestId('c2')).toHaveClass('p-4');
+        expect(screen.getByRole('heading', {name: 'Exam'})).toHaveClass('break-words');
+    });
 });
 
 describe('mini diagram and position card', () => {

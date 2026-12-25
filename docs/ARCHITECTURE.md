@@ -627,7 +627,11 @@ For each section: what it does → files → where the data comes from → how i
 - **Trainers for vision, memory and calculation** are computed on the client (`frontend/src/trainers/`), the server
   stores the results (`src/api/trainers.py`, the `trainer_results` table); educational mini-games — `mini_games.py`;
   with a friend by link — the rooms of `mini_game_rooms.py` (Redis, polling once a second,
-  `/train/games/room/{code}`).
+  `/train/games/room/{code}`). The list `/train` (task 48.31, step 7) shows each drill as a position card, in groups
+  (`components/trainers/trainerPreviews.ts`: `TRAINER_GROUPS`, `TRAINER_PREVIEWS`). The preview is a position of the
+  drill's own kind, dealt afresh on each visit: the drill's generator at level 1 with its board's marks, or one master
+  game loaded on demand for the drills built from the games. The drills without a board show their emblem, and so do
+  the library quizzes: a random library query on every visit would be too heavy.
 - **Tests.** `puzzles_api`, `puzzles_data`, `themes`, `theme_training`, `theme_detectors`, `personal_puzzles`,
   `defense_drills`, `generated_drills`, `mate_course`, `mate_patterns`, `guess_api`, `guess_selection`, `trainers`,
   `mini_games`, `mini_game_rooms`, `miniatures`, `structure_quiz`, `position_plans`; browser — `e2e/puzzles.e2e.ts`,
@@ -1134,9 +1138,9 @@ components is the `/design` page (it is not in the menu).
 |---|---|
 | `Page` + `PageHeader` | Every page. Width: `narrow` — reading and lists (school, rules), `default` — pages with panels (puzzles, tournaments), `wide` — a board with panels (game hall, review). |
 | `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). `beside` puts a slot right next to the heading, read with it: the section's progress bar. |
-| `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `media` a picture stands on the left of the text (a position diagram). |
-| `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. Every square spans the same whole number of device pixels of the player's screen, and so does the frame (`ui/boardGeometry.ts`, `hooks/useDevicePixelRatio.ts`): at a fractional size the browser paints neighbouring squares a pixel apart. |
-| `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. |
+| `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `media` a picture stands on the left of the text (a position diagram). `compactOnPhone`: on a phone, no icon and three lines of the description, so section cards can stand two to a row (the trainers list). |
+| `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. Every square spans the same whole number of device pixels of the player's screen, and so does the frame (`ui/boardGeometry.ts`, `hooks/useDevicePixelRatio.ts`): at a fractional size the browser paints neighbouring squares a pixel apart. A trainer's board may pass `kingless` (a well-formed placement without kings is drawn) and the squares its own board marks (`highlights`, `stars`). `DiagramSlot` holds a diagram's exact place without a position. |
+| `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. Without a position it shows an `emblem` in the diagram's place, or that place empty while the position loads. |
 | `Button`, `ButtonLink` | Actions. `primary` — **one** main action per screen; `secondary` — ordinary ones; `ghost` — secondary ones; `danger` — irreversible ones. |
 | `SegmentedControl` | Modes and filters in a single row instead of a scatter of identical buttons. |
 | `Badge` | State: `success` — completed, `accent` — current/new, `danger` — closed/error, `neutral` — reference. |
