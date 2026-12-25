@@ -2676,7 +2676,15 @@ export const en = {
     },
     trainers: {
         title: 'Trainers',
+        sectionsHeading: 'Training sections',
         drillsHeading: 'Board vision drills',
+        groups: {
+            pieces: 'How pieces move and strike',
+            coordinates: 'Coordinates',
+            memory: 'Memory and blindfold play',
+            calculation: 'Calculation',
+            understanding: 'Evaluation and plans',
+        },
         intro: 'Short exercises in board vision: where the opponent\'s pieces strike, where to go and where to hit from. Levels 1 to 10, records in your profile.',
         loginToSave: 'Sign in to save your results and records.',
         notFound: 'There is no such trainer.',

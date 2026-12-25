@@ -1,6 +1,6 @@
 // Trainers (tasks 19.1, 16.5): going through "Quiet path" by the solution, "Double strike" with a timer, the page and records.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
@@ -10,6 +10,8 @@ import {forkLevel, knightTargets, pathLevel} from '../../../trainers/vision';
 import {ForkGame, PathGame, ROUNDS, TailGame} from '../VisionGames';
 import {legalMoves, newGame} from '../../../trainers/tail';
 import {TrainerPage, TrainersPage} from '../TrainersPage';
+import {TRAINER_GROUPS} from '../trainerPreviews';
+import {TRAINER_IDS} from '../../../services/trainers';
 import {playMove} from '../../../test/boardMoves';
 
 const cell = (name: string) => document.querySelector(`[data-square="${name}"]`) as HTMLElement;
@@ -104,6 +106,36 @@ describe('trainers page', () => {
         // Every section precedes the heading, every drill follows it.
         for (const link of sections) expect(link.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(heading.compareDocumentPosition(screen.getByTestId('trainer-quiet_path')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('the drills stand in their groups as position cards: a preview of their kind or their emblem (task 48.31)', async () => {
+        render(<MemoryRouter initialEntries={['/train']}><Routes><Route path="/train" element={<TrainersPage/>}/></Routes></MemoryRouter>);
+        const drills = screen.getByTestId('trainers-drills');
+        const groups = TRAINER_GROUPS.map((group) => within(drills).getByTestId(`trainers-group-${group.id}`));
+        expect(groups.map((group) => within(group).getByRole('heading', {level: 3}).textContent))
+            .toEqual(['How pieces move and strike', 'Coordinates', 'Memory and blindfold play', 'Calculation', 'Evaluation and plans']);
+        // Each group holds exactly its drills, in order, each card one link to the drill's page with the Start label.
+        TRAINER_GROUPS.forEach((group, i) => {
+            const cards = within(groups[i]).getAllByRole('link');
+            expect(cards.map((card) => card.getAttribute('data-testid'))).toEqual(group.trainers.map((id) => `trainer-${id}`));
+        });
+        for (const id of TRAINER_IDS) {
+            const card = screen.getByTestId(`trainer-${id}`);
+            expect(card).toHaveAttribute('href', `/train/${id}`);
+            expect(within(card).getByRole('heading', {level: 4})).toBeInTheDocument();
+            expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Start');
+        }
+        // A generated drill shows its position at once, with its board's own mark (the path's target star).
+        const path = screen.getByTestId('trainer-quiet_path');
+        expect(within(path).getByTestId('mini-diagram')).toBeInTheDocument();
+        expect(within(path).getAllByTestId(/^mini-diagram-star-/)).toHaveLength(1);
+        // A drill without a board shows its emblem in the diagram's place.
+        expect(within(screen.getByTestId('trainer-coord_color')).getByTestId('diagram-slot').querySelector('svg')).not.toBeNull();
+        // A drill built from the master games keeps the place empty until the visit's game arrives, then shows a position.
+        const checks = screen.getByTestId('trainer-calc_checks');
+        expect(within(checks).getByTestId('diagram-slot')).toBeEmptyDOMElement();
+        expect(await within(checks).findByTestId('mini-diagram')).toBeInTheDocument();
+        expect(within(checks).queryByTestId('diagram-slot')).toBeNull();
     });
 
     it('a trainer page: a chart and a start; an unknown one — a message', async () => {

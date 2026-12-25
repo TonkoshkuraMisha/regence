@@ -254,6 +254,8 @@ await page.route('**/api/v1/**', (route) => {
             trainers: [], exams: {}},
         '/puzzles/training': {window: 10, pass: 8, themes: []},
         '/exam': {tests: [], results: {}, overall: null, level: null},
+        // Two personal records, so the trainers list shows its record line (task 48.31, step 7).
+        '/trainers/records': {records: {quiet_path: {best: 450, max_level: 3, attempts: 4}, calc_square: {best: 90, max_level: 1, attempts: 2}}},
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,

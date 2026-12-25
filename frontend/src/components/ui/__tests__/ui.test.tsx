@@ -111,6 +111,66 @@ describe('mini diagram and position card', () => {
         expect(caption.className).not.toContain('hidden');
         expect(screen.getByText('Mate in 12').className).toContain('hidden sm:block');
     });
+
+    it("draws a trainer's board without kings only when asked, and only a well-formed one", () => {
+        // A lone knight: chess.js refuses a position without kings, so a trainer's board says it has none (task 48.31).
+        const KNIGHT_E4 = '8/8/8/8/4N3/8/8/8 w - - 0 1';
+        const {rerender} = render(<MiniDiagram fen={KNIGHT_E4}/>);
+        expect(screen.queryByTestId('mini-diagram')).toBeNull();
+        rerender(<MiniDiagram fen={KNIGHT_E4} kingless/>);
+        expect(squares()).toHaveLength(64);
+        expect(squares()[4 * 8 + 4].querySelector('img')).not.toBeNull();
+        expect(squares().filter((square) => square.querySelector('img'))).toHaveLength(1);
+        // Still never a broken board: a rank of nine squares, or of seven, draws nothing.
+        rerender(<MiniDiagram fen="8/8/8/8/4N4/8/8/8 w - - 0 1" kingless/>);
+        expect(screen.queryByTestId('mini-diagram')).toBeNull();
+        rerender(<MiniDiagram fen="8/8/8/8/4N2/8/8/8 w - - 0 1" kingless/>);
+        expect(screen.queryByTestId('mini-diagram')).toBeNull();
+        rerender(<MiniDiagram fen="not a position" kingless/>);
+        expect(screen.queryByTestId('mini-diagram')).toBeNull();
+    });
+
+    it("marks the exercise's squares where its board marks them, from either side", () => {
+        const {rerender} = render(<MiniDiagram fen={ROOK_A1} highlights={['a1']} stars={['h8', 'e1']}/>);
+        // a1 is bottom left from White's side: the highlight lies over the rook's square.
+        expect(squares()[56]).toContainElement(screen.getByTestId('mini-diagram-highlight-a1'));
+        expect(squares()[7]).toContainElement(screen.getByTestId('mini-diagram-star-h8'));
+        // A star beside a piece (the king on e1) is a corner sign, smaller than on an empty square.
+        const empty = Number.parseFloat(screen.getByTestId('mini-diagram-star-h8').style.fontSize);
+        const beside = Number.parseFloat(screen.getByTestId('mini-diagram-star-e1').style.fontSize);
+        expect(beside).toBeLessThan(empty);
+        rerender(<MiniDiagram fen={ROOK_A1} orientation="black" highlights={['a1']} stars={['h8']}/>);
+        expect(squares()[7]).toContainElement(screen.getByTestId('mini-diagram-highlight-a1'));
+        expect(squares()[56]).toContainElement(screen.getByTestId('mini-diagram-star-h8'));
+    });
+
+    it('a card without a position keeps the diagram\'s place: the emblem, or an empty place while it loads', () => {
+        const {rerender} = render(<MemoryRouter>
+            <PositionCard emblem={<span data-testid="emblem"/>} title="Square colour" to="/train/coord_color" action="Start" testId="pc"/>
+        </MemoryRouter>);
+        const slot = within(screen.getByTestId('pc')).getByTestId('diagram-slot');
+        expect(slot).toContainElement(screen.getByTestId('emblem'));
+        expect(within(screen.getByTestId('pc')).queryByTestId('mini-diagram')).toBeNull();
+        rerender(<MemoryRouter>
+            <PositionCard title="Blindfold" to="/train/blind_move" action="Start" testId="pc"/>
+        </MemoryRouter>);
+        expect(within(screen.getByTestId('pc')).getByTestId('diagram-slot')).toBeEmptyDOMElement();
+    });
+
+    it('the empty place is exactly as large as the diagram that replaces it', () => {
+        setDevicePixelRatio(1.25);
+        try {
+            const {rerender} = render(<MemoryRouter><PositionCard title="t" to="/x" action="a" testId="pc"/></MemoryRouter>);
+            const slot = screen.getByTestId('diagram-slot');
+            const place = [slot.style.width, slot.style.height, slot.style.borderWidth];
+            rerender(<MemoryRouter><PositionCard fen={ROOK_A1} title="t" to="/x" action="a" testId="pc"/></MemoryRouter>);
+            const diagram = screen.getByTestId('mini-diagram');
+            expect([diagram.style.width, diagram.style.height, diagram.style.borderWidth]).toEqual(place);
+            expect(slot).toHaveClass('box-content');
+        } finally {
+            setDevicePixelRatio(1);
+        }
+    });
 });
 
 describe('section', () => {
