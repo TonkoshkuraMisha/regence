@@ -86,19 +86,52 @@ def _stored_engine(raw: str | None) -> str | None:
     return json.loads(raw)["engine"] if raw else None
 
 
-def _review_writers() -> list[tuple[str, str, str]]:
-    """(file, function, source) of every function under src/ that assigns something other than None to .analysis_json."""
+# Calls whose analysis_json= keyword writes the column: a model built with it, or an insert / update statement.
+COLUMN_WRITING_CALLS = {"Game", "ImportedGame", "values", "update", "insert"}
+
+
+def _is_none(node: ast.expr | None) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def _call_name(call: ast.Call) -> str:
+    func = call.func
+    return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+
+
+def _writes_review(node: ast.AST) -> bool:
+    """One statement or call that puts something other than None into an analysis_json column."""
+    if isinstance(node, ast.Assign):
+        targets, value = node.targets, node.value
+    elif isinstance(node, ast.AnnAssign | ast.AugAssign):
+        targets, value = [node.target], node.value
+    elif isinstance(node, ast.Call):
+        if _call_name(node) == "setattr" and len(node.args) == 3:
+            name = node.args[1]
+            return isinstance(name, ast.Constant) and name.value == "analysis_json" and not _is_none(node.args[2])
+        return _call_name(node) in COLUMN_WRITING_CALLS and any(
+            keyword.arg == "analysis_json" and not _is_none(keyword.value) for keyword in node.keywords)
+    else:
+        return False
+    return not _is_none(value) and any(isinstance(t, ast.Attribute) and t.attr == "analysis_json" for t in targets)
+
+
+def _calls_the_rule(function: ast.AST) -> bool:
+    return any(isinstance(node, ast.Call) and _call_name(node) == "is_fallback_review" for node in ast.walk(function))
+
+
+def _review_writers() -> list[tuple[str, str, bool]]:
+    """
+    (file, function, calls is_fallback_review) for every function under src/ that writes a review into an analysis_json
+    column. A heuristic over the syntax: a write through raw SQL text is not seen, and the call is not proved to guard
+    the write - the behaviour tests above prove that for the writers there are.
+    """
     writers = []
     for path in sorted(Path("src").rglob("*.py")):
-        source = path.read_text(encoding="utf-8")
-        for node in ast.walk(ast.parse(source)):
-            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            for inner in ast.walk(node):
-                if (isinstance(inner, ast.Assign) and not (isinstance(inner.value, ast.Constant) and inner.value.value is None)
-                        and any(isinstance(t, ast.Attribute) and t.attr == "analysis_json" for t in inner.targets)):
-                    writers.append((path.as_posix(), node.name, ast.get_source_segment(source, node) or ""))
-                    break
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and any(
+                    _writes_review(inner) for inner in ast.walk(node)):
+                writers.append((path.as_posix(), node.name, _calls_the_rule(node)))
     return writers
 
 
@@ -106,7 +139,7 @@ def test_every_writer_of_a_stored_review_checks_the_fallback_first():
     writers = _review_writers()
     assert {(path, name) for path, name, _ in writers} >= {
         ("src/services/analysis_service.py", "analyze_full_game"), ("src/services/game_import.py", "analyze")}
-    unchecked = [f"{path}:{name}" for path, name, body in writers if "is_fallback_review(" not in body]
+    unchecked = [f"{path}:{name}" for path, name, checked in writers if not checked]
     assert not unchecked, f"a review written without is_fallback_review (task 39.177): {unchecked}"
 
 
@@ -175,6 +208,27 @@ async def test_the_player_gets_the_static_review_and_the_game_page_offers_a_new_
     _installed_engine(monkeypatch, starts=True)
     assert client.post(f"/api/v1/analysis/game/{game.id}").json()["engine"] == ENGINE_NAME
     assert client.get(f"/api/v1/analysis/game/{game.id}").json()["engine"] == ENGINE_NAME
+
+
+async def test_an_imported_game_review_on_request_builds_no_puzzles_from_a_static_review(
+        client, db_session, test_user_1, token_user_1, monkeypatch):
+    static = {"format_version": analysis_module.ANALYSIS_FORMAT_VERSION, "engine": STATIC_ENGINE_LABEL, "moves": []}
+    game = ImportedGame(user_id=test_user_1.id, source="lichess", external_id="req39177", color="white",
+                        pgn=SHORT_PGN, result="1-0", analysis_json=json.dumps(static))     # stored before the fix
+    db_session.add(game)
+    await db_session.commit()
+    built: list[int] = []
+    monkeypatch.setattr(personal_puzzles, "extract_for_imported",
+                        lambda db, imported_id: built.append(imported_id) or asyncio.sleep(0, result=0))
+    _installed_engine(monkeypatch, starts=False)
+    headers = {"Authorization": f"Bearer {token_user_1}"}
+    res = client.post(f"/api/v1/imports/games/{game.id}/analysis", headers=headers)
+    assert res.status_code == 200 and res.json()["engine"] == STATIC_ENGINE_LABEL
+    assert built == []                                    # neither the fresh static review nor the stored one
+    assert client.get(f"/api/v1/imports/games/{game.id}/analysis", headers=headers).json() is None
+    _installed_engine(monkeypatch, starts=True)
+    assert client.post(f"/api/v1/imports/games/{game.id}/analysis", headers=headers).json()["engine"] == ENGINE_NAME
+    assert built == [game.id]
 
 
 async def test_an_imported_game_review_the_engine_did_not_start_for_is_not_stored(db_session, test_user_1, monkeypatch):

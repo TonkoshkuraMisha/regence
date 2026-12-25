@@ -193,8 +193,8 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
     engine_stack = contextlib.ExitStack()
 
     if sf_path and os.path.exists(sf_path):
-        # EngineBusyError is deliberately not caught: under load it is better to return 503 than to
-        # cache in the DB an analysis made by the static evaluator instead of Stockfish.
+        # EngineBusyError is deliberately not caught: under load a 503 (asked again shortly) is better than the static
+        # evaluator's review in Stockfish's place.
         try:
             engine = engine_stack.enter_context(get_engine_pool(sf_path).acquire())
             engine_label = engine.id.get("name", "Stockfish")
