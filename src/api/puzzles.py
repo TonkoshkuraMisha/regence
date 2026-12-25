@@ -3,7 +3,7 @@
 Puzzles (task 13.2): serving, move check, hint, "show the solution", the puzzle of the day, the solver profile.
 Defence drills (task 13.6): /defense/*.
 
-Guests (task 23.7): /next, /train, /daily, /training, /demo and the move, hint and give-up of the active puzzle also
+Guests (task 23.7): /next, /train, /daily, /training, /demo, /previews and the move, hint and give-up of the active puzzle also
 accept a request without a token but with the browser's guest id (the X-Guest-Id header, src/api/deps.py
 get_user_or_guest_id); a guest's puzzles change nothing in the database (src/services/puzzles.py, Guest). The rest
 stays for signed-in players.
@@ -23,7 +23,7 @@ from src.core.public_ids import MAX_NUMERIC_ID
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
-from src.services import defense_drills, generated_drills, kid_mode, personal_puzzles, puzzle_leaders
+from src.services import defense_drills, generated_drills, kid_mode, personal_puzzles, puzzle_leaders, puzzle_previews
 from src.services import mate_course as mate_course_service
 from src.services import puzzles as service
 
@@ -97,6 +97,15 @@ async def demo(theme: str = Query(..., max_length=40), db: AsyncSession = Depend
         return {"theme": theme, "examples": await service.demo_puzzles(db, theme)}
     except service.PuzzleError as exc:
         raise _http(exc) from exc
+
+
+@router.get("/previews", response_model=None)
+async def previews(user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """
+    The positions of the puzzle page's mode cards (task 48.31, step 8): read only, nothing starts an attempt; a guest gets
+    the modes open to guests (src/services/puzzle_previews.py).
+    """
+    return {"previews": await puzzle_previews.hub_previews(db, user, day=dt.datetime.now(dt.UTC).date())}
 
 
 @router.get("/training", response_model=None)
