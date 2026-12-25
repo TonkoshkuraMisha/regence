@@ -3,6 +3,7 @@
 // is moving or the server reply has not yet arrived. The reason is the board where a piece was not dragged (the daily puzzle).
 
 import {act, fireEvent, render, screen} from '@testing-library/react';
+import {clickCard} from '../../../test/cards';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import PuzzlesPage from '../PuzzlesPage';
@@ -66,7 +67,7 @@ async function wait(ms: number) {
 async function openMode(mode: string, start = true) {
     render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
     await act(async () => {
-        fireEvent.click(await screen.findByTestId(`puzzle-mode-${mode}`));
+        clickCard(await screen.findByTestId(`puzzle-mode-${mode}`));
     });
     if (start && mode === 'rated') {
         await act(async () => {

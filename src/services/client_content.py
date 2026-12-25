@@ -24,6 +24,9 @@ LESSON_COURSES_FILE = "courses.json"
 # The start of an endgame trainer exercise's lesson-progress identifier; the rest is the exercise's id with "_" as "-" -
 # the rule of progressId in frontend/src/components/learn/EndgameTrainer.tsx, which writes the records.
 ENDGAME_PROGRESS_PREFIX = "endgame-"
+# An exercise's own lesson-progress identifier in endgames.json, where the default one is a school lesson's id (task
+# 39.175: both wrote one record); scripts/build_endgames.py writes it (PROGRESS_IDS). It starts with the prefix too.
+PROGRESS_FIELD = "progress"
 
 
 def read_json(file: Path) -> object:
@@ -51,6 +54,19 @@ def lesson_files(root: Path = CONTENT_ROOT) -> list[Path]:
     return [file for file in sorted((root / "lessons").glob("*.json")) if file.name != LESSON_COURSES_FILE]
 
 
-def endgame_progress_id(exercise_id: str) -> str:
-    """The lesson-progress identifier the client writes for an endgame trainer exercise: kq_center -> endgame-kq-center."""
+def endgame_progress_id(exercise_id: str, own: object = None) -> str:
+    """
+    The lesson-progress identifier the client writes for an endgame trainer exercise: the exercise's own (own, its
+    "progress" field) when it has one, else kq_center -> endgame-kq-center.
+    """
+    if isinstance(own, str) and own:
+        return own
     return ENDGAME_PROGRESS_PREFIX + exercise_id.replace("_", "-")
+
+
+def endgame_progress_ids(file: Path, items: object) -> list[str]:
+    """The lesson-progress identifiers of the endgame trainer's exercises (the items of endgames.json), in their order."""
+    own: dict[str, object] = {}
+    if isinstance(items, list):
+        own = {item["id"]: item.get(PROGRESS_FIELD) for item in items if isinstance(item, dict) and "id" in item}
+    return [endgame_progress_id(exercise_id, own.get(exercise_id)) for exercise_id in item_ids(file, items)]

@@ -1,14 +1,16 @@
 // --- FILE: frontend/src/components/ui/Card.tsx ---
 // Card (shared design components, owner plan of 18.11; docs/ARCHITECTURE.md#regence-shared-design-components) - one shape for school sections,
-// tournaments and puzzle modes: icon, title, short description, status badge, progress and an action at the bottom. Variants:
-// default - regular, muted - secondary (closed tournament, "coming soon"), hero - the main one on a page (for example,
-// "Grand Course"). With to the whole card is a link; with onClick - a button; otherwise just a block (then actions go
-// into footer). media - a picture on the left of the text (a position diagram: ui/PositionCard.tsx, owner request of
-// 24.12.2026); the title, the description and the footer then stand in one column beside it. compactOnPhone - on a phone
-// the card is its title and the first three lines of its description, without the icon, so section cards two to a row
-// do not push a page's content screens down (the trainers list, visual step 19); there a title word longer than the line
-// runs into the padding whole instead of breaking mid-word ("Diagnostic" in Ukrainian at 360 px). CardGrid - a card
-// grid: one column on a phone, two on a tablet, three on a wide screen (or two - cols=2).
+// tournaments and puzzle modes: icon, title, short description, status badge, progress and an action at the bottom.
+// Variants: default - regular, muted - secondary (closed tournament, "coming soon"), hero - the main one on a page (for
+// example, "Grand Course"). With to the whole card is a link. With onClick the card stays a block and its title is the
+// button, whose area stretches over the whole card (task 39.183): a button may hold only phrasing content, and one that
+// wrapped the card took its heading out of the page's outline and read the whole card as its name. Otherwise just a block
+// (then actions go into footer). media - a picture on the left of the text (a position diagram: ui/PositionCard.tsx,
+// owner request of 24.12.2026); the title, the description and the footer then stand in one column beside it.
+// compactOnPhone - on a phone the card is its title and the first three lines of its description, without the icon, so
+// section cards two to a row do not push a page's content screens down (the trainers list, visual step 19); there a title
+// word longer than the line runs into the padding whole instead of breaking mid-word ("Diagnostic" in Ukrainian at 360
+// px). CardGrid - a card grid: one column on a phone, two on a tablet, three on a wide screen (or two - cols=2).
 
 import type {ReactNode} from 'react';
 import {Link} from 'react-router-dom';
@@ -22,8 +24,18 @@ const VARIANTS: Record<CardVariant, string> = {
     muted: 'bg-black/25 border-amber-900/40 opacity-80',
     hero: 'bg-gradient-to-br from-amber-900/60 to-acacia border-amber-500/80',
 };
-// Addition for clickable cards: border highlight, slight lift and a keyboard focus ring.
-const INTERACTIVE = 'hover:border-amber-400 hover:-translate-y-px transition focus-visible:outline-2 focus-visible:outline-amber-300';
+// Hover of a clickable card: border highlight and a slight lift.
+const INTERACTIVE_HOVER = 'hover:border-amber-400 hover:-translate-y-px transition';
+// Addition for a link card: the hover and a keyboard focus ring around the card.
+const INTERACTIVE = `${INTERACTIVE_HOVER} focus-visible:outline-2 focus-visible:outline-amber-300`;
+// The title button of a card with onClick. Its ::after covers the card up to the border edge (the card is its positioned
+// ancestor), so a click anywhere on the card presses the button and the pointer shows over the whole card. Its own focus
+// ring gives way to the card's (STRETCHED_CARD).
+const STRETCHED_BUTTON = 'cursor-pointer text-left after:absolute after:-inset-px focus-visible:outline-none';
+// A card whose title button is stretched over it: positioned for the button's area, and ringed while the button has the
+// keyboard focus - the card's own outline, the very ring a link card draws (the button's ::after drew it a quarter of a
+// device pixel further out at the 1.25 scale: a 1px border is drawn one device pixel wide, the -1px inset is 1.25).
+const STRETCHED_CARD = 'relative has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-amber-300';
 
 // Card properties; badge, footer and children are optional.
 interface CardProps {
@@ -50,7 +62,7 @@ interface CardProps {
 /** The heading element of each level a card's title may take. */
 const HEADINGS = {2: 'h2', 3: 'h3', 4: 'h4'} as const;
 
-/** Card: the root element is chosen by to / onClick (link, button or block). */
+/** Card: the root element is chosen by to / onClick (a link, a block with its title as the button, or a block). */
 export function Card({title, description, icon, badge, footer, media, headingLevel = 3, variant = 'default', compactOnPhone = false,
                          to, onClick, testId, children}: CardProps) {
     const Heading = HEADINGS[headingLevel];
@@ -64,7 +76,7 @@ export function Card({title, description, icon, badge, footer, media, headingLev
                 <div className="flex flex-col gap-1 min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                         <Heading className={`font-bold leading-snug min-w-0 ${compactOnPhone ? 'break-normal sm:break-words' : 'break-words'} ${variant === 'hero' ? 'text-lg text-amber-100' : 'text-amber-200'}`}>
-                            {title}
+                            {onClick ? <button type="button" onClick={onClick} className={STRETCHED_BUTTON}>{title}</button> : title}
                         </Heading>
                         {badge && <span className="shrink-0">{badge}</span>}
                     </div>
@@ -88,7 +100,7 @@ export function Card({title, description, icon, badge, footer, media, headingLev
         return <Link to={to} data-testid={testId} className={`${classes} ${INTERACTIVE}`}>{body}</Link>;
     }
     if (onClick) {
-        return <button type="button" onClick={onClick} data-testid={testId} className={`${classes} ${INTERACTIVE} cursor-pointer`}>{body}</button>;
+        return <div data-testid={testId} className={`${classes} ${STRETCHED_CARD} ${INTERACTIVE_HOVER}`}>{body}</div>;
     }
     return <div data-testid={testId} className={classes}>{body}</div>;
 }

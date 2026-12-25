@@ -689,8 +689,13 @@ For each section: what it does → files → where the data comes from → how i
 - **Personal coach:** the skill map (`skills.py`), the daily warm-up (`workout.py`, the reminder is a beat task at 16:00
   UTC), training programmes (`content/programs.ts`). There are no new tables: everything is computed from data already
   collected. The skill map's endgame total is counted from the client's content (`endgame_steps`: every endgame trainer
-  exercise and every school lesson whose id starts with `endgame-`, a shared progress id once), not written by hand.
-- **Tests.** `learn_progress`, `course_progress`, `exam`, `level_exams`, `skills`, `workout`; client —
+  exercise and every school lesson whose id starts with `endgame-`), not written by hand. An exercise's progress record
+  is the lesson `endgame-<id>`, or its own `progress` from `endgames.json` where that id is a school lesson's (task
+  39.175: four exercises shared a lesson's record, so a passed lesson marked the exercise passed and a course module
+  counted both steps as one); `tests/test_endgame_progress_ids.py` holds every exercise's record apart from every
+  lesson's, and migration `e4b9c2d7a1f6` copied the completed shared records to the exercises' own.
+- **Tests.** `learn_progress`, `course_progress`, `exam`, `level_exams`, `skills`, `endgame_progress_ids`, `workout`,
+  `integration/test_endgame_progress_split_pg`; client —
   `courseProgress.test.ts`, `SupercoursePage.test.tsx`; browser — `e2e/course-library.e2e.ts`.
 
 ### 4.11. Openings
@@ -1151,9 +1156,9 @@ components is the `/design` page (it is not in the menu).
 |---|---|
 | `Page` + `PageHeader` | Every page. Width: `narrow` — reading and lists (school, rules), `default` — pages with panels (puzzles, tournaments), `wide` — a board with panels (game hall, review). |
 | `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). `beside` puts a slot right next to the heading, read with it: the section's progress bar. |
-| `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `media` a picture stands on the left of the text (a position diagram). `compactOnPhone`: on a phone, no icon and three lines of the description, so section cards can stand two to a row (the trainers list). `headingLevel={2}` for a page's main card right under the page title. |
+| `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `onClick` it stays a block and its title is the button, whose area stretches over the card and whose keyboard focus rings the card (task 39.183: a button wrapping the card held blocks, took the card's heading out of the page's outline and read the whole card as its name). With `media` a picture stands on the left of the text (a position diagram). `compactOnPhone`: on a phone, no icon and three lines of the description, so section cards can stand two to a row (the trainers list). `headingLevel={2}` for a page's main card right under the page title. |
 | `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. Every square spans the same whole number of device pixels of the player's screen, and so does the frame (`ui/boardGeometry.ts`, `hooks/useDevicePixelRatio.ts`): at a fractional size the browser paints neighbouring squares a pixel apart. A trainer's board may pass `kingless` (a well-formed placement without kings is drawn) and the squares its own board marks (`highlights`, `dots`, `stars`), drawn with the boards' own marks under the pieces (`ui/squareMarks.ts`, shared with `PuzzleBoard` and the coordinate board). `DiagramSlot` holds a diagram's exact place without a position. |
-| `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. Without a position it shows an `emblem` in the diagram's place, or that place empty while the position loads. `PositionMedia` is that diagram place alone, for a card that is a button (the puzzle page's mode cards). |
+| `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. Without a position it shows an `emblem` in the diagram's place, or that place empty while the position loads. `PositionMedia` is that diagram place alone, for a card that is not a link (the puzzle page's mode cards). |
 | `Button`, `ButtonLink` | Actions. `primary` — **one** main action per screen; `secondary` — ordinary ones; `ghost` — secondary ones; `danger` — irreversible ones. |
 | `SegmentedControl` | Modes and filters in a single row instead of a scatter of identical buttons. |
 | `Badge` | State: `success` — completed, `accent` — current/new, `danger` — closed/error, `neutral` — reference. |

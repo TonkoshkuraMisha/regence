@@ -1,7 +1,7 @@
-// Shared design components (owner plan 18.11): button kinds, a link card and a button card, progress with a role,
-// tabs with keyboard arrows, the page frame and a section's slots beside and right of its heading, the mini diagram from
-// either side and on whole device pixels, and the position card with its caption (owner request of 24.12); the /design
-// showcase is drawn in both languages.
+// Shared design components (owner plan 18.11): button kinds, a link card and a clickable card (its title the button,
+// task 39.183), progress with a role, tabs with keyboard arrows, the page frame and a section's slots beside and right of
+// its heading, the mini diagram from either side and on whole device pixels, and the position card with its caption
+// (owner request of 24.12); the /design showcase is drawn in both languages.
 
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
@@ -24,19 +24,29 @@ describe('buttons', () => {
 });
 
 describe('cards', () => {
-    it('with to — a link, with onClick — a button, otherwise — a block', () => {
+    it('with to — a link, with onClick — a block whose title is the button, otherwise — a block', () => {
         const onClick = vi.fn();
         render(<MemoryRouter>
             <Card to="/learn" title="link" testId="c1"/>
-            <Card onClick={onClick} title="button" testId="c2" badge={<Badge tone="success">ok</Badge>}/>
+            <Card onClick={onClick} title="button" description="what it does" testId="c2" badge={<Badge tone="success">ok</Badge>}
+                  footer={<span>Open</span>}/>
             <Card title="plain" testId="c3" footer={<span>foot</span>}/>
             <Card to="/workout" title="main" variant="hero" headingLevel={2} testId="c4"/>
         </MemoryRouter>);
         expect(screen.getByTestId('c1').tagName).toBe('A');
         expect(screen.getByTestId('c1')).toHaveAttribute('href', '/learn');
-        fireEvent.click(screen.getByTestId('c2'));
-        expect(onClick).toHaveBeenCalled();
-        expect(screen.getByTestId('c2')).toHaveTextContent('ok');
+        // A clickable card is a block, and its one button is its title, inside the card's heading: the heading stays in
+        // the page's outline, the button is named by the title alone and holds nothing but phrasing content (task 39.183).
+        const card = screen.getByTestId('c2');
+        expect(card.tagName).toBe('DIV');
+        const button = within(card).getByRole('button');
+        expect(button).toHaveAccessibleName('button');
+        expect(screen.getByRole('heading', {level: 3, name: 'button'})).toContainElement(button);
+        expect(button.querySelector('h1, h2, h3, h4, h5, h6, div, p')).toBeNull();
+        fireEvent.click(button);
+        expect(onClick).toHaveBeenCalledTimes(1);
+        expect(card).toHaveTextContent('ok');
+        expect(card).toHaveTextContent('what it does');
         expect(screen.getByTestId('c3').tagName).toBe('DIV');
         expect(screen.getByTestId('c3')).toHaveTextContent('foot');
         // A page's main card right under the page title takes a second-level heading; the others keep the third level.
