@@ -253,7 +253,14 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Chess basics, mating patterns, endgame trainer, master games explained** - lessons with questions on the board.
   The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
   its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
-  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**. Among the exercises
+  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**. The minimum every
+  player needs - simple mates, the rule of the square, key squares and opposition, the Lucena and Philidor positions -
+  is marked **Essential**, and each stage goes from mates to pawn endings, then rook endings, then the rest. Signed in,
+  every position you play comes back for review: the next day, after a week, after a month, then every three months;
+  a missed one comes back the next day. The positions due now are on top of the trainer under **Review**, and after an
+  attempt the exercise says when it comes back. A solved pawn, rook or unequal ending offers its other side: after a
+  win, a position of the same material where you hold the draw with the weaker side, and after a held draw, the win.
+  Among the exercises
   are the classic positions every player meets: triangulation, queen against a pawn on the seventh, the rook-ending
   defences (on the last rank, on the short side, from the front), the rule of five, the Centurini position, queen
   against rook, and rook and bishop against rook. In some defences the attacker starts: the computer makes the first

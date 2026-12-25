@@ -1450,7 +1450,7 @@ wheels = [
 
 [[package]]
 name = "regence"
-version = "0.19.61"
+version = "0.19.62"
 source = { virtual = "." }
 dependencies = [
     { name = "alembic" },
