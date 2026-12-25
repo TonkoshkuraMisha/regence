@@ -129,6 +129,31 @@ describe('boards that take their width from the page lay out whole device pixels
     });
 });
 
+describe('a board never holds its column open', () => {
+    it('every room takes its width from the page alone: its inline size is contained', () => {
+        // A board of an explicit width would otherwise keep a flex item or a grid track from shrinking below it, so the
+        // room, measured at the board's own width, would never let the board shrink when the window narrows.
+        room = installResizeObserver(300);
+        const rooms: HTMLElement[] = [];
+        const {unmount} = render(<>
+            <PuzzleBoard fen={START} orientation="white" interactive={false} onMove={vi.fn()}/>
+            <CoordBoard options={{side: 'white', coordinates: false, seconds: 30}}/>
+            <PlacementGame level={1} seed={1} onFinish={vi.fn()}/>
+            <ThemePreview preset={findPreset('kids')!}/>
+            <AuxBoard fen={START} flipped={false} lightColor="#eee" darkColor="#555" renderPiece={() => null} onClose={vi.fn()}/>
+        </>);
+        rooms.push(
+            screen.getByTestId('puzzle-board').parentElement as HTMLElement,
+            screen.getByTestId('coord-board').parentElement as HTMLElement,
+            screen.getByTestId('puzzle-grid').parentElement as HTMLElement,
+            screen.getByTestId('preview-kids').firstElementChild as HTMLElement,
+            (screen.getByTestId('aux-board').querySelector('.grid-cols-8') as HTMLElement).parentElement!.parentElement as HTMLElement,
+        );
+        expect(rooms.map((element) => element.style.contain)).toEqual(Array(5).fill('inline-size'));
+        unmount();
+    });
+});
+
 describe('every board of the client is laid out by ui/boardGeometry.ts', () => {
     const components = resolve(__dirname, '..');
     /** A class list that makes an 8 by 8 grid on every screen (an unprefixed grid-cols-8): a board. */

@@ -16,7 +16,7 @@ import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
 import {squareGridIn} from '../ui/boardGeometry';
-import {useBoardRoom} from '../../hooks/useBoardRoom';
+import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 
 /** Piece glyphs on the placement board. */
@@ -40,7 +40,7 @@ function Grid({size, render, onCell}: { size: number; render: (cell: Cell) => { 
     const squares = roomPx === null ? null : squareGridIn(roomPx, devicePixelRatio, GRID_BORDER_PX, size);
     const tracks = `repeat(${size}, minmax(0, 1fr))`;
     return (
-        <div ref={roomRef} className="w-full max-w-[460px]">
+        <div ref={roomRef} className="w-full max-w-[460px]" style={BOARD_ROOM_STYLE}>
         <div className={`grid rounded overflow-hidden border-2 border-black/60 select-none ${squares ? '' : 'w-full aspect-square'}`}
              style={{gridTemplateColumns: tracks, gridTemplateRows: tracks,
                  ...(squares ? {width: squares.outer, height: squares.outer, borderWidth: squares.frame} : {})}}

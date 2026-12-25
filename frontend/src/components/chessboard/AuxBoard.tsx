@@ -20,7 +20,7 @@ import {squareLabel} from '../../services/a11y/speech';
 import type {Translate} from '../../services/a11y/speech';
 import type {XrayMode} from '../xray/useXraySettings';
 import {squareGridIn} from '../ui/boardGeometry';
-import {useBoardRoom} from '../../hooks/useBoardRoom';
+import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 
 interface Props {
@@ -171,7 +171,7 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
                     {t('coachMode.auxClose')}
                 </button>
             </div>
-            <div ref={roomRef}>
+            <div ref={roomRef} style={BOARD_ROOM_STYLE}>
             <div className="relative" style={squares ? {width: squares.outer} : undefined}>
             <div className={`grid grid-cols-8 grid-rows-8 border border-black/60 rounded-[2px] overflow-hidden ${squares ? '' : 'w-full aspect-square'}`}
                  style={squares ? {width: squares.outer, height: squares.outer, borderWidth: squares.frame} : undefined}

@@ -39,7 +39,7 @@ import {
 } from '../../config/boardAppearance';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
 import {squareGridIn} from '../ui/boardGeometry';
-import {useBoardRoom} from '../../hooks/useBoardRoom';
+import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 import {boardAxes, FILES, isDarkSquare, moveTargets} from '../chessboard/boardUtils';
 
@@ -273,7 +273,7 @@ export function PuzzleBoard({
         : squareGridIn(maxSide === null ? roomPx : Math.min(roomPx, maxSide), devicePixelRatio, SQUARES_BORDER_PX);
 
     return (
-        <div ref={roomRef} className="w-full">
+        <div ref={roomRef} className="w-full" style={BOARD_ROOM_STYLE}>
         <div ref={boardRef}
              style={squares ? {width: squares.outer, height: squares.outer} : maxSide === null ? undefined : {maxWidth: maxSide}}
              className={`relative mx-auto select-none touch-none ${squares ? '' : 'w-full aspect-square'}`} data-testid="puzzle-board"

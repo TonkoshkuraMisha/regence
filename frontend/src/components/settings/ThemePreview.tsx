@@ -11,7 +11,7 @@ import {pageBackgroundStyle} from '../../config/pageBackground';
 import type {ThemePreset} from '../../config/themePresets';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
 import {squareGridIn} from '../ui/boardGeometry';
-import {useBoardRoom} from '../../hooks/useBoardRoom';
+import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 
 /** The frame around the preview's squares a side (p-1.5), CSS px. */
@@ -36,7 +36,7 @@ export function ThemePreview({preset, size = 168}: { preset: ThemePreset; size?:
     const squares = roomPx === null ? null : squareGridIn(roomPx - 2 * PREVIEW_FRAME_PX, devicePixelRatio);
     return (
         <div className="p-2 rounded-md" style={pageBackgroundStyle(preset.pattern, preset.palette)} data-testid={`preview-${preset.id}`}>
-            <div ref={roomRef} className="mx-auto" style={{maxWidth: size + 2 * PREVIEW_FRAME_PX}}>
+            <div ref={roomRef} className="mx-auto" style={{...BOARD_ROOM_STYLE, maxWidth: size + 2 * PREVIEW_FRAME_PX}}>
             <div className="relative rounded mx-auto"
                  style={{backgroundColor: theme.border, padding: PREVIEW_FRAME_PX, width: squares ? squares.outer + 2 * PREVIEW_FRAME_PX : undefined}}>
                 <BoardTextureLayer theme={theme} where="frame"/>

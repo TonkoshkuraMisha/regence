@@ -11,7 +11,7 @@ import type {CoordOptions, CoordTrainer} from '../../trainers/coordinates';
 import {ReservedSlot} from '../ReservedSlot';
 import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
 import {squareGridIn} from '../ui/boardGeometry';
-import {useBoardRoom} from '../../hooks/useBoardRoom';
+import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 
 /** The board's border (border-2), CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
@@ -39,7 +39,8 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
     const [roomRef, roomPx] = useBoardRoom();
     const squares = roomPx === null ? null : squareGridIn(roomPx, devicePixelRatio, COORD_BOARD_BORDER_PX);
     return (
-        <div ref={roomRef} style={heightFit === null ? undefined : {maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
+        <div ref={roomRef}
+             style={heightFit === null ? BOARD_ROOM_STYLE : {...BOARD_ROOM_STYLE, maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
              className="w-full max-w-[420px]">
         <div ref={boardRef}
              style={squares ? {width: squares.outer, height: squares.outer, borderWidth: squares.frame} : undefined}
