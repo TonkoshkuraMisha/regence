@@ -1449,6 +1449,17 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 25.12.2026 - A fallback answer is shown, never stored as the real one. When the installed Stockfish did not start
+  (`EngineUnavailableError`: a failed spawn under memory pressure, a pool closed by a stopping worker), a game review
+  fell back to the static evaluator so the player still got one, and that review was stored in `games.analysis_json`
+  for good: `is_current_analysis` never looked at the engine, and the background task built personal puzzles and a
+  bot's rival errors from it (cold audit 25.12, task 39.177; production had none yet - its 8131 stored reviews are all
+  Stockfish 17.1). The rule that should have caught it: the engine-budget invariant "never a silently weaker answer"
+  (task 45.8) was applied to a busy or dying engine but not to one that never started; the class is "a degraded
+  result written where the real one is read". A stored review is now the engine's wherever an engine is installed
+  (`analysis_service.is_fallback_review`): the fallback review is answered but not stored, a stored one is
+  recomputed, and the background review retries. Guard: `tests/test_review_engine_start.py` (each scenario of the
+  mini-spec, and every function that writes a review into an `analysis_json` column checks the fallback first).
 - 25.12.2026 - A fix covers the defect's class, not the one place the report showed. The fix of 24.12 put the
   position diagrams on whole device pixels, but every bigger board still took the side its page computed: the game
   board of the home page had squares of 107.5 device pixels on a full HD screen at 100 % (painted 107 and 108), the
