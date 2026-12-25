@@ -10,7 +10,7 @@ import {FILES, coordQuestion, isCorrect, levelToOptions} from '../../trainers/co
 import type {CoordOptions, CoordTrainer} from '../../trainers/coordinates';
 import {ReservedSlot} from '../ReservedSlot';
 import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
-import {squareGridIn} from '../ui/boardGeometry';
+import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 
@@ -43,7 +43,7 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
              style={heightFit === null ? BOARD_ROOM_STYLE : {...BOARD_ROOM_STYLE, maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
              className="w-full max-w-[420px]">
         <div ref={boardRef}
-             style={squares ? {width: squares.outer, height: squares.outer, borderWidth: squares.frame} : undefined}
+             style={squares ? framedSquaresStyle(squares) : undefined}
              className={`grid grid-cols-8 grid-rows-8 rounded overflow-hidden border-2 border-black/60 select-none ${squares ? '' : 'w-full aspect-square'}`}
              data-testid="coord-board">
             {ranks.flatMap((rank) => files.map((file) => {

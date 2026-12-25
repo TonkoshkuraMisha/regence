@@ -38,7 +38,7 @@ import {
     boardThemeOf,
 } from '../../config/boardAppearance';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
-import {squareGridIn} from '../ui/boardGeometry';
+import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 import {boardAxes, FILES, isDarkSquare, moveTargets} from '../chessboard/boardUtils';
@@ -280,7 +280,7 @@ export function PuzzleBoard({
              onPointerDown={notes.handlers.onPointerDown} onPointerUp={notes.handlers.onPointerUp}
              onContextMenu={(event) => event.preventDefault()}>
             <div className={`grid grid-cols-8 grid-rows-8 border border-black/60 rounded-[2px] overflow-hidden ${squares ? '' : 'w-full h-full'}`}
-                 style={squares ? {width: squares.outer, height: squares.outer, borderWidth: squares.frame} : undefined}
+                 style={squares ? framedSquaresStyle(squares) : undefined}
                  role="group" aria-label={t('a11y.board')}>
                 {ranks.map((rank) => files.map((file) => {
                     const square = `${file}${rank}`;

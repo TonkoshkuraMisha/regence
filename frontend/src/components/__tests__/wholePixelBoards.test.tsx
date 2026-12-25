@@ -15,6 +15,7 @@ import {ThemePreview} from '../settings/ThemePreview';
 import {CoordBoard} from '../trainers/CoordinateGames';
 import {PlacementGame} from '../trainers/BoardPuzzleGames';
 import {findPreset} from '../../config/themePresets';
+import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {setLanguage} from '../../i18n';
 import {setDevicePixelRatio} from '../../test/devicePixelRatio';
 import {devicePxOf, installResizeObserver} from '../../test/resizeObserver';
@@ -27,11 +28,13 @@ const RATIO = 1.25;
 const WHOLE = 1 / 64;
 const START = new Chess().fen();
 
-/** A grid's squares and frame in device px, read from its inline style (border-box: the width holds the frame). */
+/** A grid's squares and frame in device px, read from its inline style: the squares take the width, a frame is drawn
+ * outside them (content-box), so no rounding of the border reaches the squares. */
 function gridDevicePx(grid: HTMLElement) {
-    const outer = devicePxOf(grid.style.width, RATIO);
     const frame = grid.style.borderWidth === '' ? 0 : devicePxOf(grid.style.borderWidth, RATIO);
-    return {outer, frame, side: outer - 2 * frame};
+    if (frame > 0) expect(grid.style.boxSizing).toBe('content-box');
+    const side = devicePxOf(grid.style.width, RATIO);
+    return {side, frame, outer: side + 2 * frame};
 }
 
 /** The squares of `grid`, `count` a side, span whole device pixels, and so does its frame. */
@@ -40,7 +43,7 @@ function expectWholeSquares(grid: HTMLElement, count: number): number {
     const square = side / count;
     expect(Math.abs(square - Math.round(square)) * count).toBeLessThan(WHOLE);
     expect(Math.abs(frame - Math.round(frame))).toBeLessThan(WHOLE);
-    expect(devicePxOf(grid.style.height, RATIO)).toBeCloseTo(gridDevicePx(grid).outer, 6);
+    expect(devicePxOf(grid.style.height, RATIO)).toBeCloseTo(side, 6);
     return Math.round(square);
 }
 
@@ -65,9 +68,9 @@ describe('boards that take their width from the page lay out whole device pixels
         const grid = board.firstElementChild as HTMLElement;
         expect(expectWholeSquares(grid, 8)).toBe(85);
         expect(gridDevicePx(grid).frame).toBeCloseTo(1, 1);
-        // The board box is the grid's size, so the arrows and the promotion dialog over it cover exactly the squares.
-        expect(board.style.width).toBe(grid.style.width);
-        expect(board.style.height).toBe(grid.style.height);
+        // The board box is the grid's size, frame included, so the arrows and the promotion dialog over it cover the board.
+        expect(Math.abs(devicePxOf(board.style.width, RATIO) - gridDevicePx(grid).outer)).toBeLessThan(WHOLE);
+        expect(Math.abs(devicePxOf(board.style.height, RATIO) - gridDevicePx(grid).outer)).toBeLessThan(WHOLE);
         expect(gridDevicePx(grid).outer).toBeLessThanOrEqual(547.2 * RATIO + WHOLE);
     });
 
@@ -125,7 +128,8 @@ describe('boards that take their width from the page lay out whole device pixels
         const grid = screen.getByTestId('aux-board').querySelector('.grid-cols-8') as HTMLElement;
         // 260 px at 125 % is 325 device px; less the frame, 323 make squares of 40.
         expect(expectWholeSquares(grid, 8)).toBe(40);
-        expect((grid.parentElement as HTMLElement).style.width).toBe(grid.style.width);
+        const box = (grid.parentElement as HTMLElement).style.width;
+        expect(Math.abs(devicePxOf(box, RATIO) - gridDevicePx(grid).outer)).toBeLessThan(WHOLE);
     });
 });
 
@@ -168,5 +172,20 @@ describe('every board of the client is laid out by ui/boardGeometry.ts', () => {
             .filter((file) => !/from '(\.\.?\/)+(ui\/)?boardGeometry'/.test(readFileSync(join(components, file), 'utf8')))
             .map((file) => relative(components, join(components, file)));
         expect(unsized).toEqual([]);
+    });
+
+    it('a framed board draws its frame outside its squares, never inside its width', () => {
+        // Inside the width (border-box) a border the browser rounds takes the difference from the squares: Playwright's
+        // emulated 125 % raised the lesson board's 0.8 px frame to 1 px, and every square lost 0.05 px (CI of train 188).
+        const files = readdirSync(components, {recursive: true, encoding: 'utf8'})
+            .filter((file) => file.endsWith('.tsx') && !file.includes('__tests__'));
+        const inside = files.filter((file) => {
+            const source = readFileSync(join(components, file), 'utf8');
+            return /borderWidth\s*:/.test(source) && !/\bbox-content\b/.test(source);
+        }).map((file) => relative(components, join(components, file)));
+        expect(inside).toEqual([]);
+        const grid = squareGridIn(547.2, RATIO, 1);
+        expect(framedSquaresStyle(grid)).toEqual({boxSizing: 'content-box', width: grid.side, height: grid.side,
+            borderWidth: grid.frame});
     });
 });

@@ -3,8 +3,10 @@
 // a laptop at Windows' 125 % and 150 %, a full HD screen at 100 %, a large screen at 175 % - every square of every board
 // and diagram on the pages a guest opens spans the same whole number of device pixels. jsdom lays nothing out, and the
 // layout suite runs at scale 1 only, so this spec opens the pages at those scales. It checks the layout (each square's box
-// times devicePixelRatio), which Playwright's emulated scale keeps exact to its 1/64 px; the emulation resamples only the
-// painted picture, so the painted sizes are measured in Chrome started at a real scale (frontend/scripts/ui-stand.mjs).
+// times devicePixelRatio), which Playwright's emulated scale keeps exact to its 1/64 px. The emulation resamples the
+// painted picture, so the painted sizes are measured in Chrome started at a real scale (frontend/scripts/ui-stand.mjs),
+// and it raises a border under one CSS px to one CSS px: a frame drawn inside a board's width took that from the squares
+// (CI of train 188), so every frame is drawn outside them (ui/boardGeometry.ts, framedSquaresStyle).
 // The boards come from the client's own content: the game board of the home page, a lesson's board, the catalogues.
 
 import {expect, test} from '@playwright/test';

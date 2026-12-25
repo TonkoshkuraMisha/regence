@@ -15,7 +15,7 @@ import type {Cell, Piece} from '../../trainers/boardPuzzles';
 import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
-import {squareGridIn} from '../ui/boardGeometry';
+import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 
@@ -43,7 +43,7 @@ function Grid({size, render, onCell}: { size: number; render: (cell: Cell) => { 
         <div ref={roomRef} className="w-full max-w-[460px]" style={BOARD_ROOM_STYLE}>
         <div className={`grid rounded overflow-hidden border-2 border-black/60 select-none ${squares ? '' : 'w-full aspect-square'}`}
              style={{gridTemplateColumns: tracks, gridTemplateRows: tracks,
-                 ...(squares ? {width: squares.outer, height: squares.outer, borderWidth: squares.frame} : {})}}
+                 ...(squares ? framedSquaresStyle(squares) : {})}}
              data-testid="puzzle-grid">
             {rows.flatMap((y) => Array.from({length: size}, (_, x) => {
                 const cell: Cell = [x, y];
