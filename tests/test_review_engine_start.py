@@ -23,8 +23,9 @@ import chess
 import chess.engine
 from celery.exceptions import Retry
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import create_async_engine
 
+from src.db.session import make_session_factory
 from src.models.base import Base
 from src.models.game import Game, GameStatus
 from src.models.imported_game import ImportedGame
@@ -259,7 +260,7 @@ async def _worker_db(url: str) -> tuple[int, int]:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        async with make_session_factory(engine)() as db:
             white, black = User(username="start_w", hashed_password="pw"), User(username="start_b", hashed_password="pw")
             db.add_all([white, black])
             await db.commit()
@@ -277,7 +278,7 @@ async def _worker_db(url: str) -> tuple[int, int]:
 async def _stored(url: str, model: type[Game] | type[ImportedGame], row_id: int) -> str | None:
     engine = create_async_engine(url)
     try:
-        async with async_sessionmaker(engine)() as db:
+        async with make_session_factory(engine)() as db:
             return (await db.execute(select(model.analysis_json).where(model.id == row_id))).scalar_one()
     finally:
         await engine.dispose()
