@@ -11,13 +11,16 @@
 // the games of players against bots are shown (they have no game id to spectate by; owner's report of 11.12.2026).
 // Rows are one line where the column allows (owner bug report 19.12.2026: two-line cards left a laptop screen one row
 // of the list), so as many challenges and games as possible are in view without scrolling.
+// A rated challenge of another player shows what accepting would change the viewer's rating by - win / draw / loss, the
+// server's numbers (task 53.13) - compact, so the row stays one line; the words are its title and screen-reader text.
 
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Radio, Play, Eye, Swords} from 'lucide-react';
 import {ArenaBanner} from '../arena/ArenaNow';
 import {BotMark} from '../PlayerMarks';
-import type {LiveGameItem, QueuePlayer} from './types';
+import type {LiveGameItem, QueuePlayer, RatingStakes} from './types';
+import {formatRatingDelta} from '../../services/profile';
 import {useI18n} from '../../i18n';
 import {
     isLobbyFilterActive, LOBBY_CATEGORIES, LOBBY_RATED_MODES, matchesLobbyFilter, NO_LOBBY_FILTER, readLobbyFilter,
@@ -75,6 +78,24 @@ export interface LobbyPanelProps {
     onSpectateGame: (gameId: number) => void;
     /** The player's own open challenge as the server publishes it (the row others get); null - none. */
     ownEntry?: QueuePlayer | null;
+}
+
+/**
+ * The viewer's rating change for a win, a draw and a loss: "+15/+5/-5" in green, plain and red - without spaces, so on a
+ * phone it still fits beside the challenge line - and in words for the title and screen readers.
+ */
+function Stakes({stakes}: { stakes: RatingStakes }) {
+    const {t} = useI18n();
+    const [win, draw, loss] = [stakes.win, stakes.draw, stakes.loss].map(formatRatingDelta);
+    const words = t('lobby.stakes', {win, draw, loss});
+    return (
+        <span className="text-xs font-mono whitespace-nowrap text-boxwood/75" data-testid="lobby-stakes" title={words}>
+            <span aria-hidden="true">
+                <span className="text-emerald-400">{win}</span>/{draw}/<span className="text-red-400">{loss}</span>
+            </span>
+            <span className="sr-only">{words}</span>
+        </span>
+    );
 }
 
 /** "Lobby/Live" tab: open matchmaking challenges and the list of PvP games in progress now. */
@@ -189,6 +210,7 @@ export function LobbyPanel({
                                             </span>
                                         )}
                                     </div>
+                                    {p.stakes && <Stakes stakes={p.stakes}/>}
                                 </div>
                                 <button
                                     type="button"

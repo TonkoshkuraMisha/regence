@@ -243,7 +243,10 @@ For each section: what it does → files → where the data comes from → how i
   time goes to the opponent, the `games.hourglass` flag), Fischer random chess. Fair pairing (task 35.14): players
   blocked either way are never paired (auto-matching, accepting a lobby challenge, an invitation link -
   `challenge_closed`); a waiting challenge's rating window widens with its wait (`matchmaking_rules.py`: +50 per 10 s,
-  at most +500); colours come from `Matchmaker.rng` (a seeded source in tests).
+  at most +500); colours come from `Matchmaker.rng` (a seeded source in tests). A signed-in viewer's lobby rows carry
+  the stakes of each rated challenge of another player - their change for a win, a draw and a loss
+  (`rating.rating_stakes` over the same `calculate_new_ratings` the finished game applies, `matchmaker.add_lobby_stakes`,
+  after the kid-mode masking, task 53.13).
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
@@ -350,6 +353,8 @@ For each section: what it does → files → where the data comes from → how i
   `.env`, not in git — task 41.17). Below the review threshold — only a review request to the moderator: the automation never sets `is_cheater` (task 35.5, owner decision 7.5). The flag is a moderator's
   `mark_cheater` decision with a written reason (`src/services/moderation.py`); every decision lands in the append-only
   audit log `moderation_actions` (who, what, when, why; `GET /moderation/log`), and the player may file an appeal.
+  The flag also withdraws the player's rated lobby challenge (`matchmaker.withdraw_rated_challenge`, after the commit):
+  published before the flag, it would show "rated" while its game starts casual; a casual challenge stays.
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
@@ -620,6 +625,10 @@ For each section: what it does → files → where the data comes from → how i
   (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection. The collection
   page `/learn/classics` shows the games by century (`CLASSIC_ERAS`, `eraOf`) as position cards with the position of each
   game's first stop, from the side to move there (`firstStopPreview`, `content/classics/index.ts`, task 48.31).
+  The course page `/learn/course` draws every module as a card (`content/courseCards.ts`, task 48.31): the diagram of its
+  first step with a position (a lesson's first position, a basics section's first level, an endgame exercise's start
+  from the solver's side; a click opens that step) and a button to the first step not done yet - Start, Continue, or Go
+  through again for a done module; a topic without puzzles yet is skipped. Two cards stand in a row from a laptop width.
   Level exams — `level_exam.py`, diagnostics — `exam.py`.
   **Auto-credit:** `GET /learn/course-progress` (`src/services/course_progress.py`) collects what has been done against
   the standards (`lesson_progress` records, the `theme_progress` theme steps, `trainer_results` attempts, `exam_results`

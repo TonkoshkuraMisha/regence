@@ -679,6 +679,7 @@ export const en = {
         ownChallenge: 'Your challenge — everyone in the lobby sees it',
         you: 'you',
         casualBadge: 'casual',
+        stakes: 'Your rating: win {win} · draw {draw} · loss {loss}',
         accept: 'Accept',
         noLiveGames: 'There are no PvP games in progress right now.',
         botGamesLink: 'Games against bots: on the Watch page',

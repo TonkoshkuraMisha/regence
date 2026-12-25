@@ -140,7 +140,9 @@ On **Play → New game** (`/`):
   strip or the quarter is remembered for your next visit. A day not yet played does not break the run; the day changes
   at 00:00 UTC. The calendar hides while a game is on and while your own challenge waits; the whole year is in your profile.
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
-  rated or casual. Click a challenge to accept it.
+  rated or casual. Click a challenge to accept it. A signed-in player sees on each rated challenge what accepting
+  would change their rating by: win / draw / loss, such as **+11/+1/-9**. Hold the pointer over the numbers to read them
+  in words. The site works them out by the same rule it applies when the game ends.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
   lobby. If nobody takes it within 30 seconds, the card of your challenge offers a bot instead (the challenge is then
   withdrawn).
@@ -245,6 +247,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 - **The big course** (`/learn/course`): one programme from the rules to master level, levels 0-5 by branch. Steps
   lead into the right section and are credited automatically when you complete them; level exams confirm a level.
+  Every module is a card with the position of its first exercise (a click on it opens that exercise) and a button that
+  leads to the first step you have not done yet: **Start**, **Continue**, or **Go through again** for a module you have
+  passed.
 - **Chess basics, mating patterns, endgame trainer, master games explained** - lessons with questions on the board.
   The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
   its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the

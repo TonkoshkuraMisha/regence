@@ -26,9 +26,11 @@
 // ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
 // a page, such as the school's lessons, learn-course-tactics), --kid (the player is in kid mode: the pages that hide what the
 // server refuses a child, task 39.171). The replaced answers are the minimum the game page reads at start (auth refresh, the
-// profile, my-active, the lobby lists), the mating course overview of /learn/mates, the club list and catalogue (two clubs
-// whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite page of a request
-// that waits (/clubs/join/WAIT2345), the team league and no team of one's own; every other API call gets an empty object.
+// profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
+// (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
+// catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
+// page of a request that waits (/clubs/join/WAIT2345), the team league and no team of one's own; every other API call gets an
+// empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {chromium} from '@playwright/test';
@@ -74,8 +76,13 @@ const ACTIVITY = {from: day(364), to: day(0), today_games: 0, streak: 10, best_s
 const LIVE = ['Queen', 'Rook', 'Knight', 'Pawn'].map((name, i) => ({game_id: 900 + i, white_username: `${name}Bot_E`,
     white_rating: 1500 + i * 40, black_username: `BishopBot_${'EFGH'[i]}`, black_rating: 1480 + i * 30, base_time_ms: 180_000,
     increment_ms: 2_000, spectators_count: i, is_rated: true, white_bot: true, black_bot: true, category: 'blitz'}));
+/**
+ * --hall: the lobby's challenges, each with what accepting would give the player (task 53.13): the stakes the server's
+ * rating.rating_stakes gives for the player's blitz 1379 (40 games) against 1400, 1450 and 1500.
+ */
+const STAKES = [{win: 11, draw: 1, loss: -9}, {win: 12, draw: 2, loss: -8}, {win: 13, draw: 3, loss: -7}];
 const QUEUE = ['Kosh_from_Vorlon', 'Morphy_fan', 'Tal1960'].map((username, i) => ({user_id: 10 + i, username,
-    rating: 1400 + i * 50, base_time_ms: 180_000, increment_ms: 2_000, rated: true, category: 'blitz'}));
+    rating: 1400 + i * 50, base_time_ms: 180_000, increment_ms: 2_000, rated: true, category: 'blitz', stakes: STAKES[i]}));
 const READY = [1883, 1911, 1870].map((year, i) => ({id: 50 + i, format: 'round_robin', size: 8, status: 'active',
     created_at: new Date().toISOString(), my_place: null, event_key: null, current_round: 2 + i, my_game_ready: true}));
 /** --hall: the running arena the lobby announces (GET /arenas/current), as in the owner's report of 19.12. */
@@ -224,6 +231,10 @@ await page.route('**/api/v1/**', (route) => {
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},
         '/learn/progress': PROGRESS,
+        '/learn/course-progress': {lessons: PROGRESS.filter((row) => row.completed).map((row) => row.lesson_id), themes: [],
+            trainers: [], exams: {}},
+        '/puzzles/training': {window: 10, pass: 8, themes: []},
+        '/exam': {tests: [], results: {}, overall: null, level: null},
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
