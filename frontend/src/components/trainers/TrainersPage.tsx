@@ -34,7 +34,7 @@ import {COORD_TRAINERS, levelToOptions, optionsToLevel} from '../../trainers/coo
 import type {CoordTrainer} from '../../trainers/coordinates';
 import {quietFailure, showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
-import {Card, CardGrid, Glyph, Page, PageHeader, PositionCard, Section} from '../ui';
+import {Card, CardGrid, Glyph, Page, PageHeader, POSITION_CARD_EMBLEM_PX, PositionCard, Section} from '../ui';
 import type {GlyphName} from '../ui/glyphs/glyphArt';
 import {GuestNotice} from '../GuestNotice';
 import {freshSeed, useSampleGame} from './trainerGame';
@@ -53,9 +53,6 @@ const SECTIONS = [
     {to: '/train/mating', testId: 'trainer-mating', key: 'mating', glyph: 'finish'},
     {to: '/train/games', testId: 'trainer-mini-games', key: 'miniGames', glyph: 'pawns'},
 ] as const satisfies readonly { to: string; testId: string; key: string; glyph: GlyphName }[];
-
-/** An emblem in a drill card's diagram place: as large as the place allows without crowding it. */
-const DRILL_EMBLEM_PX = 56;
 
 /** Personal records per trainer; a guest gets an empty object and no request is made. */
 function useRecords(): Partial<Record<TrainerId, TrainerRecord>> {
@@ -78,7 +75,7 @@ function DrillCard({id, seed, game, record}: { id: TrainerId; seed: number; game
     // A pending picture leaves the diagram's place empty until the game arrives (no emblem flashing first).
     const media = picture.kind === 'diagram'
         ? {fen: picture.preview.fen, orientation: picture.preview.orientation, marks: picture.preview.marks}
-        : {emblem: picture.kind === 'emblem' ? <Glyph name={picture.emblem} size={DRILL_EMBLEM_PX}/> : undefined};
+        : {emblem: picture.kind === 'emblem' ? <Glyph name={picture.emblem} size={POSITION_CARD_EMBLEM_PX}/> : undefined};
     return (
         <PositionCard {...media} to={`/train/${id}`} testId={`trainer-${id}`} title={t(`trainers.${id}.title`)} headingLevel={4}
                       description={t(`trainers.${id}.rules`)} action={t('trainers.start')}

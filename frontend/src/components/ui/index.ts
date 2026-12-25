@@ -9,7 +9,7 @@ export {Card, CardGrid} from './Card';
 export type {CardVariant} from './Card';
 export {MiniDiagram} from './MiniDiagram';
 export type {DiagramMarks, DiagramOrientation} from './MiniDiagram';
-export {PositionCard, POSITION_CARD_DIAGRAM_PX} from './PositionCard';
+export {PositionCard, PositionMedia, POSITION_CARD_DIAGRAM_PX, POSITION_CARD_EMBLEM_PX} from './PositionCard';
 export {Button, ButtonLink, buttonClasses} from './Button';
 export type {ButtonSize, ButtonVariant} from './Button';
 export {Badge, EmptyState, ProgressBar} from './Indicators';

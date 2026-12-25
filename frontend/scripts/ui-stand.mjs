@@ -240,6 +240,54 @@ const MATE_COURSE = {tasks: 10, exam_size: 10, exam_minutes: 10, constructions: 
     {code: 'vukovic_mate', available: 10, preview: {fen: '8/8/3p2p1/P1p5/8/1R3nk1/1P3r2/2R2K2 w - - 9 48', color: 'black'}},
 ]};
 
+// The puzzle page (task 48.31, step 8): a solver profile with a rating history, newest first, so the page shows its
+// rating chart and history (the page read the empty answer and fell over on profile.history), and a slice of the real
+// theme registry - the first fourteen top-level themes of src/services/themes.py on 25.12.2026 - for the rated mode's
+// theme list.
+const PUZZLE_PROFILE = {rating: 1612, games: 148, streak: 4, best: {'3': 18, '5': 27}, history: [
+    {puzzle_id: 51234, puzzle_rating: 1650, solved: true, hints_used: 0, rating_after: 1612, created_at: '2026-12-25T18:40:00Z'},
+    {puzzle_id: 50877, puzzle_rating: 1590, solved: true, hints_used: 0, rating_after: 1604, created_at: '2026-12-25T18:31:00Z'},
+    {puzzle_id: 49621, puzzle_rating: 1702, solved: false, hints_used: 1, rating_after: 1597, created_at: '2026-12-25T18:22:00Z'},
+    {puzzle_id: 48110, puzzle_rating: 1555, solved: true, hints_used: 0, rating_after: 1606, created_at: '2026-12-24T20:14:00Z'},
+    {puzzle_id: 47302, puzzle_rating: 1620, solved: true, hints_used: 0, rating_after: 1599, created_at: '2026-12-24T20:05:00Z'},
+    {puzzle_id: 46988, puzzle_rating: 1580, solved: false, hints_used: 0, rating_after: 1590, created_at: '2026-12-24T19:57:00Z'},
+    {puzzle_id: 45411, puzzle_rating: 1530, solved: true, hints_used: 0, rating_after: 1599, created_at: '2026-12-23T17:48:00Z'},
+    {puzzle_id: 44075, puzzle_rating: 1610, solved: true, hints_used: 1, rating_after: 1592, created_at: '2026-12-23T17:39:00Z'},
+    {puzzle_id: 43320, puzzle_rating: 1495, solved: true, hints_used: 0, rating_after: 1587, created_at: '2026-12-22T21:10:00Z'},
+    {puzzle_id: 42218, puzzle_rating: 1640, solved: false, hints_used: 0, rating_after: 1581, created_at: '2026-12-22T21:02:00Z'},
+    {puzzle_id: 41007, puzzle_rating: 1520, solved: true, hints_used: 0, rating_after: 1590, created_at: '2026-12-21T16:30:00Z'},
+    {puzzle_id: 40155, puzzle_rating: 1575, solved: true, hints_used: 0, rating_after: 1583, created_at: '2026-12-21T16:21:00Z'},
+    {puzzle_id: 39042, puzzle_rating: 1600, solved: false, hints_used: 1, rating_after: 1576, created_at: '2026-12-20T15:12:00Z'},
+    {puzzle_id: 38200, puzzle_rating: 1480, solved: true, hints_used: 0, rating_after: 1585, created_at: '2026-12-20T15:03:00Z'},
+]};
+const THEMES = {sections: ['A', 'B', 'C'], themes: [
+    {code: 'fork', section: 'A', parent: null, sources: ['D', 'L'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'double_attack', section: 'A', parent: null, sources: ['D', 'M'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'pin', section: 'B', parent: null, sources: ['D', 'L'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'skewer', section: 'B', parent: null, sources: ['D', 'L'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'x_ray', section: 'B', parent: null, sources: ['D', 'L'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'discovered_attack', section: 'B', parent: null, sources: ['D', 'L'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'battery', section: 'B', parent: null, sources: ['D'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'remove_defender', section: 'C', parent: null, sources: ['D', 'L'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'deflection', section: 'C', parent: null, sources: ['D', 'L'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'decoy', section: 'C', parent: null, sources: ['D', 'L'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'overload', section: 'C', parent: null, sources: ['D'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'interference', section: 'C', parent: null, sources: ['D', 'L'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'clearance', section: 'C', parent: null, sources: ['L', 'M'], minimums: [25, 25, 20, 15], goal: null},
+    {code: 'intermezzo', section: 'C', parent: null, sources: ['L'], minimums: [25, 25, 20, 15], goal: null},
+]};
+// The positions of the puzzle page's mode cards (/puzzles/previews): what the server sends on the dev database on
+// 25.12.2026 - the daily puzzle, the "fork" showcase and the draw showcase after the opponent's first move, a generator
+// exercise (mate in one with the bishop), the first "What is threatened?" drill - and an opening mistake for "My mistakes".
+const PUZZLE_PREVIEWS = {previews: {
+    daily: {fen: '8/8/4k3/2p4p/2b1P2P/1P2K3/8/8 w - - 0 42', color: 'white'},
+    themes: {fen: '8/1p2Ppk1/5qp1/2P5/8/7P/6PK/8 w - - 0 39', color: 'white'},
+    save: {fen: 'r2qk1r1/1pp1npbp/p1n1p2B/3pP2p/3P4/2PB1N1P/PP3P2/RN1QK1R1 b Qq - 3 12', color: 'black'},
+    drills: {fen: '4rkn1/8/6K1/8/3B4/8/4Q3/8 w - - 0 1', color: 'white'},
+    defense: {fen: '8/8/4p3/5pp1/3P3p/1p2NPk1/1P2K1P1/8 w - - 2 44', color: 'white'},
+    personal: {fen: 'r1bqkbnr/pppp1ppp/8/4p3/2BnP3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4', color: 'white'},
+}};
+
 // The real scale: the browser starts at it, and the viewport is set keeping it (deviceScaleFactor 0 = the real one).
 const launchArgs = [`--force-device-scale-factor=${opt.scale}`, `--window-size=${opt.width},${Number(opt.height) + 200}`];
 let browserName = opt.browser;
@@ -261,7 +309,7 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
-        '/puzzles/course/mates': MATE_COURSE,
+        '/puzzles/course/mates': MATE_COURSE, '/puzzles/me': PUZZLE_PROFILE, '/puzzles/previews': PUZZLE_PREVIEWS, '/themes': THEMES,
         '/clubs': MY_CLUBS, '/clubs/catalog': {clubs: []}, '/clubs/7': MY_CLUB, '/clubs/join/WAIT2345': WAITING_PREVIEW,
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},
