@@ -1032,7 +1032,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   layout e2e checks it (`board-cut`). Within that room every board, the position diagrams too, lays out the largest grid
   of squares of whole device pixels of the player's screen (`ui/boardGeometry.ts`, the ratio from
   `hooks/useDevicePixelRatio.ts`): a board whose width comes from its column measures it (`hooks/useBoardRoom.ts`), and
-  the game page and the viewer round down the side they compute. A side the page decides alone is a fraction of a
+  the game page and the viewer round down the side they compute; a frame is drawn outside the squares
+  (`framedSquaresStyle`), so no rounding of a border reaches them. A side the page decides alone is a fraction of a
   device pixel a square (107.5 on a full HD screen), which the browser paints a pixel apart - some ranks a pixel taller
   than others (owner, 25.12.2026); `e2e/diagram-pixels.e2e.ts` checks the squares of the game, lesson and catalogue boards at 100-175 %, and the UI
   stand (`frontend/scripts/ui-stand.mjs`) shoots at the real screen scale and lists each board's squares. Accessibility (26.3): squares are buttons with a

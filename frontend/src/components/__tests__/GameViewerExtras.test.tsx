@@ -135,13 +135,17 @@ describe('GameViewer: board size', () => {
             stubApi(false);
             await renderViewer();
             const grid = document.querySelector('[data-square="a1"]')?.closest('.grid-cols-8') as HTMLElement;
-            const outer = Number.parseFloat(grid.style.width) * 1.25;
+            // The squares take the grid's width; its frame is drawn outside them (content-box), so no rounding of the
+            // border reaches the squares.
+            expect(grid.style.boxSizing).toBe('content-box');
+            const side = Number.parseFloat(grid.style.width) * 1.25;
             const frame = Number.parseFloat(grid.style.borderWidth) * 1.25;
-            const square = (outer - 2 * frame) / 8;
+            const square = side / 8;
             expect(Math.abs(square - Math.round(square)) * 8).toBeLessThan(1 / 64);
             expect(Math.abs(frame - 1)).toBeLessThan(1 / 64);
             const box = grid.parentElement as HTMLElement;
-            expect(Number.parseFloat(box.style.width)).toBeCloseTo(Number.parseFloat(grid.style.width) + 28, 6);
+            const outer = Number.parseFloat(grid.style.width) + 2 * Number.parseFloat(grid.style.borderWidth);
+            expect(Math.abs(Number.parseFloat(box.style.width) - (outer + 28)) * 1.25).toBeLessThan(1 / 64);
         } finally {
             setDevicePixelRatio(1);
         }

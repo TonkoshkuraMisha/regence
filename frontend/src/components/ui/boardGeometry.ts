@@ -5,7 +5,8 @@
 // is a fraction of a device pixel a square: 64.75 px on a 100 % screen, 81.6 at 125 %, 129.5 at 200 %. The browser paints
 // such squares a pixel apart, so one rank or file stands a pixel taller or wider than its neighbours; on a small diagram
 // (17 px squares) the eye sees it at once (owner, 24.12.2026, at 125 %). The ratio of device to CSS pixels comes from
-// hooks/useDevicePixelRatio.ts, the room of a board that is as wide as its page from hooks/useBoardRoom.ts.
+// hooks/useDevicePixelRatio.ts, the room of a board that is as wide as its page from hooks/useBoardRoom.ts. A frame is
+// drawn outside the squares (framedSquaresStyle), so however a browser rounds a border, the squares keep their size.
 // Users: ui/MiniDiagram.tsx (diagramGeometry), Chessboard.tsx and GameViewer.tsx (from the side they compute),
 // puzzles/PuzzleBoard.tsx, chessboard/AuxBoard.tsx, settings/ThemePreview.tsx, trainers/CoordinateGames.tsx and
 // trainers/BoardPuzzleGames.tsx (from the measured room).
@@ -62,6 +63,24 @@ function gridOf(roomDevicePx: number, frame: number, ratio: number, count: numbe
 export function squareGridIn(roomCss: number, ratio: number, frameCss = 0, count = 8): SquareGrid {
     const frame = frameDevicePx(frameCss, ratio);
     return gridOf(roomCss * ratio - 2 * frame, frame, ratio, count);
+}
+
+/** The inline style of a framed board's grid. */
+export interface FramedSquaresStyle {
+    boxSizing: 'content-box';
+    width: number;
+    height: number;
+    borderWidth: number;
+}
+
+/**
+ * The style of a board's grid of `grid`: the squares take the width and the frame is drawn outside them (content-box),
+ * so however a browser rounds the border, the squares keep their whole device pixels. Inside the width (border-box) the
+ * rounding came out of the squares: Playwright's emulated 125 % raised the lesson board's 0.8 px frame to 1 px and every
+ * square lost 0.05 px (CI of train 188, task 39.180).
+ */
+export function framedSquaresStyle(grid: SquareGrid): FramedSquaresStyle {
+    return {boxSizing: 'content-box', width: grid.side, height: grid.side, borderWidth: grid.frame};
 }
 
 /**

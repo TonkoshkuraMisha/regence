@@ -87,7 +87,7 @@ import {quietFailure} from '../services/failures';
 import {isStale, useRequestEpoch} from '../services/staleGuard';
 import {buttonClasses} from './ui/Button';
 import {moveUci} from '../services/uci';
-import {squareGridIn} from './ui/boardGeometry';
+import {framedSquaresStyle, squareGridIn} from './ui/boardGeometry';
 import {useDevicePixelRatio} from '../hooks/useDevicePixelRatio';
 
 // The viewer page's side margins a narrow window leaves around the board, px: wider than the game page's
@@ -492,7 +492,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
                         <div
                             role="group" aria-label={positionWords(boardState, t as Translate)}
-                            style={{width: squares.outer, height: squares.outer, borderWidth: squares.frame}}
+                            style={framedSquaresStyle(squares)}
                             className="grid grid-cols-8 grid-rows-8 shrink-0 border border-black/60 relative z-10 shadow-inner-board rounded-xs overflow-hidden">
                             {displayedRanks.map((rank) =>
                                 displayedFiles.map((file) => {
