@@ -63,7 +63,7 @@ EXERCISES: list[tuple[str, ...]] = [
     ("rook_vs_knight_def", "8/8/8/8/4k3/4n3/8/1K1R4 b - - 0 1", "draw"),
     ("q_vs_c_pawn_def", "8/6K1/8/Q7/8/8/2pk4/8 b - - 0 1", "draw"),
     ("q_vs_a_pawn_def", "8/6K1/8/8/Q7/8/p1k5/8 b - - 0 1", "draw"),
-    ("opposite_bishops_def", "8/8/2b1k3/4P3/3K4/3B4/8/8 b - - 0 1", "draw"),
+    ("opposite_bishops_def", "8/8/2b1k3/4P3/3K4/2B5/8/8 b - - 0 1", "draw"),
     ("vancura", "R7/6k1/P4r2/8/8/8/8/K7 b - - 0 1", "draw"),
     # Fortresses (27.9, course module T5.2): any drawing move counts.
     ("fortress_q_vs_rook", "3Q4/6pk/5r2/3K4/8/8/8/8 b - - 0 1", "draw"),
