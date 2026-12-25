@@ -1,6 +1,7 @@
 // The puzzle page (task 13.3): solving with a server check, a mistake and showing the solution, a hint, the timed mode.
 
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {clickCard} from '../../../test/cards';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import PuzzlesPage, {solutionSan} from '../PuzzlesPage';
@@ -96,7 +97,7 @@ describe('PuzzlesPage', () => {
         // The other modes are cards with a description; a click chooses the mode.
         expect(screen.getByTestId('puzzle-mode-timed')).toHaveTextContent('three mistakes');
 
-        fireEvent.click(screen.getByTestId('puzzle-mode-daily'));
+        clickCard(screen.getByTestId('puzzle-mode-daily'));
         await waitFor(() => expect(screen.getByTestId('puzzle-mode-info')).toHaveTextContent('One puzzle a day'));
         expect(screen.getAllByRole('tablist').map((list) => list.getAttribute('aria-label')))
             .toEqual(['Solve', 'Train', 'Your games']);
@@ -225,7 +226,7 @@ describe('PuzzlesPage', () => {
         });
         expect(calls.some((c) => c.url.endsWith('/next?theme=back_rank_mate'))).toBe(true);
         await act(async () => {
-            fireEvent.click(screen.getByTestId('puzzle-mode-daily'));
+            fireEvent.click(screen.getByTestId('puzzle-mode-daily'));  // a puzzle is shown: the modes are tabs, not cards
         });
         await waitFor(() => expect(screen.getByTestId('puzzle-info').textContent).toContain('puzzle of the day'));
     });
@@ -235,7 +236,7 @@ describe('PuzzlesPage', () => {
         renderPage();
         await screen.findByTestId('puzzle-theme');
         await act(async () => {
-            fireEvent.click(screen.getByTestId('puzzle-mode-save'));
+            clickCard(screen.getByTestId('puzzle-mode-save'));
         });
         await waitFor(() => expect(calls.some((c) => c.url.endsWith('/train?goal=draw'))).toBe(true));
         expect(screen.getByTestId('save-intro')).toHaveTextContent('Find the draw');
@@ -261,7 +262,7 @@ describe('PuzzlesPage', () => {
         });
         renderPage();
         await act(async () => {
-            fireEvent.click(await screen.findByTestId('puzzle-mode-timed'));
+            clickCard(await screen.findByTestId('puzzle-mode-timed'));
         });
         expect(screen.getByTestId('puzzle-timed-setup').textContent).toContain('record: 4');
         // The leaderboard: the top and one's own row below the top.
