@@ -6,15 +6,15 @@
 // the server (my-active), a bot game from its saved snapshot.
 //
 // Who reloads (task 39.176): only what cannot go on without its chunk - the error boundaries of a page, a window and an
-// optional block (services/renderErrors.ts), the language catalog a player chose or starts in (i18n, main.tsx) and the
-// site skins' styles (config/siteSkin.ts), each through reloadIfStaleChunk - and any failed import nobody handled (an
-// unhandled rejection, installStaleBundleReload in main.tsx). A chunk fetched ahead of need (the sign-in window for a
-// guest, the tournament celebration, the after-game cards) only logs its failure: the page asks again when it needs the
-// chunk. Vite's own vite:preloadError event is left alone: a listener that reloaded on it reloaded a guest's page in the
-// middle of whatever they did even when the caller handled the failure, and once it prevented the error Vite resolved
-// the import with no module, so a loader such as .then((m) => m.X) threw an error unlike a chunk failure - the error
-// screen and a report while the page was going away. A reload is attempted at most once per RELOAD_GUARD_MS, so a chunk
-// that is really missing does not loop - the error screen then shows as before.
+// optional block (services/renderErrors.ts), the language catalog a player chose or starts in (i18n: setLanguage,
+// loadStartCatalog) and the site skins' styles (config/siteSkin.ts), each through reloadIfStaleChunk - and any failed
+// import nobody handled (an unhandled rejection, installStaleBundleReload in main.tsx). A chunk fetched ahead of need
+// (the sign-in window for a guest, the tournament celebration, the after-game cards) only logs its failure: the page
+// asks again when it needs the chunk. Vite's own vite:preloadError event is left alone: a listener that reloaded on it
+// reloaded a guest's page in the middle of whatever they did even when the caller handled the failure, and once it
+// prevented the error Vite resolved the import with no module, so a loader such as .then((m) => m.X) threw an error
+// unlike a chunk failure - the error screen and a report while the page was going away. A reload is attempted at most
+// once per RELOAD_GUARD_MS, so a chunk that is really missing does not loop - the error screen then shows as before.
 
 import {addBreadcrumb} from './breadcrumbs';
 

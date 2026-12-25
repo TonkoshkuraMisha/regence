@@ -13,13 +13,13 @@ import '@fontsource-variable/inter'
 // The logo wordmark font (components/brand/Logo.tsx); only its Latin subset is downloaded.
 import './index.css'
 import App from './App.tsx'
-import { getLanguage, loadCatalog, setLanguage } from './i18n'
+import { loadStartCatalog } from './i18n'
 import { applyPageBackground } from './config/pageBackground'
 import { applySiteSkin } from './config/siteSkin'
 import { initPwa } from './services/pwa'
 import { installClientErrorReporting } from './services/clientErrors'
 import { installTranslateGuard } from './services/translateGuard'
-import { installStaleBundleReload, reloadIfStaleChunk } from './services/staleBundle'
+import { installStaleBundleReload } from './services/staleBundle'
 import { installReleaseCheck } from './services/releaseCheck'
 
 // The browser's page translator must not crash React into a blank page (translateGuard.ts) - before the first render.
@@ -49,12 +49,8 @@ function render() {
   )
 }
 
-// The stored language's catalog comes before the first paint (task 36.13: only it is fetched, and English never flashes
-// first). A catalog a release removed reloads the page onto the new release once (task 39.176); otherwise, or with that
-// reload spent, the page starts in English rather than not at all.
-loadCatalog(getLanguage()).then(() => skinReady.then(render), (err: unknown) => {
-  if (reloadIfStaleChunk(err)) return
-  console.warn('Language catalog did not load, starting in English:', err)
-  setLanguage('en', {persist: false})
-  void skinReady.then(render)
+// The stored language's catalog comes before the first paint, unless the page reloads onto a new release instead
+// (loadStartCatalog in i18n: task 36.13, 39.176); the paint also waits for a non-default skin's stylesheet.
+void loadStartCatalog().then((paint) => {
+  if (paint) void skinReady.then(render)
 })

@@ -138,6 +138,23 @@ export function setLanguage(language: Language, {persist = true}: { persist?: bo
     });
 }
 
+/**
+ * Fetches the stored language's catalog before the first paint (main.tsx; task 36.13: only it is fetched, and English
+ * never flashes first) and resolves whether to paint. A catalog a release removed reloads the page onto the new release
+ * instead (task 39.176); any other failure, or that reload spent within its guard, starts the page in English rather
+ * than not at all, and the stored choice stays for the next visit.
+ */
+export async function loadStartCatalog(): Promise<boolean> {
+    try {
+        await loadCatalog(getLanguage());
+    } catch (err) {
+        if (reloadIfStaleChunk(err)) return false;
+        console.warn('Language catalog did not load, starting in English:', err);
+        setLanguage('en', {persist: false});
+    }
+    return true;
+}
+
 export function subscribeLanguage(listener: () => void): () => void {
     listeners.add(listener);
     return () => listeners.delete(listener);

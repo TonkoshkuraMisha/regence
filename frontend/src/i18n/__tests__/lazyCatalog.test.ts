@@ -4,7 +4,7 @@
 // any other failure keeps the page's language (task 39.176).
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {CATALOGS, catalogLoaded, getLanguage, loadCatalog, setLanguage, translate} from '..';
+import {CATALOGS, LANGUAGE_STORAGE_KEY, catalogLoaded, getLanguage, loadCatalog, setLanguage, translate} from '..';
 
 const UK = CATALOGS.uk!;
 
@@ -63,7 +63,7 @@ describe('a catalog that does not load (task 39.176)', () => {
         i18n.CATALOG_LOADERS.uk = () => Promise.reject(chunkGone);
         i18n.setLanguage('uk');
         await vi.waitFor(() => expect(reload).toHaveBeenCalledWith(chunkGone));
-        expect(localStorage.getItem(i18n.LANGUAGE_STORAGE_KEY)).toBe('uk');
+        expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('uk');
         expect(i18n.getLanguage()).toBe('en');
         expect(warn).not.toHaveBeenCalled();
     });
@@ -76,5 +76,37 @@ describe('a catalog that does not load (task 39.176)', () => {
         await vi.waitFor(() => expect(warn).toHaveBeenCalled());
         expect(reload).toHaveBeenCalledTimes(1);
         expect(i18n.getLanguage()).toBe('en');
+    });
+
+    it('a start catalog a release removed reloads the page instead of painting it', async () => {
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, 'uk');
+        const {i18n, reload} = await freshI18n(true);
+        expect(i18n.getLanguage()).toBe('uk');
+        const chunkGone = new Error('Failed to fetch dynamically imported module: https://regence.club/assets/uk-x.js');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        i18n.CATALOG_LOADERS.uk = () => Promise.reject(chunkGone);
+        expect(await i18n.loadStartCatalog()).toBe(false);
+        expect(reload).toHaveBeenCalledWith(chunkGone);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('any other start failure, or that reload spent, paints the page in English and keeps the stored choice', async () => {
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, 'uk');
+        const {i18n} = await freshI18n(false);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        i18n.CATALOG_LOADERS.uk = () => Promise.reject(new Error('Failed to fetch dynamically imported module: x'));
+        expect(await i18n.loadStartCatalog()).toBe(true);
+        expect(i18n.getLanguage()).toBe('en');
+        expect(warn).toHaveBeenCalled();
+        expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('uk');
+    });
+
+    it('a start catalog that arrives paints the page in its language', async () => {
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, 'uk');
+        const {i18n, reload} = await freshI18n(true);
+        expect(await i18n.loadStartCatalog()).toBe(true);
+        expect(i18n.catalogLoaded('uk')).toBe(true);
+        expect(i18n.getLanguage()).toBe('uk');
+        expect(reload).not.toHaveBeenCalled();
     });
 });
