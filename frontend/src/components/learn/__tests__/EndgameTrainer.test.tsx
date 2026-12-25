@@ -1,7 +1,8 @@
 // Endgame trainer (task 14.4): exercise data, the catalogue of position cards (owner request of 24.12), the perfect
 // defender's reply, a missed win, mate against the optimum, a held draw; the engine's fallback reply when the tablebases
 // are unavailable; the computer's first move in a defence where the attacker starts (task 53.1) and the answers that
-// belong to an attempt started again. The tables are mocked.
+// belong to an attempt started again; the review schedule, the order of the must-know stages, the minimum marked
+// Essential and the paired positions offered after a solved exercise (task 53.2). The tables and the server are mocked.
 
 import {StrictMode} from 'react';
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
@@ -9,8 +10,13 @@ import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {EndgamesPage, EndgameTrainerPage, EXERCISES, MORE_EXERCISES} from '../EndgameTrainer';
-import {MUST_KNOW, STUDIES} from '../../../content/mustKnow';
+import {MINIMUM, MUST_KNOW, STUDIES} from '../../../content/mustKnow';
+import {CONTRASTS, otherSide, PAIRS} from '../../../content/endgamePairs';
+import type {Contrast} from '../../../content/endgamePairs';
+import {squareColor} from '../../../trainers/coordinates';
 import {setToken} from '../../../services/authToken';
+import {getFailures} from '../../../services/failures';
+import {makeI18n, renderUiMessage} from '../../../i18n';
 import {trainerVerdict} from '../../../services/tablebase';
 import {playMove} from '../../../test/boardMoves';
 
@@ -46,6 +52,40 @@ function holdProbes() {
     })));
     return held;
 }
+
+/** A server answer as fetch gives it. */
+const answer = (json: unknown) => ({ok: true, status: 200, json: async () => json} as Response);
+
+/** The path of a request without the API prefix: "/learn/endgame-reviews". */
+const pathOf = (url: string) => new URL(url, 'http://localhost').pathname.replace(/^\/api\/v1/, '');
+
+/**
+ * A server stub answering by path: each route gives the JSON for a request's body (or a fixed JSON); a request no route
+ * names fails the test.
+ */
+function stubRoutes(routes: Record<string, unknown>) {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        const route = routes[pathOf(url)];
+        if (route === undefined) throw new Error(`unexpected request ${pathOf(url)}`);
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        return answer(typeof route === 'function' ? route(body) : route);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+}
+
+/** The bodies of the requests a stub got for a path. */
+const bodiesTo = (fetchMock: ReturnType<typeof stubRoutes>, path: string) => fetchMock.mock.calls
+    .filter(([url]) => pathOf(url) === path)
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+/** A review schedule entry as the server sends it. */
+const scheduled = (exercise_id: string, due_at: string, due: boolean, interval_days = 1) => ({exercise_id, due_at, interval_days, due});
+
+/** The tables' answer after a defender's move when the draw is held and the attacker has nothing better: the attempt is solved. */
+const HELD = {category: 'draw', dtm: 0, dtz: 0, best: null};
+/** The tables' answer after a move that lets the win slip in the queen mate. */
+const SLIPPED = {category: 'draw', dtm: 0, dtz: 0, best: {uci: 'e5e4', san: 'Ke4', category: 'draw', dtm: 0, dtz: 0}};
 
 /** The piece on a square as the board names it ("white pawn"), or null on an empty square. */
 const pieceOn = (square: string) => cell(square).querySelector('img')?.getAttribute('alt') ?? null;
@@ -115,16 +155,246 @@ describe('exercise data', () => {
 
     it('a solved exercise is marked Completed, offers to go through it again and counts in its stage', async () => {
         setToken('jwt');
-        vi.stubGlobal('fetch', vi.fn(async () => ({
-            ok: true, status: 200,
-            json: async () => [{lesson_id: 'endgame-lucena', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null}],
-        } as Response)));
+        stubRoutes({
+            '/learn/progress': [{lesson_id: 'endgame-lucena', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null}],
+            '/learn/endgame-reviews': {items: [], due: 0, next_due_at: null},
+        });
         render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
         const card = screen.getByTestId('endgame-lucena');
         expect(await within(card).findByText('Completed')).toBeInTheDocument();
         expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Go through again');
         expect(screen.getByTestId('must-know-2')).toHaveTextContent('Stage 2: mastered 1 of 9');
         expect(within(screen.getByTestId('endgame-philidor')).getByTestId('position-card-action')).toHaveTextContent('Start');
+    });
+});
+
+describe('the must-know stages and the minimum (task 53.2)', () => {
+    /** An exercise's family: mates, pawn endings (kings and pawns only), rook endings (no piece but rooks), the rest. */
+    const family = (id: string) => {
+        const exercise = EXERCISES.find((e) => e.id === id)!;
+        if (exercise.goal === 'mate') return 0;
+        const pieces = exercise.fen.split(' ')[0].replace(/[^a-z]/gi, '').toLowerCase().replace(/k/g, '');
+        if (/^p*$/.test(pieces)) return 1;
+        return /^[pr]*$/.test(pieces) ? 2 : 3;
+    };
+    const ascending = (values: number[]) => [...values].sort((a, b) => a - b);
+
+    it('within each stage: mates, pawn endings, rook endings, then the rest', () => {
+        for (const ids of MUST_KNOW) expect(ids.map(family), ids.join(' ')).toEqual(ascending(ids.map(family)));
+        expect(MUST_KNOW.map((ids) => ids.map(family))).toEqual([[0, 0, 1, 1, 1, 1, 1, 3], [0, 1, 2, 2, 2, 2, 3, 3, 3], [0, 2, 3, 3, 3, 3, 3]]);
+    });
+
+    it('the minimum - simple mates, the square, key squares and opposition, Lucena and Philidor - is marked Essential, and only it', () => {
+        expect(MINIMUM.filter((id) => !MUST_KNOW.flat().includes(id))).toEqual([]);
+        expect(MINIMUM.map(family)).toEqual([0, 0, 1, 1, 1, 2, 2]);
+        render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
+        const essential = screen.getAllByTestId(/^endgame-/).filter((card) => within(card).queryByText('Essential') !== null);
+        expect(essential.map((card) => card.dataset.testid)).toEqual(MINIMUM.map((id) => `endgame-${id}`));
+        expect(within(screen.getByTestId('endgame-lucena')).getByTestId('position-card-action')).toHaveTextContent('Start');
+    });
+});
+
+describe('the other side of an ending: paired positions (task 53.2)', () => {
+    /** The pieces of one side of an exercise's position, the king left out: "PR" for a rook and a pawn. */
+    const pieces = (id: string, side: 'white' | 'black') => {
+        const board = EXERCISES.find((e) => e.id === id)!.fen.split(' ')[0].replace(/[^a-z]/gi, '');
+        const own = side === 'white' ? board.replace(/[a-z]/g, '') : board.replace(/[A-Z]/g, '').toUpperCase();
+        return [...own.replace(/K/g, '')].sort().join('');
+    };
+    const other = (side: 'white' | 'black') => (side === 'white' ? 'black' : 'white');
+    /** The structure of an exercise's position a pair keeps unless it names the difference: see CONTRASTS. */
+    const structure = (id: string): Record<Contrast, number | boolean | null> => {
+        const all = new Chess(EXERCISES.find((e) => e.id === id)!.fen).board().flat().filter((piece) => piece !== null);
+        const pawnsOn = (files: string) => all.filter((piece) => piece.type === 'p' && files.includes(piece.square[0])).length;
+        const bishops = all.filter((piece) => piece.type === 'b');
+        const oneEach = bishops.length === 2 && bishops[0].color !== bishops[1].color;
+        return {
+            rookPawn: pawnsOn('ah'),
+            bishopPawn: pawnsOn('cf'),
+            bishopColours: oneEach ? squareColor(bishops[0].square) === squareColor(bishops[1].square) : null,
+        };
+    };
+
+    it('each pair: a win for the stronger side and a held draw for the weaker side of one material; an exercise in one pair at most', () => {
+        const ids = PAIRS.flatMap(([win, draw]) => [win, draw]);
+        expect(new Set(ids).size).toBe(ids.length);
+        for (const [win, draw] of PAIRS) {
+            const [w, d] = [EXERCISES.find((e) => e.id === win)!, EXERCISES.find((e) => e.id === draw)!];
+            expect([w.result, d.result], `${win} - ${draw}`).toEqual(['win', 'draw']);
+            // The player wins with the stronger side and holds with the weaker one: the same two armies, sides swapped.
+            expect(pieces(win, w.side), win).toBe(pieces(draw, other(d.side)));
+            expect(pieces(win, other(w.side)), win).toBe(pieces(draw, d.side));
+        }
+        expect(pieces('lucena', 'white')).toBe('PR');
+    });
+
+    it('each pair keeps one structure, except the one difference it names: a rook\'s pawn, a bishop\'s pawn, the bishops\' colours', () => {
+        for (const [win, draw, contrast] of PAIRS) {
+            const [w, d] = [structure(win), structure(draw)];
+            for (const feature of CONTRASTS) {
+                const label = `${win} - ${draw}: ${feature}`;
+                if (feature === contrast) expect(w[feature], label).not.toEqual(d[feature]);
+                else expect(w[feature], label).toEqual(d[feature]);
+            }
+        }
+        // Centurini's bishops are of one colour, the defence's of opposite colours (content/endgames.json, task 39.182).
+        expect([structure('centurini').bishopColours, structure('opposite_bishops_def').bishopColours]).toEqual([true, false]);
+    });
+
+    it('the other side both ways, and none for an exercise without a pair', () => {
+        expect([otherSide('lucena'), otherSide('philidor'), otherSide('kq_center')]).toEqual(['philidor', 'lucena', undefined]);
+    });
+
+    it('a held draw offers the win of the same ending, signed out too; Start again takes the offer away', async () => {
+        stubRoutes({'/analysis/tablebase': HELD});
+        open('philidor');
+        await playMove('a6', 'b6');
+        const offer = await screen.findByTestId('endgame-other-side');
+        expect(offer).toHaveTextContent('Now the other side of this ending: win it with the stronger side.');
+        expect(within(offer).getByTestId('other-side-lucena')).toHaveAttribute('href', '/learn/endgames/lucena');
+        expect(within(offer).getByTestId('mini-diagram')).toHaveAttribute('data-orientation', 'white');
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        expect(screen.queryByTestId('endgame-other-side')).toBeNull();
+    });
+
+    it('the offer opens the pair afresh: no result, no offer and no review date of the exercise before', async () => {
+        setToken('jwt');
+        stubRoutes({
+            '/analysis/tablebase': HELD,
+            '/learn/progress/endgame-philidor': {lesson_id: 'endgame-philidor', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null},
+            '/learn/endgame-reviews/philidor': scheduled('philidor', '2026-12-26T12:00:00+00:00', false),
+        });
+        open('philidor');
+        await playMove('a6', 'b6');
+        expect(await screen.findByTestId('endgame-next-review')).toBeInTheDocument();
+        fireEvent.click(within(screen.getByTestId('endgame-other-side')).getByTestId('other-side-lucena'));
+        expect(await screen.findByRole('heading', {level: 1, name: 'Lucena position: building a bridge'})).toBeInTheDocument();
+        expect(screen.queryByTestId('endgame-result')).toBeNull();
+        expect(screen.queryByTestId('endgame-other-side')).toBeNull();
+        expect(screen.queryByTestId('endgame-next-review')).toBeNull();
+    });
+
+    it('a failed attempt offers nothing', async () => {
+        stubRoutes({'/analysis/tablebase': {category: 'win', dtm: 9, dtz: 9, best: null}});
+        open('philidor');
+        await playMove('a6', 'b6');
+        expect(await screen.findByTestId('endgame-result')).toHaveTextContent('That move loses');
+        expect(screen.queryByTestId('endgame-other-side')).toBeNull();
+    });
+});
+
+describe('the review schedule (task 53.2)', () => {
+    it('the exercises due now come first, as their own cards; the catalogue still shows each exercise once', async () => {
+        setToken('jwt');
+        stubRoutes({
+            '/learn/progress': [],
+            '/learn/endgame-reviews': {items: [scheduled('lucena', '2026-12-24T12:00:00+00:00', true, 7), scheduled('kq_center', '2026-12-25T09:00:00+00:00', true),
+                scheduled('philidor', '2027-01-20T12:00:00+00:00', false, 30)], due: 2, next_due_at: '2027-01-20T12:00:00+00:00'},
+        });
+        render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
+        const review = await screen.findByTestId('endgames-review');
+        expect(review).toHaveTextContent('Due now: 2');
+        expect(within(review).getAllByTestId(/^review-/).map((card) => card.dataset.testid)).toEqual(['review-lucena', 'review-kq_center']);
+        expect(within(review).getByTestId('review-lucena')).toHaveAttribute('href', '/learn/endgames/lucena');
+        expect(screen.queryByTestId('endgames-review-next')).toBeNull();
+        expect(screen.getAllByTestId(/^endgame-/)).toHaveLength(63);
+        // The review comes before the must-know stages.
+        expect(review.compareDocumentPosition(screen.getByTestId('must-know')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('nothing due: the day the next position comes back', async () => {
+        setToken('jwt');
+        stubRoutes({
+            '/learn/progress': [],
+            '/learn/endgame-reviews': {items: [scheduled('philidor', '2027-01-20T12:00:00+00:00', false, 30)], due: 0, next_due_at: '2027-01-20T12:00:00+00:00'},
+        });
+        render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
+        expect(await screen.findByTestId('endgames-review-next')).toHaveTextContent('Nothing to review today. The next position comes back on 20 Jan 2027.');
+        expect(screen.queryAllByTestId(/^review-/)).toEqual([]);
+    });
+
+    it('no subsection with nothing on the schedule, nor without login (then the schedule is not asked for)', async () => {
+        setToken('jwt');
+        const fetchMock = stubRoutes({'/learn/progress': [], '/learn/endgame-reviews': {items: [], due: 0, next_due_at: null}});
+        const {unmount} = render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
+        await act(async () => {});
+        expect(fetchMock.mock.calls.map(([url]) => pathOf(url)).sort()).toEqual(['/learn/endgame-reviews', '/learn/progress']);
+        expect(screen.queryByTestId('endgames-review')).toBeNull();
+        unmount();
+        setToken(null);
+        fetchMock.mockClear();
+        render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
+        await act(async () => {});
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(screen.queryByTestId('endgames-review')).toBeNull();
+    });
+
+    it('a held draw goes to the schedule as solved; the page says when the position comes back, until Start again', async () => {
+        setToken('jwt');
+        const fetchMock = stubRoutes({
+            '/analysis/tablebase': HELD,
+            '/learn/progress/endgame-kp-opposition-def': {lesson_id: 'endgame-kp-opposition-def', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null},
+            '/learn/endgame-reviews/kp_opposition_def': scheduled('kp_opposition_def', '2026-12-26T12:00:00+00:00', false),
+        });
+        open('kp_opposition_def');
+        await playMove('e8', 'd7');
+        expect(await screen.findByTestId('endgame-result')).toHaveTextContent('Draw held!');
+        expect(await screen.findByTestId('endgame-next-review')).toHaveTextContent('This position comes back for review on 26 Dec 2026.');
+        expect(bodiesTo(fetchMock, '/learn/endgame-reviews/kp_opposition_def')).toEqual([{solved: true}]);
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        expect(screen.queryByTestId('endgame-next-review')).toBeNull();
+    });
+
+    it('a failed attempt goes to the schedule as not solved; without login nothing is sent', async () => {
+        setToken('jwt');
+        const fetchMock = stubRoutes({
+            '/analysis/tablebase': SLIPPED,
+            '/learn/endgame-reviews/kq_center': scheduled('kq_center', '2026-12-26T12:00:00+00:00', false),
+        });
+        const {unmount} = open('kq_center');
+        await playMove('b1', 'b8');
+        expect(await screen.findByTestId('endgame-next-review')).toHaveTextContent('26 Dec 2026');
+        expect(bodiesTo(fetchMock, '/learn/endgame-reviews/kq_center')).toEqual([{solved: false}]);
+        unmount();
+        setToken(null);
+        fetchMock.mockClear();
+        open('kq_center');
+        await playMove('b1', 'b8');
+        expect(await screen.findByTestId('endgame-result')).toHaveTextContent('let the win slip');
+        expect(fetchMock.mock.calls.map(([url]) => pathOf(url))).toEqual(['/analysis/tablebase']);
+        expect(screen.queryByTestId('endgame-next-review')).toBeNull();
+    });
+
+    it('the ceiling of positions in review is told as the server names it, and no date is shown', async () => {
+        setToken('jwt');
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => pathOf(url) === '/analysis/tablebase'
+            ? answer(SLIPPED)
+            : {ok: false, status: 409, json: async () => ({detail: {code: 'endgame_review_limit', params: {max: 300}, message: '…'}})} as Response));
+        open('kq_center');
+        await playMove('b1', 'b8');
+        const {t} = makeI18n('en');
+        await vi.waitFor(() => expect(getFailures().map((notice) => renderUiMessage(notice.message, t)))
+            .toContain('Too many endgame positions in review (limit 300)'));
+        expect(screen.queryByTestId('endgame-next-review')).toBeNull();
+    });
+
+    it('only the latest attempt\'s answer is shown: an earlier one arriving late is dropped', async () => {
+        setToken('jwt');
+        const held: ((json: unknown) => void)[] = [];
+        vi.stubGlobal('fetch', vi.fn((url: string) => pathOf(url) === '/analysis/tablebase'
+            ? Promise.resolve(answer(SLIPPED))
+            : new Promise<Response>((resolve) => { held.push((json) => resolve(answer(json))); })));
+        open('kq_center');
+        await playMove('b1', 'b8');
+        await screen.findByTestId('endgame-result');
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        await playMove('b1', 'b8');
+        await screen.findByTestId('endgame-result');
+        expect(held).toHaveLength(2);
+        await act(async () => held[1](scheduled('kq_center', '2026-12-26T12:00:00+00:00', false)));
+        expect(screen.getByTestId('endgame-next-review')).toHaveTextContent('26 Dec 2026');
+        await act(async () => held[0](scheduled('kq_center', '2027-03-01T12:00:00+00:00', false, 90)));
+        expect(screen.getByTestId('endgame-next-review')).toHaveTextContent('26 Dec 2026');
     });
 });
 

@@ -34,7 +34,11 @@
 // optional exam result - tactics-pin:2/3: GET /learn/progress answers them, so the catalogues mark them), --started (lesson
 // ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
 // a page, such as the school's lessons, learn-course-tactics), --kid (the player is in kid mode: the pages that hide what the
-// server refuses a child, task 39.171). The replaced answers are the minimum the game page reads at start (auth refresh, the
+// server refuses a child, task 39.171), --reviews (the endgame trainer's review schedule of task 53.2: exercise ids,
+// comma-separated, an id alone due now, id+days coming back in that many days; an attempt is answered as the server answers
+// a first one: due again tomorrow), --moves (board moves made before the
+// clicks, from-to comma-separated, each by two clicks on its squares), --tablebase (the category POST /analysis/tablebase
+// answers with no reply move: the endgame trainer's attempt ends there, a draw is a defence held, task 53.2). The replaced answers are the minimum the game page reads at start (auth refresh, the
 // profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
 // (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
 // catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
@@ -68,6 +72,9 @@ const {values: opt} = parseArgs({options: {
     started: {type: 'string', default: ''},
     scroll: {type: 'string', default: ''},
     kid: {type: 'boolean', default: false},
+    reviews: {type: 'string', default: ''},
+    moves: {type: 'string', default: ''},
+    tablebase: {type: 'string', default: ''},
 }});
 /** --done id[:score/total] and --started id: the rows of GET /learn/progress - completed (with the exam result if given) or begun. */
 const PROGRESS = [
@@ -79,6 +86,15 @@ const PROGRESS = [
     ...opt.started.split(',').filter(Boolean).map((lesson_id) => ({lesson_id, step: 1, steps_total: 6, completed: false,
         exam_score: null, exam_total: null})),
 ];
+/** --reviews id[+days]: GET /learn/endgame-reviews as the server sends it - the soonest first, an id alone due since yesterday. */
+const REVIEW_ITEMS = opt.reviews.split(',').filter(Boolean).map((item) => {
+    const [exercise_id, days] = item.split('+');
+    const ahead = Number(days ?? 0);
+    return {exercise_id, due_at: new Date(Date.now() + (ahead || -1) * 86_400_000).toISOString(), interval_days: ahead ? 7 : 1,
+        due: !ahead};
+}).sort((a, b) => a.due_at.localeCompare(b.due_at));
+const REVIEWS = {items: REVIEW_ITEMS, due: REVIEW_ITEMS.filter((item) => item.due).length,
+    next_due_at: REVIEW_ITEMS.find((item) => !item.due)?.due_at ?? null};
 /** --hall: a quarter of game days ending today (the hall's activity calendar), a busy lobby and three waiting tournaments. */
 const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
 const ACTIVITY = {from: day(364), to: day(0), today_games: 0, streak: 10, best_streak: 10,
@@ -250,6 +266,7 @@ await page.route('**/api/v1/**', (route) => {
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},
         '/learn/progress': PROGRESS,
+        '/learn/endgame-reviews': REVIEWS,
         '/learn/course-progress': {lessons: PROGRESS.filter((row) => row.completed).map((row) => row.lesson_id), themes: [],
             trainers: [], exams: {}},
         '/puzzles/training': {window: 10, pass: 8, themes: []},
@@ -260,8 +277,13 @@ await page.route('**/api/v1/**', (route) => {
             '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT,
             '/social/presence': PRESENCE} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
+        ...(opt.tablebase ? {'/analysis/tablebase': {category: opt.tablebase, dtm: 0, dtz: 0, best: null}} : {}),
         ...(opt['arena-over'] || opt.arena ? {'/arenas/3': GAME_ARENA_DETAIL, '/arenas/3/chat': HALL_ARENA_CHAT} : {}),
     };
+    if (path.startsWith('/learn/endgame-reviews/')) {
+        return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({exercise_id: path.split('/').pop(),
+            due_at: new Date(Date.now() + 86_400_000).toISOString(), interval_days: 1, due: false})});
+    }
     if (opt.hall && path.endsWith('/activity')) {
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(ACTIVITY)});
     }
@@ -288,6 +310,13 @@ if (opt['arena-over']) {
     await page.waitForTimeout(1000);
     socket?.send(JSON.stringify({event: 'game_over', game_id: GAME.game_id, result: '1-0', reason: 'resignation',
         white_delta: 0, black_delta: 0}));
+}
+// --moves from-to[,from-to...]: moves on the board, each a click on the piece and one on its square, as a player makes it.
+for (const move of opt.moves.split(',').filter(Boolean)) {
+    for (const square of move.split('-')) {
+        await page.locator(`[data-square="${square}"]`).first().click();
+        await page.waitForTimeout(300);
+    }
 }
 // --click <data-testid>[,<data-testid>...]: clicks before the shot, in order (an open menu, a dialog and its steps).
 for (const testId of opt.click.split(',').filter(Boolean)) {

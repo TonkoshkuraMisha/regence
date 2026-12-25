@@ -1449,6 +1449,14 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 25.12.2026 - Content is checked against what it claims, not only against the engine. The endgame exercise
+  `opposite_bishops_def` closes the Big Course module on opposite-coloured bishops and is titled so in both languages,
+  but from 16.11 (task 27.9) to 25.12 its position had both bishops on light squares - a same-coloured ending. The
+  tablebase check of `scripts/build_endgames.py` proved its result, a draw, so nothing failed; it was found while
+  pairing the trainer's positions (53.2). The rule that should have caught it: "rules proved by tests" - the build
+  proved the result, and nothing proved the ending was the one named. The white bishop now stands on c3, and every id
+  that names its material carries a claim checked on its position (task 39.182). Guard:
+  `frontend/src/content/__tests__/endgameClaims.test.ts`.
 - 25.12.2026 - In a shell script set -e is a backstop, not a check. busybox ash (the sh of postgres:16-alpine,
   where the backup service runs) and bash outside POSIX mode do not apply it inside $(...), and no shell applies it
   in a function called from `if` or the left side of `||`. The restore drill unpacks a base backup there, so tar's
