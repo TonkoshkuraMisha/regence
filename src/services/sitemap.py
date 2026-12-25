@@ -19,11 +19,9 @@ keeps the time; a fresh clone dates every file to its own day once). The app's o
 Google trusts lastmod only while it is accurate, so none is made up.
 
 A content file that cannot be read or has no id leaves only its own pages out, logged with the file's name: the rest of
-the sitemap is still served (the client's own tests check the content's form).
+the sitemap is still served (the readers - src/services/client_content.py, shared with the skill map).
 """
 
-import json
-import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -32,14 +30,8 @@ from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
 from src.core.languages import DEFAULT_LANGUAGE, SITE_LANGUAGES
+from src.services.client_content import CONTENT_ROOT, ENDGAMES_FILE, item_ids, lesson_files, read_json
 from src.services.mate_course import COURSE
-
-logger = logging.getLogger(__name__)
-
-# The client's content folder: in the repository, and at the same place under /app in the API image.
-CONTENT_ROOT = Path(__file__).resolve().parents[2] / "frontend" / "src" / "content"
-# The list of courses beside the lessons (frontend/src/content/lessons/index.ts skips it too): not a lesson.
-LESSON_COURSES_FILE = "courses.json"
 
 PUBLIC_PATHS: tuple[str, ...] = (
     "/", "/learn", "/learn/course", "/learn/basics", "/learn/mates", "/learn/classics", "/learn/endgames",
@@ -64,36 +56,16 @@ def _written_on(path: Path) -> date:
     return datetime.fromtimestamp(path.stat().st_mtime, UTC).date()
 
 
-def _read(file: Path) -> object:
-    """A content file's JSON, or None when it cannot be read - logged: its pages are left out, the rest is served."""
-    try:
-        return json.loads(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        logger.error("The sitemap leaves out %s: %s", file, exc)
-        return None
-
-
-def _ids(file: Path, items: object) -> list[str]:
-    """The ids of content items (a list of objects with "id"); an item without one is logged and left out."""
-    ids = []
-    for item in items if isinstance(items, list) else []:
-        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]:
-            ids.append(item["id"])
-        else:
-            logger.error("The sitemap leaves out an item without an id in %s", file)
-    return ids
-
-
 def content_pages(root: Path = CONTENT_ROOT) -> list[Page]:
     """The pages made from the client's content files: classic games, endgame exercises, lessons."""
     pages = [Page(f"/learn/classics/{file.stem}", _written_on(file)) for file in sorted((root / "classics").glob("*.json"))]
-    endgames = root / "endgames.json"
-    exercises = _read(endgames)
+    endgames = root / ENDGAMES_FILE
+    exercises = read_json(endgames)
     if exercises is not None:
-        pages += [Page(f"/learn/endgames/{exercise}", _written_on(endgames)) for exercise in _ids(endgames, exercises)]
-    for file in sorted((root / "lessons").glob("*.json")):
-        if file.name != LESSON_COURSES_FILE and (lesson := _read(file)) is not None:
-            pages += [Page(f"/learn/{lesson_id}", _written_on(file)) for lesson_id in _ids(file, [lesson])]
+        pages += [Page(f"/learn/endgames/{exercise}", _written_on(endgames)) for exercise in item_ids(endgames, exercises)]
+    for file in lesson_files(root):
+        if (lesson := read_json(file)) is not None:
+            pages += [Page(f"/learn/{lesson_id}", _written_on(file)) for lesson_id in item_ids(file, [lesson])]
     return pages
 
 

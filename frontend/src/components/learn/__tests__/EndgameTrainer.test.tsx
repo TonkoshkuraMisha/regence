@@ -1,8 +1,10 @@
 // Endgame trainer (task 14.4): exercise data, the catalogue of position cards (owner request of 24.12), the perfect
 // defender's reply, a missed win, mate against the optimum, a held draw; the engine's fallback reply when the tablebases
-// are unavailable. The tables are mocked.
+// are unavailable; the computer's first move in a defence where the attacker starts (task 53.1) and the answers that
+// belong to an attempt started again. The tables are mocked.
 
-import {render, screen, within} from '@testing-library/react';
+import {StrictMode} from 'react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
@@ -22,13 +24,41 @@ function stubProbe(answer: (fen: string) => unknown) {
     return fetchMock;
 }
 
-function open(id: string) {
-    return render(
+function open(id: string, strict = false) {
+    const page = (
         <MemoryRouter initialEntries={[`/learn/endgames/${id}`]}>
             <Routes><Route path="/learn/endgames/:exerciseId" element={<EndgameTrainerPage/>}/></Routes>
-        </MemoryRouter>,
+        </MemoryRouter>
     );
+    return render(strict ? <StrictMode>{page}</StrictMode> : page);
 }
+
+/** A tablebase stub whose answers wait: each request is held until the test answers it or fails it. */
+function holdProbes() {
+    const held: { fen: string; level?: string; answer: (json: unknown) => void; fail: () => void }[] = [];
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+        const body = JSON.parse(String(init?.body));
+        held.push({
+            fen: body.fen, level: body.level,
+            answer: (json) => resolve({ok: true, status: 200, json: async () => json} as Response),
+            fail: () => reject(new TypeError('Failed to fetch')),
+        });
+    })));
+    return held;
+}
+
+/** The piece on a square as the board names it ("white pawn"), or null on an empty square. */
+const pieceOn = (square: string) => cell(square).querySelector('img')?.getAttribute('alt') ?? null;
+
+/** The most pieces a position may have: the trainer's tablebase lookup refuses more (MAX_PIECES, src/services/tablebase.py). */
+const TABLEBASE_PIECES = 7;
+/** Defences where the attacker starts (task 53.1): the computer has the first move. */
+const COMPUTER_STARTS = ['q_vs_c_pawn_white_starts', 'q_vs_a_pawn_white_starts', 'rook_last_rank_def', 'rook_frontal_def',
+    'rook_a_pawn_def', 'rook_two_vs_one_def', 'knight_vs_rook_pawn_def', 'rb_vs_r_cochrane_def'];
+/** The last-rank defence (1r4k1/R7/5KP1/8 w): White starts, the player holds with Black. */
+const LAST_RANK = 'rook_last_rank_def';
+/** White's first move there, as the tables answer it. */
+const G7 = {category: 'draw', dtm: 0, dtz: 0, best: {uci: 'g6g7', san: 'g7', category: 'draw', dtm: 0, dtz: 0}};
 
 afterEach(() => {
     vi.unstubAllGlobals();
@@ -36,21 +66,28 @@ afterEach(() => {
 });
 
 describe('exercise data', () => {
-    it('42 legal positions, for mates — the optimum is within the limit', () => {
-        expect(EXERCISES).toHaveLength(42);
+    it('63 legal positions of at most seven pieces; the goal matches the tablebase result; for mates the optimum is within the limit', () => {
+        expect(EXERCISES).toHaveLength(63);
         for (const e of EXERCISES) {
             const game = new Chess(e.fen);
             expect(game.isGameOver(), e.id).toBe(false);
-            expect(game.turn()).toBe(e.side === 'white' ? 'w' : 'b');
+            expect(game.board().flat().filter(Boolean).length, e.id).toBeLessThanOrEqual(TABLEBASE_PIECES);
+            expect(e.result, e.id).toBe(e.goal === 'draw' ? 'draw' : 'win');
             if (e.goal === 'mate') expect(e.optimum! <= e.limit, e.id).toBe(true);
         }
+    });
+
+    it('the player has the first move except in the defences where the attacker starts; every mate starts with the player', () => {
+        const computerStarts = (e: (typeof EXERCISES)[number]) => new Chess(e.fen).turn() !== (e.side === 'white' ? 'w' : 'b');
+        expect(EXERCISES.filter(computerStarts).map((e) => e.id)).toEqual(COMPUTER_STARTS);
+        expect(EXERCISES.filter((e) => e.goal === 'mate' && computerStarts(e))).toEqual([]);
     });
 
     it('the catalogue: every exercise once, in its subsection - the must-know stages, more exercises by goal, the studies', () => {
         render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
         const cards = screen.getAllByTestId(/^endgame-/);
-        expect(cards).toHaveLength(42);
-        expect(new Set(cards.map((card) => card.dataset.testid)).size).toBe(42);
+        expect(cards).toHaveLength(63);
+        expect(new Set(cards.map((card) => card.dataset.testid)).size).toBe(63);
         expect(screen.getByTestId('endgame-lucena')).toHaveTextContent('Lucena');
         MUST_KNOW.forEach((ids, stage) => {
             const group = screen.getByTestId(`must-know-${stage + 1}`);
@@ -115,6 +152,94 @@ describe('playing against the tables', () => {
         open('kp_opposition_def');
         await playMove('e8', 'd7');
         expect(await screen.findByTestId('endgame-result')).toHaveTextContent('That move loses');
+    });
+});
+
+describe('the computer starts (task 53.1)', () => {
+    it('a defence where the attacker starts: the computer moves first, the board waits for it, the counter starts at nought', async () => {
+        const probes = holdProbes();
+        open(LAST_RANK);
+        expect(screen.getByText('The opponent is thinking…')).toBeInTheDocument();
+        expect(probes.map(({fen, level}) => [fen, level])).toEqual([['1r4k1/R7/5KP1/8/8/8/8/8 w - - 0 1', 'perfect']]);
+        // While the computer thinks nothing moves: neither the player's rook nor a white piece.
+        await playMove('b8', 'b6');
+        await playMove('g6', 'g7');
+        expect([pieceOn('b8'), pieceOn('g6'), probes.length]).toEqual(['black rook', 'white pawn', 1]);
+        await act(async () => probes[0].answer(G7));
+        expect([pieceOn('g6'), pieceOn('g7')]).toEqual([null, 'white pawn']);
+        expect(screen.getByTestId('endgame-moves')).toHaveTextContent('Moves: 0 of 15');
+        expect(screen.queryByText('The opponent is thinking…')).toBeNull();
+        await playMove('b8', 'b6');
+        expect(probes[1].fen).toContain('6k1/R5P1/1r3K2/8/8/8/8/8 w');
+        expect(screen.getByTestId('endgame-moves')).toHaveTextContent('Moves: 1 of 15');
+    });
+
+    it('an answer of an attempt started again is dropped: the board waits for the new one (and React repeating the effect)', async () => {
+        const probes = holdProbes();
+        open(LAST_RANK, true);
+        // Development's repeated effect asked twice; the first answer belongs to the run React threw away.
+        expect(probes).toHaveLength(2);
+        await act(async () => probes[0].answer({...G7, best: {...G7.best, uci: 'a7a6', san: 'Ra6'}}));
+        await playMove('b8', 'b6');
+        expect([pieceOn('a7'), pieceOn('b8'), probes.length]).toEqual(['white rook', 'black rook', 2]);
+        await act(async () => probes[1].answer(G7));
+        expect([pieceOn('a7'), pieceOn('g7')]).toEqual(['white rook', 'white pawn']);
+        // "Start again" while the computer thinks over its first move: the late answer is dropped the same way.
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        expect(probes).toHaveLength(3);
+        await act(async () => probes[1].answer(G7));
+        await act(async () => probes[2].answer({...G7, best: {...G7.best, uci: 'f6e6', san: 'Ke6'}}));
+        expect([pieceOn('g6'), pieceOn('e6'), pieceOn('f6')]).toEqual(['white pawn', 'white king', null]);
+    });
+
+    it('the first move cannot be had: a notice, the board stays still; Start again asks again at the level chosen now', async () => {
+        const probes = holdProbes();
+        open(LAST_RANK);
+        await act(async () => probes[0].fail());
+        expect(screen.getByRole('alert')).toHaveTextContent('No connection to the server');
+        expect(screen.queryByText('The opponent is thinking…')).toBeNull();
+        await playMove('b8', 'b6');
+        await playMove('g6', 'g7');
+        expect([pieceOn('b8'), pieceOn('g6'), probes.length]).toEqual(['black rook', 'white pawn', 1]);
+        fireEvent.click(screen.getByTestId('endgame-level-club'));
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        expect(probes.map(({level}) => level)).toEqual(['perfect', 'club']);
+        expect(screen.queryByRole('alert')).toBeNull();
+        // The new attempt waits for the computer again.
+        expect(screen.getByText('The opponent is thinking…')).toBeInTheDocument();
+        await playMove('b8', 'b6');
+        expect([pieceOn('b8'), probes.length]).toEqual(['black rook', 2]);
+        await act(async () => probes[1].answer(G7));
+        expect(pieceOn('g7')).toBe('white pawn');
+    });
+
+    it('the tables give no first move: a notice, the board stays still; an engine answer shows its mark', async () => {
+        const probes = holdProbes();
+        open(LAST_RANK);
+        await act(async () => probes[0].answer({...G7, best: null}));
+        expect(screen.getByRole('alert')).toHaveTextContent('The computer\'s first move did not come');
+        await playMove('b8', 'b6');
+        await playMove('g6', 'g7');
+        expect([pieceOn('b8'), pieceOn('g6'), probes.length]).toEqual(['black rook', 'white pawn', 1]);
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        await act(async () => probes[1].answer({...G7, source: 'engine'}));
+        expect(pieceOn('g7')).toBe('white pawn');
+        expect(screen.getByTestId('endgame-engine-fallback')).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('Start again while the opponent thinks over the player\'s move: its late answer does not land on the new board', async () => {
+        const probes = holdProbes();
+        open('kq_center');
+        await playMove('b1', 'f1');
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        await act(async () => probes[0].answer({category: 'loss', dtm: -16, dtz: -16,
+            best: {uci: 'e5e4', san: 'Ke4', category: 'win', dtm: 15, dtz: 15}}));
+        expect([pieceOn('b1'), pieceOn('e5'), pieceOn('e4')]).toEqual(['white queen', 'black king', null]);
+        expect(screen.getByTestId('endgame-moves')).toHaveTextContent('Moves: 0 · optimum 9 · limit 17');
+        // The new attempt plays at once.
+        await playMove('b1', 'f1');
+        expect(probes).toHaveLength(2);
     });
 });
 

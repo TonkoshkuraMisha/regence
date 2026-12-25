@@ -596,7 +596,10 @@ For each section: what it does → files → where the data comes from → how i
   (`components/learn/EndgameTrainer.tsx`). The School's catalogue `/learn/endgames` shows each exercise once as a position
   card (`ui/PositionCard.tsx`: the diagram from the player's side, the task, a labelled button; owner request of 24.12) in
   three subsections: the must-know positions by stage (`content/mustKnow.ts`), more exercises by goal, and the studies to
-  win and to draw. Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
+  win and to draw. Each exercise carries its result for the player's side (`result`), read from the tablebases by
+  `scripts/build_endgames.py`, which refuses a position of more than seven pieces (the tablebase lookup's limit); in a
+  defence where the attacker starts the player's side is not the side to move, and `EndgamePlay` asks for the computer's
+  first move before the player's (task 53.1). Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
   answers cached in Redis): the verdict on the player's move and the computer's reply at the chosen level - picked
   from the tablebase's move list by `src/services/endgame_opponent.py` (the best move with the level's probability,
   else another of the same result; no engine time). The mating trainer leaves the 50-move rule out (`ignore_fifty`).
@@ -647,7 +650,8 @@ For each section: what it does → files → where the data comes from → how i
   itself. Only modules without verifiable steps are marked manually.
 - **Personal coach:** the skill map (`skills.py`), the daily warm-up (`workout.py`, the reminder is a beat task at 16:00
   UTC), training programmes (`content/programs.ts`). There are no new tables: everything is computed from data already
-  collected.
+  collected. The skill map's endgame total is counted from the client's content (`endgame_steps`: every endgame trainer
+  exercise and every school lesson whose id starts with `endgame-`, a shared progress id once), not written by hand.
 - **Tests.** `learn_progress`, `course_progress`, `exam`, `level_exams`, `skills`, `workout`; client —
   `courseProgress.test.ts`, `SupercoursePage.test.tsx`; browser — `e2e/course-library.e2e.ts`.
 
@@ -862,7 +866,10 @@ For each section: what it does → files → where the data comes from → how i
   terms, problem report, and the tournament celebration on the board, which `TournamentGameBar` fetches as soon as it
   shows) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
   is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a
-  caught error through `services/renderErrors.ts`.
+  caught error through `services/renderErrors.ts`. An optional block in a chunk of its own (the "Club coach" cards of the
+  game result, which the board fetches as a game starts) is `components/ui/lazyOptional.tsx`: a chunk that fails to
+  download leaves nothing in its place - as when the block's own request fails - and is reported the same way; an error
+  in the block's code goes up to the page's boundary.
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
   browser's automatic translation replaces text nodes React still holds; the guard keeps `insertBefore` /
   `removeChild` from throwing on such nodes, so a translated page keeps working instead of going blank (task 41.22).
@@ -1051,7 +1058,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `tests/test_spa_routes.py`) and 404 with the app's "not found" page to the rest. `/sitemap.xml` is built by the API
   (`src/services/sitemap.py`, `src/api/sitemap.py`): the public pages, the mate course and the client's content files
   (classic games, endgame exercises, lessons - copied into the API image) in both languages, `lastmod` from the
-  content file's time; `robots.txt` names it.
+  content file's time; `robots.txt` names it. The content readers are shared with the skill map
+  (`src/services/client_content.py`).
 
 ## 7. Rules that must not be broken, and how they are checked
 
