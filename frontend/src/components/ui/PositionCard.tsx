@@ -8,7 +8,8 @@
 // action is a label styled as a button inside it, not a second control. The texts come from the caller (the catalog keys
 // of its section). A trainer's drill may mark squares on its diagram and have no kings (MiniDiagram's DiagramMarks); a
 // drill whose task has no position shows its emblem in the diagram's place, and a position still loading leaves that
-// place empty (DiagramSlot), so every card of a grid keeps one shape (task 48.31, step 7: the trainers list).
+// place empty (DiagramSlot), so every card of a grid keeps one shape (task 48.31, step 7: the trainers list). PositionMedia
+// is that diagram place alone, for a card that is not a link: the puzzle page's mode cards (puzzles/PuzzleModeCard.tsx).
 
 import type {ReactNode} from 'react';
 import {buttonClasses} from './Button';
@@ -18,6 +19,27 @@ import type {DiagramMarks, DiagramOrientation} from './MiniDiagram';
 
 /** The diagram's side in pixels: large enough to read the position, small enough for three cards in a row. */
 export const POSITION_CARD_DIAGRAM_PX = 112;
+
+/** An emblem in the diagram's place: as large as the place allows without crowding it. */
+export const POSITION_CARD_EMBLEM_PX = 56;
+
+interface PositionMediaProps {
+    /** The position; without one the place shows `emblem`, or stays empty while the position loads. */
+    fen?: string;
+    /** A sign where there is no position to show (a Glyph). */
+    emblem?: ReactNode;
+    /** The side at the bottom: the side the player will play. */
+    orientation?: DiagramOrientation;
+    /** The squares the exercise's board marks, and a board without kings. */
+    marks?: DiagramMarks;
+}
+
+/** A card's diagram place: the position's mini diagram, else the emblem, else the place kept empty. */
+export function PositionMedia({fen, emblem, orientation = 'white', marks}: PositionMediaProps) {
+    return fen !== undefined
+        ? <MiniDiagram fen={fen} size={POSITION_CARD_DIAGRAM_PX} orientation={orientation} {...marks}/>
+        : <DiagramSlot size={POSITION_CARD_DIAGRAM_PX}>{emblem}</DiagramSlot>;
+}
 
 interface PositionCardProps {
     /** The position; without one the card shows `emblem` in the diagram's place, or that place empty while it loads. */
@@ -44,13 +66,11 @@ interface PositionCardProps {
 }
 
 /** A card with the position's diagram, its title and task, and an action label; the whole card links to the exercise. */
-export function PositionCard({fen, emblem, orientation = 'white', marks, title, caption, description, to, action, badge, headingLevel,
+export function PositionCard({fen, emblem, orientation, marks, title, caption, description, to, action, badge, headingLevel,
                                  testId}: PositionCardProps) {
     return (
         <Card to={to} testId={testId} title={title} headingLevel={headingLevel}
-              media={fen !== undefined
-                  ? <MiniDiagram fen={fen} size={POSITION_CARD_DIAGRAM_PX} orientation={orientation} {...marks}/>
-                  : <DiagramSlot size={POSITION_CARD_DIAGRAM_PX}>{emblem}</DiagramSlot>}
+              media={<PositionMedia fen={fen} emblem={emblem} orientation={orientation} marks={marks}/>}
               footer={<>{badge}<span className={buttonClasses('secondary', 'sm', 'ml-auto')} data-testid="position-card-action">{action}</span></>}>
             {caption && <p className="text-xs text-boxwood/70" data-testid="position-card-caption">{caption}</p>}
             {description && <p className="hidden sm:block text-sm text-boxwood/80 leading-snug">{description}</p>}

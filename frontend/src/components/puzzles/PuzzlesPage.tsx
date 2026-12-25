@@ -8,7 +8,8 @@
 // "Review with the coach": the puzzle position on the free board with the coach on.
 // Layout (owner's plan 18.11): the modes are three groups of tabs with an explanation (PuzzleModePicker, puzzleModes.ts);
 // until a puzzle is loaded, instead of a board with the starting setup there are cards of all modes by group, the selected one
-// large and with a "Start" button;
+// large and with a "Start" button; each card shows a position its mode serves, or its emblem (PuzzleModeCard, task 48.31, step 8),
+// and for them the left column widens from the board's width to up to 760 px, two cards to a row with the side panel kept;
 // the rating graph has labelled axes (the rating on the left, the dates of the first and last puzzle at the bottom).
 // Data is services/puzzles.ts (/api/v1/puzzles/*; puzzles, rating and the run are computed by the server,
 // src/services/puzzles.py). A guest (task 23.7) sees only the guest modes (puzzleModes.ts GUEST_MODES): no profile, a
@@ -28,8 +29,8 @@ import type {DrillKind} from '../../services/puzzles';
 import {useReleaseHold} from '../../services/releaseCheck';
 import {isStale, useRequestEpoch} from '../../services/staleGuard';
 import type {
-    DefenseKind, HintResponse, PersonalAnswer, PersonalSummary, PersonalView, PuzzleProfile, PuzzleResult, PuzzleView,
-    TimedResult, TimedRun, TrainingTarget,
+    DefenseKind, HintResponse, ModePreviews, PersonalAnswer, PersonalSummary, PersonalView, PuzzleProfile, PuzzleResult,
+    PuzzleView, TimedResult, TimedRun, TrainingTarget,
 } from '../../services/puzzles';
 import {fetchThemeRegistry, themeText} from '../../services/themes';
 import type {ThemeRegistry, ThemeSection} from '../../services/themes';
@@ -43,12 +44,13 @@ import {SolutionReplay} from './SolutionReplay';
 import type {ReplayView} from './SolutionReplay';
 import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
 import {PuzzleModePicker} from './PuzzleModePicker';
-import {GUEST_MODES, MODE_GLYPHS, MODES, modeGroupsFor} from './puzzleModes';
+import {GUEST_MODES, MODE_ACTIONS, MODES, modeGroupsFor} from './puzzleModes';
+import {PuzzleModeCard} from './PuzzleModeCard';
 import {getToken} from '../../services/authToken';
 import {requestSignIn} from '../../services/signInRequest';
 import {GuestNotice} from '../GuestNotice';
 import type {Mode} from './puzzleModes';
-import {Card, CardGrid, Glyph, Section} from '../ui';
+import {CardGrid, Section} from '../ui';
 import {quietFailure} from '../../services/failures';
 import {COUNTDOWN_TICK_MS, countdownNow, secondsUntil} from '../../services/countdown';
 import {buttonClasses} from '../ui/Button';
@@ -62,6 +64,13 @@ type Phase = 'idle' | 'loading' | 'opponent' | 'solving' | 'waiting' | 'done';
 
 /** Pause before the opponent's first move in a puzzle, ms. */
 const OPPONENT_DELAY_MS = 500;
+/** The left column with a puzzle: the board fits the window (70% of its height, at most 640 px). */
+const BOARD_COLUMN = 'lg:w-[min(70vh,640px)]';
+/**
+ * The left column before the first puzzle: the mode cards two to a row, each with its diagram, so it takes up to 760 px
+ * and leaves the side panel (rating, theme, recent puzzles) at least 22rem (task 48.31, step 8).
+ */
+const HUB_COLUMN = 'lg:w-[min(100%_-_22rem,760px)]';
 /** Pause before the opponent's reply to the solver's correct move, ms. */
 const REPLY_DELAY_MS = 400;
 /** Step of showing the solution move by move, ms. */
@@ -138,6 +147,8 @@ export default function PuzzlesPage() {
     const [result, setResult] = useState<PuzzleResult | null>(null);
     const [solution, setSolution] = useState<string | null>(null);
     const [profile, setProfile] = useState<PuzzleProfile | null>(null);
+    // The mode cards' positions by mode; null while they load.
+    const [previews, setPreviews] = useState<ModePreviews | null>(null);
     const [run, setRun] = useState<TimedRun | null>(null);
     const [secondsLeft, setSecondsLeft] = useState(0);
     const [timedResult, setTimedResult] = useState<TimedResult | null>(null);
@@ -180,6 +191,11 @@ export default function PuzzlesPage() {
     useEffect(() => {
         refreshProfile();
         fetchThemeRegistry().then(setRegistry).catch(quietFailure('theme registry'));
+        // The mode cards' positions (task 48.31, step 8): without them the cards show their emblems.
+        puzzlesApi.previews().then((body) => setPreviews(body.previews)).catch((err: unknown) => {
+            quietFailure('puzzle mode previews')(err);
+            setPreviews({});
+        });
     }, [refreshProfile]);
 
     const apply = (uci: string) => {
@@ -435,7 +451,7 @@ export default function PuzzlesPage() {
         setTarget(null);
         setPersonal(null);
         if (next !== 'personal') setPersonalSummary(null);
-        if (next !== 'timed' && next !== 'themes' && next !== 'defense' && next !== 'drills') void load(next);
+        if (MODE_ACTIONS[next] === 'start') void load(next);
         if (next === 'themes' || next === 'defense' || next === 'drills') setPhase('idle');
     };
 
@@ -518,6 +534,8 @@ export default function PuzzlesPage() {
     );
     // Modes where a puzzle is taken with the "Start" button; the others have their own start (a run, a path through techniques, a mistakes queue).
     const startsWithButton = mode === 'rated' || mode === 'daily' || mode === 'save';
+    // Before the first puzzle the page lists the modes (the hub); with a puzzle it shows the board.
+    const hub = !puzzle && !personal;
 
     if (mode === 'defense') {
         return (
@@ -529,24 +547,19 @@ export default function PuzzlesPage() {
 
     return (
         <div className="w-full max-w-6xl mx-auto p-3 sm:p-4 flex flex-col lg:flex-row gap-4" data-testid="puzzles-page">
-            <div className="w-full lg:w-[min(70vh,640px)] shrink-0 flex flex-col gap-2">
-                {!puzzle && !personal ? (
-                    // Before the first puzzle, all modes are cards by group; the selected one is larger and has a "Start" button.
+            <div className={`w-full ${hub ? HUB_COLUMN : BOARD_COLUMN} shrink-0 flex flex-col gap-2`}>
+                {hub ? (
+                    // Before the first puzzle, all modes are cards by group, each with a position the mode serves or its emblem
+                    // (PuzzleModeCard); the chosen one is the hero and holds the "Start" button of the modes started with one.
                     <div className="flex flex-col gap-4" data-testid="puzzle-mode-cards">
                         {modeGroupsFor(signedIn).map((group) => (
                             <Section key={group.id} title={t(`puzzles.modeGroups.${group.id}`)}>
                                 <CardGrid cols={2}>
-                                    {group.modes.map((m) => {
-                                        const current = m === mode;
-                                        return (
-                                            <Card key={m} variant={current ? 'hero' : 'default'}
-                                                  testId={`puzzle-mode-${m}`}
-                                                  icon={<Glyph name={MODE_GLYPHS[m]} size={current ? 32 : 28}/>}
-                                                  title={t(`puzzles.modes.${m}`)} description={t(`puzzles.modeInfo.${m}`)}
-                                                  onClick={current ? undefined : () => chooseMode(m)}
-                                                  footer={current && startsWithButton ? nextButton : undefined}/>
-                                        );
-                                    })}
+                                    {group.modes.map((m) => (
+                                        <PuzzleModeCard key={m} mode={m} current={m === mode} preview={previews?.[m]}
+                                                        loading={previews === null} onChoose={chooseMode}
+                                                        startButton={startsWithButton ? nextButton : undefined}/>
+                                    ))}
                                 </CardGrid>
                             </Section>
                         ))}

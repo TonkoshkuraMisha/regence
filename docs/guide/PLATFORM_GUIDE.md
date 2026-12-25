@@ -239,6 +239,11 @@ and are not saved to your history; the page says so.
 - **Save the game** - hold a worse position.
 - **Own mistakes** - puzzles made from your own games, repeated after 1, 3, 7 and 21 days (signed in).
 
+Before the first puzzle every mode is a card with a position it serves, seen from the side that solves it: today's daily
+puzzle, an example of the first technique, an example of saving a game, a fresh exercise, a defence drill at your stage
+and your next mistake. Rated and Timed show their sign: their puzzle is picked only when you begin. Each card says what it
+does: Start or Open.
+
 The solution is checked on the server move by move; a wrong move ends the attempt.
 
 ---
