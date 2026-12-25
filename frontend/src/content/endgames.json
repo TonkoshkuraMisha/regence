@@ -132,7 +132,8 @@
   "limit": 25,
   "optimum": null,
   "side": "white",
-  "result": "win"
+  "result": "win",
+  "progress": "endgame-exercise-lucena"
  },
  {
   "id": "kp_sixth",
@@ -168,7 +169,8 @@
   "limit": 30,
   "optimum": null,
   "side": "white",
-  "result": "win"
+  "result": "win",
+  "progress": "endgame-exercise-rook-vs-pawn"
  },
  {
   "id": "q_vs_knight",
@@ -195,7 +197,8 @@
   "limit": 30,
   "optimum": null,
   "side": "white",
-  "result": "win"
+  "result": "win",
+  "progress": "endgame-exercise-bishop-vs-knight"
  },
  {
   "id": "kp_opposition_def",
@@ -222,7 +225,8 @@
   "limit": 15,
   "optimum": null,
   "side": "black",
-  "result": "draw"
+  "result": "draw",
+  "progress": "endgame-exercise-wrong-bishop"
  },
  {
   "id": "philidor",

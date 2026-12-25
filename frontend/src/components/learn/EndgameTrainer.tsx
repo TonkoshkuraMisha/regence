@@ -10,7 +10,9 @@
 // an engine evaluation answers (source: 'engine'): the trainer keeps working and shows a mark about it. A position may have
 // the computer side to move (a defence where the attacker starts, task 53.1): the computer then plays the first move.
 // Every catalogue exercise carries its result for the player's side, read from the tablebases by scripts/build_endgames.py.
-// Progress is the lesson "endgame-<id>" (progressId; services/courseProgress.ts also counts auto-credit by it). The pages are wired in App.tsx.
+// Progress is the lesson "endgame-<id>", or the exercise's own identifier from the catalogue where that one is a school
+// lesson's (task 39.175) - progressId; services/courseProgress.ts also counts auto-credit by it and the server's skill map
+// counts the same identifiers (src/services/client_content.py). The pages are wired in App.tsx.
 // A signed-in player's finished attempt, solved or not, goes to the review schedule the server keeps (task 53.2,
 // services/endgameReviews.ts): the exercise page then says when the position comes back, and the catalogue's Review
 // subsection lists the exercises due now. The must-know minimum (MINIMUM in content/mustKnow.ts) is marked "Essential".
@@ -62,6 +64,8 @@ export interface EndgameExercise {
  * play on both sides, read from the endgame tablebases when the exercise was added (task 53.1); the data test holds the goal to it. */
 export interface CatalogueExercise extends EndgameExercise {
     result: 'win' | 'draw';
+    /** The exercise's own lesson-progress identifier where the default one is a school lesson's (task 39.175). */
+    progress?: string;
 }
 
 /** Where the Learn trainer remembers the chosen computer level ("perfect" until one is chosen - the former behaviour). */
@@ -72,9 +76,16 @@ export const EXERCISES = exercisesData as CatalogueExercise[];
 /** Order of the goal groups in the catalogue's "More exercises" subsection. */
 const GOALS: EndgameGoal[] = ['mate', 'promote', 'convert', 'draw'];
 
-/** Lesson identifier for exercise progress: "endgame-<id>", underscores replaced with hyphens. */
+/** Exercises with their own lesson-progress identifier ("progress" in content/endgames.json, task 39.175). */
+const OWN_PROGRESS_IDS = new Map(EXERCISES.flatMap((e) => (e.progress ? [[e.id, e.progress] as const] : [])));
+
+/**
+ * Lesson identifier for exercise progress: "endgame-<id>", underscores replaced with hyphens, or the exercise's own where
+ * that would be a school lesson's id (task 39.175: a passed lesson marked the exercise passed, and a course module with
+ * both counted them as one). Also the mating trainer's classes ("mating-<class>"), which have no own identifiers.
+ */
 export function progressId(id: string): string {
-    return `endgame-${id.replace(/_/g, '-')}`;
+    return OWN_PROGRESS_IDS.get(id) ?? `endgame-${id.replace(/_/g, '-')}`;
 }
 
 /** Whether side color has only a king left. */
