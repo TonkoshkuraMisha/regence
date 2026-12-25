@@ -5,6 +5,7 @@
 // answers with code 500, the others with canned replies, as in puzzles.test.tsx.
 
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {clickCard} from '../../../test/cards';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import PuzzlesPage from '../PuzzlesPage';
@@ -103,7 +104,7 @@ describe('network failures on the puzzle page', () => {
                 <PuzzlesPage/>
             </MemoryRouter>,
         );
-        fireEvent.click(await screen.findByTestId('puzzle-mode-timed'));
+        clickCard(await screen.findByTestId('puzzle-mode-timed'));
         await act(async () => {
             fireEvent.click(await screen.findByTestId('puzzle-timed-3'));
         });

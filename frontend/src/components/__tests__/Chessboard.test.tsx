@@ -6,6 +6,7 @@
 
 import {StrictMode} from 'react';
 import {act, fireEvent, render, screen, waitFor, cleanup} from '@testing-library/react';
+import {clickCard} from '../../test/cards';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import Chessboard from '../Chessboard';
@@ -157,7 +158,7 @@ describe('"New game" step by step (owner scheme 18.11)', () => {
         fireEvent.click(await screen.findByTestId('new-game-open'));
         expect(screen.getByTestId('new-game-step-who')).toHaveAttribute('aria-current', 'step');
         expect(screen.getByTestId('new-game-step-start')).toBeDisabled();
-        fireEvent.click(screen.getByTestId('new-game-who-bot'));
+        clickCard(screen.getByTestId('new-game-who-bot'));
         expect(screen.getByTestId('new-game-step-time')).toHaveAttribute('aria-current', 'step');
         fireEvent.click(screen.getByTestId('new-game-next'));
         await act(async () => {
@@ -218,7 +219,7 @@ describe('"New game" step by step (owner scheme 18.11)', () => {
         vi.stubGlobal('fetch', mockFetchRouter({...IDLE, '/arenas/current': () => ({arena: null})}));
         renderChessboard();
         fireEvent.click(await screen.findByTestId('new-game-open'));
-        fireEvent.click(screen.getByTestId('new-game-who-friend'));
+        clickCard(screen.getByTestId('new-game-who-friend'));
         fireEvent.click(screen.getByTestId('new-game-next'));
         expect(screen.getByTestId('new-game-start-friend')).toContainElement(screen.getByTestId('invite-variant'));
         expect(localStorage.getItem('regence_new_game_who')).toBe('friend');

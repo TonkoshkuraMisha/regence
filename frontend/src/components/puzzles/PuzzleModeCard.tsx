@@ -6,10 +6,11 @@
 // player's next mistake (sent by the server, /puzzles/previews, src/services/puzzle_previews.py) - or the mode's glyph as its
 // emblem where every choice of a puzzle starts an attempt ("By rating", "Timed") or no position came. While the positions
 // load, a previewed mode keeps the place empty instead of flashing its emblem. Beside it: the mode's name, what it is and
-// the action. A card is a button that chooses the mode, so its action is a label styled as a button inside it, named by
-// what choosing does (puzzleModes.ts MODE_ACTIONS: "Start" serves a puzzle at once, "Open" opens the mode's own panel or
-// page first). The chosen card is the hero and no longer clickable; it holds the page's real start button for the modes
-// started with one. Texts: puzzles.modes.*, puzzles.modeInfo.*, puzzles.start / puzzles.open.
+// the action. A card chooses the mode (its title is the button, stretched over the card: ui/Card.tsx), so its action is a
+// label styled as a button inside it, not a second control, named by what choosing does (puzzleModes.ts MODE_ACTIONS:
+// "Start" serves a puzzle at once, "Open" opens the mode's own panel or page first). The chosen card is the hero and no
+// longer clickable; it holds the page's real start button for the modes started with one. Texts: puzzles.modes.*,
+// puzzles.modeInfo.*, puzzles.start / puzzles.open.
 
 import type {ReactNode} from 'react';
 import {useI18n} from '../../i18n';

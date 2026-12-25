@@ -2,6 +2,7 @@
 // moving over from the motif training and "Only defence".
 
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {clickCard} from '../../../test/cards';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import PuzzlesPage from '../PuzzlesPage';
@@ -48,7 +49,7 @@ function square(name: string) {
 async function openDefense() {
     render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
     await act(async () => {
-        fireEvent.click(await screen.findByTestId('puzzle-mode-defense'));
+        clickCard(await screen.findByTestId('puzzle-mode-defense'));
     });
     return screen.findByTestId('defense-trainer');
 }
@@ -179,7 +180,7 @@ describe('transitions', () => {
         const calls = stub({'/defense/next': THREAT});
         render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
         await act(async () => {
-            fireEvent.click(await screen.findByTestId('puzzle-mode-themes'));
+            clickCard(await screen.findByTestId('puzzle-mode-themes'));
         });
         fireEvent.click(await screen.findByTestId('training-theme-find_the_threat'));
         expect(screen.queryByTestId('theme-demo')).toBeNull();
