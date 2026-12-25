@@ -36,8 +36,8 @@ interface CardProps {
     footer?: ReactNode;
     /** A picture on the left (a position diagram); the text column stands beside it. */
     media?: ReactNode;
-    /** The title's heading level: 4 for a card under a third-level subsection heading. */
-    headingLevel?: 3 | 4;
+    /** The title's heading level: 2 for a page's main card right under its title, 4 under a subsection heading. */
+    headingLevel?: 2 | 3 | 4;
     variant?: CardVariant;
     /** On a phone: no icon, three lines of the description and a tighter padding (see the file header). */
     compactOnPhone?: boolean;
@@ -47,10 +47,13 @@ interface CardProps {
     children?: ReactNode;
 }
 
+/** The heading element of each level a card's title may take. */
+const HEADINGS = {2: 'h2', 3: 'h3', 4: 'h4'} as const;
+
 /** Card: the root element is chosen by to / onClick (link, button or block). */
 export function Card({title, description, icon, badge, footer, media, headingLevel = 3, variant = 'default', compactOnPhone = false,
                          to, onClick, testId, children}: CardProps) {
-    const Heading = headingLevel === 4 ? 'h4' : 'h3';
+    const Heading = HEADINGS[headingLevel];
     const text = (
         <>
             <div className="flex items-start gap-3">

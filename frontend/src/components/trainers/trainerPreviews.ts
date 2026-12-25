@@ -3,7 +3,8 @@
 // section 24): the groups the list shows them in (TRAINER_GROUPS) and each drill's preview (TRAINER_PREVIEWS) - a position
 // of its own kind, dealt afresh on each visit of the list ("a position generated each time gets a generated preview").
 // - generated: the drill's own generator at PREVIEW_LEVEL (frontend/src/trainers/), with the marks its board shows - the
-//   star of a path's target, the highlighted knight or head, the square a quiz asks about (CalcGames' makeQuiz);
+//   star of a path's target, the highlighted knight or head, the square a quiz asks about (CalcGames' makeQuiz), the dot
+//   on the square a coordinate drill asks about (without the coordinate labels its first levels print on the board);
 // - classic: the same generators over one master game of the collection, loaded on demand (content/classics: one file of
 //   about 13 kB, not the whole collection), for the drills that take their positions from the games - memory of a game,
 //   blindfold play, checks, exchanges, evaluation and the choice between two moves;
@@ -70,7 +71,7 @@ function quizPreview(kind: QuizKind, games: ClassicGame[], seed: number, marks: 
 function coordPreview(trainer: 'coord_find' | 'coord_name' | 'coord_diagonal', seed: number): TrainerPreview {
     // "Find the square" names its square in words: its board has no mark (CoordinateGames.tsx).
     const marked = trainer === 'coord_find' ? [] : [coordQuestion(trainer, seed, 0).square];
-    return {fen: EMPTY_BOARD, orientation: levelToOptions(PREVIEW_LEVEL).side, marks: {kingless: true, highlights: marked}};
+    return {fen: EMPTY_BOARD, orientation: levelToOptions(PREVIEW_LEVEL).side, marks: {kingless: true, dots: marked}};
 }
 
 /** Every drill's preview rule; the boards and marks follow the drill's own game component (VisionGames.tsx and so on). */

@@ -106,6 +106,8 @@ describe('trainers page', () => {
         for (const link of sections) expect(link).toHaveClass('p-3', 'sm:p-4');
         expect(sections[0].parentElement).toHaveClass('grid-cols-2');
         const heading = screen.getByRole('heading', {level: 2, name: 'Board vision drills'});
+        // The workout card stands right under the page title, so its title is a second-level heading too.
+        expect(within(screen.getByTestId('trainer-workout')).getByRole('heading', {level: 2, name: 'Daily workout'})).toBeInTheDocument();
         // Every section precedes the heading, every drill follows it.
         for (const link of sections) expect(link.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(heading.compareDocumentPosition(screen.getByTestId('trainer-quiet_path')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

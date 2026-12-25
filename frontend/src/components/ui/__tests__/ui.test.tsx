@@ -10,6 +10,7 @@ import {Badge, Button, ButtonLink, buttonClasses, Card, EmptyState, MiniDiagram,
 import {DesignGallery} from '../../DesignGallery';
 import {setLanguage} from '../../../i18n';
 import {setDevicePixelRatio} from '../../../test/devicePixelRatio';
+import {SQUARE_DOT_CLASS, SQUARE_TINT_CLASS} from '../squareMarks';
 
 describe('buttons', () => {
     it('the kind and size give their own classes; a link looks the same', () => {
@@ -29,6 +30,7 @@ describe('cards', () => {
             <Card to="/learn" title="link" testId="c1"/>
             <Card onClick={onClick} title="button" testId="c2" badge={<Badge tone="success">ok</Badge>}/>
             <Card title="plain" testId="c3" footer={<span>foot</span>}/>
+            <Card to="/workout" title="main" variant="hero" headingLevel={2} testId="c4"/>
         </MemoryRouter>);
         expect(screen.getByTestId('c1').tagName).toBe('A');
         expect(screen.getByTestId('c1')).toHaveAttribute('href', '/learn');
@@ -37,6 +39,9 @@ describe('cards', () => {
         expect(screen.getByTestId('c2')).toHaveTextContent('ok');
         expect(screen.getByTestId('c3').tagName).toBe('DIV');
         expect(screen.getByTestId('c3')).toHaveTextContent('foot');
+        // A page's main card right under the page title takes a second-level heading; the others keep the third level.
+        expect(screen.getByRole('heading', {level: 2, name: 'main'})).toBeInTheDocument();
+        expect(screen.getByRole('heading', {level: 3, name: 'plain'})).toBeInTheDocument();
     });
 
     it('a card compact on a phone hides its icon and keeps three lines of its description there (visual step 19)', () => {
@@ -148,17 +153,27 @@ describe('mini diagram and position card', () => {
     });
 
     it("marks the exercise's squares where its board marks them, from either side", () => {
-        const {rerender} = render(<MiniDiagram fen={ROOK_A1} highlights={['a1']} stars={['h8', 'e1']}/>);
-        // a1 is bottom left from White's side: the highlight lies over the rook's square.
+        const {rerender} = render(<MiniDiagram fen={ROOK_A1} highlights={['a1']} dots={['d5']} stars={['h8', 'e1']}/>);
+        // a1 is bottom left from White's side: the highlight lies on the rook's square.
         expect(squares()[56]).toContainElement(screen.getByTestId('mini-diagram-highlight-a1'));
         expect(squares()[7]).toContainElement(screen.getByTestId('mini-diagram-star-h8'));
+        // d5 is the fourth row from the top, the fourth column: a coordinate drill's dot.
+        expect(squares()[27]).toContainElement(screen.getByTestId('mini-diagram-dot-d5'));
+        // The marks are the drill boards' own (ui/squareMarks.ts), and the piece stands over its square's tint, as there.
+        expect(screen.getByTestId('mini-diagram-highlight-a1')).toHaveClass(...SQUARE_TINT_CLASS.split(' '));
+        expect(screen.getByTestId('mini-diagram-dot-d5')).toHaveClass(...SQUARE_DOT_CLASS.split(' '));
+        const rook = squares()[56].querySelector('img');
+        expect(rook).toHaveClass('relative');
+        expect(screen.getByTestId('mini-diagram-highlight-a1').compareDocumentPosition(rook!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         // A star beside a piece (the king on e1) is a corner sign, smaller than on an empty square.
         const empty = Number.parseFloat(screen.getByTestId('mini-diagram-star-h8').style.fontSize);
         const beside = Number.parseFloat(screen.getByTestId('mini-diagram-star-e1').style.fontSize);
         expect(beside).toBeLessThan(empty);
-        rerender(<MiniDiagram fen={ROOK_A1} orientation="black" highlights={['a1']} stars={['h8']}/>);
+        rerender(<MiniDiagram fen={ROOK_A1} orientation="black" highlights={['a1']} dots={['d5']} stars={['h8']}/>);
         expect(squares()[7]).toContainElement(screen.getByTestId('mini-diagram-highlight-a1'));
         expect(squares()[56]).toContainElement(screen.getByTestId('mini-diagram-star-h8'));
+        // From Black's side d5 is the fifth row from the top, the fifth column.
+        expect(squares()[36]).toContainElement(screen.getByTestId('mini-diagram-dot-d5'));
     });
 
     it('a card without a position keeps the diagram\'s place: the emblem, or an empty place while it loads', () => {

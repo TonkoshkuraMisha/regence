@@ -42,6 +42,7 @@ import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 import {boardAxes, FILES, isDarkSquare, moveTargets} from '../chessboard/boardUtils';
+import {SQUARE_TINT_CLASS} from '../ui/squareMarks';
 
 /** Pieces offered on promotion, in display order. */
 const PROMOTIONS = ['q', 'r', 'b', 'n'] as const;
@@ -305,7 +306,7 @@ export function PuzzleBoard({
                             )}
                             {highlights.includes(square) && (
                                 <div data-testid={`board-highlight-${square}`}
-                                     className="absolute inset-0 bg-sky-400/40 pointer-events-none"/>
+                                     className={`${SQUARE_TINT_CLASS} pointer-events-none`}/>
                             )}
                             {stars.includes(square) && (
                                 <span data-testid={`board-star-${square}`} aria-hidden="true"

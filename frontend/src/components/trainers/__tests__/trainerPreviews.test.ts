@@ -66,7 +66,8 @@ describe('generated previews', () => {
             const preview = previewOf(id, seed);
             expect(drawable(preview), `${id} seed ${seed}: ${preview.fen}`).toBe(true);
             expect(previewOf(id, seed)).toEqual(preview);
-            for (const square of [...(preview.marks?.highlights ?? []), ...(preview.marks?.stars ?? [])]) expect(square).toMatch(SQUARE);
+            const marks = preview.marks;
+            for (const square of [...(marks?.highlights ?? []), ...(marks?.dots ?? []), ...(marks?.stars ?? [])]) expect(square).toMatch(SQUARE);
         }
     });
 
@@ -76,10 +77,11 @@ describe('generated previews', () => {
         expect(previewOf('knight_route', seed).marks?.stars).toEqual([pathLevel('knight', PREVIEW_LEVEL, seed).target]);
         expect(previewOf('double_strike', seed).marks?.highlights).toEqual([forkLevel(PREVIEW_LEVEL, seed).knight]);
         expect(previewOf('tail', seed).marks).toEqual({kingless: true, highlights: [newGame(PREVIEW_LEVEL, seed).head]});
-        // "Name the square" and "Diagonals" mark the square asked about; "Find the square" names it in words only.
-        expect(previewOf('coord_name', seed).marks?.highlights).toEqual([coordQuestion('coord_name', seed, 0).square]);
-        expect(previewOf('coord_diagonal', seed).marks?.highlights).toEqual([coordQuestion('coord_diagonal', seed, 0).square]);
-        expect(previewOf('coord_find', seed).marks?.highlights).toEqual([]);
+        // "Name the square" and "Diagonals" dot the square asked about, as the coordinate board does; "Find the square"
+        // names it in words only.
+        expect(previewOf('coord_name', seed).marks).toEqual({kingless: true, dots: [coordQuestion('coord_name', seed, 0).square]});
+        expect(previewOf('coord_diagonal', seed).marks).toEqual({kingless: true, dots: [coordQuestion('coord_diagonal', seed, 0).square]});
+        expect(previewOf('coord_find', seed).marks).toEqual({kingless: true, dots: []});
         // A lone knight or king has no kings around it; the square rule's board has both.
         const distance = previewOf('calc_distance', seed);
         expect(distance.marks?.kingless).toBe(true);

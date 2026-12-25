@@ -9,8 +9,10 @@
 // hooks/useDevicePixelRatio.ts): at a fractional size the browser painted neighbouring squares up to two pixels apart
 // (owner, 24.12.2026, at 125 %). A trainer's board may have no kings (the vision drills' pieces, a lone knight, the empty
 // board of the coordinates): with kingless such a position is drawn when its placement is well formed (eight ranks of
-// eight squares), still never a broken one; and the squares the exercise marks are drawn as its own board draws them
-// (puzzles/PuzzleBoard.tsx) - highlighted (the piece to move, the square asked about) or starred (a path's target).
+// eight squares), still never a broken one; and the squares the exercise marks are drawn as its own board draws them,
+// with the same marks (ui/squareMarks.ts) under the pieces - highlighted (puzzles/PuzzleBoard.tsx: the piece to move, a
+// quiz's square), dotted (trainers/CoordinateGames.tsx: the square a coordinate drill asks about) or starred (a path's
+// target, a corner sign beside a piece).
 // DiagramSlot holds a diagram's exact place while there is no position: a trainer's emblem (task 48.31, step 7) or a
 // position still loading, so the card does not move when it arrives. Used by attachment cards (social/AttachmentCard.tsx),
 // simul boards (simuls/SimulPage.tsx), the Watch page (watch/WatchPage.tsx) and position cards (ui/PositionCard.tsx).
@@ -20,17 +22,20 @@ import type {ReactNode} from 'react';
 import {Chess} from 'chess.js';
 import {boardThemeOf, getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey} from '../../config/boardAppearance';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
+import {SQUARE_DOT_CLASS, SQUARE_TINT_CLASS} from './squareMarks';
 import {diagramGeometry} from './boardGeometry';
 
 /** The side at the bottom of the diagram. */
 export type DiagramOrientation = 'white' | 'black';
 
-/** What an exercise's own board adds to a position: no kings, highlighted squares, starred squares. */
+/** What an exercise's own board adds to a position: no kings, highlighted, dotted and starred squares. */
 export interface DiagramMarks {
     /** Draw a position without kings (a trainer's board) when its placement is well formed. */
     kingless?: boolean;
-    /** Squares highlighted as the exercise's board highlights them: the piece to move, the square asked about. */
+    /** Squares highlighted as the exercise's board highlights them: the piece to move, a quiz's square. */
     highlights?: readonly string[];
+    /** Squares dotted as a coordinate drill's board dots the square it asks about. */
+    dots?: readonly string[];
     /** Squares starred as the exercise's board stars them: the target of a path. */
     stars?: readonly string[];
 }
@@ -64,7 +69,7 @@ function boardRows(fen: string, kingless: boolean) {
 }
 
 /** Position diagram without interaction; an invalid FEN gives no empty board at all. */
-export function MiniDiagram({fen, size = 160, orientation = 'white', kingless = false, highlights = [], stars = []}: MiniDiagramProps) {
+export function MiniDiagram({fen, size = 160, orientation = 'white', kingless = false, highlights = [], dots = [], stars = []}: MiniDiagramProps) {
     const ratio = useDevicePixelRatio();
     const board = useMemo(() => {
         try {
@@ -90,10 +95,10 @@ export function MiniDiagram({fen, size = 160, orientation = 'white', kingless = 
                 return (
                     <div key={`${r}${f}`} className="relative flex items-center justify-center"
                          style={{backgroundColor: (r + f) % 2 === 1 ? theme.dark : theme.light}}>
-                        {piece && <img loading="lazy" decoding="async" src={getPieceSvgUrl(pieces, piece.color, piece.type)} alt="" draggable={false} className="w-[88%] h-[88%]"/>}
-                        {highlights.includes(square) && (
-                            <div data-testid={`mini-diagram-highlight-${square}`} className="absolute inset-0 bg-sky-400/40"/>
-                        )}
+                        {highlights.includes(square) && <div data-testid={`mini-diagram-highlight-${square}`} className={SQUARE_TINT_CLASS}/>}
+                        {dots.includes(square) && <span data-testid={`mini-diagram-dot-${square}`} className={SQUARE_DOT_CLASS}/>}
+                        {/* Positioned, so the piece stands over the marks of its square, as on the exercise's board. */}
+                        {piece && <img loading="lazy" decoding="async" src={getPieceSvgUrl(pieces, piece.color, piece.type)} alt="" draggable={false} className="relative w-[88%] h-[88%]"/>}
                         {stars.includes(square) && (
                             <span data-testid={`mini-diagram-star-${square}`} aria-hidden="true"
                                   className={`absolute leading-none text-yellow-400 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)] ${piece ? 'top-0 right-0' : ''}`}

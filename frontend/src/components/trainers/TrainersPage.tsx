@@ -8,7 +8,8 @@
 // mating-technique trainer, Chess960, mini-games) as cards with their emblems - like the sections on the School page -
 // then the drills under their own heading, in groups (trainerPreviews.ts TRAINER_GROUPS), each drill a position card:
 // a position of its kind dealt afresh on each visit (TRAINER_PREVIEWS; one master game loads for the drills built from
-// the games), its rules, the personal record and the "Start" label; a drill without a position shows its emblem.
+// the games), its rules (from a tablet up, as every position card), the personal record and the "Start" label; a drill
+// without a position shows its emblem. The workout card's title is a second-level heading, as the sections' titles.
 // Wired up in App.tsx.
 
 import {useEffect, useMemo, useRef, useState} from 'react';
@@ -99,7 +100,7 @@ export function TrainersPage() {
         <Page testId="trainers-page">
             <PageHeader title={t('trainers.title')} icon={<Glyph name="stairs" size={32}/>}/>
             {!getToken() && <GuestNotice text="trainers.loginToSave" compact/>}
-            <Card variant="hero" to="/workout" testId="trainer-workout" icon={<Glyph name="calendar" size={32}/>}
+            <Card variant="hero" to="/workout" testId="trainer-workout" icon={<Glyph name="calendar" size={32}/>} headingLevel={2}
                   title={t('workout.title')} description={t('workout.intro')}/>
             <Section title={t('trainers.sectionsHeading')} testId="trainers-sections">
                 {/* Two to a row from a phone up (visual step 19): on a phone each is its title and the start of its
