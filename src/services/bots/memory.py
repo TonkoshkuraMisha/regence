@@ -381,10 +381,12 @@ async def record_rival_errors(db: AsyncSession, game_id: int) -> int:
     book = book_plies(BOT_INSTANCES[bot_id].opening_book, [str(m["uci"]) for m in report_moves], bot_color)
     marked = erred_after(book, report_moves, "black" if bot_color == chess.WHITE else "white")
     # Atomic increments, so two reviews of the same pair lose neither's count, in one order, so they never wait for each
-    # other's rows in a circle (a deadlock).
+    # other's rows in a circle (a deadlock). No loaded object is brought in step: one would get its own stale value
+    # plus one, not the row's.
     for fen_key, uci in sorted(marked):
         await db.execute(update(BotRivalStat).where(
             BotRivalStat.bot_id == bot_id, BotRivalStat.user_id == player.id, BotRivalStat.fen_key == fen_key,
-            BotRivalStat.uci == uci).values(errors=BotRivalStat.errors + 1))
+            BotRivalStat.uci == uci).values(errors=BotRivalStat.errors + 1)
+            .execution_options(synchronize_session=False))
     await db.commit()
     return len(marked)

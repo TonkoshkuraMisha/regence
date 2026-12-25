@@ -271,14 +271,10 @@ async def _reviewed(db_session, game_ids: list[int], line: list[str]) -> None:
 
 
 async def test_analysed_game_teaches_the_bot_where_its_rival_errs(client, token_user_1, test_user_1, db_session):
-    from src.models.game import Game
-
     line = _morphy_line()
     game_ids = _morphy_games(client, token_user_1, line, 2)
-    # Analysis of the first game: after Morphy's book reply the player blundered (ply 3).
-    game = await db_session.get(Game, game_ids[0])
-    game.analysis_json = json.dumps({"moves": _report(line, {3: "Blunder"})})
-    await db_session.commit()
+    # Analysis of the first game only: after Morphy's book reply the player blundered (ply 3).
+    await _reviewed(db_session, game_ids[:1], line)
     assert await memory.record_rival_errors(db_session, game_ids[0]) == 1
     assert await memory.record_rival_errors(db_session, game_ids[0]) == 0          # repeated analysis does not double-count
     rival = await memory.load_rival(db_session, "morphy", test_user_1.id)
@@ -300,6 +296,28 @@ async def test_reviews_finishing_out_of_order_count_every_game_once(client, toke
     assert await memory.record_rival_errors(db_session, game_ids[1]) == 1
     rival = await memory.load_rival(db_session, "morphy", test_user_1.id)
     assert rival is not None and rival.errors == {(_after("e2e4"), line[1]): 3}
+
+
+async def test_a_review_that_fails_after_its_claim_leaves_the_game_for_the_retry(client, token_user_1, test_user_1,
+                                                                                 db_session, monkeypatch):
+    # The claim and the counts are one transaction: a review that fails between them (the worker dies, the database
+    # errs) rolls its claim back with it, so the retry counts the game - once.
+    line = _morphy_line()
+    game_ids = _morphy_games(client, token_user_1, line, 1)
+    await _reviewed(db_session, game_ids, line)
+
+    def failing(*_args: object) -> set[tuple[str, str]]:
+        raise RuntimeError("the review failed after its claim")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(memory, "erred_after", failing)
+        with pytest.raises(RuntimeError):
+            await memory.record_rival_errors(db_session, game_ids[0])
+    await db_session.rollback()
+    assert await memory.record_rival_errors(db_session, game_ids[0]) == 1
+    assert await memory.record_rival_errors(db_session, game_ids[0]) == 0
+    rival = await memory.load_rival(db_session, "morphy", test_user_1.id)
+    assert rival is not None and rival.errors == {(_after("e2e4"), line[1]): 1}
 
 
 async def test_a_game_counted_under_the_old_mark_is_not_counted_again(client, token_user_1, test_user_1, db_session):

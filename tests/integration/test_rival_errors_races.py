@@ -2,8 +2,9 @@
 Task 39.178 on a real PostgreSQL: the mistakes a player made after a historical bot's book move are counted once a game,
 whatever order the reviews finish in and however many workers review at once (src/services/bots/memory.py,
 record_rival_errors). Two reviews of one game at once count it once: the second claim of bot_rival_error_games waits for
-the first transaction and then does nothing. Two reviews of two games at once lose neither count: the increments are
-atomic, where `row.errors += 1` let one overwrite the other.
+the first transaction and then does nothing, or counts once if the first rolled back - shown step by step with the wait
+read from pg_stat_activity, and with two plain parallel calls. Two reviews of two games at once lose neither count: the
+increments are atomic, where `row.errors += 1` let one overwrite the other.
 """
 
 import asyncio
@@ -12,7 +13,7 @@ import os
 
 import chess
 import pytest
-from sqlalchemy import select
+from sqlalchemy import insert, select, text
 
 from src.api import bots
 from src.models.bot_memory import BotRival, BotRivalErrorGame, BotRivalStat
@@ -20,6 +21,13 @@ from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services.bots import BOT_INSTANCES, memory
 from src.services.bots.base import normalize_fen_key
+
+# How often and how long the test looks for the second review's lock wait: at most 10 s, far above the milliseconds it
+# takes, so a slow runner still sees it.
+WAIT_POLLS = 200
+WAIT_POLL_S = 0.05
+# Sessions of this database waiting for a lock (the second review's claim queued behind the first transaction's row).
+LOCK_WAITERS = text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
 
 pytestmark = [
     pytest.mark.integration,
@@ -78,6 +86,40 @@ async def test_two_reviews_of_one_game_at_once_count_it_once(pg):
     assert await _errors(pg, player_id, key, uci) == 1
     async with pg() as db:
         assert await db.scalar(select(BotRivalErrorGame.game_id)) == game_id
+
+
+async def _second_review_behind_a_held_claim(pg, game_id: int, end) -> int:
+    """
+    A review of `game_id` started while another transaction holds the game's claim uncommitted: it is seen waiting for
+    the lock, then `end` (commit or rollback) finishes the holder; the review's count is returned.
+    """
+    async with pg() as holder:
+        await holder.execute(insert(BotRivalErrorGame).values(game_id=game_id))
+        second = asyncio.create_task(_record(pg, game_id))
+        waiting = 0
+        async with pg() as probe:
+            for _ in range(WAIT_POLLS):
+                waiting = await probe.scalar(LOCK_WAITERS)
+                if waiting or second.done():
+                    break
+                await asyncio.sleep(WAIT_POLL_S)
+        assert waiting == 1 and not second.done()      # the second claim waits for the first transaction
+        await end(holder)
+    return await second
+
+
+async def test_a_second_claim_waits_for_the_first_and_counts_nothing_once_it_commits(pg):
+    (game_id,), player_id, key, uci = await _setup(pg, 1)
+    assert await _second_review_behind_a_held_claim(pg, game_id, lambda db: db.commit()) == 0
+    assert await _errors(pg, player_id, key, uci) == 0       # the holder only claimed; the second counted nothing
+
+
+async def test_a_rolled_back_claim_frees_the_game_for_the_waiting_review(pg):
+    # A review that fails after its claim (the worker dies, the database errs) rolls the claim back with it, so the
+    # retry - here the review already waiting - counts the game once.
+    (game_id,), player_id, key, uci = await _setup(pg, 1)
+    assert await _second_review_behind_a_held_claim(pg, game_id, lambda db: db.rollback()) == 1
+    assert await _errors(pg, player_id, key, uci) == 1
 
 
 async def test_two_reviews_of_two_games_at_once_lose_neither_count(pg):
