@@ -335,12 +335,18 @@ const request = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/puz
  * Mate pattern course (task 14.6): patterns in course order and the number of puzzles found for each;
  * tasks — how many puzzles per pattern the player goes through, exam_size and exam_minutes — size and time of the final test.
  */
+/** A position a card shows and the side at the bottom of its diagram, the one that solves (task 48.31). */
+export interface CardPosition {
+    fen: string;
+    color: 'white' | 'black';
+}
+
 /** A pattern of the mating course: how many puzzles it has and its card's preview (task 48.31). */
 export interface MateConstruction {
     code: string;
     available: number;
     /** The mate of the pattern's first demonstration and the solver's colour, the side at the bottom; null: no puzzles yet. */
-    preview: { fen: string; color: 'white' | 'black' } | null;
+    preview: CardPosition | null;
 }
 
 export interface MateCourseOverview {
@@ -349,6 +355,12 @@ export interface MateCourseOverview {
     exam_minutes: number;
     constructions: MateConstruction[];
 }
+
+/**
+ * The positions of the puzzle page's mode cards by mode code (task 48.31, step 8; src/services/puzzle_previews.py): only the
+ * modes the viewer sees that have a position to show - a mode left out shows its emblem.
+ */
+export type ModePreviews = Partial<Record<string, CardPosition>>;
 
 /** Plan of the course's final test: puzzles of different patterns (theme and puzzle number within its set). */
 export interface MateExamPlan {
@@ -370,6 +382,8 @@ export const puzzlesApi = {
     next: (theme?: string | null) => request<PuzzleView>(`/next${theme ? `?theme=${encodeURIComponent(theme)}` : ''}`),
     /** Puzzle of the day — the same for everyone, by UTC date. */
     daily: () => request<PuzzleView>('/daily'),
+    /** The mode cards' positions: read only, nothing starts an attempt (guests get the guest modes'). */
+    previews: () => request<{ previews: ModePreviews }>('/previews'),
     move: (id: number, move: string) => request<MoveResponse>(`/${id}/move`, {
         method: 'POST', body: JSON.stringify({move}),
     }),

@@ -37,6 +37,7 @@ import time
 import uuid
 import zlib
 from dataclasses import asdict, dataclass
+from typing import Any
 
 import chess
 from redis.exceptions import WatchError
@@ -410,6 +411,15 @@ async def update_theme_progress(db: AsyncSession, user_id: int, theme: str, stag
             "advanced": advanced, "window": STAGE_WINDOW, "pass": STAGE_PASS}
 
 
+def showcase_order() -> tuple[ColumnElement[Any], ...]:
+    """
+    The order of a showcase - the puzzles that present a theme or a goal (demo_puzzles; the puzzle page's cards,
+    src/services/puzzle_previews.py): the easiest stage first, then the most popular and the most played; the id
+    settles a tie, so a showcase stays the same until the database changes.
+    """
+    return Puzzle.stage.asc(), Puzzle.popularity.desc(), Puzzle.plays.desc(), Puzzle.id.asc()
+
+
 async def demo_puzzles(db: AsyncSession, theme: str, count: int = 2) -> list[JsonObject]:
     """
     Showing a technique on the board: the most popular puzzles of the theme from the easiest stage - together with the
@@ -418,8 +428,7 @@ async def demo_puzzles(db: AsyncSession, theme: str, count: int = 2) -> list[Jso
     if theme not in THEMES_BY_CODE:
         raise PuzzleError("unknown_theme", 400, theme=theme)
     rows = await db.execute(
-        select(Puzzle).join(PuzzleTheme).where(PuzzleTheme.theme == theme)
-        .order_by(Puzzle.stage, Puzzle.popularity.desc(), Puzzle.plays.desc(), Puzzle.id).limit(count)
+        select(Puzzle).join(PuzzleTheme).where(PuzzleTheme.theme == theme).order_by(*showcase_order()).limit(count)
     )
     return [{"fen": p.fen, "moves": p.moves.split(), "color": solver_color(p)} for p in rows.scalars()]
 

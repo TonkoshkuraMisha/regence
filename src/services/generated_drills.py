@@ -12,7 +12,8 @@ The timed run (RUN_SECONDS, three mistakes end it) is kept on the server: the sc
 this run; the best score per "kind.piece.level" combination is a personal record (the drill_records table). A running run is
 the Redis record drills:run:{user_id}: the combination, end time, score, mistakes and the key of the issued exercise; a
 player has one
-run, a new one replaces the previous.
+run, a new one replaces the previous. The puzzle page's card shows an exercise of a random combination at level 1
+(random_drill; task 48.31, step 8).
 """
 
 import json
@@ -101,6 +102,18 @@ def pick(kind: str, piece: str, level: int, rng: random.Random | None = None) ->
         if drill is not None:  # the table was built by the same generator version -- a failure means it changed
             return drill
     raise PuzzleError("no_puzzles_available", 404)
+
+
+def random_drill(level: int, rng: random.Random | None = None) -> gen.Drill:
+    """
+    An exercise of a random kind and piece at this level, among the combinations of the seed table: the puzzle page's card
+    shows a new one on every visit (task 48.31, step 8). A level without a combination -- no_puzzles_available.
+    """
+    combos = sorted(key for key in seeds() if key.endswith(f".{level}"))
+    if not combos:
+        raise PuzzleError("no_puzzles_available", 404)
+    kind, piece, _ = (rng or random).choice(combos).split(".")
+    return pick(kind, piece, level, rng)
 
 
 def _restore(key: str) -> gen.Drill:

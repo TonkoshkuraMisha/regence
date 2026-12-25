@@ -2167,6 +2167,7 @@ export const en = {
         theme: 'Theme',
         allThemes: 'Any theme',
         start: 'Start',
+        open: 'Open',
         next: 'Next puzzle',
         hint: 'Hint',
         hintPiece: 'The highlighted piece makes the move.',
