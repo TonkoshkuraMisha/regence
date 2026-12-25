@@ -2,7 +2,9 @@
 // Auxiliary board (task 11.4): a copy of the game position where the player plays out variations for both sides
 // while the opponent is thinking. It does not affect the game; "To game position" restores the current position. Opened from the
 // coach panel (CoachPanel), so only in a game against a bot and on the free board. Everything is computed in the browser
-// (chess.js), the server is not involved.
+// (chess.js), the server is not involved. As wide as its column, on squares of whole device pixels (ui/boardGeometry.ts,
+// the room measured by hooks/useBoardRoom.ts): a side the column decides is a fraction of a device pixel a square, which
+// the browser paints a pixel apart.
 
 import {useEffect, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent, ReactNode} from 'react';
@@ -17,6 +19,9 @@ import {useBoardKeyboard} from './hooks/useBoardKeyboard';
 import {squareLabel} from '../../services/a11y/speech';
 import type {Translate} from '../../services/a11y/speech';
 import type {XrayMode} from '../xray/useXraySettings';
+import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
+import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
+import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 
 interface Props {
     /** Current game position. */
@@ -50,6 +55,8 @@ interface Drag {
 
 // Pointer travel after which a press counts as a drag rather than a click on a piece.
 const DRAG_THRESHOLD_PX = 4;
+/** The squares' border (border), CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
+const AUX_SQUARES_BORDER_PX = 1;
 
 /**
  * Auxiliary board. Takes the game position (fen) once: on opening and on the "To game position" button;
@@ -143,6 +150,9 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
     }, [drag]);
 
     const dragged = drag?.moved ? board.get(drag.from as never) : null;
+    const devicePixelRatio = useDevicePixelRatio();
+    const [roomRef, roomPx] = useBoardRoom();
+    const squares = roomPx === null ? null : squareGridIn(roomPx, devicePixelRatio, AUX_SQUARES_BORDER_PX);
     // X-ray side: usually the one to move on this board; with "Show for the opponent" it is the opposite.
     const xraySide = board.turn() === (xrayForOpponent ? 'w' : 'b') ? 'b' : 'w';
 
@@ -161,8 +171,10 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
                     {t('coachMode.auxClose')}
                 </button>
             </div>
-            <div className="relative">
-            <div className="grid grid-cols-8 grid-rows-8 w-full aspect-square border border-black/60 rounded-[2px] overflow-hidden"
+            <div ref={roomRef} style={BOARD_ROOM_STYLE}>
+            <div className="relative" style={squares ? {width: squares.outer} : undefined}>
+            <div className={`grid grid-cols-8 grid-rows-8 border border-black/60 rounded-[2px] overflow-hidden ${squares ? '' : 'w-full aspect-square'}`}
+                 style={squares ? framedSquaresStyle(squares) : undefined}
                  role="group" aria-label={t('a11y.board')}>
                 {ranks.map((rank) => files.map((file) => {
                     const square = `${file}${rank}`;
@@ -201,6 +213,7 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
                                  onSelect={(piece) => play(promotion.from, promotion.to, piece)}
                                  onCancel={() => setPromotion(null)}/>
             )}
+            </div>
             </div>
             <p className="text-[11px] text-boxwood/60">{t('coachMode.auxNote')}</p>
             {moves.length > 0 && <p className="font-mono text-[12px]" data-testid="aux-moves">{moves.join(' ')}</p>}

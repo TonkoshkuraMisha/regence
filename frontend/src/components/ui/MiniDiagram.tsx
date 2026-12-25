@@ -5,7 +5,7 @@
 // the side the player will play (an exercise for Black). The grid has eight equal rows as well as eight columns
 // (grid-rows-8): an implicit row takes its height from its content, so an empty rank shrank under the ranks with pieces -
 // on every diagram since the first one (task 30.1), until task 48.31 put many side by side. Every square spans the same
-// whole number of device pixels of the screen it is on, and so does the frame (ui/diagramGeometry.ts with the ratio of
+// whole number of device pixels of the screen it is on, and so does the frame (ui/boardGeometry.ts with the ratio of
 // hooks/useDevicePixelRatio.ts): at a fractional size the browser painted neighbouring squares up to two pixels apart
 // (owner, 24.12.2026, at 125 %). Used by attachment cards (social/AttachmentCard.tsx), simul boards
 // (simuls/SimulPage.tsx), the Watch page (watch/WatchPage.tsx) and position cards (ui/PositionCard.tsx).
@@ -14,7 +14,7 @@ import {useMemo} from 'react';
 import {Chess} from 'chess.js';
 import {boardThemeOf, getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey} from '../../config/boardAppearance';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
-import {diagramGeometry} from './diagramGeometry';
+import {diagramGeometry} from './boardGeometry';
 
 /** The side at the bottom of the diagram. */
 export type DiagramOrientation = 'white' | 'black';

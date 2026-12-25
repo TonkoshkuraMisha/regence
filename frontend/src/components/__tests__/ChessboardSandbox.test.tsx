@@ -13,6 +13,7 @@ import {setToken} from '../../services/authToken';
 import {boardCell, playMove} from '../../test/boardMoves';
 import {soundEngine} from '../../services/soundEngine';
 import {makeI18n} from '../../i18n';
+import {setDevicePixelRatio} from '../../test/devicePixelRatio';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
@@ -320,5 +321,19 @@ describe('board size and appearance', () => {
 
         fireEvent.mouseDown(document.body);
         expect(document.querySelector('input[type="range"]')).toBeNull();
+    });
+    it("at the owner's 125 % the board is squares of whole device pixels, whatever room the page leaves it", async () => {
+        // A side the page computes is a fraction of a device pixel a square at 125 %, painted a pixel apart (owner,
+        // 25.12.2026); ui/boardGeometry.ts rounds the board down to whole squares.
+        setDevicePixelRatio(1.25);
+        try {
+            await renderBoard();
+            const box = (boardCell('a1').closest('.grid-cols-8') as HTMLElement).parentElement as HTMLElement;
+            const square = (Number.parseFloat(box.style.width) * 1.25) / 8;
+            expect(Math.abs(square - Math.round(square)) * 8).toBeLessThan(1 / 64);
+            expect(box.style.height).toBe(box.style.width);
+        } finally {
+            setDevicePixelRatio(1);
+        }
     });
 });
