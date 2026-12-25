@@ -42,6 +42,11 @@
 # BACKUP_INTERVAL_HOURS (24), BACKUP_KEEP_DAYS (14), BACKUP_VERIFY_EVERY_DAYS (7), BACKUP_DRILL_EVERY_DAYS (30),
 # BACKUP_ALERT_WEBHOOK_URL, BACKUP_SIDE_DIR (/tmp - the side servers; set only by tests); PGDATA_RESTORE (/pgdata - the
 # db volume, for pitr-restore only).
+#
+# set -e is a backstop here, not the check. busybox ash (the image's sh) and bash outside POSIX mode do not apply it
+# inside $(...), and no shell applies it in a function called from `if`, `!` or the left side of `||` / `&&`, which is
+# how the drill and the scheduled checks run. Their steps check their own results, and a new step there must too
+# (task 39.179: a base backup that did not unpack passed the drill).
 set -eu
 
 : "${POSTGRES_USER:?}" "${POSTGRES_PASSWORD:?}" "${POSTGRES_DB:?}"
@@ -133,10 +138,8 @@ check_psql() { psql -h "$SIDE_SOCKET" -p "$CHECK_PORT" "$@"; }
 # --no-owner creates everything as that user; a local socket only, so trust needs no password.
 check_server_start() {
     side_remove "$CHECK_DATA" "$CHECK_PORT"
-    mkdir -p "$CHECK_DATA"
-    chown postgres:postgres "$CHECK_DATA"
-    chmod 700 "$CHECK_DATA"
-    su-exec postgres initdb -D "$CHECK_DATA" -U "$POSTGRES_USER" --auth=trust -E UTF8 --locale=C >/dev/null \
+    mkdir -p "$CHECK_DATA" && chown postgres:postgres "$CHECK_DATA" && chmod 700 "$CHECK_DATA" \
+        && su-exec postgres initdb -D "$CHECK_DATA" -U "$POSTGRES_USER" --auth=trust -E UTF8 --locale=C >/dev/null \
         && side_start "$CHECK_DATA" "$CHECK_PORT" "$CHECK_SERVER_OPTIONS" \
         && check_psql -q -d postgres -c "CREATE DATABASE \"$CHECK_DB\""
 }
@@ -254,44 +257,55 @@ restore_command_for() {
 }
 
 # Unpacks base backup $1 into data directory $2 and sets up recovery: WAL from $3 (the archive path as that server
-# sees it), up to time $4 (empty - the end of the archive); then the server is promoted to a normal one.
+# sees it), up to time $4 (empty - the end of the archive); then the server is promoted to a normal one. Every step
+# returns its own failure, as set -e does not reach it from the drill (see `set -eu` above). An archive that does not
+# unpack went on before: a damaged gzip trailer leaves every file unpacked and tar exits 1, so the side server
+# started, counted the rows and the drill wrote "ok": true, while pitr-restore stopped on the same archive (task 39.179).
 prepare_recovery() {
     base="$1" data="$2" wal_seen_as="$3" target_time="$4"
-    tar -xzf "$base/base.tar.gz" -C "$data"
-    mkdir -p "$data/pg_wal"
-    touch "$data/recovery.signal"
+    tar -xzf "$base/base.tar.gz" -C "$data" || return 1
+    mkdir -p "$data/pg_wal" && touch "$data/recovery.signal" || return 1
     # A base backup taken after an earlier restore carries that restore's settings in postgresql.auto.conf; appending
     # alone left an old recovery_target_time there, and a restore "to the end of the archive" stopped at the old target
-    # (task 42.21). The earlier recovery lines are dropped first.
+    # (task 42.21). The earlier recovery lines are dropped first; grep exits 1 when every line was one of them, which
+    # is no failure.
     if [ -f "$data/postgresql.auto.conf" ]; then
         grep -v -E '^[[:space:]]*(restore_command|recovery_target[a-z_]*)[[:space:]]*=' "$data/postgresql.auto.conf" \
-            > "$data/postgresql.auto.conf.new" || true
-        mv "$data/postgresql.auto.conf.new" "$data/postgresql.auto.conf"
+            > "$data/postgresql.auto.conf.new" || [ $? -eq 1 ] || return 1
+        mv "$data/postgresql.auto.conf.new" "$data/postgresql.auto.conf" || return 1
     fi
     {
         echo "restore_command = '$(restore_command_for "$wal_seen_as")'"
         echo "recovery_target_action = 'promote'"
         [ -z "$target_time" ] || echo "recovery_target_time = '$target_time'"
-    } >> "$data/postgresql.auto.conf"
-    chown -R postgres:postgres "$data"
-    chmod 700 "$data"
+    } >> "$data/postgresql.auto.conf" || return 1
+    chown -R postgres:postgres "$data" && chmod 700 "$data"
 }
 
 # The disaster path: the db service is stopped and its volume is mounted at PGDATA_RESTORE. The current files are
 # saved into BACKUP_DIR first, then replaced; the next start of db replays the WAL and opens the database.
 pitr_restore() {
-    base="$1" target_time="${2:-}"
+    base="$1" target_time="${2:-}" saved=""
     [ -d "$base" ] || base="$BASE_DIR/$1"
     [ -f "$base/base.tar.gz" ] || { log "ERROR: base backup $1 not found"; return 1; }
     [ -d "$PGDATA_RESTORE" ] || { log "ERROR: $PGDATA_RESTORE is not mounted"; return 1; }
     [ ! -f "$PGDATA_RESTORE/postmaster.pid" ] || { log "ERROR: the database is running - stop the db service"; return 1; }
+    # The archive is read through once before the volume is touched: one that does not unpack - a damaged gzip trailer,
+    # a cut file - leaves the files where they are (independent review of 39.179). One that lists but still fails to
+    # unpack is caught below, after the files were saved.
+    tar -tzf "$base/base.tar.gz" >/dev/null \
+        || { log "ERROR: $(basename "$base") does not unpack - the database files were not touched"; return 1; }
     if [ -n "$(ls -A "$PGDATA_RESTORE")" ]; then
         saved="$BACKUP_DIR/pre_restore_$(date -u '+%Y%m%d_%H%M%S').tar.gz"
         tar -czf "$saved" -C "$PGDATA_RESTORE" .
         log "current database files saved to $(basename "$saved")"
         find "$PGDATA_RESTORE" -mindepth 1 -delete
     fi
-    prepare_recovery "$base" "$PGDATA_RESTORE" /wal "$target_time"
+    if ! prepare_recovery "$base" "$PGDATA_RESTORE" /wal "$target_time"; then
+        log "ERROR: $(basename "$base") could not be prepared in $PGDATA_RESTORE (the error is above): do not start the" \
+            "db service${saved:+; the files that were there are saved in $(basename "$saved")}"
+        return 1
+    fi
     log "prepared $(basename "$base") up to ${target_time:-the end of the WAL archive}; start the db service now"
 }
 
@@ -300,14 +314,18 @@ pitr_restore() {
 now_s() { date -u '+%s'; }
 
 # Restores the latest base backup + WAL on a side server and prints "seconds users games last_game_id base"; the side
-# server is removed afterwards.
+# server is removed afterwards. It runs inside $(...), which keeps its output: why it failed goes to stderr, the log.
 drill_pitr() {
     base="$(latest_base)"
-    [ -n "$base" ] || { log "drill: no base backups in $BASE_DIR"; return 1; }
+    [ -n "$base" ] || { log "drill: no base backups in $BASE_DIR" >&2; return 1; }
     side_remove "$DRILL_DATA" "$DRILL_PORT"
     mkdir -p "$DRILL_DATA"
     started="$(now_s)"
-    prepare_recovery "$base" "$DRILL_DATA" "$WAL_DIR" ""
+    if ! prepare_recovery "$base" "$DRILL_DATA" "$WAL_DIR" ""; then
+        log "drill: $(basename "$base") could not be prepared for recovery (the error is above)" >&2
+        side_remove "$DRILL_DATA" "$DRILL_PORT"
+        return 1
+    fi
     # Recovery refuses to start with fewer connections than the primary had (task 43.6 sets them on the command line, so
     # they are not in the copied files): the primary's number is read from the backup's control file.
     connections="$(su-exec postgres pg_controldata "$DRILL_DATA" | awk -F: '/max_connections setting/ {gsub(/ /, "", $2); print $2}')"
@@ -332,7 +350,7 @@ drill_pitr() {
 # restore and the count, not the start of the empty server (a real restore goes into a server that already runs).
 drill_dump() {
     file="$(latest_backup)"
-    [ -n "$file" ] || return 1
+    [ -n "$file" ] || { log "drill: no snapshots in $BACKUP_DIR" >&2; return 1; }
     check_server_start || { side_remove "$CHECK_DATA" "$CHECK_PORT"; return 1; }
     started="$(now_s)"
     status=0
@@ -345,11 +363,13 @@ drill_dump() {
 }
 
 # The drill: both ways back, timed, with the live counts next to them; one JSON line in drills.log per run. The live
-# counts are the drill's only query to the live server, in a read-only transaction.
+# counts are the drill's only query to the live server, in a read-only transaction. Without them the restored counts
+# cannot be compared, so a failed count fails the drill too (the scheduled drill runs where set -e does not reach:
+# it left an empty count and "ok": true - independent review of 39.179).
 drill() {
-    live="$(PGOPTIONS='-c default_transaction_read_only=on' psql -At -F ' ' -d "$POSTGRES_DB" -c \
-        "SELECT count(*), (SELECT count(*) FROM games) FROM users")"
     ok=true
+    live="$(PGOPTIONS='-c default_transaction_read_only=on' psql -At -F ' ' -d "$POSTGRES_DB" -c \
+        "SELECT count(*), (SELECT count(*) FROM games) FROM users")" || { ok=false; live="failed"; }
     dump="$(drill_dump)" || { ok=false; dump="failed"; }
     pitr="$(drill_pitr)" || { ok=false; pitr="failed"; }
     line="{\"at\": \"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\", \"ok\": $ok, \"live_users_games\": \"$live\", \"dump_seconds_users_games_file\": \"$dump\", \"pitr_seconds_users_games_lastgame_base\": \"$pitr\"}"

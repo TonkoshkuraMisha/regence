@@ -86,7 +86,7 @@ socket - the server applies a `command_id` once - so a move written into a half-
 | Games | `games`, `moves`, `imported_games`, `import_subscriptions` | `game.py`, `move.py`, `imported_game.py` |
 | Openings and positions | `position_stats`, `position_games`, `repertoires`, `repertoire_moves`, `repertoire_cards` | `position.py`, `repertoire.py` |
 | Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_attempts`, `puzzle_attempt_totals` (attempts older than a year as counts, `data_retention.py`), `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `trainer.py` |
-| Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
+| Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_rival_error_games`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
 | Custom tournaments (sprint 47) | `events`, `event_invites`, `event_actions` | `events.py` |
@@ -416,11 +416,14 @@ For each section: what it does → files → where the data comes from → how i
   move and so chooses "to taste". In the opening the bot plays from a book built from its prototype's games. Strength
   is limited through `UCI_Elo`, below 1320 — by controlled mistakes. "Thinking" time is simulated.
 - **Strength** is measured: `scripts/calibrate_bots.py` plays matches against Stockfish references and writes
-  `calibration.json`. **Memory** (`memory.py`): results of its own openings and a rating from games against humans.
+  `calibration.json`. **Memory** (`memory.py`): results of its own openings and a rating from games against humans,
+  and where a regular opponent errs, from the reviews of their games: each reviewed game counted once, by its own row of
+  `bot_rival_error_games` claimed atomically, whatever order the reviews finish in (task 39.178).
   **Self-play** (`selfplay.py`, a beat task every 6 hours): archetypes adjust their spread to the declared strength,
   each step recorded in the public log `bot_tuning_log`.
 - **Tests.** `<name>_bot` for each historical bot, `style_presets`, `personality_bot`, `bot_strength`,
-  `bot_memory`, `bot_selfplay`, `masters`, `masters_catalog`, `beginner_opponents`.
+  `bot_memory`, `bot_selfplay`, `masters`, `masters_catalog`, `beginner_opponents`; on a real PostgreSQL
+  `integration/rival_errors_races`.
 
 ### 4.7. Ladder, tournaments with bots, the "Time Machine"
 
