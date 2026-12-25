@@ -12,7 +12,10 @@
 // (learn/*, trainers/*, repertoire/*, chess960/*, study/*, guess/*, tools/*).
 // PuzzleBoard draws pieces, highlights, arrows and hints and accepts a move (dragging, clicks, promotion choice).
 // Its side is the width its page gives it, but never more than the free window height (useBoardHeightFit): the whole
-// board and the controls under it stay on screen without scrolling (owner rule for board screens).
+// board and the controls under it stay on screen without scrolling (owner rule for board screens). Within that room the
+// board takes the largest grid of squares of whole device pixels (ui/boardGeometry.ts, the room measured by
+// hooks/useBoardRoom.ts): a side the page decides is a fraction of a device pixel a square, which the browser paints a
+// pixel apart (owner, 25.12.2026).
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
@@ -35,12 +38,17 @@ import {
     boardThemeOf,
 } from '../../config/boardAppearance';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
+import {squareGridIn} from '../ui/boardGeometry';
+import {useBoardRoom} from '../../hooks/useBoardRoom';
+import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 import {boardAxes, FILES, isDarkSquare, moveTargets} from '../chessboard/boardUtils';
 
 /** Pieces offered on promotion, in display order. */
 const PROMOTIONS = ['q', 'r', 'b', 'n'] as const;
 /** Pointer travel after which a press counts as a drag, not a click. */
 const DRAG_THRESHOLD_PX = 4;
+/** The squares' border (border), CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
+const SQUARES_BORDER_PX = 1;
 
 interface Props {
     fen: string;
@@ -257,13 +265,22 @@ export function PuzzleBoard({
     // The solver's right-button marks (task B.1): calculating variations in a puzzle; a new position clears them.
     const notes = useBoardAnnotations(fen);
     const [heightFit, boardRef] = useBoardHeightFit();
+    const devicePixelRatio = useDevicePixelRatio();
+    const [roomRef, roomPx] = useBoardRoom();
+    const maxSide = heightFit === null ? null : Math.max(heightFit, BOARD_MIN_SIDE_PX);
+    // The board in its room on whole device pixels; until the room is measured it fills the room as before.
+    const squares = roomPx === null ? null
+        : squareGridIn(maxSide === null ? roomPx : Math.min(roomPx, maxSide), devicePixelRatio, SQUARES_BORDER_PX);
 
     return (
-        <div ref={boardRef} style={heightFit === null ? undefined : {maxWidth: Math.max(heightFit, BOARD_MIN_SIDE_PX)}}
-             className="relative w-full mx-auto aspect-square select-none touch-none" data-testid="puzzle-board"
+        <div ref={roomRef} className="w-full">
+        <div ref={boardRef}
+             style={squares ? {width: squares.outer, height: squares.outer} : maxSide === null ? undefined : {maxWidth: maxSide}}
+             className={`relative mx-auto select-none touch-none ${squares ? '' : 'w-full aspect-square'}`} data-testid="puzzle-board"
              onPointerDown={notes.handlers.onPointerDown} onPointerUp={notes.handlers.onPointerUp}
              onContextMenu={(event) => event.preventDefault()}>
-            <div className="grid grid-cols-8 grid-rows-8 w-full h-full border border-black/60 rounded-[2px] overflow-hidden"
+            <div className={`grid grid-cols-8 grid-rows-8 border border-black/60 rounded-[2px] overflow-hidden ${squares ? '' : 'w-full h-full'}`}
+                 style={squares ? {width: squares.outer, height: squares.outer, borderWidth: squares.frame} : undefined}
                  role="group" aria-label={t('a11y.board')}>
                 {ranks.map((rank) => files.map((file) => {
                     const square = `${file}${rank}`;
@@ -387,6 +404,7 @@ export function PuzzleBoard({
                     </div>
                 </div>
             )}
+        </div>
         </div>
     );
 }

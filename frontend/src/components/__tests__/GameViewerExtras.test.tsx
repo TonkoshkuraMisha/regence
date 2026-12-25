@@ -7,6 +7,7 @@ import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import GameViewer from '../GameViewer';
 import {soundEngine} from '../../services/soundEngine';
+import {setDevicePixelRatio} from '../../test/devicePixelRatio';
 
 vi.mock('../../services/soundEngine', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../services/soundEngine')>();
@@ -126,6 +127,24 @@ describe('GameViewer: board size', () => {
             window.dispatchEvent(new Event('resize'));
         });
         expect(document.querySelector('[data-square="a1"]')).not.toBeNull();
+    });
+
+    it("at the owner's 125 % the squares and their frame span whole device pixels, the box keeps its 14 px a side", async () => {
+        setDevicePixelRatio(1.25);
+        try {
+            stubApi(false);
+            await renderViewer();
+            const grid = document.querySelector('[data-square="a1"]')?.closest('.grid-cols-8') as HTMLElement;
+            const outer = Number.parseFloat(grid.style.width) * 1.25;
+            const frame = Number.parseFloat(grid.style.borderWidth) * 1.25;
+            const square = (outer - 2 * frame) / 8;
+            expect(Math.abs(square - Math.round(square)) * 8).toBeLessThan(1 / 64);
+            expect(Math.abs(frame - 1)).toBeLessThan(1 / 64);
+            const box = grid.parentElement as HTMLElement;
+            expect(Number.parseFloat(box.style.width)).toBeCloseTo(Number.parseFloat(grid.style.width) + 28, 6);
+        } finally {
+            setDevicePixelRatio(1);
+        }
     });
 });
 

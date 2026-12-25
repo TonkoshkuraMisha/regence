@@ -1029,7 +1029,13 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   the real page (`chessboard/hooks/useBoardHeightFit.ts`): the board and the controls under it never need scrolling; the
   side the player sets (slider, stretching by the corner, the saved side) is `chessboard/hooks/useBoardSize.ts`, and the
   bot catalog with the bots' memory of the player is `chessboard/hooks/useBotDirectory.ts` (task 48.13); the
-  layout e2e checks it (`board-cut`). Accessibility (26.3): squares are buttons with a
+  layout e2e checks it (`board-cut`). Within that room every board, the position diagrams too, lays out the largest grid
+  of squares of whole device pixels of the player's screen (`ui/boardGeometry.ts`, the ratio from
+  `hooks/useDevicePixelRatio.ts`): a board whose width comes from its column measures it (`hooks/useBoardRoom.ts`), and
+  the game page and the viewer round down the side they compute. A side the page decides alone is a fraction of a
+  device pixel a square (107.5 on a full HD screen), which the browser paints a pixel apart - some ranks a pixel taller
+  than others (owner, 25.12.2026); `e2e/diagram-pixels.e2e.ts` checks every board's squares at 100-175 %, and the UI
+  stand (`frontend/scripts/ui-stand.mjs`) shoots at the real screen scale and lists each board's squares. Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
   the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys
@@ -1107,7 +1113,7 @@ components is the `/design` page (it is not in the menu).
 | `Page` + `PageHeader` | Every page. Width: `narrow` — reading and lists (school, rules), `default` — pages with panels (puzzles, tournaments), `wide` — a board with panels (game hall, review). |
 | `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). `beside` puts a slot right next to the heading, read with it: the section's progress bar. |
 | `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `media` a picture stands on the left of the text (a position diagram). |
-| `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. Every square spans the same whole number of device pixels of the player's screen, and so does the frame (`ui/diagramGeometry.ts`, `hooks/useDevicePixelRatio.ts`): at a fractional size the browser paints neighbouring squares a pixel apart. |
+| `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. Every square spans the same whole number of device pixels of the player's screen, and so does the frame (`ui/boardGeometry.ts`, `hooks/useDevicePixelRatio.ts`): at a fractional size the browser paints neighbouring squares a pixel apart. |
 | `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. |
 | `Button`, `ButtonLink` | Actions. `primary` — **one** main action per screen; `secondary` — ordinary ones; `ghost` — secondary ones; `danger` — irreversible ones. |
 | `SegmentedControl` | Modes and filters in a single row instead of a scatter of identical buttons. |
