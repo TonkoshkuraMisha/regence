@@ -60,4 +60,6 @@ def test_the_catalogue_its_builder_and_the_split_migration_name_the_same_records
     assert isinstance(catalogue, list)
     own = {item["id"]: item[PROGRESS_FIELD] for item in catalogue if PROGRESS_FIELD in item}
     assert own == builder.PROGRESS_IDS
+    # The migration is frozen. Renaming an exercise's own identifier later takes a migration of its own, and this line
+    # then checks only the exercises this one split, against the identifiers it copied to.
     assert dict(migration.PAIRS) == {endgame_progress_id(exercise): record for exercise, record in own.items()}

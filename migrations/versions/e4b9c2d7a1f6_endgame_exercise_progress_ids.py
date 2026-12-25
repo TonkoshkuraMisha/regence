@@ -11,7 +11,9 @@ completion time, so nobody loses what the trainer shows as passed today, and the
 wrote a shared record cannot be told apart, so a player keeps both credits. An incomplete record is the lesson's alone
 (the trainer writes a record only when the exercise is solved) and is not copied. A record already under a new
 identifier is left as it is (ON CONFLICT DO NOTHING on the "player - lesson" key), so a run beside a save in flight, or
-a second run, changes nothing more. Production had three shared records on 26.12.2026, all completed.
+a second run, changes nothing more. Production had three shared records on 26.12.2026, all completed. The copies
+are not held to the API's ceiling of records per player (MAX_LESSON_RECORDS in src/api/learn.py, 300): at most four
+per player, and production's most active player had 29 records that day.
 
 Revision ID: e4b9c2d7a1f6
 Revises: d3a9f6b2c7e1
@@ -30,7 +32,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 # (the shared identifier, the exercise's own): the catalogue when this ran; tests/test_endgame_progress_ids.py holds the
-# pairs to endgames.json.
+# pairs to endgames.json. Frozen: renaming an exercise's own identifier later takes a migration of its own.
 PAIRS = (
     ('endgame-lucena', 'endgame-exercise-lucena'),
     ('endgame-wrong-bishop', 'endgame-exercise-wrong-bishop'),
