@@ -5,11 +5,11 @@
 // Essential and the paired positions offered after a solved exercise (task 53.2). The tables and the server are mocked.
 
 import {StrictMode} from 'react';
-import {act, fireEvent, render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
-import {EndgamesPage, EndgameTrainerPage, EXERCISES, MORE_EXERCISES} from '../EndgameTrainer';
+import {EndgamesPage, EndgameTrainerPage, EXERCISES, MORE_EXERCISES, progressId} from '../EndgameTrainer';
 import {MINIMUM, MUST_KNOW, STUDIES} from '../../../content/mustKnow';
 import {CONTRASTS, otherSide, PAIRS} from '../../../content/endgamePairs';
 import type {Contrast} from '../../../content/endgamePairs';
@@ -156,7 +156,8 @@ describe('exercise data', () => {
     it('a solved exercise is marked Completed, offers to go through it again and counts in its stage', async () => {
         setToken('jwt');
         stubRoutes({
-            '/learn/progress': [{lesson_id: 'endgame-lucena', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null}],
+            // The Lucena exercise writes its own record: the lesson of the same name has endgame-lucena (task 39.175).
+            '/learn/progress': [{lesson_id: 'endgame-exercise-lucena', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null}],
             '/learn/endgame-reviews': {items: [], due: 0, next_due_at: null},
         });
         render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
@@ -165,6 +166,27 @@ describe('exercise data', () => {
         expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Go through again');
         expect(screen.getByTestId('must-know-2')).toHaveTextContent('Stage 2: mastered 1 of 9');
         expect(within(screen.getByTestId('endgame-philidor')).getByTestId('position-card-action')).toHaveTextContent('Start');
+    });
+
+    it('a passed school lesson of the same name leaves the exercise unpassed (task 39.175)', async () => {
+        setToken('jwt');
+        stubRoutes({
+            '/learn/progress': [
+                {lesson_id: 'endgame-lucena', step: 7, steps_total: 8, completed: true, exam_score: 3, exam_total: 3},
+                {lesson_id: 'endgame-philidor', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null},
+            ],
+            '/learn/endgame-reviews': {items: [], due: 0, next_due_at: null},
+        });
+        render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
+        expect(await within(screen.getByTestId('endgame-philidor')).findByText('Completed')).toBeInTheDocument();
+        const card = screen.getByTestId('endgame-lucena');
+        expect(within(card).queryByText('Completed')).toBeNull();
+        expect(within(card).getByTestId('position-card-action')).toHaveTextContent('Start');
+        await waitFor(() => expect(screen.getByTestId('must-know-2')).toHaveTextContent('Stage 2: mastered 1 of 9'));
+        // The four exercises named like a lesson write their own records; the others keep endgame-<id>.
+        expect(progressId('lucena')).toBe('endgame-exercise-lucena');
+        expect(progressId('philidor')).toBe('endgame-philidor');
+        expect(progressId('mating-kq')).toBe('endgame-mating-kq');
     });
 });
 

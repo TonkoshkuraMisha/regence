@@ -689,8 +689,13 @@ For each section: what it does → files → where the data comes from → how i
 - **Personal coach:** the skill map (`skills.py`), the daily warm-up (`workout.py`, the reminder is a beat task at 16:00
   UTC), training programmes (`content/programs.ts`). There are no new tables: everything is computed from data already
   collected. The skill map's endgame total is counted from the client's content (`endgame_steps`: every endgame trainer
-  exercise and every school lesson whose id starts with `endgame-`, a shared progress id once), not written by hand.
-- **Tests.** `learn_progress`, `course_progress`, `exam`, `level_exams`, `skills`, `workout`; client —
+  exercise and every school lesson whose id starts with `endgame-`), not written by hand. An exercise's progress record
+  is the lesson `endgame-<id>`, or its own `progress` from `endgames.json` where that id is a school lesson's (task
+  39.175: four exercises shared a lesson's record, so a passed lesson marked the exercise passed and a course module
+  counted both steps as one); `tests/test_endgame_progress_ids.py` holds every exercise's record apart from every
+  lesson's, and migration `e4b9c2d7a1f6` copied the completed shared records to the exercises' own.
+- **Tests.** `learn_progress`, `course_progress`, `exam`, `level_exams`, `skills`, `endgame_progress_ids`, `workout`,
+  `integration/test_endgame_progress_split_pg`; client —
   `courseProgress.test.ts`, `SupercoursePage.test.tsx`; browser — `e2e/course-library.e2e.ts`.
 
 ### 4.11. Openings
