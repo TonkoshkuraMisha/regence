@@ -13,7 +13,8 @@ against real PostgreSQL and proves the live server keeps a database the old chec
 Every test runs under each shell the machine has: dash (Debian's sh), bash and busybox ash (the sh of the image the
 backup service runs in). busybox ash and bash (run as bash, not as sh) do not apply set -e inside $(...), where the
 drill runs its restores, and dash does. A step that left its failure to set -e there passed under dash alone, so a
-base backup that did not unpack still passed the drill (task 39.179).
+base backup that did not unpack still passed the drill (task 39.179). A shell that runs its own tools ahead of PATH
+(a standalone busybox build, as on GitHub's runner: its chown and wget never reach the stubs) is skipped.
 """
 
 import io
@@ -31,8 +32,10 @@ SCRIPT = ROOT / "scripts" / "backup" / "pg_backup.sh"
 # The shells the script must be right under, each by the command that starts it. dash is Debian's sh (CI's machines),
 # busybox ash the sh of postgres:16-alpine (the backup service), and bash a common one.
 SHELLS = {"dash": ("dash",), "bash": ("bash",), "busybox ash": ("busybox", "sh")}
-# CI must not lose the guard to a skip: there dash and bash are required. busybox is not on GitHub's runner; the
-# production stack job runs the drill under busybox ash in the image itself, on a good and on a damaged base backup.
+# CI must not lose the guard to a skip: there dash and bash are required. GitHub's runner has a standalone busybox build,
+# whose shell runs its own chown and wget ahead of the stubs in PATH, so its runs are skipped there (the image's busybox
+# looks tools up in PATH, as dash and bash do); the production stack job runs the drill under busybox ash in the image
+# itself, on a good and on a damaged base backup.
 REQUIRED_ON_CI = {"dash", "bash"}
 # A gzip member ends with the checksum and the size of its data, 4 bytes each: overwriting them leaves every file of
 # the archive unpackable while tar still exits with an error (the damage of task 39.179).
@@ -41,15 +44,37 @@ GZIP_TRAILER = 8
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the backup script runs under a POSIX shell (Linux CI)")
 
 
+def _stubs_stand_in(command: tuple[str, ...], stubs: Path) -> bool:
+    """
+    Whether the shell runs the tools it finds first in PATH. A standalone busybox build runs its own applets of the same
+    names ahead of PATH (chown and wget among TOOLS), so the stubs would neither record nor answer for them: the real
+    chown fails without root, the real wget never reaches the alert stub.
+    """
+    for tool in TOOLS:
+        (stubs / tool).write_text(f"#!/bin/sh\necho {tool}\n", encoding="utf-8", newline="\n")
+        (stubs / tool).chmod(0o755)
+    env = {**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"}
+    result = subprocess.run([*command, "-c", "; ".join(TOOLS)], env=env, capture_output=True, text=True, timeout=10,
+                            check=False)
+    return result.stdout.split() == list(TOOLS)
+
+
 @pytest.fixture(params=sorted(SHELLS))
-def shell(request: pytest.FixtureRequest) -> tuple[str, ...]:
-    """The command that starts this run's shell; the run is skipped where the machine lacks the shell."""
+def shell(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> tuple[str, ...]:
+    """
+    The command that starts this run's shell; the run is skipped where the machine lacks the shell or the shell would
+    not use the stubs. On CI a required shell fails instead.
+    """
     command = SHELLS[request.param]
     if shutil.which(command[0]) is None or subprocess.run([*command, "-c", "true"], check=False).returncode:
-        if os.environ.get("CI") and request.param in REQUIRED_ON_CI:
-            pytest.fail(f"{request.param} is missing on CI: the shell guard of task 39.179 would not run")
-        pytest.skip(f"{request.param} is not available here")
-    return command
+        reason = f"{request.param} is not available here"
+    elif not _stubs_stand_in(command, tmp_path_factory.mktemp("stub-probe")):
+        reason = f"{request.param} here runs its own tools ahead of PATH (a standalone busybox): the stubs cannot stand in"
+    else:
+        return command
+    if os.environ.get("CI") and request.param in REQUIRED_ON_CI:
+        pytest.fail(f"{reason} - on CI the shell guard of task 39.179 would not run")
+    pytest.skip(reason)
 
 # One stub for every tool: it records "<tool> host=<target> opts=<PGOPTIONS> <args>" and answers like PostgreSQL
 # would for the few queries the script reads back. FAIL_PG_RESTORE=1 makes pg_restore fail, FAIL_LIVE_PSQL=1 every
