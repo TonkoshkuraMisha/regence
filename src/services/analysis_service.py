@@ -16,7 +16,9 @@ when a real engine did the computing.
 
 Where it is stored: the finished analysis is games.analysis_json; it is valid while the format version
 (ANALYSIS_FORMAT_VERSION) and the move count match. It is computed in the background after the game (src/worker/tasks.py) or on
-a button press.
+a button press. A review the static evaluator made because an installed engine did not start is answered but never
+stored, and a stored one is stale (is_fallback_review, task 39.177): where an engine is installed, a stored review is
+the engine's.
 Analysis of a game in progress is forbidden — it would work as a hint (GameNotFinishedError). Games from other sites
 are analysed by evaluate_pgn, and their analysis is saved by the calling module (src/services/game_import.py).
 
@@ -137,6 +139,23 @@ def format_eval_display(eval_white_cp: int, mate_white: int | None = None) -> st
 # version is considered stale and is recomputed on the next analysis request.
 ANALYSIS_FORMAT_VERSION = 2
 
+# The engine label of a review computed by the static evaluator (static_board_eval_cp) instead of Stockfish.
+STATIC_ENGINE_LABEL = "Static Fallback Evaluator"
+
+
+def is_fallback_review(report: object) -> bool:
+    """
+    The static evaluator made this review although an engine binary is installed: the engine did not start
+    (EngineUnavailableError - a failed spawn under memory pressure, a pool closed by a stopping worker), and the review
+    fell back so that a player who asked still gets one (task 39.177). Such a review is answered but never stored, a
+    stored one is stale (is_current_analysis), and a background review is retried instead: its scores are not the
+    engine's, it has no coach comments, and personal puzzles and a bot's rival errors would be built from it. Where no
+    binary is installed the static review is the only one there is, and it is kept. The binary is looked up only for a
+    static review, so an engine review costs no file system call.
+    """
+    return (isinstance(report, dict) and report.get("engine") == STATIC_ENGINE_LABEL
+            and resolve_stockfish_path() is not None)
+
 
 def attach_coach_comments(start_board: chess.Board, moves_report: list[JsonObject], best_moves_uci: list[str | None]) -> None:
     """
@@ -170,7 +189,7 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
 
     sf_path = resolve_stockfish_path()
     engine = None
-    engine_label = "Static Fallback Evaluator"
+    engine_label = STATIC_ENGINE_LABEL
     engine_stack = contextlib.ExitStack()
 
     if sf_path and os.path.exists(sf_path):
@@ -180,6 +199,8 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
             engine = engine_stack.enter_context(get_engine_pool(sf_path).acquire())
             engine_label = engine.id.get("name", "Stockfish")
         except EngineUnavailableError as exc:
+            # The static evaluator steps in so that a player who asked still gets a review; such a review is never
+            # stored, and a background review retries instead (is_fallback_review, task 39.177).
             logger.warning("Failed to start Stockfish (%s), using fallback: %s", sf_path, exc)
             engine = None
 
@@ -376,12 +397,17 @@ def _count_mainline_plies(pgn_text: str) -> int:
 
 
 def is_current_analysis(data: object, pgn_text: str) -> TypeGuard[dict[str, Any]]:
-    """The cache is usable: the current format version and as many moves as in the game's final PGN."""
+    """
+    The cache is usable: the current format version, as many moves as in the game's final PGN, and not the static
+    evaluator's review where an engine is installed (is_fallback_review, task 39.177: one stored before the fix, or on a
+    machine that has since got the engine, is recomputed).
+    """
     return (
         isinstance(data, dict)
         and data.get("format_version") == ANALYSIS_FORMAT_VERSION
         and isinstance(data.get("moves"), list)
         and len(data["moves"]) == _count_mainline_plies(pgn_text)
+        and not is_fallback_review(data)
     )
 
 
@@ -482,8 +508,9 @@ class AnalysisService:
         """
         Full analysis of a finished game. A ready analysis is taken from games.analysis_json if it is current
         (is_current_analysis) and no recomputation is requested; otherwise the game is analysed again and the result is saved.
-        A game
-        in progress is refused with GameNotFinishedError.
+        A review the installed engine did not start for is answered but not saved (is_fallback_review, task 39.177), so
+        a forced recompute never replaces an engine review with it. A game in progress is refused with
+        GameNotFinishedError.
         """
         result = await db.execute(select(Game).where(Game.id == game_id))
         game = result.scalars().first()
@@ -512,7 +539,7 @@ class AnalysisService:
         report = await evaluate_pgn(pgn)
         report["game_id"] = game_id
 
-        if hasattr(game, "analysis_json"):
+        if hasattr(game, "analysis_json") and not is_fallback_review(report):
             try:
                 game.analysis_json = json.dumps(report, ensure_ascii=False)
                 await db.commit()

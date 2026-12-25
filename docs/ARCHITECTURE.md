@@ -388,6 +388,11 @@ For each section: what it does → files → where the data comes from → how i
   decision 7.7): every new game gets a random short `games.public_id` (`src/core/public_ids.py`); the route
   `/game/:ref` (`SiteGameRoute.tsx`) resolves an old numeric or a new public id (`GET /profile/games/ref/{ref}`), shows
   the public one in the address bar and gives the viewer the numeric id; message attachments accept both.
+- **The stored review.** `games.analysis_json` (and `imported_games.analysis_json`) holds the engine's review wherever
+  an engine is installed. When the installed engine does not start, the review falls back to the static evaluator so a
+  player who asked still gets one, but that review is never stored, a stored one is recomputed, and the background
+  review retries like a busy pool instead of building personal puzzles from it (`analysis_service.is_fallback_review`,
+  task 39.177; a guard test checks every writer of the column).
 - **Where the text comes from.** The server returns facts: the motif code, fields, pieces, the template key. The client
   assembles the sentence from the `coach.*` catalog. The detector's main principle: a false explanation is worse than
   silence.
@@ -397,8 +402,8 @@ For each section: what it does → files → where the data comes from → how i
   ready parts without the engine (`src/services/coach_cards.py`, `GET /learn/after-game/{id}`: the `personal_puzzles`
   table, the player's repertoires); the client picks the course module for the theme (`services/coachCards.ts`, data in
   `content/supercourse.ts`).
-- **Tests.** `analysis_service`, `mentor_motifs`, `mentor_pins`, `positional`, `coach`, `coach_mode`, `game_summary`,
-  `coach_cards`; client — `CoachCards.test.tsx`.
+- **Tests.** `analysis_service`, `review_engine_start`, `mentor_motifs`, `mentor_pins`, `positional`, `coach`,
+  `coach_mode`, `game_summary`, `coach_cards`; client — `CoachCards.test.tsx`.
 
 ### 4.6. Bots
 

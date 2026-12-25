@@ -52,7 +52,7 @@ from src.db.session import end_reads
 from src.models.imported_game import ImportedGame
 from src.models.puzzle import PersonalPuzzle
 from src.models.user import User
-from src.services.analysis_service import evaluate_pgn, is_current_analysis
+from src.services.analysis_service import evaluate_pgn, is_current_analysis, is_fallback_review
 from src.services.game_engine import CHESS960_VARIANT, game_variant, normalize_result
 
 logger = logging.getLogger(__name__)
@@ -491,7 +491,10 @@ def cached_analysis(game: ImportedGame) -> JsonObject | None:
 
 
 async def analyze(db: AsyncSession, game: ImportedGame, force: bool = False) -> JsonObject:
-    """The full analysis of a game (the same as for site games); cached in analysis_json."""
+    """
+    The full analysis of a game (the same as for site games); cached in analysis_json. A review the installed engine
+    did not start for is answered but not cached (is_fallback_review, task 39.177).
+    """
     if not force:
         cached = cached_analysis(game)
         if cached is not None:
@@ -499,6 +502,7 @@ async def analyze(db: AsyncSession, game: ImportedGame, force: bool = False) -> 
     pgn = game.pgn
     await end_reads(db)  # no pool connection held during the engine review (task 45.11)
     report = await evaluate_pgn(pgn)
-    game.analysis_json = json.dumps(report, ensure_ascii=False)
-    await db.commit()
+    if not is_fallback_review(report):
+        game.analysis_json = json.dumps(report, ensure_ascii=False)
+        await db.commit()
     return report

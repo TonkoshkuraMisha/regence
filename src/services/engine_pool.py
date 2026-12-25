@@ -146,7 +146,9 @@ class EngineFailedError(EngineBusyError):
     (task 39.97). Raised inside the with block of acquire(), so the process is terminated, not handed out again. It is a
     kind of EngineBusyError on purpose: for the caller nothing differs from a busy pool - no engine can finish this now,
     a fresh one will on a retry - so every route already answers 503 engine_busy with Retry-After and every Celery task
-    retries. A result half computed by another evaluator is never returned in its place.
+    retries. A result half computed by another evaluator is never returned in its place. A background review raises it
+    too when the engine did not start and the review fell back to the static evaluator (task 39.177): that review is
+    not stored, and the task retries instead of building puzzles from it.
     """
 
 
