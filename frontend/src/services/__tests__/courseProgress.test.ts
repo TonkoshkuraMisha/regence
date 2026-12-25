@@ -29,6 +29,15 @@ describe('step done', () => {
         expect(activityDone({kind: 'lesson', id: 'tactics-skewer'}, FACTS)).toBe(false);
     });
 
+    it('an endgame exercise and the school lesson of the same name are separate steps (task 39.175)', () => {
+        const lesson = {...FACTS, lessons: ['endgame-lucena']};
+        expect(activityDone({kind: 'lesson', id: 'endgame-lucena'}, lesson)).toBe(true);
+        expect(activityDone({kind: 'endgame', id: 'lucena'}, lesson)).toBe(false);
+        const exercise = {...FACTS, lessons: ['endgame-exercise-lucena']};
+        expect(activityDone({kind: 'endgame', id: 'lucena'}, exercise)).toBe(true);
+        expect(activityDone({kind: 'lesson', id: 'endgame-lucena'}, exercise)).toBe(false);
+    });
+
     it('themes and trainers — by the server norm; the level exam — by the level target', () => {
         expect(activityDone({kind: 'theme', id: 'fork'}, FACTS)).toBe(true);
         expect(activityDone({kind: 'theme', id: 'pin'}, FACTS)).toBe(false);
