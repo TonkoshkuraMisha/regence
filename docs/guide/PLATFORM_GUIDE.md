@@ -258,7 +258,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   is marked **Essential**, and each stage goes from mates to pawn endings, then rook endings, then the rest. Signed in,
   every position you play comes back for review: the next day, after a week, after a month, then every three months;
   a missed one comes back the next day. The positions due now are on top of the trainer under **Review**, and after an
-  attempt the exercise says when it comes back. Among the exercises
+  attempt the exercise says when it comes back. A solved pawn, rook or unequal ending offers its other side: after a
+  win, a position of the same material where you hold the draw with the weaker side, and after a held draw, the win.
+  Among the exercises
   are the classic positions every player meets: triangulation, queen against a pawn on the seventh, the rook-ending
   defences (on the last rank, on the short side, from the front), the rule of five, the Centurini position, queen
   against rook, and rook and bishop against rook. In some defences the attacker starts: the computer makes the first

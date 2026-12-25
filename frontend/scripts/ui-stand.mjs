@@ -35,7 +35,10 @@
 // ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
 // a page, such as the school's lessons, learn-course-tactics), --kid (the player is in kid mode: the pages that hide what the
 // server refuses a child, task 39.171), --reviews (the endgame trainer's review schedule of task 53.2: exercise ids,
-// comma-separated, an id alone due now, id+days coming back in that many days). The replaced answers are the minimum the game page reads at start (auth refresh, the
+// comma-separated, an id alone due now, id+days coming back in that many days; an attempt is answered as the server answers
+// a first one: due again tomorrow), --moves (board moves made before the
+// clicks, from-to comma-separated, each by two clicks on its squares), --tablebase (the category POST /analysis/tablebase
+// answers with no reply move: the endgame trainer's attempt ends there, a draw is a defence held, task 53.2). The replaced answers are the minimum the game page reads at start (auth refresh, the
 // profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
 // (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
 // catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
@@ -70,6 +73,8 @@ const {values: opt} = parseArgs({options: {
     scroll: {type: 'string', default: ''},
     kid: {type: 'boolean', default: false},
     reviews: {type: 'string', default: ''},
+    moves: {type: 'string', default: ''},
+    tablebase: {type: 'string', default: ''},
 }});
 /** --done id[:score/total] and --started id: the rows of GET /learn/progress - completed (with the exam result if given) or begun. */
 const PROGRESS = [
@@ -272,8 +277,13 @@ await page.route('**/api/v1/**', (route) => {
             '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT,
             '/social/presence': PRESENCE} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
+        ...(opt.tablebase ? {'/analysis/tablebase': {category: opt.tablebase, dtm: 0, dtz: 0, best: null}} : {}),
         ...(opt['arena-over'] || opt.arena ? {'/arenas/3': GAME_ARENA_DETAIL, '/arenas/3/chat': HALL_ARENA_CHAT} : {}),
     };
+    if (path.startsWith('/learn/endgame-reviews/')) {
+        return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({exercise_id: path.split('/').pop(),
+            due_at: new Date(Date.now() + 86_400_000).toISOString(), interval_days: 1, due: false})});
+    }
     if (opt.hall && path.endsWith('/activity')) {
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(ACTIVITY)});
     }
@@ -300,6 +310,13 @@ if (opt['arena-over']) {
     await page.waitForTimeout(1000);
     socket?.send(JSON.stringify({event: 'game_over', game_id: GAME.game_id, result: '1-0', reason: 'resignation',
         white_delta: 0, black_delta: 0}));
+}
+// --moves from-to[,from-to...]: moves on the board, each a click on the piece and one on its square, as a player makes it.
+for (const move of opt.moves.split(',').filter(Boolean)) {
+    for (const square of move.split('-')) {
+        await page.locator(`[data-square="${square}"]`).first().click();
+        await page.waitForTimeout(300);
+    }
 }
 // --click <data-testid>[,<data-testid>...]: clicks before the shot, in order (an open menu, a dialog and its steps).
 for (const testId of opt.click.split(',').filter(Boolean)) {

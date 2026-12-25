@@ -1,8 +1,8 @@
 // Endgame trainer (task 14.4): exercise data, the catalogue of position cards (owner request of 24.12), the perfect
 // defender's reply, a missed win, mate against the optimum, a held draw; the engine's fallback reply when the tablebases
 // are unavailable; the computer's first move in a defence where the attacker starts (task 53.1) and the answers that
-// belong to an attempt started again; the review schedule, the order of the must-know stages and the minimum marked
-// Essential (task 53.2). The tables and the server are mocked.
+// belong to an attempt started again; the review schedule, the order of the must-know stages, the minimum marked
+// Essential and the paired positions offered after a solved exercise (task 53.2). The tables and the server are mocked.
 
 import {StrictMode} from 'react';
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
@@ -11,7 +11,10 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {EndgamesPage, EndgameTrainerPage, EXERCISES, MORE_EXERCISES} from '../EndgameTrainer';
 import {MINIMUM, MUST_KNOW, STUDIES} from '../../../content/mustKnow';
+import {otherSide, PAIRS} from '../../../content/endgamePairs';
 import {setToken} from '../../../services/authToken';
+import {getFailures} from '../../../services/failures';
+import {makeI18n, renderUiMessage} from '../../../i18n';
 import {trainerVerdict} from '../../../services/tablebase';
 import {playMove} from '../../../test/boardMoves';
 
@@ -189,6 +192,53 @@ describe('the must-know stages and the minimum (task 53.2)', () => {
     });
 });
 
+describe('the other side of an ending: paired positions (task 53.2)', () => {
+    /** The pieces of one side of an exercise's position, the king left out: "PR" for a rook and a pawn. */
+    const pieces = (id: string, side: 'white' | 'black') => {
+        const board = EXERCISES.find((e) => e.id === id)!.fen.split(' ')[0].replace(/[^a-z]/gi, '');
+        const own = side === 'white' ? board.replace(/[a-z]/g, '') : board.replace(/[A-Z]/g, '').toUpperCase();
+        return [...own.replace(/K/g, '')].sort().join('');
+    };
+    const other = (side: 'white' | 'black') => (side === 'white' ? 'black' : 'white');
+
+    it('each pair: a win for the stronger side and a held draw for the weaker side of one material; an exercise in one pair at most', () => {
+        const ids = PAIRS.flat();
+        expect(new Set(ids).size).toBe(ids.length);
+        for (const [win, draw] of PAIRS) {
+            const [w, d] = [EXERCISES.find((e) => e.id === win)!, EXERCISES.find((e) => e.id === draw)!];
+            expect([w.result, d.result], `${win} - ${draw}`).toEqual(['win', 'draw']);
+            // The player wins with the stronger side and holds with the weaker one: the same two armies, sides swapped.
+            expect(pieces(win, w.side), win).toBe(pieces(draw, other(d.side)));
+            expect(pieces(win, other(w.side)), win).toBe(pieces(draw, d.side));
+        }
+        expect(pieces('lucena', 'white')).toBe('PR');
+    });
+
+    it('the other side both ways, and none for an exercise without a pair', () => {
+        expect([otherSide('lucena'), otherSide('philidor'), otherSide('kq_center')]).toEqual(['philidor', 'lucena', undefined]);
+    });
+
+    it('a held draw offers the win of the same ending, signed out too; Start again takes the offer away', async () => {
+        stubRoutes({'/analysis/tablebase': HELD});
+        open('philidor');
+        await playMove('a6', 'b6');
+        const offer = await screen.findByTestId('endgame-other-side');
+        expect(offer).toHaveTextContent('Now the other side of this ending: win it with the stronger side.');
+        expect(within(offer).getByTestId('other-side-lucena')).toHaveAttribute('href', '/learn/endgames/lucena');
+        expect(within(offer).getByTestId('mini-diagram')).toHaveAttribute('data-orientation', 'white');
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        expect(screen.queryByTestId('endgame-other-side')).toBeNull();
+    });
+
+    it('a failed attempt offers nothing', async () => {
+        stubRoutes({'/analysis/tablebase': {category: 'win', dtm: 9, dtz: 9, best: null}});
+        open('philidor');
+        await playMove('a6', 'b6');
+        expect(await screen.findByTestId('endgame-result')).toHaveTextContent('That move loses');
+        expect(screen.queryByTestId('endgame-other-side')).toBeNull();
+    });
+});
+
 describe('the review schedule (task 53.2)', () => {
     it('the exercises due now come first, as their own cards; the catalogue still shows each exercise once', async () => {
         setToken('jwt');
@@ -268,6 +318,19 @@ describe('the review schedule (task 53.2)', () => {
         await playMove('b1', 'b8');
         expect(await screen.findByTestId('endgame-result')).toHaveTextContent('let the win slip');
         expect(fetchMock.mock.calls.map(([url]) => pathOf(url))).toEqual(['/analysis/tablebase']);
+        expect(screen.queryByTestId('endgame-next-review')).toBeNull();
+    });
+
+    it('the ceiling of positions in review is told as the server names it, and no date is shown', async () => {
+        setToken('jwt');
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => pathOf(url) === '/analysis/tablebase'
+            ? answer(SLIPPED)
+            : {ok: false, status: 409, json: async () => ({detail: {code: 'endgame_review_limit', params: {max: 300}, message: '…'}})} as Response));
+        open('kq_center');
+        await playMove('b1', 'b8');
+        const {t} = makeI18n('en');
+        await vi.waitFor(() => expect(getFailures().map((notice) => renderUiMessage(notice.message, t)))
+            .toContain('Too many endgame positions in review (limit 300)'));
         expect(screen.queryByTestId('endgame-next-review')).toBeNull();
     });
 

@@ -14,6 +14,7 @@
 // A signed-in player's finished attempt, solved or not, goes to the review schedule the server keeps (task 53.2,
 // services/endgameReviews.ts): the exercise page then says when the position comes back, and the catalogue's Review
 // subsection lists the exercises due now. The must-know minimum (MINIMUM in content/mustKnow.ts) is marked "Essential".
+// A solved exercise with a pair (content/endgamePairs.ts) offers the same ending from the other side.
 
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
@@ -32,6 +33,7 @@ import type {OpponentLevel, TablebaseProbe} from '../../services/tablebase';
 import {readStored, writeStored} from '../../services/storage';
 import exercisesData from '../../content/endgames.json';
 import {MINIMUM, MUST_KNOW, STUDIES} from '../../content/mustKnow';
+import {otherSide} from '../../content/endgamePairs';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {quietFailure, showFailure} from '../../services/failures';
 import {Badge, buttonClasses, CardGrid, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section} from '../ui';
@@ -96,9 +98,12 @@ export function taskText(t: ReturnType<typeof useI18n>['t'], exercise: EndgameEx
 
 /**
  * One exercise as a position card: the diagram from the player's side, the task, "Essential" on the must-know minimum
- * (MINIMUM), "Completed" once solved. testId - another one where the exercise is shown twice (the review cards).
+ * (MINIMUM), "Completed" once solved. testId - another one where the exercise is shown twice (the review cards);
+ * headingLevel - 3 where the card stands under a second-level heading.
  */
-function ExerciseCard({exercise, done, testId = `endgame-${exercise.id}`}: { exercise: EndgameExercise; done: boolean; testId?: string }) {
+function ExerciseCard({exercise, done, testId = `endgame-${exercise.id}`, headingLevel = 4}: {
+    exercise: EndgameExercise; done: boolean; testId?: string; headingLevel?: 3 | 4;
+}) {
     const {t} = useI18n();
     const essential = MINIMUM.includes(exercise.id);
     const badges = essential || done ? (
@@ -111,7 +116,7 @@ function ExerciseCard({exercise, done, testId = `endgame-${exercise.id}`}: { exe
         <PositionCard fen={exercise.fen} orientation={exercise.side} to={`/learn/endgames/${exercise.id}`} testId={testId}
                       title={t(`endgames.items.${exercise.id}` as MessageKey)} description={taskText(t, exercise)}
                       badge={badges}
-                      action={t(done ? 'learn.review' : 'learn.start')} headingLevel={4}/>
+                      action={t(done ? 'learn.review' : 'learn.start')} headingLevel={headingLevel}/>
     );
 }
 
@@ -453,16 +458,32 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
 }
 
 /**
+ * The offer under a solved exercise that has a pair (task 53.2, content/endgamePairs.ts): the same ending from the
+ * other side - hold the draw with the weaker side after a win, win with the stronger side after a held draw.
+ */
+function OtherSide({exercise}: { exercise: EndgameExercise }) {
+    const {t} = useI18n();
+    return (
+        <div className="flex flex-col gap-2 pt-2" data-testid="endgame-other-side">
+            <h2 className="font-bold text-amber-300">{t(exercise.goal === 'draw' ? 'endgames.otherSide.toDraw' : 'endgames.otherSide.toWin')}</h2>
+            <ExerciseCard exercise={exercise} done={false} testId={`other-side-${exercise.id}`} headingLevel={3}/>
+        </div>
+    );
+}
+
+/**
  * One exercise of the Learn trainer: its title and goal over EndgamePlay; a solved one is saved to progress, and every
  * finished attempt of a signed-in player goes to the review schedule (task 53.2), whose answer - the day the position
  * comes back - is shown under the result. Only the answer of the latest attempt is shown: an earlier one arriving late
- * is dropped.
+ * is dropped, and an answer about another exercise (the page stays mounted when the player moves to the next one) is
+ * never shown. A solved exercise with a pair offers it under the result, signed in or not.
  */
 export function EndgameTrainerPage() {
     const {t, date} = useI18n();
     const {exerciseId = ''} = useParams<{ exerciseId: string }>();
-    const [nextReview, setNextReview] = useState<string | null>(null);
+    const [nextReview, setNextReview] = useState<{ exerciseId: string; dueAt: string } | null>(null);
     const recorded = useRef(0);
+    const [solvedId, setSolvedId] = useState<string | null>(null);
     const exercise = EXERCISES.find((e) => e.id === exerciseId);
     if (!exercise) return <p className="p-4 text-rose-300">{t('learn.notFound')}</p>;
     const solved = () => {
@@ -470,17 +491,24 @@ export function EndgameTrainerPage() {
         if (token) saveLessonProgress(token, progressId(exercise.id), {step: 0, steps_total: 1, completed: true}).catch(showFailure('learn.progressNotSaved'));
     };
     const finished = (ok: boolean) => {
+        setSolvedId(ok ? exercise.id : null);
         const token = getToken();
         if (!token) return;
         const ticket = ++recorded.current;
         setNextReview(null);
         recordEndgameAttempt(token, exercise.id, ok)
-            .then((review) => { if (recorded.current === ticket) setNextReview(review.due_at); })
+            .then((review) => { if (recorded.current === ticket) setNextReview({exerciseId: exercise.id, dueAt: review.due_at}); })
             .catch(showFailure('learn.progressNotSaved'));
     };
-    const note = nextReview
-        ? <p className="text-boxwood/85" data-testid="endgame-next-review">{t('endgames.review.next', {date: date(nextReview, 'date')})}</p>
-        : null;
+    const pair = solvedId === exercise.id ? EXERCISES.find((e) => e.id === otherSide(exercise.id)) : undefined;
+    const note = (
+        <>
+            {nextReview?.exerciseId === exercise.id && (
+                <p className="text-boxwood/85" data-testid="endgame-next-review">{t('endgames.review.next', {date: date(nextReview.dueAt, 'date')})}</p>
+            )}
+            {pair && <OtherSide exercise={pair}/>}
+        </>
+    );
     return (
         <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="endgame-trainer">
             <Link to="/learn/endgames" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('endgames.title')}</Link>

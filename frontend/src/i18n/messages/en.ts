@@ -3009,6 +3009,10 @@ export const en = {
             none: 'Nothing to review today. The next position comes back on {date}.',
             next: 'This position comes back for review on {date}.',
         },
+        otherSide: {
+            toDraw: 'Now the other side of this ending: hold the draw with the weaker side.',
+            toWin: 'Now the other side of this ending: win it with the stronger side.',
+        },
         title: 'Endgame trainer',
         intro: 'Classic endings against perfect defence: the opponent answers with the best move from the endgame tables. The tables also check that you have not let the result slip, and in mates they count your moves against the optimum.',
         card: plural({
