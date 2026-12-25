@@ -20,7 +20,8 @@ played.
 
 Memory is read from the database into the process cache (refresh, no more than once per REFRESH_SECONDS per bot): move
 selection is synchronous and
-does not touch the database. Tables (src/models/bot_memory.py): bot_opening_stats, bot_ratings, bot_rivals, bot_rival_stats.
+does not touch the database. Tables (src/models/bot_memory.py): bot_opening_stats, bot_ratings, bot_rivals, bot_rival_stats,
+bot_rival_error_games.
 Results are written by src/api/bots.py (games with humans), tournament simulation and the analyze_game task (opponent errors);
 it is read by move selection (base.HistoricalBot._book_move and _candidate_scores).
 
@@ -37,7 +38,9 @@ it is read by move selection (base.HistoricalBot._book_move and _candidate_score
   half-moves (the ERROR_CLASSES classes of the analysis). The weight of such a move against this player is another
   x up to ERROR_MAX by the share of games with an error: the bot more willingly steers into a position where he already erred.
   The same
-  games are counted as for the opponent results: a historical bot, the standard setup, no coach.
+  games are counted as for the opponent results: a historical bot, the standard setup, no coach. Each game is counted once
+  whatever order its review finishes in (a row of bot_rival_error_games claimed atomically, task 39.178), and the counts
+  are atomic increments, so two reviews at once lose neither's count.
 """
 
 import json
@@ -47,12 +50,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import chess
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
-from src.models.bot_memory import BotOpeningStat, BotRating, BotRival, BotRivalStat
+from src.db.dialect import dialect_insert
+from src.models.bot_memory import BotOpeningStat, BotRating, BotRival, BotRivalErrorGame, BotRivalStat
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
 from src.models.user import User
@@ -347,8 +351,10 @@ async def record_rival_errors(db: AsyncSession, game_id: int) -> int:
     """
     Player errors from a ready analysis of a game with a historical bot (called by the analyze_game task after the analysis):
     errors is added to the bot's book moves against this player. The game is the same one record_rival counts: finished,
-    from the standard setup, without a coach, not a workshop persona. A repeated analysis does not double the count
-    (BotRival.errors_game_id). Returns the number of marked book moves. The commit is here.
+    from the standard setup, without a coach, not a workshop persona. Each game counts once, whatever order the reviews
+    finish in: a game up to BotRival.errors_game_id was counted before task 39.178, a later one is claimed by its row of
+    BotRivalErrorGame in the same transaction as the counts (a concurrent claim of the game waits for it, then does
+    nothing; a rollback frees the claim for the retry). Returns the number of marked book moves. The commit is here.
     """
     from src.services.bots import BOT_INSTANCES
 
@@ -365,17 +371,20 @@ async def record_rival_errors(db: AsyncSession, game_id: int) -> int:
     if bot_id is None or player.is_bot:
         return 0
     summary = await db.scalar(select(BotRival).where(BotRival.bot_id == bot_id, BotRival.user_id == player.id))
-    if summary is None or (summary.errors_game_id or 0) >= game.id:
+    if summary is None or game.id <= (summary.errors_game_id or 0):
         return 0
+    claim = await db.execute(dialect_insert(db, BotRivalErrorGame).values(game_id=game.id)
+                             .on_conflict_do_nothing(index_elements=["game_id"]))
+    if not claim.rowcount:   # type: ignore[attr-defined]
+        return 0             # counted already: a repeated review, or another worker's at the same time
     report_moves = json.loads(game.analysis_json).get("moves", [])
     book = book_plies(BOT_INSTANCES[bot_id].opening_book, [str(m["uci"]) for m in report_moves], bot_color)
     marked = erred_after(book, report_moves, "black" if bot_color == chess.WHITE else "white")
-    for fen_key, uci in marked:
-        row = await db.scalar(select(BotRivalStat).where(
+    # Atomic increments, so two reviews of the same pair lose neither's count, in one order, so they never wait for each
+    # other's rows in a circle (a deadlock).
+    for fen_key, uci in sorted(marked):
+        await db.execute(update(BotRivalStat).where(
             BotRivalStat.bot_id == bot_id, BotRivalStat.user_id == player.id, BotRivalStat.fen_key == fen_key,
-            BotRivalStat.uci == uci))
-        if row is not None:
-            row.errors += 1
-    summary.errors_game_id = game.id
+            BotRivalStat.uci == uci).values(errors=BotRivalStat.errors + 1))
     await db.commit()
     return len(marked)
