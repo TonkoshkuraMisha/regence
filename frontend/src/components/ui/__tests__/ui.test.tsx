@@ -67,12 +67,16 @@ describe('mini diagram and position card', () => {
 
     it("sizes the squares and the frame on whole device pixels of the player's screen", () => {
         // At 125 % a 112 px board would have squares of 17.5 device px, painted unevenly (owner, 24.12.2026): squares of
-        // 17 make a 108.8 px board, its frame one device pixel.
+        // 17 make a 136 device px board (108.8 CSS px and the nudge of ui/boardGeometry.ts), its frame one device pixel.
         setDevicePixelRatio(1.25);
         try {
             render(<MiniDiagram fen={ROOK_A1} size={112}/>);
             const diagram = screen.getByTestId('mini-diagram');
-            expect([diagram.style.width, diagram.style.height, diagram.style.borderWidth]).toEqual(['108.8px', '108.8px', '0.8px']);
+            const devicePx = [diagram.style.width, diagram.style.height, diagram.style.borderWidth]
+                .map((css) => Number.parseFloat(css) * 1.25);
+            expect(devicePx[0]).toBeCloseTo(136, 2);
+            expect(devicePx[1]).toBeCloseTo(136, 2);
+            expect(devicePx[2]).toBeCloseTo(1, 2);
             expect(diagram).toHaveClass('box-content');
         } finally {
             setDevicePixelRatio(1);

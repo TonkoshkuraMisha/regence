@@ -5,11 +5,20 @@
 // the chat panel and its feed - no server, database or second player is needed. Run it on the old and the new build
 // and put both pictures in the pull request.
 //
+// The picture is what a player's screen shows, pixel for pixel (owner, 25.12.2026): the browser is started at the real
+// screen scale (--force-device-scale-factor) and the window size is set through the DevTools protocol keeping that scale.
+// Playwright's own deviceScaleFactor option only emulates the scale: the page is painted at another size and resampled,
+// so its pictures showed squares a pixel apart that the player's Chrome paints equal. The installed Chrome is used when
+// there is one (--browser chromium takes Playwright's own), and the report names the browser and the scale it read. The
+// report also lists every 8 by 8 board on the page with its squares in device pixels ("uneven": not all the same whole
+// number). View a picture at its natural size on a screen of the same scale, or scaled by the viewer: it resamples too.
+//
 //   npx vite preview --host 127.0.0.1 --port 4173 --strictPort    (in one shell)
 //   node scripts/ui-stand.mjs --out ../shots/after --tab chat      (in another; --tab moves|chat)
 //
 // Options: --base (default http://127.0.0.1:4173), --width/--height (CSS px, default the owner's window 1536x704),
-// --scale (device pixel ratio, default 1.25), --lang (uk|en, default uk), --wait (ms after opening the tab, default 4000:
+// --scale (device pixel ratio, default 1.25), --browser (chrome|chromium, default chrome: the installed Chrome, Playwright's
+// Chromium when there is none), --lang (uk|en, default uk), --wait (ms after opening the tab, default 4000:
 // past the three-second start notice), --arena-over (the game belongs to an arena and ends by resignation once the board is
 // up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end), --arena (the game belongs to a
 // running arena and goes on: the tournament beside the board, owner request 19.12.2026; with --arena-over too the arena
@@ -42,6 +51,7 @@ const {values: opt} = parseArgs({options: {
     width: {type: 'string', default: '1536'},
     height: {type: 'string', default: '704'},
     scale: {type: 'string', default: '1.25'},
+    browser: {type: 'string', default: 'chrome'},
     lang: {type: 'string', default: 'uk'},
     wait: {type: 'string', default: '4000'},
     'arena-over': {type: 'boolean', default: false},
@@ -214,10 +224,19 @@ const MATE_COURSE = {tasks: 10, exam_size: 10, exam_minutes: 10, constructions: 
     {code: 'vukovic_mate', available: 10, preview: {fen: '8/8/3p2p1/P1p5/8/1R3nk1/1P3r2/2R2K2 w - - 9 48', color: 'black'}},
 ]};
 
-const browser = await chromium.launch();
-const context = await browser.newContext({viewport: {width: Number(opt.width), height: Number(opt.height)},
-    deviceScaleFactor: Number(opt.scale)});
+// The real scale: the browser starts at it, and the viewport is set keeping it (deviceScaleFactor 0 = the real one).
+const launchArgs = [`--force-device-scale-factor=${opt.scale}`, `--window-size=${opt.width},${Number(opt.height) + 200}`];
+let browserName = opt.browser;
+const browser = await (opt.browser === 'chrome'
+    ? chromium.launch({channel: 'chrome', args: launchArgs}).catch(() => {
+        browserName = 'chromium';
+        return chromium.launch({args: launchArgs});
+    })
+    : chromium.launch({args: launchArgs}));
+const context = await browser.newContext({viewport: null});
 const page = await context.newPage();
+await (await context.newCDPSession(page)).send('Emulation.setDeviceMetricsOverride',
+    {width: Number(opt.width), height: Number(opt.height), deviceScaleFactor: 0, mobile: false});
 await page.addInitScript((lang) => localStorage.setItem('regence_language', lang), opt.lang);
 if (opt.skin) await page.addInitScript((skin) => localStorage.setItem('regence_site_skin', skin), opt.skin);
 await page.route('**/api/v1/**', (route) => {
@@ -284,12 +303,32 @@ if (opt.scroll) {
 mkdirSync(opt.out, {recursive: true});
 await page.screenshot({path: `${opt.out}/page.png`, fullPage: opt.full});
 const box = (selector) => page.locator(selector).first().boundingBox({timeout: 2000}).catch(() => null);
+// Every 8 by 8 board: its squares' layout boxes in device pixels (the grid's items; an overlay is positioned absolutely),
+// and where it is in the saved picture, in device pixels (the whole page from its top with --full, else the window).
+const boards = await page.$$eval('.grid-cols-8.grid-rows-8', (grids, full) => grids.map((grid) => {
+    const squares = Array.from(grid.children).filter((child) => !['absolute', 'fixed'].includes(getComputedStyle(child).position));
+    const sizes = squares.flatMap((square) => {
+        const rect = square.getBoundingClientRect();
+        return [rect.width * devicePixelRatio, rect.height * devicePixelRatio];
+    });
+    const uneven = sizes.some((size) => Math.abs(size - Math.round(size)) > 0.05 || Math.abs(size - sizes[0]) > 0.05);
+    const box = grid.getBoundingClientRect();
+    const rect = [box.left + (full ? scrollX : 0), box.top + (full ? scrollY : 0), box.width, box.height]
+        .map((value) => Number((value * devicePixelRatio).toFixed(2)));
+    return {squares: squares.length, squareDevicePx: Number((sizes[0] ?? 0).toFixed(3)), uneven, rect};
+}), opt.full);
 const report = {
-    window: {width: Number(opt.width), height: Number(opt.height), scale: Number(opt.scale)},
+    window: {width: Number(opt.width), height: Number(opt.height), scale: Number(opt.scale),
+        devicePixelRatio: await page.evaluate(() => devicePixelRatio), browser: browserName},
+    boards,
     sideColumn: await box('[data-testid="side-column"]'),
     chatPanel: await box('[data-testid="game-chat-panel"]'),
     chatFeed: await box('[data-testid="game-chat-feed"]'),
 };
 writeFileSync(`${opt.out}/boxes.json`, JSON.stringify(report, null, 2));
+// A picture at another scale than asked is not what the player sees: say so loudly (a browser that ignored the flag).
+if (Math.abs(report.window.devicePixelRatio - Number(opt.scale)) > 0.001) {
+    console.warn(`ui-stand: the page runs at ${report.window.devicePixelRatio}, not the --scale ${opt.scale} asked (${browserName})`);
+}
 console.log(JSON.stringify(report));
 await browser.close();

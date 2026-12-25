@@ -87,10 +87,20 @@ import {quietFailure} from '../services/failures';
 import {isStale, useRequestEpoch} from '../services/staleGuard';
 import {buttonClasses} from './ui/Button';
 import {moveUci} from '../services/uci';
+import {squareGridIn} from './ui/boardGeometry';
+import {useDevicePixelRatio} from '../hooks/useDevicePixelRatio';
 
 // The viewer page's side margins a narrow window leaves around the board, px: wider than the game page's
 // (BOARD_WINDOW_MARGIN_PX), its column has padding of its own.
 const VIEWER_WINDOW_MARGIN_PX = 56;
+/** The padding of the board box around the squares, CSS px (in px, not rem, so the frame below is exact). */
+const VIEWER_FRAME_PADDING_PX = 12;
+/** The board box's own border (border-2), CSS px. */
+const VIEWER_BOX_BORDER_PX = 2;
+/** The board box's border plus its padding, on one side of the squares, CSS px. */
+const VIEWER_FRAME_PX = VIEWER_FRAME_PADDING_PX + VIEWER_BOX_BORDER_PX;
+/** The squares' own border, CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
+const VIEWER_SQUARES_BORDER_PX = 1;
 
 /**
  * library is a library game (task 27.1): PGN from /library, no engine review, no "Guess the move" and no own mistakes,
@@ -148,6 +158,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
         boardSize, isResizing, onResizePointerDown: handleResizePointerDown, onResizeDoubleClick: handleResizeDoubleClick,
     } = useBoardSize();
     const [heightFitPx, boardRef] = useBoardHeightFit();
+    const devicePixelRatio = useDevicePixelRatio();
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<UiMessage | null>(null);
@@ -398,7 +409,12 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     // The player bars stand above and below the board here, so the game page's constants are not enough: the board is
     // also capped by the measured free height (useBoardHeightFit), so the whole board and its bars are always on screen.
-    const responsiveBoardPx = drawnBoardPx(boardSize, windowWidth(), VIEWER_WINDOW_MARGIN_PX, heightFitPx);
+    // The squares inside the frame are rounded down to whole device pixels (ui/boardGeometry.ts) and the frame follows
+    // them: a side the page computes is a fraction of a device pixel a square, which the browser paints a pixel apart.
+    const squares = squareGridIn(
+        drawnBoardPx(boardSize, windowWidth(), VIEWER_WINDOW_MARGIN_PX, heightFitPx) - 2 * VIEWER_FRAME_PX,
+        devicePixelRatio, VIEWER_SQUARES_BORDER_PX);
+    const responsiveBoardPx = squares.outer + 2 * VIEWER_FRAME_PX;
 
     return (
         <div
@@ -467,15 +483,17 @@ export default function GameViewer({library = false, imported = false, gameId: r
                         style={{
                             width: `${responsiveBoardPx}px`,
                             height: `${responsiveBoardPx}px`,
+                            padding: VIEWER_FRAME_PADDING_PX,
                             backgroundColor: activeTheme.border
                         }}
-                        className={`p-3 rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
+                        className={`flex items-center justify-center rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
                     >
                         <BoardTextureLayer theme={activeTheme} where="frame"/>
 
                         <div
                             role="group" aria-label={positionWords(boardState, t as Translate)}
-                            className="grid grid-cols-8 grid-rows-8 w-full h-full border border-black/60 relative z-10 shadow-inner-board rounded-xs overflow-hidden">
+                            style={{width: squares.outer, height: squares.outer, borderWidth: squares.frame}}
+                            className="grid grid-cols-8 grid-rows-8 shrink-0 border border-black/60 relative z-10 shadow-inner-board rounded-xs overflow-hidden">
                             {displayedRanks.map((rank) =>
                                 displayedFiles.map((file) => {
                                     const rIdx = RANKS.indexOf(rank);
@@ -538,7 +556,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                         {isResizing && (
                             <div
                                 className="absolute bottom-5 right-5 z-40 px-2.5 py-1 rounded bg-black/85 border border-amber-500/60 text-amber-300 font-mono text-xs font-bold shadow-lg pointer-events-none">
-                                {responsiveBoardPx} × {responsiveBoardPx} px
+                                {Math.round(responsiveBoardPx)} × {Math.round(responsiveBoardPx)} px
                             </div>
                         )}
 

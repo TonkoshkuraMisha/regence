@@ -1449,6 +1449,18 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 25.12.2026 - A fix covers the defect's class, not the one place the report showed. The fix of 24.12 put the
+  position diagrams on whole device pixels, but every bigger board still took the side its page computed: the game
+  board of the home page had squares of 107.5 device pixels on a full HD screen at 100 % (painted 107 and 108), the
+  lesson board 64.75, the viewer, the trainers and the theme previews alike, at almost every scale from 100 to 225 %.
+  The owner also saw diagrams that are even on the site look uneven: the pictures in the pull requests were made before
+  the fix, and the UI stand emulated the screen scale, which resamples the picture. The rule that should have caught
+  it: quality gate 8, "a guard for its class" - the class was "a board sized by its page", and the pictures are proof
+  only when made at the real scale. Every board now lays out through `ui/boardGeometry.ts` (its room measured by
+  `hooks/useBoardRoom.ts`), and the stand shoots at the real scale. Guard:
+  `frontend/src/components/__tests__/wholePixelBoards.test.tsx` (each board at 125 %, and every component with an 8 by
+  8 grid imports the shared geometry), `frontend/e2e/diagram-pixels.e2e.ts` (the game, lesson and catalogue boards at
+  100, 125, 150 and 175 %).
 - 24.12.2026 - A lock order is proved against every writer that takes the same rows, not argued from the ones that
   come to mind. Task 39.165 made a club join take the club, then the player (`FOR SHARE`), and its comments said the
   order never cycles. But the guardian's answer takes the player first (`email_links._consume` locks the link's owner
@@ -1467,12 +1479,13 @@ FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 - 24.12.2026 - A picture is checked at the screen scale the players use, and a painted size is measured in a browser
   started at that scale. Even ranks (#1572) were half of the owner's "deformed squares": at Windows' 125 % (the owner's
   laptop) a 13.75 px square is 17.19 device pixels, and Chrome painted neighbouring squares 17 and 18 pixels; every
-  square now spans a whole number of device pixels (`ui/diagramGeometry.ts`, #1587). #1572 checked layout heights to
+  square now spans a whole number of device pixels (`ui/diagramGeometry.ts`, #1587; since 25.12 `ui/boardGeometry.ts`
+  for every board). #1572 checked layout heights to
   within 1 px, which that passes, and Playwright's emulated scale (`deviceScaleFactor`) resamples the painted picture -
   it measured 15.7-17.9 px for every build - so painted sizes are measured in Chrome started with
   `--force-device-scale-factor`; layout under emulation stays exact. The rule that should have caught it: rule 9 at the
   owner's own scale. Guard: `frontend/e2e/diagram-pixels.e2e.ts` (the catalogue pages at 1.25, each square's box in
-  device pixels), `frontend/src/components/ui/__tests__/diagramGeometry.test.ts`.
+  device pixels), `frontend/src/components/ui/__tests__/boardGeometry.test.ts`.
 - 23.12.2026 - A change of behaviour is checked against every test that names what changed, not only its own test
   file. Task 39.147 changed what a simul start does; `tests/test_simuls.py` passed, but a test of task 46.9 in another
   file (`tests/test_notification_last_filter.py`) asserted the old boards, and train 168's run failed after 20 minutes.
