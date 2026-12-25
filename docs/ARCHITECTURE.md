@@ -622,7 +622,8 @@ For each section: what it does → files → where the data comes from → how i
   minimum (`MINIMUM` in `content/mustKnow.ts`) is marked Essential, and each stage runs mates, pawn endings, rook
   endings, then the rest (a client data test holds the order). A solved exercise offers its pair
   (`content/endgamePairs.ts`): the same material from the other side - the weaker side's held draw after a win, the
-  win after a held draw (a client data test holds each pair to one material and opposite results).
+  win after a held draw (a client data test holds each pair to one material and opposite results, and to one
+  structure - rook's pawns, bishop's pawns, the bishops' colours - except the difference the pair names).
 - **Trainers for vision, memory and calculation** are computed on the client (`frontend/src/trainers/`), the server
   stores the results (`src/api/trainers.py`, the `trainer_results` table); educational mini-games — `mini_games.py`;
   with a friend by link — the rooms of `mini_game_rooms.py` (Redis, polling once a second,

@@ -11,7 +11,9 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {EndgamesPage, EndgameTrainerPage, EXERCISES, MORE_EXERCISES} from '../EndgameTrainer';
 import {MINIMUM, MUST_KNOW, STUDIES} from '../../../content/mustKnow';
-import {otherSide, PAIRS} from '../../../content/endgamePairs';
+import {CONTRASTS, otherSide, PAIRS} from '../../../content/endgamePairs';
+import type {Contrast} from '../../../content/endgamePairs';
+import {squareColor} from '../../../trainers/coordinates';
 import {setToken} from '../../../services/authToken';
 import {getFailures} from '../../../services/failures';
 import {makeI18n, renderUiMessage} from '../../../i18n';
@@ -200,9 +202,21 @@ describe('the other side of an ending: paired positions (task 53.2)', () => {
         return [...own.replace(/K/g, '')].sort().join('');
     };
     const other = (side: 'white' | 'black') => (side === 'white' ? 'black' : 'white');
+    /** The structure of an exercise's position a pair keeps unless it names the difference: see CONTRASTS. */
+    const structure = (id: string): Record<Contrast, number | boolean | null> => {
+        const all = new Chess(EXERCISES.find((e) => e.id === id)!.fen).board().flat().filter((piece) => piece !== null);
+        const pawnsOn = (files: string) => all.filter((piece) => piece.type === 'p' && files.includes(piece.square[0])).length;
+        const bishops = all.filter((piece) => piece.type === 'b');
+        const oneEach = bishops.length === 2 && bishops[0].color !== bishops[1].color;
+        return {
+            rookPawn: pawnsOn('ah'),
+            bishopPawn: pawnsOn('cf'),
+            bishopColours: oneEach ? squareColor(bishops[0].square) === squareColor(bishops[1].square) : null,
+        };
+    };
 
     it('each pair: a win for the stronger side and a held draw for the weaker side of one material; an exercise in one pair at most', () => {
-        const ids = PAIRS.flat();
+        const ids = PAIRS.flatMap(([win, draw]) => [win, draw]);
         expect(new Set(ids).size).toBe(ids.length);
         for (const [win, draw] of PAIRS) {
             const [w, d] = [EXERCISES.find((e) => e.id === win)!, EXERCISES.find((e) => e.id === draw)!];
@@ -212,6 +226,19 @@ describe('the other side of an ending: paired positions (task 53.2)', () => {
             expect(pieces(win, other(w.side)), win).toBe(pieces(draw, d.side));
         }
         expect(pieces('lucena', 'white')).toBe('PR');
+    });
+
+    it('each pair keeps one structure, except the one difference it names: a rook\'s pawn, a bishop\'s pawn, the bishops\' colours', () => {
+        for (const [win, draw, contrast] of PAIRS) {
+            const [w, d] = [structure(win), structure(draw)];
+            for (const feature of CONTRASTS) {
+                const label = `${win} - ${draw}: ${feature}`;
+                if (feature === contrast) expect(w[feature], label).not.toEqual(d[feature]);
+                else expect(w[feature], label).toEqual(d[feature]);
+            }
+        }
+        // Centurini's bishops are of one colour, the defence's of opposite colours (content/endgames.json, task 39.182).
+        expect([structure('centurini').bishopColours, structure('opposite_bishops_def').bishopColours]).toEqual([true, false]);
     });
 
     it('the other side both ways, and none for an exercise without a pair', () => {
@@ -228,6 +255,23 @@ describe('the other side of an ending: paired positions (task 53.2)', () => {
         expect(within(offer).getByTestId('mini-diagram')).toHaveAttribute('data-orientation', 'white');
         fireEvent.click(screen.getByTestId('endgame-reset'));
         expect(screen.queryByTestId('endgame-other-side')).toBeNull();
+    });
+
+    it('the offer opens the pair afresh: no result, no offer and no review date of the exercise before', async () => {
+        setToken('jwt');
+        stubRoutes({
+            '/analysis/tablebase': HELD,
+            '/learn/progress/endgame-philidor': {lesson_id: 'endgame-philidor', step: 0, steps_total: 1, completed: true, exam_score: null, exam_total: null},
+            '/learn/endgame-reviews/philidor': scheduled('philidor', '2026-12-26T12:00:00+00:00', false),
+        });
+        open('philidor');
+        await playMove('a6', 'b6');
+        expect(await screen.findByTestId('endgame-next-review')).toBeInTheDocument();
+        fireEvent.click(within(screen.getByTestId('endgame-other-side')).getByTestId('other-side-lucena'));
+        expect(await screen.findByRole('heading', {level: 1, name: 'Lucena position: building a bridge'})).toBeInTheDocument();
+        expect(screen.queryByTestId('endgame-result')).toBeNull();
+        expect(screen.queryByTestId('endgame-other-side')).toBeNull();
+        expect(screen.queryByTestId('endgame-next-review')).toBeNull();
     });
 
     it('a failed attempt offers nothing', async () => {
