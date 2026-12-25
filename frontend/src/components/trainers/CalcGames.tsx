@@ -32,7 +32,7 @@ export const CHECKS_ROUNDS = 3;
 export type QuizKind = 'calc_exchange' | 'calc_distance' | 'calc_square' | 'calc_eval' | 'calc_compare';
 
 /** A ready question: position, highlight, the question text key with parameters, answer options (label - a catalogue key or a ready move label) and the id of the correct one. */
-interface Quiz {
+export interface Quiz {
     fen: string;
     orientation: 'white' | 'black';
     highlights: string[];
@@ -50,8 +50,11 @@ const pawns = (cp: number) => `${cp > 0 ? '+' : ''}${(cp / 100).toFixed(1)}`;
 /** Empty board (FEN): the basis of questions where the position is built from a single piece. */
 const EMPTY = '8/8/8/8/8/8/8/8 w - - 0 1';
 
-/** Builds a question of the chosen kind deterministically by seed and number; null - no suitable position was found in the pool. */
-function makeQuiz(kind: QuizKind, games: ClassicGame[], pool: string[], seed: number, index: number): Quiz | null {
+/**
+ * Builds a question of the chosen kind deterministically by seed and number; null - no suitable position was found in the
+ * pool. The trainers list draws a quiz's first question as the drill's preview (trainerPreviews.ts), board marks included.
+ */
+export function makeQuiz(kind: QuizKind, games: ClassicGame[], pool: string[], seed: number, index: number): Quiz | null {
     if (kind === 'calc_exchange') {
         const q = exchangeQuestion(pool, seed * 97 + index);
         if (!q) return null;

@@ -3,12 +3,18 @@
 // the result (score, time, mistakes, record) and a chart of the latest attempts.
 // Data: services/trainers.ts (records, history and saving an attempt; server - src/api/trainers.py, table trainer_results). Games are scored on the client:
 // components live in neighbouring files, pure rules and task generators in frontend/src/trainers/. Without sign-in, results are not saved.
-// The top of the page links to the daily workout, then the other sections (SECTIONS: programmes, exam, repertoire, the
-// mating-technique trainer, Chess960, mini-games) two to a row, then the drills under their own heading. Wired up in App.tsx.
+// The list (task 48.31, step 7; owner request of 24.12.2026) is built from the shared parts (Page, PageHeader, Section,
+// Card): the daily workout as the main card, the other sections (SECTIONS: programmes, exam, repertoire, the
+// mating-technique trainer, Chess960, mini-games) as cards with their emblems - like the sections on the School page -
+// then the drills under their own heading, in groups (trainerPreviews.ts TRAINER_GROUPS), each drill a position card:
+// a position of its kind dealt afresh on each visit (TRAINER_PREVIEWS; one master game loads for the drills built from
+// the games), its rules (from a tablet up, as every position card), the personal record and the "Start" label; a drill
+// without a position shows its emblem. The workout card's title is a second-level heading, as the sections' titles.
+// Wired up in App.tsx.
 
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {ArrowLeft, Dumbbell, Trophy} from 'lucide-react';
+import {ArrowLeft, Trophy} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {getToken} from '../../services/authToken';
 import {TRAINER_IDS, trainersApi} from '../../services/trainers';
@@ -28,20 +34,28 @@ import {COORD_TRAINERS, levelToOptions, optionsToLevel} from '../../trainers/coo
 import type {CoordTrainer} from '../../trainers/coordinates';
 import {quietFailure, showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {Card, CardGrid, Glyph, Page, PageHeader, PositionCard, Section} from '../ui';
+import type {GlyphName} from '../ui/glyphs/glyphArt';
 import {GuestNotice} from '../GuestNotice';
+import {freshSeed, useSampleGame} from './trainerGame';
+import {cardPicture, needsGame, TRAINER_GROUPS} from './trainerPreviews';
+import type {ClassicGame} from '../../content/classics';
 
 /** Number of levels in the picker (1-10); placement, knight-tour and coordinates trainers have their own list. */
 const LEVELS = 10;
 
-/** The training sections linked above the drills: route, test hook and the catalog section with its title and intro. */
+/** The training sections linked above the drills: route, test hook, the catalog section with its title and intro, emblem. */
 const SECTIONS = [
-    {to: '/programs', testId: 'trainer-programs', key: 'programs'},
-    {to: '/exam', testId: 'trainer-exam', key: 'exam'},
-    {to: '/repertoire', testId: 'trainer-repertoire', key: 'repertoire'},
-    {to: '/play/960', testId: 'trainer-chess960', key: 'chess960'},
-    {to: '/train/mating', testId: 'trainer-mating', key: 'mating'},
-    {to: '/train/games', testId: 'trainer-mini-games', key: 'miniGames'},
-] as const;
+    {to: '/programs', testId: 'trainer-programs', key: 'programs', glyph: 'map'},
+    {to: '/exam', testId: 'trainer-exam', key: 'exam', glyph: 'exam'},
+    {to: '/repertoire', testId: 'trainer-repertoire', key: 'repertoire', glyph: 'tree'},
+    {to: '/play/960', testId: 'trainer-chess960', key: 'chess960', glyph: 'shuffle'},
+    {to: '/train/mating', testId: 'trainer-mating', key: 'mating', glyph: 'finish'},
+    {to: '/train/games', testId: 'trainer-mini-games', key: 'miniGames', glyph: 'pawns'},
+] as const satisfies readonly { to: string; testId: string; key: string; glyph: GlyphName }[];
+
+/** An emblem in a drill card's diagram place: as large as the place allows without crowding it. */
+const DRILL_EMBLEM_PX = 56;
 
 /** Personal records per trainer; a guest gets an empty object and no request is made. */
 function useRecords(): Partial<Record<TrainerId, TrainerRecord>> {
@@ -52,50 +66,66 @@ function useRecords(): Partial<Record<TrainerId, TrainerRecord>> {
     return records;
 }
 
-/** List of all trainers with personal records. */
+/**
+ * A drill's card: this visit's preview of its kind (or its emblem), its rules, the personal record and the "Start" label;
+ * the card opens the drill's page (level choice, then the attempt).
+ */
+function DrillCard({id, seed, game, record}: { id: TrainerId; seed: number; game: ClassicGame | null | undefined; record?: TrainerRecord }) {
+    const {t} = useI18n();
+    // Only the drills built from the master games wait for the visit's game; the others are dealt once.
+    const sample = needsGame(id) ? game : null;
+    const picture = useMemo(() => cardPicture(id, seed, sample), [id, seed, sample]);
+    // A pending picture leaves the diagram's place empty until the game arrives (no emblem flashing first).
+    const media = picture.kind === 'diagram'
+        ? {fen: picture.preview.fen, orientation: picture.preview.orientation, marks: picture.preview.marks}
+        : {emblem: picture.kind === 'emblem' ? <Glyph name={picture.emblem} size={DRILL_EMBLEM_PX}/> : undefined};
+    return (
+        <PositionCard {...media} to={`/train/${id}`} testId={`trainer-${id}`} title={t(`trainers.${id}.title`)} headingLevel={4}
+                      description={t(`trainers.${id}.rules`)} action={t('trainers.start')}
+                      caption={record && (
+                          <span className="inline-flex items-center gap-1 text-amber-300">
+                              <Trophy size={12}/> {t('trainers.recordLine', {best: record.best, level: record.max_level})}
+                          </span>
+                      )}/>
+    );
+}
+
+/** List of all trainers: the workout, the other sections, and the drills by group, each a position card with its record. */
 export function TrainersPage() {
     const {t} = useI18n();
     const records = useRecords();
+    const [seed] = useState(freshSeed);
+    const game = useSampleGame(seed);
     return (
-        <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="trainers-page">
-            <header className="flex items-center gap-2">
-                <Dumbbell className="text-amber-400"/>
-                <h1 className="text-2xl font-bold text-amber-200">{t('trainers.title')}</h1>
-            </header>
+        <Page testId="trainers-page">
+            <PageHeader title={t('trainers.title')} icon={<Glyph name="stairs" size={32}/>}/>
             {!getToken() && <GuestNotice text="trainers.loginToSave" compact/>}
-            <Link to="/workout" data-testid="trainer-workout"
-                  className="bg-amber-900/40 p-4 rounded-lg border-2 border-amber-600 hover:border-amber-400 flex flex-col gap-1">
-                <span className="font-bold text-amber-200">{t('workout.title')}</span>
-                <span className="text-sm text-boxwood/80">{t('workout.intro')}</span>
-            </Link>
-            {/* The other sections two to a row; on a phone each is its title and the start of its description, so the
-                drills below are not pushed several screens down (visual step 19). */}
-            <div className="grid grid-cols-2 gap-3">
-                {SECTIONS.map((section) => (
-                    <Link key={section.to} to={section.to} data-testid={section.testId}
-                          className="bg-acacia-dark p-3 sm:p-4 rounded-lg border border-amber-800 hover:border-amber-500 flex flex-col gap-1">
-                        <span className="font-bold text-amber-200">{t(`${section.key}.title`)}</span>
-                        <span className="text-sm text-boxwood/80 line-clamp-3 sm:line-clamp-none">{t(`${section.key}.intro`)}</span>
-                    </Link>
+            <Card variant="hero" to="/workout" testId="trainer-workout" icon={<Glyph name="calendar" size={32}/>} headingLevel={2}
+                  title={t('workout.title')} description={t('workout.intro')}/>
+            <Section title={t('trainers.sectionsHeading')} testId="trainers-sections">
+                {/* Two to a row from a phone up (visual step 19): on a phone each is its title and the start of its
+                    description, so the drills below are not pushed several screens down. */}
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+                    {SECTIONS.map((section) => (
+                        <Card key={section.to} to={section.to} testId={section.testId} icon={<Glyph name={section.glyph} size={28}/>}
+                              title={t(`${section.key}.title`)} description={t(`${section.key}.intro`)} compactOnPhone/>
+                    ))}
+                </div>
+            </Section>
+            <Section title={t('trainers.drillsHeading')} testId="trainers-drills">
+                <p className="text-sm text-boxwood/80">{t('trainers.intro')}</p>
+                {TRAINER_GROUPS.map((group) => (
+                    <div key={group.id} className="flex flex-col gap-2" data-testid={`trainers-group-${group.id}`}>
+                        <h3 className="font-bold text-amber-300">{t(`trainers.groups.${group.id}`)}</h3>
+                        {/* Two to a row: a drill's rules are longer than a lesson's summary, and groups of four and six fill
+                            their rows. */}
+                        <CardGrid cols={2}>
+                            {group.trainers.map((id) => <DrillCard key={id} id={id} seed={seed} game={game} record={records[id]}/>)}
+                        </CardGrid>
+                    </div>
                 ))}
-            </div>
-            <h2 className="text-lg font-bold text-amber-200 mt-2">{t('trainers.drillsHeading')}</h2>
-            <p className="text-boxwood/85 -mt-2">{t('trainers.intro')}</p>
-            <div className="grid sm:grid-cols-2 gap-3">
-                {TRAINER_IDS.map((id) => (
-                    <Link key={id} to={`/train/${id}`} data-testid={`trainer-${id}`}
-                          className="bg-acacia p-4 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col gap-1">
-                        <span className="font-bold text-amber-200">{t(`trainers.${id}.title`)}</span>
-                        <span className="text-sm text-boxwood/80">{t(`trainers.${id}.rules`)}</span>
-                        {records[id] && (
-                            <span className="text-xs text-amber-300 flex items-center gap-1">
-                                <Trophy size={12}/> {t('trainers.recordLine', {best: records[id]!.best, level: records[id]!.max_level})}
-                            </span>
-                        )}
-                    </Link>
-                ))}
-            </div>
-        </div>
+            </Section>
+        </Page>
     );
 }
 
@@ -141,7 +171,7 @@ export function TrainerPage() {
     const start = () => {
         setOutcome(null);
         startedAt.current = Date.now();
-        setSeed(Date.now() % 1_000_000);
+        setSeed(freshSeed());
     };
 
     const finish = (score: number, mistakes: number) => {

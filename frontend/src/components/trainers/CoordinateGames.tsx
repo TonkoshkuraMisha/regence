@@ -11,6 +11,7 @@ import type {CoordOptions, CoordTrainer} from '../../trainers/coordinates';
 import {ReservedSlot} from '../ReservedSlot';
 import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
 import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
+import {SQUARE_DOT_CLASS} from '../ui/squareMarks';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 
@@ -55,7 +56,7 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
                             aria-label={options.coordinates ? square : undefined}
                             className="relative cursor-pointer"
                             style={{backgroundColor: dark ? theme.dark : theme.light}}>
-                        {highlight === square && <span className="absolute inset-[12%] rounded-full bg-amber-400/80" data-testid="coord-highlight"/>}
+                        {highlight === square && <span className={SQUARE_DOT_CLASS} data-testid="coord-highlight"/>}
                         {mark && <span className={`absolute inset-0 ${mark === 'good' ? 'bg-emerald-500/50' : 'bg-rose-500/50'}`}/>}
                         {options.coordinates && file === files[0] && (
                             <span className="absolute top-0.5 left-1 text-[10px] font-bold" style={{color: dark ? theme.coordDark : theme.coordLight}}>{rank}</span>

@@ -8,7 +8,7 @@ export type {PageWidth} from './Page';
 export {Card, CardGrid} from './Card';
 export type {CardVariant} from './Card';
 export {MiniDiagram} from './MiniDiagram';
-export type {DiagramOrientation} from './MiniDiagram';
+export type {DiagramMarks, DiagramOrientation} from './MiniDiagram';
 export {PositionCard, POSITION_CARD_DIAGRAM_PX} from './PositionCard';
 export {Button, ButtonLink, buttonClasses} from './Button';
 export type {ButtonSize, ButtonVariant} from './Button';
