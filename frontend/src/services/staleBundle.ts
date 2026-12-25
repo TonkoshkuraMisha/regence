@@ -5,17 +5,28 @@
 // of a game). The page now reloads itself once onto the new release instead; a game against a person comes back from
 // the server (my-active), a bot game from its saved snapshot.
 //
-// Wired in main.tsx (Vite's vite:preloadError and unhandled rejections) and in PageErrorBoundary (a lazy component that
-// failed while rendering). A reload is attempted at most once per RELOAD_GUARD_MS, so a chunk that is really missing
-// does not loop - the error screen then shows as before.
+// Who reloads (task 39.176): only what cannot go on without its chunk - the error boundaries of a page, a window and an
+// optional block (services/renderErrors.ts), the language catalog a player chose or starts in (i18n, main.tsx) and the
+// site skins' styles (config/siteSkin.ts), each through reloadIfStaleChunk - and any failed import nobody handled (an
+// unhandled rejection, installStaleBundleReload in main.tsx). A chunk fetched ahead of need (the sign-in window for a
+// guest, the tournament celebration, the after-game cards) only logs its failure: the page asks again when it needs the
+// chunk. Vite's own vite:preloadError event is left alone: a listener that reloaded on it reloaded a guest's page in the
+// middle of whatever they did even when the caller handled the failure, and once it prevented the error Vite resolved
+// the import with no module, so a loader such as .then((m) => m.X) threw an error unlike a chunk failure - the error
+// screen and a report while the page was going away. A reload is attempted at most once per RELOAD_GUARD_MS, so a chunk
+// that is really missing does not loop - the error screen then shows as before.
 
 import {addBreadcrumb} from './breadcrumbs';
 
-/** Messages of a failed dynamic import in Chrome, Firefox and Safari. */
+/**
+ * Messages of a failed dynamic import in Chrome, Firefox and Safari, and Vite's own when a chunk's stylesheet cannot be
+ * fetched (its preload helper fails the import before importing the module).
+ */
 const STALE_CHUNK_MESSAGES = [
     'Failed to fetch dynamically imported module',
     'error loading dynamically imported module',
     'Importing a module script failed',
+    'Unable to preload CSS',
 ];
 /** At most one automatic reload in this window (per tab), ms. */
 export const RELOAD_GUARD_MS = 30_000;
@@ -50,12 +61,17 @@ export function reloadForNewRelease(now: number = Date.now(), reload: () => void
     return true;
 }
 
-/** Listens for failed lazy imports outside React rendering (called once from main.tsx). */
-export function installStaleBundleReload(): void {
-    window.addEventListener('vite:preloadError', (event) => {
-        if (reloadForNewRelease()) event.preventDefault();
-    });
+/**
+ * For a caller that cannot go on without the chunk it imported (see the file header): reloads onto the new release when
+ * the import failed for a missing chunk, within the guard. Returns whether the page is reloading.
+ */
+export function reloadIfStaleChunk(error: unknown, reload?: () => void): boolean {
+    return isStaleChunkError(error) && reloadForNewRelease(Date.now(), reload);
+}
+
+/** Reloads for a failed lazy import nobody handled (called once from main.tsx); see the file header for the rest. */
+export function installStaleBundleReload(reload?: () => void): void {
     window.addEventListener('unhandledrejection', (event) => {
-        if (isStaleChunkError(event.reason)) reloadForNewRelease();
+        reloadIfStaleChunk(event.reason, reload);
     });
 }

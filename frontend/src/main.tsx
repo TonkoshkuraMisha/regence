@@ -19,7 +19,7 @@ import { applySiteSkin } from './config/siteSkin'
 import { initPwa } from './services/pwa'
 import { installClientErrorReporting } from './services/clientErrors'
 import { installTranslateGuard } from './services/translateGuard'
-import { installStaleBundleReload } from './services/staleBundle'
+import { installStaleBundleReload, reloadIfStaleChunk } from './services/staleBundle'
 import { installReleaseCheck } from './services/releaseCheck'
 
 // The browser's page translator must not crash React into a blank page (translateGuard.ts) - before the first render.
@@ -50,8 +50,10 @@ function render() {
 }
 
 // The stored language's catalog comes before the first paint (task 36.13: only it is fetched, and English never flashes
-// first); if it cannot be fetched, the page starts in English rather than not at all.
+// first). A catalog a release removed reloads the page onto the new release once (task 39.176); otherwise, or with that
+// reload spent, the page starts in English rather than not at all.
 loadCatalog(getLanguage()).then(() => skinReady.then(render), (err: unknown) => {
+  if (reloadIfStaleChunk(err)) return
   console.warn('Language catalog did not load, starting in English:', err)
   setLanguage('en', {persist: false})
   void skinReady.then(render)
