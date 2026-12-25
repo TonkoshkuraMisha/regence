@@ -1,0 +1,548 @@
+{
+  "id": "endgame-bishop-knight-mate",
+  "course": "endgame",
+  "order": 17,
+  "title": {
+    "en": "Mate with bishop and knight",
+    "uk": "Мат слоном і конем"
+  },
+  "summary": {
+    "en": "The hardest basic mate, in four stages: the edge, the corner, the knight's W manoeuvre and the mate — within the 50-move rule.",
+    "uk": "Найважчий базовий мат у чотири етапи: край, кут, маневр коня «W» і мат — у межах правила 50 ходів."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "8/8/8/4k3/8/8/8/3NKB2 w - - 0 1",
+      "highlights": [
+        "a8",
+        "h1"
+      ],
+      "text": {
+        "en": "King, bishop and knight beat a lone king, but this is the hardest of the basic mates: the mate can be forced only in a corner of the bishop's colour. This bishop runs on light squares, so the mating corners are a8 and h1. From here, best play mates in 30 moves, and no position needs more than 33. The 50-move rule gives you 50: enough with a plan, too few for wandering. The plan has four stages: push the king to the edge, drive it into a corner, bring it to a corner of the bishop's colour with the knight's W manoeuvre, and mate.",
+        "uk": "Король, слон і кінь перемагають самотнього короля, але це найважчий з базових матів: мат можна вимусити лише в куті кольору слона. Цей слон ходить білими полями, тож матові кути — a8 і h1. Звідси за найкращої гри мат настає за 30 ходів, і жодна позиція не потребує більше 33. Правило 50 ходів дає вам 50: досить, якщо є план, і замало, щоб блукати. План має чотири етапи: відтіснити короля до краю, загнати його в кут, перевести в кут кольору слона маневром коня «W» і дати мат."
+      }
+    },
+    {
+      "type": "demo",
+      "fen": "8/8/8/5k2/3K4/2N5/8/5B2 w - - 8 5",
+      "actions": [
+        {
+          "do": "move",
+          "uci": "c3d5"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "f5g5"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "f1d3"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "g5h6"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "d4e5"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "h6g7"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "e5e6"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "g7f8"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "e6f6"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "f8g8"
+        }
+      ],
+      "text": {
+        "en": "Stages 1 and 2. The three pieces push together: the king takes squares by facing the enemy king, the bishop shuts the light squares, and the knight helps on the dark ones the bishop never reaches. Squeezed to the edge, the defender runs towards the corner h8 — a dark corner, where no mate can be forced. That is normal: from there the king is moved over.",
+        "uk": "Етапи 1 і 2. Три фігури тиснуть разом: король забирає поля, стаючи навпроти чужого короля, слон закриває білі поля, а кінь допомагає на темних, яких слон ніколи не досягне. Притиснутий до краю, захисник тікає до кута h8 — темний, де мату не вимусиш. Це нормально: звідти короля переводять."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "6k1/5N2/5K2/8/4B3/8/8/8 w - - 0 1",
+      "highlights": [
+        "a8"
+      ],
+      "arrows": [
+        {
+          "from": "f7",
+          "to": "e5",
+          "color": "green"
+        },
+        {
+          "from": "e5",
+          "to": "d7",
+          "color": "green"
+        },
+        {
+          "from": "d7",
+          "to": "c5",
+          "color": "green"
+        }
+      ],
+      "text": {
+        "en": "Stage 3: the W manoeuvre. The king hides next to the dark corner h8, and the mate has to happen on a8. The knight zigzags f7–e5–d7–c5 — the zigzag gives the manoeuvre its name — while the bishop and the king keep the black king from coming back. Step by step the king is pushed along the eighth rank to a8.",
+        "uk": "Етап 3: маневр «W». Король ховається біля темного кута h8, а мат має бути на a8. Кінь іде зигзагом f7–e5–d7–c5 — цей зигзаг і дав маневру назву, — а слон і король не пускають чорного короля назад. Крок за кроком короля відтісняють уздовж восьмої горизонталі до a8."
+      }
+    },
+    {
+      "type": "demo",
+      "fen": "6k1/5N2/5K2/8/4B3/8/8/8 w - - 0 1",
+      "actions": [
+        {
+          "do": "move",
+          "uci": "e4f5"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "g8f8"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "f5h7"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "f8e8"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "f7e5"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "e8d8"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "f6e6"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "d8c7"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "e5d7"
+        }
+      ],
+      "text": {
+        "en": "The first half. The bishop heads for h7 (Bf5, then Bh7) and takes g8 from the king, the knight jumps to e5, the king steps to e6 and the knight lands on d7: the black king has been pushed to c7, far from h8.",
+        "uk": "Перша половина. Слон іде на h7 (Bf5, потім Bh7) і забирає в короля g8, кінь стрибає на e5, король стає на e6, а кінь — на d7: чорного короля відтіснено на c7, далеко від h8."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "8/3N3B/2k1K3/8/8/8/8/8 w - - 10 6",
+      "text": {
+        "en": "Black steps to c6 to slip out through b5. Find the bishop move that shuts the way out.",
+        "uk": "Чорні стають на c6, щоб вислизнути через b5. Знайдіть хід слона, що закриває цей вихід."
+      },
+      "hint": {
+        "en": "The only free way out is b5. Which diagonal runs through it?",
+        "uk": "Єдиний вільний вихід — b5. Яка діагональ через нього проходить?"
+      },
+      "line": [
+        {
+          "answers": [
+            "h7d3"
+          ],
+          "correct": {
+            "en": "Right: Bd3 takes b5, and the king has to step back to the seventh rank, towards a8.",
+            "uk": "Правильно: Bd3 забирає b5, і король мусить відступити на сьому горизонталь, ближче до a8."
+          },
+          "wrong": {
+            "d7c5": {
+              "en": "The knight lands next to the king: Kxc5, and without the knight there is no mate.",
+              "uk": "Кінь стає поруч із королем: Kxc5, а без коня мату немає."
+            },
+            "e6e5": {
+              "en": "The king leaves the knight on d7 without protection: Kxd7, and there is no mate without it.",
+              "uk": "Король лишає коня на d7 без захисту: Kxd7, а без нього мату немає."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "demo",
+      "fen": "8/3N4/2k1K3/8/8/3B4/8/8 b - - 11 6",
+      "actions": [
+        {
+          "do": "move",
+          "uci": "c6c7"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "d3b5"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "c7d8"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "d7c5"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "d8c7"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "c5a4"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "c7d8"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "e6d6"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "d8c8"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "a4c5"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "c8d8"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "b5c6"
+        },
+        {
+          "do": "pause",
+          "ms": 850
+        },
+        {
+          "do": "move",
+          "uci": "d8c8"
+        }
+      ],
+      "text": {
+        "en": "The second half. The bishop moves to b5 and the knight to c5; when the king comes back to c7, the knight hops to a4 and returns to c5 once the white king has reached d6. Now the bishop on c6 and the king on d6 hold the black king on the back rank, near a8.",
+        "uk": "Друга половина. Слон іде на b5, кінь — на c5; коли король повертається на c7, кінь стрибає на a4 і вертається на c5, щойно білий король дійшов до d6. Тепер слон на c6 і король на d6 тримають чорного короля на останній горизонталі, біля a8."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "2k5/8/2BK4/2N5/8/8/8/8 w - - 24 13",
+      "text": {
+        "en": "Stage 4: the corner. Find the check that drives the king towards a8.",
+        "uk": "Етап 4: кут. Знайдіть шах, що жене короля до a8."
+      },
+      "hint": {
+        "en": "The bishop can give check from a square next to the black king.",
+        "uk": "Слон може дати шах із поля поруч із чорним королем."
+      },
+      "line": [
+        {
+          "answers": [
+            "c6d7"
+          ],
+          "reply": "c8b8",
+          "correct": {
+            "en": "Right: Bd7+ — the king and the knight protect the bishop, and the black king steps to b8, next to the corner.",
+            "uk": "Правильно: Bd7+ — слона захищають король і кінь, а чорний король іде на b8, поруч із кутом."
+          }
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "1k6/3B4/1K6/2N5/8/8/8/8 w - - 32 17",
+      "text": {
+        "en": "Mate in two. The knight drives the king into the corner, then the bishop mates. Careful on the second move: a bishop move that only waits is stalemate.",
+        "uk": "Мат у два ходи. Кінь заганяє короля в кут, потім слон ставить мат. Обережно з другим ходом: хід слона, що лише чекає, — це пат."
+      },
+      "hint": {
+        "en": "First a check that leaves the king only a8.",
+        "uk": "Спершу шах, після якого королю лишається тільки a8."
+      },
+      "line": [
+        {
+          "answers": [
+            "c5a6"
+          ],
+          "reply": "b8a8",
+          "correct": {
+            "en": "Right: the king has only a8.",
+            "uk": "Правильно: королю лишається тільки a8."
+          },
+          "wrong": {
+            "d7c8": {
+              "en": "The bishop steps next to the king: Kxc8, and the mate is gone.",
+              "uk": "Слон стає поруч із королем: Kxc8, і мату вже немає."
+            }
+          }
+        },
+        {
+          "answers": [
+            "d7c6"
+          ],
+          "correct": {
+            "en": "Mate! The bishop checks along the long diagonal, the knight guards b8 and the king guards a7 and b7.",
+            "uk": "Мат! Слон шахує по довгій діагоналі, кінь стереже b8, а король — a7 і b7."
+          },
+          "wrong": {
+            "d7e6": {
+              "en": "Stalemate: the king on a8 has no move and is not in check — a draw.",
+              "uk": "Пат: король на a8 не має ходів і не під шахом — нічия."
+            },
+            "d7b5": {
+              "en": "Stalemate: the king on a8 has no move and is not in check — a draw.",
+              "uk": "Пат: король на a8 не має ходів і не під шахом — нічия."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "fen": "k7/8/NKB5/8/8/8/8/8 b - - 35 18",
+      "text": {
+        "en": "Mate in the corner of the bishop's colour. From the W position the line above mated in 18 moves; from the start position best play needs 30 — within the 50-move rule, but only with a plan. Count your moves as you play: if 50 moves pass without a capture or a pawn move, the defender can claim a draw. The Mating technique trainer counts them for you.",
+        "uk": "Мат у куті кольору слона. Від позиції «W» лінія вище дала мат за 18 ходів, від початкової позиції найкраща гра потребує 30 — у межах правила 50 ходів, але лише з планом. Рахуйте ходи під час гри: якщо минуло 50 ходів без взяття й ходу пішака, захисник може вимагати нічию. Тренажер «Техніка матування» рахує їх за вас."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "fen": "7k/8/5K2/8/8/8/8/2B1N3 w - - 0 1",
+      "text": {
+        "en": "This bishop moves on dark squares. In which corners can White force mate?",
+        "uk": "Цей слон ходить темними полями. У яких кутах білі можуть вимусити мат?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "a1 and h8",
+            "uk": "a1 і h8"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: the corners of the bishop's colour — the black king on h8 already stands in one.",
+            "uk": "Правильно: кути кольору слона — чорний король на h8 уже стоїть в одному з них."
+          }
+        },
+        {
+          "text": {
+            "en": "a8 and h1",
+            "uk": "a8 і h1"
+          },
+          "feedback": {
+            "en": "Those are light corners: this bishop never reaches them, so the mate cannot be forced there.",
+            "uk": "Це білі кути: цей слон їх ніколи не досягне, тож мату там не вимусиш."
+          }
+        },
+        {
+          "text": {
+            "en": "Any corner",
+            "uk": "Будь-який кут"
+          },
+          "feedback": {
+            "en": "Only a corner of the bishop's colour: in the other two there is no mate against good defence.",
+            "uk": "Лише кут кольору слона: в інших двох за доброго захисту мату немає."
+          }
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "6k1/4B3/6K1/5N2/8/8/8/8 w - - 0 1",
+      "text": {
+        "en": "Mate in two, this time with a dark-squared bishop.",
+        "uk": "Мат у два ходи — цього разу з темнопольним слоном."
+      },
+      "line": [
+        {
+          "answers": [
+            "f5h6"
+          ],
+          "reply": "g8h8",
+          "wrong": {
+            "e7f8": {
+              "en": "The bishop steps next to the king: Kxf8, and the mate is gone.",
+              "uk": "Слон стає поруч із королем: Kxf8, і мату вже немає."
+            }
+          }
+        },
+        {
+          "answers": [
+            "e7f6"
+          ],
+          "wrong": {
+            "e7d6": {
+              "en": "Stalemate: the king on h8 has no move and is not in check — a draw.",
+              "uk": "Пат: король на h8 не має ходів і не під шахом — нічия."
+            },
+            "e7g5": {
+              "en": "Stalemate: the king on h8 has no move and is not in check — a draw.",
+              "uk": "Пат: король на h8 не має ходів і не під шахом — нічия."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "k7/3N4/BK6/8/8/8/8/8 w - - 0 1",
+      "text": {
+        "en": "Mate in one. Careful: most bishop moves here are stalemate.",
+        "uk": "Мат в один хід. Обережно: більшість ходів слона тут — пат."
+      },
+      "line": [
+        {
+          "answers": [
+            "a6b7"
+          ],
+          "wrong": {
+            "a6c8": {
+              "en": "Stalemate: the king on a8 has no move and is not in check — a draw.",
+              "uk": "Пат: король на a8 не має ходів і не під шахом — нічия."
+            },
+            "a6b5": {
+              "en": "Stalemate: the king on a8 has no move and is not in check — a draw.",
+              "uk": "Пат: король на a8 не має ходів і не під шахом — нічия."
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
