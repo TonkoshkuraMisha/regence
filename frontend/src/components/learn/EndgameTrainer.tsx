@@ -11,6 +11,9 @@
 // the computer side to move (a defence where the attacker starts, task 53.1): the computer then plays the first move.
 // Every catalogue exercise carries its result for the player's side, read from the tablebases by scripts/build_endgames.py.
 // Progress is the lesson "endgame-<id>" (progressId; services/courseProgress.ts also counts auto-credit by it). The pages are wired in App.tsx.
+// A signed-in player's finished attempt, solved or not, goes to the review schedule the server keeps (task 53.2,
+// services/endgameReviews.ts): the exercise page then says when the position comes back, and the catalogue's Review
+// subsection lists the exercises due now. The must-know minimum (MINIMUM in content/mustKnow.ts) is marked "Essential".
 
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
@@ -22,13 +25,15 @@ import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
+import {fetchEndgameReviews, recordEndgameAttempt} from '../../services/endgameReviews';
+import type {EndgameReviewSchedule} from '../../services/endgameReviews';
 import {OPPONENT_LEVELS, probeTablebase, trainerVerdict} from '../../services/tablebase';
 import type {OpponentLevel, TablebaseProbe} from '../../services/tablebase';
 import {readStored, writeStored} from '../../services/storage';
 import exercisesData from '../../content/endgames.json';
-import {MUST_KNOW, STUDIES} from '../../content/mustKnow';
+import {MINIMUM, MUST_KNOW, STUDIES} from '../../content/mustKnow';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
-import {showFailure} from '../../services/failures';
+import {quietFailure, showFailure} from '../../services/failures';
 import {Badge, buttonClasses, CardGrid, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section} from '../ui';
 import {uciMove, uciSquares} from '../../services/uci';
 
@@ -89,13 +94,23 @@ export function taskText(t: ReturnType<typeof useI18n>['t'], exercise: EndgameEx
     return t(`endgames.goals.${exercise.goal}.task`, {limit: exercise.limit, side: t(exercise.side === 'white' ? 'endgames.white' : 'endgames.black')});
 }
 
-/** One exercise as a position card: the diagram from the player's side, the task, "Completed" once solved. */
-function ExerciseCard({exercise, done}: { exercise: EndgameExercise; done: boolean }) {
+/**
+ * One exercise as a position card: the diagram from the player's side, the task, "Essential" on the must-know minimum
+ * (MINIMUM), "Completed" once solved. testId - another one where the exercise is shown twice (the review cards).
+ */
+function ExerciseCard({exercise, done, testId = `endgame-${exercise.id}`}: { exercise: EndgameExercise; done: boolean; testId?: string }) {
     const {t} = useI18n();
+    const essential = MINIMUM.includes(exercise.id);
+    const badges = essential || done ? (
+        <>
+            {essential && <Badge tone="accent">{t('endgames.minimum.badge')}</Badge>}
+            {done && <Badge tone="success" icon={<Check size={12}/>}>{t('learn.completed')}</Badge>}
+        </>
+    ) : undefined;
     return (
-        <PositionCard fen={exercise.fen} orientation={exercise.side} to={`/learn/endgames/${exercise.id}`} testId={`endgame-${exercise.id}`}
+        <PositionCard fen={exercise.fen} orientation={exercise.side} to={`/learn/endgames/${exercise.id}`} testId={testId}
                       title={t(`endgames.items.${exercise.id}` as MessageKey)} description={taskText(t, exercise)}
-                      badge={done ? <Badge tone="success" icon={<Check size={12}/>}>{t('learn.completed')}</Badge> : undefined}
+                      badge={badges}
                       action={t(done ? 'learn.review' : 'learn.start')} headingLevel={4}/>
     );
 }
@@ -118,6 +133,30 @@ function ExerciseGroup({title, exercises, done, numbers, testId}: {
     );
 }
 
+/**
+ * The review subsection (task 53.2): the exercises the server says are due now, as cards, or the day the next one comes
+ * back. Shown to a signed-in player with anything on the schedule; an exercise the catalogue no longer has is skipped.
+ */
+function ReviewSection({schedule, done}: { schedule: EndgameReviewSchedule; done: Set<string> }) {
+    const {t, date} = useI18n();
+    const due = exercisesOf(schedule.items.filter((item) => item.due).map((item) => item.exercise_id));
+    return (
+        <Section title={t('endgames.review.title')} testId="endgames-review">
+            <p className="text-sm text-boxwood/80">{t('endgames.review.intro')}</p>
+            {due.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                    <h3 className="font-bold text-amber-300">{t('endgames.review.dueNow', {count: due.length})}</h3>
+                    <CardGrid>
+                        {due.map((e) => <ExerciseCard key={e.id} exercise={e} done={done.has(progressId(e.id))} testId={`review-${e.id}`}/>)}
+                    </CardGrid>
+                </div>
+            ) : schedule.next_due_at ? (
+                <p className="text-sm" data-testid="endgames-review-next">{t('endgames.review.none', {date: date(schedule.next_due_at, 'date')})}</p>
+            ) : null}
+        </Section>
+    );
+}
+
 /** The two kinds of composed study, as the genre divides them: a study to win and a study to draw (its exercise's goal). */
 const STUDY_KINDS = [
     {kind: 'win', exercises: exercisesOf(STUDIES).filter((e) => e.goal !== 'draw')},
@@ -127,22 +166,26 @@ const STUDY_KINDS = [
 /**
  * The trainer's catalogue (owner request of 24.12: a card with a diagram and a labelled button for each exercise, in clear
  * subsections): the must-know positions in their three stages (MUST_KNOW), the other exercises by goal, and the studies
- * (STUDIES) to win and to draw. Each exercise appears once. A signed-in player's solved exercises are marked "Completed".
+ * (STUDIES) to win and to draw. Each exercise appears once there. A signed-in player's solved exercises are marked
+ * "Completed", and the exercises due for review (task 53.2) come first, in their own subsection.
  */
 export function EndgamesPage() {
     const {t} = useI18n();
     const [done, setDone] = useState<Set<string>>(new Set());
+    const [schedule, setSchedule] = useState<EndgameReviewSchedule | null>(null);
     useEffect(() => {
         const token = getToken();
         if (!token) return;
         fetchLessonProgress(token)
             .then((items) => setDone(new Set(items.filter((p) => p.completed).map((p) => p.lesson_id))))
             .catch(showFailure('learn.progressNotLoaded'));
+        fetchEndgameReviews(token).then(setSchedule).catch(quietFailure('endgame review schedule'));
     }, []);
     return (
         <Page testId="endgames-page">
             <Link to="/learn" className="text-sm text-amber-400 hover:underline flex items-center gap-1 self-start"><ArrowLeft size={14}/> {t('learn.title')}</Link>
             <PageHeader title={t('endgames.title')} icon={<Glyph name="finish" size={28}/>} description={t('endgames.intro')}/>
+            {schedule && schedule.items.length > 0 && <ReviewSection schedule={schedule} done={done}/>}
             <Section title={t('endgames.mustKnow.title')} testId="must-know">
                 <p className="text-sm text-boxwood/80">{t('endgames.mustKnow.intro')}</p>
                 {MUST_KNOW.map((ids, stage) => {
@@ -216,6 +259,10 @@ export interface EndgamePlayProps {
     defaultLevel: OpponentLevel;
     /** Called once when the goal is reached (the page saves progress). */
     onSolved: () => void;
+    /** Called once when an attempt ends, solved or not (the Learn trainer records it in the review schedule, task 53.2). */
+    onFinished?: (solved: boolean) => void;
+    /** A line under the attempt's result while it is shown (the Learn trainer's next review date). */
+    note?: ReactNode;
     /** More buttons next to "Start again" (the mating trainer's "New setup"). */
     actions?: ReactNode;
 }
@@ -228,7 +275,7 @@ export interface EndgamePlayProps {
  * after the player's move rolls that move back; busy guards against a second move during a request, and an answer that
  * comes after "Start again" belongs to the old attempt and is dropped. Remount it (key) for a new position.
  */
-export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLevel, onSolved, actions}: EndgamePlayProps) {
+export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLevel, onSolved, onFinished, note, actions}: EndgamePlayProps) {
     const {t} = useI18n();
     const them: 'w' | 'b' = exercise.side === 'white' ? 'b' : 'w';
     const computerStarts = turnOf(exercise.fen) === them;
@@ -271,6 +318,7 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
         setStatus(ok ? 'success' : 'failed');
         setResult(key);
         if (ok) onSolved();
+        onFinished?.(ok);
     };
 
     /** The computer side's move on the board: a mate or a board draw it brings ends the attempt, and so does the player's
@@ -390,6 +438,7 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
                         {t(result, {moves, optimum: exercise.optimum ?? 0})}
                     </p>
                 )}
+                {result && note}
                 {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
                 <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={reset} data-testid="endgame-reset"
@@ -403,16 +452,35 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
     );
 }
 
-/** One exercise of the Learn trainer: its title and goal over EndgamePlay; a solved one is saved to progress. */
+/**
+ * One exercise of the Learn trainer: its title and goal over EndgamePlay; a solved one is saved to progress, and every
+ * finished attempt of a signed-in player goes to the review schedule (task 53.2), whose answer - the day the position
+ * comes back - is shown under the result. Only the answer of the latest attempt is shown: an earlier one arriving late
+ * is dropped.
+ */
 export function EndgameTrainerPage() {
-    const {t} = useI18n();
+    const {t, date} = useI18n();
     const {exerciseId = ''} = useParams<{ exerciseId: string }>();
+    const [nextReview, setNextReview] = useState<string | null>(null);
+    const recorded = useRef(0);
     const exercise = EXERCISES.find((e) => e.id === exerciseId);
     if (!exercise) return <p className="p-4 text-rose-300">{t('learn.notFound')}</p>;
     const solved = () => {
         const token = getToken();
         if (token) saveLessonProgress(token, progressId(exercise.id), {step: 0, steps_total: 1, completed: true}).catch(showFailure('learn.progressNotSaved'));
     };
+    const finished = (ok: boolean) => {
+        const token = getToken();
+        if (!token) return;
+        const ticket = ++recorded.current;
+        setNextReview(null);
+        recordEndgameAttempt(token, exercise.id, ok)
+            .then((review) => { if (recorded.current === ticket) setNextReview(review.due_at); })
+            .catch(showFailure('learn.progressNotSaved'));
+    };
+    const note = nextReview
+        ? <p className="text-boxwood/85" data-testid="endgame-next-review">{t('endgames.review.next', {date: date(nextReview, 'date')})}</p>
+        : null;
     return (
         <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="endgame-trainer">
             <Link to="/learn/endgames" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('endgames.title')}</Link>
@@ -420,7 +488,8 @@ export function EndgameTrainerPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t(`endgames.items.${exercise.id}` as MessageKey)}</h1>
                 <p className="text-boxwood/85" data-testid="endgame-goal">{taskText(t, exercise)}</p>
             </div>
-            <EndgamePlay key={exercise.id} exercise={exercise} levelKey={LEARN_LEVEL_KEY} defaultLevel="perfect" onSolved={solved}/>
+            <EndgamePlay key={exercise.id} exercise={exercise} levelKey={LEARN_LEVEL_KEY} defaultLevel="perfect" onSolved={solved}
+                         onFinished={finished} note={note}/>
         </div>
     );
 }

@@ -34,7 +34,8 @@
 // optional exam result - tactics-pin:2/3: GET /learn/progress answers them, so the catalogues mark them), --started (lesson
 // ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
 // a page, such as the school's lessons, learn-course-tactics), --kid (the player is in kid mode: the pages that hide what the
-// server refuses a child, task 39.171). The replaced answers are the minimum the game page reads at start (auth refresh, the
+// server refuses a child, task 39.171), --reviews (the endgame trainer's review schedule of task 53.2: exercise ids,
+// comma-separated, an id alone due now, id+days coming back in that many days). The replaced answers are the minimum the game page reads at start (auth refresh, the
 // profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
 // (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
 // catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
@@ -68,6 +69,7 @@ const {values: opt} = parseArgs({options: {
     started: {type: 'string', default: ''},
     scroll: {type: 'string', default: ''},
     kid: {type: 'boolean', default: false},
+    reviews: {type: 'string', default: ''},
 }});
 /** --done id[:score/total] and --started id: the rows of GET /learn/progress - completed (with the exam result if given) or begun. */
 const PROGRESS = [
@@ -79,6 +81,15 @@ const PROGRESS = [
     ...opt.started.split(',').filter(Boolean).map((lesson_id) => ({lesson_id, step: 1, steps_total: 6, completed: false,
         exam_score: null, exam_total: null})),
 ];
+/** --reviews id[+days]: GET /learn/endgame-reviews as the server sends it - the soonest first, an id alone due since yesterday. */
+const REVIEW_ITEMS = opt.reviews.split(',').filter(Boolean).map((item) => {
+    const [exercise_id, days] = item.split('+');
+    const ahead = Number(days ?? 0);
+    return {exercise_id, due_at: new Date(Date.now() + (ahead || -1) * 86_400_000).toISOString(), interval_days: ahead ? 7 : 1,
+        due: !ahead};
+}).sort((a, b) => a.due_at.localeCompare(b.due_at));
+const REVIEWS = {items: REVIEW_ITEMS, due: REVIEW_ITEMS.filter((item) => item.due).length,
+    next_due_at: REVIEW_ITEMS.find((item) => !item.due)?.due_at ?? null};
 /** --hall: a quarter of game days ending today (the hall's activity calendar), a busy lobby and three waiting tournaments. */
 const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
 const ACTIVITY = {from: day(364), to: day(0), today_games: 0, streak: 10, best_streak: 10,
@@ -250,6 +261,7 @@ await page.route('**/api/v1/**', (route) => {
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},
         '/learn/progress': PROGRESS,
+        '/learn/endgame-reviews': REVIEWS,
         '/learn/course-progress': {lessons: PROGRESS.filter((row) => row.completed).map((row) => row.lesson_id), themes: [],
             trainers: [], exams: {}},
         '/puzzles/training': {window: 10, pass: 8, themes: []},

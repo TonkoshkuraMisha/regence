@@ -1759,6 +1759,7 @@ export const en = {
         account_in_correspondence: 'Finish or resign your correspondence and simul games before deleting the account',
         account_deletion_pending: 'This account is scheduled for deletion on {delete_after}. You can restore it until then',
         lesson_progress_limit: 'Too many lessons in progress (limit {max})',
+        endgame_review_limit: 'Too many endgame positions in review (limit {max})',
         tournament_not_found: 'Tournament not found',
         tournament_active_exists: 'This career step already has a tournament in progress — finish it first',
         tournament_size_invalid: 'This format needs {sizes} participants',
@@ -2995,8 +2996,18 @@ export const en = {
     endgames: {
         mustKnow: {
             title: 'Must-know positions',
-            intro: 'The positions every player should be able to play without thinking — in three stages. Each one is checked by the endgame tables; a solved exercise counts as mastered.',
+            intro: 'The positions every player should be able to play without thinking — in three stages. Each one is checked by the endgame tables; a solved exercise counts as mastered. Start with the ones marked Essential; in each stage go from mates to pawn endings, then rook endings, then the rest.',
             stage: 'Stage {n}: mastered {done} of {total}',
+        },
+        minimum: {
+            badge: 'Essential',
+        },
+        review: {
+            title: 'Review',
+            intro: 'Every position you play comes back: the next day, after a week, after a month, then every three months. A missed one comes back the next day.',
+            dueNow: 'Due now: {count}',
+            none: 'Nothing to review today. The next position comes back on {date}.',
+            next: 'This position comes back for review on {date}.',
         },
         title: 'Endgame trainer',
         intro: 'Classic endings against perfect defence: the opponent answers with the best move from the endgame tables. The tables also check that you have not let the result slip, and in mates they count your moves against the optimum.',
