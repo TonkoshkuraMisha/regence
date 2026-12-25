@@ -97,7 +97,7 @@ const VIEWER_WINDOW_MARGIN_PX = 56;
 const VIEWER_FRAME_PADDING_PX = 12;
 /** The board box's own border (border-2), CSS px. */
 const VIEWER_BOX_BORDER_PX = 2;
-/** The frame a side between the board box's edge and the squares' border, CSS px. */
+/** The board box's border plus its padding, on one side of the squares, CSS px. */
 const VIEWER_FRAME_PX = VIEWER_FRAME_PADDING_PX + VIEWER_BOX_BORDER_PX;
 /** The squares' own border, CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
 const VIEWER_SQUARES_BORDER_PX = 1;

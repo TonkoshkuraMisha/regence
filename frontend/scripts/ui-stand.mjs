@@ -326,5 +326,9 @@ const report = {
     chatFeed: await box('[data-testid="game-chat-feed"]'),
 };
 writeFileSync(`${opt.out}/boxes.json`, JSON.stringify(report, null, 2));
+// A picture at another scale than asked is not what the player sees: say so loudly (a browser that ignored the flag).
+if (Math.abs(report.window.devicePixelRatio - Number(opt.scale)) > 0.001) {
+    console.warn(`ui-stand: the page runs at ${report.window.devicePixelRatio}, not the --scale ${opt.scale} asked (${browserName})`);
+}
 console.log(JSON.stringify(report));
 await browser.close();

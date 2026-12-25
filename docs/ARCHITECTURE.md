@@ -1034,7 +1034,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `hooks/useDevicePixelRatio.ts`): a board whose width comes from its column measures it (`hooks/useBoardRoom.ts`), and
   the game page and the viewer round down the side they compute. A side the page decides alone is a fraction of a
   device pixel a square (107.5 on a full HD screen), which the browser paints a pixel apart - some ranks a pixel taller
-  than others (owner, 25.12.2026); `e2e/diagram-pixels.e2e.ts` checks every board's squares at 100-175 %, and the UI
+  than others (owner, 25.12.2026); `e2e/diagram-pixels.e2e.ts` checks the squares of the game, lesson and catalogue boards at 100-175 %, and the UI
   stand (`frontend/scripts/ui-stand.mjs`) shoots at the real screen scale and lists each board's squares. Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
