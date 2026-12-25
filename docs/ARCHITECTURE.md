@@ -905,7 +905,11 @@ For each section: what it does → files → where the data comes from → how i
   events.
 - **New releases** (`frontend/src/services/releaseCheck.ts`, `staleBundle.ts`): an open tab checks whether index.html names
   a newer entry script (tab shown again, every 10 min) and reloads quietly outside a live game; a lazily loaded part
-  removed by a release reloads the page once (task 41.31, 41.35). Windows loaded on demand (sign-in, Google sign-up, new
+  removed by a release reloads the page once (task 41.31, 41.35) - but only when the page needs it now: a page, a window
+  or an optional block (through their boundaries), the chosen or starting language, the site skins' styles
+  (`reloadIfStaleChunk`), or a failed import nobody handled. A chunk fetched ahead of need (the sign-in window for a
+  guest, the celebration, the after-game cards) only logs its failure, and Vite's own `vite:preloadError` is left to the
+  caller, so an import never resolves with no module (task 39.176). Windows loaded on demand (sign-in, Google sign-up, new
   terms, problem report, and the tournament celebration on the board, which `TournamentGameBar` fetches as soon as it
   shows) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
   is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a

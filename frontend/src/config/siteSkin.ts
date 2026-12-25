@@ -11,6 +11,8 @@
 // catalogs (settings.siteSkins, settings.siteSkinNotes); a skin with its own heading face also imports that face in
 // styles/siteSkinAssets.ts.
 
+import {reloadIfStaleChunk} from '../services/staleBundle';
+
 /** The skins, in the order the settings show them; the first is the default. */
 // Task 48.21 (owner request 15.12.2026): four more - forest, slate, midnight and high contrast; and (owner, 22.12.2026: "at
 // least ten, in different design and art styles") seven style skins that also set the headings' face and the corners:
@@ -31,11 +33,13 @@ let skinStyles: Promise<void> | null = null;
 
 /**
  * Loads the skins' chunk once - their stylesheet and the style skins' heading faces (styles/siteSkinAssets.ts); a failed
- * load is tried again next time, and meanwhile the default colours show.
+ * load is tried again next time, and meanwhile the default colours show. A chunk a release removed reloads the page onto
+ * the new release, where the chosen skin is stored already (staleBundle.reloadIfStaleChunk, task 39.176).
  */
 export function loadSkinStyles(): Promise<void> {
-    skinStyles ??= import('../styles/siteSkinAssets').then(() => undefined, () => {
+    skinStyles ??= import('../styles/siteSkinAssets').then(() => undefined, (err: unknown) => {
         skinStyles = null;
+        reloadIfStaleChunk(err);
     });
     return skinStyles;
 }

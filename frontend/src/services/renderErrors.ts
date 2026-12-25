@@ -4,13 +4,13 @@
 // new release once; the error goes to the console, Sentry (captureRenderError) and the server's client log
 // (reportClientError, kind "render"), so a chunk that is really missing is seen in the log.
 
-import {isStaleChunkError, reloadForNewRelease} from './staleBundle';
+import {reloadIfStaleChunk} from './staleBundle';
 import {reportClientError} from './clientErrors';
 import {captureRenderError} from './sentry';
 
 /** Handles a rendering error a boundary caught; label names the boundary in the console. */
 export function handleRenderError(label: string, error: Error, componentStack?: string | null): void {
-    if (isStaleChunkError(error)) reloadForNewRelease();
+    reloadIfStaleChunk(error);
     console.error(label, error, componentStack);
     captureRenderError(error, componentStack);
     void reportClientError('render', error.message, `${error.stack ?? ''}\n${componentStack ?? ''}`);

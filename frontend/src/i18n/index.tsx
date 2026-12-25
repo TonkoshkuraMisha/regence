@@ -19,6 +19,7 @@ import {
 } from './core';
 import {formatDate, formatNumber, type DateStyle, type DateValue} from './format';
 import {en, type Messages} from './messages/en';
+import {reloadIfStaleChunk} from '../services/staleBundle';
 
 export * from './core';
 export {LANGUAGE_NATIVE_NAMES, LANGUAGE_SHORT_LABELS} from './messages/languageNames';
@@ -32,8 +33,8 @@ export type {Messages};
  */
 export const CATALOGS: Partial<Record<Language, Messages>> & { en: Messages } = {en};
 
-/** How each non-English catalog is fetched: a dynamic import, i.e. its own chunk. */
-const CATALOG_LOADERS: Partial<Record<Language, () => Promise<Messages>>> = {
+/** How each non-English catalog is fetched: a dynamic import, i.e. its own chunk (exported for tests that fail one). */
+export const CATALOG_LOADERS: Partial<Record<Language, () => Promise<Messages>>> = {
     uk: () => import('./messages/uk').then((module) => module.uk),
 };
 
@@ -127,10 +128,31 @@ export function setLanguage(language: Language, {persist = true}: { persist?: bo
         switchTo(language);
         return;
     }
-    // The catalog is fetched first; the page keeps its language until it is here (no half-translated screen).
+    // The catalog is fetched first; the page keeps its language until it is here (no half-translated screen). A catalog a
+    // release removed reloads the page onto the new one, which starts in the language just stored (task 39.176); any
+    // other failure keeps the page in its language.
     loadCatalog(language).then(() => {
         if (requestedLanguage === language) switchTo(language);
-    }, (err: unknown) => console.warn(`Language catalog ${language} did not load:`, err));
+    }, (err: unknown) => {
+        if (!reloadIfStaleChunk(err)) console.warn(`Language catalog ${language} did not load:`, err);
+    });
+}
+
+/**
+ * Fetches the stored language's catalog before the first paint (main.tsx; task 36.13: only it is fetched, and English
+ * never flashes first) and resolves whether to paint. A catalog a release removed reloads the page onto the new release
+ * instead (task 39.176); any other failure, or that reload spent within its guard, starts the page in English rather
+ * than not at all, and the stored choice stays for the next visit.
+ */
+export async function loadStartCatalog(): Promise<boolean> {
+    try {
+        await loadCatalog(getLanguage());
+    } catch (err) {
+        if (reloadIfStaleChunk(err)) return false;
+        console.warn('Language catalog did not load, starting in English:', err);
+        setLanguage('en', {persist: false});
+    }
+    return true;
 }
 
 export function subscribeLanguage(listener: () => void): () => void {

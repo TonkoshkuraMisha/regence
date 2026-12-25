@@ -40,7 +40,7 @@ const CoachCards = lazyOptional(loadCoachCards, (module) => module.CoachCards);
 
 /**
  * Fetches the "Club coach" chunk ahead of the game's end. A failure is caught here - the end of the game asks again -
- * though in the built client Vite's preload error still lets staleBundle.ts reload the page once (task 39.176).
+ * and only logged: the page is not reloaded for it (staleBundle.ts, task 39.176).
  */
 export function preloadCoachCards(): void {
     loadCoachCards().catch(quietFailure('after-game cards preload'));
