@@ -27,6 +27,7 @@ from src.models.correspondence import (
     SimulEntry,
 )
 from src.models.email_token import EmailToken
+from src.models.endgame_review import EndgameReview
 from src.models.event import Event, EventAction, EventForbiddenPair, EventInvite
 from src.models.game import Game
 from src.models.guess import GuessPosition
@@ -121,6 +122,7 @@ __all__ = [
     "PositionLibraryGame",
     "PositionStat",
     "LessonProgress",
+    "EndgameReview",
     "Move",
     "Report",
     "ModerationLogEntry",

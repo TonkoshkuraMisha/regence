@@ -384,6 +384,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "email_link_invalid": "The link is invalid, expired or already used",
     "too_many_emails": "Too many letters requested, try again later",
     "lesson_progress_limit": "Too many lessons in progress (limit {max})",
+    "endgame_review_limit": "Too many endgame positions in review (limit {max})",
     "tournament_not_found": "Tournament not found",
     "tournament_active_exists": "This career step already has a tournament in progress — finish it first",
     "tournament_size_invalid": "This format needs {sizes} participants",
