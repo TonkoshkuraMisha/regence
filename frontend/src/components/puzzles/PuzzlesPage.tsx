@@ -191,12 +191,27 @@ export default function PuzzlesPage() {
     useEffect(() => {
         refreshProfile();
         fetchThemeRegistry().then(setRegistry).catch(quietFailure('theme registry'));
-        // The mode cards' positions (task 48.31, step 8): without them the cards show their emblems.
-        puzzlesApi.previews().then((body) => setPreviews(body.previews)).catch((err: unknown) => {
-            quietFailure('puzzle mode previews')(err);
-            setPreviews({});
-        });
     }, [refreshProfile]);
+
+    // Before the first puzzle the page lists the modes (the hub); with a puzzle it shows the board.
+    const hub = !puzzle && !personal;
+    // The mode cards' positions (task 48.31, step 8), asked each time the cards come into view and not while a puzzle
+    // loads, so "My mistakes" shows the mistake due now; an answer that comes after the cards left is dropped. Without
+    // them the cards show their emblems; positions already shown stay while new ones are asked.
+    const cardsInView = hub && phase !== 'loading';
+    useEffect(() => {
+        if (!cardsInView) return undefined;
+        let current = true;
+        puzzlesApi.previews().then((body) => {
+            if (current) setPreviews(body.previews);
+        }).catch((err: unknown) => {
+            quietFailure('puzzle mode previews')(err);
+            if (current) setPreviews((shown) => shown ?? {});
+        });
+        return () => {
+            current = false;
+        };
+    }, [cardsInView]);
 
     const apply = (uci: string) => {
         const move = gameRef.current.move(uciMove(uci));
@@ -534,8 +549,6 @@ export default function PuzzlesPage() {
     );
     // Modes where a puzzle is taken with the "Start" button; the others have their own start (a run, a path through techniques, a mistakes queue).
     const startsWithButton = mode === 'rated' || mode === 'daily' || mode === 'save';
-    // Before the first puzzle the page lists the modes (the hub); with a puzzle it shows the board.
-    const hub = !puzzle && !personal;
 
     if (mode === 'defense') {
         return (

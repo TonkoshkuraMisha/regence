@@ -1,7 +1,8 @@
 // The puzzle page's mode cards (task 48.31, step 8): each mode that serves positions shows one the server sends
 // (/puzzles/previews), from the side that solves it; "By rating" and "Timed" show their emblem; while the positions load a
-// previewed card keeps its diagram place empty, and without them the emblems come; each card names its action, and the
-// column widens for the cards and narrows back to the board's width with a puzzle.
+// previewed card keeps its diagram place empty, and without them the emblems come (a refusal, a position that does not
+// draw); the positions are asked each time the cards come back, not while a puzzle is on the board; each card names its
+// action, and the column widens for the cards and narrows back to the board's width with a puzzle.
 
 import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
@@ -27,9 +28,10 @@ const PUZZLE = {
     themes: ['back_rank_mate'], color: 'white', solution_length: 2,
 };
 const PROFILE = {rating: 1500, games: 0, streak: 0, best: {'3': 0, '5': 0}, history: []};
+const TRAINING = {window: 10, pass: 8, themes: []};
 
-/** Answers the page's requests; `previews` is the answer to /puzzles/previews (a promise to hold or fail it). */
-function stub(previews: () => Promise<unknown>) {
+/** Answers the page's requests; `previews` is the answer to /puzzles/previews (a promise to hold or fail it), with `status`. */
+function stub(previews: () => Promise<unknown>, status = 200) {
     const calls: { url: string; headers: Record<string, string> }[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
@@ -37,15 +39,18 @@ function stub(previews: () => Promise<unknown>) {
         const body = url.endsWith('/puzzles/previews') ? await previews()
             : url.includes('/themes') ? {sections: [], themes: []}
                 : url.endsWith('/puzzles/me') ? PROFILE
-                    : url.includes('/puzzles/next') ? PUZZLE : {};
-        return {ok: true, status: 200, json: async () => body} as Response;
+                    : url.endsWith('/puzzles/training') ? TRAINING
+                    : url.includes('/puzzles/next') || url.includes('/puzzles/train?') ? PUZZLE : {};
+        const answer = url.endsWith('/puzzles/previews') ? status : 200;
+        return {ok: answer < 400, status: answer, json: async () => body} as Response;
     }));
     return calls;
 }
 
-function renderPage() {
+/** The page at /puzzles; `state` is the route entry's state (the daily warm-up's jump to a training). */
+function renderPage(state: unknown = null) {
     return render(
-        <MemoryRouter initialEntries={['/puzzles']}>
+        <MemoryRouter initialEntries={[{pathname: '/puzzles', state}]}>
             <Routes><Route path="/puzzles" element={<PuzzlesPage/>}/></Routes>
         </MemoryRouter>,
     );
@@ -110,6 +115,37 @@ describe('Puzzle mode cards', () => {
         });
         await waitFor(() => expect(within(card('daily')).getByTestId('diagram-slot').childElementCount).toBe(1));
         expect(screen.queryByRole('alert')).toBeNull();  // a missing preview is no error for the player
+    });
+
+    it('show the emblems when the server refuses the positions, and an emblem for a position that does not draw', async () => {
+        stub(async () => ({detail: {code: 'internal_error'}}), 500);
+        const {unmount} = renderPage();
+        await waitFor(() => expect(within(card('daily')).getByTestId('diagram-slot').childElementCount).toBe(1));
+        expect(screen.queryByRole('alert')).toBeNull();
+        unmount();
+        vi.unstubAllGlobals();
+        stub(async () => ({previews: {...PREVIEWS, daily: {fen: 'not a position', color: 'white'}}}));
+        renderPage();
+        await waitFor(() => expect(within(card('themes')).getByTestId('mini-diagram')).toBeInTheDocument());
+        expect(within(card('daily')).queryByTestId('mini-diagram')).toBeNull();
+        expect(within(card('daily')).getByTestId('diagram-slot').childElementCount).toBe(1);  // the card keeps its shape
+    });
+
+    it('ask for the positions again each time the cards come back, and not while a puzzle is on the board', async () => {
+        const calls = stub(async () => ({previews: PREVIEWS}));
+        const asked = () => calls.filter((call) => call.url.endsWith('/puzzles/previews')).length;
+        renderPage({train: {theme: 'fork', blind: false}});
+        await screen.findByTestId('training-back');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(600);
+        });
+        const onTheBoard = asked();
+        expect(onTheBoard).toBeLessThanOrEqual(1);  // at most the one asked before the jump's puzzle came
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('training-back'));
+        });
+        await waitFor(() => expect(within(card('daily')).getByTestId('mini-diagram')).toBeInTheDocument());
+        expect(asked()).toBe(onTheBoard + 1);
     });
 
     it('widen the column for the cards and narrow it back to the board with a puzzle', async () => {

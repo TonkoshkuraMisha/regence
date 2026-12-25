@@ -14,8 +14,10 @@
 // quiz's square), dotted (trainers/CoordinateGames.tsx: the square a coordinate drill asks about) or starred (a path's
 // target, a corner sign beside a piece).
 // DiagramSlot holds a diagram's exact place while there is no position: a trainer's emblem (task 48.31, step 7) or a
-// position still loading, so the card does not move when it arrives. Used by attachment cards (social/AttachmentCard.tsx),
-// simul boards (simuls/SimulPage.tsx), the Watch page (watch/WatchPage.tsx) and position cards (ui/PositionCard.tsx).
+// position still loading, so the card does not move when it arrives; drawsPosition tells beforehand whether a FEN draws, so
+// a card can keep its emblem for a position from the server that does not (task 48.31, step 8). Used by attachment cards
+// (social/AttachmentCard.tsx), simul boards (simuls/SimulPage.tsx), the Watch page (watch/WatchPage.tsx) and position
+// cards (ui/PositionCard.tsx).
 
 import {useMemo} from 'react';
 import type {ReactNode} from 'react';
@@ -66,6 +68,16 @@ function boardRows(fen: string, kingless: boolean) {
     return kingless && wellFormedPlacement(fen.split(' ')[0])
         ? new Chess(fen, {skipValidation: true}).board()
         : new Chess(fen).board();
+}
+
+/** Whether a FEN draws a diagram (MiniDiagram draws nothing for one that does not): a card keeps its place otherwise. */
+export function drawsPosition(fen: string, kingless = false): boolean {
+    try {
+        boardRows(fen, kingless);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 /** Position diagram without interaction; an invalid FEN gives no empty board at all. */

@@ -15,12 +15,15 @@ serves, from the side that solves it:
 "By rating" and "Timed" show their emblem: every choice of their puzzle starts an attempt. Everything here only reads -
 no attempt, session, recent list or history is written - so a card never changes what its mode serves next, nor a
 rating. A guest gets the modes open to guests (the client's GUEST_MODES): the three of a signed-in player answer None
-for a guest. A mode with nothing to show (an empty database, no mistake due) is left out, and its card shows the emblem.
+for a guest. A mode with nothing to show (an empty database, no mistake due) is left out, and its card shows the emblem;
+so is a mode whose stored row does not replay (no moves, an illegal first move) - logged, the other cards still come.
 Data: the puzzles, puzzle_themes, defense_drills and personal_puzzles tables, the generator's seed table
 (data/drills/seeds.json). Route - GET /api/v1/puzzles/previews (src/api/puzzles.py).
 """
 
+import asyncio
 import datetime as dt
+import logging
 import random
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -35,6 +38,8 @@ from src.models.user import User
 from src.services import defense_drills, generated_drills, personal_puzzles
 from src.services.puzzles import PuzzleError, Solver, daily_puzzle, demo_puzzles, goal_clause, showcase_order, solver_color
 from src.services.themes import THEMES
+
+logger = logging.getLogger(__name__)
 
 # The technique whose showcase the "Techniques" card shows: the first of the path (the theme registry's order).
 PATH_FIRST_THEME = THEMES[0].code
@@ -95,7 +100,9 @@ async def _save_the_game(request: PreviewRequest) -> Preview | None:
 async def _generated_drill(request: PreviewRequest) -> Preview | None:
     if not isinstance(request.solver, User):
         return None
-    drill = generated_drills.random_drill(DRILL_LEVEL, request.rng)
+    # Building a mate in two searches the position (up to ~15 ms): off the event loop. The request's own Random is not
+    # shared with another thread.
+    drill = await asyncio.to_thread(generated_drills.random_drill, DRILL_LEVEL, request.rng)
     return {"fen": drill.fen, "color": _side_to_move(drill.fen)}
 
 
@@ -138,6 +145,11 @@ async def hub_previews(db: AsyncSession, solver: Solver, *, day: dt.date,
             preview = await build(request)
         except PuzzleError:
             continue  # nothing to show (no puzzle, no usable seed): the card keeps its emblem
+        except (ValueError, IndexError) as exc:
+            # A stored row that does not replay (no moves, an illegal first move): this card keeps its emblem and the
+            # others still come; the log names the mode so the row can be found.
+            logger.warning("Puzzle card preview skipped (%s): %s", mode, exc)
+            continue
         if preview is not None:
             previews[mode] = preview
     return previews

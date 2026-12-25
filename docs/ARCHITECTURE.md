@@ -587,14 +587,17 @@ For each section: what it does → files → where the data comes from → how i
   lives in Redis under it, and nothing of a guest is written to the database (no rating, attempts or progress).
 - **The puzzle page's mode cards** (task 48.31, step 8): before the first puzzle the page lists its modes as cards
   (`components/puzzles/PuzzleModeCard.tsx`), and each mode that serves positions shows one it really serves, from the side
-  that solves it: `GET /puzzles/previews` (`src/services/puzzle_previews.py`, a registry by mode code) gives the daily puzzle
-  after the opponent's first move, the showcase of the path's first technique (`demo_puzzles`), the draw showcase "Save the
-  game" serves (`goal_clause`), a generator exercise at level 1 new on every visit (`generated_drills.random_drill`), a
-  "What is threatened?" drill at the player's stage (`defense_drills.preview`) and the player's next mistake due. The route
-  only reads - no attempt, session, recent list or history is written - and a guest gets the guest modes'. "By rating" and
-  "Timed" show their emblem (every choice of their puzzle starts an attempt). Each card names what choosing does ("Start"
-  or "Open", `MODE_ACTIONS` in `puzzleModes.ts`, the same table `chooseMode` follows), and the column of the cards widens
-  from the board's width to up to 760 px, two cards to a row beside the side panel.
+  that solves it: `GET /puzzles/previews` (`src/services/puzzle_previews.py`, a registry by mode code) gives the daily
+  puzzle after the opponent's first move, the showcase of the path's first technique (`demo_puzzles`), the draw showcase
+  "Save the game" serves (`goal_clause`), a generator exercise at level 1 new on every visit
+  (`generated_drills.random_drill`), a "What is threatened?" drill at the player's stage (`defense_drills.preview`) and
+  the player's next mistake due. The route only reads - no attempt, session, recent list or history is written - and a
+  guest gets the guest modes'; a stored row that does not replay costs only its own card (logged). The client asks each
+  time the cards come into view (not while a puzzle is on the board), so "My mistakes" shows the mistake due now, and a
+  position that does not draw keeps the emblem. "By rating" and "Timed" show their emblem (every choice of their puzzle
+  starts an attempt). Each card names what choosing does ("Start" or "Open", `MODE_ACTIONS` in `puzzleModes.ts`, the same
+  table `chooseMode` follows), and the column of the cards widens from the board's width to up to 760 px, two cards to a
+  row beside the side panel.
 - **Own mistakes** (`personal_puzzles.py`): from the review of one's own games, with repetition after 1, 3, 7 and 21
   days.
 - **Defence** (`defense_drills.py`), **generator exercises** (`drill_generator.py`, `generated_drills.py` — positions

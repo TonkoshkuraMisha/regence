@@ -9,12 +9,14 @@
 // of its section). A trainer's drill may mark squares on its diagram and have no kings (MiniDiagram's DiagramMarks); a
 // drill whose task has no position shows its emblem in the diagram's place, and a position still loading leaves that
 // place empty (DiagramSlot), so every card of a grid keeps one shape (task 48.31, step 7: the trainers list). PositionMedia
-// is that diagram place alone, for a card that is not a link: the puzzle page's mode cards (puzzles/PuzzleModeCard.tsx).
+// is that diagram place alone, for a card that is not a link: the puzzle page's mode cards (puzzles/PuzzleModeCard.tsx);
+// a position that does not draw gets the emblem (or the empty place) too, so a bad answer never collapses a card.
 
+import {useMemo} from 'react';
 import type {ReactNode} from 'react';
 import {buttonClasses} from './Button';
 import {Card} from './Card';
-import {DiagramSlot, MiniDiagram} from './MiniDiagram';
+import {DiagramSlot, drawsPosition, MiniDiagram} from './MiniDiagram';
 import type {DiagramMarks, DiagramOrientation} from './MiniDiagram';
 
 /** The diagram's side in pixels: large enough to read the position, small enough for three cards in a row. */
@@ -34,9 +36,14 @@ interface PositionMediaProps {
     marks?: DiagramMarks;
 }
 
-/** A card's diagram place: the position's mini diagram, else the emblem, else the place kept empty. */
+/**
+ * A card's diagram place: the position's mini diagram, else the emblem, else the place kept empty - also for a position
+ * that does not draw, so a bad answer never collapses the card.
+ */
 export function PositionMedia({fen, emblem, orientation = 'white', marks}: PositionMediaProps) {
-    return fen !== undefined
+    const kingless = marks?.kingless ?? false;
+    const drawn = useMemo(() => fen !== undefined && drawsPosition(fen, kingless), [fen, kingless]);
+    return drawn && fen !== undefined
         ? <MiniDiagram fen={fen} size={POSITION_CARD_DIAGRAM_PX} orientation={orientation} {...marks}/>
         : <DiagramSlot size={POSITION_CARD_DIAGRAM_PX}>{emblem}</DiagramSlot>;
 }

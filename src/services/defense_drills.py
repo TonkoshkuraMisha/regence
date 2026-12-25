@@ -391,7 +391,7 @@ async def preview(db: AsyncSession, user: User, kind: str) -> DefenseDrill | Non
     at_stage = await pick_random(db, query.where(DefenseDrill.stage == stage), DefenseDrill.id)
     if at_stage is not None:
         return at_stage
-    any_stage = await pick_random(db, query, DefenseDrill.id)
+    any_stage = await pick_random(db, query, DefenseDrill.id)  # (named: in a return mypy reads the row type as optional)
     return any_stage
 
 

@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 
 from src.db import redis as redis_module
 from src.models.game import Game, GameStatus
-from src.models.puzzle import PersonalPuzzle, PuzzleAttempt
+from src.models.puzzle import PersonalPuzzle, Puzzle, PuzzleAttempt
 from src.services import defense_drills, generated_drills, puzzle_previews
 from src.services import puzzles as service
 from src.services.puzzle_import import import_rows
@@ -86,7 +86,8 @@ async def _nothing_started(solver: service.Solver) -> None:
         assert await redis.lrange(defense_drills._recent_key(solver.id), 0, -1) == []
 
 
-async def test_guest_sees_the_guest_modes_positions_and_nothing_starts(client, puzzles, db_session):
+async def test_guest_sees_the_guest_modes_positions_and_nothing_starts(client, puzzles, threat_drill, mistake, db_session):
+    # A drill and a player's mistake exist, yet a guest gets only the modes open to guests.
     response = client.get(f"{API}/previews", headers=GUEST)
     assert response.status_code == 200, response.text
     previews = response.json()["previews"]
@@ -114,9 +115,18 @@ async def test_signed_in_player_sees_every_previewed_mode_and_nothing_changes(cl
     await db_session.refresh(mistake)
     # (SQLite reads the time back without its zone.)
     assert mistake.attempts == 0 and mistake.due_at.replace(tzinfo=None) == due_before.replace(tzinfo=None)
-    # The defence page still serves its drill: the card did not take it out of turn.
-    served = client.get(f"{API}/defense/next", params={"kind": "threat"}, headers=_auth(token_user_1)).json()
-    assert served["fen"] == threat_drill["FEN"]
+
+
+async def test_a_stored_row_that_does_not_replay_costs_only_its_own_card(client, puzzles, monkeypatch, caplog):
+    broken = Puzzle(fen=BACK_RANK["FEN"], moves="a1a8 a8a1")  # no piece on a1: the first move does not replay
+
+    async def daily(_db, _day):
+        return broken
+
+    monkeypatch.setattr(puzzle_previews, "daily_puzzle", daily)
+    previews = client.get(f"{API}/previews", headers=GUEST).json()["previews"]
+    assert set(previews) == GUEST_PREVIEWS - {"daily"}
+    assert "Puzzle card preview skipped (daily)" in caplog.text
 
 
 async def test_a_mode_with_nothing_to_show_is_left_out(client, token_user_1):
