@@ -3,7 +3,7 @@ Task 39.178 on a real PostgreSQL: the mistakes a player made after a historical 
 whatever order the reviews finish in and however many workers review at once (src/services/bots/memory.py,
 record_rival_errors). Two reviews of one game at once count it once: the second claim of bot_rival_error_games waits for
 the first transaction and then does nothing, or counts once if the first rolled back - shown step by step with the wait
-read from pg_stat_activity, and with two plain parallel calls. Two reviews of two games at once lose neither count: the
+seen through tests/lock_probe.py, and with two plain parallel calls. Two reviews of two games at once lose neither count: the
 increments are atomic, where `row.errors += 1` let one overwrite the other.
 """
 
@@ -13,7 +13,7 @@ import os
 
 import chess
 import pytest
-from sqlalchemy import insert, select, text
+from sqlalchemy import insert, select
 
 from src.api import bots
 from src.models.bot_memory import BotRival, BotRivalErrorGame, BotRivalStat
@@ -21,13 +21,7 @@ from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services.bots import BOT_INSTANCES, memory
 from src.services.bots.base import normalize_fen_key
-
-# How often and how long the test looks for the second review's lock wait: at most 10 s, far above the milliseconds it
-# takes, so a slow runner still sees it.
-WAIT_POLLS = 200
-WAIT_POLL_S = 0.05
-# Sessions of this database waiting for a lock (the second review's claim queued behind the first transaction's row).
-LOCK_WAITERS = text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+from tests.lock_probe import another_waits_on_a_lock
 
 pytestmark = [
     pytest.mark.integration,
@@ -96,14 +90,8 @@ async def _second_review_behind_a_held_claim(pg, game_id: int, end) -> int:
     async with pg() as holder:
         await holder.execute(insert(BotRivalErrorGame).values(game_id=game_id))
         second = asyncio.create_task(_record(pg, game_id))
-        waiting = 0
-        async with pg() as probe:
-            for _ in range(WAIT_POLLS):
-                waiting = await probe.scalar(LOCK_WAITERS)
-                if waiting or second.done():
-                    break
-                await asyncio.sleep(WAIT_POLL_S)
-        assert waiting == 1 and not second.done()      # the second claim waits for the first transaction
+        waited = await another_waits_on_a_lock(pg)
+        assert waited and not second.done()      # the second claim waits for the first transaction
         await end(holder)
     return await second
 
