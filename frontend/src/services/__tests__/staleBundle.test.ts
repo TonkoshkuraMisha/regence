@@ -53,6 +53,7 @@ describe('who reloads (task 39.176)', () => {
         // Not prevented, Vite rethrows the error: the import rejects with it and never resolves with no module.
         expect(event.defaultPrevented).toBe(false);
         expect(reload).not.toHaveBeenCalled();
+        expect(sessionStorage.length).toBe(0);   // no reload attempted by any path: the guard writes before reloading
     });
 
     it('a failed import nobody handled reloads once within the guard; another unhandled error does not', () => {

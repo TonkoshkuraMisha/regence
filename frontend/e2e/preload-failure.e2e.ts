@@ -32,8 +32,8 @@ test('a failed preload of the sign-in window leaves a guest\'s page as it is, an
     expect(loads).toBe(1);
     expect(await page.evaluate(() => (window as Window & { e2eMarker?: string }).e2eMarker)).toBe('kept');
 
-    await page.getByLabel('Log in').click();
-    await expect(page.locator('[role="dialog"]')).toBeVisible();
+    await page.getByRole('banner').getByRole('button', {name: 'Log in'}).click();
+    await expect(page.getByRole('dialog', {name: 'Log in to regence'})).toBeVisible();
     await expect(page.locator('#auth-password')).toBeVisible();      // the sign-in form, not the window's error
     await expect(page.getByTestId('window-error')).toHaveCount(0);
     expect(requests).toBe(2);
