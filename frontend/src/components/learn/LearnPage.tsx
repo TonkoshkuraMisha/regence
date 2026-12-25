@@ -65,6 +65,7 @@ const SCHOOL_CARDS: ({ id: string; to: string; title: MessageKey; glyph: GlyphNa
     {id: 'classics', to: '/learn/classics', title: 'classics.title', countText: 'classics.card', count: CLASSIC_IDS.length, glyph: 'scroll'},
     {id: 'guess', to: '/guess', title: 'guess.title', text: 'guess.fromLearn', glyph: 'thought'},
     {id: 'explorer', to: '/tools', title: 'explorer.title', text: 'explorer.card', glyph: 'compass'},
+    {id: 'glossary', to: '/learn/glossary', title: 'glossaryPage.title', text: 'glossaryPage.card', glyph: 'tags'},
 ];
 
 /** One lesson as a position card: its first position, the exam result as the caption, "Completed" and the action's label. */

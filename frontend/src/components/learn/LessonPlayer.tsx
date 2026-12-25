@@ -2,6 +2,8 @@
 // School lesson player (task 14.1): lesson steps (an explanation, a demonstration, "find the move", a multiple-choice question), then
 // an exam of control questions. A question counts in the exam if it was answered on the first attempt.
 // The player does not go to the network: the lesson (Lesson, content/lessons/format.ts) comes from LearnPage.tsx, progress is reported by onStep and onFinish.
+// Under a step stand the glossary terms the lesson teaches (LessonTerms.tsx, content/glossary.ts), each opening in place; not in
+// the exam.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
@@ -12,6 +14,7 @@ import {localized} from '../../content/lessons';
 import type {ChoiceStep, DemoAction, FindMoveStep, Lesson, QuestionStep, Step} from '../../content/lessons/format';
 import {buttonClasses} from '../ui/Button';
 import {uciMove, uciSquares} from '../../services/uci';
+import {LessonTerms} from './LessonTerms';
 
 /** Pause (ms) after a move in a "demonstration": the move can be seen before the next action goes. */
 export const DEMO_MOVE_MS = 600;
@@ -366,6 +369,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                         {isLastStep ? t('learn.finish') : t('learn.next')}
                     </button>
                 </div>
+                {phase === 'steps' && <LessonTerms lessonId={lesson.id}/>}
             </div>
         </div>
     );
