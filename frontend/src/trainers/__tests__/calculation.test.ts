@@ -1,4 +1,6 @@
 // Calculation and attention (task 19.7): checks and captures, the exchange outcome, distances, the square rule, position evaluation.
+// A distance question never asks for the square the piece stands on, and the questions that were sound keep their squares
+// (task 39.184).
 
 import {describe, expect, it} from 'vitest';
 import {Chess} from 'chess.js';
@@ -6,6 +8,7 @@ import {
     captureGain, checksAndCaptures, distanceQuestion, evalVerdict, exchangeVerdict, kingCatchesPawn, kingDistance, knightDistance,
     squareFen, squareQuestion,
 } from '../calculation';
+import {rng} from '../vision';
 
 /**
  * An independent check of the square rule by brute-forcing the race: White has only a pawn (goes forward, from the 2nd — at once two
@@ -86,8 +89,31 @@ describe('distances and the square rule', () => {
         expect(kingDistance('a1', 'h8')).toBe(7);
         for (let i = 0; i < 50; i++) {
             const q = distanceQuestion(3, i);
-            expect(q.answer).toBeGreaterThanOrEqual(q.piece === 'k' ? 0 : 1);
+            expect(q.answer).toBeGreaterThanOrEqual(1);
         }
+    });
+
+    it('a distance question never asks for the square the piece stands on (task 39.184)', () => {
+        for (let seed = 1; seed <= 40; seed++) {
+            for (let i = 0; i < 50; i++) {
+                const q = distanceQuestion(seed, i);
+                expect(q.from, `seed ${seed}, question ${i}`).not.toBe(q.to);
+                expect(q.answer).toBe(q.piece === 'n' ? knightDistance(q.from, q.to) : kingDistance(q.from, q.to));
+            }
+        }
+    });
+
+    it('every question that was sound before task 39.184 keeps its piece and squares', () => {
+        let sound = 0;
+        for (let seed = 1; seed <= 40; seed++) {
+            for (let i = 0; i < 50; i++) {
+                const before = previousDistanceQuestion(seed, i);
+                if (before.from === before.to) continue;
+                sound += 1;
+                expect(distanceQuestion(seed, i), `seed ${seed}, question ${i}`).toEqual(before);
+            }
+        }
+        expect(sound).toBeGreaterThan(1900);
     });
 
     it('the square rule: a king in the square catches up; a pawn move shifts the square; a pawn from the 2nd moves two squares', () => {
@@ -118,3 +144,16 @@ describe('distances and the square rule', () => {
         expect(evalVerdict(100)).toBeNull();
     });
 });
+
+/** The distance question as it was drawn before task 39.184, when a king could be asked for its own square. */
+function previousDistanceQuestion(seed: number, index: number) {
+    const next = rng(seed * 131 + index * 17 + 5);
+    const square = () => `${'abcdefgh'[Math.floor(next() * 8)]}${Math.floor(next() * 8) + 1}`;
+    const piece = next() < 0.6 ? 'n' : 'k';
+    let from = square();
+    let to = square();
+    while (to === from) to = square();
+    if (piece === 'n') return {piece, from, to, answer: knightDistance(from, to)};
+    from = square();
+    return {piece, from, to, answer: kingDistance(from, to)};
+}

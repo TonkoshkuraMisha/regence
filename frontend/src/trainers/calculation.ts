@@ -141,7 +141,10 @@ export function distanceQuestion(seed: number, index: number): DistanceQuestion 
     let to = square();
     while (to === from) to = square();
     if (piece === 'n') return {piece, from, to, answer: knightDistance(from, to)};
+    // The king's square is a draw of its own; a draw onto the target is drawn again (task 39.184: the king could be asked
+    // for the square it stands on, the answer 0), so every question that was sound keeps its squares.
     from = square();
+    while (from === to) from = square();
     return {piece, from, to, answer: kingDistance(from, to)};
 }
 
