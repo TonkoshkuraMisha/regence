@@ -2201,6 +2201,7 @@ export const uk: Messages = {
         theme: 'Тема',
         allThemes: 'Будь-яка тема',
         start: 'Почати',
+        open: 'Відкрити',
         next: 'Наступна задача',
         hint: 'Підказка',
         hintPiece: 'Ходить підсвічена фігура.',

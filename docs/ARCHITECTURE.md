@@ -585,6 +585,19 @@ For each section: what it does → files → where the data comes from → how i
   23.7) solves by rating, the daily puzzle and theme training without an account: the browser sends a random id
   (`X-Guest-Id`, `frontend/src/services/guestId.ts`; `get_user_or_guest_id` in `src/api/deps.py`), the active puzzle
   lives in Redis under it, and nothing of a guest is written to the database (no rating, attempts or progress).
+- **The puzzle page's mode cards** (task 48.31, step 8): before the first puzzle the page lists its modes as cards
+  (`components/puzzles/PuzzleModeCard.tsx`), and each mode that serves positions shows one it really serves, from the side
+  that solves it: `GET /puzzles/previews` (`src/services/puzzle_previews.py`, a registry by mode code) gives the daily
+  puzzle after the opponent's first move, the showcase of the path's first technique (`demo_puzzles`), the draw showcase
+  "Save the game" serves (`goal_clause`), a generator exercise at level 1 new on every visit
+  (`generated_drills.random_drill`), a "What is threatened?" drill at the player's stage (`defense_drills.preview`) and
+  the player's next mistake due. The route only reads - no attempt, session, recent list or history is written - and a
+  guest gets the guest modes'; a stored row that does not replay costs only its own card (logged). The client asks each
+  time the cards come into view (not while a puzzle is on the board), so "My mistakes" shows the mistake due now, and a
+  position that does not draw keeps the emblem. "By rating" and "Timed" show their emblem (every choice of their puzzle
+  starts an attempt). Each card names what choosing does ("Start" or "Open", `MODE_ACTIONS` in `puzzleModes.ts`, the same
+  table `chooseMode` follows), and the column of the cards widens from the board's width to up to 760 px, two cards to a
+  row beside the side panel.
 - **Own mistakes** (`personal_puzzles.py`): from the review of one's own games, with repetition after 1, 3, 7 and 21
   days.
 - **Defence** (`defense_drills.py`), **generator exercises** (`drill_generator.py`, `generated_drills.py` — positions
@@ -1145,7 +1158,7 @@ components is the `/design` page (it is not in the menu).
 | `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). `beside` puts a slot right next to the heading, read with it: the section's progress bar. |
 | `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `media` a picture stands on the left of the text (a position diagram). `compactOnPhone`: on a phone, no icon and three lines of the description, so section cards can stand two to a row (the trainers list). `headingLevel={2}` for a page's main card right under the page title. |
 | `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. Every square spans the same whole number of device pixels of the player's screen, and so does the frame (`ui/boardGeometry.ts`, `hooks/useDevicePixelRatio.ts`): at a fractional size the browser paints neighbouring squares a pixel apart. A trainer's board may pass `kingless` (a well-formed placement without kings is drawn) and the squares its own board marks (`highlights`, `dots`, `stars`), drawn with the boards' own marks under the pieces (`ui/squareMarks.ts`, shared with `PuzzleBoard` and the coordinate board). `DiagramSlot` holds a diagram's exact place without a position. |
-| `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. Without a position it shows an `emblem` in the diagram's place, or that place empty while the position loads. |
+| `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. Without a position it shows an `emblem` in the diagram's place, or that place empty while the position loads. `PositionMedia` is that diagram place alone, for a card that is a button (the puzzle page's mode cards). |
 | `Button`, `ButtonLink` | Actions. `primary` — **one** main action per screen; `secondary` — ordinary ones; `ghost` — secondary ones; `danger` — irreversible ones. |
 | `SegmentedControl` | Modes and filters in a single row instead of a scatter of identical buttons. |
 | `Badge` | State: `success` — completed, `accent` — current/new, `danger` — closed/error, `neutral` — reference. |
@@ -1172,6 +1185,7 @@ components is the `/design` page (it is not in the menu).
 2. Puzzles (done): before the start — cards of all modes in the groups "Solve / Train / Your own games" with a
    description, the selected one is `hero` with a "Start" button; with a puzzle open — the same groups as
    `SegmentedControl` tabs; the rating chart has labeled axes. Groups and icons — `components/puzzles/puzzleModes.ts`.
+   Since task 48.31 (step 8) each card shows a position its mode serves or its emblem, and names its action.
 3. School and tournaments (done): school — the "Big course" `hero`, courses and trainers — `CardGrid` (the
    `SCHOOL_CARDS` list in `LearnPage.tsx`), a lesson course has a `ProgressBar`; tournaments — `PageHeader`, the
    "Arenas" and "Time machine" cards, "My tournaments" with a `Badge` of place or status and an `EmptyState`.
