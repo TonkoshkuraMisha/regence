@@ -115,6 +115,7 @@ line: **All lessons**, **All trainers**, **Support the project**. **Watch** and 
 | Community | Clubs and coaches | `/clubs` | Coaching clubs with homework |
 | Community | Feed, messages | `/feed`, `/messages` | Posts and private messages (not in kid mode) |
 | Help | Help | `/help` | Answers to common questions (a forgotten password or guardian code, reports, kid mode, your data); linked from "About" |
+| Help | Accessibility | `/accessibility` | The accessibility statement: what works (keyboard, screen readers, blindfold, contrast, not by colour alone, less motion), what does not yet, how to report a barrier; linked from "About" and "Help" |
 | Community | Support the project | `/support` | Voluntary support and the supporter's badge |
 | Tools | Analysis board | `/tools` | Analyse any position with the engine |
 | Tools | Games from other sites | `/import` | Import your lichess and chess.com games |
@@ -162,6 +163,9 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 - **Not by colour alone:** right and wrong answers in lessons, quizzes and trainers carry a tick or a cross besides
   green and red, and the coach's arrows differ by line as well as colour - the best move solid, the opponent's threat
   dashed, the idea dotted.
+- **Screen readers:** the board of a game and the boards of puzzles, lessons and trainers name every square with its
+  piece and read every move out; the game viewer reads each move as you page through it; a marked answer says "right answer" or "wrong answer". What works and what
+  does not yet is on the **Accessibility** page (`/accessibility`, linked from About and Help).
 - **← → ↑ ↓ / Home / End** page through the moves of the game.
 - **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
 - **Against a bot**: **Abort game** until your first move in any bot game - casual, ladder or tournament - it is not
