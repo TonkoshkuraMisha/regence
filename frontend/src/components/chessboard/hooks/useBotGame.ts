@@ -2,7 +2,8 @@
 // Bot game. It runs on the client: the browser keeps the position and clocks, the bot's move is requested from the server (/bots/move or
 // /bots/custom-move) with a retry on a temporary failure, the "thinking" pause follows the time the server sent. After
 // the game ends it is saved in full (/bots/save-game), and the server determines the result. Special games are also here: the club
-// ladder, a tournament game, a handicap. Server requests: POST /bots/move (a historical bot, by its id), POST
+// ladder, a tournament game, a handicap, a Chess960 game (a Shredder-FEN start: the board's rules are the Fischer ones,
+// chessboard/rules.ts, and the server reads the position the same way, task 48.35). Server requests: POST /bots/move (a historical bot, by its id), POST
 // /bots/custom-move (a workshop opponent: the id of a saved one or the sliders themselves), POST /bots/draw-offer (a draw
 // offer), POST /bots/save-game (saving; only for a signed-in player, a guest's game is not saved). The bot's remark
 // arrives as a botComments.* catalog key; the server sends no text. Saving responds with the game id in the archive,

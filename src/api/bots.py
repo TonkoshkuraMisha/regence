@@ -11,6 +11,8 @@ Bots (/bots): the catalogue of opponents, the bot's move, the reply to a draw of
   (bot_thinking_time_ms), the client keeps the pause and runs the bot's clock meanwhile: with the game's clock in the
   request the bot spends it the way people do in that time control and may, rarely, run out (src/services/bots/
   think_time.py, task 39.134); without one, a short pause (calculate_authentic_thinking_time_ms).
+* A Chess960 game is a Shredder-FEN position (game_engine.board_from_fen reads it as one, task 48.35): the bot moves,
+  castles and is saved by the Fischer rules, its moves in the server's notation (castling as king takes rook).
 * A game with a bot runs on the client and is saved in full after it ends (/save-game). For spectators every bot reply
   of a signed-in player also records the position in src/services/live_bot_games.py (listed by GET /watch/bot-games);
   the save takes the game off that list. The result is determined by the server,

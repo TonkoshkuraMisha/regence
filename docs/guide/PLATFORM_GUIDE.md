@@ -98,7 +98,7 @@ line: **All lessons**, **All trainers**, **Support the project**. **Watch** and 
 | Tournaments, with people | Tournaments by players | `/events` | Tournaments any player organises: lists, the wizard, the organiser's tools (once the site turns them on) |
 | Tournaments, with bots | Tournaments with bots | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
 | Tournaments, with bots | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
-| Other modes | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
+| Other modes | Chess960 | `/play/960` | Fischer random chess against a bot or a person, on the main board |
 | Other modes | Correspondence | `/correspondence` | Games with days per move (signed in) |
 | Other modes | Simultaneous exhibitions | `/simuls` | Host or join a simul (signed in) |
 | Other modes | Masters of the past | `/masters` | Play individual historical masters |
@@ -229,9 +229,12 @@ after a short pause, as before.
 
 ### 5.4 Chess960
 
-**Play → Chess960** (`/play/960`): against a bot, or a live game with a person by invitation. Castling: click the
-king, then the rook. A pawn that reaches the last rank asks which piece it becomes. Games against the bot are unrated
-and are not saved to your history; the page says so.
+Chess960 is played on the main board, like any other game: the same clocks, sounds, move list, premoves and
+navigation. **Play → Chess960** (`/play/960`) opens the New game window at the historical bots with the variant
+"Fischer random (960)" chosen; the same choice is in the bot panel for any bot, with an optional setup number
+(0-959, empty - a random one), and in an invitation by link for a game with a person. Castling: click the king, then
+the rook it castles with (dots show both squares). Games against a bot are unrated and are saved to your history like
+any bot game; a game with a person is rated like an ordinary one.
 
 ---
 
