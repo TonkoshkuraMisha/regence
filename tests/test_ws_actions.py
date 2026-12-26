@@ -416,6 +416,29 @@ async def test_draw_offer_after_game_ended_is_ignored(duo, monkeypatch):
     assert not socket.events("draw_offered") and not socket.codes()
 
 
+async def test_a_resent_game_action_after_the_end_gets_no_answer_and_changes_nothing(duo):
+    """
+    Task 39.188 (I2): the client sends a kept game action again on its next socket. If the first copy already ended the
+    game, every copy is ignored without an answer - no second game_over, no refusal shown, the result stays.
+    """
+    white, black, _ = duo
+    first = await _run(white, [{"action": "resign", "game_id": GID}])
+    assert len(first.events("game_over")) == 1
+    ended = await state_manager.get_game_state(GID)
+    assert ended["status"] != "in_progress"
+
+    resent = await _run(white, [
+        {"action": "resign", "game_id": GID}, {"action": "abort_game", "game_id": GID},
+        {"action": "claim_abandoned", "game_id": GID, "claim": "win"}, {"action": "offer_draw", "game_id": GID},
+        {"action": "decline_draw", "game_id": GID},
+    ])
+    answered = await _run(black, [{"action": "accept_draw", "game_id": GID}])
+    for socket in (resent, answered):
+        assert not socket.events("game_over") and not socket.events("match_found") and not socket.codes()
+    after = await state_manager.get_game_state(GID)
+    assert (after.get("result"), after.get("termination")) == (ended.get("result"), ended.get("termination"))
+
+
 # --- Rematch -------------------------------------------------------------------------------
 
 async def test_rematch_flow(duo):

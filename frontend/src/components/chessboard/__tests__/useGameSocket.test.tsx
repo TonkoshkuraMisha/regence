@@ -33,6 +33,7 @@ const socket = vi.hoisted(() => {
         setLiveGame: vi.fn(),
         isOnline: vi.fn(() => true),
         hasUnansweredMove: vi.fn((_gameId: number) => false),
+        hasKeptAction: vi.fn((_gameId: number, _action: string) => false),
         wasRefused: vi.fn((_commandId: unknown) => false),
     };
 });
@@ -239,6 +240,21 @@ describe('useGameSocket: game events', () => {
         expect(update(status('status.drawOffered'))).toBeNull();                 // the offer no longer stands
         const other = status('status.gameStartedBlack');
         expect(update(other)).toBe(other);                                       // any other line stays
+    });
+
+    it("the reconnect snapshot: an own offer it does not show is no longer 'sent', unless the socket still carries it (task 39.188)", async () => {
+        const {opts} = mount();
+        await flush();
+        const inProgress = {...MATCH, pgn: '1. e4 e5', fen: undefined, draw_offer_from: null};
+        const sent = status('status.drawOfferSent');
+        await emit('match_found', inProgress);
+        let update = opts.setDrawOfferStatus.mock.lastCall?.[0] as (prev: unknown) => unknown;
+        expect(update(sent)).toBeNull();                       // lost with a dead socket, or declined meanwhile
+        socket.hasKeptAction.mockImplementation((gameId: number, action: string) => gameId === 5 && action === 'offer_draw');
+        await emit('match_found', {...inProgress, state_version: 3});
+        update = opts.setDrawOfferStatus.mock.lastCall?.[0] as (prev: unknown) => unknown;
+        expect(update(sent)).toBe(sent);                       // sent again after this snapshot: still on its way
+        socket.hasKeptAction.mockImplementation(() => false);
     });
 
     it('match_found puts the game on the board: colour, clocks, players, position, draw offer', async () => {
