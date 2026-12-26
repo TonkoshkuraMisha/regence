@@ -1,10 +1,10 @@
 // --- FILE: frontend/src/components/chessboard/__tests__/gameSnapshot.test.ts ---
 // The pure rules of reading a server game snapshot (task 48.13): the version step, the clocks and their fallbacks, the
-// player bars, a draw offer still in force and the status a move leaves.
+// player bars, a draw offer still in force and the status a move or a reconnect snapshot leaves (task 39.188).
 
 import {describe, expect, it, vi} from 'vitest';
 import {
-    FALLBACK_BASE_TIME_MS, activePollStep, drawStatusAfterMove, eventPlayer, incomingDrawOffer, matchSnapshotStep, snapshotArena, snapshotClocks, snapshotPlayers,
+    FALLBACK_BASE_TIME_MS, activePollStep, drawStatusAfterMove, drawStatusAfterSnapshot, eventPlayer, ownDrawOffer, incomingDrawOffer, matchSnapshotStep, snapshotArena, snapshotClocks, snapshotPlayers,
     missedGameResult, pollDue, versionStep,
 } from '../gameSnapshot';
 import {status} from '../status';
@@ -142,6 +142,34 @@ describe('incomingDrawOffer', () => {
         expect(incomingDrawOffer({draw_offer_from: null, opponent_id: 2})).toBe(false);
         expect(incomingDrawOffer({opponent_id: 2})).toBe(false);
         expect(incomingDrawOffer({draw_offer_from: 2})).toBe(false);                     // no opponent named
+    });
+});
+
+describe('drawStatusAfterSnapshot (task 39.188)', () => {
+    const sent = status('status.drawOfferSent');
+    const offered = status('status.drawOffered');
+    const other = status('status.botAborted');
+    const OPPONENT = 22;
+
+    it("tells this player's own standing offer from the opponent's", () => {
+        expect(ownDrawOffer({opponent_id: OPPONENT, draw_offer_from: 11})).toBe(true);
+        expect(ownDrawOffer({opponent_id: OPPONENT, draw_offer_from: OPPONENT})).toBe(false);
+        expect(ownDrawOffer({opponent_id: OPPONENT, draw_offer_from: null})).toBe(false);
+    });
+
+    it('S4: an offer the snapshot does not show and the socket no longer carries is not shown as sent', () => {
+        expect(drawStatusAfterSnapshot(sent, {opponent_id: OPPONENT, draw_offer_from: null}, false)).toBeNull();
+    });
+
+    it('an offer the snapshot shows standing, or one still on its way, stays shown as sent', () => {
+        expect(drawStatusAfterSnapshot(sent, {opponent_id: OPPONENT, draw_offer_from: 11}, false)).toBe(sent);
+        expect(drawStatusAfterSnapshot(sent, {opponent_id: OPPONENT, draw_offer_from: null}, true)).toBe(sent);
+    });
+
+    it("S3: the opponent's offer line goes; any other line stays", () => {
+        expect(drawStatusAfterSnapshot(offered, {opponent_id: OPPONENT, draw_offer_from: null}, false)).toBeNull();
+        expect(drawStatusAfterSnapshot(other, {opponent_id: OPPONENT, draw_offer_from: null}, false)).toBe(other);
+        expect(drawStatusAfterSnapshot(null, {opponent_id: OPPONENT, draw_offer_from: null}, false)).toBeNull();
     });
 });
 

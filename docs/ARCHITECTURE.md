@@ -74,7 +74,13 @@ on any worker - not closing the last tab - is the disconnect the opponent and th
 `connection_manager.set_board`, Redis `presence:board:{uid}`, after a `BOARD_GRACE_S` grace); `WS_MAX_SOCKETS_*` bound all
 sockets and a board is never refused. A `make_move` is kept by the client until the server answers it (its `move_made`
 or `move_ack` by `command_id`, a refusal naming the game, a newer position, `game_over`) and goes out again on every new
-socket - the server applies a `command_id` once - so a move written into a half-open socket is not lost (task 39.67). A socket
+socket - the server applies a `command_id` once - so a move written into a half-open socket is not lost (task 39.67). The
+game actions of `gameSocket.KEPT_GAME_ACTIONS` are kept the same way until a frame the server did not send on its own (not
+a ping, nor the greeting, snapshot or drain warning of a connection) arrives on the socket they went out on (task 39.188):
+a resignation, an abort or a claim goes out again at once on the next socket (the server re-checks it and ignores one
+for a finished game), a draw offer or answer only after that socket's snapshot shows the same position with the offer
+still fitting - otherwise it is dropped and the snapshot shows the game; a `draw_offer_too_soon` for an offer sent again
+so is no error (its first copy was declined while the socket was dead). A socket
 that does not open within `WS_OPEN_TIMEOUT_MS` (10 s, the ticket request's limit too) after its ticket is given up and
 replaced like a refused one, so a handshake lost in a network switch never holds a queued move for minutes (task 39.186).
 
@@ -923,7 +929,8 @@ For each section: what it does → files → where the data comes from → how i
   shows) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
   is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a
   caught error through `services/renderErrors.ts`. An optional block in a chunk of its own (the "Club coach" cards of the
-  game result, which the board fetches as a game starts) is `components/ui/lazyOptional.tsx`: a chunk that fails to
+  game result, which the board fetches as a game starts; the board's X-ray layer, `xray/lazyXrayOverlay.ts`, fetched as
+  soon as an X-ray mode is on) is `components/ui/lazyOptional.tsx`: a chunk that fails to
   download leaves nothing in its place - as when the block's own request fails - and is reported the same way; an error
   in the block's code goes up to the page's boundary.
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
