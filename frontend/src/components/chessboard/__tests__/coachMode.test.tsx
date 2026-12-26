@@ -9,7 +9,7 @@ import {
 } from '../hooks/useCoachMode';
 import type {MoveCheck, UseCoachModeResult} from '../hooks/useCoachMode';
 import {CoachPanel} from '../CoachPanel';
-import {CoachArrowsOverlay, squareCenter} from '../CoachArrowsOverlay';
+import {COACH_ARROW_DASHES, CoachArrowsOverlay, squareCenter} from '../CoachArrowsOverlay';
 import {AuxBoard} from '../AuxBoard';
 import {setToken} from '../../../services/authToken';
 
@@ -311,6 +311,9 @@ describe('CoachArrowsOverlay', () => {
         const {container, rerender} = render(<CoachArrowsOverlay arrows={BLUNDER.coach!.arrows} flipped={false}/>);
         expect(screen.getByTestId('coach-arrow-threat')).toBeTruthy();
         expect(screen.getByTestId('coach-arrow-best')).toBeTruthy();
+        // The kinds differ by line as well as by colour (task 49.6): the threat dashed, the best move solid.
+        expect(screen.getByTestId('coach-arrow-threat').getAttribute('stroke-dasharray')).toBe(COACH_ARROW_DASHES.threat);
+        expect(screen.getByTestId('coach-arrow-best').getAttribute('stroke-dasharray')).toBeNull();
         rerender(<CoachArrowsOverlay arrows={[]} flipped={false}/>);
         expect(container.querySelector('svg')).toBeNull();
     });

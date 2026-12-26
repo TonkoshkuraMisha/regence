@@ -55,6 +55,7 @@ import {quietFailure} from '../../services/failures';
 import {COUNTDOWN_TICK_MS, countdownNow, secondsUntil} from '../../services/countdown';
 import {buttonClasses} from '../ui/Button';
 import {uciMove, uciSquares} from '../../services/uci';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 
 // The save mode is "Save the game" (27.9): a mixed set of puzzles with the goal "draw" (perpetual check, stalemate, fortress, equality).
 /** Goal of the "Save the game" training: a set of puzzles with the "draw" goal without hiding the theme name. */
@@ -882,7 +883,7 @@ export default function PuzzlesPage() {
                         <ul className="grid grid-cols-2 sm:grid-cols-3 gap-1 text-xs font-mono">
                             {profile.history.slice(0, 12).map((h, i) => (
                                 <li key={`${h.puzzle_id}-${i}`} className={h.solved ? 'text-emerald-400' : 'text-rose-400'}>
-                                    {h.solved ? '✓' : '✗'} {h.puzzle_rating} → {h.rating_after}
+                                    {VERDICT_GLYPH[h.solved ? 'right' : 'wrong']} {h.puzzle_rating} → {h.rating_after}
                                 </li>
                             ))}
                         </ul>

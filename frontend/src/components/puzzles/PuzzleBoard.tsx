@@ -43,6 +43,7 @@ import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 import {boardAxes, FILES, isDarkSquare, moveTargets} from '../chessboard/boardUtils';
 import {SQUARE_TINT_CLASS} from '../ui/squareMarks';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 
 /** Pieces offered on promotion, in display order. */
 const PROMOTIONS = ['q', 'r', 'b', 'n'] as const;
@@ -335,7 +336,7 @@ export function PuzzleBoard({
                             {mark?.square === square && (
                                 <span data-testid={mark.ok ? 'puzzle-mark-ok' : 'puzzle-mark-wrong'}
                                       className={`absolute top-0.5 right-0.5 w-5 h-5 rounded-full text-[12px] leading-5 text-center font-bold text-white z-20 ${mark.ok ? 'bg-emerald-600' : 'bg-rose-600'}`}>
-                                    {mark.ok ? '✓' : '✗'}
+                                    {VERDICT_GLYPH[mark.ok ? 'right' : 'wrong']}
                                 </span>
                             )}
                         </div>

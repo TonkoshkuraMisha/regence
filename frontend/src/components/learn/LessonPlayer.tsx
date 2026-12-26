@@ -15,6 +15,7 @@ import type {ChoiceStep, DemoAction, FindMoveStep, Lesson, QuestionStep, Step} f
 import {buttonClasses} from '../ui/Button';
 import {uciMove, uciSquares} from '../../services/uci';
 import {LessonTerms} from './LessonTerms';
+import {AnswerMark} from '../ui/AnswerMark';
 
 /** Pause (ms) after a move in a "demonstration": the move can be seen before the next action goes. */
 export const DEMO_MOVE_MS = 600;
@@ -338,7 +339,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                 {feedback && (
                     <p role="status" data-testid="lesson-feedback"
                        className={`text-sm p-2 rounded border ${feedback.ok ? 'border-emerald-600/60 bg-emerald-950/40 text-emerald-200' : 'border-rose-600/60 bg-rose-950/40 text-rose-200'}`}>
-                        {feedback.text}
+                        <AnswerMark verdict={feedback.ok ? 'right' : 'wrong'}/>{feedback.text}
                     </p>
                 )}
 
@@ -393,6 +394,7 @@ function ChoiceOptions({step, chosen, solved, onChoose}: {
                 return (
                     <button key={i} type="button" disabled={solved} onClick={() => onChoose(i)}
                             className={`text-left px-3 py-2 rounded-md border ${tone} disabled:cursor-default cursor-pointer`}>
+                        <AnswerMark verdict={picked ? (option.correct ? 'right' : 'wrong') : null}/>
                         {localized(option.text, language)}
                     </button>
                 );
