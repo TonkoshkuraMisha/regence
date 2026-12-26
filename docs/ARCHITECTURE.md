@@ -795,6 +795,14 @@ For each section: what it does → files → where the data comes from → how i
   20). A decision on a text also closes the other open reports about it, stamped with the same time, and an overturn
   overturns them with it (task 39.166). The statement carries the moderator's note; setting or removing the fair-play mark sends `fair_play_flag` with
   the note; a player files at most 20 reports a day (`too_many_reports`, task 36.5).
+- **Top boards and a player's games** (task 48.34, `arena_live.py`; routes `GET /arenas/{id}/boards` and
+  `GET /arenas/{id}/players/{username}`, client `arena/ArenaTopBoards.tsx` and `arena/ArenaPlayerCard.tsx`): under the
+  chat of a running arena, the `TOP_BOARDS` games in progress whose players stand highest (by the better score, then the
+  sum), each with its position, last move and both clocks read from the live game state in Redis; the page reads them
+  every 3 s over HTTP (a WebSocket watches one game per user), and a click spectates on the main board. A click on a
+  name in the table opens that player's games in the arena: opponent, colour, outcome, points, berserk. Kid mode: a game
+  with a child hidden from the viewer, or with a player the viewer blocked or who blocked them, is not among the boards;
+  the card of a hidden child is `arena_player_not_found`, and a hidden child as an opponent is masked like a table row.
 - **Tournament chat** (`arena_chat.py`, routes `GET`/`POST /arenas/{id}/chat`, client `arena/ArenaChat.tsx`): one
   conversation per arena (divisions share the root's), a Redis stream `arena_chat:{root}` of the last 100 lines for two
   days after the last one; the stream entry id is the line id and the poll cursor, so a late line is never skipped.

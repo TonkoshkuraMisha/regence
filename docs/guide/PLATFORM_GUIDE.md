@@ -364,7 +364,11 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   name as "#N". You may
   play another game while you are in an arena: the New game window and the pages of tournaments with bots then remind you
   that a game there pauses the arena (no new opponent comes until you are back) and offer the way back. Under the table (beside it on a wide screen, where it stays in view while the table scrolls) is the **tournament chat**: the participants write (a player the organiser
-  removed only reads), anyone signed in reads, and a line can be reported with its flag (it is off in kid mode).
+  removed only reads), anyone signed in reads, and a line can be reported with its flag (it is off in kid mode). Under the
+  chat of a running arena are its **top boards**: the leaders' games in progress, live, with both clocks; a click on a
+  board opens the game on the main board to watch. A click on a name in the table opens that player's **games in this
+  tournament**: each opponent with their rating, the colour, the result (a link to the game) and the points won, a
+  berserk game marked.
 - **Tournaments by players** (`/events`; the menu item and the card on `/tournaments` appear once the site turns the
   feature on): any signed-in player may organise an arena (20-180 minutes) or a Swiss (3-15 rounds) with the wizard at
   `/events/new` - presets first, then the format, who may play, the time control, the start and the rules, and a

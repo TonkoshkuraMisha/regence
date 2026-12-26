@@ -12,6 +12,8 @@
 // 'match', ConferenceMatches.tsx): instead of a table, the score and boards; there is no "Play": the round games start by themselves.
 // Data: services/arenas.ts, arenasApi (GET /api/v1/arenas, /arenas/current, /arenas/{id}; POST join, ready, remind,
 // leave-waiting); the whole arena state is computed by the server (src/services/arena.py), the client only shows and polls.
+// Beside the table (task 48.34): the tournament chat, the top boards of a running arena under it (ArenaTopBoards.tsx), then
+// the rules as short points (arenaRules.ts, task 48.33); a click on a name opens the player's games (ArenaPlayerCard.tsx).
 // Routes are App.tsx (loaded with them); the pieces other pages show (ArenaBanner, TournamentNowCard, ArenaPauseNotice, the name and
 // time line) are ArenaNow.tsx, in the board's first load. Entry is open to any registered player, with no strength thresholds.
 

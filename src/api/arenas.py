@@ -310,10 +310,10 @@ async def get_top_boards(arena_id: RowId, request: Request, db: AsyncSession = D
     """
     viewer_id = await optional_user_id(request, db)
     try:
-        arena = await service.get(db, arena_id)
+        await service.get(db, arena_id)          # arena_not_found; the answer names only what arena_live lets through
     except DomainError as exc:
         raise _http(exc) from None
-    return {"boards": await arena_live.top_boards(db, arena.id, viewer_id)}
+    return {"boards": await arena_live.top_boards(db, arena_id, viewer_id)}
 
 
 @router.get("/{arena_id}/players/{username}", response_model=None)
@@ -327,8 +327,8 @@ async def get_player_games(arena_id: RowId, request: Request,
     """
     viewer_id = await optional_user_id(request, db)
     try:
-        arena = await service.get(db, arena_id)
-        return await arena_live.player_games(db, arena.id, username, viewer_id)
+        await service.get(db, arena_id)          # arena_not_found; player_games masks a hidden child itself
+        return await arena_live.player_games(db, arena_id, username, viewer_id)
     except DomainError as exc:
         raise _http(exc) from None
 

@@ -51,7 +51,7 @@ function serve(boards: { current: object[] }, arena: object = ARENA) {
         calls.push(url);
         const body = url.includes('/boards') ? {boards: boards.current}
             : url.includes('/players/') ? GAMES
-                : url.includes('/chat') ? {}
+                : url.includes('/chat') ? {lines: [], can_write: false, kid_mode: false}
                     : arena;
         return {ok: true, status: 200, json: async () => body} as Response;
     }));
@@ -61,11 +61,14 @@ function serve(boards: { current: object[] }, arena: object = ARENA) {
 beforeEach(() => {
     setToken('jwt');
     vi.useFakeTimers({shouldAdvanceTime: true});
+    // A visible page: the boards poll and their clock tick only while it is (hooks/useTick.ts); jsdom reports hidden.
+    Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
 });
 afterEach(() => {
     setToken(null);
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    delete (document as {hidden?: boolean}).hidden;
 });
 
 describe('the top boards beside the table (task 48.34)', () => {
@@ -79,19 +82,19 @@ describe('the top boards beside the table (task 48.34)', () => {
             .toBeTruthy();
         expect(board).toHaveAccessibleName('Watch leader against rival');
         const [blackClock, whiteClock] = within(board).getAllByTestId('arena-top-board-clock');
-        expect(blackClock).toHaveTextContent('2:55');
-        expect(whiteClock).toHaveTextContent('2:50');
+        expect(blackClock).toHaveTextContent('02:55');
+        expect(whiteClock).toHaveTextContent('02:50');
 
         await act(async () => {
-            vi.advanceTimersByTime(2_100);       // black thinks: only their clock runs between two reads
+            await vi.advanceTimersByTimeAsync(2_100);       // black thinks: only their clock runs between two reads
         });
-        expect(within(board).getAllByTestId('arena-top-board-clock')[0]).toHaveTextContent(/2:5[23]/);
-        expect(within(board).getAllByTestId('arena-top-board-clock')[1]).toHaveTextContent('2:50');
+        expect(within(board).getAllByTestId('arena-top-board-clock')[0]).toHaveTextContent(/02:5[23]/);
+        expect(within(board).getAllByTestId('arena-top-board-clock')[1]).toHaveTextContent('02:50');
 
         const reads = calls.filter((url) => url.endsWith('/arenas/3/boards')).length;
         boards.current = [{...BOARD, game_id: 78, white: side('second', 60_000), black: side('third', 61_000)}];
         await act(async () => {
-            vi.advanceTimersByTime(BOARDS_POLL_MS);
+            await vi.advanceTimersByTimeAsync(BOARDS_POLL_MS);
         });
         expect(calls.filter((url) => url.endsWith('/arenas/3/boards')).length).toBeGreaterThan(reads);
         expect(await screen.findByRole('button', {name: 'Watch second against third'})).toBeInTheDocument();
@@ -130,7 +133,7 @@ describe('a click on a name opens the player\'s games (task 48.34)', () => {
         expect(card).toHaveAccessibleName('leader in this tournament');
         const rows = await within(card).findAllByTestId('arena-player-game');
         expect(rows.map((row) => row.textContent)).toEqual([
-            '1rival 1600○12', '2Hidden player●½1 ⚔', '3KingBot_C 2000○playing–']);
+            '1rival 1600○12', '2Hidden player●½1 ⚔', '3KingBot_C 🤖 2000○playing–']);
         expect(within(rows[0]).getByRole('link', {name: '1'})).toHaveAttribute('href', '/game/501');
         expect(calls.some((url) => url.endsWith('/arenas/3/players/leader'))).toBe(true);
 

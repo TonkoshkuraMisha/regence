@@ -35,13 +35,13 @@ export function ArenaTopBoards({arenaId, live}: ArenaTopBoardsProps) {
     const {t} = useI18n();
     const navigate = useNavigate();
     const [boards, setBoards] = useState<ArenaBoard[]>([]);
-    // When the latest answer came (performance.now): the clock of the side to move runs from it.
+    // When the latest answer came (Date.now): the clock of the side to move runs from it.
     const readAt = useRef(0);
     const [now, setNow] = useState(0);
 
     const load = useCallback(() => {
         arenasApi.boards(arenaId).then((answer) => {
-            readAt.current = performance.now();
+            readAt.current = Date.now();
             setNow(readAt.current);
             setBoards(answer.boards);
         }).catch(quietFailure('arena top boards'));
@@ -51,7 +51,7 @@ export function ArenaTopBoards({arenaId, live}: ArenaTopBoardsProps) {
         else setBoards([]);
     }, [live, load]);
     useTick(load, BOARDS_POLL_MS, live);
-    useTick(() => setNow(performance.now()), CLOCK_TICK_MS, live && boards.length > 0);
+    useTick(() => setNow(Date.now()), CLOCK_TICK_MS, live && boards.length > 0);
 
     if (!live || boards.length === 0) return null;
     const elapsed = Math.max(0, now - readAt.current);
@@ -93,9 +93,11 @@ function BoardSide({side, running, elapsed, t}: BoardSideProps) {
     const left = Math.max(0, side.time_ms - (running ? elapsed : 0));
     return (
         <span className="flex items-center justify-between gap-2 text-xs w-full" style={{maxWidth: BOARD_PX}}>
-            <span className="truncate text-boxwood">
-                {side.username}{side.bot && <> <BotMark size={12} label={t('common.botMark')}/></>}
-                <span className="text-boxwood/60"> {side.score}</span>
+            {/* A long name is cut, never the score after it. */}
+            <span className="flex items-center gap-1 min-w-0 text-boxwood">
+                <span className="truncate">{side.username}</span>
+                {side.bot && <BotMark size={12} label={t('common.botMark')}/>}
+                <span className="text-boxwood/60 shrink-0">{side.score}</span>
             </span>
             <span className={`tabular-nums ${running ? 'text-amber-200 font-semibold' : 'text-boxwood/70'}`}
                 data-testid="arena-top-board-clock">{formatTime(left)}</span>

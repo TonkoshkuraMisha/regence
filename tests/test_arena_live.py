@@ -83,10 +83,14 @@ async def test_the_top_boards_are_the_leaders_live_games(client, db_session, no_
     games = [await _pair(db_session, item, p[i], p[i + 1]) for i in (0, 2, 4, 6)]
     for user, score in zip(p[:8], (2, 0, 9, 1, 5, 5, 3, 3), strict=True):
         await _score(db_session, item, user, score)
-    # The game between p0 and p1 has a move: the board shows it and the side to move.
+    # The game between p0 and p1 has two moves: the board shows the latest and the side to move.
     state = await state_manager.get_game_state(games[0])
     done = await state_manager.process_atomic_move(game_id=games[0], user_id=int(state["white_id"]), command_id="m1",
                                                    move_str="e2e4", expected_version=int(state["state_version"]))
+    assert done["status"] == "success"
+    state = await state_manager.get_game_state(games[0])
+    done = await state_manager.process_atomic_move(game_id=games[0], user_id=int(state["black_id"]), command_id="m2",
+                                                   move_str="c7c5", expected_version=int(state["state_version"]))
     assert done["status"] == "success"
 
     answer = client.get(f"{API}/{item.id}/boards", headers=auth(p[8]))
@@ -102,8 +106,8 @@ async def test_the_top_boards_are_the_leaders_live_games(client, db_session, no_
     for user in p[2:8]:
         await _score(db_session, item, user, 0)
     moved = next(b for b in client.get(f"{API}/{item.id}/boards").json()["boards"] if b["game_id"] == games[0])
-    assert (moved["last_move"], moved["turn"]) == ("e2e4", "black")
-    assert moved["fen"].split(" ")[1] == "b" and moved["state_version"] >= 1
+    assert (moved["last_move"], moved["turn"]) == ("c7c5", "white")      # the latest move, white to move
+    assert moved["fen"].split(" ")[1] == "w" and moved["state_version"] >= 2
     assert client.get(f"{API}/999999/boards").status_code == 404
 
 
