@@ -39,7 +39,9 @@
 import type {OddsChoice} from '../odds';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {NavigateFunction} from 'react-router-dom';
-import {Chess} from 'chess.js';
+import {newRules, rulesFromServer} from '../rules';
+import type {GameVariant} from '../VariantPicker';
+import type {BoardRules, RulesMove} from '../rules';
 import {gameSocket} from '../../../services/gameSocket';
 import {listenAll} from '../../../services/socketListen';
 import {ACTION_EXPIRED_EVENT} from '../../../services/connectionState';
@@ -64,7 +66,6 @@ import type {GameStatus} from '../status';
 import {DRAW_OFFER_INCOMING, offerEventPlan} from '../offerEvents';
 import type {OfferEventType, OpponentGone, OpponentGoneFields} from '../offerEvents';
 import {serverErrorMessage} from '../../../services/apiErrors';
-import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
 import {quietFailure} from '../../../services/failures';
 import {useLater} from './useLater';
@@ -80,7 +81,6 @@ import type {BerserkState, GameEvent, RatingChange} from '../gameEvents';
 import {matchStart} from '../matchStart';
 import {watchStart} from '../watchStart';
 import {isWithdrawnSearch} from './useOwnLobbyChallenge';
-import type {Move} from 'chess.js';
 import type {RematchStatus} from '../GameControlsPanel';
 import type {ColorPref} from '../boardUtils';
 
@@ -129,6 +129,10 @@ export interface UseGameSocketOptions {
     myColorRef: React.MutableRefObject<'white' | 'black'>;
     /** id of someone else's game the player is watching; null means not a spectator. */
     spectatingGameId: number | null;
+    /** A correspondence game holds the board (task 48.36): the poll does not put one's live game over it, and a live game
+     *  the socket announces (a pairing, an accepted challenge, one in progress) takes the player to the main board, where
+     *  it is played - never under the correspondence game's controls. */
+    boardHeld?: boolean;
     /** Game state version on the server (grows with every move): stale snapshots are dropped by it. */
     stateVersionRef: React.MutableRefObject<number>;
     gameOverResult: string | null;
@@ -143,8 +147,8 @@ export interface UseGameSocketOptions {
     inviteColorPref: ColorPref;
     /** Handicap in a game by link (21.1): the server builds the position or time after the colours are assigned. */
     inviteOdds?: OddsChoice;
-    /** Variant of a game by link: ordinary chess or Fischer (21.3; 960 runs on a separate page). */
-    inviteVariant?: 'standard' | 'chess960';
+    /** Variant of a game by link: ordinary chess or Fischer (21.3; played on this board, task 48.35). */
+    inviteVariant?: GameVariant;
     /** Type of new games chosen by the player: rated or friendly. */
     ratedChoice: boolean;
     /** Type of the game currently on the board (comes from the server). */
@@ -152,8 +156,8 @@ export interface UseGameSocketOptions {
     /** "Hourglass clock" of the game on the board (21.1, the hourglass field from the server): the waiting side's clock grows while the mover thinks. */
     setHourglass: (on: boolean) => void;
 
-    setGame: (g: Chess) => void;
-    setHistory: (h: Move[]) => void;
+    setGame: (g: BoardRules) => void;
+    setHistory: (h: RulesMove[]) => void;
     setViewIndex: (i: number) => void;
     setGameId: (id: number | null) => void;
     setMyColor: (c: 'white' | 'black') => void;
@@ -188,23 +192,13 @@ export interface UseGameSocketOptions {
 const NO_BERSERK: BerserkState = {allowed: false, white: false, black: false};
 
 /**
- * The position of a server snapshot (match_found, spectate_started, move_made, a refused move) in chess.js: the PGN with its move
- * history, else the FEN. A Chess960 game gives only its pieces (displayFen) - chess.js refuses Shredder-FEN castling,
- * and the spectator's handler used to throw half-way (task 42.16). Null when nothing loads: the board keeps its position.
+ * The position of a server snapshot (match_found, spectate_started, move_made, a refused move): the PGN with its move
+ * history, else the FEN. A Fischer game (task 48.35) is known by its PGN's Variant header or its Shredder-FEN and plays
+ * by the Fischer rules (rules.ts) - with its whole history, for a player and a spectator alike. Null when nothing loads:
+ * the board keeps its position.
  */
-export function loadSnapshot(data: {pgn?: string; fen?: string | null}, chess960: boolean): Chess | null {
-    const attempt = (load: (game: Chess) => void): Chess | null => {
-        const game = new Chess();
-        try {
-            load(game);
-            return game;
-        } catch {
-            return null;
-        }
-    };
-    if (chess960) return data.fen ? attempt((game) => game.load(displayFen(data.fen as string))) : null;
-    const fromPgn = data.pgn ? attempt((game) => game.loadPgn(data.pgn as string)) : null;
-    return fromPgn ?? (data.fen ? attempt((game) => game.load(data.fen as string)) : null);
+export function loadSnapshot(data: {pgn?: string | null; fen?: string | null}): BoardRules | null {
+    return rulesFromServer(data);
 }
 
 /**
@@ -284,7 +278,7 @@ export interface UseGameSocketResult {
  * Works only for a signed-in player: without a token the connection is not opened, only the lobby lists are polled.
  */
 export function useGameSocket({
-    gameId, gameIdRef, myColorRef, spectatingGameId, stateVersionRef,
+    gameId, gameIdRef, myColorRef, spectatingGameId, boardHeld = false, stateVersionRef,
     gameOverResult, gameOverResultRef, activeBot, currentUsernameRef, inviteCode, navigate,
     effectiveWhiteBaseMinutes, effectiveIncSeconds, inviteColorPref, inviteOdds, inviteVariant = 'standard',
     ratedChoice, setIsRatedGame, setHourglass,
@@ -319,8 +313,6 @@ export function useGameSocket({
 
     // WebSocket handlers outlive a single render, so current values are read from refs.
     const spectatingRef = useRef<number | null>(spectatingGameId);
-    // Whether the watched game is a Chess960 one (spectate_started variant): its positions load without castling (42.16).
-    const spectatingChess960Ref = useRef(false);
     // The game this tab last asked to watch and has no answer for yet: its refusal is shown here, not in other tabs.
     const spectateAskedRef = useRef<number | null>(null);
     useEffect(() => {
@@ -458,10 +450,10 @@ export function useGameSocket({
 
     // The last position the server gave the board - every server position goes through showLivePosition. A refused move
     // without a position goes back to it (task 39.185); the board's own moves never change it (tryMove plays on a copy).
-    const lastServerGameRef = useRef<Chess | null>(null);
+    const lastServerGameRef = useRef<BoardRules | null>(null);
     // A server position becomes the live one on the board: the position, its move list and the view at the last move.
     // A caller that already has the move list passes it, so it is not computed twice on every move.
-    const showLivePosition = useCallback((position: Chess, moves: Move[] = position.history({verbose: true})) => {
+    const showLivePosition = useCallback((position: BoardRules, moves: RulesMove[] = position.history({verbose: true})) => {
         lastServerGameRef.current = position;
         setGame(position);
         setHistory(moves);
@@ -469,12 +461,11 @@ export function useGameSocket({
     }, [setGame, setHistory, setViewIndex]);
 
     // The watched game leaves the board (the server refused it, or the player starts a search): no game is watched, and
-    // the board is empty. The Chess960 mark goes too (it is read only while a game is watched).
+    // the board is empty.
     const clearWatchedGame = useCallback(() => {
         spectatingRef.current = null;
-        spectatingChess960Ref.current = false;
         setSpectatingGameId(null);
-        showLivePosition(new Chess());
+        showLivePosition(newRules(false));
     }, [setSpectatingGameId, showLivePosition]);
 
     /** Ends the game on screen: result, sound and statistics, once per game. */
@@ -500,21 +491,21 @@ export function useGameSocket({
     // A whole-game snapshot: a new game (start, rematch, accepted challenge) or restoring one's own game in progress
     // after a page reload. The position is taken from the server PGN (with move history), and from the FEN if parsing fails.
     // fromSocket: the snapshot is the WebSocket match_found (fresh, in order with the other events), not an HTTP answer.
+    // Read by the socket handler, which subscribes once.
+    const boardHeldRef = useRef(boardHeld);
+    boardHeldRef.current = boardHeld;
+
     const applyMatchFoundSnapshot = useCallback((data: GameEvent, fromSocket = false) => {
         if (!data) return;
         // Whether the snapshot applies, the game is new to the board or the shown move stays (gameSnapshot.ts,
-        // matchSnapshotStep); a Fischer Random game (21.3) runs on its own page.
+        // matchSnapshotStep). A Fischer Random game is played here too, by its own rules (loadSnapshot, task 48.35).
         const step = matchSnapshotStep(data, gameIdRef.current, stateVersionRef.current, (id) => gameSocket.hasUnansweredMove(id));
         if (step.kind === 'ignore') return;
-        if (step.kind === 'chess960') {
-            navigate('/play/960/live', {state: {match: data}});
-            return;
-        }
         const {gameId: incomingGid, version: ver, isNewMatch, keepBoard} = step;
         // The position: the PGN with its moves, else the FEN (loadSnapshot, the rule of the other snapshots); one that does not
         // load gives the starting position instead of throwing half-way through this handler (48.13 step 92). keepBoard:
         // the shown position stays - the move on it is on its way to the server.
-        const restoredGame = keepBoard ? new Chess() : (loadSnapshot(data, false) ?? new Chess());
+        const restoredGame = keepBoard ? newRules(false) : (loadSnapshot(data) ?? newRules(data.variant === 'chess960'));
         // The colour, the marks and the line under the board are matchStart's (matchStart.ts, 48.13 step 102).
         const start = matchStart(data, isNewMatch, restoredGame.history().length);
 
@@ -587,7 +578,7 @@ export function useGameSocket({
         } else {
             setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOffered') ? null : prev));
         }
-    }, [playAudio, navigate, later, gameIdRef, myColorRef, stateVersionRef, moveStartTime, forgetPreviousGame,
+    }, [playAudio, later, gameIdRef, myColorRef, stateVersionRef, moveStartTime, forgetPreviousGame,
         exitBotGame, resetLowTimeWarning, setGameId, setMyColor,
         setSpectatingGameId, setWhitePlayer, setBlackPlayer, setDrawOfferStatus, setHourglass, setIsRatedGame,
         setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode, showLivePosition, stopSearching]);
@@ -608,8 +599,7 @@ export function useGameSocket({
         applyEventClocks(data);
         moveStartTime.current = performance.now();
 
-        // One's own Chess960 game runs on its own page, so a 960 position here is a watched game (task 42.16).
-        const nextGame = loadSnapshot(data, spectatingRef.current !== null && spectatingChess960Ref.current);
+        const nextGame = loadSnapshot(data);
 
         if (nextGame) {
             const newHistory = nextGame.history({verbose: true});
@@ -642,6 +632,10 @@ export function useGameSocket({
         gameSocket.connect(token);
 
         const handleMatchFound = (data: GameEvent) => {
+            if (boardHeldRef.current) {
+                navigate('/');   // the main board there reads the game again (my-active, the socket's next snapshot)
+                return;
+            }
             applyMatchFoundSnapshot(data, true);
         };
 
@@ -763,8 +757,7 @@ export function useGameSocket({
             setWhiteTimeMs(start.whiteTimeMs);
             setBlackTimeMs(start.blackTimeMs);
 
-            spectatingChess960Ref.current = start.chess960;
-            const restored = loadSnapshot(data, start.chess960) ?? new Chess();
+            const restored = loadSnapshot(data) ?? newRules(start.chess960);
             showLivePosition(restored);
             setDrawOfferStatus(start.status);
             playAudio('start');
@@ -791,7 +784,7 @@ export function useGameSocket({
         // A position of one's own game from outside move_made - a refused move or a move_ack - checked by the caller
         // with isOwnGamePosition: the board, its history and the version the next move is sent with.
         const putServerPosition = (data: ServerPosition) => {
-            const synced = loadSnapshot(data, false);
+            const synced = loadSnapshot(data);
             if (synced) showLivePosition(synced);
             if (data.state_version != null) {
                 const ver = Number(data.state_version);
@@ -807,7 +800,7 @@ export function useGameSocket({
         const handleMoveAck = (data: ServerPosition) => {
             if (!isOwnGamePosition(data, gameIdRef.current, spectatingRef.current, stateVersionRef.current)) return;
             if (data.state_version == null || Number(data.state_version) <= stateVersionRef.current) return;
-            const synced = loadSnapshot(data, false);
+            const synced = loadSnapshot(data);
             if (!synced) return;
             showLivePosition(synced);
         };
@@ -902,7 +895,7 @@ export function useGameSocket({
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
         clearPremove, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
         setBlackPlayer, setDrawOfferStatus, setRematchStatus, setHourglass, setIsRatedGame,
-        setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
+        setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode, navigate]);
 
     // The page was opened by an invitation link /challenge/{code}: we accept the invitation (accept_invite) and remove
     // the code from the address. The action is sent 450 ms after the page opens; leaving the page earlier cancels it.
@@ -936,7 +929,7 @@ export function useGameSocket({
 
     // Polling the server: the WebSocket's safety net and the source of the lobby lists (useServerPoll.ts, step 81).
     useServerPoll({
-        activeBot, spectatingGameId, gameIdRef, stateVersionRef, gameOverResultRef, isSearchingRef, missingActivePollsRef,
+        activeBot, spectatingGameId, boardHeld, gameIdRef, stateVersionRef, gameOverResultRef, isSearchingRef, missingActivePollsRef,
         applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, setWhiteTimeMs, setBlackTimeMs,
         setQueuePlayers, setLiveGames,
     });

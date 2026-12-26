@@ -55,6 +55,8 @@ export interface ServerPollOptions {
     /** A bot game or a watched game is on: one's own game is not asked for then. */
     activeBot: BotOpponentId | null;
     spectatingGameId: number | null;
+    /** A correspondence game holds the board (task 48.36): one's own live game is not asked for and put over it. */
+    boardHeld?: boolean;
     gameIdRef: MutableRefObject<number | null>;
     stateVersionRef: MutableRefObject<number>;
     gameOverResultRef: MutableRefObject<string | null>;
@@ -71,7 +73,7 @@ export interface ServerPollOptions {
 }
 
 export function useServerPoll({
-    activeBot, spectatingGameId, gameIdRef, stateVersionRef, gameOverResultRef, isSearchingRef, missingActivePollsRef,
+    activeBot, spectatingGameId, boardHeld = false, gameIdRef, stateVersionRef, gameOverResultRef, isSearchingRef, missingActivePollsRef,
     applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, setWhiteTimeMs, setBlackTimeMs,
     setQueuePlayers, setLiveGames,
 }: ServerPollOptions): void {
@@ -103,7 +105,7 @@ export function useServerPoll({
             const token = getToken();
             try {
                 await withTimeLimit(POLL_TIMEOUT_MS, 'server poll: no answer in time', async (signal) => {
-                    if (activeDue && token && !activeBot && !spectatingGameId) {
+                    if (activeDue && token && !activeBot && !spectatingGameId && !boardHeld) {
                         lastActiveAt = now;
                         const askedFor = gameIdRef.current;
                         const askedAt = performance.now();
@@ -189,7 +191,7 @@ export function useServerPoll({
             document.removeEventListener('visibilitychange', onVisible);
             stopped.abort();
         };
-    }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, gameIdRef,
+    }, [activeBot, spectatingGameId, boardHeld, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, gameIdRef,
         stateVersionRef, gameOverResultRef, isSearchingRef, missingActivePollsRef, setWhiteTimeMs, setBlackTimeMs,
         setQueuePlayers, setLiveGames]);
 }

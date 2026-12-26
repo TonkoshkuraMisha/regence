@@ -20,7 +20,7 @@ export interface GameEvent extends SnapshotFields {
     fen?: string | null;
     pgn?: string;
     san?: string;
-    /** standard | chess960 (21.3): a 960 game runs on its own page. */
+    /** standard | chess960 (21.3): a 960 game is played on the main board too, by the Fischer rules (task 48.35). */
     variant?: string;
     is_rated?: boolean;
     hourglass?: boolean;

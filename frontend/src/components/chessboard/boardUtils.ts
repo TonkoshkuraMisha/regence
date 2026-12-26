@@ -5,7 +5,8 @@
 // can go to (step 34: one rule for the play board, the auxiliary board and the puzzle board), a square's shade (step 45), the position after a take-back (step 48), the side to move and the other colour (step 51). No server needed:
 // the chess rules are the chess.js library, the texts are the message catalog (board.* keys).
 
-import {Chess, type Move} from 'chess.js';
+import {copyRules, rulesForFen} from './rules';
+import type {BoardRules, RulesMove} from './rules';
 import {t} from '../../i18n';
 
 /** Files left to right and ranks top to bottom, as White sees them. */
@@ -31,7 +32,7 @@ export function letterColor(letter: string): 'white' | 'black' {
 }
 
 /** The side to move in a position, as a colour name (task 48.13, step 51: one rule instead of a dozen inline copies). */
-export function turnColor(position: Pick<Chess, 'turn'>): 'white' | 'black' {
+export function turnColor(position: Pick<BoardRules, 'turn'>): 'white' | 'black' {
     return letterColor(position.turn());
 }
 
@@ -45,7 +46,7 @@ export function otherColor(color: 'white' | 'black'): 'white' | 'black' {
  * reply goes too, so the turn comes back to the player (no second undo when the player's own move was the only one). A
  * copy - the given game is not changed.
  */
-export function takeBackPosition(source: Chess, botGame: boolean, myColor: 'white' | 'black'): Chess {
+export function takeBackPosition(source: BoardRules, botGame: boolean, myColor: 'white' | 'black'): BoardRules {
     const next = cloneChessInstance(source);
     next.undo();
     if (botGame && next.history().length > 0 && turnColor(next) !== myColor) next.undo();
@@ -57,10 +58,14 @@ export function isDarkSquare(square: string): boolean {
     return (FILES.indexOf(square[0]) + Number(square[1])) % 2 === 1;
 }
 
-/** The squares the piece on `square` can legally go to (the hint dots); none for an empty or invalid square. */
-export function moveTargets(position: Chess, square: string): Set<string> {
+/**
+ * The squares the piece on `square` can legally go to (the hint dots); none for an empty or invalid square. A Fischer
+ * castling move shows on both its squares: the king's own rook (how the server writes it) and the king's target.
+ */
+export function moveTargets(position: BoardRules, square: string): Set<string> {
     try {
-        return new Set(position.moves({square: square as never, verbose: true}).map((m) => m.to as string));
+        return new Set(position.moves({square: square as never, verbose: true})
+            .flatMap((m) => (m.castle ? [m.to, m.castle.kingTo] : [m.to]) as string[]));
     } catch {
         return new Set();
     }
@@ -135,7 +140,7 @@ export function winFor(color: 'white' | 'black'): '1-0' | '0-1' {
 }
 
 /** The result of a position where the game is over: mate - the side that gave it won, otherwise a draw. */
-export function finishedPositionResult(position: Chess): '1-0' | '0-1' | '1/2-1/2' {
+export function finishedPositionResult(position: BoardRules): '1-0' | '0-1' | '1/2-1/2' {
     if (!position.isCheckmate()) return '1/2-1/2';
     return winFor(otherColor(turnColor(position)));
 }
@@ -241,7 +246,7 @@ export const PIECE_VALUES: Record<string, number> = {p: 1, n: 3, b: 3, r: 5, q: 
  * looks captured, and in a game from a non-standard position the list is meaningless (Chessboard then does not show it).
  * whiteCapturedSymbols are the black pieces captured by White, and vice versa.
  */
-export function calculateMaterialBalance(boardState: ReturnType<Chess['board']>) {
+export function calculateMaterialBalance(boardState: ReturnType<BoardRules['board']>) {
     const startCounts: Record<string, number> = {p: 8, n: 2, b: 2, r: 2, q: 1};
     const currentWhite: Record<string, number> = {p: 0, n: 0, b: 0, r: 0, q: 0};
     const currentBlack: Record<string, number> = {p: 0, n: 0, b: 0, r: 0, q: 0};
@@ -284,27 +289,15 @@ export function calculateMaterialBalance(boardState: ReturnType<Chess['board']>)
     };
 }
 
-/**
- * Independent copy of the game. Copied via PGN to keep the move history (and the FEN header of a game with
- * a custom position); for a position without moves and headers the PGN is empty, then only the FEN is copied.
- */
-export function cloneChessInstance(source: Chess): Chess {
-    const copy = new Chess();
-    const currentPgn = source.pgn();
-    if (currentPgn) {
-        copy.loadPgn(currentPgn);
-    } else {
-        copy.load(source.fen());
-    }
-    return copy;
-}
+/** Independent copy of the game with its move history, of the same variant (rules.ts, copyRules). */
+export const cloneChessInstance = copyRules;
 
 /**
  * The move played on a copy of the game (48.13 step 94): the new position and the move, or null when the move is not
  * legal there. chess.js throws on an illegal move; a caller that took the move from the server or probes a promotion
  * gets null instead, so it is never interrupted half-way. The given game is not changed.
  */
-export function tryMove(source: Chess, move: string | {from: string; to: string; promotion?: string}): {next: Chess; move: Move} | null {
+export function tryMove(source: BoardRules, move: string | {from: string; to: string; promotion?: string}): {next: BoardRules; move: RulesMove} | null {
     const next = cloneChessInstance(source);
     try {
         return {next, move: next.move(move)};
@@ -316,18 +309,18 @@ export function tryMove(source: Chess, move: string | {from: string; to: string;
 export const STANDARD_START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 /** Starting position of the game if it is not the ordinary setup (from the FEN header in the PGN), otherwise null. */
-export function customStartFen(source: Chess): string | null {
+export function customStartFen(source: BoardRules): string | null {
     const fen = source.header().FEN;
     return fen && fen !== STANDARD_START_FEN ? fen : null;
 }
 
 /**
- * Validates a FEN by the same rules as the board (chess.js); returns an error text in the player's language or null.
+ * Validates a FEN by the same rules as the board (rules.ts: chess.js, or the Fischer rules for a Shredder-FEN); returns an error text in the player's language or null.
  * A position in which the game is already over (mate, stalemate, draw) is also rejected: there is nothing to play from it.
  */
 export function validateFen(fen: string): string | null {
     try {
-        const probe = new Chess(fen.trim());
+        const probe = rulesForFen(fen.trim());
         if (probe.isGameOver()) return t('board.fenGameOver');
         return null;
     } catch {

@@ -258,7 +258,9 @@ For each section: what it does → files → where the data comes from → how i
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
-  `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
+  `connection_manager.py`, `odds.py`, `chess960.py` (a setup by number, the archive replay of finished 960 games and their engine analysis; a 960 game itself -
+  live or with a bot - is played on the main board: the client's rules `components/chess960/chess960Rules.ts` behind the
+  board's rules interface `components/chessboard/rules.ts`, proved against python-chess vectors, task 48.35); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts` with its server poll `useServerPoll.ts`, the invitation link `useInviteLink.ts`
   and the pure rules it applies - `chessboard/gameSnapshot.ts`, `serverRefusal.ts`, `offerEvents.ts`, the plan of the opponent's
   offers and presence, `watchStart.ts`, what the start of watching a game sets on the board, and `matchStart.ts`, what a snapshot
@@ -280,7 +282,9 @@ For each section: what it does → files → where the data comes from → how i
   (`arena.ready`) and the page outlasts a moment without the server (`SEARCH_PATIENCE_TICKS`), a lobby search only
   pauses and joins again on `server_drain_ended` (`SEARCH_PAUSING_CODES`, `useGameSocket`, task 39.130), round tournaments wait
   with the next round, every player sees `ServerDrainBanner.tsx`; running games go on. CI fails an update that refuses
-  new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`). A planned stop of the whole site may also wait for
+  new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`); on the server each update is measured by
+  `scripts/deploy/handover_probe.py` (a probe of the API's own `/health` and a report of the drain's length, task 39.190,
+  recipe in `DEPLOY.md`). A planned stop of the whole site may also wait for
   the running games (`DEPLOY.md`, section 3). On SIGTERM the API refuses new connections at once (its launcher
   `src/serve.py`, task 39.138), the game sockets close with 1012 and the clients reconnect within 0.6 s (`gameSocket.ts`
   QUICK_RECONNECT_TO_MS, task 39.131); the restart of `web` drops them once more, and during a live game the client
@@ -339,7 +343,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Tests.** `game_state`, `game_moves_server`, `game_end_atomicity`, `game_end_reconciliation`, `disconnect_clock`,
   `timeouts_loop`, `multiworker`, `matchmaking_rules`, `rating_categories`, `casual_games`, `odds_pvp`,
   `chess960_pvp`, `ws_rate_limit`, `ws_db_sessions`, `arena_berserk_lag` (lag quota); browser —
-  `e2e/pvp-game.e2e.ts`. **Proofs (task 35.12):** `perft` (the rules library against the reference counts, standard
+  `e2e/pvp-game.e2e.ts`; the client's Chess960 rules against python-chess vectors - `chess960Rules.test.ts` (vectors from
+  `scripts/dev/make_chess960_vectors.py`, task 48.35). **Proofs (task 35.12):** `perft` (the rules library against the reference counts, standard
   and Chess960; the full set nightly - `.github/workflows/nightly.yml`) and the differential check that the server
   accepts exactly the legal moves; `golden_games` (every ending through the move path); `properties` (Hypothesis:
   random games, round-trips, clock, Elo, fuzzing); `integration/test_game_races` (two moves for one half-move, a
@@ -560,7 +565,12 @@ For each section: what it does → files → where the data comes from → how i
 - **Files.** `src/services/correspondence.py` (challenges, moves, the end, the deadline task), pure rules
   `correspondence_rules.py` (days per move, limits, colours, a move on the stored line, resignation and time), routes
   `src/api/correspondence.py`, tables `correspondence_challenges`, `correspondence_games`; client
-  `components/correspondence/` (`/correspondence`, `/correspondence/:id`), `services/correspondence.ts`.
+  `components/correspondence/` (the overview `/correspondence`), `services/correspondence.ts`. A game itself
+  (`/correspondence/:id`) is played on the main board (task 48.36): `Chessboard` with `correspondenceId`, the hook
+  `chessboard/hooks/useCorrespondenceGame.ts` (reads, polls every 15 s on the opponent's move, sends moves with their
+  ply; stale answers dropped by `correspondenceGame.ts`), `CorrespondenceControls` and `CorrespondenceSide` in place of
+  the live controls and the hall. Its player is in an own game against a person: no coach, x-ray or free-board tools;
+  a live game the socket announces takes the player to `/`.
 - **Not the live engine.** A correspondence game lives only in PostgreSQL: no Redis state, no clock in milliseconds,
   no WebSocket. A player may have up to `MAX_ACTIVE_GAMES` at once (a live game is one at a time,
   `matchmaker._ensure_not_in_game`). Each move is checked against the stored line and the number of moves the page
@@ -585,8 +595,10 @@ For each section: what it does → files → where the data comes from → how i
 - **Simultaneous exhibitions** (`src/services/simuls.py`, routes `src/api/simuls.py`, tables `simuls`,
   `simul_entries`; client `components/simuls/`, `/simuls`, `/simuls/:id`). Built on the same engine: a host opens a
   simul (2-30 boards, the host's colour), players join while it is open, the start creates one `correspondence_games`
-  row per player with `simul_id` and no deadline (`days_per_move` NULL), and the boards are played on the
-  correspondence game page. A board ends on the board, by resignation or by agreement (never on time); the simul is
+  row per player with `simul_id` and no deadline (`days_per_move` NULL), and the boards are played on the main
+  board like any correspondence game; beside it `chessboard/SimulBoards.tsx` shows every board of the simul live
+  (`GET /simuls/{id}` every 3 s; `simulBoardRules.ts`: the host's next board to move, and a newer position of the board
+  on screen makes it read its game at once). A board ends on the board, by resignation or by agreement (never on time); the simul is
   finished when its last board ends, the host's score is the sum over the boards. The host may end a running simul:
   every board still being played is drawn by adjudication (`POST /simuls/{id}/finish`, owner decision of 13.12.2026,
   task 45.17 B-6), so a vanished player cannot hold the host's only simul for good. One open or running simul per host;
@@ -1126,7 +1138,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `ladder.ts`, Fischer random chess — `chess960.ts`, exams — `exam.ts`); shared rules without the network also live
   here: the game date `gameDates.ts`, move numbering `moveNumbers.ts`; board keyboard —
   `chessboard/hooks/useBoardKeyboard.ts` (the main board and the puzzle boards), game chat — `chessboard/gameChat.ts`
-  (the main board and the 960 game); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
+  (the main board); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
   `content/` — educational content; `trainers/` — trainer logic.
 - `i18n/` — the message catalogs, the translation functions and the one date and number formatter (`format.ts`); a link
   may ask for a language (`?lang=uk`), and the tab title follows the page and the language

@@ -12,7 +12,8 @@
 // A tab that closes while it owns the queue clears it everywhere. Without BroadcastChannel each tab keeps its own.
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Chess} from 'chess.js';
+import {isChess960, rulesLike} from '../rules';
+import type {BoardRules} from '../rules';
 import {colorLetter, isPromotionMove, turnColor} from '../boardUtils';
 import type {PromotionPiece} from '../boardUtils';
 import type {SoundEventType} from '../../../services/soundEngine';
@@ -24,7 +25,7 @@ export interface Premove {
 }
 
 export interface UsePremovesOptions {
-    game: Chess;
+    game: BoardRules;
     myColor: 'white' | 'black';
     gameOverResult: string | null;
     /** -1 is the live position; any other value is history viewing, premoves are not executed. */
@@ -58,17 +59,29 @@ export const MAX_PREMOVES = 8;
 /**
  * Position "as if the premoves were already played": pieces are simply rearranged (without rules checking, which happens on execution),
  * castling moves the rook too, a promotion places the chosen piece. It is used to pick pieces for the next premoves
- * and to draw the board while the queue is non-empty.
+ * and to draw the board while the queue is non-empty. A Fischer castling premove is the king onto its own rook: the
+ * king goes to the g- or c-file and the rook beside it, to the f- or d-file (the rook on the king's side of it).
  */
-export function applyPremoves(game: Chess, premoves: Premove[]): Chess {
-    const view = new Chess(game.fen());
+export function applyPremoves(game: BoardRules, premoves: Premove[]): BoardRules {
+    const view = rulesLike(game, game.fen());
+    const chess960 = isChess960(game);
     for (const move of premoves) {
         const piece = view.get(move.from as never);
         if (!piece) continue;
+        const target = view.get(move.to as never);
+        if (chess960 && piece.type === 'k' && target?.type === 'r' && target.color === piece.color) {
+            const rank = move.from[1];
+            const kingSide = move.to > move.from;
+            view.remove(move.from as never);
+            view.remove(move.to as never);
+            view.put(piece, `${kingSide ? 'g' : 'c'}${rank}` as never);
+            view.put(target, `${kingSide ? 'f' : 'd'}${rank}` as never);
+            continue;
+        }
         view.remove(move.from as never);
         view.put(move.promotion ? {type: move.promotion, color: piece.color} : piece, move.to as never);
         const fileShift = move.to.charCodeAt(0) - move.from.charCodeAt(0);
-        if (piece.type === 'k' && Math.abs(fileShift) === 2) {
+        if (!chess960 && piece.type === 'k' && Math.abs(fileShift) === 2) {
             const rank = move.from[1];
             const [rookFrom, rookTo] = fileShift > 0 ? [`h${rank}`, `f${rank}`] : [`a${rank}`, `d${rank}`];
             const rook = view.get(rookFrom as never);
@@ -87,7 +100,7 @@ export interface UsePremovesResult {
     /** The whole premove queue. */
     premoves: Premove[];
     /** Position after the queue's premoves (see applyPremoves). */
-    premoveView: Chess;
+    premoveView: BoardRules;
     /** null clears the whole queue; a premove replaces the queue with itself alone. */
     setPremove: (value: Premove | null) => void;
     /** Puts a move into a premove (or opens the promotion dialog); called on the opponent's turn. */

@@ -33,11 +33,15 @@ export function slideOffset(anim: MoveAnimation | null, square: string, flipped:
     return {dx: (from.x - to.x) / SQUARE_PERCENT, dy: (from.y - to.y) / SQUARE_PERCENT, go: anim.go};
 }
 
-/** A move of the history, as chess.js gives it: the squares and the colour that made it. */
+/**
+ * A move of the history, as chess.js gives it: the squares and the colour that made it. A Fischer castling move (48.35)
+ * is written onto the king's own rook; the king slides to its own target square instead.
+ */
 interface HistoryMove {
     from: string;
     to: string;
     color: string;
+    castle?: {kingTo: string};
 }
 
 /**
@@ -53,7 +57,7 @@ export function useOpponentMoveAnimation(history: readonly HistoryMove[], mine: 
         animatedHistoryLength.current = history.length;
         const last = history[history.length - 1];
         if (!animate || history.length !== previous + 1 || !last || last.color === mine) return;
-        setMoveAnim({from: last.from, to: last.to, go: false});
+        setMoveAnim({from: last.from, to: last.castle?.kingTo ?? last.to, go: false});
         const frame = requestAnimationFrame(() => setMoveAnim((anim) => anim && {...anim, go: true}));
         const timer = setTimeout(() => setMoveAnim(null), MOVE_ANIMATION_MS);
         return () => {

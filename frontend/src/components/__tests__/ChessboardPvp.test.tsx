@@ -13,6 +13,7 @@ import {emitSocketEvent, mockFetchRouter} from '../../test/mocks';
 import {setLanguage} from '../../i18n';
 import {setToken} from '../../services/authToken';
 import {openHuman} from '../../test/newGame';
+import {boardCell} from '../../test/boardMoves';
 import {setConfirmAsker} from '../../services/confirm';
 import {analysisReport} from '../../test/analysisReport';
 
@@ -705,7 +706,7 @@ describe('casual games', () => {
         expect(Math.abs(white + black - 360)).toBeLessThanOrEqual(1);  // each display rounds to whole seconds
     });
 
-    it('a Fischer game (21.3): the variant goes to the server, the odds are hidden; match_found 960 leads to its own page', async () => {
+    it('a Fischer game (21.3): the variant goes to the server, the odds are hidden; the game is played on this board (48.35)', async () => {
         vi.stubGlobal('fetch', mockFetchRouter({
             '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
             '/profile/matchmaking/queue': () => [], '/profile/games/live': () => [],
@@ -715,6 +716,7 @@ describe('casual games', () => {
             <MemoryRouter initialEntries={['/']}>
                 <Routes>
                     <Route path="/" element={<Chessboard/>}/>
+                    {/* The old address of a live 960 game: the board must not send the player there any more (task 48.35). */}
                     <Route path="/play/960/live" element={<div data-testid="live-960-route"/>}/>
                 </Routes>
             </MemoryRouter>,
@@ -730,8 +732,28 @@ describe('casual games', () => {
         });
         expect(sendMock).toHaveBeenCalledWith('create_invite', expect.objectContaining({variant: 'chess960'}));
         expect(sendMock).not.toHaveBeenCalledWith('create_invite', expect.objectContaining({odds_kind: expect.anything()}));
-        await emitAct('match_found', {...MATCH, variant: 'chess960', fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1'});
-        expect(screen.getByTestId('live-960-route')).toBeInTheDocument();
+        // A setup where White may castle with the h-file rook at once: king b1, rooks a1 and h1, nothing between b1 and h1.
+        const start = 'rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w HAha - 0 1';
+        await emitAct('match_found', {...MATCH, variant: 'chess960', fen: start,
+            pgn: `[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${start}"]`});
+        expect(screen.queryByTestId('live-960-route')).toBeNull();
+        const pieceOn = (square: string) => boardCell(square).querySelector('img')?.getAttribute('alt') ?? null;
+        expect(pieceOn('b1')).toBe('white king');
+        // The king shows castling on its own rook and on its target square; a click on the rook castles (the server's
+        // notation: king takes rook), it does not pick the rook up.
+        await act(async () => { fireEvent.click(boardCell('b1')); });
+        expect(boardCell('h1').querySelector('[data-move-target]')).not.toBeNull();
+        expect(boardCell('g1').querySelector('[data-move-target]')).not.toBeNull();
+        await act(async () => { fireEvent.click(boardCell('h1')); });
+        const sent = sendMock.mock.calls.filter(([action]: [string]) => action === 'make_move').at(-1)![1];
+        expect(sent.move).toBe('b1h1');
+        expect([pieceOn('g1'), pieceOn('f1'), pieceOn('b1'), pieceOn('h1')]).toEqual(['white king', 'white rook', null, null]);
+        // The server's echo with its PGN keeps the castled position and the move list.
+        await emitAct('move_made', {game_id: 5, state_version: 1, san: 'O-O', uci: 'b1h1',
+            fen: 'rk5r/pppppppp/8/8/8/8/PPPPPPPP/R4RK1 b ha - 1 1',
+            pgn: `[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${start}"]\n\n1. O-O`});
+        expect([pieceOn('g1'), pieceOn('f1')]).toEqual(['white king', 'white rook']);
+        expect(screen.getAllByText('O-O').length).toBeGreaterThan(0);
     });
 
     it('the type of a game in progress is taken from the server snapshot, the rating change is not shown', async () => {

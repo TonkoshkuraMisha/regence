@@ -283,13 +283,22 @@ describe('useGameSocket: game events', () => {
         expect(opts.playAudio).not.toHaveBeenCalledWith('start');
     });
 
-    it('match_found: a Fischer game goes to its own page, a snapshot without game_id is ignored', async () => {
+    it('match_found: a Fischer game is played on this board with its history (48.35), a snapshot without game_id is ignored', async () => {
         const {opts} = mount();
         await flush();
-        await emit('match_found', {game_id: 6, variant: 'chess960'});
-        expect(opts.navigate).toHaveBeenCalledWith('/play/960/live', {state: {match: {game_id: 6, variant: 'chess960'}}});
         await emit('match_found', {});
         expect(opts.setGameId).not.toHaveBeenCalled();
+        // Both sides castled and White played a4 (positions checked against python-chess, the server's rules).
+        const start = 'rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w HAha - 0 1';
+        const header = `[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${start}"]`;
+        await emit('match_found', {game_id: 6, variant: 'chess960', fen: 'r4rk1/pppppppp/8/8/P7/8/1PPPPPPP/R4RK1 b - - 0 2',
+            pgn: `${header}\n\n1. O-O O-O 2. a4`, color: 'black'});
+        expect(opts.navigate).not.toHaveBeenCalled();
+        expect(opts.setGameId).toHaveBeenCalledWith(6);
+        const shown = opts.setGame.mock.calls.at(-1)?.[0];
+        expect(shown.fen()).toBe('r4rk1/pppppppp/8/8/P7/8/1PPPPPPP/R4RK1 b - - 0 2');
+        expect(shown.history()).toEqual(['O-O', 'O-O', 'a4']);
+        expect(opts.setHistory.mock.calls.at(-1)?.[0].map((move: {lan: string}) => move.lan)).toEqual(['b1h1', 'b8h8', 'a2a4']);
     });
 
     it('match_found: restoring by PGN, with a broken PGN — by FEN; the same game without a new start mark', async () => {
@@ -629,7 +638,7 @@ describe('useGameSocket: game events', () => {
 
     it('spectate_started of a Chess960 game: the position is shown and followed, the handler does not crash (task 42.16)', async () => {
         // The server sends the position in Shredder-FEN ("GEge"), which chess.js refuses: the spectator's board used to
-        // throw and keep a half-set state. Now it shows the pieces without castling rights, like the 960 page does.
+        // throw and keep a half-set state. Now it plays by the Fischer rules (48.35), castling rights and all.
         const {opts, result} = mount();
         await flush();
         const start = 'bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1';
@@ -638,7 +647,7 @@ describe('useGameSocket: game events', () => {
             pgn: `[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${start}"]\n\n*`});
         expect(opts.setSpectatingGameId).toHaveBeenCalledWith(12);
         const shown = opts.setGame.mock.calls.at(-1)?.[0];
-        expect(shown.fen().split(' ')[0]).toBe('bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN');
+        expect(shown.fen()).toBe(start);
         expect(opts.playAudio).toHaveBeenCalledWith('start');
 
         const after = 'bqnbrkrn/pppppppp/8/8/4P3/8/PPPP1PPP/BQNBRKRN b GEge - 0 1';
@@ -711,6 +720,23 @@ describe('useGameSocket: game events', () => {
         expect(result.current.chatMessages.map((m) => m.text)).toEqual(['hello', 'reply']);
         expect(opts.playAudio).toHaveBeenCalledTimes(1);
         expect(opts.playAudio).toHaveBeenCalledWith('chat');
+    });
+
+    it('chat after a reload (44.8, 39.59): a game that opens asks for its chat so far; history and live messages merge once each', async () => {
+        const hello = {sender: 'alice', text: 'hello', timestamp: 10};
+        const late = {sender: 'alice', text: 'still here', timestamp: 30};
+        const {result} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, game_id: 42});
+        expect(socket.send).toHaveBeenCalledWith('chat_history', {game_id: 42});
+        await emit('chat_history', {game_id: 7, messages: [late]});          // another game's history: ignored
+        // The server kept `late`, answered the history with it, and only then the live event of `late` arrived.
+        await emit('chat_history', {game_id: 42, messages: [hello, late]});
+        await emit('chat_message', {game_id: 42, ...late});
+        expect(result.current.chatMessages.map((m) => m.text)).toEqual(['hello', 'still here']);
+        // The same words said again are a new message (a new server stamp).
+        await emit('chat_message', {game_id: 42, ...late, timestamp: 31});
+        expect(result.current.chatMessages).toHaveLength(3);
     });
 
     it('an unrelated refusal leaves the challenge in the lobby; only a refusal of the challenge itself ends it (task 41.26)', async () => {

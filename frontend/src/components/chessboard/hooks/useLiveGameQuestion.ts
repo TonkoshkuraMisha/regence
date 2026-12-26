@@ -6,14 +6,14 @@
 // bot, generation) and no result yet. The live values are written on every render. The pure rule is sameGameStillOn.
 
 import {useCallback, useRef} from 'react';
-import type {Chess} from 'chess.js';
+import type {BoardRules} from '../rules';
 import type {BotOpponentId} from '../../../config/champions';
 
 /** The game on the board as a render saw it. */
 export interface LiveGame {
     gameId: number | null;
     activeBot: BotOpponentId | null;
-    game: Chess;
+    game: BoardRules;
     myColor: 'white' | 'black';
     gameOverResult: string | null;
 }

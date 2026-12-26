@@ -8,7 +8,7 @@
 
 import {lazy, Suspense, useState, useRef, useEffect} from 'react';
 import type {ReactNode} from 'react';
-import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
+import {Routes, Route, useNavigate, Link, useLocation, Navigate, useParams} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {MaintenanceBanner} from './components/MaintenanceBanner';
@@ -105,7 +105,6 @@ const LegendsPage = lazy(() => import('./components/learn/LegendsPage').then((m)
 const WatchPage = lazy(() => import('./components/watch/WatchPage').then((m) => ({default: m.WatchPage})));
 const CorrespondencePage = lazy(() => import('./components/correspondence/CorrespondencePage').then((m) => ({default: m.CorrespondencePage})));
 const SupportPage = lazy(() => import('./components/SupportPage').then((m) => ({default: m.SupportPage})));
-const CorrespondenceGamePage = lazy(() => import('./components/correspondence/CorrespondenceGamePage').then((m) => ({default: m.CorrespondenceGamePage})));
 const SimulPage = lazy(() => import('./components/simuls/SimulPage').then((m) => ({default: m.SimulPage})));
 const SimulsPage = lazy(() => import('./components/simuls/SimulsPage').then((m) => ({default: m.SimulsPage})));
 const ClubJoinPage = lazy(() => import('./components/clubs/ClubJoinPage').then((m) => ({default: m.ClubJoinPage})));
@@ -138,8 +137,6 @@ const DesignGallery = lazy(() => import('./components/DesignGallery').then((m) =
 const MiniGamePage = lazy(() => import('./components/trainers/MiniGames').then((m) => ({default: m.MiniGamePage})));
 const MiniGamesPage = lazy(() => import('./components/trainers/MiniGames').then((m) => ({default: m.MiniGamesPage})));
 const MiniGameRoomPage = lazy(() => import('./components/trainers/MiniGameRoom').then((m) => ({default: m.MiniGameRoomPage})));
-const Chess960Page = lazy(() => import('./components/chess960/Chess960Page').then((m) => ({default: m.Chess960Page})));
-const Chess960LiveGame = lazy(() => import('./components/chess960/Chess960LiveGame').then((m) => ({default: m.Chess960LiveGame})));
 const Chess960Archive = lazy(() => import('./components/chess960/Chess960Archive').then((m) => ({default: m.Chess960Archive})));
 const WorkoutPage = lazy(() => import('./components/WorkoutPage').then((m) => ({default: m.WorkoutPage})));
 const ExamPage = lazy(() => import('./components/ExamPage').then((m) => ({default: m.ExamPage})));
@@ -194,6 +191,14 @@ export const SESSION_RESTORE_WAIT_MS = 3000;
  * sign-out and a change of player; a refreshed token of the same player (every ~14 minutes and on waking up) used to
  * remount it mid-game, losing a premove, the selection, the chat draft and the analysis.
  */
+/** A correspondence game or a simul board on the main board (task 48.36): a board of its own per game. */
+function CorrespondenceBoard({token}: {token: string | null}) {
+    const {id} = useParams();
+    const gameId = Number(id);
+    if (!Number.isInteger(gameId) || gameId <= 0) return <Navigate to="/correspondence" replace/>;
+    return <Chessboard key={`${boardKey(token)}-${gameId}`} correspondenceId={gameId}/>;
+}
+
 export function boardKey(token: string | null): string {
     return auth.tokenSubject(token) ?? (token ? 'signed-in' : 'guest');
 }
@@ -292,6 +297,8 @@ export default function App() {
     const isSingleScreenRoute =
         location.pathname === '/' ||
         location.pathname.startsWith('/challenge/') ||
+        // A correspondence game and a simul board are played on the main board (task 48.36).
+        location.pathname.startsWith('/correspondence/') ||
         // The game viewer is the same screen with a board for the library and for games from other sites: otherwise the move
         // panel stretches over the whole game, and the page moves along with the current move.
         /^\/(game|library\/game|import\/game)\//.test(location.pathname);
@@ -668,7 +675,7 @@ export default function App() {
                         <Route path="/arenas" element={<ArenasPage/>}/>
                         <Route path="/correspondence" element={<CorrespondencePage/>}/>
                         <Route path="/support" element={<SupportPage/>}/>
-                        <Route path="/correspondence/:id" element={<CorrespondenceGamePage/>}/>
+                        <Route path="/correspondence/:id" element={<CorrespondenceBoard token={token}/>}/>
                         <Route path="/simuls" element={<SimulsPage/>}/>
                         <Route path="/simuls/:id" element={<SimulPage/>}/>
                         <Route path="/arenas/:arenaId" element={<ArenaPage/>}/>
@@ -700,8 +707,10 @@ export default function App() {
                         <Route path="/train/games" element={<MiniGamesPage/>}/>
                         <Route path="/train/mating" element={<MatingTechniquePage/>}/>
                         <Route path="/train/mating/:classId" element={<MatingTrainerPage/>}/>
-                        <Route path="/play/960" element={<Chess960Page/>}/>
-                        <Route path="/play/960/live" element={<Chess960LiveGame/>}/>
+                        {/* Chess960 against a bot is played on the main board too (task 48.35): the address opens its New game window there. */}
+                        <Route path="/play/960" element={<Navigate to="/" replace state={{chess960: true}}/>}/>
+                        {/* A Fischer game against a person is played on the main board (task 48.35): the old address leads there. */}
+                        <Route path="/play/960/live" element={<Navigate to="/" replace/>}/>
                         <Route path="/play/960/game/:gameId" element={<Chess960Archive/>}/>
                         <Route path="/workout" element={<WorkoutPage/>}/>
                         <Route path="/exam" element={<ExamPage/>}/>

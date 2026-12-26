@@ -43,8 +43,8 @@
 // profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
 // (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
 // catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
-// page of a request that waits (/clubs/join/WAIT2345), the team league and no team of one's own; every other API call gets an
-// empty object.
+// page of a request that waits (/clubs/join/WAIT2345), the team league and no team of one's own, a Fischer setup of /chess960/new and one
+// bot reply of /bots/move (task 48.35), a simul board the player hosts and its simul (/correspondence/5, task 48.36); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {chromium} from '@playwright/test';
@@ -224,6 +224,25 @@ const WAITING_CLUBS = [
 const MY_CLUBS = {coached: [MY_CLUB], joined: [], pending: WAITING_CLUBS, max_clubs: 5};
 /** The invite page of a club whose request already waits for the guardian. */
 const WAITING_PREVIEW = {...WAITING_CLUBS[0], joined: false, pending_guardian: true};
+// A Fischer setup (No. 314, X-FEN as python-chess gives it) and one bot reply: a game against a bot in Chess960 on the
+// main board (/play/960 --idle --click bot-start-white --moves e2-e4, task 48.35); the old 960 page reads the setup too.
+const SETUP_960 = {number: 314, fen: 'nqrkbbrn/pppppppp/8/8/8/8/PPPPPPPP/NQRKBBRN w KQkq - 0 1', moves: [], sans: [], result: null,
+    termination: null, bot_move: null, check: false};
+const BOT_REPLY = {uci: 'a7a6', san: 'a6', fen_after: '', source: 'engine', comment: '', thinking_time_ms: 10};
+// A simul board the player hosts (/correspondence/5 --idle, task 48.36): its game, a correspondence game with no deadline,
+// and the simul with four boards, two of them waiting for the host.
+const SIMUL_FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+const SIMUL_GAME = {id: 5, white: {id: 1, username: 'KarpovMisha356'}, black: {id: 2, username: 'Ostap'},
+    moves: ['e2e4', 'e7e5', 'g1f3', 'b8c6'], fen: SIMUL_FEN, turn: 'white', my_color: 'white', my_turn: true,
+    days_per_move: null, status: 'active', turn_deadline: null, draw_offer: null, result: null, termination: null,
+    game_id: null, simul_id: 3};
+const SIMUL = {id: 3, host: 'KarpovMisha356', host_color: 'white', max_boards: 4, players: 4, status: 'running',
+    is_host: true, joined: false, entrants: [], score: 0.5, finished_boards: 1, my_game_id: null, boards: [
+        {game_id: 5, opponent: 'Ostap', fen: SIMUL_FEN, turn: 'white', status: 'active', result: null},
+        {game_id: 6, opponent: 'Marta', fen: 'rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 1 2', turn: 'white', status: 'active', result: null},
+        {game_id: 7, opponent: 'Taras', fen: 'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', turn: 'black', status: 'active', result: null},
+        {game_id: 8, opponent: 'Iryna', fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', turn: 'white', status: 'finished', result: '1/2-1/2'},
+    ]};
 const GAME = {active: true, game_id: 77, color: 'white', state_version: 10, is_rated: true, fen: '',
     pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7',
     white_username: 'KarpovMisha356', white_rating: 1379, black_username: 'Kosh_from_Vorlon', black_rating: 1345,
@@ -326,6 +345,7 @@ if (opt.skin) await page.addInitScript((skin) => localStorage.setItem('regence_s
 await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     const answers = {
+        '/chess960/new': SETUP_960, '/bots/move': BOT_REPLY, '/correspondence/games/5': SIMUL_GAME, '/simuls/3': SIMUL,
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},

@@ -98,7 +98,7 @@ line: **All lessons**, **All trainers**, **Support the project**. **Watch** and 
 | Tournaments, with people | Tournaments by players | `/events` | Tournaments any player organises: lists, the wizard, the organiser's tools (once the site turns them on) |
 | Tournaments, with bots | Tournaments with bots | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
 | Tournaments, with bots | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
-| Other modes | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
+| Other modes | Chess960 | `/play/960` | Fischer random chess against a bot or a person, on the main board |
 | Other modes | Correspondence | `/correspondence` | Games with days per move (signed in) |
 | Other modes | Simultaneous exhibitions | `/simuls` | Host or join a simul (signed in) |
 | Other modes | Masters of the past | `/masters` | Play individual historical masters |
@@ -229,9 +229,12 @@ after a short pause, as before.
 
 ### 5.4 Chess960
 
-**Play → Chess960** (`/play/960`): against a bot, or a live game with a person by invitation. Castling: click the
-king, then the rook. A pawn that reaches the last rank asks which piece it becomes. Games against the bot are unrated
-and are not saved to your history; the page says so.
+Chess960 is played on the main board, like any other game: the same clocks, sounds, move list, premoves and
+navigation. **Play → Chess960** (`/play/960`) opens the New game window at the historical bots with the variant
+"Fischer random (960)" chosen; the same choice is in the bot panel for any bot, with an optional setup number
+(0-959, empty - a random one), and in an invitation by link for a game with a person. Castling: click the king, then
+the rook it castles with (dots show both squares). Games against a bot are unrated and are saved to your history like
+any bot game; a game with a person is rated like an ordinary one.
 
 ---
 
@@ -411,14 +414,17 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   of that tournament are not played any more.
 - **Time machine** (`/time-machine`): 50 famous tournaments of the past with their real fields; **legends of the
   week** (one event a week for everyone) and the monthly **legends season**.
-- **Correspondence** (`/correspondence`): days per move, up to several games at once, challenge anyone by name or
+- **Correspondence** (`/correspondence`): a game is played on the main board, with its moves, sounds and keyboard as
+  in a live game (no clock, no coach or x-ray: it is a game against a person). Days per move, up to several games at once, challenge anyone by name or
   open a challenge for all. Casual (no rating). A day before your deadline (12 hours in one-day games) the bell and,
   if turned on, a system notification remind you that it is your move. Going away? Take a **vacation** on the
   correspondence page: up to 14 days a year; while it lasts your move deadlines do not run (it cannot be cut short).
   Book it before a deadline passes: a game whose deadline has already passed is lost on time, and a vacation or a late
   move does not bring it back.
-- **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games. The host
-  can end a running simul at any time ("End the simul"): every board still being played ends in a draw.
+- **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games. Your board
+  is the main board, and every other board of the simul is shown live beside it - click one to go to it; the host
+  also gets "Next board where it is your move". The host can end a running simul at any time ("End the simul"):
+  every board still being played ends in a draw.
 
 ---
 

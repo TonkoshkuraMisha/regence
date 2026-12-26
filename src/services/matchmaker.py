@@ -796,7 +796,7 @@ class Matchmaker:
             "black_time_ms": created.get("black_time_ms", base_time),
             "fen": created.get("start_fen") or chess.STARTING_FEN,
             "pgn": pgn_header(created["start_fen"]) if created.get("start_fen") else "",
-            # A Fischer game (21.3) runs on a separate client page: the client goes there by this field.
+            # A Fischer game (21.3): the main board plays it by the Fischer rules (task 48.35); the PGN header says the same.
             "variant": game_variant(created.get("start_fen")),
             # "Hourglass" (21.1): by this field the client runs the clock the same way as the server.
             "hourglass": bool(created.get("hourglass")),
