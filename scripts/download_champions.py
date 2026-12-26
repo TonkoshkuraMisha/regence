@@ -73,6 +73,22 @@ PLAYERS: dict[str, str] = {
     "Nimzowitsch": "Aron Nimzowitsch",
     "Reti": "Richard Réti",
     "Tartakower": "Savielly Tartakower",
+    # World champions after Ding, FIDE world champions and title challengers (task 48.38, owner decision 26.12)
+    "Gukesh": "Gukesh Dommaraju",
+    "Sindarov": "Javokhir Sindarov",
+    "Ivanchuk": "Vasyl Ivanchuk",
+    "Ponomariov": "Ruslan Ponomariov",
+    "Kasimdzhanov": "Rustam Kasimdzhanov",
+    "Topalov": "Veselin Topalov",
+    "Bronstein": "David Bronstein",
+    "Bogoljubow": "Efim Bogoljubow",
+    "Schlechter": "Carl Schlechter",
+    "Short": "Nigel Short",
+    "Timman": "Jan Timman",
+    "Kamsky": "Gata Kamsky",
+    "Leko": "Peter Leko",
+    "Gelfand": "Boris Gelfand",
+    "Caruana": "Fabiano Caruana",
 }
 
 _TAG_RE = re.compile(r"<[^>]+>")

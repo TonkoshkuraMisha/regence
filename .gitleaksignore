@@ -4,3 +4,25 @@
 b95a0ab82649b5de70ab1bf817ad0b84b6e2882f:tests/test_password_policy.py:generic-api-key:52
 # A made-up kid password in the club table test (task 41.34), since replaced by a plain phrase.
 0e8baa630e818632a0405124a8a55809616f2334:tests/test_club_table.py:generic-api-key:211
+# Development tokens of August 2026 (task 39.192): JWTs for the made-up users player1-player3, signed with the
+# development key and expired on 04-05.08.2026, in early WebSocket test scripts, a project snapshot and a client
+# constant; none of these files holds them any more.
+31e13ee1bbef4a7be61d5690f9c3289253dd385e:project_snapshot.txt:jwt:607
+31e13ee1bbef4a7be61d5690f9c3289253dd385e:project_snapshot.txt:jwt:644
+31e13ee1bbef4a7be61d5690f9c3289253dd385e:src/test_ws.py:jwt:6
+31e13ee1bbef4a7be61d5690f9c3289253dd385e:src/test_ws2.py:jwt:6
+3ab8bde1c841bdfa982dbc34efbebd910152bf06:frontend/src/components/Chessboard.tsx:jwt:75
+3bb273f69553bd2021b5a8de2478071ec832feb9:project_snapshot.txt:jwt:744
+3bb273f69553bd2021b5a8de2478071ec832feb9:project_snapshot.txt:jwt:810
+4ade6084229cab96a5a4868172207e26a7007f53:project_snapshot.txt:jwt:733
+4ade6084229cab96a5a4868172207e26a7007f53:project_snapshot.txt:jwt:799
+6b17204b3c93e1e9f03d123caf185fd3db9bcbe4:project_snapshot.txt:jwt:654
+6b17204b3c93e1e9f03d123caf185fd3db9bcbe4:project_snapshot.txt:jwt:704
+6b17204b3c93e1e9f03d123caf185fd3db9bcbe4:src/test_ws.py:jwt:6
+6b17204b3c93e1e9f03d123caf185fd3db9bcbe4:src/test_ws2.py:jwt:6
+94cbb36d3a41013da67517f21e988e2e9b2d65ac:src/test_ws.py:jwt:6
+94cbb36d3a41013da67517f21e988e2e9b2d65ac:src/test_ws2.py:jwt:6
+ad2c7642b9b8eca2738d5e11b89facf6899587ad:src/test_ws.py:jwt:6
+ad2c7642b9b8eca2738d5e11b89facf6899587ad:src/test_ws2.py:jwt:6
+e201441ddd24d60f0b37dcb8009d4e3dacd7d7af:src/test_ws.py:jwt:6
+e201441ddd24d60f0b37dcb8009d4e3dacd7d7af:src/test_ws2.py:jwt:6

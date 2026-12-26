@@ -1,0 +1,29 @@
+# gitleaks configuration of the secret scan (.github/workflows/security.yml, task 39.192).
+#
+# The default rules stay on (useDefault). Only the generic-api-key rule gets allowlists, each for one kind of value
+# that looks like `"key": "<word>"` but is not a secret. The weekly full-history run found 665 such values on
+# 26.12.2026, and every one of them was of the kinds below or an expired test token (`.gitleaksignore`).
+# A real key is never allowlisted: it is revoked and removed from the history instead.
+# tests/test_gitleaks_config.py holds these patterns to their purpose (catalog keys pass, secret-shaped values do not).
+
+title = "Regence secret scan"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+    [[rules.allowlists]]
+    # Keys of the message catalogs (coach.verdict.mistake.v2, coach.threat.mate_in.v1) in the annotated classics and
+    # their tests: two to six dotted lower-case words, an optional version at the end. No digits inside a word and at
+    # most 24 letters per word, so a token (a JWT segment, a random key) never has this shape.
+    description = "message catalog keys"
+    regexes = ['''^(?:[a-z][a-zA-Z_]{1,23}\.){1,5}(?:[a-z][a-zA-Z_]{1,23}|v\d{1,2})$''']
+
+    [[rules.allowlists]]
+    # Tournament slugs (carlsbad_1923, st_petersburg_1914_final) in the time machine batches, and only there.
+    description = "time machine tournament slugs"
+    condition = "AND"
+    paths = ['''^scripts/dev/time_machine/batches/[^/]+\.json$''']
+    regexes = ['''^[a-z]+(?:_[a-z0-9]+)+$''']
