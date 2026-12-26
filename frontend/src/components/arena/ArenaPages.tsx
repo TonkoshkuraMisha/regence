@@ -23,6 +23,8 @@ import {Bell, Flame, Pause, Swords, Trophy, Users} from 'lucide-react';
 import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
 import {arenaRuleKeys} from './arenaRules';
+import {ArenaPlayerCard} from './ArenaPlayerCard';
+import {ArenaTopBoards} from './ArenaTopBoards';
 import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
@@ -186,6 +188,8 @@ export function ArenaPage() {
     const [error, setError] = useState<UiMessage | null>(null);
     const searchingRef = useRef(false);
     const [celebrating, setCelebrating] = useState(false);
+    // The player whose card is open (a click on a name in the table, task 48.34); null - none.
+    const [cardFor, setCardFor] = useState<string | null>(null);
     // Back from a game (ArenaReturnButton): the page scrolls once to the player's own row, which is always marked.
     const location = useLocation();
     const returnState = location.state as ArenaReturnState | null;
@@ -435,7 +439,13 @@ export function ArenaPage() {
                                         <span className="w-16 shrink-0 flex" data-testid="arena-status-slot">
                                             {!s.bot && s.username && <PresenceDot username={s.username}/>}
                                         </span>
-                                        {playerLabel(s.username, t)}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}{s.provisional && <span title={t('nav.provisional')}>?</span>}</span>
+                                        {/* A name opens the player's games here (task 48.34); a hidden child has no name to open. */}
+                                        {s.username
+                                            ? <button type="button" className="text-left hover:underline focus-visible:underline"
+                                                title={t('arenas.playerCard.open', {name: s.username})}
+                                                onClick={() => setCardFor(s.username)} data-testid="arena-player-open">{s.username}</button>
+                                            : playerLabel(s.username, t)}
+                                        {s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}{s.provisional && <span title={t('nav.provisional')}>?</span>}</span>
                                         {conferenceKey(s.conference) && (
                                             <span className="text-xs text-amber-300/80" data-testid={`arena-conf-${s.username}`}
                                                   title={t(`arenas.conferences.${conferenceKey(s.conference)!}`)}>
@@ -465,6 +475,8 @@ export function ArenaPage() {
             {/* The participants' chat comes right after the standings (owner request 13.12.2026). */}
             <div className={arena.match ? 'contents' : 'flex flex-col gap-4 min-w-0 xl:sticky xl:top-2'} data-testid="arena-side">
             {getToken() && !arena.match && <ArenaChat arenaId={id} live={arena.status !== 'finished'}/>}
+            {/* The leaders' games live, right under the chat (task 48.34). */}
+            {!arena.match && <ArenaTopBoards arenaId={id} live={arena.status === 'running'}/>}
             {/* The rules as short points, not one paragraph (task 48.33, arenaRules.ts). */}
             <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70" data-testid="arena-rules">
                 <h2 className="font-bold text-amber-200 mb-2">{t('arenas.rulesTitle')}</h2>
@@ -503,6 +515,7 @@ export function ArenaPage() {
             )}
             </div>
             </div>
+            <ArenaPlayerCard arenaId={id} username={cardFor} onClose={() => setCardFor(null)}/>
             {celebrating && podium !== null && (
                 <TournamentCelebration place={podium} title={arenaName(arena, t)}
                                        size={arena.standings.filter((s) => s.games > 0 && !s.bot).length} onClose={closeCelebration}

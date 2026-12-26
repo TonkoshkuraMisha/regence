@@ -1561,6 +1561,7 @@ export const en = {
         career_stage_locked: 'This career tournament is not open yet',
         trainer_not_found: 'There is no such trainer',
         arena_not_found: 'Arena not found',
+        arena_player_not_found: 'This player does not play in this arena',
         team_not_found: 'Team not found',
         report_invalid: 'Invalid report',
         report_self: 'You cannot report yourself',
@@ -3499,6 +3500,21 @@ export const en = {
         round: 'round {round} of {total}',
         swissWaiting: 'You are in: your round game will open by itself as soon as the round starts.',
         rulesTitle: 'Rules',
+        // The top boards and a player's card beside the table (task 48.34, components/arena/ArenaTopBoards.tsx, ArenaPlayerCard.tsx).
+        topBoards: 'Top boards',
+        watchBoard: 'Watch {white} against {black}',
+        playerCard: {
+            title: '{name} in this tournament',
+            open: 'Games of {name}',
+            opponent: 'Opponent',
+            colour: 'Colour',
+            result: 'Result',
+            points: 'Points',
+            playing: 'playing',
+            none: 'No games yet.',
+            failed: 'The games could not be loaded.',
+            game: 'Open the game',
+        },
         // The rules of each format as short points (task 48.33), shown as a list in this order (components/arena/arenaRules.ts).
         ruleItems: {
             arena: {

@@ -1595,6 +1595,7 @@ export const uk: Messages = {
         career_stage_locked: 'Цей турнір кар\'єри ще закритий',
         trainer_not_found: 'Такого тренажера немає',
         arena_not_found: 'Арену не знайдено',
+        arena_player_not_found: 'Цей гравець не грає в цій арені',
         team_not_found: 'Команду не знайдено',
         report_invalid: 'Неправильна скарга',
         report_self: 'Не можна поскаржитися на себе',
@@ -3542,6 +3543,21 @@ export const uk: Messages = {
         round: 'тур {round} з {total}',
         swissWaiting: 'Ви берете участь: партія туру відкриється сама, щойно тур почнеться.',
         rulesTitle: 'Правила',
+        // The top boards and a player's card beside the table (task 48.34, components/arena/ArenaTopBoards.tsx, ArenaPlayerCard.tsx).
+        topBoards: 'Перші дошки',
+        watchBoard: 'Дивитися партію {white} проти {black}',
+        playerCard: {
+            title: '{name} у цьому турнірі',
+            open: 'Партії гравця {name}',
+            opponent: 'Суперник',
+            colour: 'Колір',
+            result: 'Результат',
+            points: 'Очки',
+            playing: 'грає',
+            none: 'Партій ще немає.',
+            failed: 'Не вдалося завантажити партії.',
+            game: 'Відкрити партію',
+        },
         // The rules of each format as short points (task 48.33), shown as a list in this order (components/arena/arenaRules.ts).
         ruleItems: {
             arena: {
