@@ -40,8 +40,8 @@
         }
       ],
       "text": {
-        "en": "A passed pawn is stopped by a piece standing right in front of it, the blockader. The knight is the best one: on d3 it stops the pawn and still works from there, eyeing c5, e5, f4 and b4. If a bishop attacks it, nothing happens: the knight is protected and stays where it is.",
-        "uk": "Прохідного пішака зупиняє фігура, що стоїть просто перед ним, — блокувальник. Найкращий із них — кінь: на d3 він зупиняє пішака й звідти ж працює, стежачи за c5, e5, f4 і b4. Якщо на нього нападе слон, нічого не станеться: кінь захищений і лишається на місці."
+        "en": "A passed pawn is stopped by a piece standing right in front of it, the blockader. The knight is the best one: on d3 it stops the pawn and still works from there, eyeing c5, e5, f4 and b4. If a bishop attacks it, the knight need not move: it is worth no more than the bishop, and it is protected.",
+        "uk": "Прохідного пішака зупиняє фігура, що стоїть просто перед ним, — блокувальник. Найкращий із них — кінь: на d3 він зупиняє пішака й звідти ж працює, стежачи за c5, e5, f4 і b4. Якщо на нього нападе слон, кіневі не треба йти: він коштує не більше за слона й захищений."
       }
     },
     {
