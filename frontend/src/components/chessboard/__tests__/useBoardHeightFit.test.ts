@@ -56,6 +56,27 @@ describe('measureBoard', () => {
         expect(measureBoard(board).below).toBe(52 + 8);
     });
 
+    it('a wrapper around the board alone (the room of useBoardRoom) is passed: the controls under it count (task 39.187)', () => {
+        // The memory trainer below lg: the board's room, the palette and the button stacked in one column, no row.
+        const board = box('', 120, 340);
+        const room = box('', 120, 340, [board]);
+        const column = box('display:flex;flex-direction:column;row-gap:8px', 120, 452, [room, box('', 468, 48), box('', 524, 40)]);
+        const page = box('display:block', 100, 1400, [column, box('', 580, 900)]);
+        document.body.appendChild(box('overflow-y:auto', 53, 727, [page]));
+
+        expect(measureBoard(board).below).toBe(48 + 8 + 40 + 8);
+    });
+
+    it('an overlay in the room leaves it a wrapper around the board alone (task 39.187)', () => {
+        const board = box('', 120, 340);
+        const room = box('', 120, 340, [board, box('position:absolute', 120, 340)]);
+        const column = box('display:flex;flex-direction:column;row-gap:8px', 120, 400, [room, box('', 468, 52)]);
+        const page = box('display:block', 100, 1400, [column, box('', 520, 900)]);
+        document.body.appendChild(box('overflow-y:auto', 53, 727, [page]));
+
+        expect(measureBoard(board).below).toBe(52 + 8);
+    });
+
     it('a rounded wrapper with hidden overflow is not taken for the scroller', () => {
         const board = box('', 100, 500);
         const clip = box('overflow:hidden', 100, 500, [board]);
