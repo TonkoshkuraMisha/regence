@@ -267,9 +267,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   win, a position of the same material where you hold the draw with the weaker side, and after a held draw, the win.
   Among the exercises
   are the classic positions every player meets: triangulation, queen against a pawn on the seventh, the rook-ending
-  defences (on the last rank, on the short side, from the front), the rule of five, the Centurini position, queen
-  against rook, and rook and bishop against rook. In some defences the attacker starts: the computer makes the first
-  move, then you hold the draw.
+  defences (on the last rank, on the short side, from the front), the rule of five, the Centurini position and the other
+  endings of bishops of one colour, queen against rook, rook and bishop against rook, and bishop and knight against
+  rook. In some defences the attacker starts: the computer makes the first move, then you hold the draw.
   The mating patterns course (`/learn/mates`) shows each of its twenty patterns as a card with the mate it is named for
   (from its first demonstration, seen from the side that mates), a one-line description and the number of puzzles, with
   a bar of the completed patterns; the final test has its own part below.
@@ -278,6 +278,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   **Go through again** button.
   The tactics course also teaches when a tactic fails: in **The false fork** and **The false pin** you check a fork
   or a pin before you trust it, and answer why one does not work.
+  The strategy course explains when **The bishop pair** is stronger than a bishop and a knight, and in **Blockade: a
+  knight, not the queen** why a knight stops a passed pawn better than the queen does.
   The master games collection (`/learn/classics`) groups its games by century. Each game is a card with the position of
   its first "what would you play?" stop, seen from the side to move, the players, the event, year and result, and the
   number of stops.
