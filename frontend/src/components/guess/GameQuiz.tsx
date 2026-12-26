@@ -4,6 +4,7 @@
 // codes; the component only shows the options and the result. A network error does not affect the game: the block simply does not appear.
 
 import {useEffect, useState} from 'react';
+import {AnswerMark} from '../ui/AnswerMark';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {guessApi} from '../../services/guess';
@@ -51,6 +52,7 @@ export function GameQuiz({gameId}: { gameId: number }) {
                                         aria-pressed={picked[q.id] === code}
                                         onClick={() => setPicked((p) => ({...p, [q.id]: code}))}
                                         className={`px-3 py-1 rounded border ${tone}`}>
+                                    <AnswerMark verdict={right ? 'right' : wrong ? 'wrong' : null}/>
                                     {label(code)}
                                 </button>
                             );

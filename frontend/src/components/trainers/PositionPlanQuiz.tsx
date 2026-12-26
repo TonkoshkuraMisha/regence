@@ -7,6 +7,7 @@
 // category names - positionPlans.* in the catalogues. Launched from TrainersPage.tsx (trainer position_plan); 10 points per answer.
 
 import {useMemo, useState} from 'react';
+import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
@@ -89,6 +90,7 @@ export function PositionPlanQuiz({seed, onFinish}: Props) {
                     return (
                         <button key={option.move} type="button" onClick={() => choose(i)} data-testid={`plan-option-${i}`}
                                 className={`px-3 py-2 rounded-lg border text-left text-sm ${tone}`}>
+                            <AnswerMark verdict={verdictOf(i, answer, picked)}/>
                             {label(option)}
                             {picked !== null && <span className="ml-2 text-boxwood/80" data-testid={`plan-score-${i}`}>{pawns(option.score)}</span>}
                         </button>

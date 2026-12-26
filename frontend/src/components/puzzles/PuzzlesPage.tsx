@@ -18,6 +18,7 @@
 // By mode the page shows the puzzle board or an embedded trainer (techniques, exercises, defence).
 
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 import {Link, useLocation, useNavigate} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {Puzzle as PuzzleIcon, Lightbulb, Flag, ArrowRight, GraduationCap} from 'lucide-react';
@@ -882,7 +883,7 @@ export default function PuzzlesPage() {
                         <ul className="grid grid-cols-2 sm:grid-cols-3 gap-1 text-xs font-mono">
                             {profile.history.slice(0, 12).map((h, i) => (
                                 <li key={`${h.puzzle_id}-${i}`} className={h.solved ? 'text-emerald-400' : 'text-rose-400'}>
-                                    {h.solved ? '✓' : '✗'} {h.puzzle_rating} → {h.rating_after}
+                                    {VERDICT_GLYPH[h.solved ? 'right' : 'wrong']} {h.puzzle_rating} → {h.rating_after}
                                 </li>
                             ))}
                         </ul>

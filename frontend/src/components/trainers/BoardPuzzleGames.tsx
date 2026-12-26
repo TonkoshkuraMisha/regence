@@ -1,10 +1,12 @@
 // --- FILE: frontend/src/components/trainers/BoardPuzzleGames.tsx ---
 // Board puzzles (task 19.4): placements (queens, rooks, bishops, knights, domination) and the "Knight's tour".
-// Its own N×N board, by clicks: works on a phone too.
+// Its own N×N board, by clicks: works on a phone too. Conflicts and the hint are not shown by colour alone (task 49.6, colour
+// blindness): a piece under attack carries a cross (VERDICT_GLYPH of ui/AnswerMark), the hinted square a dashed frame.
 // Data: pure rules trainers/boardPuzzles.ts (tasks, checks, a hint by Warnsdorff's rule); found placement solutions
 // are remembered in localStorage (SOLUTIONS_KEY); square colours - the board theme from config/boardAppearance.ts. Launched from TrainersPage.tsx.
 
 import {useMemo, useState} from 'react';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 import {useI18n} from '../../i18n';
 import {getSavedBoardThemeKey, boardThemeOf} from '../../config/boardAppearance';
 import {
@@ -55,8 +57,14 @@ function Grid({size, render, onCell}: { size: number; render: (cell: Cell) => { 
                     <button key={key(cell)} type="button" data-cell={`${FILES[x]}${y + 1}`} onClick={() => onCell(cell)}
                             className="relative flex items-center justify-center cursor-pointer text-[min(6vw,2rem)] font-bold leading-none"
                             style={{backgroundColor: dark ? theme.dark : theme.light}}>
-                        {overlay && <span className={`absolute inset-0 ${overlay}`}/>}
+                        {overlay && <span className={`absolute inset-0 ${overlay} ${tone === 'hint' ? 'border-2 border-dashed border-acacia-dark/80' : ''}`}/>}
                         {label && <span className="relative text-acacia-dark drop-shadow-[0_1px_0_rgba(255,255,255,0.6)]">{label}</span>}
+                        {tone === 'bad' && (
+                            <span aria-hidden="true" data-testid="cell-mark-bad"
+                                  className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-rose-700 text-white text-[12px] leading-5 text-center font-bold">
+                                {VERDICT_GLYPH.wrong}
+                            </span>
+                        )}
                     </button>
                 );
             }))}

@@ -100,8 +100,12 @@ describe('LessonPlayer', () => {
         // 4. A multiple-choice question: a wrong option, then the right one.
         fireEvent.click(screen.getByRole('button', {name: 'The knight threatened checkmate.'}));
         expect(screen.getByTestId('lesson-feedback')).toHaveTextContent('No mate here');
+        // Not by colour alone (task 49.6): the wrong pick and the feedback carry a cross, the right answer a tick.
+        expect(screen.getByRole('button', {name: 'The knight threatened checkmate.'}).querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
+        expect(screen.getByTestId('lesson-feedback').querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
         expect(screen.getByRole('button', {name: 'Next'})).toBeDisabled();
         fireEvent.click(screen.getByRole('button', {name: /The check forced the king to move/}));
+        expect(screen.getByTestId('lesson-feedback').querySelector('[data-testid="answer-mark-right"]')).not.toBeNull();
         next();
 
         // 5. A pawn fork with a hint.

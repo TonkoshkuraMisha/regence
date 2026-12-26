@@ -7,6 +7,7 @@
 // plans - structurePlans.*. Launched from TrainersPage.tsx (trainers structure_quiz and plan_quiz); 10 points for a correct answer.
 
 import {useEffect, useState} from 'react';
+import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 import {Link} from 'react-router-dom';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -90,7 +91,9 @@ export function StructureQuiz({seed, onFinish, variant = 'name'}: Props) {
                         : code === quiz.answer ? 'bg-emerald-800 border-emerald-400' : code === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
                     return (
                         <button key={code} type="button" onClick={() => answer(code)} data-testid={`quiz-option-${code}`}
-                                className={`px-3 py-2 rounded-lg border text-left ${variant === 'plan' ? 'text-sm' : 'font-bold'} ${tone}`}>{option(code)}</button>
+                                className={`px-3 py-2 rounded-lg border text-left ${variant === 'plan' ? 'text-sm' : 'font-bold'} ${tone}`}>
+                            <AnswerMark verdict={verdictOf(code, quiz.answer, picked)}/>{option(code)}
+                        </button>
                     );
                 })}
             </div>

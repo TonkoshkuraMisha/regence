@@ -9,6 +9,7 @@
 // Connected from PuzzlesPage in the "defense" mode; the page header and the jump to a theme are passed by the parent.
 
 import {useCallback, useState} from 'react';
+import {AnswerMark} from '../ui/AnswerMark';
 import type {ReactNode} from 'react';
 import {Chess} from 'chess.js';
 import {ArrowRight, Eye, ShieldAlert, ShieldCheck} from 'lucide-react';
@@ -198,6 +199,7 @@ export function DefenseTrainer({header, initialKind = 'threat', onDefensiveMove,
                                                 answer
                                                     ? isGood ? 'bg-emerald-900/70 border-emerald-400' : chosen ? 'bg-rose-900/70 border-rose-400' : 'bg-black/30 border-amber-900/40 opacity-70'
                                                     : 'bg-black/40 border-amber-900/50 hover:border-amber-400'}`}>
+                                        <AnswerMark verdict={answer ? (isGood ? 'right' : chosen ? 'wrong' : null) : null}/>
                                         {sanMoves(drill.fen, [uci])[0]}
                                     </button>
                                 );

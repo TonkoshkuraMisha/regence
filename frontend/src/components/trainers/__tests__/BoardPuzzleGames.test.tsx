@@ -18,6 +18,7 @@ describe('placement', () => {
         click([0, 0]);
         click([1, 1]);   // diagonally — a conflict
         expect(screen.getByTestId('placement-status')).toHaveTextContent('some pieces attack each other');
+        expect(screen.getAllByTestId('cell-mark-bad')).toHaveLength(2);   // both queens carry a cross, not only red (task 49.6)
         click([1, 1]);   // take back
         click([0, 0]);
         for (const cell of allQueenSolutions(4)[0]) click(cell);
@@ -43,6 +44,8 @@ describe('knight\'s tour', () => {
         const path: Cell[] = [[0, 0]];
         for (let i = 1; i < 25; i++) {
             fireEvent.click(screen.getByTestId('tour-hint'));
+            // The hinted square is outlined with a dashed frame, not only tinted green (task 49.6).
+            expect(screen.getByTestId('puzzle-grid').querySelector('.border-dashed')).not.toBeNull();
             const next = warnsdorffHint(path, 5)!;
             path.push(next);
             click(next);

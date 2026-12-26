@@ -6,6 +6,7 @@
 // Data: classic games (content/classics) and pure rules trainers/calculation.ts (no network). Launched from TrainersPage.tsx; these trainers have no levels.
 
 import {useMemo, useState} from 'react';
+import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -169,7 +170,9 @@ export function QuizGame({kind, seed, onFinish}: Omit<TrainerGameProps, 'level'>
                         : o.id === quiz.answer ? 'bg-emerald-800 border-emerald-400' : o.id === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
                     return (
                         <button key={o.id} type="button" onClick={() => answer(o.id)} data-testid={`quiz-option-${o.id}`}
-                                className={`px-4 py-2 rounded-lg border font-bold ${tone}`}>{label(o.label)}</button>
+                                className={`px-4 py-2 rounded-lg border font-bold ${tone}`}>
+                            <AnswerMark verdict={verdictOf(o.id, quiz.answer, picked)}/>{label(o.label)}
+                        </button>
                     );
                 })}
             </div>

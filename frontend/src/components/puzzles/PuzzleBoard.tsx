@@ -18,6 +18,7 @@
 // pixel apart (owner, 25.12.2026).
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 import type {PointerEvent as ReactPointerEvent} from 'react';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
@@ -335,7 +336,7 @@ export function PuzzleBoard({
                             {mark?.square === square && (
                                 <span data-testid={mark.ok ? 'puzzle-mark-ok' : 'puzzle-mark-wrong'}
                                       className={`absolute top-0.5 right-0.5 w-5 h-5 rounded-full text-[12px] leading-5 text-center font-bold text-white z-20 ${mark.ok ? 'bg-emerald-600' : 'bg-rose-600'}`}>
-                                    {mark.ok ? '✓' : '✗'}
+                                    {VERDICT_GLYPH[mark.ok ? 'right' : 'wrong']}
                                 </span>
                             )}
                         </div>

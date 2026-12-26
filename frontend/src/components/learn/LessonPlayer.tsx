@@ -6,6 +6,7 @@
 // the exam.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {AnswerMark} from '../ui/AnswerMark';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -338,7 +339,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                 {feedback && (
                     <p role="status" data-testid="lesson-feedback"
                        className={`text-sm p-2 rounded border ${feedback.ok ? 'border-emerald-600/60 bg-emerald-950/40 text-emerald-200' : 'border-rose-600/60 bg-rose-950/40 text-rose-200'}`}>
-                        {feedback.text}
+                        <AnswerMark verdict={feedback.ok ? 'right' : 'wrong'}/>{feedback.text}
                     </p>
                 )}
 
@@ -393,6 +394,7 @@ function ChoiceOptions({step, chosen, solved, onChoose}: {
                 return (
                     <button key={i} type="button" disabled={solved} onClick={() => onChoose(i)}
                             className={`text-left px-3 py-2 rounded-md border ${tone} disabled:cursor-default cursor-pointer`}>
+                        <AnswerMark verdict={picked ? (option.correct ? 'right' : 'wrong') : null}/>
                         {localized(option.text, language)}
                     </button>
                 );
