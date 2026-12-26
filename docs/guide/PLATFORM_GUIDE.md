@@ -543,6 +543,8 @@ support. The link sets a new code; kid mode stays on.
   back: a notification says how much, and the rating chart shows the point.
 - A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
   link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
+  A rated challenge they had open in the lobby when they were marked is withdrawn, and their search ends; a new
+  challenge they publish is casual.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a
   tournament game the same help (an engine hint, the mentor, analysis, a takeback) is a loss - rated, like every
   tournament game. Help is anything that asks the engine or the opening statistics while such a game is open, in any

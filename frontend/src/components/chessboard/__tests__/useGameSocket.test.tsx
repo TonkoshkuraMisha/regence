@@ -1222,8 +1222,11 @@ describe('useGameSocket: player actions', () => {
         await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms + 60_000,
             increment_ms: terms.increment_ms});                // a challenge on other terms: not this search
         expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        socket.send.mockClear();
         await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms, increment_ms: terms.increment_ms});
         expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        // The join was answered: the server holds nothing more to leave.
+        expect(socket.send).not.toHaveBeenCalledWith('leave_queue', expect.anything());
         // A lobby poll that still lists the withdrawn challenge does not bring the search back, and nothing re-joins.
         opts.setIsSearching.mockClear();
         socket.send.mockClear();
@@ -1231,6 +1234,22 @@ describe('useGameSocket: player actions', () => {
         await emit('connected', {});
         expect(opts.setIsSearching).not.toHaveBeenCalledWith(true);
         expect(socket.send).not.toHaveBeenCalledWith('join_queue', expect.anything());
+        vi.useRealTimers();
+    });
+
+    it('a withdrawal while this tab\'s join is still on its way also leaves the challenge that join will publish (39.189)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());   // no queue_joined: the join is on its way
+        const terms = joinedTerms();
+        socket.send.mockClear();
+        await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms, increment_ms: terms.increment_ms});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        expect(socket.send).toHaveBeenCalledWith('leave_queue', {});
         vi.useRealTimers();
     });
 

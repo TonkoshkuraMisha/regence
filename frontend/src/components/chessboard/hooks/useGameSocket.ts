@@ -711,10 +711,13 @@ export function useGameSocket({
 
         // The server took the player's rated challenge down on its own (task 39.189: the fair-play flag; the reason
         // reaches the player as the fair-play notice). A tab searching on those terms ends the search like a cancel: a
-        // lobby poll in flight does not bring it back (resumeSearch), and a reconnect does not re-join it.
+        // lobby poll in flight does not bring it back (resumeSearch), and a reconnect does not re-join it. A join of
+        // this tab still on its way would publish the challenge again after the withdrawal, so it is left at once (the
+        // socket keeps the order: the leave arrives after that join).
         const handleChallengeWithdrawn = (data: GameEvent & {rated?: boolean}) => {
             const search = searchParamsRef.current;
             if (!search || !isSearchingRef.current || gameIdRef.current || !isWithdrawnSearch(search, data)) return;
+            if (joinPendingRef.current) gameSocket.send('leave_queue', {});
             stopSearching();
             searchEndedAtRef.current = performance.now();
         };

@@ -30,8 +30,8 @@ export interface WithdrawnChallenge {
 }
 
 /**
- * Whether the server's withdrawal is this tab's search: a rated search on the same time control. A casual search, or one
- * on other terms, is another challenge (the flag leaves casual ones in the lobby) and goes on.
+ * Whether the server's withdrawal is this tab's search: a rated search on the same time control. A casual search, or
+ * one on other terms, is another challenge (the flag leaves casual ones in the lobby) and goes on.
  */
 export function isWithdrawnSearch(search: SearchTerms, withdrawn: WithdrawnChallenge): boolean {
     return search.rated && withdrawn.rated === true && search.base_time_ms === Number(withdrawn.base_time_ms)

@@ -99,9 +99,11 @@ async def test_the_flag_racing_a_casual_replacement_never_takes_the_casual_chall
 
 
 async def test_a_rated_challenge_alone_is_withdrawn(real_redis):
-    from src.services.matchmaker import matchmaker
+    from src.services.matchmaker import _queue_name, matchmaker
 
     await _publish(real_redis, rated=True)
     assert await matchmaker.withdraw_rated_challenge(PLAYER) is True
     assert await _listed(real_redis) == []
     assert not await real_redis.exists(PREFS_KEY)
+    # The emptied queue is pruned from the lobby's list (_prune_queue), as leave_queue does.
+    assert _queue_name(180000, 0, True) not in await real_redis.smembers("active_queues")
