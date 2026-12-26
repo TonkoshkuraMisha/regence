@@ -13,6 +13,9 @@ import statement from '../../content/accessibilityStatement.json';
 
 const WORKS = ['keyboard', 'screenReader', 'blindfold', 'contrast', 'colour', 'motion', 'languages'];
 const GAPS = ['charts', 'otherBoards', 'secondaryText', 'pointer'];
+/** Any Cyrillic letter, and the letters only Russian has (yery, e-reverse, hard sign, yo). */
+const ANY_CYRILLIC = /[\u0400-\u04FF]/;
+const RUSSIAN_ONLY = /[\u044B\u044D\u044A\u0451\u042B\u042D\u042A\u0401]/;
 
 /** The text of one item of the statement, by its id. */
 function body(list: typeof statement.works, id: string) {
@@ -58,7 +61,15 @@ describe('accessibility page', () => {
         expect(all.length).toBe(9 + 2 * (WORKS.length + GAPS.length));
         for (const [where, text] of all) {
             expect(Object.keys(text).sort(), where).toEqual(['en', 'uk']);
-            for (const language of ['en', 'uk']) expect(String(text[language]).trim(), `${where}.${language}`).not.toBe('');
+            for (const language of ['en', 'uk']) {
+                expect(String(text[language]).trim(), `${where}.${language}`).not.toBe('');
+                // The page formats nothing: a {placeholder} would reach the reader as it is.
+                expect(String(text[language]), `${where}.${language}`).not.toMatch(/\{\w+\}/);
+            }
+            // Each in its own alphabet, as the catalogues (i18n/__tests__/alphabet.test.ts): no Cyrillic in English, none
+            // of the letters only Russian has in Ukrainian (escapes, so this file holds none of them).
+            expect(ANY_CYRILLIC.test(String(text.en)), `${where}.en`).toBe(false);
+            expect(RUSSIAN_ONLY.test(String(text.uk)), `${where}.uk`).toBe(false);
         }
     });
 
