@@ -55,6 +55,11 @@ const CLAIMS: {
         holds: (pieces) => bishopsOfOneColour(pieces) === true,
     },
     {
+        // The other bishop endings of one colour (task 53.5): Centurini's material, a cut-off king and a king in front.
+        pattern: /^same_bishops_/, promise: 'one bishop a side, on squares of one colour',
+        holds: (pieces) => bishopsOfOneColour(pieces) === true,
+    },
+    {
         pattern: /wrong_bishop/, promise: "a rook's pawn whose queening square the bishop does not cover",
         holds: (pieces) => {
             const [pawn, bishop] = ['P', 'B'].map((letter) => pieces.filter((piece) => piece.letter === letter));
