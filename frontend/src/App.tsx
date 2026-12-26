@@ -117,6 +117,7 @@ const ImportPage = lazy(() => import('./components/gameImport/ImportPage').then(
 const TransparencyPage = lazy(() => import('./components/TransparencyPage').then((m) => ({default: m.TransparencyPage})));
 const PrivacyPage = lazy(() => import('./components/PrivacyPage').then((m) => ({default: m.PrivacyPage})));
 const HelpPage = lazy(() => import('./components/HelpPage').then((m) => ({default: m.HelpPage})));
+const AccessibilityPage = lazy(() => import('./components/AccessibilityPage').then((m) => ({default: m.AccessibilityPage})));
 const TermsPage = lazy(() => import('./components/TermsPage').then((m) => ({default: m.TermsPage})));
 const ArenaPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenaPage})));
 const ArenasPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenasPage})));
@@ -207,7 +208,8 @@ export default function App() {
     const [sessionChecked, setSessionChecked] = useState<boolean>(() => auth.getToken() !== null);
     // A guest will likely sign in: the sign-in window is fetched while the browser is idle (task 48.10). A failed fetch is
     // harmless here - opening the window loads it again - so it is only logged: as an unhandled rejection it would make
-    // installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69).
+    // installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69), and since task
+    // 39.176 nothing else reloads for a failure that is handled (services/staleBundle.ts).
     useEffect(() => (token ? undefined : whenIdle(() => {
         loadAuthModal().catch(quietFailure('sign-in window preload'));
     })), [token]);
@@ -690,6 +692,7 @@ export default function App() {
                         <Route path="/rules" element={<CommunityRulesPage/>}/>
                         <Route path="/privacy" element={<PrivacyPage/>}/>
                         <Route path="/help" element={<HelpPage/>}/>
+                        <Route path="/accessibility" element={<AccessibilityPage/>}/>
                         <Route path="/terms" element={<TermsPage/>}/>
                         {/* Showcase of shared design components: not in the menu (docs/ARCHITECTURE.md#regence-shared-design-components). */}
                         <Route path="/design" element={<DesignGallery/>}/>

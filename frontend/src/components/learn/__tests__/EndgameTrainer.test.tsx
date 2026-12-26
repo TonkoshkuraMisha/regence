@@ -92,9 +92,10 @@ const pieceOn = (square: string) => cell(square).querySelector('img')?.getAttrib
 
 /** The most pieces a position may have: the trainer's tablebase lookup refuses more (MAX_PIECES, src/services/tablebase.py). */
 const TABLEBASE_PIECES = 7;
-/** Defences where the attacker starts (task 53.1): the computer has the first move. */
+/** Defences where the attacker starts (tasks 53.1 and 53.5): the computer has the first move. */
 const COMPUTER_STARTS = ['q_vs_c_pawn_white_starts', 'q_vs_a_pawn_white_starts', 'rook_last_rank_def', 'rook_frontal_def',
-    'rook_a_pawn_def', 'rook_two_vs_one_def', 'knight_vs_rook_pawn_def', 'rb_vs_r_cochrane_def'];
+    'rook_a_pawn_def', 'rook_two_vs_one_def', 'knight_vs_rook_pawn_def', 'same_bishops_def', 'bn_vs_rook_def',
+    'rb_vs_r_cochrane_def'];
 /** The last-rank defence (1r4k1/R7/5KP1/8 w): White starts, the player holds with Black. */
 const LAST_RANK = 'rook_last_rank_def';
 /** White's first move there, as the tables answer it. */
@@ -106,8 +107,8 @@ afterEach(() => {
 });
 
 describe('exercise data', () => {
-    it('63 legal positions of at most seven pieces; the goal matches the tablebase result; for mates the optimum is within the limit', () => {
-        expect(EXERCISES).toHaveLength(63);
+    it('66 legal positions of at most seven pieces; the goal matches the tablebase result; for mates the optimum is within the limit', () => {
+        expect(EXERCISES).toHaveLength(66);
         for (const e of EXERCISES) {
             const game = new Chess(e.fen);
             expect(game.isGameOver(), e.id).toBe(false);
@@ -126,8 +127,8 @@ describe('exercise data', () => {
     it('the catalogue: every exercise once, in its subsection - the must-know stages, more exercises by goal, the studies', () => {
         render(<MemoryRouter><EndgamesPage/></MemoryRouter>);
         const cards = screen.getAllByTestId(/^endgame-/);
-        expect(cards).toHaveLength(63);
-        expect(new Set(cards.map((card) => card.dataset.testid)).size).toBe(63);
+        expect(cards).toHaveLength(66);
+        expect(new Set(cards.map((card) => card.dataset.testid)).size).toBe(66);
         expect(screen.getByTestId('endgame-lucena')).toHaveTextContent('Lucena');
         MUST_KNOW.forEach((ids, stage) => {
             const group = screen.getByTestId(`must-know-${stage + 1}`);
@@ -319,7 +320,7 @@ describe('the review schedule (task 53.2)', () => {
         expect(within(review).getAllByTestId(/^review-/).map((card) => card.dataset.testid)).toEqual(['review-lucena', 'review-kq_center']);
         expect(within(review).getByTestId('review-lucena')).toHaveAttribute('href', '/learn/endgames/lucena');
         expect(screen.queryByTestId('endgames-review-next')).toBeNull();
-        expect(screen.getAllByTestId(/^endgame-/)).toHaveLength(63);
+        expect(screen.getAllByTestId(/^endgame-/)).toHaveLength(66);
         // The review comes before the must-know stages.
         expect(review.compareDocumentPosition(screen.getByTestId('must-know')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });

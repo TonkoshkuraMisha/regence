@@ -16,10 +16,14 @@
 // board takes the largest grid of squares of whole device pixels (ui/boardGeometry.ts, the room measured by
 // hooks/useBoardRoom.ts): a side the page decides is a fraction of a device pixel a square, which the browser paints a
 // pixel apart (owner, 25.12.2026).
+// Screen readers: every square is a button named by its piece (squareLabel), the board plays from the keyboard
+// (useBoardKeyboard), and the move that led to the shown position is read out (MoveAnnouncer, task 49.6) - the same
+// move that sounds, found by playedMove.
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
 import {Chess} from 'chess.js';
+import type {Move} from 'chess.js';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {useDialogFocus} from '../ui/useDialogFocus';
@@ -28,6 +32,7 @@ import {AnnotationsOverlay, useBoardAnnotations} from '../chessboard/annotations
 import {useBoardKeyboard} from '../chessboard/hooks/useBoardKeyboard';
 import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
 import {squareLabel, pieceName} from '../../services/a11y/speech';
+import {MoveAnnouncer} from '../chessboard/BoardSpeech';
 import type {Translate, BoardPiece} from '../../services/a11y/speech';
 import {
     lastMoveColor,
@@ -43,6 +48,7 @@ import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 import {boardAxes, FILES, isDarkSquare, moveTargets} from '../chessboard/boardUtils';
 import {SQUARE_TINT_CLASS} from '../ui/squareMarks';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 
 /** Pieces offered on promotion, in display order. */
 const PROMOTIONS = ['q', 'r', 'b', 'n'] as const;
@@ -136,6 +142,23 @@ function squareAt(x: number, y: number): string | null {
     return cell instanceof HTMLElement ? cell.dataset.square ?? null : null;
 }
 
+/**
+ * The move lastMove that turned the position before into fen, as chess.js gives it (piece, capture, check), or null: a
+ * new puzzle or a jump to another step is not a move, nor is one chess.js cannot find (castling in a Chess960 position,
+ * which reaches this board without castling rights: chess960/fen.ts).
+ */
+function playedMove(before: string, fen: string, lastMove: { from: string; to: string } | null | undefined): Move | null {
+    if (before === fen || !lastMove) return null;
+    const placement = fen.split(' ')[0];
+    try {
+        return new Chess(before).moves({square: lastMove.from as never, verbose: true})
+            .find((m) => m.to === lastMove.to && m.after.split(' ')[0] === placement) ?? null;
+    } catch {
+        // The previous position cannot be parsed: no move to sound or read out.
+        return null;
+    }
+}
+
 export function PuzzleBoard({
     fen, orientation, interactive, lastMove, hint, mark, onMove, onSquare, promotionAsk = null, onPromotionCancel,
     arrows = [], highlights = [], darkHighlights = [], ghost = null, stars = [], sound = true,
@@ -169,22 +192,19 @@ export function PuzzleBoard({
     const {ranks, files} = boardAxes(orientation === 'black');
     const targets = useMemo(() => (selected ? moveTargets(game, selected) : new Set<string>()), [game, selected]);
 
-    // Move sound: the position changed by the move lastMove from the previous position (one's own move, the opponent's reply, a lesson move).
-    // A new puzzle or a jump to another step is not a move: no sound.
-    const previousFen = useRef(fen);
+    // The move that led to the shown position (one's own move, the opponent's reply, a lesson move): it sounds and is read
+    // out to screen readers. A new puzzle or a jump to another step is not a move: silence. Worked out when fen changes,
+    // from the position before it (React's way to adjust state when a prop changes); the sound plays once per move, so
+    // turning the sound on later (sound={explorer.active}) does not replay the last one.
+    const [shown, setShown] = useState<{ fen: string; move: Move | null }>({fen, move: null});
+    if (shown.fen !== fen) setShown({fen, move: playedMove(shown.fen, fen, lastMove)});
+    const lastSounded = useRef<Move | null>(null);
     useEffect(() => {
-        const before = previousFen.current;
-        previousFen.current = fen;
-        if (!sound || before === fen || !lastMove) return;
-        const placement = fen.split(' ')[0];
-        try {
-            const played = new Chess(before).moves({square: lastMove.from as never, verbose: true})
-                .find((m) => m.to === lastMove.to && m.after.split(' ')[0] === placement);
-            if (played) soundEngine.play(resolveMoveSound(played.san));
-        } catch {
-            // The previous position cannot be parsed: simply no sound.
-        }
-    }, [fen, lastMove, sound]);
+        const move = shown.move;
+        if (move === lastSounded.current) return;
+        lastSounded.current = move;
+        if (sound && move) soundEngine.play(resolveMoveSound(move.san));
+    }, [shown, sound]);
     const wrongMark = mark && !mark.ok ? mark.square : null;
     useEffect(() => {
         if (sound && wrongMark) soundEngine.play('illegal');
@@ -335,7 +355,7 @@ export function PuzzleBoard({
                             {mark?.square === square && (
                                 <span data-testid={mark.ok ? 'puzzle-mark-ok' : 'puzzle-mark-wrong'}
                                       className={`absolute top-0.5 right-0.5 w-5 h-5 rounded-full text-[12px] leading-5 text-center font-bold text-white z-20 ${mark.ok ? 'bg-emerald-600' : 'bg-rose-600'}`}>
-                                    {mark.ok ? '✓' : '✗'}
+                                    {VERDICT_GLYPH[mark.ok ? 'right' : 'wrong']}
                                 </span>
                             )}
                         </div>
@@ -405,6 +425,7 @@ export function PuzzleBoard({
                     </div>
                 </div>
             )}
+            <MoveAnnouncer lastMove={shown.move} testId="puzzle-move-announcer"/>
         </div>
         </div>
     );

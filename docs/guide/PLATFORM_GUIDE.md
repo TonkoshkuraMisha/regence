@@ -115,6 +115,7 @@ line: **All lessons**, **All trainers**, **Support the project**. **Watch** and 
 | Community | Clubs and coaches | `/clubs` | Coaching clubs with homework |
 | Community | Feed, messages | `/feed`, `/messages` | Posts and private messages (not in kid mode) |
 | Help | Help | `/help` | Answers to common questions (a forgotten password or guardian code, reports, kid mode, your data); linked from "About" |
+| Help | Accessibility | `/accessibility` | The accessibility statement: what works (keyboard, screen readers, blindfold, contrast, not by colour alone, less motion), what does not yet, how to report a barrier; linked from "About" and "Help" |
 | Community | Support the project | `/support` | Voluntary support and the supporter's badge |
 | Tools | Analysis board | `/tools` | Analyse any position with the engine |
 | Tools | Games from other sites | `/import` | Import your lichess and chess.com games |
@@ -159,6 +160,12 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 
 - Move by clicking or dragging. **Premoves** are allowed. The whole board works from the **keyboard**: Tab to the
   board, arrows to move between squares, Enter or Space to pick a square.
+- **Not by colour alone:** right and wrong answers in lessons, quizzes and trainers carry a tick or a cross besides
+  green and red, and the coach's arrows differ by line as well as colour - the best move solid, the opponent's threat
+  dashed, the idea dotted.
+- **Screen readers:** the board of a game and the boards of puzzles, lessons and trainers name every square with its
+  piece and read every move out; the game viewer reads each move as you page through it; a marked answer says "right answer" or "wrong answer". What works and what
+  does not yet is on the **Accessibility** page (`/accessibility`, linked from About and Help).
 - **← → ↑ ↓ / Home / End** page through the moves of the game.
 - **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
 - **Against a bot**: **Abort game** until your first move in any bot game - casual, ladder or tournament - it is not
@@ -267,15 +274,19 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   win, a position of the same material where you hold the draw with the weaker side, and after a held draw, the win.
   Among the exercises
   are the classic positions every player meets: triangulation, queen against a pawn on the seventh, the rook-ending
-  defences (on the last rank, on the short side, from the front), the rule of five, the Centurini position, queen
-  against rook, and rook and bishop against rook. In some defences the attacker starts: the computer makes the first
-  move, then you hold the draw.
+  defences (on the last rank, on the short side, from the front), the rule of five, the Centurini position and the other
+  endings of bishops of one colour, queen against rook, rook and bishop against rook, and bishop and knight against
+  rook. In some defences the attacker starts: the computer makes the first move, then you hold the draw.
   The mating patterns course (`/learn/mates`) shows each of its twenty patterns as a card with the mate it is named for
   (from its first demonstration, seen from the side that mates), a one-line description and the number of puzzles, with
   a bar of the completed patterns; the final test has its own part below.
   The School page (`/learn`) lists its lessons by course: each course shows a bar of the lessons you completed, and each
   lesson is a card with its first position, a one-line summary, your exam result and a **Start**, **Continue** or
   **Go through again** button.
+  The tactics course also teaches when a tactic fails: in **The false fork** and **The false pin** you check a fork
+  or a pin before you trust it, and answer why one does not work.
+  The strategy course explains when **The bishop pair** is stronger than a bishop and a knight, and in **Blockade: a
+  knight, not the queen** why a knight stops a passed pawn better than the queen does.
   The master games collection (`/learn/classics`) groups its games by century. Each game is a card with the position of
   its first "what would you play?" stop, seen from the side to move, the players, the event, year and result, and the
   number of stops.

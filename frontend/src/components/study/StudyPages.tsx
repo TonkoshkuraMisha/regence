@@ -31,6 +31,7 @@ import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
 import {moveUci, uciMove, uciSquares} from '../../services/uci';
+import {AnswerMark} from '../ui/AnswerMark';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;
@@ -296,6 +297,7 @@ export function StudyRoomPage() {
                                 <button key={i} type="button" disabled={host || !open || room.my_answer !== undefined}
                                         onClick={() => void run(studyApi.answer(code, i))} data-testid={`option-${i}`}
                                         className={`text-left px-2 py-1 rounded border ${question_.revealed && question_.correct === i ? 'border-emerald-400' : 'border-amber-900/60'} bg-black/30 disabled:opacity-70`}>
+                                    <AnswerMark verdict={question_.revealed && question_.correct === i ? 'right' : null}/>
                                     {o || t('study.optionN', {n: i + 1})}
                                 </button>
                             ))}

@@ -6,6 +6,7 @@ import {
     ALL_SQUARES, COORD_TRAINERS, coordQuestion, isCorrect, levelToOptions, optionsToLevel, sameDiagonal, squareColor,
 } from '../coordinates';
 import {CoordinateGame} from '../../components/trainers/CoordinateGames';
+import {VERDICT_GLYPH} from '../../components/ui/AnswerMark';
 
 afterEach(() => vi.useRealTimers());
 
@@ -67,6 +68,8 @@ describe('coordinates: game', () => {
         const wrong = second === 'a1' ? 'h8' : 'a1';
         fireEvent.click(document.querySelector(`[data-square="${wrong}"]`)!);
         expect(screen.getByTestId('coord-score')).toHaveTextContent('Right: 1 · mistakes: 1');
+        // The wrong square flashes red with a cross on it, not by colour alone (task 49.6).
+        expect(document.querySelector(`[data-square="${wrong}"] [data-testid="coord-mark-bad"]`)).toHaveTextContent(VERDICT_GLYPH.wrong);
         act(() => vi.advanceTimersByTime(31_000));
         expect(onFinish).toHaveBeenCalledWith(1, 1);
     });

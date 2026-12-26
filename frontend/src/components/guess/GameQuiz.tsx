@@ -10,6 +10,7 @@ import {guessApi} from '../../services/guess';
 import type {QuizQuestion, QuizResult} from '../../services/guess';
 import {quietFailure, showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {AnswerMark} from '../ui/AnswerMark';
 
 /** Move code like "12w" means "Move 12, White"; the other option codes come from the guess.quiz.option.<code> catalog. */
 const MOVE_CODE = /^\d+[wb]$/;
@@ -51,6 +52,7 @@ export function GameQuiz({gameId}: { gameId: number }) {
                                         aria-pressed={picked[q.id] === code}
                                         onClick={() => setPicked((p) => ({...p, [q.id]: code}))}
                                         className={`px-3 py-1 rounded border ${tone}`}>
+                                    <AnswerMark verdict={right ? 'right' : wrong ? 'wrong' : null}/>
                                     {label(code)}
                                 </button>
                             );

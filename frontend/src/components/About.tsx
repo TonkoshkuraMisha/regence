@@ -3,7 +3,8 @@
 // from the same config as the set choice in the interface, the portraits from the manifest written by
 // scripts/download_champions.py, so the page does not diverge from what is actually served. The engine version and
 // the link to its source are provided by the server (GET /api/v1/bots/engine); the community link comes from the site settings
-// (services/beta.ts, useSiteConfig). Route is App.tsx.
+// (services/beta.ts, useSiteConfig). Under the title it links to Help (HelpPage.tsx) and to the accessibility statement
+// (AccessibilityPage.tsx). Route is App.tsx.
 
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
@@ -83,6 +84,9 @@ export default function About() {
                         </p>
                         <Link to="/help" className="text-sm text-amber-400 hover:underline" data-testid="about-help-link">
                             {t('about.helpLink')}
+                        </Link>
+                        <Link to="/accessibility" className="block text-sm text-amber-400 hover:underline" data-testid="about-accessibility-link">
+                            {t('about.accessibilityLink')}
                         </Link>
                     </div>
                 </div>
