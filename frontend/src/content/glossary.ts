@@ -41,8 +41,8 @@ export const CHESS_TERMS: ChessTerm[] = [
     // Promotion and blockade are themes, but their theme texts are puzzle advice, not definitions: they keep texts of their own.
     {id: 'promotion', group: 'rules', basics: ['special'], lessons: ['tactics-promotion']},
     {id: 'perpetual_check', group: 'rules', theme: 'perpetual_check', lessons: ['tactics-save-the-game']},
-    {id: 'fork', group: 'tactics', theme: 'fork', lessons: ['tactics-double-attack']},
-    {id: 'pin', group: 'tactics', theme: 'pin', lessons: ['tactics-pin']},
+    {id: 'fork', group: 'tactics', theme: 'fork', lessons: ['tactics-double-attack', 'tactics-false-fork']},
+    {id: 'pin', group: 'tactics', theme: 'pin', lessons: ['tactics-pin', 'tactics-false-pin']},
     {id: 'skewer', group: 'tactics', theme: 'skewer', lessons: ['tactics-skewer']},
     {id: 'x_ray', group: 'tactics', theme: 'x_ray', lessons: ['tactics-x-ray']},
     {id: 'discovered_attack', group: 'tactics', theme: 'discovered_attack', lessons: ['tactics-discovered-attack']},

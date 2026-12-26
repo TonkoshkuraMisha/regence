@@ -1,0 +1,272 @@
+{
+  "id": "tactics-false-pin",
+  "course": "tactics",
+  "order": 28,
+  "title": {
+    "en": "The false pin",
+    "uk": "Хибна зв'язка"
+  },
+  "summary": {
+    "en": "Only a pin to the king is absolute: a piece pinned to the queen may still move, if its move is stronger.",
+    "uk": "Абсолютна лише зв'язка з королем: фігура, зв'язана з ферзем, усе ж може піти, якщо її хід сильніший."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "rnbqkb1r/ppp2ppp/4pn2/3p2B1/2PP4/2N5/PP2PPPP/R2QKBNR b KQkq - 3 4",
+      "arrows": [
+        {
+          "from": "g5",
+          "to": "d8",
+          "color": "red"
+        }
+      ],
+      "highlights": [
+        "f6"
+      ],
+      "text": {
+        "en": "The bishop on g5 pins the knight on f6 to the queen, not to the king. Such a pin is relative: the knight may legally move, and then the queen on d8 is attacked. So the knight moves only when its move threatens something bigger than the queen, and then the pin is false.",
+        "uk": "Слон g5 зв'язує коня f6 з ферзем, а не з королем. Така зв'язка відносна: кінь має право піти, і тоді під ударом опиниться ферзь d8. Тож кінь іде лише тоді, коли його хід загрожує чимось більшим, ніж ферзь, і тоді зв'язка хибна."
+      }
+    },
+    {
+      "type": "demo",
+      "fen": "rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5",
+      "actions": [
+        {
+          "do": "arrow",
+          "from": "g4",
+          "to": "d1",
+          "color": "red"
+        },
+        {
+          "do": "pause",
+          "ms": 900
+        },
+        {
+          "do": "clear"
+        },
+        {
+          "do": "move",
+          "uci": "f3e5"
+        },
+        {
+          "do": "pause",
+          "ms": 700
+        },
+        {
+          "do": "move",
+          "uci": "g4d1"
+        },
+        {
+          "do": "pause",
+          "ms": 700
+        },
+        {
+          "do": "move",
+          "uci": "c4f7"
+        },
+        {
+          "do": "move",
+          "uci": "e8e7"
+        },
+        {
+          "do": "move",
+          "uci": "c3d5"
+        },
+        {
+          "do": "highlight",
+          "squares": [
+            "e7"
+          ]
+        }
+      ],
+      "text": {
+        "en": "Légal's trap, known since the 18th century. The bishop on g4 seems to pin the knight on f3 to the queen, yet the knight takes on e5! If Black grabs the queen, the bishop checks on f7, the king must go to e7, and the other knight mates on d5. After the better reply, the pawn taking the knight, White takes the bishop on g4 and is a pawn up.",
+        "uk": "Пастка Легаля, відома з XVIII століття. Слон g4 начебто зв'язує коня f3 з ферзем, але кінь бере на e5! Якщо чорні заберуть ферзя, слон дає шах на f7, король мусить піти на e7, а другий кінь ставить мат на d5. Після кращої відповіді, коли пішак бере коня, білі забирають слона g4 і мають зайвого пішака."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "3q4/5pp1/6k1/8/3P2b1/5N2/5PPP/3Q2K1 w - - 0 1",
+      "text": {
+        "en": "Your move. The bishop on g4 pins your knight to the queen. Show that the pin is false.",
+        "uk": "Ваш хід. Слон g4 зв'язує вашого коня з ферзем. Покажіть, що зв'язка хибна."
+      },
+      "hint": {
+        "en": "A knight move with check leaves Black no time to take your queen.",
+        "uk": "Хід коня з шахом не залишить чорним часу забрати вашого ферзя."
+      },
+      "line": [
+        {
+          "answers": [
+            "f3e5"
+          ],
+          "correct": {
+            "en": "Check, and now the queen on d1 attacks the bishop too, as does the knight: the bishop falls next move.",
+            "uk": "Шах, і тепер на слона нападає ферзь d1, а ще кінь: наступним ходом слон упаде."
+          },
+          "wrong": {
+            "f3h4": {
+              "en": "Check, but the queen on d8 takes the knight on h4.",
+              "uk": "Шах, але ферзь d8 забере коня h4."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "3q4/5pp1/6k1/4N3/3P2b1/8/5PPP/3Q2K1 b - - 1 1",
+      "text": {
+        "en": "Why could the knight leave f3 although the bishop pinned it to the queen?",
+        "uk": "Чому кінь міг піти з f3, хоча слон зв'язав його з ферзем?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Its move gave check: Black must answer it and has no time to take the queen.",
+            "uk": "Його хід дав шах: чорні мусять на нього відповісти й не встигають забрати ферзя."
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Exactly. A check is stronger than any pin to the queen.",
+            "uk": "Саме так. Шах сильніший за будь-яку зв'язку з ферзем."
+          }
+        },
+        {
+          "text": {
+            "en": "A knight can never be pinned.",
+            "uk": "Коня неможливо зв'язати."
+          },
+          "feedback": {
+            "en": "It can: a knight pinned to its king may not move at all. This pin was to the queen.",
+            "uk": "Можна: кінь, зв'язаний з королем, не може піти взагалі. Ця зв'язка була з ферзем."
+          }
+        },
+        {
+          "text": {
+            "en": "The queen on d1 was protected.",
+            "uk": "Ферзь d1 був захищений."
+          },
+          "feedback": {
+            "en": "Nothing protected it. The check saved it.",
+            "uk": "Його ніщо не захищало. Його врятував шах."
+          }
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "rn1qkb1r/ppp1npp1/4p3/3p4/6b1/2PBPN2/PP1N1PPP/R1BQ1RK1 w kq - 0 9",
+      "text": {
+        "en": "Your move. The bishop on g4 pins your knight to the queen. Break the pin with an in-between move and win the bishop.",
+        "uk": "Ваш хід. Слон g4 зв'язує вашого коня з ферзем. Зруйнуйте зв'язку проміжним ходом і виграйте слона."
+      },
+      "hint": {
+        "en": "The queen itself can leave the line with check, to a square from which it also attacks the bishop.",
+        "uk": "Ферзь сам може зійти з лінії з шахом — на поле, з якого він ще й нападає на слона."
+      },
+      "line": [
+        {
+          "answers": [
+            "d1a4"
+          ],
+          "reply": "b8d7",
+          "correct": {
+            "en": "Check! The queen has left the line, so the knight is free, and from a4 the queen attacks the bishop along the fourth rank.",
+            "uk": "Шах! Ферзь зійшов з лінії, тож кінь вільний, а з a4 ферзь нападає на слона вздовж четвертої горизонталі."
+          },
+          "wrong": {
+            "h2h3": {
+              "en": "The bishop steps back to h5 and keeps the pin. Look for a move with check.",
+              "uk": "Слон відступить на h5 і збереже зв'язку. Пошукайте хід із шахом."
+            }
+          }
+        },
+        {
+          "answers": [
+            "a4g4"
+          ],
+          "correct": {
+            "en": "The bishop is won: the pin was broken from behind.",
+            "uk": "Слона виграно: зв'язку зруйновано ззаду."
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "fen": "rn1q1bnr/ppp1kB1p/3p2p1/3NN3/4P3/8/PPPP1PPP/R1BbK2R b KQ - 2 7",
+      "highlights": [
+        "e7"
+      ],
+      "text": {
+        "en": "Black trusted the pin and was mated. Remember: a pin to the king is absolute, and the pinned piece cannot move. A pin to the queen or a rook is only relative: the pinned piece may break free with a check, a mate threat or an attack on something bigger, and the piece behind it may step off the line with tempo. Before you rely on a pin, ask what the pinned piece could do if it simply moved.",
+        "uk": "Чорні повірили зв'язці й отримали мат. Запам'ятайте: зв'язка з королем абсолютна, і зв'язана фігура не може піти. Зв'язка з ферзем чи турою лише відносна: зв'язана фігура може вирватися шахом, загрозою мату або нападом на щось більше, а фігура за нею — зійти з лінії з темпом. Перш ніж покладатися на зв'язку, спитайте себе, що зробить зв'язана фігура, якщо просто піде."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "4r1k1/1bq2ppp/8/8/4N3/8/5PPP/3RQ1K1 w - - 0 1",
+      "text": {
+        "en": "Your move. The rook on e8 pins your knight to the queen, and the bishop on b7 attacks it. Show that the pin is false.",
+        "uk": "Ваш хід. Тура e8 зв'язує вашого коня з ферзем, а слон b7 нападає на нього. Покажіть, що зв'язка хибна."
+      },
+      "line": [
+        {
+          "answers": [
+            "e4f6"
+          ],
+          "reply": "g7f6",
+          "wrong": {
+            "f2f3": {
+              "en": "The knight is protected now, but you missed more: a knight move with check wins the rook.",
+              "uk": "Тепер кінь захищений, але ви пропустили більше: хід коня з шахом виграє туру."
+            }
+          }
+        },
+        {
+          "answers": [
+            "e1e8"
+          ],
+          "correct": {
+            "en": "Check, and the rook is won.",
+            "uk": "Шах, і туру виграно."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "rnbqkb1r/ppp2ppp/4pn2/3p2B1/2PP4/2N5/PP2PPPP/R2QKBNR b KQkq - 3 4",
+      "text": {
+        "en": "The bishop on g5 pins the knight on f6 to the queen. Which is true?",
+        "uk": "Слон g5 зв'язує коня f6 з ферзем. Що з цього правда?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "The knight may move, but then the bishop takes the queen, unless the move threatens something bigger.",
+            "uk": "Кінь може піти, але тоді слон забере ферзя, хіба що хід загрожує чимось більшим."
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "The knight may not move at all.",
+            "uk": "Кінь не може піти взагалі."
+          }
+        },
+        {
+          "text": {
+            "en": "The pin does not matter.",
+            "uk": "Зв'язка нічого не важить."
+          }
+        }
+      ]
+    }
+  ]
+}
