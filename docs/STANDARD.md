@@ -1449,6 +1449,19 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 26.12.2026 - A green train is not a green project: what runs only on a schedule needs its own look. The weekly
+  full-history secret scan of `security.yml` was red from 07.12 to 26.12 (665 findings, none a secret), while every
+  train was green because on a train gitleaks scans only that train's commits. Nobody noticed for three weeks, and
+  the agent even told the owner that a green CI meant the scanner was satisfied (task 39.192). The rule that should
+  have caught it: a claim about a check is made from that check's own runs (`gh run list --event schedule`), not
+  from a neighbouring one. The cold audit now reads the scheduled runs (`WORKFLOW.md` section 5, the "What is read"
+  of the cold audit above). Guard: `tests/test_gitleaks_config.py` keeps the scan config narrow, so the next full
+  run stays meaningful.
+- 26.12.2026 - A made-up secret in a test is still a secret to every scanner. The guard test of task 39.192 listed
+  secret-shaped samples as literals, and GitHub push protection refused the push (one sample had the shape of a
+  Stripe key). The trains' gitleaks would have refused it too. Samples a test needs are joined from parts at run
+  time. Guard: `tests/test_gitleaks_config.py` (its samples are built this way, and a full scan of the changed files
+  finds nothing).
 - 26.12.2026 - A count of zero from a filter that cannot match is not a measurement. The deploy of 0.19.75 measured
   the handover with a probe of `/health` every 0.5 s, whose lines end in `drain=off` or `drain=draining`; the count
   searched for `drain=on`, found nothing, and the release pull request (#1646) first reported a pause of at most
