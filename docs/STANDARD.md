@@ -1449,6 +1449,15 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 26.12.2026 - A count of zero from a filter that cannot match is not a measurement. The deploy of 0.19.75 measured
+  the handover with a probe of `/health` every 0.5 s, whose lines end in `drain=off` or `drain=draining`; the count
+  searched for `drain=on`, found nothing, and the release pull request (#1646) first reported a pause of at most
+  0.2 s. The raw samples around the old API's stop showed 4 draining samples, a pause of 1.5-2.5 s, and the comment
+  was corrected. The rule that should have caught it: read a measurement from the values the source produced, not
+  from the value expected - list them first (`sort | uniq -c`), and take a zero as proven only next to a sample that
+  shows the value can appear. Guard: none - the probe and its report exist only on the server (`/tmp/probe.py`) and
+  as commands typed at each deploy, so no test can read them; task 39.190 moves both into the repository with a test
+  of the report, which becomes this lesson's guard.
 - 26.12.2026 - A wrapper added for one measurement changes every measurement that walks the DOM. The board's room
   (task 39.180) put the board alone in a new wrapper so its width could be measured on whole device pixels, and the
   height fit, which counts what stands under the board in the board's own parent on a layout without a row, then
