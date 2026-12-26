@@ -1,0 +1,277 @@
+{
+  "id": "tactics-false-fork",
+  "course": "tactics",
+  "order": 27,
+  "title": {
+    "en": "The false fork",
+    "uk": "Хибна вилка"
+  },
+  "summary": {
+    "en": "A fork wins only if the opponent cannot answer both threats with one move. Check before you jump.",
+    "uk": "Вилка виграє, лише коли суперник не може відповісти на обидві загрози одним ходом. Перевірте, перш ніж стрибати."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "r2bk3/8/8/1N6/8/8/8/4K3 w - - 0 1",
+      "arrows": [
+        {
+          "from": "b5",
+          "to": "c7",
+          "color": "yellow"
+        },
+        {
+          "from": "c7",
+          "to": "a8",
+          "color": "red"
+        },
+        {
+          "from": "c7",
+          "to": "e8",
+          "color": "red"
+        },
+        {
+          "from": "d8",
+          "to": "c7",
+          "color": "blue"
+        }
+      ],
+      "highlights": [
+        "d8"
+      ],
+      "text": {
+        "en": "A fork looks like a sure win: a knight jump to c7 would attack the king and the rook at once. But a fork wins only if the opponent cannot answer both threats with one move. First check: is the fork square safe? Here the bishop on d8 guards c7 and would simply take the knight.",
+        "uk": "Вилка здається певним виграшем: стрибок коня на c7 напав би одразу на короля й туру. Але вилка виграє, лише коли суперник не може відповісти на обидві загрози одним ходом. Перша перевірка: чи безпечне поле вилки? Тут слон d8 стереже c7 і просто забрав би коня."
+      }
+    },
+    {
+      "type": "demo",
+      "fen": "r3b2k/8/8/3N4/8/8/8/6K1 w - - 0 1",
+      "actions": [
+        {
+          "do": "move",
+          "uci": "d5c7"
+        },
+        {
+          "do": "arrow",
+          "from": "c7",
+          "to": "a8",
+          "color": "red"
+        },
+        {
+          "do": "arrow",
+          "from": "c7",
+          "to": "e8",
+          "color": "red"
+        },
+        {
+          "do": "pause",
+          "ms": 900
+        },
+        {
+          "do": "clear"
+        },
+        {
+          "do": "move",
+          "uci": "a8d8"
+        },
+        {
+          "do": "arrow",
+          "from": "d8",
+          "to": "e8",
+          "color": "green"
+        },
+        {
+          "do": "pause",
+          "ms": 900
+        },
+        {
+          "do": "clear"
+        },
+        {
+          "do": "move",
+          "uci": "c7e8"
+        },
+        {
+          "do": "move",
+          "uci": "d8e8"
+        }
+      ],
+      "text": {
+        "en": "Second check: can one target protect the other? The knight attacks the rook and the bishop, but the rook steps to d8 and guards the bishop. If the knight takes it, the rook takes back: a knight for a bishop, an even trade. The fork won nothing.",
+        "uk": "Друга перевірка: чи може одна ціль захистити іншу? Кінь нападає на туру й слона, але тура стає на d8 і захищає слона. Якщо кінь його забере, тура візьме у відповідь: кінь за слона, рівний розмін. Вилка нічого не виграла."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "3r4/1k3N2/7b/8/8/7P/5PP1/6K1 b - - 1 1",
+      "orientation": "black",
+      "text": {
+        "en": "Black to move. The white knight on f7 attacks your rook and your bishop. Save both.",
+        "uk": "Хід чорних. Білий кінь f7 нападає на вашу туру й вашого слона. Врятуйте обох."
+      },
+      "hint": {
+        "en": "Third check: can a target leave with check? A check must be answered first.",
+        "uk": "Третя перевірка: чи може ціль піти з шахом? На шах треба відповісти насамперед."
+      },
+      "line": [
+        {
+          "answers": [
+            "d8d1"
+          ],
+          "correct": {
+            "en": "Check! White must answer it, and next move the bishop leaves with check too, to f4. The fork won nothing.",
+            "uk": "Шах! Білі мусять на нього відповісти, а наступним ходом і слон іде з шахом, на f4. Вилка нічого не виграла."
+          },
+          "wrong": {
+            "d8d2": {
+              "en": "The rook is safe, but the bishop on h6 is still attacked: the knight takes it.",
+              "uk": "Тура в безпеці, але слон h6 досі під ударом: кінь його забере."
+            },
+            "h6f4": {
+              "en": "The bishop is safe, but the rook on d8 is lost: the knight takes it.",
+              "uk": "Слон у безпеці, але туру d8 втрачено: кінь її забере."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "3r2k1/8/7b/4N3/8/7P/5PP1/6K1 w - - 0 1",
+      "text": {
+        "en": "White thinks about a knight jump to f7, attacking the rook and the bishop. Why would it fail?",
+        "uk": "Білі думають про стрибок коня на f7 з нападом на туру й слона. Чому він не вдасться?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "The king on g8 takes the knight: the fork square is not safe.",
+            "uk": "Король g8 забере коня: поле вилки небезпечне."
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right. Even a king can guard a square: always look at what defends the square you jump to.",
+            "uk": "Так. Поле може стерегти навіть король: завжди дивіться, що захищає поле, куди ви стрибаєте."
+          }
+        },
+        {
+          "text": {
+            "en": "The bishop on h6 takes the knight.",
+            "uk": "Слон h6 забере коня."
+          },
+          "feedback": {
+            "en": "The bishop on h6 does not reach f7. Look at who stands next to that square.",
+            "uk": "Слон h6 не дістає до f7. Подивіться, хто стоїть поруч із цим полем."
+          }
+        },
+        {
+          "text": {
+            "en": "The rook defends the bishop.",
+            "uk": "Тура захищає слона."
+          },
+          "feedback": {
+            "en": "The rook on d8 does not reach h6. Look at the square f7 itself.",
+            "uk": "Тура d8 не дістає до h6. Подивіться на саме поле f7."
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "fen": "3r4/1k6/7b/4N3/8/7P/5PP1/6K1 w - - 0 1",
+      "arrows": [
+        {
+          "from": "e5",
+          "to": "f7",
+          "color": "yellow"
+        },
+        {
+          "from": "f7",
+          "to": "d8",
+          "color": "red"
+        },
+        {
+          "from": "f7",
+          "to": "h6",
+          "color": "red"
+        },
+        {
+          "from": "d8",
+          "to": "d1",
+          "color": "blue"
+        }
+      ],
+      "text": {
+        "en": "Before you fork, run three checks. Is the fork square safe? Can one target protect the other? Can one target leave with check, or with a bigger threat? A fork that passes all three is real: then jump.",
+        "uk": "Перш ніж ставити вилку, зробіть три перевірки. Чи безпечне поле вилки? Чи може одна ціль захистити іншу? Чи може одна ціль піти з шахом або з більшою загрозою? Вилка, що пройшла всі три, справжня: тоді стрибайте."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "r1q3k1/5ppp/8/3N4/8/7P/5PP1/3R2K1 w - - 0 1",
+      "text": {
+        "en": "Your move. The knight can attack from several squares: find the fork that really wins.",
+        "uk": "Ваш хід. Кінь може напасти з кількох полів: знайдіть вилку, яка справді виграє."
+      },
+      "line": [
+        {
+          "answers": [
+            "d5e7"
+          ],
+          "reply": "g8h8",
+          "wrong": {
+            "d5c7": {
+              "en": "The queen on c8 takes the knight.",
+              "uk": "Ферзь c8 забере коня."
+            },
+            "d5f6": {
+              "en": "The pawn on g7 takes the knight.",
+              "uk": "Пішак g7 забере коня."
+            }
+          }
+        },
+        {
+          "answers": [
+            "e7c8"
+          ],
+          "correct": {
+            "en": "The queen is won for a knight.",
+            "uk": "Ферзя виграно за коня."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "r2qk3/8/8/1N6/8/8/8/4K3 w - - 0 1",
+      "text": {
+        "en": "Is a knight jump to c7 a real fork here?",
+        "uk": "Чи справжня тут вилка конем на c7?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "No: the queen on d8 takes the knight.",
+            "uk": "Ні: ферзь d8 забере коня."
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "Yes: a knight's check cannot be blocked.",
+            "uk": "Так: шах конем неможливо закрити."
+          }
+        },
+        {
+          "text": {
+            "en": "Yes: the king must move, and then the knight takes the rook.",
+            "uk": "Так: король мусить піти, а тоді кінь забере туру."
+          }
+        }
+      ]
+    }
+  ]
+}

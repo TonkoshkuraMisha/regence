@@ -276,6 +276,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   The School page (`/learn`) lists its lessons by course: each course shows a bar of the lessons you completed, and each
   lesson is a card with its first position, a one-line summary, your exam result and a **Start**, **Continue** or
   **Go through again** button.
+  The tactics course also teaches when a tactic fails: in **The false fork** and **The false pin** you check a fork
+  or a pin before you trust it, and answer why one does not work.
   The master games collection (`/learn/classics`) groups its games by century. Each game is a card with the position of
   its first "what would you play?" stop, seen from the side to move, the players, the event, year and result, and the
   number of stops.
