@@ -3777,6 +3777,8 @@ export const en = {
         title: 'Fischer random chess',
         intro: 'Chess960: the pieces behind the pawns stand in one of 960 random orders, the same for both sides. Opening theory does not help — think from the first move. Played on the main board: against any bot or with a friend by link.',
         archive: {toBoard: 'To the main board', title: 'Fischer random game #{id}', first: 'To the start', prev: 'Previous move', next: 'Next move', last: 'To the end', ply: 'Move {n} of {total}', analyse: 'Analyse with the engine', analysing: 'Analysing…', score: 'Evaluation', curve: 'Evaluation curve (White above the line)', partial: 'Only the first part of the game was analysed.', swing: 'Move {n}: {move} lost about {loss} pawns', importedTitle: 'Chess960 from {site}: {white} — {black}', toImports: 'To my games from other sites', accuracy: 'Accuracy: White {white}% · Black {black}%'},
+        position: 'Setup No.',
+        random: 'random',
         loading: 'Setting up the pieces…',
     },
     mating: {

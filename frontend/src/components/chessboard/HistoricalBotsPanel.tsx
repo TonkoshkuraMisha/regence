@@ -51,6 +51,9 @@ export interface HistoricalBotsPanelProps {
     /** Standard chess or Chess960 from a random setup (task 48.35); without a handler the choice is not shown. */
     variant?: GameVariant;
     onVariantChange?: (variant: GameVariant) => void;
+    /** The Fischer setup number typed (0-959; empty - a random one), shown with the Chess960 choice. */
+    setupNumber?: string;
+    onSetupNumberChange?: (typed: string) => void;
 }
 
 /**
@@ -62,7 +65,7 @@ export function HistoricalBotsPanel({
     selectedBotId, onSelectBot, selectedBotProfile, activeBot, activeBotProfile, gameId,
     gameOverResult, isBotThinking, botComment, onStartBotGame,
     canStartFromPosition, startFromPosition, onStartFromPositionChange, measured = {}, live = {}, rivals = {}, odds, onOddsChange,
-    variant = 'standard', onVariantChange,
+    variant = 'standard', onVariantChange, setupNumber = '', onSetupNumberChange,
 }: HistoricalBotsPanelProps) {
     const fischer = variant === 'chess960';
     const {t} = useI18n();
@@ -177,6 +180,14 @@ export function HistoricalBotsPanel({
                 </p>
 
                 {onVariantChange && <VariantPicker value={variant} onChange={onVariantChange} testId="bot-variant"/>}
+                {fischer && onSetupNumberChange && (
+                    <label className="flex items-center gap-1.5 text-xs text-amber-200">
+                        {t('chess960.position')}
+                        <input type="number" min={0} max={959} value={setupNumber} placeholder={t('chess960.random')}
+                               onChange={(e) => onSetupNumberChange(e.target.value)} data-testid="bot-960-number"
+                               className="bg-black/40 rounded px-1 py-0.5 w-24"/>
+                    </label>
+                )}
 
                 {canStartFromPosition && !fischer && (
                     <label className="flex items-center gap-2 text-xs text-amber-200 cursor-pointer select-none">
@@ -215,6 +226,7 @@ export function HistoricalBotsPanel({
                         type="button"
                         disabled={!!gameId && !gameOverResult}
                         onClick={() => onStartBotGame(selectedBotId, 'white')}
+                        data-testid="bot-start-white"
                         className="py-1.5 px-2 text-xs font-bold rounded-md bg-boxwood text-acacia-dark hover:bg-boxwood-light disabled:opacity-40 transition cursor-pointer shadow"
                     >
                         {t('common.playAsWhite')}
@@ -223,6 +235,7 @@ export function HistoricalBotsPanel({
                         type="button"
                         disabled={!!gameId && !gameOverResult}
                         onClick={() => onStartBotGame(selectedBotId, 'random')}
+                        data-testid="bot-start-random"
                         className={buttonClasses('primary', 'sm', 'border border-amber-500/50')}
                     >
                         {t('common.playRandom')}
@@ -231,6 +244,7 @@ export function HistoricalBotsPanel({
                         type="button"
                         disabled={!!gameId && !gameOverResult}
                         onClick={() => onStartBotGame(selectedBotId, 'black')}
+                        data-testid="bot-start-black"
                         className="py-1.5 px-2 text-xs font-bold rounded-md bg-black/70 text-amber-200 border border-amber-700/60 hover:bg-black disabled:opacity-40 transition cursor-pointer shadow"
                     >
                         {t('common.playAsBlack')}

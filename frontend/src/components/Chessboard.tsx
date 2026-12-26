@@ -23,7 +23,7 @@ import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {isChess960, newRules, rulesForFen} from './chessboard/rules';
 import type {GameVariant} from './chessboard/VariantPicker';
-import {chess960Call} from '../services/chess960';
+import {chess960Call, newSetupPath} from '../services/chess960';
 import type {BoardRules} from './chessboard/rules';
 import type {Square} from 'chess.js';
 import {ListOrdered, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
@@ -217,6 +217,8 @@ export default function Chessboard() {
     const [inviteVariant, setInviteVariant] = useState<GameVariant>('standard');
     // The variant of a new game against a historical bot (task 48.35): Chess960 starts from a random setup of the server's.
     const [botVariant, setBotVariant] = useState<GameVariant>('standard');
+    // The Fischer setup number the player typed for a bot game (empty - a random one, services/chess960.newSetupPath).
+    const [botSetupNumber, setBotSetupNumber] = useState('');
     // Type of new games (a lobby challenge and an invitation by link) and the type of the game on the board.
     const [ratedChoice, setRatedChoice] = useState<boolean>(true);
     const [isRatedGame, setIsRatedGame] = useState<boolean>(true);
@@ -973,7 +975,7 @@ export default function Chessboard() {
             // A Fischer game: the server draws the setup (GET /chess960/new, X-FEN); the board keeps it in Shredder-FEN, which
             // the bot routes read as a Fischer position. No odds and no custom position: the setup is the start.
             setActiveOdds(null);
-            chess960Call('/new')
+            chess960Call(newSetupPath(botSetupNumber))
                 .then((setup) => startHistoricalBotGame(botId, colorPref, newRules(true, setup.fen).fen()))
                 .catch(showFailure());
             return;
@@ -1436,6 +1438,8 @@ export default function Chessboard() {
                                     onOddsChange={setOddsChoice}
                                     variant={botVariant}
                                     onVariantChange={setBotVariant}
+                                    setupNumber={botSetupNumber}
+                                    onSetupNumberChange={setBotSetupNumber}
                                 />
                             )}
                         />

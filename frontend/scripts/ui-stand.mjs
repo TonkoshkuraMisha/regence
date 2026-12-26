@@ -43,8 +43,8 @@
 // profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
 // (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
 // catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
-// page of a request that waits (/clubs/join/WAIT2345), the team league and no team of one's own; every other API call gets an
-// empty object.
+// page of a request that waits (/clubs/join/WAIT2345), the team league and no team of one's own, a Fischer setup of /chess960/new and one
+// bot reply of /bots/move (task 48.35); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {chromium} from '@playwright/test';
@@ -224,6 +224,11 @@ const WAITING_CLUBS = [
 const MY_CLUBS = {coached: [MY_CLUB], joined: [], pending: WAITING_CLUBS, max_clubs: 5};
 /** The invite page of a club whose request already waits for the guardian. */
 const WAITING_PREVIEW = {...WAITING_CLUBS[0], joined: false, pending_guardian: true};
+// A Fischer setup (No. 314, X-FEN as python-chess gives it) and one bot reply: a game against a bot in Chess960 on the
+// main board (/play/960 --idle --click bot-start-white --moves e2-e4, task 48.35); the old 960 page reads the setup too.
+const SETUP_960 = {number: 314, fen: 'nqrkbbrn/pppppppp/8/8/8/8/PPPPPPPP/NQRKBBRN w KQkq - 0 1', moves: [], sans: [], result: null,
+    termination: null, bot_move: null, check: false};
+const BOT_REPLY = {uci: 'a7a6', san: 'a6', fen_after: '', source: 'engine', comment: '', thinking_time_ms: 10};
 const GAME = {active: true, game_id: 77, color: 'white', state_version: 10, is_rated: true, fen: '',
     pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7',
     white_username: 'KarpovMisha356', white_rating: 1379, black_username: 'Kosh_from_Vorlon', black_rating: 1345,
@@ -326,6 +331,7 @@ if (opt.skin) await page.addInitScript((skin) => localStorage.setItem('regence_s
 await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     const answers = {
+        '/chess960/new': SETUP_960, '/bots/move': BOT_REPLY,
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},

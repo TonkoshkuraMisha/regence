@@ -30,6 +30,18 @@ const isState960: Guard<State960> = shape<State960>({
 });
 
 /** Request to /chess960{path}: without a body — GET (new position), with a body — POST (move or bot move). */
+/** The setup numbers the server knows (src/api/chess960.py: 0-959, 518 is the ordinary one). */
+const FIRST_SETUP = 0;
+const LAST_SETUP = 959;
+
+/** The path of GET /chess960/new for the number a player typed: that setup, or a random one for an empty or wrong entry. */
+export function newSetupPath(typed: string): string {
+    const text = typed.trim();
+    const number = Number(text);
+    const known = text !== '' && Number.isInteger(number) && number >= FIRST_SETUP && number <= LAST_SETUP;
+    return known ? `/new?number=${number}` : '/new';
+}
+
 export const chess960Call = (path: string, body?: object) =>
     apiChecked(`/chess960${path}`, isState960, body ? {method: 'POST', body: JSON.stringify(body)} : {});
 

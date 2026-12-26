@@ -85,6 +85,20 @@ describe('Chess960 against a bot on the main board', {timeout: SLOW_FLOW_TIMEOUT
         expect(screen.getAllByText('O-O').length).toBe(2);
     });
 
+    it('a typed setup number asks the server for that setup', async () => {
+        stubServer([{uci: 'a7a6', san: 'a6'}]);
+        render(<MemoryRouter initialEntries={['/']}><Chessboard/></MemoryRouter>);
+        await openBots();
+        fireEvent.change(await screen.findByTestId('bot-variant-select'), {target: {value: 'chess960'}});
+        fireEvent.change(screen.getByTestId('bot-960-number'), {target: {value: '518'}});
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('bot-start-white'));
+        });
+        const asked = vi.mocked(fetch).mock.calls.map(([input]) => String(input)).filter((url) => url.includes('/chess960/new'));
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toContain('/chess960/new?number=518');
+    });
+
     it('/play/960 opens the New game window at a bot game with Chess960 chosen', async () => {
         stubServer([]);
         render(
