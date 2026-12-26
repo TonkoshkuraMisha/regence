@@ -207,7 +207,8 @@ export default function App() {
     const [sessionChecked, setSessionChecked] = useState<boolean>(() => auth.getToken() !== null);
     // A guest will likely sign in: the sign-in window is fetched while the browser is idle (task 48.10). A failed fetch is
     // harmless here - opening the window loads it again - so it is only logged: as an unhandled rejection it would make
-    // installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69).
+    // installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69), and since task
+    // 39.176 nothing else reloads for a failure that is handled (services/staleBundle.ts).
     useEffect(() => (token ? undefined : whenIdle(() => {
         loadAuthModal().catch(quietFailure('sign-in window preload'));
     })), [token]);
