@@ -1,16 +1,18 @@
 // What a tab does with the server's refusal (task 48.13, step 57): it ignores another game's refusal and a duplicated
 // start's "already playing"; a watch refusal changes only the watching; a coded refusal shows its text and may end the
-// search; a refused move of the own game is taken back only when its position is this game's and not older.
+// search; a refused move of the own game is taken back only when its position is this game's and not older, and a coded
+// refusal of the own move without any position returns the board to its last server position (task 39.185).
 
 import {describe, expect, it} from 'vitest';
 import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {TabGames} from '../serverRefusal';
 
 const tab = (over: Partial<TabGames> = {}): TabGames => ({
-    ownGame: null, ownFinished: false, watching: null, askedToWatch: null, shownVersion: 0, joinPending: false, ...over,
+    ownGame: null, ownFinished: false, watching: null, askedToWatch: null, shownVersion: 0, joinPending: false,
+    refusedOwnMove: false, moveOnItsWay: false, ...over,
 });
 const nothing = {showMessage: false, forgetWatchRequest: false, leaveWatchedGame: false, endSearch: false,
-    pauseSearch: false, takeBackMove: false};
+    pauseSearch: false, takeBackMove: false, restoreLastPosition: false};
 
 describe('refusalPlan', () => {
     it("ignores a refusal naming another tab's game, and 'already playing' while the own game runs", () => {
@@ -69,6 +71,37 @@ describe('refusalPlan: the cases the review asked for', () => {
 
     it('a coded refusal of a move with a stale position shows the text and takes nothing back', () => {
         expect(refusalPlan({code: 'rate_limited', game_id: 5, state_version: 2, fen: 'f'}, tab({ownGame: 5, shownVersion: 4})))
+            .toEqual({...nothing, showMessage: true});
+    });
+});
+
+describe('refusalPlan: a refused move without a position (task 39.185)', () => {
+    // This tab's own waiting move answered by the refusal (gameSocket.wasRefused by the echoed command id).
+    const own = tab({ownGame: 5, shownVersion: 4, refusedOwnMove: true});
+
+    it("a coded refusal of this tab's own waiting move with no position returns the board to its last server position", () => {
+        // ctx.error after a failed handler (websockets._process_message), and _reject right after a Redis loss.
+        for (const code of ['internal_error', 'db_busy', 'rate_limited']) {
+            expect(refusalPlan({code, game_id: 5}, own)).toEqual({...nothing, showMessage: true, restoreLastPosition: true});
+        }
+    });
+
+    it("not for another tab's move or another action, a refusal with a position, another, finished or watched game, or a move still on its way", () => {
+        // Another tab's move, a late refusal of a move already answered, a draw offer: no waiting move of this tab.
+        expect(refusalPlan({code: 'internal_error', game_id: 5}, tab({ownGame: 5}))).toEqual({...nothing, showMessage: true});
+        // reject_move's game_inactive carries no code: the game is over, and the board stays (task 39.71).
+        expect(refusalPlan({game_id: 5}, own)).toEqual(nothing);
+        // A position, when the refusal has one, is put instead.
+        expect(refusalPlan({code: 'internal_error', game_id: 5, fen: 'f', state_version: 4}, own))
+            .toEqual({...nothing, showMessage: true, takeBackMove: true});
+        expect(refusalPlan({code: 'internal_error', game_id: 9}, own)).toBeNull();
+        expect(refusalPlan({code: 'internal_error'}, own)).toEqual({...nothing, showMessage: true});
+        expect(refusalPlan({code: 'internal_error', game_id: 5}, tab({ownGame: 5, refusedOwnMove: true, ownFinished: true})))
+            .toEqual({...nothing, showMessage: true});
+        expect(refusalPlan({code: 'internal_error', game_id: 5}, tab({ownGame: 5, refusedOwnMove: true, watching: 7})))
+            .toEqual({...nothing, showMessage: true});
+        // Another move of the game still waits for its answer: that answer settles the board.
+        expect(refusalPlan({code: 'internal_error', game_id: 5}, tab({ownGame: 5, refusedOwnMove: true, moveOnItsWay: true})))
             .toEqual({...nothing, showMessage: true});
     });
 });

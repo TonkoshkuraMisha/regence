@@ -3,8 +3,10 @@
 // once (websockets._make_move, move_ack). Answered moves - by move_made, move_ack or a refusal with their command_id
 // (a refusal of another tab's move is not this one's), a newer position, game_over - are not sent again; a move queued
 // while offline goes out once; a move waiting for its answer makes a silent socket count as dead sooner; logout forgets
-// them; the list is bounded; a jump of the system clock changes no silence (task 39.73). A socket whose handshake hangs
-// is given up after WS_OPEN_TIMEOUT_MS, and the queued move goes out on the next one (task 39.186).
+// them; the list is bounded; a jump of the system clock changes no silence (task 39.73). A refusal that answers one of
+// this tab's waiting moves is remembered by its command id before any listener runs (wasRefused, task 39.185). A
+// socket whose handshake hangs is given up after WS_OPEN_TIMEOUT_MS, and the queued move goes out on the next one
+// (task 39.186).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {gameSocket, HALF_OPEN_MS, MAX_UNANSWERED_MOVES, MOVE_ANSWER_SILENCE_MS, WS_OPEN_TIMEOUT_MS} from '../gameSocket';
@@ -220,6 +222,29 @@ describe('gameSocket: a move without an answer is sent again (task 39.67)', () =
         await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS * 3);
         expect(socket.closedWith).toBeNull();
         expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+
+    it("a refusal of this tab's own waiting move is known by its command id when the listeners run (task 39.185)", async () => {
+        const first = await openSocket();
+        const seen: [boolean, boolean][] = [];
+        const listener = (data: Record<string, unknown>) => {
+            seen.push([gameSocket.hasUnansweredMove(7), gameSocket.wasRefused(data.command_id)]);
+        };
+        gameSocket.on('error', listener);
+        gameSocket.send('make_move', move('mine'));
+        // Another tab's refused move reaches this tab too: not this tab's, and its own move still waits.
+        first.receive({event: 'error', game_id: 7, command_id: 'other-tab', code: 'internal_error'});
+        first.receive({event: 'error', game_id: 7, command_id: 'mine', code: 'internal_error'});
+        // A move answered by move_made first: a late refusal of a copy of it is not a refusal of a waiting move.
+        gameSocket.send('make_move', move('late', 7, 5));
+        first.receive({event: 'move_made', game_id: 7, command_id: 'late', state_version: 6});
+        first.receive({event: 'error', game_id: 7, command_id: 'late', code: 'db_busy'});
+        gameSocket.off('error', listener);
+        expect(seen).toEqual([[true, false], [false, true], [false, false]]);
+        expect(gameSocket.wasRefused(undefined)).toBe(false);
+        // Logout forgets them with the waiting moves.
+        gameSocket.disconnect();
+        expect(gameSocket.wasRefused('mine')).toBe(false);
     });
 
     it('another player signing in on this device forgets the waiting moves and the queued actions', async () => {

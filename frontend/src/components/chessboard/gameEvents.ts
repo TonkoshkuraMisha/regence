@@ -51,6 +51,8 @@ export interface GameEvent extends SnapshotFields {
     params?: unknown;
     message?: unknown;
     action?: string;
+    /** A refusal of a move echoes that move's command id (websockets._echoed_command_id, task 39.67). */
+    command_id?: string;
     /** Chat: one message (chat_message) or the history (chat_history). */
     sender?: string;
     text?: string;
