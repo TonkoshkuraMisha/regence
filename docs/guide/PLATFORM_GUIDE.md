@@ -328,7 +328,11 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   them). Ladder and tournament games against bots are not shown (fair play). A child's game is shown only to the
   players the child follows, as with games between people.
 - **Game library** (`/library`): collections of master games, filters by pawn structure and tactical theme.
-- **Chess legends** (`/champions`): the world champions and their games.
+- **Chess legends** (`/champions`): 38 players and their games, in the order of the history of the title. The cards cover
+  the 19 world champions from Steinitz to Sindarov, the FIDE world champions of the split title (Ponomariov,
+  Kasimdzhanov, Topalov), the challengers who played for the title (from Marshall to Caruana, Ivanchuk among them), and
+  four great players who never did (Rubinstein, Keres, Geller, Korchnoi). Each card says which kind its player is and
+  gives the years.
 - **Import** (`/import`): your games from lichess and chess.com by nickname or pasted PGN; an optional daily import.
   Imported games are reviewed and give you personal puzzles.
 

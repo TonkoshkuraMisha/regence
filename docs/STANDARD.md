@@ -1850,7 +1850,9 @@ in the cloud, not on any of the owner's three hosts, and its only output is that
 use picks it up from GitHub.
 
 **What is read.** Everything merged into `dev` in the last 24 hours, plus the day's slice of the rotation below, so the
-whole system is read cold every week:
+whole system is read cold every week. Also the scheduled workflow runs of the last week
+(`gh run list --event schedule --limit 10`): a red or cancelled Nightly or Security run is a finding of its own, because
+trains never show it (the weekly secret scan was red for three weeks unnoticed, task 39.192).
 
 | Day | Slice | Main files |
 |---|---|---|

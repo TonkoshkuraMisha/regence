@@ -101,6 +101,21 @@ on the same terms. The copies of seven portraits in `frontend/src/assets/champio
 | `Nimzowitsch.jpg` | [Aron Nimzowitsch.jpg](https://commons.wikimedia.org/wiki/File:Aron_Nimzowitsch.jpg) | Not mentioned | Public domain |
 | `Reti.jpg` | [RichardReti.jpg](https://commons.wikimedia.org/wiki/File:RichardReti.jpg) | Unknown author | Public domain |
 | `Tartakower.jpg` | [Ksawery Tartakower.jpg](https://commons.wikimedia.org/wiki/File:Ksawery_Tartakower.jpg) | Unknown author | Public domain |
+| `Gukesh.jpg` | [Gukesh in 2025 (cropped).jpg](https://commons.wikimedia.org/wiki/File:Gukesh_in_2025_(cropped).jpg) | Frans Peeters | CC BY-SA 2.0 |
+| `Sindarov.jpg` | [Javokhir Sindarov at the Naroditsky Memorial Rapid and Blitz 2026.jpg](https://commons.wikimedia.org/wiki/File:Javokhir_Sindarov_at_the_Naroditsky_Memorial_Rapid_and_Blitz_2026.jpg) | ChessKelly | CC BY 4.0 |
+| `Ivanchuk.jpg` | [VasylIvanchuk23a.jpg](https://commons.wikimedia.org/wiki/File:VasylIvanchuk23a.jpg) | Stefan64 | CC BY-SA 3.0 |
+| `Ponomariov.jpg` | [Ruslan Ponomariov.jpg](https://commons.wikimedia.org/wiki/File:Ruslan_Ponomariov.jpg) | JaVe.StAr | CC BY 4.0 |
+| `Kasimdzhanov.jpg` | [Rustam Kasimdzhanov at the 46th FIDE Chess Olympiad (2).jpg](https://commons.wikimedia.org/wiki/File:Rustam_Kasimdzhanov_at_the_46th_FIDE_Chess_Olympiad_(2).jpg) | TheBoburshokh | CC BY 4.0 |
+| `Topalov.jpg` | [Veselin Topalov 2013.jpg](https://commons.wikimedia.org/wiki/File:Veselin_Topalov_2013.jpg) | Przemysław Jahr | CC BY-SA 3.0 |
+| `Bronstein.jpg` | [David Bronstein in 1954.jpg](https://commons.wikimedia.org/wiki/File:David_Bronstein_in_1954.jpg) | Joop van Bilsen / Anefo | CC0 |
+| `Bogoljubow.jpg` | [Bogoljubow 1925.jpg](https://commons.wikimedia.org/wiki/File:Bogoljubow_1925.jpg) | Unknown author | Public domain |
+| `Schlechter.jpg` | [Schlechter, Carl 1896 - DPLA - 832da5245429c37f5e2ffcdf1fa3b902 (cropped).jpg](https://commons.wikimedia.org/wiki/File:Schlechter,_Carl_1896_-_DPLA_-_832da5245429c37f5e2ffcdf1fa3b902_(cropped).jpg) | Schumann, Fritz | Public domain |
+| `Short.jpg` | [Nigel Short (2018).jpg](https://commons.wikimedia.org/wiki/File:Nigel_Short_(2018).jpg) | GibChess | CC BY 3.0 |
+| `Timman.jpg` | [Jan Timman 1984 Saloniki.jpg](https://commons.wikimedia.org/wiki/File:Jan_Timman_1984_Saloniki.jpg) | GFHund | CC BY 3.0 |
+| `Kamsky.jpg` | [GataKamsky24.jpg](https://commons.wikimedia.org/wiki/File:GataKamsky24.jpg) | Stefan64 | CC BY-SA 3.0 |
+| `Leko.jpg` | [Peter Leko at the 46th FIDE Chess Olympiad.jpg](https://commons.wikimedia.org/wiki/File:Peter_Leko_at_the_46th_FIDE_Chess_Olympiad.jpg) | Yunfan Zhao / lichess.org | CC BY-SA 4.0 |
+| `Gelfand.jpg` | [Boris Gelfand in 2026.jpg](https://commons.wikimedia.org/wiki/File:Boris_Gelfand_in_2026.jpg) | TheBoburshokh | CC0 |
+| `Caruana.jpg` | [Fabiano Caruana in 2025.jpg](https://commons.wikimedia.org/wiki/File:Fabiano_Caruana_in_2025.jpg) | Frans Peeters | CC BY-SA 2.0 |
 
 The same portraits (only public domain and CC0 from the table above: Philidor, Staunton, Zukertort, Marshall, Keres,
 Rubinstein, Paulsen, Labourdonnais; Morphy, Capablanca, Alekhine, Steinitz, Tal, Tarrasch, Pillsbury, Anderssen), as

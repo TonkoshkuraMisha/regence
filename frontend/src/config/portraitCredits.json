@@ -243,5 +243,110 @@
     "license_url": "",
     "author": "Unknown author",
     "source_url": "https://commons.wikimedia.org/wiki/File:Ksawery_Tartakower.jpg"
+  },
+  "Gukesh": {
+    "file": "Gukesh_in_2025_(cropped).jpg",
+    "license": "CC BY-SA 2.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+    "author": "Frans Peeters",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Gukesh_in_2025_(cropped).jpg"
+  },
+  "Sindarov": {
+    "file": "Javokhir_Sindarov_at_the_Naroditsky_Memorial_Rapid_and_Blitz_2026.jpg",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0",
+    "author": "ChessKelly",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Javokhir_Sindarov_at_the_Naroditsky_Memorial_Rapid_and_Blitz_2026.jpg"
+  },
+  "Ivanchuk": {
+    "file": "VasylIvanchuk23a.jpg",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "author": "Stefan64",
+    "source_url": "https://commons.wikimedia.org/wiki/File:VasylIvanchuk23a.jpg"
+  },
+  "Ponomariov": {
+    "file": "Ruslan_Ponomariov.jpg",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0",
+    "author": "JaVe.StAr",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Ruslan_Ponomariov.jpg"
+  },
+  "Kasimdzhanov": {
+    "file": "Rustam_Kasimdzhanov_at_the_46th_FIDE_Chess_Olympiad_(2).jpg",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0",
+    "author": "TheBoburshokh",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Rustam_Kasimdzhanov_at_the_46th_FIDE_Chess_Olympiad_(2).jpg"
+  },
+  "Topalov": {
+    "file": "Veselin_Topalov_2013.jpg",
+    "license": "CC BY-SA 3.0",
+    "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+    "author": "Przemysław Jahr",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Veselin_Topalov_2013.jpg"
+  },
+  "Bronstein": {
+    "file": "David_Bronstein_in_1954.jpg",
+    "license": "CC0",
+    "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "author": "Joop van Bilsen / Anefo",
+    "source_url": "https://commons.wikimedia.org/wiki/File:David_Bronstein_in_1954.jpg"
+  },
+  "Bogoljubow": {
+    "file": "Bogoljubow_1925.jpg",
+    "license": "Public domain",
+    "license_url": "",
+    "author": "Unknown author",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Bogoljubow_1925.jpg"
+  },
+  "Schlechter": {
+    "file": "Schlechter,_Carl_1896_-_DPLA_-_832da5245429c37f5e2ffcdf1fa3b902_(cropped).jpg",
+    "license": "Public domain",
+    "license_url": "",
+    "author": "Schumann, Fritz",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Schlechter,_Carl_1896_-_DPLA_-_832da5245429c37f5e2ffcdf1fa3b902_(cropped).jpg"
+  },
+  "Short": {
+    "file": "Nigel_Short_(2018).jpg",
+    "license": "CC BY 3.0",
+    "license_url": "https://creativecommons.org/licenses/by/3.0",
+    "author": "GibChess",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Nigel_Short_(2018).jpg"
+  },
+  "Timman": {
+    "file": "Jan_Timman_1984_Saloniki.jpg",
+    "license": "CC BY 3.0",
+    "license_url": "https://creativecommons.org/licenses/by/3.0",
+    "author": "GFHund",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Jan_Timman_1984_Saloniki.jpg"
+  },
+  "Kamsky": {
+    "file": "GataKamsky24.jpg",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "author": "Stefan64",
+    "source_url": "https://commons.wikimedia.org/wiki/File:GataKamsky24.jpg"
+  },
+  "Leko": {
+    "file": "Peter_Leko_at_the_46th_FIDE_Chess_Olympiad.jpg",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "author": "Yunfan Zhao / lichess.org",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Peter_Leko_at_the_46th_FIDE_Chess_Olympiad.jpg"
+  },
+  "Gelfand": {
+    "file": "Boris_Gelfand_in_2026.jpg",
+    "license": "CC0",
+    "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "author": "TheBoburshokh",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Boris_Gelfand_in_2026.jpg"
+  },
+  "Caruana": {
+    "file": "Fabiano_Caruana_in_2025.jpg",
+    "license": "CC BY-SA 2.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+    "author": "Frans Peeters",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Fabiano_Caruana_in_2025.jpg"
   }
 }

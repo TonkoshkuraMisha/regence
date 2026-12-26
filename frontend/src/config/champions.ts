@@ -114,58 +114,94 @@ export const HISTORICAL_BOTS_LIST: (HistoricalBotProfile & {id: HistoricalBotId}
     Object.values(HISTORICAL_BOTS) as (HistoricalBotProfile & {id: HistoricalBotId})[];
 
 export type ChampionId =
-    | 'Steinitz' | 'Lasker' | 'Rubinstein' | 'Capablanca' | 'Alekhine' | 'Euwe' | 'Keres' | 'Botvinnik'
-    | 'Geller' | 'Korchnoi' | 'Smyslov' | 'Tal' | 'Petrosian' | 'Spassky' | 'Fischer' | 'Karpov'
-    | 'Kasparov' | 'Kramnik' | 'Anand' | 'Carlsen' | 'Ding';
+    | 'Steinitz' | 'Lasker' | 'Rubinstein' | 'Marshall' | 'Tarrasch' | 'Schlechter' | 'Capablanca' | 'Alekhine'
+    | 'Bogoljubow' | 'Euwe' | 'Keres' | 'Botvinnik' | 'Geller' | 'Bronstein' | 'Korchnoi' | 'Smyslov' | 'Tal'
+    | 'Petrosian' | 'Spassky' | 'Fischer' | 'Karpov' | 'Kasparov' | 'Short' | 'Timman' | 'Kamsky' | 'Kramnik'
+    | 'Ivanchuk' | 'Ponomariov' | 'Leko' | 'Kasimdzhanov' | 'Topalov' | 'Anand' | 'Gelfand' | 'Carlsen' | 'Caruana'
+    | 'Ding' | 'Gukesh' | 'Sindarov';
+
+/**
+ * What a card says under the name (task 48.38, owner decision 26.12.2026):
+ * world - the undisputed world champion, years of holding the title;
+ * fide - a FIDE world champion of the split title (1993-2006), years of holding it;
+ * challenger - played a match (or the FIDE final) for the world title, the years of those matches;
+ * career - a great player who never played for the title (Rubinstein, Keres, Geller, Korchnoi), years of activity.
+ */
+export type ChampionTitle = 'world' | 'fide' | 'challenger' | 'career';
 
 export interface ChampionProfile {
     id: ChampionId;
-    /** World champion - years of holding the title; otherwise (Rubinstein, Keres, Geller, Korchnoi) - years of activity. */
-    worldChampion: boolean;
+    title: ChampionTitle;
+    /** The first year shown; the list is ordered by it. */
     from: number;
-    /** null - to this day. */
-    to: number | null;
     img: string;
     readonly name: string;
     readonly years: string;
 }
 
-function champion(id: ChampionId, worldChampion: boolean, from: number, to: number | null): ChampionProfile {
+function profile(id: ChampionId, title: ChampionTitle, from: number, years: () => string): ChampionProfile {
     return {
         id,
-        worldChampion,
+        title,
         from,
-        to,
         img: `/assets/champions/${id}.jpg`,
         get name() {
             return t(`champions.names.${id}`);
         },
         get years() {
-            return `${from}–${to ?? t('champions.present')}`;
+            return years();
         },
     };
 }
 
+/** A span of years: a title held or a career; to = null - to this day. */
+function span(id: ChampionId, title: Exclude<ChampionTitle, 'challenger'>, from: number, to: number | null): ChampionProfile {
+    return profile(id, title, from, () => `${from}–${to ?? t('champions.present')}`);
+}
+
+/** A challenger: the years of the title matches played. */
+function challenger(id: ChampionId, matchYears: number[]): ChampionProfile {
+    return profile(id, 'challenger', matchYears[0], () => matchYears.join(', '));
+}
+
+/** In the order of the first year shown, so the page reads as the history of the title. */
 export const CHAMPIONS_LIST: ChampionProfile[] = [
-    champion('Steinitz', true, 1886, 1894),
-    champion('Lasker', true, 1894, 1921),
-    champion('Rubinstein', false, 1901, 1932),
-    champion('Capablanca', true, 1921, 1927),
-    champion('Alekhine', true, 1927, 1946),
-    champion('Euwe', true, 1935, 1937),
-    champion('Keres', false, 1935, 1975),
-    champion('Botvinnik', true, 1948, 1963),
-    champion('Geller', false, 1949, 1998),
-    champion('Korchnoi', false, 1952, 2015),
-    champion('Smyslov', true, 1957, 1958),
-    champion('Tal', true, 1960, 1961),
-    champion('Petrosian', true, 1963, 1969),
-    champion('Spassky', true, 1969, 1972),
-    champion('Fischer', true, 1972, 1975),
-    champion('Karpov', true, 1975, 1985),
-    champion('Kasparov', true, 1985, 2000),
-    champion('Kramnik', true, 2000, 2007),
-    champion('Anand', true, 2007, 2013),
-    champion('Carlsen', true, 2013, 2023),
-    champion('Ding', true, 2023, null),
+    span('Steinitz', 'world', 1886, 1894),
+    span('Lasker', 'world', 1894, 1921),
+    span('Rubinstein', 'career', 1901, 1932),
+    challenger('Marshall', [1907]),
+    challenger('Tarrasch', [1908]),
+    challenger('Schlechter', [1910]),
+    span('Capablanca', 'world', 1921, 1927),
+    span('Alekhine', 'world', 1927, 1946),
+    challenger('Bogoljubow', [1929, 1934]),
+    span('Euwe', 'world', 1935, 1937),
+    span('Keres', 'career', 1935, 1975),
+    span('Botvinnik', 'world', 1948, 1963),
+    span('Geller', 'career', 1949, 1998),
+    challenger('Bronstein', [1951]),
+    span('Korchnoi', 'career', 1952, 2015),
+    span('Smyslov', 'world', 1957, 1958),
+    span('Tal', 'world', 1960, 1961),
+    span('Petrosian', 'world', 1963, 1969),
+    span('Spassky', 'world', 1969, 1972),
+    span('Fischer', 'world', 1972, 1975),
+    span('Karpov', 'world', 1975, 1985),
+    span('Kasparov', 'world', 1985, 2000),
+    challenger('Short', [1993]),
+    challenger('Timman', [1993]),
+    challenger('Kamsky', [1996]),
+    span('Kramnik', 'world', 2000, 2007),
+    challenger('Ivanchuk', [2002]),
+    span('Ponomariov', 'fide', 2002, 2004),
+    challenger('Leko', [2004]),
+    span('Kasimdzhanov', 'fide', 2004, 2005),
+    span('Topalov', 'fide', 2005, 2006),
+    span('Anand', 'world', 2007, 2013),
+    challenger('Gelfand', [2012]),
+    span('Carlsen', 'world', 2013, 2023),
+    challenger('Caruana', [2018]),
+    span('Ding', 'world', 2023, 2024),
+    span('Gukesh', 'world', 2024, 2026),
+    span('Sindarov', 'world', 2026, null),
 ];
