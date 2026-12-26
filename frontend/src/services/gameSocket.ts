@@ -34,13 +34,16 @@
 // player, and only the tab that showed the move has a move to take back.
 // Game actions without an answer (task 39.188, cold audit 26.12): a resignation, an abort, a claim or a draw offer or answer
 // written to a half-open socket was gone too - the screen had moved on (an accepted offer cleared) and only the 16 s
-// watchdog noticed the dead socket. Each of KEPT_GAME_ACTIONS is kept like a move until any frame arrives on the socket it
-// went out on (the server answers some of them to the opponent only, or not at all for a finished game, so no reply of
-// their own exists), and makes a silent socket count as dead after MOVE_ANSWER_SILENCE_MS. On the next socket a
+// watchdog noticed the dead socket. Each of KEPT_GAME_ACTIONS is kept like a move until a frame the server did not send on
+// its own (UNPROMPTED_EVENTS) arrives on the socket it went out on (the server answers some of them to the opponent only,
+// or not at all for a finished game, so no reply of their own exists), and makes a silent socket count as dead after
+// MOVE_ANSWER_SILENCE_MS. On the next socket a
 // 'standing' one (resign, abort_game, claim_abandoned) goes out again at once, in order with the moves: the server
 // re-checks it and ignores it once the game is over (claim_game_end has one claimant). A 'position' one (the draw
 // actions) answers the position it was made at, so it waits for that socket's snapshot of its game and goes out again
-// only if the position is the same and the offer still fits; otherwise it is dropped and the snapshot shows the game.
+// only if the position is the same and the offer still fits; otherwise it is dropped and the snapshot shows the game. An
+// offer sent again whose first copy did arrive (declined meanwhile, its draw_declined lost with the dead socket) is
+// refused draw_offer_too_soon: wasResentDrawOffer tells the game hook so, and it shows no error.
 // Every age and silence here is measured with the monotonic performance.now() (task 39.73, class 7): with Date.now() a
 // jump of the system clock (NTP, a manual change) during a game replaced a healthy socket, or spotted a dead one late.
 
@@ -165,6 +168,13 @@ export const KEPT_GAME_ACTIONS: ReadonlyMap<string, KeptKind> = new Map<string, 
 /** The latest position (state_version) of at most this many games is remembered, to bind a draw action to its position. */
 const MAX_KNOWN_POSITIONS = 16;
 /**
+ * Frames the server sends on its own (task 39.188): the ping every 5 s and, as a socket connects, the greeting, the
+ * snapshot and the drain warning (websockets.matchmaking_endpoint). Sent regardless of what the client wrote - a game
+ * action resent right as the socket opened meets all of them before the server reads it - so none of them answers a kept
+ * game action; any other frame on its socket does.
+ */
+const UNPROMPTED_EVENTS: ReadonlySet<string> = new Set(['ping', 'connected', 'match_found', 'server_draining']);
+/**
  * An unanswered move older than this is not sent again: after so long the board has been resynced by the snapshot and
  * the polls, and the server would refuse a move for a position that moved on anyway (state_version, ply).
  */
@@ -252,6 +262,8 @@ class GameWebSocketService {
     private unanswered: UnansweredMove[] = [];
     // The latest position (state_version) seen for each game, oldest first, at most MAX_KNOWN_POSITIONS (task 39.188).
     private knownVersions = new Map<number, number>();
+    // Games whose draw offer went out again after a snapshot, with that position (wasResentDrawOffer, task 39.188).
+    private resentOffers = new Map<number, number>();
     // Command ids of this tab's waiting moves a refusal answered, newest last, at most MAX_UNANSWERED_MOVES (task 39.185).
     private refusedMoves: string[] = [];
     // How many board components of this tab are shown (setBoard); above zero the socket is a board for the server.
@@ -339,6 +351,7 @@ class GameWebSocketService {
             this.unanswered = [];
             this.refusedMoves = [];
             this.knownVersions.clear();
+            this.resentOffers.clear();
             this.pendingMessages = [];
             this.attempt += 1;
             this.connecting = false;
@@ -703,6 +716,16 @@ class GameWebSocketService {
     }
 
     /**
+     * Whether this game's draw offer went out again after the reconnect snapshot at the position the game is still at
+     * (task 39.188). A draw_offer_too_soon refusal then means the first copy did arrive and was declined while the socket
+     * was dead: the game hook shows no error and takes the offer away.
+     */
+    wasResentDrawOffer(gameId: number): boolean {
+        const at = this.resentOffers.get(gameId);
+        return at !== undefined && at === this.knownVersions.get(gameId);
+    }
+
+    /**
      * Whether a refusal answered a move this tab sent with this command id while it waited for its answer (task 39.185).
      * Known before any listener runs: the game hook takes such a move back. Another tab's move, or one move_made had
      * already answered (a late refusal of a copy), is not this tab's refused move; nor is a move never kept (no command
@@ -727,6 +750,8 @@ class GameWebSocketService {
         } else {
             if (!KEPT_GAME_ACTIONS.has(action) || !Number.isFinite(gameId)) return;
             sentVersion = this.knownVersions.get(gameId) ?? null;
+            // A repeated click keeps one copy, the newest: copies would push waiting moves out of the bound.
+            this.unanswered = this.unanswered.filter((kept) => kept.action !== action || kept.gameId !== gameId);
         }
         this.unanswered.push({
             action, commandId, gameId, sentVersion, text, at: monotonicNow(), sentAt: monotonicNow(), socket,
@@ -751,8 +776,8 @@ class GameWebSocketService {
      * a refusal (error) with its command_id - the server echoes it in every refusal of a move (reject_move, _reject,
      * ctx.error); a position of that game newer than the one the move was sent from (it went in, or the game moved past
      * it); game_over of that game. A refusal without a command id (a server before 39.67) answers every waiting move of the
-     * game it names. A game action (task 39.188): any frame on the socket it went out on (the socket delivered it - some
-     * have no reply of their own); game_over of its game; for a 'position' one waiting for the next socket's snapshot, a
+     * game it names. A game action (task 39.188): any frame on the socket it went out on but UNPROMPTED_EVENTS (the socket
+     * delivered it - some have no reply of their own); game_over of its game; for a 'position' one waiting for the next socket's snapshot, a
      * newer position of its game. Then a snapshot of a game sends its waiting 'position' actions again or drops them
      * (resendOnSnapshot).
      */
@@ -767,7 +792,7 @@ class GameWebSocketService {
             && (data.action === MOVE_ACTION || (data.action === undefined && data.reason !== undefined));
         this.unanswered = this.unanswered.filter((kept) => {
             if (kept.action !== MOVE_ACTION) {
-                if (kept.socket === socket) return false;
+                if (kept.socket === socket && !UNPROMPTED_EVENTS.has(String(event))) return false;
                 if (gameId !== kept.gameId) return true;
                 if (event === 'game_over') return false;
                 return !(KEPT_GAME_ACTIONS.get(kept.action) === 'position' && version !== null
@@ -806,9 +831,20 @@ class GameWebSocketService {
             kept.socket = socket;
             kept.sentAt = monotonicNow();
             resent += 1;
+            if (kept.action === 'offer_draw') this.noteResentOffer(gameId, version);
             return true;
         });
         if (resent) addBreadcrumb('socket', `resent ${resent} draw action(s) after the snapshot`);
+    }
+
+    /** Remembers a draw offer sent again after a snapshot at that position (wasResentDrawOffer), at most MAX_KNOWN_POSITIONS games. */
+    private noteResentOffer(gameId: number, version: number) {
+        this.resentOffers.delete(gameId);
+        this.resentOffers.set(gameId, version);
+        if (this.resentOffers.size > MAX_KNOWN_POSITIONS) {
+            const oldest = this.resentOffers.keys().next();
+            if (!oldest.done) this.resentOffers.delete(oldest.value);
+        }
     }
 
     /** Remembers a refused waiting move of this tab (wasRefused), keeping the newest MAX_UNANSWERED_MOVES. */
@@ -899,6 +935,7 @@ class GameWebSocketService {
         this.unanswered = [];
         this.refusedMoves = [];
         this.knownVersions.clear();
+        this.resentOffers.clear();
         this.attempt += 1;  // cancels the ticket request if it is still in flight
         this.connecting = false;
         if (this.reconnectTimer) {

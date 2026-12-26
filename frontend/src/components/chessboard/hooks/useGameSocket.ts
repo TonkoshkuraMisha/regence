@@ -47,7 +47,7 @@ import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {cloneChessInstance, otherColor, turnColor} from '../boardUtils';
-import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
+import {isOwnGamePosition, isResentOfferRefusal, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
     drawStatusAfterMove, drawStatusAfterSnapshot, matchSnapshotStep,
@@ -831,6 +831,10 @@ export function useGameSocket({
         // they are applied to the board, the watching and the search.
         const handleServerError = (data: GameEvent) => {
             console.warn('Server rejected the action:', data);
+            if (isResentOfferRefusal(data, gameIdRef.current, (id) => gameSocket.wasResentDrawOffer(id))) {
+                setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOfferSent') ? null : prev));
+                return;
+            }
             // Asked only for a refused move of this tab (gameSocket forgot it before this listener ran, task 39.185).
             const refusedOwnMove = typeof data.command_id === 'string' && gameSocket.wasRefused(data.command_id);
             const plan = refusalPlan(data, {

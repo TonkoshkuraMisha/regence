@@ -13,6 +13,8 @@ vi.mock('../../../services/gameSocket', () => ({
         connect: vi.fn(),
         setBoard: vi.fn(),
         setLiveGame: vi.fn(),
+        hasKeptAction: vi.fn(() => false),
+        wasResentDrawOffer: vi.fn(() => false),
         send: vi.fn(),
         on: vi.fn((event: string, cb: (data: any) => void) => handlers.set(event, cb)),
         off: vi.fn((event: string) => handlers.delete(event)),
@@ -235,5 +237,18 @@ describe('a 960 game with a person', () => {
         await act(async () => handlers.get('match_found')!(MATCH));
         expect(screen.getByTestId('c960-live')).toBeInTheDocument();
         expect(screen.getByTestId('c960-live-opponent')).toHaveTextContent('bob (1480)');
+    });
+
+    it('reconnect: an own offer still standing stays sent; a refusal of the offer sent again is no error (task 39.188)', async () => {
+        renderPage(null);
+        await act(async () => handlers.get('match_found')!({...MATCH, draw_offer_from: 1}));   // not the opponent (2)
+        expect(screen.getByTestId('c960-live-draw')).toBeDisabled();
+        vi.mocked(gameSocket.wasResentDrawOffer).mockImplementation((gameId: number) => gameId === 42);
+        await act(async () => handlers.get('error')!({event: 'error', game_id: 42, code: 'draw_offer_too_soon'}));
+        expect(screen.queryByTestId('c960-live-refused')).not.toBeInTheDocument();
+        expect(screen.getByTestId('c960-live-draw')).toBeEnabled();                             // offer again
+        vi.mocked(gameSocket.wasResentDrawOffer).mockImplementation(() => false);
+        await act(async () => handlers.get('match_found')!({...MATCH, draw_offer_from: null}));
+        expect(screen.getByTestId('c960-live-draw')).toBeEnabled();
     });
 });

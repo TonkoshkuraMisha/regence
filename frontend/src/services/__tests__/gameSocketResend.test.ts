@@ -6,7 +6,8 @@
 // them; the list is bounded; a jump of the system clock changes no silence (task 39.73). A refusal that answers one of
 // this tab's waiting moves is remembered by its command id before any listener runs (wasRefused, task 39.185). A
 // socket whose handshake hangs is given up after WS_OPEN_TIMEOUT_MS, and the queued move goes out on the next one
-// (task 39.186).
+// (task 39.186). Game actions are kept the same way (task 39.188): a standing one goes out again at once, a draw action
+// after the snapshot of the same position; frames the server sends on its own answer none of them.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {gameSocket, HALF_OPEN_MS, MAX_UNANSWERED_MOVES, MOVE_ANSWER_SILENCE_MS, WS_OPEN_TIMEOUT_MS} from '../gameSocket';
@@ -382,15 +383,40 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
             .toEqual([expect.objectContaining({action: 'abort_game'}), expect.objectContaining({action: 'claim_abandoned', claim: 'win'})]);
     });
 
-    it('S5: any frame after the action means the socket delivered it: no replacement, nothing sent again', async () => {
+    it('S5: a frame after the action keeps the socket; a frame the server sent on its own does not answer it', async () => {
         const first = await liveGame();
         gameSocket.send('resign', {game_id: 7});
         await vi.advanceTimersByTimeAsync(MOVE_ANSWER_SILENCE_MS - 100);
-        first.receive({event: 'ping', n: 'p'});
+        first.receive({event: 'ping', n: 'p'});                 // the socket lives: no early replacement
         await vi.advanceTimersByTimeAsync(MOVE_ANSWER_SILENCE_MS + 2_500);
         expect(FakeWebSocket.instances).toHaveLength(1);
+        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(true);   // a ping may have crossed it: not an answer
+        first.receive({event: 'chat_message', game_id: 7, text: 'gg'});
+        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(false);  // the server wrote after reading it
         const second = await reconnect();
         expect(actions(second)).toEqual([]);
+    });
+
+    it('an action sent again as the socket opens is not answered by that socket\'s greeting, snapshot, ping or drain warning', async () => {
+        await liveGame();
+        gameSocket.send('resign', {game_id: 7});
+        const second = await reconnect();
+        expect(actions(second)).toEqual(['resign']);
+        second.receive({event: 'ping', n: 'p'});
+        second.receive({event: 'connected', protocol_version: 2});
+        second.receive(snapshot(4, null));
+        second.receive({event: 'server_draining', deadline_ms: 1});
+        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(true);
+        const third = await reconnect();                         // the second socket died right after it opened
+        expect(actions(third)).toEqual(['resign']);
+    });
+
+    it('a repeated click keeps one copy of a game action, so waiting moves are not pushed out', async () => {
+        await liveGame();
+        gameSocket.send('make_move', move('c1', 7, 4));
+        for (let i = 0; i < MAX_UNANSWERED_MOVES + 2; i += 1) gameSocket.send('resign', {game_id: 7});
+        const second = await reconnect();
+        expect(actions(second)).toEqual(['make_move', 'resign']);
     });
 
     it('S6: a move and a resignation kept together go out again in the order they were made', async () => {
@@ -410,8 +436,9 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         expect(gameSocket.hasKeptAction(7, 'accept_draw')).toBe(true);
         second.receive(snapshot(4, OPPONENT));
         expect(actions(second)).toEqual(['accept_draw']);
-        second.receive(snapshot(4, OPPONENT));                   // a later frame answers it: never twice
+        second.receive(snapshot(4, OPPONENT));                   // never twice on one socket
         expect(actions(second)).toEqual(['accept_draw']);
+        second.receive({event: 'game_over', game_id: 7, result: '1/2-1/2'});
         expect(gameSocket.hasKeptAction(7, 'accept_draw')).toBe(false);
     });
 
@@ -441,8 +468,22 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         second.receive(snapshot(4, null));
         expect(actions(second)).toEqual(['offer_draw']);
         expect(gameSocket.hasKeptAction(7, 'offer_draw')).toBe(true);
+        expect(gameSocket.wasResentDrawOffer(7)).toBe(true);   // a draw_offer_too_soon now means: declined meanwhile
         second.receive({event: 'ping', n: 'p'});
+        expect(gameSocket.hasKeptAction(7, 'offer_draw')).toBe(true);
+        second.receive({event: 'error', game_id: 7, code: 'draw_offer_too_soon'});
         expect(gameSocket.hasKeptAction(7, 'offer_draw')).toBe(false);
+        expect(gameSocket.wasResentDrawOffer(7)).toBe(true);   // still known when the game hook reads the refusal
+        second.receive({event: 'move_made', game_id: 7, command_id: 'next', state_version: 5});
+        expect(gameSocket.wasResentDrawOffer(7)).toBe(false);  // a new position: a later refusal is not about it
+    });
+
+    it('an offer sent at once is never a resent one', async () => {
+        await liveGame();
+        gameSocket.send('offer_draw', {game_id: 7});
+        expect(gameSocket.wasResentDrawOffer(7)).toBe(false);
+        gameSocket.disconnect();
+        expect(gameSocket.wasResentDrawOffer(7)).toBe(false);
     });
 
     it('a draw offer the snapshot already shows as standing reached the server: it is not sent again', async () => {
@@ -481,7 +522,7 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         expect(actions(second)).toEqual(['resign']);             // game 8's goes out at once
         second.receive({event: 'game_over', game_id: 7, result: '1-0'});
         expect(gameSocket.hasKeptAction(7, 'offer_draw')).toBe(false);
-        second.receive({event: 'ping', n: 'p'});
+        second.receive({event: 'game_over', game_id: 8, result: '1-0'});
         expect(gameSocket.hasKeptAction(8, 'resign')).toBe(false);
     });
 
@@ -512,7 +553,19 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         await vi.advanceTimersByTimeAsync(5_000);
         const second = await openSocket();
         expect(actions(second)).toEqual(['accept_draw']);
-        second.receive(snapshot(4, OPPONENT));                   // it went out on this socket: the snapshot answers it
+        second.receive(snapshot(4, OPPONENT));                   // it went out on this socket: never sent twice
         expect(actions(second)).toEqual(['accept_draw']);
+        expect(gameSocket.hasKeptAction(7, 'accept_draw')).toBe(true);   // the snapshot was built before it was read
+    });
+
+    it('an offer queued while offline is still on its way when the snapshot comes, so it stays shown as sent', async () => {
+        await liveGame();
+        latest().onclose?.({code: 1006});
+        gameSocket.send('offer_draw', {game_id: 7});
+        await vi.advanceTimersByTimeAsync(5_000);
+        const second = await openSocket();
+        second.receive(snapshot(4, null));
+        expect(gameSocket.hasKeptAction(7, 'offer_draw')).toBe(true);
+        expect(actions(second)).toEqual(['offer_draw']);
     });
 });

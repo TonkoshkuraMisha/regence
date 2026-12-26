@@ -23,6 +23,8 @@ vi.mock('../../services/gameSocket', () => ({
         setLiveGame: vi.fn(),
         disconnect: vi.fn(),
         isOnline: vi.fn(() => true),
+        hasKeptAction: vi.fn(() => false),
+        wasResentDrawOffer: vi.fn(() => false),
         send: vi.fn(),
         on: vi.fn(),
         off: vi.fn(),

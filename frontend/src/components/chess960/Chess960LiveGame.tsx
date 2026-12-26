@@ -5,7 +5,9 @@
 // placed the same way on the opponent's turn (it is sent as soon as it is our turn; the server rejects an impossible one). State arrives over the shared WebSocket (services/gameSocket):
 // match_found (at start and on every reconnect), move_made, game_over, chat, draw and rematch offers (a rematch is the
 // same setup with colours swapped, websockets.create_rematch_game). The main board (useGameSocket.ts) itself redirects
-// here a game with variant chess960, passing the snapshot in location.state.match. These games are unrated.
+// here a game with variant chess960, passing the snapshot in location.state.match. These games are unrated. After a
+// reconnect an own draw offer stays shown as sent while it stands or is still on its way (gameSocket.hasKeptAction), and
+// a refusal of an offer the socket sent again is no error (task 39.188, serverRefusal.isResentOfferRefusal).
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
@@ -21,6 +23,8 @@ import {listenAll} from '../../services/socketListen';
 import {ACTION_EXPIRED_EVENT} from '../../services/connectionState';
 import {moveMessage} from '../../services/wsProtocol';
 import {describeGameOver} from '../chessboard/status';
+import {incomingDrawOffer, ownDrawOffer} from '../chessboard/gameSnapshot';
+import {isResentOfferRefusal} from '../chessboard/serverRefusal';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {clickStep, promotionOf} from './Chess960Page';
 import {numberedMoves} from '../../services/moveNumbers';
@@ -156,14 +160,15 @@ export function Chess960LiveGame() {
         const own = (data: GameMessage) => gameRef.current !== null && Number(data.game_id) === gameRef.current.gameId;
         const onMatch = (data: GameMessage) => {
             if (data.variant !== 'chess960') return;
-            setGame(fromSnapshot(data));
+            const snapshot = fromSnapshot(data);
+            setGame(snapshot);
             setResult(null);
             setFrom(null);
             setPromotionAsk(null);
             updatedAt.current = performance.now();
-            const incoming = data.draw_offer_from !== undefined && data.draw_offer_from !== null
-                && Number(data.draw_offer_from) === Number(data.opponent_id);
-            setDrawOffer(incoming ? 'incoming' : 'none');
+            // An own offer still standing, or still on its way after a reconnect (task 39.188), stays shown as sent.
+            const offerSent = ownDrawOffer(data) || gameSocket.hasKeptAction(snapshot.gameId, 'offer_draw');
+            setDrawOffer(incomingDrawOffer(data) ? 'incoming' : offerSent ? 'sent' : 'none');
             setRematch('none');
         };
         const onMove = (data: GameMessage) => {
@@ -179,6 +184,10 @@ export function Chess960LiveGame() {
         };
         const onError = (data: GameMessage) => {
             if (data.game_id == null || !own(data)) return;   // a refusal names its game (task 51.3)
+            if (isResentOfferRefusal(data, gameRef.current?.gameId ?? null, (id) => gameSocket.wasResentDrawOffer(id))) {
+                setDrawOffer((prev) => (prev === 'sent' ? 'none' : prev));   // declined while away (task 39.188)
+                return;
+            }
             setRefusal(serverErrorMessage(data.code, data.params, data.message) ?? uiMessage('common.actionFailed'));
         };
         const onOver = (data: GameMessage) => {
