@@ -178,3 +178,40 @@ describe('a correspondence game on the main board', () => {
         expect(screen.queryByTestId('corr-load-failed')).not.toBeInTheDocument();
     });
 });
+
+describe('a simul board on the main board', () => {
+    const SIMUL_GAME: CorrespondenceGame = {...GAME, days_per_move: null, turn_deadline: null, simul_id: 3};
+    const simulView = (fenOfFive: string) => ({
+        id: 3, host: 'me', host_color: 'white', max_boards: 3, players: 3, status: 'running', is_host: true, joined: false,
+        entrants: [], score: 0, finished_boards: 0, my_game_id: null,
+        boards: [
+            {game_id: 5, opponent: 'rival', fen: fenOfFive, turn: 'white', status: 'active', result: null},
+            {game_id: 6, opponent: 'second', fen: GAME.fen, turn: 'black', status: 'active', result: null},
+            {game_id: 7, opponent: 'third', fen: GAME.fen, turn: 'white', status: 'active', result: null},
+        ],
+    });
+
+    it('shows every board of the simul beside ours, leads the host to the next board to move, and reads ours at once when the list has it newer', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        let listFen = GAME.fen;
+        let gameAnswer: CorrespondenceGame = SIMUL_GAME;
+        const calls = stub(() => gameAnswer);
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => (String(input).includes('/simuls/3')
+            ? {ok: true, status: 200, json: async () => simulView(listFen)} as Response
+            : base(input, init)));
+        renderGame();
+        expect(await screen.findByTestId('simul-boards')).toBeInTheDocument();
+        expect(screen.getByTestId('simul-side-board-5')).toHaveAttribute('aria-current', 'true');
+        expect(screen.getByTestId('simul-side-board-6')).toHaveAttribute('href', '/correspondence/6');
+        expect(screen.getByTestId('simul-next-board')).toBeEnabled();
+        const reads = () => calls.filter((c) => c.url.endsWith('/correspondence/games/5')).length;
+        const before = reads();
+        // The opponent on board 5 moved: the simul's list shows it first, the board reads its game at once.
+        listFen = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
+        gameAnswer = {...SIMUL_GAME, moves: [...GAME.moves, 'g1f3'], fen: listFen, turn: 'black', my_turn: false};
+        await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+        await waitFor(() => expect(reads()).toBeGreaterThan(before));
+        expect(await within(square('f3')).findByAltText('white knight')).toBeInTheDocument();
+    });
+});

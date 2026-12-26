@@ -32,6 +32,7 @@ import {lazyWindow} from './ui/lazyWindow';
 import {NewGameDialog, rememberOpponent} from './chessboard/NewGameDialog';
 import {CorrespondenceControls} from './chessboard/CorrespondenceControls';
 import {CorrespondenceSide} from './chessboard/CorrespondenceSide';
+import {SimulBoards} from './chessboard/SimulBoards';
 import {useCorrespondenceGame} from './chessboard/hooks/useCorrespondenceGame';
 import {rulesOfCorrespondence} from './chessboard/correspondenceGame';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
@@ -1327,7 +1328,15 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
                 />
 
                 {/* A correspondence game shows its own card here instead of the hall (task 48.36). */}
-                {inCorrespondence ? <CorrespondenceSide view={correspondenceView}/> : (<>
+                {inCorrespondence ? (
+                    <CorrespondenceSide view={correspondenceView}>
+                        {/* A simul board: the simul's other boards live beside ours (owner request 26.12.2026). */}
+                        {correspondenceView?.simul_id && correspondenceId !== null && (
+                            <SimulBoards simulId={correspondenceView.simul_id} currentGameId={correspondenceId}
+                                         shownFen={correspondenceView.fen} onCurrentMoved={correspondence.reload}/>
+                        )}
+                    </CorrespondenceSide>
+                ) : (<>
 
                 <Button variant="primary" size="lg" icon={<Swords size={18}/>} onClick={newGameWindow.open}
                         disabled={gameRunning} data-testid="new-game-open" className="w-full shrink-0">

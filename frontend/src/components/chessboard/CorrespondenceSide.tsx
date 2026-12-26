@@ -1,7 +1,7 @@
 // --- FILE: frontend/src/components/chessboard/CorrespondenceSide.tsx ---
 // The left column of the main board while a correspondence game (or a simul board) is on it, in place of the game hall
 // (task 48.36): who plays whom, the days per move or "a simul board", and the way back - to the player's correspondence
-// page or to the simul. The simul's other boards go under it (SimulBoards, task 48.36, step 2).
+// page or to the simul. A simul board gets the simul's other boards under it (SimulBoards.tsx).
 
 import type {ReactNode} from 'react';
 import {Link} from 'react-router-dom';

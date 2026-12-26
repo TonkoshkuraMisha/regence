@@ -3228,6 +3228,7 @@ export const en = {
         finishConfirm: 'End the simul? Every board still being played ends in a draw.',
         myBoard: 'Go to your board',
         boardsTitle: 'Boards',
+        nextBoard: 'Next board where it is your move',
         hostToMove: 'Host to move',
         playerToMove: 'Player to move',
         back: 'All simuls',

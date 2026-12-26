@@ -2,7 +2,8 @@
 // One simultaneous exhibition (task 17.2), route /simuls/:id. While it is open: the players who joined, "Join" /
 // "Leave" for a player, "Start" / "Cancel" for the host. Once started: the host's score and every board as a small
 // diagram with the opponent, whose move (the host's boards to move first) and the result; a board opens on the
-// correspondence game page, where moves, draws and resignation are made. While it runs the host may end it after a
+// main board (/correspondence/:id, task 48.36) with the simul's other boards live beside it; moves, draws and
+// resignation are made there. While it runs the host may end it after a
 // confirmation: the server draws every board still being played (task 45.17 B-6, owner decision of 13.12.2026). A player sees a link to their own board. The
 // page asks the server again every POLL_MS while the simul is open or running. Data: services/simuls.ts.
 
