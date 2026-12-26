@@ -476,6 +476,26 @@ async def test_a_casual_challenge_published_while_the_flag_withdraws_the_rated_o
     assert [p.get("rated") for p in listed] == [False]   # the casual challenge is still listed
 
 
+@pytest.mark.parametrize(("offset", "withdrawn"), [(-1, True), (0, False)])
+async def test_a_rated_challenge_changing_under_every_attempt_is_left_as_it_is(
+        client, test_user_2, token_user_2, offset, withdrawn):
+    """
+    Task 39.189: a conflict makes the withdrawal read the challenge again, up to WITHDRAW_ATTEMPTS times. One attempt
+    short of that still withdraws it; a challenge that changed under every attempt is being replaced by the player
+    (a new one is casual) and is left as it is.
+    """
+    from src.services.matchmaker import WITHDRAW_ATTEMPTS, matchmaker
+
+    joined = client.post("/api/v1/profile/matchmaking/join",
+                         json={"base_time_ms": 180_000, "increment_ms": 0, "rated": True}, headers=auth(token_user_2))
+    assert joined.json() == {"active": False, "queued": True}
+    matchmaker.redis.conflict_next_watched(WITHDRAW_ATTEMPTS + offset)
+
+    assert await matchmaker.withdraw_rated_challenge(test_user_2.id) is withdrawn
+    listed = [int(p["user_id"]) for p in await matchmaker.get_queue_players()]
+    assert listed == ([] if withdrawn else [test_user_2.id])
+
+
 async def test_a_redis_failure_while_withdrawing_the_challenge_does_not_undo_the_decision(
         client, db_session, test_user_2, token_user_2, moderator, monkeypatch):
     # The decision is committed first; a failed withdrawal is logged and the game would start casual anyway.
