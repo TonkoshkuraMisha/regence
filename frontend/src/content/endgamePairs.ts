@@ -34,6 +34,9 @@ export const PAIRS: readonly (readonly [win: string, draw: string, contrast?: Co
     // Bishop and pawn against bishop: with bishops of one colour Centurini's position wins, with bishops of opposite
     // colours the defence holds (the owner named the opposite-coloured bishops among the pairs, 25.12.2026).
     ['centurini', 'opposite_bishops_def', 'bishopColours'],
+    // Bishops of one colour, both sides (task 53.5): with the defending king too far the bishop drives the other off its
+    // diagonal - a king in front of the pawn, on a square of the other colour, holds.
+    ['same_bishops_win', 'same_bishops_def'],
 ];
 
 /** The exercise of the other side of an exercise's ending - its pair - or undefined when it has none. */
