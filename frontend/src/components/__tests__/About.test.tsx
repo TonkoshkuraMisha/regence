@@ -33,6 +33,9 @@ describe('About', () => {
         renderAbout();
         expect(screen.getByText(/GNU GPL version 3/)).toBeInTheDocument();
         expect(screen.getByRole('link', {name: /github\.com\/official-stockfish\/Stockfish/})).toBeInTheDocument();
+        // Under the title: Help and the accessibility statement (task 49.6).
+        expect(screen.getByTestId('about-help-link')).toHaveAttribute('href', '/help');
+        expect(screen.getByTestId('about-accessibility-link')).toHaveAttribute('href', '/accessibility');
     });
 
     it('the engine version of this installation and the sources of exactly that version (GPL)', async () => {

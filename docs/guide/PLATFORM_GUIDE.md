@@ -115,6 +115,7 @@ line: **All lessons**, **All trainers**, **Support the project**. **Watch** and 
 | Community | Clubs and coaches | `/clubs` | Coaching clubs with homework |
 | Community | Feed, messages | `/feed`, `/messages` | Posts and private messages (not in kid mode) |
 | Help | Help | `/help` | Answers to common questions (a forgotten password or guardian code, reports, kid mode, your data); linked from "About" |
+| Help | Accessibility | `/accessibility` | The accessibility statement: what works (keyboard, screen readers, blindfold, contrast, not by colour alone, less motion), what does not yet, how to report a barrier; linked from "About" and "Help" |
 | Community | Support the project | `/support` | Voluntary support and the supporter's badge |
 | Tools | Analysis board | `/tools` | Analyse any position with the engine |
 | Tools | Games from other sites | `/import` | Import your lichess and chess.com games |
