@@ -3,10 +3,11 @@
 // once (websockets._make_move, move_ack). Answered moves - by move_made, move_ack or a refusal with their command_id
 // (a refusal of another tab's move is not this one's), a newer position, game_over - are not sent again; a move queued
 // while offline goes out once; a move waiting for its answer makes a silent socket count as dead sooner; logout forgets
-// them; the list is bounded; a jump of the system clock changes no silence (task 39.73).
+// them; the list is bounded; a jump of the system clock changes no silence (task 39.73). A socket whose handshake hangs
+// is given up after WS_OPEN_TIMEOUT_MS, and the queued move goes out on the next one (task 39.186).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {gameSocket, HALF_OPEN_MS, MAX_UNANSWERED_MOVES, MOVE_ANSWER_SILENCE_MS} from '../gameSocket';
+import {gameSocket, HALF_OPEN_MS, MAX_UNANSWERED_MOVES, MOVE_ANSWER_SILENCE_MS, WS_OPEN_TIMEOUT_MS} from '../gameSocket';
 import {setToken} from '../authToken';
 
 class FakeWebSocket {
@@ -19,6 +20,8 @@ class FakeWebSocket {
     onclose: ((e: {code: number}) => void) | null = null;
     onerror: ((e: unknown) => void) | null = null;
     sent: string[] = [];
+    /** The code close() was called with (1005 without one), null while it was not called. */
+    closedWith: number | null = null;
 
     constructor(public url: string) {
         FakeWebSocket.instances.push(this);
@@ -28,7 +31,8 @@ class FakeWebSocket {
         this.sent.push(msg);
     }
 
-    close() {
+    close(code?: number) {
+        this.closedWith = code ?? 1005;
     }
 
     open() {
@@ -53,6 +57,16 @@ async function openSocket(): Promise<FakeWebSocket> {
     const socket = latest();
     socket.open();
     return socket;
+}
+
+/**
+ * The clock runs until there are more than `count` sockets, at most `limitMs`. A socket a test opens comes up at once -
+ * one left connecting past WS_OPEN_TIMEOUT_MS would be given up (task 39.186).
+ */
+async function untilSocketAfter(count: number, limitMs: number) {
+    for (let waited = 0; waited < limitMs && FakeWebSocket.instances.length <= count; waited += 500) {
+        await vi.advanceTimersByTimeAsync(500);
+    }
 }
 
 /** The current socket drops (1006) and the next one opens after the reconnect pause. */
@@ -89,8 +103,7 @@ describe('gameSocket: a move without an answer is sent again (task 39.67)', () =
         gameSocket.setLiveGame(true);
         gameSocket.send('make_move', move('c1'));
         expect(moves(first)).toHaveLength(1);                // written - and lost in the dead connection
-        await vi.advanceTimersByTimeAsync(HALF_OPEN_MS + 4_000);
-        await vi.advanceTimersByTimeAsync(10_000);
+        await untilSocketAfter(1, HALF_OPEN_MS + 14_000);    // silence, the watchdog replaces it, the reconnect pause
         const second = await openSocket();
         expect(moves(second)).toEqual([expect.objectContaining({command_id: 'c1', move: 'e2e4', state_version: 4})]);
         const third = await reconnect();                     // still unanswered: again, and still once per socket
@@ -148,6 +161,65 @@ describe('gameSocket: a move without an answer is sent again (task 39.67)', () =
         expect(gameSocket.hasUnansweredMove(7)).toBe(false);
         const second = await reconnect();
         expect(moves(second)).toEqual([]);
+    });
+
+    it('a socket whose handshake hangs is given up after WS_OPEN_TIMEOUT_MS; the queued move goes out on the next one (task 39.186)', async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        const hung = latest();                  // CONNECTING: the network switched right after the ticket
+        gameSocket.send('make_move', move('queued'));
+        expect(hung.sent).toEqual([]);
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS - 1);
+        expect(hung.closedWith).toBeNull();
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(hung.closedWith).not.toBeNull();
+        // A failed attempt: the usual pause (RECONNECT_DELAY_MS, doubled once), then a new ticket and socket.
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        const next = latest();
+        next.open();
+        expect(moves(next).map((m) => m.command_id)).toEqual(['queued']);
+        // The given-up socket opening late changes nothing: it is no longer the socket.
+        hung.open();
+        expect(moves(hung)).toEqual([]);
+        expect(gameSocket.hasUnansweredMove(7)).toBe(true);           // waits for its answer on the new socket
+    });
+
+    it('a socket the browser opened at the deadline, its open event still on the way, is kept (task 39.186)', async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        const socket = latest();
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS - 1);
+        socket.readyState = FakeWebSocket.OPEN;              // open already; the open event is queued as a task
+        await vi.advanceTimersByTimeAsync(1);
+        expect(socket.closedWith).toBeNull();
+        socket.open();
+        gameSocket.send('make_move', move('m1'));
+        expect(moves(socket).map((m) => m.command_id)).toEqual(['m1']);
+        expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+
+    it('signing out and in before a socket opens: the old deadline leaves the new socket alone (task 39.186)', async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        const old = latest();
+        await vi.advanceTimersByTimeAsync(3_000);
+        gameSocket.disconnect();                             // the old socket is closed, its close event never comes
+        gameSocket.connect('jwt');
+        await vi.advanceTimersByTimeAsync(0);
+        const current = latest();
+        expect(current).not.toBe(old);
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS - 3_000);   // the old socket's deadline passes
+        expect(current.closedWith).toBeNull();
+        current.open();
+        gameSocket.send('make_move', move('m1'));
+        expect(moves(current).map((m) => m.command_id)).toEqual(['m1']);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
+    it('a socket that opens in time is never given up (task 39.186)', async () => {
+        const socket = await openSocket();
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS * 3);
+        expect(socket.closedWith).toBeNull();
+        expect(FakeWebSocket.instances).toHaveLength(1);
     });
 
     it('another player signing in on this device forgets the waiting moves and the queued actions', async () => {

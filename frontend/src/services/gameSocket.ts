@@ -6,7 +6,8 @@
 // drop during a live game - for QUICK_WINDOW_MS a failed attempt is retried within half a second, each kind at most once
 // a QUICK_WINDOW_EVERY_MS - tasks 39.131, 39.137) with the newest access token - a 401 on the ticket refreshes the session once before it means
 // logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); a ticket request
-// unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28), and an
+// unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28), a socket
+// that does not open in WS_OPEN_TIMEOUT_MS is given up the same way (39.186), and an
 // answer without a ticket (a proxy page) is a failed attempt, retried after the pause (48.16); messages sent
 // while offline are flushed
 // once connected (chat and probes bounded by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS; game actions always wait - 39.31). Components subscribe to events by name (on / off; a SocketListener declares the fields it reads,
@@ -114,6 +115,12 @@ const RATE_LIMITED_RECONNECT_DELAY_MS = 15000;
  * hangs connect() does nothing (task 39.28); cut off, it counts as a failed attempt and a reconnect is scheduled.
  */
 export const WS_TICKET_TIMEOUT_MS = 10_000;
+/**
+ * The longest wait for the socket to open after its ticket (the handshake). A handshake lost in a network switch (Wi-Fi to
+ * mobile right after the ticket) could hang for minutes, and while it hangs connect() does nothing, a queued move waits
+ * and the half-open watchdog sees no open socket (task 39.186); given up, it counts as a failed attempt.
+ */
+export const WS_OPEN_TIMEOUT_MS = 10_000;
 /**
  * Actions whose loss harms nothing - chat lines and the delay probe - may be dropped while they wait for a connection
  * (task 39.31): typed long ago, they arrived in a burst into the server's flood limit. Every other action - a move,
@@ -365,8 +372,11 @@ class GameWebSocketService {
         this.ws = socket;
         // Whether the server has spoken on this socket: a close before that is a failed attempt, not a dropped connection.
         let heard = false;
+        // A handshake that never ends is given up (task 39.186); opening or closing first stops the wait.
+        const openTimer = setTimeout(() => this.giveUpOpening(socket), WS_OPEN_TIMEOUT_MS);
 
         socket.onopen = () => {
+            clearTimeout(openTimer);
             if (this.ws !== socket) return;
             addBreadcrumb('socket', 'open');
             this.setState('online');
@@ -435,6 +445,7 @@ class GameWebSocketService {
         };
 
         socket.onclose = (event) => {
+            clearTimeout(openTimer);
             if (this.ws !== socket) return;
             addBreadcrumb('socket', `close ${event.code}`);
             this.ws = null;
@@ -481,6 +492,28 @@ class GameWebSocketService {
             clearInterval(this.watchdog);
             this.watchdog = null;
         }
+    }
+
+    /**
+     * A socket still connecting WS_OPEN_TIMEOUT_MS after it was created is given up (task 39.186): forgotten first, so
+     * its late events are ignored (every handler checks its socket), closed, and replaced like a socket refused before
+     * the server spoke - no quick window, the usual growing pause. A queued move goes out on the socket that opens.
+     */
+    private giveUpOpening(socket: WebSocket) {
+        // Not the socket any more (signed out and in, replaced), or open already: the browser changes readyState before
+        // its open event runs, so a socket that opened at the deadline is kept.
+        if (this.ws !== socket || socket.readyState !== WebSocket.CONNECTING) return;
+        addBreadcrumb('socket', 'open timed out: replaced');
+        console.warn(`The WebSocket did not open in ${WS_OPEN_TIMEOUT_MS} ms: reconnecting`);
+        this.ws = null;
+        try {
+            socket.close();
+        } catch {
+            // a handshake this stuck may refuse even the close - the socket is already forgotten
+        }
+        this.setState(this.lostState());
+        this.quickUntil = -Infinity;
+        this.scheduleReconnect(RECONNECT_DELAY_MS);
     }
 
     private checkHalfOpen() {
