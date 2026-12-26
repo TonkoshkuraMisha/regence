@@ -13,7 +13,7 @@ player is in, for the warning before another game (task 48.24).
 
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,12 +27,13 @@ from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.arena import Arena
-from src.models.user import RatingCategory, User
+from src.models.user import USERNAME_COLUMN_LENGTH, RatingCategory, User
 from src.services import arena as service
 from src.services import (
     arena_awards,
     arena_chat,
     arena_league,
+    arena_live,
     civility,
     conferences,
     contact_rules,
@@ -48,7 +49,8 @@ router = APIRouter(dependencies=[Depends(section_limit("arenas"))])
 # How long a finished arena stays visible in the list.
 RECENT = timedelta(hours=6)
 # HTTP statuses for service refusal codes; all other refusals are 409 (conflict with the arena state).
-_CODES = {"arena_not_found": status.HTTP_404_NOT_FOUND, "arena_fair_play": status.HTTP_403_FORBIDDEN,
+_CODES = {"arena_not_found": status.HTTP_404_NOT_FOUND, "arena_player_not_found": status.HTTP_404_NOT_FOUND,
+          "arena_fair_play": status.HTTP_403_FORBIDDEN,
           "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN,
           "event_entry_only": status.HTTP_403_FORBIDDEN, "arena_chat_participants_only": status.HTTP_403_FORBIDDEN,
           "arena_chat_audience_only": status.HTTP_403_FORBIDDEN,
@@ -297,6 +299,38 @@ async def _may_write(db: AsyncSession, arena: Arena, user: User) -> None:
     if (not await service.has_entry(db, arena, user.id)
             or await events.removed_from(db, arena.parent_id or arena.id, user.id)):
         raise DomainError("arena_chat_participants_only")
+
+
+@router.get("/{arena_id}/boards", response_model=None)
+async def get_top_boards(arena_id: RowId, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """
+    The arena's top boards live (task 48.34): the leaders' games in progress, best first, each with its position, last
+    move and clocks, read by the arena page every few seconds (src/services/arena_live.py). The viewer gets only the games
+    the main board would let them watch (a hidden child or a block takes a game off).
+    """
+    viewer_id = await optional_user_id(request, db)
+    try:
+        await service.get(db, arena_id)          # arena_not_found; the answer names only what arena_live lets through
+    except DomainError as exc:
+        raise _http(exc) from None
+    return {"boards": await arena_live.top_boards(db, arena_id, viewer_id)}
+
+
+@router.get("/{arena_id}/players/{username}", response_model=None)
+async def get_player_games(arena_id: RowId, request: Request,
+                           username: str = Path(..., min_length=1, max_length=USERNAME_COLUMN_LENGTH),
+                           db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """
+    One player's games in this arena (task 48.34): the opponents, colours, outcomes and points, oldest first - the card a
+    click on a name in the table opens. A child the viewer may not see is masked as on the table
+    (src/services/arena_live.py); arena_player_not_found - nobody of that name plays here.
+    """
+    viewer_id = await optional_user_id(request, db)
+    try:
+        await service.get(db, arena_id)          # arena_not_found; player_games masks a hidden child itself
+        return await arena_live.player_games(db, arena_id, username, viewer_id)
+    except DomainError as exc:
+        raise _http(exc) from None
 
 
 @router.get("/{arena_id}/chat", response_model=None)
