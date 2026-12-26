@@ -162,6 +162,24 @@ drain on its way out and exits 1 - read its log, fix, run it again. Until 22.12.
 migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as the arenas run around the clock, the
 0.19.30 update refused every new game for 10 minutes before it was stopped by hand.
 
+- **Measure the handover on every update** (task 39.190). The pause of new games is what players feel, so each release
+  pull request gets its numbers. Before `update.sh`, start the probe on the compose network (it asks the API's own
+  `/health` twice a second, bypassing nginx's limit, and sees both APIs while they overlap):
+
+      docker run -d --rm --name deploy-probe --network regence_default --entrypoint python \
+          regence-backend:latest scripts/deploy/handover_probe.py probe
+
+  After `update.sh`, save the log before stopping the container (`--rm` deletes the log with it), then read the report:
+
+      docker logs deploy-probe > /tmp/probe-<version>.log 2>&1
+      docker stop deploy-probe
+      python3 scripts/deploy/handover_probe.py report /tmp/probe-<version>.log
+
+  The report gives the probes and those left without an answer, the longest gap between answers, each version's first
+  and last answer, each drain value with its count, and the drain's least and most length. Post it on the release pull
+  request with the arena games started per minute around the update. A drain longer than a few seconds is a defect
+  (owner decision of 22.12.2026). Never count the drain by hand: the API reports `draining`, and a count of `on` once
+  published a pause of zero.
 - **Migrations run with games going on.** A migration that holds a lock on a table players write (games, arena players,
   users) for long stalls their moves and game starts meanwhile: add a column as nullable or with a constant default,
   build an index `CONCURRENTLY`, backfill in batches.
