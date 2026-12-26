@@ -1,12 +1,10 @@
-// Correspondence pages (task 17.2): the overview lists games (own move marked) and challenges and sends a new challenge
-// (a name or open, days, colour); the game page sends a move with the number of moves it shows, answers a draw offer,
-// keeps a sent move on the board while the server answers, and at the end links to the archive.
+// The correspondence page (task 17.2): the overview lists games (own move marked) and challenges and sends a new challenge
+// (a name or open, days, colour). A game itself is played on the main board: ChessboardCorrespondence.test.tsx (48.36).
 
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
-import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {CorrespondencePage} from '../CorrespondencePage';
-import {CorrespondenceGamePage} from '../CorrespondenceGamePage';
 import {setToken} from '../../../services/authToken';
 import type {CorrespondenceGame, CorrespondenceOverview} from '../../../services/correspondence';
 
@@ -37,8 +35,6 @@ function stub(responses: (url: string, method: string) => unknown) {
     }));
     return calls;
 }
-
-const square = (name: string) => document.querySelector(`[data-square="${name}"]`) as HTMLElement;
 
 beforeEach(() => setToken('jwt'));
 afterEach(() => {
@@ -94,123 +90,5 @@ describe('CorrespondencePage', () => {
             fireEvent.click(within(open).getByRole('button', {name: 'Accept'}));
         });
         expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/correspondence/challenges/11/accept'))).toBe(true);
-    });
-});
-
-function renderGame() {
-    return render(
-        <MemoryRouter initialEntries={['/correspondence/5']}>
-            <Routes><Route path="/correspondence/:id" element={<CorrespondenceGamePage/>}/></Routes>
-        </MemoryRouter>,
-    );
-}
-
-describe('CorrespondenceGamePage', () => {
-    it('resigning asks first: "no" keeps the game, "yes" resigns it (task 46.4)', async () => {
-        const calls = stub((_url, method) => (method === 'POST' ? {...GAME, status: 'finished', result: '0-1'} : GAME));
-        const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-        renderGame();
-        const resign = await screen.findByTestId('corr-resign');
-        await act(async () => fireEvent.click(resign));
-        expect(calls.some((c) => c.url.endsWith('/resign'))).toBe(false);
-        await act(async () => fireEvent.click(resign));
-        expect(ask).toHaveBeenCalledTimes(2);
-        expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/correspondence/games/5/resign'))).toBe(true);
-        ask.mockRestore();
-    });
-
-    it('sends a move with the number of moves the page shows', async () => {
-        const after = {...GAME, moves: [...GAME.moves, 'g1f3'], my_turn: false, turn: 'black' as const};
-        const calls = stub((_url, method) => (method === 'POST' ? after : GAME));
-        renderGame();
-        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Your move');
-        expect(screen.getByTestId('corr-moves')).toHaveTextContent('e4');
-        await act(async () => {
-            fireEvent.click(square('g1'));
-        });
-        await act(async () => {
-            fireEvent.click(square('f3'));
-        });
-        const move = calls.find((c) => c.method === 'POST');
-        expect(move?.url).toContain('/correspondence/games/5/move');
-        expect(move?.body).toEqual({move: 'g1f3', ply: 2});
-        expect(screen.getByTestId('corr-status')).toHaveTextContent('Waiting for the opponent');
-    });
-
-    it('a sent move stays on the board while the server answers', async () => {
-        stub(() => GAME);
-        renderGame();
-        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Your move');
-        // The move request never answers: the board must already show the knight on f3.
-        vi.stubGlobal('fetch', vi.fn(async (_input: string | URL | Request, init?: RequestInit) => (init?.method === 'POST'
-            ? new Promise<Response>(() => {})
-            : {ok: true, status: 200, json: async () => GAME} as Response)));
-        await act(async () => {
-            fireEvent.click(square('g1'));
-        });
-        await act(async () => {
-            fireEvent.click(square('f3'));
-        });
-        expect(within(square('f3')).getByAltText('white knight')).toBeInTheDocument();
-        expect(within(square('g1')).queryByAltText('white knight')).toBeNull();
-    });
-
-    it('answers the opponent\'s draw offer and links to the archive at the end', async () => {
-        const offered = {...GAME, draw_offer: 'black' as const};
-        const drawn = {...GAME, status: 'finished' as const, result: '1/2-1/2' as const, termination: 'draw_agreement',
-            turn_deadline: null, draw_offer: null, my_turn: false, game_id: 77};
-        const calls = stub((_url, method) => (method === 'POST' ? drawn : offered));
-        renderGame();
-        const offer = await screen.findByTestId('corr-draw-offer');
-        await act(async () => {
-            fireEvent.click(within(offer).getByRole('button', {name: 'Accept the draw'}));
-        });
-        expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/correspondence/games/5/draw'))).toBe(true);
-        expect(screen.getByTestId('corr-status')).toHaveTextContent('Game over: 1/2-1/2 by agreement');
-        expect(screen.getByTestId('corr-archive')).toHaveAttribute('href', '/game/77');
-        expect(screen.queryByTestId('corr-resign')).not.toBeInTheDocument();
-    });
-
-    it('a failed first load offers "Try again", which loads the game (task 39.71)', async () => {
-        let up = false;
-        vi.stubGlobal('fetch', vi.fn(async () => (up
-            ? {ok: true, status: 200, json: async () => GAME}
-            : Promise.reject(new TypeError('Failed to fetch'))) as Response));
-        renderGame();
-        expect(await screen.findByTestId('corr-load-failed')).toBeInTheDocument();
-        up = true;
-        await act(async () => {
-            fireEvent.click(screen.getByTestId('corr-load-failed-retry'));
-        });
-        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Your move');
-        expect(screen.queryByTestId('corr-load-failed')).not.toBeInTheDocument();
-    });
-
-    it('a failed poll is shown only until the next answer arrives (task 39.71)', async () => {
-        vi.useFakeTimers();
-        try {
-            let up = true;
-            const waiting = {...GAME, my_turn: false, turn: 'black' as const};
-            vi.stubGlobal('fetch', vi.fn(async () => (up
-                ? {ok: true, status: 200, json: async () => waiting}
-                : Promise.reject(new TypeError('Failed to fetch'))) as Response));
-            renderGame();
-            await act(async () => {
-                await vi.advanceTimersByTimeAsync(0);
-            });
-            expect(screen.getByTestId('corr-status')).toHaveTextContent('Waiting for the opponent');
-            up = false;
-            await act(async () => {
-                await vi.advanceTimersByTimeAsync(15_000);
-            });
-            expect(screen.getByTestId('corr-load-failed')).toBeInTheDocument();
-            up = true;
-            await act(async () => {
-                await vi.advanceTimersByTimeAsync(15_000);
-            });
-            expect(screen.queryByTestId('corr-load-failed')).not.toBeInTheDocument();
-        } finally {
-            vi.useRealTimers();
-        }
     });
 });

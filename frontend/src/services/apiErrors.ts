@@ -101,3 +101,8 @@ export class UiError extends Error {
 export function errorMessage(err: unknown, fallback: MessageKey): UiMessage {
     return err instanceof UiError ? err.ui : uiMessage(fallback);
 }
+
+/** The text of a failed load: the server's error code if it sent one, otherwise "no connection" (ui/LoadFailed.tsx). */
+export function loadFailure(err: unknown): UiMessage {
+    return errorMessage(err, 'common.noConnection');
+}

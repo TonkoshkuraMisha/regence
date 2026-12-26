@@ -3271,6 +3271,7 @@ export const uk: Messages = {
         finishConfirm: 'Завершити сеанс? Усі дошки, що ще граються, закінчаться нічиєю.',
         myBoard: 'До своєї дошки',
         boardsTitle: 'Дошки',
+        nextBoard: 'Наступна дошка, де ваш хід',
         hostToMove: 'Хід ведучого',
         playerToMove: 'Хід гравця',
         back: 'Усі сеанси',
