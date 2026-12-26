@@ -129,7 +129,9 @@ export interface UseGameSocketOptions {
     myColorRef: React.MutableRefObject<'white' | 'black'>;
     /** id of someone else's game the player is watching; null means not a spectator. */
     spectatingGameId: number | null;
-    /** A correspondence game holds the board (task 48.36): the poll does not put one's live game over it. */
+    /** A correspondence game holds the board (task 48.36): the poll does not put one's live game over it, and a live game
+     *  the socket announces (a pairing, an accepted challenge, one in progress) takes the player to the main board, where
+     *  it is played - never under the correspondence game's controls. */
     boardHeld?: boolean;
     /** Game state version on the server (grows with every move): stale snapshots are dropped by it. */
     stateVersionRef: React.MutableRefObject<number>;
@@ -489,6 +491,10 @@ export function useGameSocket({
     // A whole-game snapshot: a new game (start, rematch, accepted challenge) or restoring one's own game in progress
     // after a page reload. The position is taken from the server PGN (with move history), and from the FEN if parsing fails.
     // fromSocket: the snapshot is the WebSocket match_found (fresh, in order with the other events), not an HTTP answer.
+    // Read by the socket handler, which subscribes once.
+    const boardHeldRef = useRef(boardHeld);
+    boardHeldRef.current = boardHeld;
+
     const applyMatchFoundSnapshot = useCallback((data: GameEvent, fromSocket = false) => {
         if (!data) return;
         // Whether the snapshot applies, the game is new to the board or the shown move stays (gameSnapshot.ts,
@@ -626,6 +632,10 @@ export function useGameSocket({
         gameSocket.connect(token);
 
         const handleMatchFound = (data: GameEvent) => {
+            if (boardHeldRef.current) {
+                navigate('/');   // the main board there reads the game again (my-active, the socket's next snapshot)
+                return;
+            }
             applyMatchFoundSnapshot(data, true);
         };
 
@@ -885,7 +895,7 @@ export function useGameSocket({
         exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
         clearPremove, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
         setBlackPlayer, setDrawOfferStatus, setRematchStatus, setHourglass, setIsRatedGame,
-        setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode]);
+        setWhiteTimeMs, setBlackTimeMs, setCreatedInviteCode, navigate]);
 
     // The page was opened by an invitation link /challenge/{code}: we accept the invitation (accept_invite) and remove
     // the code from the address. The action is sent 450 ms after the page opens; leaving the page earlier cancels it.

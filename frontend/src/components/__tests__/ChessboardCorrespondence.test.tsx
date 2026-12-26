@@ -1,16 +1,20 @@
 // --- FILE: frontend/src/components/__tests__/ChessboardCorrespondence.test.tsx ---
 // A correspondence game on the main board (task 48.36; formerly the page CorrespondenceGamePage, task 17.2): the board
 // shows the server's line with the players' names and no clock, sends a move with the number of moves it shows, keeps a
-// sent move while the server answers, takes no move on the opponent's turn, sounds the opponent's move when a poll
-// brings it, drops a poll answer older than the game on screen, answers a draw offer, asks before resigning, links to
-// the archive at the end, and shows "could not load" only until the next answer. The server is a fetch stub.
+// sent move while the server answers and takes back a refused one, takes no move on the opponent's turn, sounds the
+// opponent's move when a poll brings it, drops a poll answer older than the game on screen, keeps the move the player
+// studies across a poll with nothing new, answers a draw offer, asks before resigning, links to the archive at the end,
+// and shows "could not load" only until the next answer. Its player gets no engine help (no coach, x-ray or free-board
+// tools; a spectator keeps the x-ray, as in a live game), and a live game the socket announces takes the player to the
+// main board. The server is a fetch stub.
 
 import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
-import {MemoryRouter} from 'react-router-dom';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {afterEach, beforeEach, describe, expect, it, vi, type Mock} from 'vitest';
 import Chessboard from '../Chessboard';
 import {setToken} from '../../services/authToken';
 import {soundEngine} from '../../services/soundEngine';
+import {gameSocket} from '../../services/gameSocket';
 import type {CorrespondenceGame} from '../../services/correspondence';
 import {SLOW_FLOW_TIMEOUT_MS} from '../../test/timeouts';
 
@@ -54,6 +58,11 @@ function stub(game: (url: string, method: string) => unknown | Promise<unknown>)
 
 const square = (name: string) => document.querySelector(`[data-square="${name}"]`) as HTMLElement;
 const renderGame = () => render(<MemoryRouter initialEntries={['/correspondence/5']}><Chessboard correspondenceId={5}/></MemoryRouter>);
+/** The game is on the board: its status is shown and its position stands (the white pawn on e4). */
+const ready = async (status: string | RegExp) => {
+    expect(await screen.findByTestId('corr-status')).toHaveTextContent(status);
+    expect(await within(square('e4')).findByAltText('white pawn')).toBeInTheDocument();
+};
 const play = async (from: string, to: string) => {
     await act(async () => { fireEvent.click(square(from)); });
     await act(async () => { fireEvent.click(square(to)); });
@@ -64,6 +73,7 @@ afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.mocked(soundEngine.play).mockClear();
+    vi.mocked(gameSocket.on).mockClear();
     localStorage.clear();
 });
 
@@ -87,7 +97,7 @@ describe('a correspondence game on the main board', {timeout: SLOW_FLOW_TIMEOUT_
     it('a sent move stays on the board while the server answers', async () => {
         stub((_url, method) => (method === 'POST' ? new Promise(() => {}) : GAME));
         renderGame();
-        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Your move');
+        await ready('Your move');
         await play('g1', 'f3');
         expect(within(square('f3')).getByAltText('white knight')).toBeInTheDocument();
         expect(within(square('g1')).queryByAltText('white knight')).toBeNull();
@@ -98,7 +108,7 @@ describe('a correspondence game on the main board', {timeout: SLOW_FLOW_TIMEOUT_
         let answer: CorrespondenceGame = WAITING;
         const calls = stub(() => answer);
         renderGame();
-        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Waiting for the opponent');
+        await ready('Waiting for the opponent');
         await play('d2', 'd4');
         expect(calls.some((c) => c.method === 'POST')).toBe(false);
         expect(within(square('d2')).getByAltText('white pawn')).toBeInTheDocument();
@@ -112,10 +122,69 @@ describe('a correspondence game on the main board', {timeout: SLOW_FLOW_TIMEOUT_
     it('a spectator moves nothing, though the side to move is the colour the board is turned to', async () => {
         const calls = stub(() => ({...GAME, my_color: null, my_turn: false}));
         renderGame();
-        expect(await screen.findByTestId('corr-status')).toHaveTextContent(/watch/i);
+        await ready(/watch/i);
         await play('g1', 'f3');
         expect(calls.some((c) => c.method === 'POST')).toBe(false);
         expect(within(square('g1')).getByAltText('white knight')).toBeInTheDocument();
+    });
+
+    it('its player gets no engine help: no coach, no x-ray, no free-board tools; a spectator keeps the x-ray', async () => {
+        stub(() => GAME);
+        const {unmount} = renderGame();
+        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Your move');
+        expect(screen.queryByTestId('side-tab-coach')).toBeNull();
+        expect(screen.queryByTestId('side-tab-xray')).toBeNull();
+        expect(screen.queryByTestId('sandbox-tools')).toBeNull();
+        unmount();
+        vi.unstubAllGlobals();
+        stub(() => ({...GAME, my_color: null, my_turn: false}));
+        renderGame();
+        expect(await screen.findByTestId('corr-status')).toHaveTextContent(/watch/i);
+        expect(screen.getByTestId('side-tab-xray')).toBeInTheDocument();
+        expect(screen.queryByTestId('side-tab-coach')).toBeNull();
+    });
+
+    it('a poll with nothing new keeps the earlier move the player is studying', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        let polls = 0;
+        stub(() => { polls += 1; return WAITING; });
+        renderGame();
+        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Waiting for the opponent');
+        expect(await within(square('e4')).findByAltText('white pawn')).toBeInTheDocument();
+        await act(async () => { fireEvent.keyDown(window, {key: 'ArrowLeft'}); });
+        expect(within(square('e2')).getByAltText('white pawn')).toBeInTheDocument();
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        await waitFor(() => expect(polls).toBeGreaterThan(1));
+        expect(within(square('e2')).getByAltText('white pawn')).toBeInTheDocument();
+        expect(within(square('e4')).queryByAltText('white pawn')).toBeNull();
+    });
+
+    it('a refused move is taken back off the board', async () => {
+        stub((_url, method) => (method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : GAME));
+        renderGame();
+        await ready('Your move');
+        await play('g1', 'f3');
+        await waitFor(() => expect(within(square('g1')).getByAltText('white knight')).toBeInTheDocument());
+        expect(within(square('f3')).queryByAltText('white knight')).toBeNull();
+    });
+
+    it('a live game the socket announces takes the player to the main board, not under the correspondence controls', async () => {
+        stub(() => GAME);
+        render(
+            <MemoryRouter initialEntries={['/correspondence/5']}>
+                <Routes>
+                    <Route path="/correspondence/:id" element={<Chessboard correspondenceId={5}/>}/>
+                    <Route path="/" element={<div data-testid="main-board-route"/>}/>
+                </Routes>
+            </MemoryRouter>,
+        );
+        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Your move');
+        await act(async () => {
+            // The handler of the board on screen: the latest subscription (the mock keeps the earlier tests' ones too).
+            const calls = (gameSocket.on as unknown as Mock).mock.calls.filter(([name]) => name === 'match_found');
+            calls.at(-1)?.[1]({event: 'match_found', game_id: 41, color: 'black', fen: GAME.fen, pgn: '', white: 'x', black: 'me'});
+        });
+        expect(await screen.findByTestId('main-board-route')).toBeInTheDocument();
     });
 
     it('a poll answer older than the game on screen does not take the move back', async () => {
@@ -128,7 +197,7 @@ describe('a correspondence game on the main board', {timeout: SLOW_FLOW_TIMEOUT_
             return GAME;   // every poll answers the position from before the move
         });
         renderGame();
-        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Your move');
+        await ready('Your move');
         await play('g1', 'f3');
         // The move's answer first (the opponent's turn starts the polls), then a poll with the older position.
         await waitFor(() => expect(screen.getByTestId('corr-status')).toHaveTextContent('Waiting for the opponent'));
