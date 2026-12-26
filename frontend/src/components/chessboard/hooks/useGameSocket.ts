@@ -129,6 +129,8 @@ export interface UseGameSocketOptions {
     myColorRef: React.MutableRefObject<'white' | 'black'>;
     /** id of someone else's game the player is watching; null means not a spectator. */
     spectatingGameId: number | null;
+    /** A correspondence game holds the board (task 48.36): the poll does not put one's live game over it. */
+    boardHeld?: boolean;
     /** Game state version on the server (grows with every move): stale snapshots are dropped by it. */
     stateVersionRef: React.MutableRefObject<number>;
     gameOverResult: string | null;
@@ -274,7 +276,7 @@ export interface UseGameSocketResult {
  * Works only for a signed-in player: without a token the connection is not opened, only the lobby lists are polled.
  */
 export function useGameSocket({
-    gameId, gameIdRef, myColorRef, spectatingGameId, stateVersionRef,
+    gameId, gameIdRef, myColorRef, spectatingGameId, boardHeld = false, stateVersionRef,
     gameOverResult, gameOverResultRef, activeBot, currentUsernameRef, inviteCode, navigate,
     effectiveWhiteBaseMinutes, effectiveIncSeconds, inviteColorPref, inviteOdds, inviteVariant = 'standard',
     ratedChoice, setIsRatedGame, setHourglass,
@@ -917,7 +919,7 @@ export function useGameSocket({
 
     // Polling the server: the WebSocket's safety net and the source of the lobby lists (useServerPoll.ts, step 81).
     useServerPoll({
-        activeBot, spectatingGameId, gameIdRef, stateVersionRef, gameOverResultRef, isSearchingRef, missingActivePollsRef,
+        activeBot, spectatingGameId, boardHeld, gameIdRef, stateVersionRef, gameOverResultRef, isSearchingRef, missingActivePollsRef,
         applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, setWhiteTimeMs, setBlackTimeMs,
         setQueuePlayers, setLiveGames,
     });

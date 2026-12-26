@@ -30,6 +30,10 @@ import {ListOrdered, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide
 import {Button, SegmentedControl} from './ui';
 import {lazyWindow} from './ui/lazyWindow';
 import {NewGameDialog, rememberOpponent} from './chessboard/NewGameDialog';
+import {CorrespondenceControls} from './chessboard/CorrespondenceControls';
+import {CorrespondenceSide} from './chessboard/CorrespondenceSide';
+import {useCorrespondenceGame} from './chessboard/hooks/useCorrespondenceGame';
+import {rulesOfCorrespondence} from './chessboard/correspondenceGame';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {GuestNotice} from './GuestNotice';
@@ -194,7 +198,12 @@ export type {BoardTheme, HistoricalBotId, HistoricalBotProfile};
 // selected by a tap, only dragged). The click that follows such a tap within this time is skipped.
 const TAP_CLICK_WINDOW_MS = 700;
 
-export default function Chessboard() {
+/** The board's own address may carry a correspondence game or a simul board (/correspondence/:id, task 48.36). */
+interface ChessboardProps {
+    correspondenceId?: number | null;
+}
+
+export default function Chessboard({correspondenceId = null}: ChessboardProps = {}) {
     const {t} = useI18n();
     const navigate = useNavigate();
     // Invitation code from the /challenge/{code} address; accepted by useGameSocket.
@@ -272,6 +281,13 @@ export default function Chessboard() {
     // board. The move callbacks with their own dependency lists still read gameId, activeBot and spectatingGameId directly.
     const opponentGame = Boolean(gameId || activeBot);
     const gameOnBoard = opponentGame || Boolean(spectatingGameId);
+    // A correspondence game or a simul board on the board (hooks/useCorrespondenceGame.ts, task 48.36): its moves go to the
+    // server over HTTP, it has no clock, and the board takes a move only on the player's turn while no action is on its way.
+    const correspondence = useCorrespondenceGame(correspondenceId);
+    const inCorrespondence = correspondenceId !== null;
+    const correspondenceView = correspondence.view;
+    const correspondenceMayMove = Boolean(correspondenceView && correspondenceView.status === 'active'
+        && correspondenceView.my_turn && !correspondence.busy);
     // Bot game pause (friendly only, no ladder or tournament): the clocks stop, the bot does not move, the position is hidden.
     const [botPaused, setBotPaused] = useState(false);
     // A bot game abort on its way to the server (task 39.59): the button does not send it twice (a double click used to
@@ -457,7 +473,7 @@ export default function Chessboard() {
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
         berserk, handleBerserk,
     } = useGameSocket({
-        gameId, gameIdRef, myColorRef, spectatingGameId, stateVersionRef,
+        gameId, gameIdRef, myColorRef, spectatingGameId, boardHeld: correspondenceId !== null, stateVersionRef,
         gameOverResult, gameOverResultRef, activeBot, currentUsernameRef, inviteCode, navigate,
         effectiveWhiteBaseMinutes, effectiveIncSeconds,
         inviteColorPref, inviteOdds, inviteVariant, ratedChoice, setIsRatedGame, setHourglass,
@@ -496,7 +512,8 @@ export default function Chessboard() {
 
     // The board takes moves (a click, a drop, a premove's turn) only on the live position of a game still on, not while
     // watching someone else's game, with the bot game paused or an abort on its way.
-    const boardTakesMoves = viewIndex === -1 && !gameOverResult && !spectatingGameId && !botPaused && !aborting;
+    const boardTakesMoves = viewIndex === -1 && !gameOverResult && !spectatingGameId && !botPaused && !aborting
+        && (!inCorrespondence || correspondenceMayMove);
 
     // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
     // and legality (chess.js), for a promotion without a chosen piece opens the choice window, then at once shows
@@ -515,7 +532,7 @@ export default function Chessboard() {
         if (!boardTakesMoves) return false;
 
         const piece = game.get(from as Square);
-        if (!piece || !mayMoveNow(piece, game.turn(), Boolean(gameId || activeBot || spectatingGameId), myColor)) {
+        if (!piece || !mayMoveNow(piece, game.turn(), Boolean(gameId || activeBot || spectatingGameId || inCorrespondence), myColor)) {
             setSelectedSquare(null);
             return false;
         }
@@ -561,7 +578,8 @@ export default function Chessboard() {
             playAudio(resolveMoveSound(move.san));
         }
         moveStartTime.current = performance.now();
-        if (!gameId && !isRatedBotGame && !nextGame.isGameOver()) {
+        // The coach is engine help: never in a game against a person, live or by correspondence.
+        if (!gameId && !inCorrespondence && !isRatedBotGame && !nextGame.isGameOver()) {
             coachOnPlayerMove(game, game.fen(), uciMove, nextGame.fen());
         }
 
@@ -570,6 +588,8 @@ export default function Chessboard() {
                 gameId, move: uciMove, stateVersion: stateVersionRef.current, fen: game.fen(),
                 timeTakenMs: timeTaken, windowBlurred: document.hidden, isPremove: isPremoveMove,
             }));
+        } else if (inCorrespondence) {
+            correspondence.move(uciMove);   // the answer puts the server's position back on the board
         } else if (activeBot && nextGame.isGameOver()) {
             const result = finishedPositionResult(nextGame);
             concludeBotGame(activeBot, myColor, result, botGameOverStatus(botNameParam(activeBot), result, !guest),
@@ -578,7 +598,7 @@ export default function Chessboard() {
         setSelectedSquare(null);
         setDragState(null);
         return true;
-    }, [game, gameId, activeBot, spectatingGameId, myColor, boardTakesMoves, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, isRatedBotGame, coachOnPlayerMove, botNameParam, guest]);
+    }, [game, gameId, activeBot, spectatingGameId, myColor, boardTakesMoves, playAudio, concludeBotGame, applyIncrement, effectiveIncSeconds, isRatedBotGame, coachOnPlayerMove, botNameParam, guest, inCorrespondence, correspondence]);
 
     const {premove, premoves, premoveView, setPremove, scheduleOrPromotePremove} = usePremoves({
         game,
@@ -644,6 +664,29 @@ export default function Chessboard() {
         setSelectedSquare(null);
         dropMoveInHand();
     };
+
+    // A correspondence game's answer from the server is the position on the board (the player's own move was shown at
+    // once and comes back the same); the players' names go on the bars, the player's colour turns the board, and a move
+    // of the opponent that arrives sounds like one in a live game.
+    const correspondenceMovesShown = useRef(-1);
+    useEffect(() => {
+        if (!correspondenceView) {
+            correspondenceMovesShown.current = -1;
+            return;
+        }
+        const position = rulesOfCorrespondence(correspondenceView);
+        if (!position) return;
+        const color = correspondenceView.my_color ?? 'white';
+        setMyColor(color);
+        myColorRef.current = color;
+        setWhitePlayer({username: correspondenceView.white.username ?? '?', rating: ''});
+        setBlackPlayer({username: correspondenceView.black.username ?? '?', rating: ''});
+        const last = position.history({verbose: true}).at(-1);
+        const arrived = correspondenceMovesShown.current >= 0 && correspondenceView.moves.length > correspondenceMovesShown.current;
+        if (arrived && last && last.color !== color[0]) playAudio(resolveMoveSound(last.san));
+        correspondenceMovesShown.current = correspondenceView.moves.length;
+        putPosition(position);
+    }, [correspondenceView]); // eslint-disable-line react-hooks/exhaustive-deps -- the server's answer alone puts the position
 
     const handleLeaveSpectate = () => {
         if (spectatingGameId) {
@@ -1066,7 +1109,7 @@ export default function Chessboard() {
                 paused: botPaused,
             };
         },
-        resumeFor: currentUsername && !gameOnBoard
+        resumeFor: currentUsername && !gameOnBoard && !inCorrespondence
             && !startsBotGame(boardRouteIntent(routeLocation.state)) ? currentUsername : null,
         onResume: (snapshot) => {
             timeChoice.applyControl(snapshot.baseMinutes, snapshot.incrementSeconds);
@@ -1191,7 +1234,7 @@ export default function Chessboard() {
     // their screen (leaving is in the chat panel). During a game it is at the bottom of the right column; after the end, right under the navigation,
     // above the "Game result": otherwise the result pushed "Game analysis", "Rematch" and "To lobby" past the column edge (owner's
     // feedback 18.11).
-    const controlsPanel = (
+    const liveControlsPanel = (
         <GameControlsPanel
             mode={gameId ? 'pvp' : activeBot ? 'bot' : 'sandbox'}
             hideRematch={inTournamentGame || Boolean(arenaId)}
@@ -1221,8 +1264,11 @@ export default function Chessboard() {
         />
     );
 
-    // Player bars: the side at the top of the board and the side at the bottom; their place depends on barsBeside.
-    const showGameInfo = gameOnBoard;
+    const controlsPanel = inCorrespondence ? <CorrespondenceControls game={correspondence}/> : liveControlsPanel;
+
+    // Player bars: the side at the top of the board and the side at the bottom; their place depends on barsBeside. A
+    // correspondence game names its players and has no clock (its deadline is in CorrespondenceControls).
+    const showGameInfo = gameOnBoard || inCorrespondence;
     const clockRunning = showGameInfo && !gameOverResult && !botPaused;
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
     // One bar per colour; the top one names an idle side by its colour, the bottom one as the player's own ("You play White").
@@ -1248,6 +1294,7 @@ export default function Chessboard() {
                 capturedSymbols={showCaptured ? captured[side] : []}
                 advantage={barAdvantage[side]}
                 timeMs={barClocks[side]}
+                clock={!inCorrespondence}
                 running={clockRunning && turnColor(game) === side}
             />
         );
@@ -1278,6 +1325,9 @@ export default function Chessboard() {
                     onToggleSound={sound.toggle}
                     onFlipBoard={() => setIsManualFlip(prev => !prev)}
                 />
+
+                {/* A correspondence game shows its own card here instead of the hall (task 48.36). */}
+                {inCorrespondence ? <CorrespondenceSide view={correspondenceView}/> : (<>
 
                 <Button variant="primary" size="lg" icon={<Swords size={18}/>} onClick={newGameWindow.open}
                         disabled={gameRunning} data-testid="new-game-open" className="w-full shrink-0">
@@ -1457,6 +1507,7 @@ export default function Chessboard() {
                         />
                     )}
                 />
+                </>)}
             </div>
 
             {/* CENTRE COLUMN: THE CHESS BOARD (AND THE PLAYER BARS ON A NARROW SCREEN) */}
@@ -1529,7 +1580,8 @@ export default function Chessboard() {
 
                                 const marks = squareMarks(squareId, squareMarkContext);
                                 const pickable = Boolean(piece) && mayPickUp({
-                                    pieceColor: piece?.color ?? '', live: viewIndex === -1 && !gameOverResult && !spectatingGameId,
+                                    pieceColor: piece?.color ?? '', live: viewIndex === -1 && !gameOverResult && !spectatingGameId
+                                        && (!inCorrespondence || correspondenceMayMove),
                                     opponentGame, myColor, turn: currentGame.turn(),
                                 });
                                 // Opponent move animation: the piece already stands on its square and slides there from the old one
