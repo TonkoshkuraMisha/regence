@@ -26,7 +26,8 @@
 // page opened during the live game), --click (data-testids clicked in order before the shot, comma-separated; cell:<square> clicks that square of a trainer's grid), --idle (no live game: the hall as a
 // player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
-// running arena, whose page is --path /arenas/42 with house bots among the players, the data of /arenas, /conferences,
+// running arena, whose page is --path /arenas/42 with house bots among the players, its top boards and the card of
+// a player's games for any name (task 48.34), the data of /arenas, /conferences,
 // /teams, /leaderboard and /watch, and the players' status dots), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
 // config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --full (the whole page, not only the window: a catalogue of
@@ -132,6 +133,25 @@ const HALL_ARENA_DETAIL = {...HALL_ARENA, berserk: true, tiebreaks: ['performanc
     summary: {players: 18, average_rating: 1560, games: 74, moves: 3120, white_wins: 31, black_wins: 28, draws: 15,
         berserk_rate: 0.12},
     me: {username: 'KarpovMisha356', joined: true, waiting: false, current_game_id: null}};
+/** --hall: the arena's top boards (GET /arenas/42/boards, task 48.34): the leaders' games in progress, best first. */
+const boardSide = (username, score, time_ms, bot = false) => ({username, bot, score, time_ms});
+const HALL_ARENA_BOARDS = {boards: [
+    {game_id: 9001, fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4', last_move: 'g8f6', turn: 'white',
+        state_version: 6, white: boardSide('Kosh_from_Vorlon', 24, 142_000), black: boardSide('QueenBot_C', 26, 151_000, true)},
+    {game_id: 9002, fen: 'rnbqkb1r/pp2pppp/3p1n2/8/3NP3/8/PPP2PPP/RNBQKB1R w KQkq - 1 5', last_move: 'g8f6', turn: 'white',
+        state_version: 8, white: boardSide('Morphy_fan', 23, 98_000), black: boardSide('Tal1960', 22, 120_000)},
+    {game_id: 9003, fen: 'r2q1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1 b - - 3 10', last_move: 'e1g1', turn: 'black',
+        state_version: 19, white: boardSide('Rubinstein_rook', 20, 61_000), black: boardSide('Nimzo_lover', 19, 74_000)},
+]};
+/** --hall: a player's games in the arena (GET /arenas/42/players/{name}, the card a click on a name opens, task 48.34). */
+const HALL_PLAYER_GAMES = {username: 'Kosh_from_Vorlon', games: [
+    {game_id: 8101, color: 'white', outcome: 'win', points: 2, berserk: false, opponent: {username: 'Tal1960', rating: 1684, bot: false}},
+    {game_id: 8102, color: 'black', outcome: 'win', points: 2, berserk: true, opponent: {username: 'KingBot_C', rating: 1870, bot: true}},
+    {game_id: 8103, color: 'white', outcome: 'draw', points: 2, berserk: false, opponent: {username: 'Morphy_fan', rating: 1702, bot: false}},
+    {game_id: 8104, color: 'black', outcome: 'loss', points: 0, berserk: false, opponent: {username: 'Capa_endgame', rating: 1612, bot: false}},
+    {game_id: 8105, color: 'white', outcome: 'win', points: 4, berserk: false, opponent: {username: 'Lasker_psych', rating: 1600, bot: false}},
+    {game_id: 9001, color: 'white', outcome: null, points: null, berserk: false, opponent: {username: 'QueenBot_C', rating: 1740, bot: true}},
+]};
 const HALL_ARENA_CHAT = {can_write: true, lines: ARENA_NAMES.slice(0, 9).map((from, i) => ({id: String(i), from,
     text: ['gl all', 'берсерк!', 'nice game', 'ще одна', 'gg', 'хто на 3+2?', 'ok', 'дякую', 'вперед'][i],
     at: Math.floor(Date.now() / 1000) - (9 - i) * 60, mine: from === 'KarpovMisha356'}))};
@@ -325,6 +345,7 @@ await page.route('**/api/v1/**', (route) => {
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
             '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT,
+            '/arenas/42/boards': HALL_ARENA_BOARDS,
             '/social/presence': PRESENCE} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
         ...(opt.tablebase ? {'/analysis/tablebase': {category: opt.tablebase, dtm: 0, dtz: 0, best: null}} : {}),
@@ -333,6 +354,10 @@ await page.route('**/api/v1/**', (route) => {
     if (path.startsWith('/learn/endgame-reviews/')) {
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({exercise_id: path.split('/').pop(),
             due_at: new Date(Date.now() + 86_400_000).toISOString(), interval_days: 1, due: false})});
+    }
+    if (opt.hall && path.startsWith('/arenas/42/players/')) {     // any name opens the same card of games
+        const username = decodeURIComponent(path.split('/').pop());
+        return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({...HALL_PLAYER_GAMES, username})});
     }
     if (opt.hall && path.endsWith('/activity')) {
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(ACTIVITY)});
@@ -369,9 +394,12 @@ for (const move of opt.moves.split(',').filter(Boolean)) {
     }
 }
 // --click <data-testid>[,<data-testid>...]: clicks before the shot, in order (an open menu, a dialog and its steps). An item
-// cell:<square> clicks a square of a trainer's grid ([data-cell], the board puzzles of components/trainers: task 49.6).
+// cell:<square> clicks a square of a trainer's grid ([data-cell], the board puzzles of components/trainers: task 49.6);
+// nth:<index>:<data-testid> clicks one of several elements with that test id, counted from 0 (a name in a table).
 for (const item of opt.click.split(',').filter(Boolean)) {
-    const target = item.startsWith('cell:') ? page.locator(`[data-cell="${item.slice('cell:'.length)}"]`).first() : page.getByTestId(item);
+    const nth = /^nth:(\d+):(.+)$/.exec(item);
+    const target = item.startsWith('cell:') ? page.locator(`[data-cell="${item.slice('cell:'.length)}"]`).first()
+        : nth ? page.getByTestId(nth[2]).nth(Number(nth[1])) : page.getByTestId(item);
     await target.click();
     await page.waitForTimeout(300);
 }
