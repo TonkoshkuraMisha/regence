@@ -47,10 +47,10 @@ import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {cloneChessInstance, otherColor, turnColor} from '../boardUtils';
-import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
+import {isOwnGamePosition, isResentOfferRefusal, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
-    drawStatusAfterMove, matchSnapshotStep,
+    drawStatusAfterMove, drawStatusAfterSnapshot, matchSnapshotStep,
     missedGameResult, snapshotArena, snapshotClocks, snapshotPlayers, versionStep,
 } from '../gameSnapshot';
 import type {SnapshotFields} from '../gameSnapshot';
@@ -579,6 +579,11 @@ export function useGameSocket({
             later(() => setDrawOfferStatus(prev => (prev === startMessage ? null : prev)), NOTICE_SHOW_MS);
         } else if (line.kind === 'drawOffered') {
             setDrawOfferStatus(DRAW_OFFER_INCOMING);
+        } else if (fromSocket) {
+            // The reconnect snapshot, built before this socket's actions (task 39.188): an own offer it does not show and the
+            // socket no longer has on its way is gone - lost with a dead socket, declined or erased by a move meanwhile.
+            const offerOnItsWay = gameSocket.hasKeptAction(incomingGid, 'offer_draw');
+            setDrawOfferStatus(prev => drawStatusAfterSnapshot(prev, data, offerOnItsWay));
         } else {
             setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOffered') ? null : prev));
         }
@@ -826,6 +831,10 @@ export function useGameSocket({
         // they are applied to the board, the watching and the search.
         const handleServerError = (data: GameEvent) => {
             console.warn('Server rejected the action:', data);
+            if (isResentOfferRefusal(data, gameIdRef.current, (id) => gameSocket.wasResentDrawOffer(id))) {
+                setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOfferSent') ? null : prev));
+                return;
+            }
             // Asked only for a refused move of this tab (gameSocket forgot it before this listener ran, task 39.185).
             const refusedOwnMove = typeof data.command_id === 'string' && gameSocket.wasRefused(data.command_id);
             const plan = refusalPlan(data, {

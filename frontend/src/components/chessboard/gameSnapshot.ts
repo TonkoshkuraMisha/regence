@@ -163,6 +163,24 @@ export function incomingDrawOffer(data: SnapshotFields): boolean {
         && Number(data.draw_offer_from) === Number(data.opponent_id);
 }
 
+/** This player's own draw offer is still in force in this snapshot (an offer from someone other than the opponent). */
+export function ownDrawOffer(data: SnapshotFields): boolean {
+    return data.draw_offer_from !== undefined && data.draw_offer_from !== null
+        && Number(data.draw_offer_from) !== Number(data.opponent_id);
+}
+
+/**
+ * The status line after a snapshot of a game going on that shows no incoming offer (task 39.188): an incoming offer's line
+ * is taken away, and so is this player's "offer sent" unless the snapshot shows that offer standing or the socket still
+ * has it on its way (offerOnItsWay - gameSocket.hasKeptAction): an offer lost with a dead socket, or one declined or
+ * erased by a move while the player was away, is not shown as sent.
+ */
+export function drawStatusAfterSnapshot(prev: GameStatus | null, data: SnapshotFields, offerOnItsWay: boolean): GameStatus | null {
+    if (hasStatusKey(prev, 'status.drawOffered')) return null;
+    if (hasStatusKey(prev, 'status.drawOfferSent') && !ownDrawOffer(data) && !offerOnItsWay) return null;
+    return prev;
+}
+
 /** The status line after a move by the given side: a pending draw offer the move answers is taken away. */
 export function drawStatusAfterMove(prev: GameStatus | null, moverIsMe: boolean): GameStatus | null {
     if (hasStatusKey(prev, 'status.drawOffered') && moverIsMe) return null;

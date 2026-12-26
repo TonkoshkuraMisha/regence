@@ -11,6 +11,20 @@
 
 import {SEARCH_ENDING_CODES, SEARCH_PAUSING_CODES} from './types';
 
+/** The refusal of a second draw offer at one position (websockets._offer_draw). */
+export const DRAW_OFFER_TOO_SOON = 'draw_offer_too_soon';
+
+/**
+ * Whether a refusal answers this tab's draw offer that the socket sent again after the reconnect snapshot (task 39.188,
+ * gameSocket.wasResentDrawOffer): draw_offer_too_soon for its own game means the first copy did arrive and was declined
+ * while the socket was dead. No error is shown - the player never offered twice - and the offer is taken away.
+ */
+export function isResentOfferRefusal(data: {code?: unknown; game_id?: unknown}, ownGameId: number | null,
+                                     wasResent: (gameId: number) => boolean): boolean {
+    return data.code === DRAW_OFFER_TOO_SOON && ownGameId !== null && Number(data.game_id) === ownGameId
+        && wasResent(ownGameId);
+}
+
 /** A position as the server sends it in a refusal, a move_ack or a snapshot (only the fields read from it). */
 export interface ServerPosition {
     game_id?: number | string | null;

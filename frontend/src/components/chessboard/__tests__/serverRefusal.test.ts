@@ -1,10 +1,11 @@
 // What a tab does with the server's refusal (task 48.13, step 57): it ignores another game's refusal and a duplicated
 // start's "already playing"; a watch refusal changes only the watching; a coded refusal shows its text and may end the
 // search; a refused move of the own game is taken back only when its position is this game's and not older, and a coded
-// refusal of the own move without any position returns the board to its last server position (task 39.185).
+// refusal of the own move without any position returns the board to its last server position (task 39.185); a refusal of
+// a draw offer the socket sent again after a reconnect is no error (task 39.188).
 
 import {describe, expect, it} from 'vitest';
-import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
+import {isOwnGamePosition, isResentOfferRefusal, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {TabGames} from '../serverRefusal';
 
 const tab = (over: Partial<TabGames> = {}): TabGames => ({
@@ -127,5 +128,21 @@ describe('spectateAnswerStep (48.13 step 59)', () => {
         expect(spectateAnswerStep(7, 7, 5, true)).toBe('watch');
         expect(spectateAnswerStep(7, 7, null, false)).toBe('watch');
         expect(spectateAnswerStep(7, 7, 0, false)).toBe('watch');
+    });
+});
+
+describe('isResentOfferRefusal (task 39.188)', () => {
+    const resent = (id: number) => id === 7;
+
+    it('draw_offer_too_soon of the own game whose offer went out again after the snapshot', () => {
+        expect(isResentOfferRefusal({code: 'draw_offer_too_soon', game_id: 7}, 7, resent)).toBe(true);
+        expect(isResentOfferRefusal({code: 'draw_offer_too_soon', game_id: '7'}, 7, resent)).toBe(true);
+    });
+
+    it('any other code, another game, no own game or an offer sent once is a refusal as usual', () => {
+        expect(isResentOfferRefusal({code: 'draw_offer_before_moves', game_id: 7}, 7, resent)).toBe(false);
+        expect(isResentOfferRefusal({code: 'draw_offer_too_soon', game_id: 8}, 7, resent)).toBe(false);
+        expect(isResentOfferRefusal({code: 'draw_offer_too_soon', game_id: 7}, null, resent)).toBe(false);
+        expect(isResentOfferRefusal({code: 'draw_offer_too_soon', game_id: 9}, 9, resent)).toBe(false);
     });
 });
