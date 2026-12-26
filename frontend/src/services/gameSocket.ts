@@ -29,7 +29,9 @@
 // make_move is kept until the server answers it (its move_made, move_ack or refusal by command_id, a newer position of
 // that game, game_over) and goes out again on every new socket before anything queued since; the
 // server applies a command_id once (websockets._make_move). While a move waits for its answer and no frame came since,
-// the socket counts as dead after MOVE_ANSWER_SILENCE_MS instead of HALF_OPEN_MS.
+// the socket counts as dead after MOVE_ANSWER_SILENCE_MS instead of HALF_OPEN_MS. A refusal that answers one of this
+// tab's waiting moves is remembered by its command id (wasRefused, task 39.185): a refusal reaches every tab of the
+// player, and only the tab that showed the move has a move to take back.
 // Every age and silence here is measured with the monotonic performance.now() (task 39.73, class 7): with Date.now() a
 // jump of the system clock (NTP, a manual change) during a game replaced a healthy socket, or spotted a dead one late.
 
@@ -211,6 +213,8 @@ class GameWebSocketService {
     private pendingMessages: {text: string; action: string; at: number; droppable: boolean}[] = [];
     // Moves sent and not yet answered, oldest first (task 39.67).
     private unanswered: UnansweredMove[] = [];
+    // Command ids of this tab's waiting moves a refusal answered, newest last, at most MAX_UNANSWERED_MOVES (task 39.185).
+    private refusedMoves: string[] = [];
     // How many board components of this tab are shown (setBoard); above zero the socket is a board for the server.
     private boards = 0;
     // A live game is on (setLiveGame): the server pings, so silence means a dead connection (task 43.13, P2-09).
@@ -294,6 +298,7 @@ class GameWebSocketService {
             this.closeSocket();
             // Another player's moves and queued actions are not theirs to send (review of #911).
             this.unanswered = [];
+            this.refusedMoves = [];
             this.pendingMessages = [];
             this.attempt += 1;
             this.connecting = false;
@@ -620,6 +625,16 @@ class GameWebSocketService {
         return this.unanswered.some((move) => move.gameId === gameId);
     }
 
+    /**
+     * Whether a refusal answered a move this tab sent with this command id while it waited for its answer (task 39.185).
+     * Known before any listener runs: the game hook takes such a move back. Another tab's move, or one move_made had
+     * already answered (a late refusal of a copy), is not this tab's refused move; nor is a move never kept (no command
+     * id) or one dropped by age or by the bound - its refusal takes nothing back, as before.
+     */
+    wasRefused(commandId: unknown): boolean {
+        return typeof commandId === 'string' && this.refusedMoves.includes(commandId);
+    }
+
     /** Keeps a make_move until its answer (task 39.67); one without a command id cannot be told apart, so it is not kept. */
     private keepUntilAnswered(payload: Record<string, unknown>, text: string, socket: WebSocket | null) {
         const commandId = payload.command_id;
@@ -647,6 +662,7 @@ class GameWebSocketService {
             && (data.action === 'make_move' || (data.action === undefined && data.reason !== undefined));
         this.unanswered = this.unanswered.filter((move) => {
             if ((event === 'move_made' || event === 'move_ack' || event === 'error') && data.command_id === move.commandId) {
+                if (event === 'error') this.noteRefused(move.commandId);
                 return false;
             }
             if (gameId !== move.gameId) return true;
@@ -654,6 +670,12 @@ class GameWebSocketService {
             return !(version !== null && version > move.sentVersion
                 && (event === 'move_made' || event === 'move_ack' || event === 'match_found'));
         });
+    }
+
+    /** Remembers a refused waiting move of this tab (wasRefused), keeping the newest MAX_UNANSWERED_MOVES. */
+    private noteRefused(commandId: string) {
+        this.refusedMoves.push(commandId);
+        if (this.refusedMoves.length > MAX_UNANSWERED_MOVES) this.refusedMoves.shift();
     }
 
     /** Sends again, on a new socket, the moves that went out on an earlier one and got no answer (task 39.67). */
@@ -731,6 +753,7 @@ class GameWebSocketService {
         this.resetQuickWindows();
         this.pendingMessages = [];
         this.unanswered = [];
+        this.refusedMoves = [];
         this.attempt += 1;  // cancels the ticket request if it is still in flight
         this.connecting = false;
         if (this.reconnectTimer) {
