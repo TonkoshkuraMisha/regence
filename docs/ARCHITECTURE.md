@@ -289,7 +289,10 @@ For each section: what it does → files → where the data comes from → how i
   gets `move_ack` with the current position. Then the move is broadcast to both players and the
   spectators. A refusal (an error event, a refused move with its position) and a `move_ack` go to every tab of the
   player, so each names its `game_id`; the client puts a position from them only on the tab whose own live game it is,
-  and never one older than the board shows (task 51.3, `useGameSocket.isOwnGamePosition`).
+  and never one older than the board shows (task 51.3, `useGameSocket.isOwnGamePosition`). A coded refusal of a move
+  that carries no position (`internal_error`, `db_busy`, a refused move right after a Redis loss) returns the board to the
+  last position the server gave it, so the player can move again while the server counts their clock; if the move went
+  in after all, the next my-active poll catches up (task 39.185, `serverRefusal.refusalPlan`).
 - **Clocks.** Time runs only for the side to move and is computed by the server from the moment of the previous move; a
   lost connection does not stop the clock. **Lag quota:** the client reports how long it thought over the move; the
   difference from the server's time (network delay) is returned to the player by the server — no more than 300 ms per

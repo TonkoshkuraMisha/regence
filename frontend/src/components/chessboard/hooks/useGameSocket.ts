@@ -9,7 +9,8 @@
 // match_found (game start or restore), move_made (a move: position, clocks, state version), game_over (the result
 // and rating change), berserk, draw_offered / draw_declined, rematch_offered / rematch_declined, invite_created,
 // spectate_started, chat_message, opponent_disconnected / opponent_reconnected (task 41.4: when a claim opens), error (a
-// refusal with a code from src/core/errors.py, or a refused move with its position), move_ack (a resent move answered
+// refusal with a code from src/core/errors.py, or a refused move with its position; a move refused without one goes back
+// to the last server position, task 39.185), move_ack (a resent move answered
 // with the current position), clock_sync (the clocks after the server compensated an outage, task 42.17),
 // server_drain_ended (the end of an update's pause of new games: a search the drain refused joins again, task 39.130;
 // a server_draining refusal only pauses the search - DRAIN_REJOIN_MS, DRAIN_PATIENCE). An error or
@@ -43,7 +44,7 @@ import {ACTION_EXPIRED_EVENT} from '../../../services/connectionState';
 import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
-import {otherColor, turnColor} from '../boardUtils';
+import {cloneChessInstance, otherColor, turnColor} from '../boardUtils';
 import {isOwnGamePosition, refusalPlan, spectateAnswerStep} from '../serverRefusal';
 import type {ServerPosition} from '../serverRefusal';
 import {
@@ -452,9 +453,13 @@ export function useGameSocket({
         dropMoveInHand();
     }, [setIsManualFlip, setRatingInfo, gameOverResultRef, setGameOverResult, setRematchStatus, setSelectedSquare, dropMoveInHand]);
 
+    // The last position the server gave the board - every server position goes through showLivePosition. A refused move
+    // without a position goes back to it (task 39.185); the board's own moves never change it (tryMove plays on a copy).
+    const lastServerGameRef = useRef<Chess | null>(null);
     // A server position becomes the live one on the board: the position, its move list and the view at the last move.
     // A caller that already has the move list passes it, so it is not computed twice on every move.
     const showLivePosition = useCallback((position: Chess, moves: Move[] = position.history({verbose: true})) => {
+        lastServerGameRef.current = position;
         setGame(position);
         setHistory(moves);
         setViewIndex(-1);
@@ -809,6 +814,7 @@ export function useGameSocket({
                 ownGame: gameIdRef.current, ownFinished: Boolean(gameOverResultRef.current), watching: spectatingRef.current,
                 askedToWatch: spectateAskedRef.current, shownVersion: stateVersionRef.current,
                 joinPending: joinPendingRef.current,
+                moveOnItsWay: gameIdRef.current !== null && gameSocket.hasUnansweredMove(gameIdRef.current),
             });
             if (!plan) return;
             if (plan.showMessage && data.code) {
@@ -827,6 +833,14 @@ export function useGameSocket({
                 clearPremove();
                 playAudio('illegal');
                 putServerPosition(data);
+            }
+            // A move refused without a position (task 39.185): the board leaves the move it showed at once and shows the
+            // last position the server gave it, a copy; the version stays, so the next move goes from it. If the move did
+            // go in after all, the next my-active poll finds a newer version and catches up (activePollStep).
+            if (plan.restoreLastPosition && lastServerGameRef.current) {
+                clearPremove();
+                playAudio('illegal');
+                showLivePosition(cloneChessInstance(lastServerGameRef.current));
             }
         };
 
