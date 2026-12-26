@@ -360,7 +360,9 @@ For each section: what it does → files → where the data comes from → how i
   is playing (`engine_locked_correspondence`, task 48.37, owner decision of 26.12.2026): the route's position is read
   from its body by `src/services/engine_position_guard.py` (`POSITIONS_OF_ROUTE`, matched by the request path; the
   whole-game routes are listed in `WHOLE_GAME_ROUTES`), the player's positions by `correspondence.active_positions`;
-  other positions stay open.
+  positions compare by the placement of the pieces; other positions stay open. Accepted limits: a request without a
+  token is not checked by position (no address ties a guest to a correspondence game), and positions after a candidate
+  move are open.
 - **Ladder and tournament games with bots** are not refused but noted: every endpoint the guard is on also notes the
   player's fair-play session (`src/api/ladder.note_ladder_analysis`, placed after the guard; the bot's moves and the
   draw offer note in their handlers, the draw offer only from move 10, when its answer rests on an evaluation), and a

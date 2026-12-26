@@ -4,19 +4,26 @@ for the current position of a correspondence game (or a simul board) the player 
 position open - the least ban that closes the obvious hole, a move of one's own game read off an engine in another tab.
 
 Pure rules, no database or network (src/api/fair_play.py reads the player's games and calls these):
-* position_key - a position as the rules see it: the pieces, the side to move, the castling rights and an en passant
-  capture that can really be made. The move counters and how a FEN spells castling (KQkq or a Shredder FEN) do not
-  matter, so the same position read from a correspondence game's stored FEN and from a request matches.
+* position_key - the placement of the pieces. The side to move, the castling rights, the en passant square and the
+  move counters do not count: a request that changes only one of them asks the engine about the same position (the
+  independent review of 48.37 found such a request passing a stricter key), and hardly any other position shares a
+  game's exact placement.
+* positions_match - whether a request's body asks about one of the player's positions (CPU work: run in a thread).
 * POSITIONS_OF_ROUTE - for each engine route, keyed by its path template, how to read from the request's JSON body the
   position(s) the engine would work on: a FEN, moves from the standard start, moves from a start FEN, or a Fischer
   setup with moves (where the bot moves after the player's move too). A new engine route gets an entry here; a route
   with no entry is not checked by position. That is deliberate for the routes that take whole games - imports of one's
   own games from other sites and the analysis of a finished Fischer game: none of them is a correspondence game in
   progress. A body that does not read gives no position: the route's own validation then answers it.
+
+Accepted limits (owner's choice of the least ban, 26.12.2026): a request without a token is not checked - a
+correspondence game, unlike a live one, has no address the guard could tie a guest to; and the positions after a
+candidate move are open, as any other position is.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterable
 
 import chess
@@ -31,10 +38,8 @@ API = "/api/v1"
 
 
 def position_key(board: chess.Board) -> str:
-    """The position as the rules see it (see the module description): equal keys - the same position to play."""
-    en_passant = chess.square_name(board.ep_square) if board.ep_square is not None and board.has_legal_en_passant() else "-"
-    side = "w" if board.turn == chess.WHITE else "b"
-    return f"{board.board_fen()} {side} {int(board.castling_rights)} {en_passant}"
+    """The position the guard compares: the placement of the pieces (see the module description)."""
+    return board.board_fen()
 
 
 def key_of_fen(fen: str) -> str | None:
@@ -135,3 +140,14 @@ def request_position_keys(route: str, body: object) -> set[str]:
         return {position_key(board) for board in boards}
     except (ValueError, TypeError, AssertionError):   # DomainValueError and python-chess's move errors are ValueErrors
         return set()
+
+
+def positions_match(route: str, raw_body: bytes, playing_fens: Iterable[str]) -> bool:
+    """Whether the request body on `route` asks about one of the player's positions (their games' stored FENs). A body
+    that is not JSON matches nothing: the route's own validation answers it."""
+    try:
+        body = json.loads(raw_body or b"null")
+    except ValueError:
+        return False
+    playing = {key for key in (key_of_fen(fen) for fen in playing_fens) if key is not None}
+    return bool(playing & request_position_keys(route, body))

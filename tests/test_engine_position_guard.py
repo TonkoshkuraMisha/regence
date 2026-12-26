@@ -3,13 +3,15 @@
 No engine for the position of one's own correspondence game (task 48.37, owner decision of 26.12.2026): the engine routes
 refuse the current position of a correspondence game or a simul board the player is playing (409
 engine_locked_correspondence) and answer every other position - another position, a finished game, a guest, another
-player's game. The pure rules: a position matches by its pieces, side, castling and a real en passant capture, never by
-the move counters or the FEN's castling spelling; every guarded route reads its position or is a whole-game route.
+player's game - however the position is sent, and with Redis down; unreadable games refuse (503). The pure rules: a
+position matches by the placement of its pieces, whatever its side, castling, en passant or counters say; every
+guarded route reads its position or is a whole-game route.
 """
 
 import chess
 import pytest
 
+from src.api import fair_play
 from src.api.fair_play import forbid_engine_help_during_game
 from src.core.security import create_user_token
 from src.main import app
@@ -21,6 +23,7 @@ from src.services.engine_position_guard import (
     WHOLE_GAME_ROUTES,
     key_of_fen,
     position_key,
+    positions_match,
     request_position_keys,
     route_of,
 )
@@ -48,18 +51,18 @@ async def corr_game(db_session, test_user_1, test_user_2):
 
 # --- the pure rules ---------------------------------------------------------------------------------------------------
 
-def test_a_position_is_its_pieces_side_castling_and_a_real_en_passant():
-    assert key_of_fen(AFTER_E4_E5) == key_of_fen(AFTER_E4_E5.replace(" 0 2", " 7 31"))
-    # e6 is written by some FENs and not by others; no white pawn can take there, so it does not count.
-    assert key_of_fen(AFTER_E4_E5) == key_of_fen(AFTER_E4_E5.replace(" e6 ", " - "))
-    assert key_of_fen(AFTER_E4_E5) != key_of_fen(AFTER_E4_E5.replace(" w ", " b "))
-    assert key_of_fen(AFTER_E4_E5) != key_of_fen(AFTER_E4_E5.replace("KQkq", "Kkq"))
-    # A real en passant capture is part of the position.
-    passant = "rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3"
-    assert key_of_fen(passant) != key_of_fen(passant.replace(" f6 ", " - "))
+def test_a_position_is_the_placement_of_its_pieces():
+    """Changing only the side to move, the castling rights, the en passant square or the counters asks about the same
+    position (the review of 48.37: a stricter key let such a request through)."""
+    same = [AFTER_E4_E5.replace(" 0 2", " 7 31"), AFTER_E4_E5.replace(" e6 ", " - "), AFTER_E4_E5.replace(" w ", " b "),
+            AFTER_E4_E5.replace("KQkq", "-"), AFTER_E4_E5.replace("KQkq", "Kkq")]
+    assert {key_of_fen(fen) for fen in same} == {key_of_fen(AFTER_E4_E5)}
+    assert key_of_fen(AFTER_E4_E5) != key_of_fen(OTHER_FEN)
     # Setup 518 written as a Shredder FEN is the standard start.
     assert key_of_fen(chess.STARTING_FEN.replace("KQkq", "HAha")) == position_key(chess.Board())
     assert key_of_fen("not a fen") is None
+    assert not positions_match("/api/v1/analysis/advice", b"not json", [AFTER_E4_E5])
+    assert positions_match("/api/v1/analysis/advice", b'{"fen": "%s"}' % AFTER_E4_E5.encode(), [OTHER_FEN, AFTER_E4_E5])
 
 
 @pytest.mark.parametrize(("route", "body"), [
@@ -117,6 +120,37 @@ async def test_the_engine_refuses_the_position_of_ones_own_correspondence_game(c
     assert by_moves.status_code == 409
     bot = client.post("/api/v1/bots/move", json={"bot_id": "philidor", "fen": AFTER_E4_E5}, headers=auth(token_user_1))
     assert bot.json()["detail"]["code"] == LOCKED
+
+
+async def test_each_way_of_sending_the_position_is_refused(client, corr_game, token_user_1):
+    """Moves from a start FEN (SAN or UCI), a Fischer setup 518 with moves, and the same pieces with the side flipped."""
+    for url, body in [
+        ("/api/v1/analysis/position", {"moves": ["e4", "e5"]}),
+        ("/api/v1/chess960/bot-move", {"number": 518, "moves": LINE}),
+        ("/api/v1/analysis/advice", {"fen": AFTER_E4_E5.replace(" w KQkq e6", " b - -")}),
+    ]:
+        answer = client.post(url, json=body, headers=auth(token_user_1))
+        assert answer.status_code == 409, url
+        assert answer.json()["detail"]["code"] == LOCKED
+
+
+async def test_with_redis_down_the_position_is_still_refused(client, corr_game, token_user_1, monkeypatch):
+    async def broken(*args, **kwargs):
+        raise ConnectionError("redis is down")
+
+    monkeypatch.setattr(fair_play, "active_rated_game_id", broken)
+    answer = client.post("/api/v1/analysis/advice", json={"fen": AFTER_E4_E5}, headers=auth(token_user_1))
+    assert answer.json()["detail"]["code"] == LOCKED
+
+
+async def test_unreadable_games_refuse_rather_than_let_the_engine_answer(client, test_user_1, token_user_1, monkeypatch):
+    async def broken(*args, **kwargs):
+        raise ConnectionError("database is down")
+
+    monkeypatch.setattr(correspondence, "active_positions", broken)
+    answer = client.post("/api/v1/analysis/advice", json={"fen": OTHER_FEN}, headers=auth(token_user_1))
+    assert answer.status_code == 503
+    assert answer.json()["detail"]["code"] == "engine_check_unavailable"
 
 
 async def test_every_other_position_stays_open(client, corr_game, token_user_1):
