@@ -107,3 +107,16 @@ describe('what the board needs from the 960 rules', () => {
         expect(repeat.isThreefoldRepetition()).toBe(true);
     });
 });
+
+describe('a PGN as the server writes it', () => {
+    it('header values with brackets and braces, clock comments and a result are read past', () => {
+        const rules = new Chess960();
+        rules.loadPgn([
+            '[Event "x] {y}"]', '[White "a[b]"]', '[Variant "Chess960"]', '[SetUp "1"]',
+            '[FEN "rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w HAha - 0 1"]', '',
+            '1. O-O { [%clk 0:03:00] } a6 { [%clk 0:02:59] } 2. a4 *',
+        ].join('\n'));
+        expect(rules.history()).toEqual(['O-O', 'a6', 'a4']);
+        expect(rules.fen()).toBe('rk5r/1ppppppp/p7/8/P7/8/1PPPPPPP/R4RK1 b ha - 0 2');
+    });
+});

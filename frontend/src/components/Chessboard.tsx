@@ -151,7 +151,6 @@ import {squareLabel} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
 import type {Translate} from '../services/a11y/speech';
 import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
-import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
@@ -167,6 +166,8 @@ const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop'
 // The club ladder shows only on its own view of the New game window: a chunk of its own (task 48.35), which made room in
 // the board's first load for the Fischer rules every game may need at once.
 const LadderPanel = lazy(() => import('./chessboard/LadderPanel').then((m) => ({default: m.LadderPanel})));
+// The free board's tools show once the board tools are opened: a chunk of their own too (task 48.35).
+const SandboxTools = lazy(() => import('./chessboard/SandboxTools').then((m) => ({default: m.SandboxTools})));
 // The tournament beside an arena game (owner request 19.12.2026) and the way back to it after the game: one chunk of their
 // own, loaded only for an arena game - with the panel shown from the game's start, the button is there by its end.
 const ArenaGamePanel = lazy(() => import('./arena/ArenaGamePanel'));
@@ -883,6 +884,10 @@ export default function Chessboard() {
     // a message draft, the auxiliary board and settings are not reset when switching.
     const sideTabs = availableSideTabs(boardSituation);
     const gameRunning = Boolean(spectatingGameId) || (opponentGame && !gameOverResult);
+    // The same, read by an answer that arrives later (the Fischer setup request); and whether that request is on its way.
+    const gameRunningNow = useRef(false);
+    gameRunningNow.current = Boolean(gameRunning);
+    const fischerSetupPending = useRef(false);
     // The arena around the player's own arena game (hooks/useArenaGameView.ts): the tournament panel instead of the hall,
     // the places on the player bars, and whether this game's end takes the player back to the arena by itself.
     const arenaView = useArenaGameView({arenaId, gameId, finished: Boolean(gameOverResult), spectating: Boolean(spectatingGameId)});
@@ -974,10 +979,17 @@ export default function Chessboard() {
         if (botVariant === 'chess960') {
             // A Fischer game: the server draws the setup (GET /chess960/new, X-FEN); the board keeps it in Shredder-FEN, which
             // the bot routes read as a Fischer position. No odds and no custom position: the setup is the start.
+            // One setup request at a time; an answer that comes after another game began (a match found meanwhile) is
+            // dropped rather than replacing that game (review of task 48.35).
+            if (fischerSetupPending.current) return;
+            fischerSetupPending.current = true;
             setActiveOdds(null);
             chess960Call(newSetupPath(botSetupNumber))
-                .then((setup) => startHistoricalBotGame(botId, colorPref, newRules(true, setup.fen).fen()))
-                .catch(showFailure());
+                .then((setup) => {
+                    if (!gameRunningNow.current) startHistoricalBotGame(botId, colorPref, newRules(true, setup.fen).fen());
+                })
+                .catch(showFailure())
+                .finally(() => { fischerSetupPending.current = false; });
             return;
         }
         const odds = botGameOdds(oddsChoice, botStartFen !== null);
@@ -1753,8 +1765,10 @@ export default function Chessboard() {
                     {boardToolsOpen && (
                         <div data-testid="board-tools" className="shrink-0 flex flex-col gap-2 bg-acacia-dark/60 p-2 rounded-lg">
                             {isSandbox && (
-                                <SandboxTools historyLength={history.length} hasCustomPosition={startFen !== null}
-                                              onLoadFen={handleLoadFen} onReset={handleResetSandbox}/>
+                                <Suspense fallback={null}>
+                                    <SandboxTools historyLength={history.length} hasCustomPosition={startFen !== null}
+                                                  onLoadFen={handleLoadFen} onReset={handleResetSandbox}/>
+                                </Suspense>
                             )}
                             <PositionWords board={boardState} blind={Boolean(blindVisible)}/>
                         </div>

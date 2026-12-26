@@ -716,6 +716,7 @@ describe('casual games', () => {
             <MemoryRouter initialEntries={['/']}>
                 <Routes>
                     <Route path="/" element={<Chessboard/>}/>
+                    {/* The old address of a live 960 game: the board must not send the player there any more (task 48.35). */}
                     <Route path="/play/960/live" element={<div data-testid="live-960-route"/>}/>
                 </Routes>
             </MemoryRouter>,

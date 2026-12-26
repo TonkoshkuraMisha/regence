@@ -269,20 +269,43 @@ export class Chess960 {
         return options.verbose ? all : all.map((move) => move.san);
     }
 
-    /** The legal move a SAN, a UCI string or {from, to, promotion} names; null when none. */
+    /**
+     * The legal move a SAN, a UCI string or {from, to, promotion} names; null when none. An ordinary move is asked of
+     * chess.js alone (one move, not the whole list with a position after each: a live game replays its whole PGN on
+     * every snapshot, review of task 48.35); the castling moves are built only for an input that may name one.
+     */
     private find(input: MoveInput): Move960 | null {
-        const legal = this.legal();
         if (typeof input === 'string') {
             const wanted = bareSan(input);
-            return legal.find((move) => bareSan(move.san) === wanted || move.lan === input)
-                ?? this.find({from: input.slice(0, 2), to: input.slice(2, 4), promotion: input.slice(4) || undefined});
+            if (wanted === 'O-O' || wanted === 'O-O-O') return this.castles().find((move) => bareSan(move.san) === wanted) ?? null;
+            if (/^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(input)) {
+                return this.find({from: input.slice(0, 2), to: input.slice(2, 4), promotion: input.slice(4) || undefined});
+            }
+            return this.ordinary(input);
         }
-        const fromHere = legal.filter((move) => move.from === input.from);
         const promotion = input.promotion?.toLowerCase();
-        const exact = fromHere.filter((move) => move.to === input.to && (!move.promotion || move.promotion === (promotion ?? 'q')));
-        if (exact.length) return exact[0];
-        // The king onto its castling square castles, unless an ordinary king move goes there (handled above).
-        return fromHere.find((move) => move.castle?.kingTo === input.to) ?? null;
+        const piece = this.pos.get(input.from as Square);
+        const lastRank = input.to[1] === '1' || input.to[1] === '8';
+        const ordinary = piece ? this.ordinary({from: input.from, to: input.to,
+            promotion: piece.type === 'p' && lastRank ? promotion ?? 'q' : undefined}) : null;
+        if (ordinary || piece?.type !== 'k') return ordinary;
+        // The king onto its own rook or onto its castling square castles (an ordinary king move there wins, above).
+        return this.castles().find((move) => move.from === input.from
+            && (move.to === input.to || move.castle?.kingTo === input.to)) ?? null;
+    }
+
+    /** An ordinary move as chess.js plays it, with the Shredder-FEN after it; null when chess.js refuses it. */
+    private ordinary(input: string | {from: string; to: string; promotion?: string}): Move960 | null {
+        const probe = new Chess(this.pos.fen(), {skipValidation: true});
+        let played;
+        try {
+            played = probe.move(input);
+        } catch {
+            return null;
+        }
+        return {color: played.color, from: played.from, to: played.to, piece: played.piece, captured: played.captured,
+            promotion: played.promotion, flags: played.flags, san: played.san, lan: played.lan, before: this.fen(),
+            after: this.afterOrdinary(played.from, played.to, played.piece, played.captured, played.after)};
     }
 
     /** Plays a move (SAN, UCI or {from, to, promotion}); throws on an illegal one, as chess.js does. */
@@ -328,12 +351,13 @@ export class Chess960 {
         return options.verbose ? [...this.past] : this.past.map((move) => move.san);
     }
 
+    // Castling is never legal out of check, so the mate needs chess.js's moves alone; the stalemate counts castling too.
     isCheckmate(): boolean {
-        return this.pos.inCheck() && this.legal().length === 0;
+        return this.pos.inCheck() && this.pos.moves().length === 0;
     }
 
     isStalemate(): boolean {
-        return !this.pos.inCheck() && this.legal().length === 0;
+        return !this.pos.inCheck() && this.pos.moves().length === 0 && this.castles().length === 0;
     }
 
     isInsufficientMaterial(): boolean {
@@ -379,7 +403,9 @@ export class Chess960 {
     loadPgn(pgn: string): void {
         const fen = /\[FEN "([^"]+)"\]/.exec(pgn)?.[1] ?? STANDARD_960_FEN;
         this.load(fen);
-        const movetext = pgn.replace(/\[[^\]]*\]/g, ' ').replace(/\{[^}]*\}/g, ' ').replace(/\([^)]*\)/g, ' ');
+        // Header lines are dropped whole: a header value may hold a bracket or a brace of its own (a player's name).
+        const movetext = pgn.split(/\r?\n/).filter((line) => !line.trimStart().startsWith('[')).join(' ')
+            .replace(/\{[^}]*\}/g, ' ').replace(/\([^)]*\)/g, ' ');
         for (const token of movetext.split(/\s+/)) {
             const san = token.replace(/^\d+\.+/, '');
             if (!san || /^(1-0|0-1|1\/2-1\/2|\*)$/.test(san) || /^\$\d+$/.test(san)) continue;

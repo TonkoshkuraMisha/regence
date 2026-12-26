@@ -65,3 +65,20 @@ async def test_a_fischer_bot_game_is_saved_with_its_variant_and_shredder_fen(cli
     assert parsed.end().board().fen(shredder=True) == "rk5r/1ppppppp/p7/8/P7/8/1PPPPPPP/R4RK1 b ha - 0 2"
     assert game.board_fen == "rk5r/1ppppppp/p7/8/P7/8/1PPPPPPP/R4RK1 b ha - 0 2"
     assert "1. O-O a6" in game.pgn
+
+
+async def test_setup_518_in_shredder_fen_stays_a_fischer_game_when_saved(client, db_session, token_user_1):
+    """Setup No. 518 is the ordinary position, yet castling in it is king takes rook: a save must not read it as a
+    standard game, or e1h1 is refused as illegal (review finding of task 48.35)."""
+    moves = ["g1f3", "g8f6", "e2e3", "e7e6", "f1e2", "f8e7", "e1h1"]
+    payload = {"bot_id": "philidor", "player_color": "white", "result": "0-1", "termination": "resignation",
+               "start_fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1", "moves_uci": moves}
+
+    response = client.post(f"{API}/bots/save-game", json=payload, headers=_auth(token_user_1))
+
+    assert response.status_code == 200
+    game = await db_session.get(Game, response.json()["game_id"])
+    parsed = chess.pgn.read_game(io.StringIO(game.pgn))
+    assert parsed.headers["Variant"] == "Chess960"
+    assert [move.uci() for move in parsed.mainline_moves()] == moves
+    assert game.board_fen == "rnbqk2r/ppppbppp/4pn2/8/8/4PN2/PPPPBPPP/RNBQ1RK1 b ha - 3 4"

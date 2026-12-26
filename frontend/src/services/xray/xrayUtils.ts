@@ -9,6 +9,7 @@
 
 import {Chess} from 'chess.js';
 import type {Move} from 'chess.js';
+import {isShredderFen} from '../../components/chessboard/rules';
 
 /** Piece color and type - in chess.js notation. */
 export type Color = 'w' | 'b';
@@ -345,7 +346,9 @@ export function gameFor(
     fen: string, color: Color, pieces = piecesOf(fen), attacks?: Map<string, Attack[]>,
 ): Chess | null {
     const parts = fen.split(' ');
-    if (parts[1] === color) return new Chess(fen);
+    // A Fischer game's castling rights (Shredder-FEN, task 48.35) are unknown to chess.js and play no part in attacks.
+    if (isShredderFen(fen)) parts[2] = '-';
+    if (parts[1] === color) return new Chess(parts.join(' '));
     parts[1] = color;
     parts[3] = '-';
     // If color moved and the opponent's king is already in check - such a position cannot exist.
