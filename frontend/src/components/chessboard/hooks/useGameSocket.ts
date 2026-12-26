@@ -810,11 +810,14 @@ export function useGameSocket({
         // they are applied to the board, the watching and the search.
         const handleServerError = (data: GameEvent) => {
             console.warn('Server rejected the action:', data);
+            // Asked only for a refused move of this tab (gameSocket forgot it before this listener ran, task 39.185).
+            const refusedOwnMove = typeof data.command_id === 'string' && gameSocket.wasRefused(data.command_id);
             const plan = refusalPlan(data, {
                 ownGame: gameIdRef.current, ownFinished: Boolean(gameOverResultRef.current), watching: spectatingRef.current,
                 askedToWatch: spectateAskedRef.current, shownVersion: stateVersionRef.current,
                 joinPending: joinPendingRef.current,
-                moveOnItsWay: gameIdRef.current !== null && gameSocket.hasUnansweredMove(gameIdRef.current),
+                refusedOwnMove,
+                moveOnItsWay: refusedOwnMove && gameIdRef.current !== null && gameSocket.hasUnansweredMove(gameIdRef.current),
             });
             if (!plan) return;
             if (plan.showMessage && data.code) {

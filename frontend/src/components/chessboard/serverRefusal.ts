@@ -50,10 +50,6 @@ const SPECTATE_REFUSALS: ReadonlySet<string> = new Set(['spectate_unavailable', 
 /** A refusal as the server sends it: an optional code, the game it names and, for a refused move, the position. */
 export interface RefusalFields extends ServerPosition {
     code?: string;
-    /** Echoed only in a refusal of a move (websockets._echoed_command_id): the refusal answers a make_move. */
-    command_id?: unknown;
-    /** The refused action, named by websockets._reject (a whole message refused before its handler). */
-    action?: unknown;
 }
 
 /**
@@ -74,8 +70,14 @@ export interface TabGames {
      */
     joinPending: boolean;
     /**
-     * A make_move of the own game still waits for its answer (gameSocket.hasUnansweredMove): a refusal without a position
-     * is then an older copy's, and the waiting move's own answer settles the board (task 39.185).
+     * The refusal answers a move this tab sent and was waiting for (gameSocket.wasRefused, by the echoed command id; task
+     * 39.185). A refusal reaches every tab of the player: another tab's move, a move move_made had already answered (a
+     * late refusal of a copy) or another action of the game is not a move this tab showed and has to take back.
+     */
+    refusedOwnMove: boolean;
+    /**
+     * Another make_move of the own game still waits for its answer (gameSocket.hasUnansweredMove): that answer settles
+     * the board (task 39.185).
      */
     moveOnItsWay: boolean;
 }
@@ -98,10 +100,10 @@ export interface RefusalPlan {
     /** A refused move of this tab's own game with its position: the move shown at once is taken back. */
     takeBackMove: boolean;
     /**
-     * A coded refusal of a move of this tab's own running game that carries no position (task 39.185): internal_error
-     * and db_busy after a failed handler, a refused move right after a Redis loss. The move shown at once was never
-     * confirmed and the server still counts the mover's clock: the board goes back to the last position the server gave
-     * it. That position already holds every confirmed move, so a late refusal never takes the board past one.
+     * A coded refusal of this tab's own waiting move of its running game that carries no position (task 39.185):
+     * internal_error and db_busy after a failed handler, a refused move right after a Redis loss. The move shown at once
+     * was never confirmed and the server still counts the mover's clock: the board goes back to the last position the
+     * server gave it. That position already holds every confirmed move, so the board never goes back past one.
      */
     restoreLastPosition: boolean;
 }
@@ -135,13 +137,11 @@ export function refusalPlan(data: RefusalFields, tab: TabGames): RefusalPlan | n
 }
 
 /**
- * Whether a refusal is a coded one of a move of this tab's own running game with no position (task 39.185). Only a
- * move's refusal echoes its command id or names make_move; a refusal of another action of the game (a draw offer, a
- * chat line) names the game but no move, and the board has nothing to take back.
+ * Whether a refusal is a coded one of this tab's own waiting move of its running game with no position (task 39.185).
+ * An uncoded one - reject_move's game_inactive - means the game is over, and the board stays (task 39.71).
  */
 function refusesOwnMoveWithoutPosition(data: RefusalFields, namedGame: number | null, tab: TabGames): boolean {
     if (!data.code || data.fen || data.pgn) return false;
-    const answersMove = typeof data.command_id === 'string' || data.action === 'make_move';
-    return answersMove && namedGame !== null && namedGame === tab.ownGame && tab.watching === null && !tab.ownFinished
-        && !tab.moveOnItsWay;
+    return tab.refusedOwnMove && namedGame !== null && namedGame === tab.ownGame && tab.watching === null
+        && !tab.ownFinished && !tab.moveOnItsWay;
 }
