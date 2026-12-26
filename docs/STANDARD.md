@@ -1455,9 +1455,10 @@ FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
   0.2 s. The raw samples around the old API's stop showed 4 draining samples, a pause of 1.5-2.5 s, and the comment
   was corrected. The rule that should have caught it: read a measurement from the values the source produced, not
   from the value expected - list them first (`sort | uniq -c`), and take a zero as proven only next to a sample that
-  shows the value can appear. Guard: none - the probe and its report exist only on the server (`/tmp/probe.py`) and
-  as commands typed at each deploy, so no test can read them; task 39.190 moves both into the repository with a test
-  of the report, which becomes this lesson's guard.
+  shows the value can appear. Guard: the probe and its report moved into the repository (task 39.190,
+  `scripts/deploy/handover_probe.py`); `tests/test_handover_probe.py` reads a log shaped like the real one and checks
+  that the drain is counted by the value the API reports - every value is listed with its count, and a log of `on`
+  lines shows no drain.
 - 26.12.2026 - A wrapper added for one measurement changes every measurement that walks the DOM. The board's room
   (task 39.180) put the board alone in a new wrapper so its width could be measured on whole device pixels, and the
   height fit, which counts what stands under the board in the board's own parent on a layout without a row, then

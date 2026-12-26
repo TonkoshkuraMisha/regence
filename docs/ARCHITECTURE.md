@@ -280,7 +280,9 @@ For each section: what it does → files → where the data comes from → how i
   (`arena.ready`) and the page outlasts a moment without the server (`SEARCH_PATIENCE_TICKS`), a lobby search only
   pauses and joins again on `server_drain_ended` (`SEARCH_PAUSING_CODES`, `useGameSocket`, task 39.130), round tournaments wait
   with the next round, every player sees `ServerDrainBanner.tsx`; running games go on. CI fails an update that refuses
-  new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`). A planned stop of the whole site may also wait for
+  new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`); on the server each update is measured by
+  `scripts/deploy/handover_probe.py` (a probe of the API's own `/health` and a report of the drain's length, task 39.190,
+  recipe in `DEPLOY.md`). A planned stop of the whole site may also wait for
   the running games (`DEPLOY.md`, section 3). On SIGTERM the API refuses new connections at once (its launcher
   `src/serve.py`, task 39.138), the game sockets close with 1012 and the clients reconnect within 0.6 s (`gameSocket.ts`
   QUICK_RECONNECT_TO_MS, task 39.131); the restart of `web` drops them once more, and during a live game the client
