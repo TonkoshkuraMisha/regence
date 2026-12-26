@@ -532,7 +532,8 @@ For each section: what it does → files → where the data comes from → how i
   minute.
 - **House bots** (task 41.36, `house_bots.py`, on with `HOUSE_BOTS`): six bots per conference (measured 750-2000, tasks 41.37 and 41.40) sit in every
   conference arena so a newcomer always finds a game. One API process leads (Redis key `house_bots:leader`); every 2 s
-  it seats the bots, gives a person who waited 8 s for a pair the bot nearest to their rating through `arena.ready`,
+  it seats the bots, gives a person who waited 8 s for a pair a bot of about their strength through `arena.ready` (`pick_bot`: within
+  350 points of their rating, the one they have met least in this arena, not the previous opponent - task 48.32),
   keeps one bot-vs-bot game per conference for "Playing now", and plays the bots' moves through the WebSocket
   `make_move` handler (one move path) after the pause people of the bot's rating take in that control
   (`bots/think_time.py`, task 39.135), counted from the opponent's move; between the passes it looks at the bots'
@@ -795,6 +796,16 @@ For each section: what it does → files → where the data comes from → how i
   20). A decision on a text also closes the other open reports about it, stamped with the same time, and an overturn
   overturns them with it (task 39.166). The statement carries the moderator's note; setting or removing the fair-play mark sends `fair_play_flag` with
   the note; a player files at most 20 reports a day (`too_many_reports`, task 36.5).
+- **Top boards and a player's games** (task 48.34, `arena_live.py`; routes `GET /arenas/{id}/boards` and
+  `GET /arenas/{id}/players/{username}`, client `arena/ArenaTopBoards.tsx` and `arena/ArenaPlayerCard.tsx`): under the
+  chat of a running arena, the `TOP_BOARDS` games in progress whose players stand highest (by the better score, then the
+  sum), each with its position, last move and both clocks read from the live game state in Redis; the page reads them
+  every 3 s over HTTP (a WebSocket watches one game per user; its own request limit `RATE_LIMIT_ARENA_BOARDS`, so a
+  class of guests on one address does not use up the arenas section; the database reads end before Redis is read), shows
+  only the latest answer and hides the boards after `BOARDS_FAILURES_TO_HIDE` failed reads; a click spectates on the main board. A click on a
+  name in the table opens that player's games in the arena: opponent, colour, outcome, points, berserk. Kid mode: a game
+  with a child hidden from the viewer, or with a player the viewer blocked or who blocked them, is not among the boards;
+  the card of a hidden child is `arena_player_not_found`, and a hidden child as an opponent is masked like a table row.
 - **Tournament chat** (`arena_chat.py`, routes `GET`/`POST /arenas/{id}/chat`, client `arena/ArenaChat.tsx`): one
   conversation per arena (divisions share the root's), a Redis stream `arena_chat:{root}` of the last 100 lines for two
   days after the last one; the stream entry id is the line id and the poll cursor, so a late line is never skipped.

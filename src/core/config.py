@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.19.76"
+    VERSION: str = "0.19.77"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -254,6 +254,11 @@ class Settings(BaseSettings):
     # one address fit.
     RATE_LIMIT_LOBBY: int = 600
     RATE_LIMIT_LOBBY_GUEST: int = 3000
+    # The arena's top boards (GET /arenas/{id}/boards, arenas.boards_router, task 48.34): an open arena page reads them
+    # every 3 s (20 a minute), so they have their own counter - a class of guests on one address watching a running arena
+    # must not use up the arenas section, whose page itself polls every 5 s.
+    RATE_LIMIT_ARENA_BOARDS: int = 600
+    RATE_LIMIT_ARENA_BOARDS_GUEST: int = 3000
     # Tournaments against bots a player creates (POST /tournaments, task 43.12): each queues its bot games for simulation
     # at once, so their number per RATE_LIMIT_TOURNAMENT_CREATE_WINDOW_S is limited (the volume, not who may create).
     RATE_LIMIT_TOURNAMENT_CREATE: int = 10

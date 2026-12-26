@@ -101,6 +101,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "posting_limited": "New players and players warned by a moderator can send at most {limit} of these per hour",
     "posting_daily_limit": "You can send at most {limit} of these in a day - try again tomorrow",
     "arena_not_found": "Arena not found",
+    "arena_player_not_found": "This player does not play in this arena",
     "team_not_found": "Team not found",
     "report_invalid": "Invalid report",
     "report_self": "You cannot report yourself",

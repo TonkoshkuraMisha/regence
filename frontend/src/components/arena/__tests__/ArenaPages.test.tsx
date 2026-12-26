@@ -1,6 +1,6 @@
 // Arenas (task 17.2): the list, joining, a pair search with a retry and a move to the board, a table with "fire", the lobby announcement.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
@@ -347,6 +347,11 @@ describe('berserk (33.3)', () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => current} as Response)));
         const view = routes('/arenas/3');
         expect(await screen.findByTestId('arena-berserk-rule')).toHaveTextContent('Berserk');
+        // The rules are a list of short points, the berserk one last (task 48.33).
+        const points = within(screen.getByTestId('arena-rules')).getAllByRole('listitem');
+        expect(points[0]).toHaveTextContent('Win: 2 points. Draw: 1.');
+        expect(points[points.length - 1]).toBe(screen.getByTestId('arena-berserk-rule'));
+        expect(points).toHaveLength(8);
         view.unmount();
 
         current = {...current, berserk: false};
@@ -674,6 +679,24 @@ describe('the standings are the main content (owner request 13.12.2026)', () => 
         expect(await screen.findByTestId('arena-my-place')).toHaveTextContent('Your place: 1 of 2, 6 pts');
         const rows = Array.from(screen.getByTestId('arena-standings').querySelectorAll('tbody tr'));
         expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual(['', '1', '2']);
+    });
+
+    it('a child hidden from the viewer keeps the page: an anonymous row without a rating (task 39.191)', async () => {
+        // The server masks such a row (kid_mode.mask_hidden_players): no name, rating null, hidden true. The answer's shape
+        // check (task 48.16) refused a null rating, so the whole page failed for every stranger while a child played.
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({
+            ...RUNNING, standings: [
+                {place: 1, username: 'me1', rating: 1500, score: 6, games: 4, sheet: [2, 4]},
+                {place: 2, username: null, hidden: true, rating: null, provisional: null, performance: null,
+                    conference: null, score: 4, games: 2, sheet: [2, 2]},
+            ],
+            me: {username: 'me1', joined: true, withdrawn: false, waiting: false, current_game_id: null},
+        })}) as Response));
+        routes('/arenas/3');
+        expect(await screen.findByTestId('arena-my-place')).toHaveTextContent('Your place: 1 of 2, 6 pts');
+        const rows = Array.from(screen.getByTestId('arena-standings').querySelectorAll('tbody tr'));
+        expect(rows[1]).toHaveTextContent('Hidden player');
+        expect(rows[1]).not.toHaveTextContent('null');
     });
 
     it('back from a game, the page scrolls to the player\'s row once', async () => {
