@@ -192,6 +192,9 @@ describe('GameViewer', () => {
         expect(document.querySelector('[data-square="d8"]')).toHaveAttribute('aria-label', 'd8, empty');
         expect(screen.getByRole('group', {name: /queen/})).toBeInTheDocument();
         expect(screen.getByRole('button', {name: 'Computer analysis'})).toBeInTheDocument();
+        // The viewer opens on the last move, so its live region (task 49.6) comes into the page already holding it:
+        // a screen reader reads a live region's changes, not what it held when it appeared.
+        expect(screen.getByTestId('move-announcer')).toHaveTextContent(/^Black: queen d8 to h4/);
     });
 
     it('navigation buttons: start, forward, back, end', async () => {
