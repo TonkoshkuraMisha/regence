@@ -9,8 +9,8 @@
 // match_found (game start or restore), move_made (a move: position, clocks, state version), game_over (the result
 // and rating change), berserk, draw_offered / draw_declined, rematch_offered / rematch_declined, invite_created,
 // spectate_started, chat_message, opponent_disconnected / opponent_reconnected (task 41.4: when a claim opens), error (a
-// refusal with a code from src/core/errors.py, or a refused move with its position; a move refused without one goes back
-// to the last server position, task 39.185), move_ack (a resent move answered
+// refusal with a code from src/core/errors.py, or a refused move with its position; this tab's own move refused without
+// one goes back to the last server position, task 39.185), move_ack (a resent move answered
 // with the current position), clock_sync (the clocks after the server compensated an outage, task 42.17),
 // server_drain_ended (the end of an update's pause of new games: a search the drain refused joins again, task 39.130;
 // a server_draining refusal only pauses the search - DRAIN_REJOIN_MS, DRAIN_PATIENCE). An error or

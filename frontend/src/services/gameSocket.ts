@@ -628,7 +628,8 @@ class GameWebSocketService {
     /**
      * Whether a refusal answered a move this tab sent with this command id while it waited for its answer (task 39.185).
      * Known before any listener runs: the game hook takes such a move back. Another tab's move, or one move_made had
-     * already answered (a late refusal of a copy), is not this tab's refused move.
+     * already answered (a late refusal of a copy), is not this tab's refused move; nor is a move never kept (no command
+     * id) or one dropped by age or by the bound - its refusal takes nothing back, as before.
      */
     wasRefused(commandId: unknown): boolean {
         return typeof commandId === 'string' && this.refusedMoves.includes(commandId);

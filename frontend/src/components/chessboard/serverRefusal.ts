@@ -5,8 +5,9 @@
 // this tab's at all: its own game, the game it watches, or the game it has just asked to watch. Refusal codes come from
 // src/core/errors.py; SEARCH_ENDING_CODES (types.ts) lists the ones that end the player's own search, SEARCH_PAUSING_CODES
 // the ones that only pause it (task 39.130) - both only as the answer to this tab's join (tasks 39.130, 39.132). A
-// refused move of the own game goes back on the board: to the position the refusal carries, or - a coded refusal without
-// one (task 39.185) - to the last position the server gave the board, which the socket hook keeps.
+// refused move of the own game goes back on the board: to the position the refusal carries, or - a coded refusal of this
+// tab's own waiting move without one (task 39.185) - to the last position the server gave the board, which the socket
+// hook keeps.
 
 import {SEARCH_ENDING_CODES, SEARCH_PAUSING_CODES} from './types';
 
@@ -113,8 +114,9 @@ export interface RefusalPlan {
  * "you are already playing" for a duplicated start (WS + HTTP, a retry after reconnect) while the own game runs. A
  * watch refusal changes only the watching; any other coded refusal may end the search (task 41.26) or pause it (task
  * 39.130) when it answers this tab's join (task 39.132). A refused move with a position of the own game takes the move
- * back to it; a coded refusal of a move without one returns the board to its last server position (task 39.185); an
- * uncoded refusal without a position - reject_move's game_inactive, the game is over (task 39.71) - takes nothing back.
+ * back to it; a coded refusal of this tab's own waiting move without one returns the board to its last server position
+ * (task 39.185); an uncoded refusal without a position - reject_move's game_inactive, the game is over (task 39.71) -
+ * takes nothing back.
  */
 export function refusalPlan(data: RefusalFields, tab: TabGames): RefusalPlan | null {
     const namedGame = data.game_id == null ? null : Number(data.game_id);
