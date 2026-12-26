@@ -3,8 +3,8 @@
   "course": "strategy",
   "order": 31,
   "title": {
-    "en": "Who should blockade a passed pawn",
-    "uk": "Хто має блокувати прохідного пішака"
+    "en": "Blockade: a knight, not the queen",
+    "uk": "Блокада: кінь, а не ферзь"
   },
   "summary": {
     "en": "The best blockader is a knight, or the king in the endgame. The queen is a poor one: any cheaper piece can drive it away.",
