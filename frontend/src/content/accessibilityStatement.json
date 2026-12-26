@@ -1,0 +1,163 @@
+{
+  "title": {
+    "en": "Accessibility",
+    "uk": "Доступність"
+  },
+  "intro": {
+    "en": "Regence should work for every player - with a mouse or a keyboard, by sight or with a screen reader, telling red from green or not. We aim for WCAG 2.2 level AA and meet it in part. This page says what works, what does not yet, and how to tell us about a barrier.",
+    "uk": "Regence має працювати для кожного гравця — з мишею чи клавіатурою, зором чи читачем екрана, хоч розрізняєте ви червоне й зелене, хоч ні. Ми прагнемо рівня AA стандарту WCAG 2.2 і досягли його частково. Тут сказано, що працює, чого ще немає і як повідомити нам про перешкоду."
+  },
+  "worksTitle": {
+    "en": "What works",
+    "uk": "Що працює"
+  },
+  "works": [
+    {
+      "id": "keyboard",
+      "title": {
+        "en": "Playing from the keyboard",
+        "uk": "Гра з клавіатури"
+      },
+      "body": {
+        "en": "Reach the board with Tab and the arrow keys move between its squares, while Enter or Space picks a square, so a whole game can be played without a mouse. Elsewhere, and after a click on the board, ← → ↑ ↓, Home and End page through the moves of a game.",
+        "uk": "Перейдіть на дошку клавішею Tab — і стрілки ходять між її полями, а Enter чи пробіл вибирають поле, тож усю партію можна зіграти без миші. Деінде, а також після клацання по дошці, ← → ↑ ↓, Home і End гортають ходи партії."
+      }
+    },
+    {
+      "id": "screenReader",
+      "title": {
+        "en": "Screen readers",
+        "uk": "Читачі екрана"
+      },
+      "body": {
+        "en": "On the board of a game (against a person or a bot) every square is announced with its piece (“e4, white knight”), every move is read out as it is played, and “Position in words” under the move list describes the whole board (except in blindfold play). The game viewer reads out each move as you page through it, and after an answer the marked answer buttons say “right answer” or “wrong answer”.",
+        "uk": "На дошці партії (з людиною чи ботом) кожне поле оголошується разом із фігурою («e4, білий кінь»), кожен хід зачитується, щойно його зроблено, а «Позиція словами» під списком ходів описує всю дошку (крім гри наосліп). Перегляд партії зачитує кожен хід, коли ви їх гортаєте, а після відповіді позначені кнопки кажуть «правильна відповідь» чи «хибна відповідь»."
+      }
+    },
+    {
+      "id": "blindfold",
+      "title": {
+        "en": "Blindfold play",
+        "uk": "Гра наосліп"
+      },
+      "body": {
+        "en": "In the New game window an unrated game can be played blindfold, from “Only your pieces are visible” to “Fully blindfold”; a move can be typed in notation, and “Peek” shows the board for three seconds.",
+        "uk": "У вікні «Нова партія» безрейтингову партію можна зіграти наосліп — від «Видно лише свої фігури» до «Повністю наосліп»; хід можна ввести нотацією, а «Підглянути» показує дошку на три секунди."
+      }
+    },
+    {
+      "id": "contrast",
+      "title": {
+        "en": "Contrast",
+        "uk": "Контраст"
+      },
+      "body": {
+        "en": "In every site colour the main text colours are tested against their backgrounds and reach at least WCAG AA contrast; in the “High contrast” site colours (in the settings, “Site colours”) they reach AAA.",
+        "uk": "У кожних кольорах сайту основні кольори тексту перевірено на їхньому тлі — контраст щонайменше рівня AA за WCAG; у кольорах «Висока контрастність» (у налаштуваннях, «Кольори сайту») — рівня AAA."
+      }
+    },
+    {
+      "id": "colour",
+      "title": {
+        "en": "Not by colour alone",
+        "uk": "Не лише кольором"
+      },
+      "body": {
+        "en": "Right and wrong answers in lessons, quizzes and trainers carry a tick or a cross besides green and red, and the coach’s arrows differ by line: the best move solid, the opponent’s threat dashed, the idea dotted.",
+        "uk": "Правильна й хибна відповідь в уроках, вікторинах і тренажерах мають галочку чи хрестик, а не лише зелений і червоний колір, а стрілки тренера різняться лінією: найкращий хід суцільна, загроза суперника пунктирна, ідея крапкова."
+      }
+    },
+    {
+      "id": "motion",
+      "title": {
+        "en": "Less motion",
+        "uk": "Менше руху"
+      },
+      "body": {
+        "en": "When your device asks for reduced motion, the site’s animations and transitions become instant.",
+        "uk": "Коли ваш пристрій просить менше руху, анімації й переходи сайту стають миттєвими."
+      }
+    },
+    {
+      "id": "languages",
+      "title": {
+        "en": "Two languages",
+        "uk": "Дві мови"
+      },
+      "body": {
+        "en": "The whole site is in English and Ukrainian; the language switch is at the top of every page.",
+        "uk": "Увесь сайт — англійською й українською; перемикач мови — угорі кожної сторінки."
+      }
+    }
+  ],
+  "gapsTitle": {
+    "en": "Not yet",
+    "uk": "Ще ні"
+  },
+  "gaps": [
+    {
+      "id": "charts",
+      "title": {
+        "en": "Charts",
+        "uk": "Графіки"
+      },
+      "body": {
+        "en": "The evaluation graph of a game has no text version yet; the points of the rating line in a profile are labelled, but cannot be reached from the keyboard.",
+        "uk": "Графік оцінки партії ще не має текстової версії; точки лінії рейтингу в профілі підписано, але з клавіатури до них не дістатися."
+      }
+    },
+    {
+      "id": "otherBoards",
+      "title": {
+        "en": "Other boards",
+        "uk": "Інші дошки"
+      },
+      "body": {
+        "en": "In the puzzles, lessons and trainers moves are not read out yet.",
+        "uk": "У задачах, уроках і тренажерах ходи ще не зачитуються."
+      }
+    },
+    {
+      "id": "secondaryText",
+      "title": {
+        "en": "Small coloured text",
+        "uk": "Дрібний кольоровий текст"
+      },
+      "body": {
+        "en": "Faded hints and small coloured words are not yet checked for contrast everywhere.",
+        "uk": "Бліді підказки й дрібні кольорові слова ще не скрізь перевірено на контраст."
+      }
+    },
+    {
+      "id": "pointer",
+      "title": {
+        "en": "Mouse-only actions",
+        "uk": "Дії лише мишею"
+      },
+      "body": {
+        "en": "Dragging a piece, drawing arrows with the right mouse button and jumping to a move from the evaluation graph need a mouse or a finger. A piece also moves by two clicks or from the keyboard, and the move list jumps to any move; arrows have no keyboard way yet.",
+        "uk": "Перетягнути фігуру, намалювати стрілку правою кнопкою миші й перейти до ходу з графіка оцінки можна лише мишею чи пальцем. Фігура ходить і двома клацаннями або з клавіатури, а список ходів веде до будь-якого ходу; для стрілок клавіатурного способу ще немає."
+      }
+    }
+  ],
+  "reportTitle": {
+    "en": "Tell us about a barrier",
+    "uk": "Повідомте нам про перешкоду"
+  },
+  "reportBody": {
+    "en": "If something stops you from playing or learning, choose “Report a problem” in the settings menu at the top of any page and say what you tried and on which page. The report carries the page address and the time.",
+    "uk": "Якщо щось заважає вам грати чи вчитися, оберіть «Повідомити про проблему» в меню налаштувань угорі будь-якої сторінки й напишіть, що ви пробували і на якій сторінці. Звіт містить адресу сторінки й час."
+  },
+  "reviewed": {
+    "en": "Last reviewed on 26 December 2026.",
+    "uk": "Востаннє переглянуто 26 грудня 2026 року."
+  },
+  "helpLink": {
+    "en": "Help",
+    "uk": "Довідка"
+  },
+  "aboutLink": {
+    "en": "About and licenses",
+    "uk": "Про проєкт і ліцензії"
+  }
+}
