@@ -1104,7 +1104,8 @@ describe('board x-ray', () => {
         }));
         renderChessboard();
         fireEvent.click(await screen.findByTestId('xray-mode-control'));
-        expect(screen.getByTestId('xray-control-f3').textContent).toBe('+3');
+        // The layer is a chunk of its own (task 48.10): drawn once it arrives.
+        expect((await screen.findByTestId('xray-control-f3')).textContent).toBe('+3');
     });
 
     it('in a game with a bot — only with the mentor on', async () => {
