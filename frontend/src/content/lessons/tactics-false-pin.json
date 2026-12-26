@@ -189,8 +189,8 @@
             "a4g4"
           ],
           "correct": {
-            "en": "The bishop is won: the pin was broken from behind.",
-            "uk": "Слона виграно: зв'язку зруйновано ззаду."
+            "en": "The bishop is won: the queen left the line, and the pin was gone.",
+            "uk": "Слона виграно: ферзь зійшов з лінії, і зв'язки не стало."
           }
         }
       ]
@@ -223,8 +223,8 @@
           "reply": "g7f6",
           "wrong": {
             "f2f3": {
-              "en": "The knight is protected now, but you missed more: a knight move with check wins the rook.",
-              "uk": "Тепер кінь захищений, але ви пропустили більше: хід коня з шахом виграє туру."
+              "en": "The knight is protected now, but you missed more: a knight move with check wins the rook for the knight.",
+              "uk": "Тепер кінь захищений, але ви пропустили більше: хід коня з шахом виграє туру за коня."
             }
           }
         },
@@ -233,8 +233,8 @@
             "e1e8"
           ],
           "correct": {
-            "en": "Check, and the rook is won.",
-            "uk": "Шах, і туру виграно."
+            "en": "Check, and the rook is won for the knight.",
+            "uk": "Шах, і туру виграно за коня."
           }
         }
       ]
