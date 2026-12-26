@@ -532,7 +532,8 @@ For each section: what it does → files → where the data comes from → how i
   minute.
 - **House bots** (task 41.36, `house_bots.py`, on with `HOUSE_BOTS`): six bots per conference (measured 750-2000, tasks 41.37 and 41.40) sit in every
   conference arena so a newcomer always finds a game. One API process leads (Redis key `house_bots:leader`); every 2 s
-  it seats the bots, gives a person who waited 8 s for a pair the bot nearest to their rating through `arena.ready`,
+  it seats the bots, gives a person who waited 8 s for a pair a bot of about their strength through `arena.ready` (`pick_bot`: within
+  350 points of their rating, the one they have met least in this arena, not the previous opponent - task 48.32),
   keeps one bot-vs-bot game per conference for "Playing now", and plays the bots' moves through the WebSocket
   `make_move` handler (one move path) after the pause people of the bot's rating take in that control
   (`bots/think_time.py`, task 39.135), counted from the opponent's move; between the passes it looks at the bots'
