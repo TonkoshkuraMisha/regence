@@ -30,8 +30,8 @@
         "uk": "Читачі екрана"
       },
       "body": {
-        "en": "On the board of a game (against a person or a bot) every square is announced with its piece (“e4, white knight”), every move is read out as it is played, and “Position in words” under the move list describes the whole board (except in blindfold play). The game viewer reads out each move as you page through it, and after an answer the marked answer buttons say “right answer” or “wrong answer”.",
-        "uk": "На дошці партії (з людиною чи ботом) кожне поле оголошується разом із фігурою («e4, білий кінь»), кожен хід зачитується, щойно його зроблено, а «Позиція словами» під списком ходів описує всю дошку (крім гри наосліп). Перегляд партії зачитує кожен хід, коли ви їх гортаєте, а після відповіді позначені кнопки кажуть «правильна відповідь» чи «хибна відповідь»."
+        "en": "On the board of a game (against a person or a bot) every square is announced with its piece (“e4, white knight”), every move is read out as it is played, and “Position in words” under the move list describes the whole board (except in blindfold play). The boards of puzzles, lessons and trainers name their squares the same way and read out the moves played on them; the game viewer reads out each move as you page through it, and after an answer the marked answer buttons say “right answer” or “wrong answer”.",
+        "uk": "На дошці партії (з людиною чи ботом) кожне поле оголошується разом із фігурою («e4, білий кінь»), кожен хід зачитується, щойно його зроблено, а «Позиція словами» під списком ходів описує всю дошку (крім гри наосліп). Дошки задач, уроків і тренажерів так само називають поля й зачитують зроблені на них ходи; перегляд партії зачитує кожен хід, коли ви їх гортаєте, а після відповіді позначені кнопки кажуть «правильна відповідь» чи «хибна відповідь»."
       }
     },
     {
@@ -113,8 +113,8 @@
         "uk": "Інші дошки"
       },
       "body": {
-        "en": "In the puzzles, lessons and trainers moves are not read out yet.",
-        "uk": "У задачах, уроках і тренажерах ходи ще не зачитуються."
+        "en": "The “Analysis board” of a game against a bot does not read moves out yet, nor is castling read out in Fischer random chess; the board puzzles among the trainers (placing queens, the knight’s tour) do not name their squares to a screen reader yet.",
+        "uk": "«Допоміжна дошка» партії з ботом ще не зачитує ходів, а в шахах Фішера не зачитується рокіровка; задачі на дошці серед тренажерів (розставляння ферзів, обхід конем) ще не називають полів для читача екрана."
       }
     },
     {
