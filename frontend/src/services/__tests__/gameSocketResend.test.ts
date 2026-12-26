@@ -474,6 +474,8 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         second.receive({event: 'error', game_id: 7, code: 'draw_offer_too_soon'});
         expect(gameSocket.hasKeptAction(7, 'offer_draw')).toBe(false);
         expect(gameSocket.wasResentDrawOffer(7)).toBe(true);   // still known when the game hook reads the refusal
+        gameSocket.send('offer_draw', {game_id: 7});           // the player offers again at that position: a real refusal
+        expect(gameSocket.wasResentDrawOffer(7)).toBe(false);
         second.receive({event: 'move_made', game_id: 7, command_id: 'next', state_version: 5});
         expect(gameSocket.wasResentDrawOffer(7)).toBe(false);  // a new position: a later refusal is not about it
     });

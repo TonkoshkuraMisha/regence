@@ -752,6 +752,8 @@ class GameWebSocketService {
             sentVersion = this.knownVersions.get(gameId) ?? null;
             // A repeated click keeps one copy, the newest: copies would push waiting moves out of the bound.
             this.unanswered = this.unanswered.filter((kept) => kept.action !== action || kept.gameId !== gameId);
+            // The player offers again: a refusal of this offer is a real one, shown as usual (wasResentDrawOffer).
+            if (action === 'offer_draw') this.resentOffers.delete(gameId);
         }
         this.unanswered.push({
             action, commandId, gameId, sentVersion, text, at: monotonicNow(), sentAt: monotonicNow(), socket,
@@ -776,10 +778,10 @@ class GameWebSocketService {
      * a refusal (error) with its command_id - the server echoes it in every refusal of a move (reject_move, _reject,
      * ctx.error); a position of that game newer than the one the move was sent from (it went in, or the game moved past
      * it); game_over of that game. A refusal without a command id (a server before 39.67) answers every waiting move of the
-     * game it names. A game action (task 39.188): any frame on the socket it went out on but UNPROMPTED_EVENTS (the socket
-     * delivered it - some have no reply of their own); game_over of its game; for a 'position' one waiting for the next socket's snapshot, a
-     * newer position of its game. Then a snapshot of a game sends its waiting 'position' actions again or drops them
-     * (resendOnSnapshot).
+     * game it names. A game action (task 39.188): any frame on the socket it went out on but UNPROMPTED_EVENTS (the
+     * socket delivered it - some have no reply of their own); game_over of its game; for a 'position' one waiting for the
+     * next socket's snapshot, a newer position of its game. Then a snapshot of a game sends its waiting 'position'
+     * actions again or drops them (resendOnSnapshot).
      */
     private noteAnswer(data: Record<string, unknown>, socket: WebSocket) {
         const event = data.event;
