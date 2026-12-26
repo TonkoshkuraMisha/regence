@@ -103,12 +103,13 @@ EXERCISES: list[tuple[str, ...]] = [
     # Minor pieces: Centurini's bishop ending; a knight alone stops a rook's pawn.
     ("centurini", "2KB4/1P6/2k5/8/8/8/7b/8 w - - 0 1", "promote"),
     ("knight_vs_rook_pawn_def", "8/7n/5K1P/8/8/8/8/k7 w - - 0 1", "draw", "black"),
-    # More bishops of one colour (task 53.5): with the defending king cut off the pawn queens, though only three first
-    # moves keep the win (Kc6, Kc8, Kd8; Kb7 blocks the pawn); a king in front of the pawn on a square of the other colour
-    # holds. Bishop and knight hold a draw against a rook when they keep together, next to their king.
-    ("same_bishops_win", "8/2K5/1P2k3/8/8/8/7b/4B3 w - - 0 1", "promote"),
-    ("same_bishops_def", "8/1k2b3/1P6/2K5/8/2B5/8/8 w - - 0 1", "draw", "black"),
-    ("bn_vs_rook_def", "5k2/4b3/6n1/4K3/8/8/7R/8 w - - 0 1", "draw", "black"),
+    # More bishops of one colour (task 53.5): with the defending king too far, the stronger side's bishop reaches the
+    # queening square by the short diagonal (a7-b8) and drives the defender's bishop off the long one (four first moves
+    # keep the win); a king in front of the pawn on a square of the other colour holds. Bishop and knight hold a draw
+    # against a rook when they keep together, next to their king. None of the three starts in check.
+    ("same_bishops_win", "8/K7/1P2k3/8/8/8/7b/4B3 w - - 0 1", "promote"),
+    ("same_bishops_def", "3b4/1k6/1P6/2K5/8/2B5/8/8 w - - 0 1", "draw", "black"),
+    ("bn_vs_rook_def", "5k2/4b3/6n1/8/3K4/8/7R/8 w - - 0 1", "draw", "black"),
     # Unequal material: queen against rook (Philidor's position, the third-rank defence); rook and bishop against rook
     # (Philidor's position, won by a single move; the Cochrane and second-rank defences hold).
     ("q_vs_r_philidor", "1k6/1r6/2K5/Q7/8/8/8/8 w - - 0 1", "convert"),

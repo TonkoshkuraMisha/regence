@@ -527,7 +527,7 @@
  },
  {
   "id": "same_bishops_win",
-  "fen": "8/2K5/1P2k3/8/8/8/7b/4B3 w - - 0 1",
+  "fen": "8/K7/1P2k3/8/8/8/7b/4B3 w - - 0 1",
   "goal": "promote",
   "limit": 30,
   "optimum": null,
@@ -536,7 +536,7 @@
  },
  {
   "id": "same_bishops_def",
-  "fen": "8/1k2b3/1P6/2K5/8/2B5/8/8 w - - 0 1",
+  "fen": "3b4/1k6/1P6/2K5/8/2B5/8/8 w - - 0 1",
   "goal": "draw",
   "limit": 15,
   "optimum": null,
@@ -545,7 +545,7 @@
  },
  {
   "id": "bn_vs_rook_def",
-  "fen": "5k2/4b3/6n1/4K3/8/8/7R/8 w - - 0 1",
+  "fen": "5k2/4b3/6n1/8/3K4/8/7R/8 w - - 0 1",
   "goal": "draw",
   "limit": 15,
   "optimum": null,
