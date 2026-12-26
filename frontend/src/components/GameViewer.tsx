@@ -15,7 +15,8 @@
 // no review, the evaluation bar shows a rough material count
 // on the client (not the engine). Styling is the review theme from the settings or, if not set, the game theme.
 // Paging here works differently from the main board: viewIndex is the index of the shown ply, -1 is the starting
-// position; there is no "live" position.
+// position; there is no "live" position. The ply that led to the shown position is read out to screen readers as the
+// player pages (MoveAnnouncer of chessboard/BoardSpeech.tsx, task 49.6).
 
 import {useState, useEffect, useRef, useMemo, useCallback} from 'react';
 import {useParams, useLocation, useNavigate, Link} from 'react-router-dom';
@@ -31,6 +32,7 @@ import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
 import {analysisApi} from '../services/analysis';
 import {positionWords, squareLabel} from '../services/a11y/speech';
+import {MoveAnnouncer} from './chessboard/BoardSpeech';
 import type {Translate} from '../services/a11y/speech';
 import type {GameSource} from '../services/analysis';
 import {useSoundToggle} from '../hooks/useSoundToggle';
@@ -745,6 +747,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                           }}/>
 
                 <div className="flex flex-col gap-2 shrink-0">
+                    {/* The move that led to the shown position, read out as the player pages (task 49.6; invisible). */}
+                    <MoveAnnouncer lastMove={viewIndex >= 0 ? history[viewIndex] : null}/>
                     <NavigationControls viewIndex={viewIndex} total={history.length} onFlip={() => setIsFlipped(!isFlipped)}
                                         onGo={(index) => {
                                             setViewIndex(index);

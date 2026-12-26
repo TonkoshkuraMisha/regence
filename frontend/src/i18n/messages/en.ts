@@ -112,6 +112,8 @@ export const en = {
         nothing: 'no pieces',
         describe: 'Position in words',
         describeHide: 'Hide position in words',
+        answerRight: 'Right answer:',
+        answerWrong: 'Wrong answer:',
     },
     language: {
         label: 'Language',
@@ -537,11 +539,13 @@ export const en = {
         rules: 'Community rules',
         terms: 'Terms',
         privacy: 'Privacy',
+        accessibility: 'Accessibility',
     },
     about: {
         title: 'About and licenses',
         subtitle: 'Third-party works regence is built on, their authors and terms of use.',
         helpLink: 'Questions about playing, your account or kid mode? See Help.',
+        accessibilityLink: 'Playing with a keyboard or a screen reader? See Accessibility.',
         engineTitle: 'Chess engine',
         engineText: 'Game analysis and bot play run on the Stockfish engine. It is distributed under the GNU GPL version 3; the source code is at {link}. The engine runs as a separate program and is unmodified.',
         engineVersion: 'This installation runs {name}. The source code of exactly this version is {link}; the full licence text is in the server image (/usr/share/common-licenses/GPL-3).',

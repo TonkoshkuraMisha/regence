@@ -234,6 +234,8 @@ describe('the student\'s room', () => {
         expect(screen.getByTestId('option-0')).toBeDisabled();
         // The revealed right answer has a tick besides its green border (task 49.6); the other option has no mark.
         expect(screen.getByTestId('option-1').querySelector('[data-testid="answer-mark-right"]')).not.toBeNull();
+        // The revealed answer says it in words to a screen reader too (task 49.6).
+        expect(screen.getByTestId('option-1')).toHaveAccessibleName(/^Right answer:/);
         expect(screen.getByTestId('option-0').querySelector('[data-testid^="answer-mark"]')).toBeNull();
     });
 
