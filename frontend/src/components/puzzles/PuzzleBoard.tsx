@@ -18,7 +18,6 @@
 // pixel apart (owner, 25.12.2026).
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {VERDICT_GLYPH} from '../ui/AnswerMark';
 import type {PointerEvent as ReactPointerEvent} from 'react';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
@@ -44,6 +43,7 @@ import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 import {boardAxes, FILES, isDarkSquare, moveTargets} from '../chessboard/boardUtils';
 import {SQUARE_TINT_CLASS} from '../ui/squareMarks';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 
 /** Pieces offered on promotion, in display order. */
 const PROMOTIONS = ['q', 'r', 'b', 'n'] as const;

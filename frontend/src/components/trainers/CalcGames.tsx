@@ -6,7 +6,6 @@
 // Data: classic games (content/classics) and pure rules trainers/calculation.ts (no network). Launched from TrainersPage.tsx; these trainers have no levels.
 
 import {useMemo, useState} from 'react';
-import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -24,6 +23,7 @@ import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
 import {letterColor} from '../chessboard/boardUtils';
+import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 
 /** Questions in one QuizGame attempt; 10 points for a correct answer. */
 export const QUIZ_ROUNDS = 10;

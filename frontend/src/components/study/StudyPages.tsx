@@ -10,7 +10,6 @@
 // A room that is gone or closed by a block with the host (task 39.92) stops the polling and shows the refusal.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {AnswerMark} from '../ui/AnswerMark';
 import {useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {Download, Eraser, Presentation, Send} from 'lucide-react';
@@ -32,6 +31,7 @@ import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
 import {moveUci, uciMove, uciSquares} from '../../services/uci';
+import {AnswerMark} from '../ui/AnswerMark';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;

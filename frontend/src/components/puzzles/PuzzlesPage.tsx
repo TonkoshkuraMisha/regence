@@ -18,7 +18,6 @@
 // By mode the page shows the puzzle board or an embedded trainer (techniques, exercises, defence).
 
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {VERDICT_GLYPH} from '../ui/AnswerMark';
 import {Link, useLocation, useNavigate} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {Puzzle as PuzzleIcon, Lightbulb, Flag, ArrowRight, GraduationCap} from 'lucide-react';
@@ -56,6 +55,7 @@ import {quietFailure} from '../../services/failures';
 import {COUNTDOWN_TICK_MS, countdownNow, secondsUntil} from '../../services/countdown';
 import {buttonClasses} from '../ui/Button';
 import {uciMove, uciSquares} from '../../services/uci';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 
 // The save mode is "Save the game" (27.9): a mixed set of puzzles with the goal "draw" (perpetual check, stalemate, fortress, equality).
 /** Goal of the "Save the game" training: a set of puzzles with the "draw" goal without hiding the theme name. */

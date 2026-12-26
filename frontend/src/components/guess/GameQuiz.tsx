@@ -4,13 +4,13 @@
 // codes; the component only shows the options and the result. A network error does not affect the game: the block simply does not appear.
 
 import {useEffect, useState} from 'react';
-import {AnswerMark} from '../ui/AnswerMark';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {guessApi} from '../../services/guess';
 import type {QuizQuestion, QuizResult} from '../../services/guess';
 import {quietFailure, showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {AnswerMark} from '../ui/AnswerMark';
 
 /** Move code like "12w" means "Move 12, White"; the other option codes come from the guess.quiz.option.<code> catalog. */
 const MOVE_CODE = /^\d+[wb]$/;

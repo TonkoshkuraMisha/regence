@@ -5,7 +5,6 @@
 // Data: questions and rules - trainers/coordinates.ts (pure functions by seed); colours - the board theme from config/boardAppearance.ts.
 
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {VERDICT_GLYPH} from '../ui/AnswerMark';
 import {useI18n} from '../../i18n';
 import {getSavedBoardThemeKey, boardThemeOf} from '../../config/boardAppearance';
 import {FILES, coordQuestion, isCorrect, levelToOptions} from '../../trainers/coordinates';
@@ -16,6 +15,7 @@ import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {SQUARE_DOT_CLASS} from '../ui/squareMarks';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 
 /** The board's border (border-2), CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
 const COORD_BOARD_BORDER_PX = 2;

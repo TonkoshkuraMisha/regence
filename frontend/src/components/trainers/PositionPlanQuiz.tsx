@@ -7,7 +7,6 @@
 // category names - positionPlans.* in the catalogues. Launched from TrainersPage.tsx (trainer position_plan); 10 points per answer.
 
 import {useMemo, useState} from 'react';
-import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
@@ -15,6 +14,7 @@ import {sanMoves, solutionSan} from '../puzzles/puzzleNotation';
 import {planAttempt} from '../../trainers/positionPlans';
 import type {PlanOption} from '../../trainers/positionPlans';
 import {buttonClasses} from '../ui/Button';
+import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 
 /** Points for a right answer (as in the other quiz trainers). */
 const POINTS = 10;

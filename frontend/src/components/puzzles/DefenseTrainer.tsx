@@ -9,7 +9,6 @@
 // Connected from PuzzlesPage in the "defense" mode; the page header and the jump to a theme are passed by the parent.
 
 import {useCallback, useState} from 'react';
-import {AnswerMark} from '../ui/AnswerMark';
 import type {ReactNode} from 'react';
 import {Chess} from 'chess.js';
 import {ArrowRight, Eye, ShieldAlert, ShieldCheck} from 'lucide-react';
@@ -26,6 +25,7 @@ import {SolutionReplay} from './SolutionReplay';
 import type {ReplayLine, ReplayView} from './SolutionReplay';
 import {buttonClasses} from '../ui/Button';
 import {uciMove, uciSquares} from '../../services/uci';
+import {AnswerMark} from '../ui/AnswerMark';
 
 /** Exercise stage: idle -> loading -> threat (only "What is threatened?") -> move -> waiting (waiting for the server) -> done. */
 type Phase = 'idle' | 'loading' | 'threat' | 'move' | 'waiting' | 'done';

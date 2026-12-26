@@ -6,7 +6,6 @@
 // the exam.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {AnswerMark} from '../ui/AnswerMark';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -16,6 +15,7 @@ import type {ChoiceStep, DemoAction, FindMoveStep, Lesson, QuestionStep, Step} f
 import {buttonClasses} from '../ui/Button';
 import {uciMove, uciSquares} from '../../services/uci';
 import {LessonTerms} from './LessonTerms';
+import {AnswerMark} from '../ui/AnswerMark';
 
 /** Pause (ms) after a move in a "demonstration": the move can be seen before the next action goes. */
 export const DEMO_MOVE_MS = 600;

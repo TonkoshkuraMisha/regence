@@ -6,7 +6,6 @@
 // are remembered in localStorage (SOLUTIONS_KEY); square colours - the board theme from config/boardAppearance.ts. Launched from TrainersPage.tsx.
 
 import {useMemo, useState} from 'react';
-import {VERDICT_GLYPH} from '../ui/AnswerMark';
 import {useI18n} from '../../i18n';
 import {getSavedBoardThemeKey, boardThemeOf} from '../../config/boardAppearance';
 import {
@@ -20,6 +19,7 @@ import {buttonClasses} from '../ui/Button';
 import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
 
 /** Piece glyphs on the placement board. */
 const GLYPH: Record<Piece, string> = {Q: '♛', R: '♜', B: '♝', N: '♞'};

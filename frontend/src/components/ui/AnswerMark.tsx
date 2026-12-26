@@ -2,8 +2,9 @@
 // A right/wrong mark that does not rely on colour (task 49.6, colour blindness; WCAG 1.4.1 "Use of colour"). A quiz button,
 // an answer option or a feedback line that turns green or red also shows a tick or a cross, so a player who cannot tell red
 // from green still sees which answer was right. The glyphs are one constant (VERDICT_GLYPH), shared with the puzzle board's
-// square mark and the puzzle history (components/puzzles). The mark is aria-hidden: screen readers get the verdict from
-// the caller's words (the verdict line beside the buttons), so it is not read twice. No data or network.
+// square mark and the puzzle history (components/puzzles). The mark is aria-hidden: a screen reader already has the option's
+// own text and, where the caller shows one, its verdict in words (a lesson's feedback line, a quiz's explanation or score),
+// so the glyph is not read out as a stray symbol. No data or network.
 
 /** A verdict an answer can show: the right answer, or the player's wrong pick. */
 export type AnswerVerdict = 'right' | 'wrong';

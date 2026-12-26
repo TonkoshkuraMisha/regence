@@ -7,7 +7,6 @@
 // plans - structurePlans.*. Launched from TrainersPage.tsx (trainers structure_quiz and plan_quiz); 10 points for a correct answer.
 
 import {useEffect, useState} from 'react';
-import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 import {Link} from 'react-router-dom';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
@@ -15,6 +14,7 @@ import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplo
 import {libraryApi} from '../../services/library';
 import type {StructureCode, StructureQuestion} from '../../services/library';
 import {buttonClasses} from '../ui/Button';
+import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 
 /** Questions per attempt; goes to the server as count. */
 export const STRUCTURE_ROUNDS = 10;
