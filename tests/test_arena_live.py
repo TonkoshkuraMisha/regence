@@ -167,3 +167,58 @@ async def test_a_players_games_with_their_opponents(client, db_session):
     missing = client.get(f"{API}/{item.id}/players/nobody_here", headers=auth(viewer))
     assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "arena_player_not_found")
     assert client.get(f"{API}/{item.id}/players/pg3").json()["games"] == []
+
+
+class _Clock:
+    """The game clock the test moves by hand (state_manager.clock, ADR-002)."""
+
+    def __init__(self, now_ms: int):
+        self.now = now_ms
+
+    def now_ms(self) -> int:
+        return self.now
+
+
+async def test_the_clock_of_the_side_to_move_runs_and_the_other_stands(client, db_session, no_celery_publish,
+                                                                         monkeypatch):
+    clock = _Clock(1_800_000_000_000)
+    monkeypatch.setattr(state_manager, "clock", clock)
+    item = await _running(db_session)
+    p = await _people(db_session, item, 2, prefix="ck")
+    game = await _pair(db_session, item, p[0], p[1])
+    for command, move in (("m1", "e2e4"), ("m2", "e7e5")):
+        state = await state_manager.get_game_state(game)
+        mover = int(state["white_id"] if move == "e2e4" else state["black_id"])
+        clock.now += 1_000
+        done = await state_manager.process_atomic_move(game_id=game, user_id=mover, command_id=command, move_str=move,
+                                                       expected_version=int(state["state_version"]))
+        assert done["status"] == "success"
+
+    def board() -> dict:
+        return client.get(f"{API}/{item.id}/boards").json()["boards"][0]
+
+    before = board()
+    assert before["turn"] == "white"
+    clock.now += 7_000                                     # white thinks for 7 s
+    after = board()
+    assert after["white"]["time_ms"] == before["white"]["time_ms"] - 7_000
+    assert after["black"]["time_ms"] == before["black"]["time_ms"]
+    clock.now += 10 * 60_000                               # far past the flag: never below zero
+    assert board()["white"]["time_ms"] == 0
+
+
+async def test_a_game_already_over_in_redis_gives_its_place_to_the_next(client, db_session, no_celery_publish):
+    item = await _running(db_session)
+    p = await _people(db_session, item, 4, prefix="ov")
+    over = await _pair(db_session, item, p[0], p[1])
+    gone = await _pair(db_session, item, p[2], p[3])
+    for user, score in zip(p, (9, 9, 1, 1), strict=True):
+        await _score(db_session, item, user, score)
+    assert [b["game_id"] for b in client.get(f"{API}/{item.id}/boards").json()["boards"]] == [over, gone]
+
+    # The leaders' game has just ended in Redis while its arena row is not written yet: it is not shown as live.
+    await state_manager.redis.hset(f"game:{over}:state", mapping={"status": "completed"})
+    assert [b["game_id"] for b in client.get(f"{API}/{item.id}/boards").json()["boards"]] == [gone]
+    # A game whose state is gone from Redis is not shown either (recover=False: no database work in a poll).
+    await state_manager.redis.delete(f"game:{gone}:state")
+    assert client.get(f"{API}/{item.id}/boards").json()["boards"] == []

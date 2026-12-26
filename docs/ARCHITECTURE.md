@@ -799,7 +799,9 @@ For each section: what it does → files → where the data comes from → how i
   `GET /arenas/{id}/players/{username}`, client `arena/ArenaTopBoards.tsx` and `arena/ArenaPlayerCard.tsx`): under the
   chat of a running arena, the `TOP_BOARDS` games in progress whose players stand highest (by the better score, then the
   sum), each with its position, last move and both clocks read from the live game state in Redis; the page reads them
-  every 3 s over HTTP (a WebSocket watches one game per user), and a click spectates on the main board. A click on a
+  every 3 s over HTTP (a WebSocket watches one game per user; its own request limit `RATE_LIMIT_ARENA_BOARDS`, so a
+  class of guests on one address does not use up the arenas section; the database reads end before Redis is read), shows
+  only the latest answer and hides the boards after `BOARDS_FAILURES_TO_HIDE` failed reads; a click spectates on the main board. A click on a
   name in the table opens that player's games in the arena: opponent, colour, outcome, points, berserk. Kid mode: a game
   with a child hidden from the viewer, or with a player the viewer blocked or who blocked them, is not among the boards;
   the card of a hidden child is `arena_player_not_found`, and a hidden child as an opponent is masked like a table row.

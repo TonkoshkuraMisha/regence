@@ -5,7 +5,10 @@
 // those this viewer may watch), polled every BOARDS_POLL_MS while the page is visible; between two polls the clock of the
 // side to move counts down from the moment the answer came. The WebSocket watches one game per player, so the small
 // boards are read over HTTP and a click opens the game on the main board, where it is watched live (the Watch page does
-// the same). Nothing is shown while no game of the arena is in progress, nor after the arena is over.
+// the same). Nothing is shown while no game of the arena is in progress, nor after the arena is over. Only the answer to
+// the latest read is shown (a slow answer that lands after a newer one, or one for the arena the page showed before, is
+// dropped), and after BOARDS_FAILURES_TO_HIDE failed reads in a row the boards are hidden rather than left with clocks
+// running down on stale positions. A long name wraps under itself (NAME_WRAP), never cut.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {useI18n} from '../../i18n';
@@ -15,10 +18,13 @@ import type {ArenaBoard, ArenaBoardSide} from '../../services/arenas';
 import {quietFailure} from '../../services/failures';
 import {formatTime} from '../chessboard/hooks/useClock';
 import {BotMark} from '../PlayerMarks';
+import {NAME_WRAP} from '../PlayerNameLink';
 import {MiniDiagram} from '../ui/MiniDiagram';
 
 /** How often the boards are read again, ms: a move shows within this time (the arena page itself polls every 5 s). */
 export const BOARDS_POLL_MS = 3000;
+/** Failed reads in a row after which the boards are hidden: their positions and clocks are no longer known. */
+export const BOARDS_FAILURES_TO_HIDE = 3;
 /** How often the running clock is redrawn between two reads, ms. */
 const CLOCK_TICK_MS = 1000;
 /** The side of a small board, CSS px: three of them fit beside the table on a wide screen. */
@@ -38,17 +44,28 @@ export function ArenaTopBoards({arenaId, live}: ArenaTopBoardsProps) {
     // When the latest answer came (Date.now): the clock of the side to move runs from it.
     const readAt = useRef(0);
     const [now, setNow] = useState(0);
+    // The number of the latest read: an answer to an older one (or for another arena) is not shown.
+    const latest = useRef(0);
+    const failures = useRef(0);
 
     const load = useCallback(() => {
+        const read = ++latest.current;
         arenasApi.boards(arenaId).then((answer) => {
+            if (read !== latest.current) return;
+            failures.current = 0;
             readAt.current = Date.now();
             setNow(readAt.current);
             setBoards(answer.boards);
-        }).catch(quietFailure('arena top boards'));
+        }).catch((err: unknown) => {
+            quietFailure('arena top boards')(err);
+            if (read === latest.current && ++failures.current >= BOARDS_FAILURES_TO_HIDE) setBoards([]);
+        });
     }, [arenaId]);
     useEffect(() => {
+        failures.current = 0;
+        setBoards([]);          // another arena or the end of this one: the old boards go at once
         if (live) load();
-        else setBoards([]);
+        else latest.current += 1;
     }, [live, load]);
     useTick(load, BOARDS_POLL_MS, live);
     useTick(() => setNow(Date.now()), CLOCK_TICK_MS, live && boards.length > 0);
@@ -92,10 +109,10 @@ interface BoardSideProps {
 function BoardSide({side, running, elapsed, t}: BoardSideProps) {
     const left = Math.max(0, side.time_ms - (running ? elapsed : 0));
     return (
-        <span className="flex items-center justify-between gap-2 text-xs w-full" style={{maxWidth: BOARD_PX}}>
-            {/* A long name is cut, never the score after it. */}
-            <span className="flex items-center gap-1 min-w-0 text-boxwood">
-                <span className="truncate">{side.username}</span>
+        <span className="flex items-start justify-between gap-2 text-xs w-full" style={{maxWidth: BOARD_PX}}>
+            {/* A long name wraps under itself; the score and the clock stay beside it. */}
+            <span className="flex items-start gap-1 min-w-0 text-boxwood">
+                <span className={NAME_WRAP}>{side.username}</span>
                 {side.bot && <BotMark size={12} label={t('common.botMark')}/>}
                 <span className="text-boxwood/60 shrink-0">{side.score}</span>
             </span>
