@@ -345,7 +345,7 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
   draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the
-  game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places - in the
+  game - one of about your strength, and the bots near your rating take turns, so the same bot does not come every time: your rating counts as usual, the bot's never changes, and bots take no trophies or league places - in the
   arena table a bot's row has no number, and the places count people only. A house bot spends its clock the way people
   of its strength do, so a weak one sometimes loses on time and a strong one very rarely. If a side does
   not make its first move, the other side wins by no-show: the game shows so on the end screen, in the game history of

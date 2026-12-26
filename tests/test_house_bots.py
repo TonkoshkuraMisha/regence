@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 
 from src.models.active_game import ActiveGamePlayer
 from src.models.arena import Arena, ArenaGame, ArenaPlayer
-from src.models.game import Game
+from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services import arena, house_bots, switches
 from src.services.bots.think_time import Clock, MoveSituation
@@ -109,6 +109,55 @@ def test_the_roster_and_the_choice_of_a_bot():
     assert house_bots.nearest(1500, []) is None
     assert house_bots.roster("atlantis") == []
     assert len(set(house_bots.all_usernames())) == 30
+
+
+def _names(bots: list[house_bots.HouseBot]) -> list[str]:
+    return [bot.username for bot in bots]
+
+
+def test_a_waiting_person_meets_the_bots_of_their_strength_in_turn():
+    """
+    Task 48.32 (the owner, 26.12: "I always get RookBot"): a 1624 player was handed the nearest bot, the 1520 Rook, every
+    game. Now the bots within BOT_PICK_WINDOW take turns - the least played first, never the previous opponent while
+    another fits - and a newcomer still meets only the beginners' Pawn.
+    """
+    bots = house_bots.roster("central")
+    rng = random.Random(3)
+    pick = house_bots.pick_bot
+
+    window = {bot.username for bot in bots if abs(bot.rating - 1624) <= house_bots.BOT_PICK_WINDOW}
+    assert window == {"BishopBot_C", "RookBot_C", "QueenBot_C"}
+    # Played one game each with the Bishop and the Rook: the Queen comes next, whatever the seed.
+    assert {pick(1624, bots, {"BishopBot_C": 1, "RookBot_C": 1}, "RookBot_C", random.Random(seed)).username
+            for seed in range(20)} == {"QueenBot_C"}
+    # All three met once and the Rook last: the Rook does not come again at once.
+    met = {"BishopBot_C": 1, "RookBot_C": 1, "QueenBot_C": 1}
+    assert {pick(1624, bots, met, "RookBot_C", random.Random(seed)).username for seed in range(20)} == {
+        "BishopBot_C", "QueenBot_C"}
+    # Game after game the person meets every bot of the window before any of them comes twice.
+    played: dict[str, int] = {}
+    last = None
+    seen = []
+    for _ in range(6):
+        chosen = pick(1624, bots, played, last, rng)
+        assert chosen is not None and chosen.username in window
+        seen.append(chosen.username)
+        played[chosen.username] = played.get(chosen.username, 0) + 1
+        last = chosen.username
+    assert set(seen[:3]) == window and set(seen[3:]) == window
+    assert all(a != b for a, b in zip(seen, seen[1:], strict=False))
+
+    # A newcomer meets the beginners' bot only (41.40): the Knight is 550 points away.
+    assert {pick(600, bots, {"PawnBot_C": 5}, "PawnBot_C", random.Random(seed)).username for seed in range(10)} == {
+        "PawnBot_C"}
+    # The only free bot is the previous opponent: it still comes - a game beats a wait.
+    rook = [bot for bot in bots if bot.username == "RookBot_C"]
+    assert pick(1624, rook, {"RookBot_C": 3}, "RookBot_C", rng).username == "RookBot_C"
+    # No bot of the window is free: the nearest free one comes.
+    far = [bot for bot in bots if bot.username in ("PawnBot_C", "KingBot_C")]
+    assert pick(1624, far, {}, None, rng).username == "KingBot_C"
+    assert pick(1624, [], {}, None, rng) is None
+    assert _names(bots) == _names(house_bots.roster("central"))   # the choice never reorders the roster
 
 
 async def test_a_bot_thinks_on_the_games_clock_by_its_rating_and_the_position(db_session, runner, running,
@@ -345,7 +394,40 @@ def test_bot_vs_bot_games_are_games_seen_twice():
     assert house_bots.bot_games([(1, 10), (3, 11)]) == 0
 
 
-async def test_a_waiting_person_gets_the_nearest_bot_and_the_bot_moves(db_session, runner, running, no_celery_publish,
+@pytest.mark.parametrize(("rating", "history", "expected"), [
+    (1290, ("BishopBot_C", "KnightBot_C"), "RookBot_C"),   # the bot of the window not met yet, not the nearest again
+    (950, ("PawnBot_C", "KnightBot_C"), "PawnBot_C"),      # both met once: not the latest opponent
+])
+async def test_the_runner_hands_the_bot_the_person_has_not_met_yet(db_session, runner, running, no_celery_publish,
+                                                                    monkeypatch, rating, history, expected):
+    """
+    Task 48.32 through the runner. A 1290 player who has already played the Bishop and then the Knight in this arena gets
+    the Rook - the third bot of their window - not the nearest Bishop again (the old choice handed it every game). A 950
+    player, whose window holds the Pawn and the Knight, met each once and the Knight last: the Pawn comes.
+    """
+    monkeypatch.setattr(house_bots, "MAX_BOT_GAMES_PER_CONFERENCE", 0)
+    person = await _person(db_session, "hb_variety", rating)
+    await arena.join(db_session, running, person)
+    await runner.tick(mono=1_000.0)                       # the bots take their seats
+    ids = {bot.username: uid for uid, bot in runner.bots.items()}
+    for name in history:                                  # finished games, the last one the latest
+        game = Game(white_player_id=person.id, black_player_id=ids[name], status=GameStatus.COMPLETED, result="1/2-1/2")
+        db_session.add(game)
+        await db_session.flush()
+        db_session.add(ArenaGame(arena_id=running.id, game_id=game.id, white_id=person.id, black_id=ids[name],
+                                 result="1/2-1/2"))
+    await db_session.commit()
+
+    assert await arena.ready(db_session, running, person) == {"waiting": True}
+    await runner.tick(mono=1_001.0)
+    assert await arena.ready(db_session, running, person) == {"waiting": True}
+    await runner.tick(mono=1_001.0 + house_bots.HUMAN_WAIT_S)
+    game = (await db_session.execute(select(ArenaGame).where(ArenaGame.result.is_(None)))).scalar_one()
+    bot = await db_session.get(User, game.white_id if game.black_id == person.id else game.black_id)
+    assert bot.username == expected
+
+
+async def test_a_waiting_person_gets_a_bot_of_their_strength_and_the_bot_moves(db_session, runner, running, no_celery_publish,
                                                                        monkeypatch):
     # No bot-vs-bot game here: this test is about the person.
     monkeypatch.setattr(house_bots, "MAX_BOT_GAMES_PER_CONFERENCE", 0)
@@ -363,7 +445,8 @@ async def test_a_waiting_person_gets_the_nearest_bot_and_the_bot_moves(db_sessio
     await runner.tick(mono=1_000.0 + house_bots.HUMAN_WAIT_S)
     game = (await db_session.execute(select(ArenaGame))).scalar_one()
     bot = await db_session.get(User, game.white_id if game.black_id == person.id else game.black_id)
-    assert bot.username == "BishopBot_C" and bot.is_bot     # 1330 is the nearest to 1290
+    # A bot of about the person's strength (task 48.32: one of those within BOT_PICK_WINDOW, not always the nearest).
+    assert bot.username in {"KnightBot_C", "BishopBot_C", "RookBot_C"} and bot.is_bot
 
     # The bot plays its move through make_move, like a person (white moves at once; as black it answers a move).
     if game.black_id == person.id:
