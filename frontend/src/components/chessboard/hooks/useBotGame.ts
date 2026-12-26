@@ -16,8 +16,8 @@ import {giverColor, oddsFen, oddsTimes} from '../odds';
 import type {OddsChoice} from '../odds';
 import {getBlindfold} from '../../../config/blindfold';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Chess} from 'chess.js';
-import type {Move} from 'chess.js';
+import {newRules, rulesForFen} from '../rules';
+import type {BoardRules, RulesMove} from '../rules';
 import type {RatingChange} from '../gameEvents';
 import {gameSocket} from '../../../services/gameSocket';
 import {resolveMoveSound} from '../../../services/soundEngine';
@@ -122,7 +122,7 @@ export function botMoveRequest(botId: string, custom: CustomOpponent | null, fen
  * uses them too), so values and setters come in here, not own state.
  */
 export interface UseBotGameOptions {
-    game: Chess;
+    game: BoardRules;
     myColor: 'white' | 'black';
     gameOverResult: string | null;
     whiteTimeMs: number;
@@ -143,8 +143,8 @@ export interface UseBotGameOptions {
     setHourglass?: (on: boolean) => void;
     currentUsername: string;
     currentUserRating: number;
-    setGame: (g: Chess) => void;
-    setHistory: (h: Move[]) => void;
+    setGame: (g: BoardRules) => void;
+    setHistory: (h: RulesMove[]) => void;
     setViewIndex: (i: number) => void;
     setSelectedSquare: (s: string | null) => void;
     setMyColor: (c: 'white' | 'black') => void;
@@ -271,7 +271,7 @@ export interface UseBotGameResult {
         playerColor: 'white' | 'black',
         result: string,
         statusLine: GameStatus,
-        completedGame: Chess,
+        completedGame: BoardRules,
         termination?: 'resignation' | 'timeout' | 'draw_agreement',
     ) => Promise<void>;
     /** Offer the bot a draw (task 21.4): the answer is based on the position evaluation and the bot's attitude to draws. */
@@ -404,7 +404,7 @@ export function useBotGame({
         botId: BotOpponentId,
         playerColor: 'white' | 'black',
         result: string,
-        completedGame: Chess,
+        completedGame: BoardRules,
         termination?: 'resignation' | 'timeout' | 'draw_agreement'
     ) => {
         if (botGameSavedRef.current) return;
@@ -491,7 +491,7 @@ export function useBotGame({
         playerColor: 'white' | 'black',
         result: string,
         statusLine: GameStatus,
-        completedGame: Chess,
+        completedGame: BoardRules,
         termination?: 'resignation' | 'timeout' | 'draw_agreement',
     ) => {
         setGameOverResult(result);
@@ -530,7 +530,7 @@ export function useBotGame({
     // Common start of a bot game, new or resumed from a snapshot: resets the board state and sets the position, clocks,
     // player colour and side labels. The ladder, tournament and handicap flags are set by the caller.
     const enterBotGame = useCallback((
-        botId: BotOpponentId, chosenColor: 'white' | 'black', freshGame: Chess, whiteStartMs: number, blackStartMs: number,
+        botId: BotOpponentId, chosenColor: 'white' | 'black', freshGame: BoardRules, whiteStartMs: number, blackStartMs: number,
     ) => {
         const botInfo = botProfileFor(botId);
 
@@ -610,7 +610,7 @@ export function useBotGame({
         setHourglass?.(odds?.kind === 'hourglass');
         clockTermsRef.current = botClockTerms(odds?.kind ?? 'none', times, effectiveIncSeconds);
         const firstFen = startFen ?? oddsStart;
-        const freshGame = firstFen ? new Chess(firstFen) : new Chess();
+        const freshGame = firstFen ? rulesForFen(firstFen) : newRules(false);
         enterBotGame(botId, chosenColor, freshGame, whiteStartMs, blackStartMs);
         playAudio('start');
     }, [
@@ -621,8 +621,9 @@ export function useBotGame({
     // Resuming a game from a snapshot (services/botGameSnapshot.ts): the same entry into a game, but the position, clocks and flags
     // of the ladder and tournament come from the snapshot; the server is not notified of the start (for it the game is already running). No start sound.
     const resumeBotGame = useCallback((snapshot: BotGameSnapshot): boolean => {
-        const restored = new Chess();
+        let restored: BoardRules;
         try {
+            restored = newRules(false);
             restored.loadPgn(snapshot.pgn);
         } catch {
             return false;   // a damaged snapshot: the board stays free

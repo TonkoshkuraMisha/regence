@@ -73,12 +73,15 @@ export class Chess960 {
         this.load(fen);
     }
 
-    /** Loads a position (Shredder-FEN, or X-FEN with KQkq meaning the outermost rook); the history starts here. */
+    /**
+     * Loads a position (Shredder-FEN, or X-FEN with KQkq meaning the outermost rook); the history starts here. chess.js
+     * checks the rest of the FEN and throws on an invalid one.
+     */
     load(fen: string): void {
         const parts = fen.trim().split(/\s+/);
         const castling = parts[2] ?? '-';
         if (parts.length > 2) parts[2] = '-';
-        this.pos = new Chess(parts.join(' '), {skipValidation: true});
+        this.pos = new Chess(parts.join(' '));
         this.rights = {w: [], b: []};
         for (const letter of castling === '-' ? '' : castling) {
             const color: Color = letter === letter.toUpperCase() ? 'w' : 'b';
@@ -121,6 +124,20 @@ export class Chess960 {
                 return piece?.type === 'r' && piece.color === color && file !== king;
             });
         }
+    }
+
+    /** An independent copy with the same history (the board plays every move on a copy). */
+    clone(): Chess960 {
+        const copy = new Chess960(this.start);
+        copy.pos = new Chess(this.pos.fen(), {skipValidation: true});
+        copy.rights = {w: [...this.rights.w], b: [...this.rights.b]};
+        copy.past = [...this.past];
+        return copy;
+    }
+
+    /** The PGN headers a Fischer game carries (customStartFen reads FEN). */
+    header(): Record<string, string | null> {
+        return {Variant: VARIANT_HEADER, SetUp: '1', FEN: this.start};
     }
 
     fen(): string {

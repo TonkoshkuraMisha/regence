@@ -8,7 +8,7 @@
 
 import {lazy, Suspense, useState, useRef, useEffect} from 'react';
 import type {ReactNode} from 'react';
-import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
+import {Routes, Route, useNavigate, Link, useLocation, Navigate} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {MaintenanceBanner} from './components/MaintenanceBanner';
@@ -139,7 +139,6 @@ const MiniGamePage = lazy(() => import('./components/trainers/MiniGames').then((
 const MiniGamesPage = lazy(() => import('./components/trainers/MiniGames').then((m) => ({default: m.MiniGamesPage})));
 const MiniGameRoomPage = lazy(() => import('./components/trainers/MiniGameRoom').then((m) => ({default: m.MiniGameRoomPage})));
 const Chess960Page = lazy(() => import('./components/chess960/Chess960Page').then((m) => ({default: m.Chess960Page})));
-const Chess960LiveGame = lazy(() => import('./components/chess960/Chess960LiveGame').then((m) => ({default: m.Chess960LiveGame})));
 const Chess960Archive = lazy(() => import('./components/chess960/Chess960Archive').then((m) => ({default: m.Chess960Archive})));
 const WorkoutPage = lazy(() => import('./components/WorkoutPage').then((m) => ({default: m.WorkoutPage})));
 const ExamPage = lazy(() => import('./components/ExamPage').then((m) => ({default: m.ExamPage})));
@@ -701,7 +700,8 @@ export default function App() {
                         <Route path="/train/mating" element={<MatingTechniquePage/>}/>
                         <Route path="/train/mating/:classId" element={<MatingTrainerPage/>}/>
                         <Route path="/play/960" element={<Chess960Page/>}/>
-                        <Route path="/play/960/live" element={<Chess960LiveGame/>}/>
+                        {/* A Fischer game against a person is played on the main board (task 48.35): the old address leads there. */}
+                        <Route path="/play/960/live" element={<Navigate to="/" replace/>}/>
                         <Route path="/play/960/game/:gameId" element={<Chess960Archive/>}/>
                         <Route path="/workout" element={<WorkoutPage/>}/>
                         <Route path="/exam" element={<ExamPage/>}/>

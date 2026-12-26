@@ -3,8 +3,8 @@
 // the client chess library does not know the 960 rules, so the board only draws the position and relays clicks.
 // Castling is a click on the king, then on one's own rook. No rating, and the game is not saved (the result says so).
 // Data comes from /api/v1/chess960 (src/api/chess960.py):
-// the position and moves are sent in full each time (the server keeps no game state). Route is in App.tsx; the pure functions
-// piecesOf/clickMove are shared with the human game (Chess960LiveGame.tsx).
+// the position and moves are sent in full each time (the server keeps no game state). Route is in App.tsx. A game against
+// a person is played on the main board (task 48.35).
 
 import {useCallback, useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';

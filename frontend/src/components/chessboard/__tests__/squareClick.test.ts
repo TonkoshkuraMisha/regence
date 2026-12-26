@@ -15,6 +15,27 @@ const input = (extra: Partial<SquareClickInput>): SquareClickInput => ({
 });
 
 describe('squareClickAction', () => {
+    describe('a Fischer game (48.35): the selected king clicked onto its own rook castles', () => {
+        const pieces = (map: Record<string, string>) => (square: string) =>
+            (map[square] ? {color: map[square][0], type: map[square][1]} : null);
+        const castlePosition = pieces({b1: 'wk', h1: 'wr', a1: 'wr', b8: 'bk', h8: 'br'});
+
+        it('moves on one\'s own turn and premoves on the opponent\'s; the rook is not picked up', () => {
+            const ours = input({chess960: true, pieceAt: castlePosition, premovePieceAt: castlePosition, selected: 'b1', square: 'h1'});
+            expect(squareClickAction(ours)).toEqual({kind: 'move', from: 'b1', to: 'h1'});
+            expect(squareClickAction({...ours, turn: 'b'})).toEqual({kind: 'premove', from: 'b1', to: 'h1'});
+        });
+
+        it('only in a Fischer game, only from the king, only onto a rook of its own side', () => {
+            const base = {pieceAt: castlePosition, premovePieceAt: castlePosition};
+            expect(squareClickAction(input({...base, selected: 'b1', square: 'h1'}))).toEqual({kind: 'select', square: 'h1'});
+            expect(squareClickAction(input({...base, chess960: true, selected: 'a1', square: 'h1'})))
+                .toEqual({kind: 'select', square: 'h1'});
+            expect(squareClickAction(input({...base, chess960: true, inGame: false, freeBoard: true, turn: 'b', selected: 'b8', square: 'h1'})))
+                .toEqual({kind: 'move', from: 'b8', to: 'h1'});
+        });
+    });
+
     it('an open promotion window closes first', () => {
         expect(squareClickAction(input({promotionOpen: true, selected: 'e2'}))).toEqual({kind: 'closePromotion'});
     });

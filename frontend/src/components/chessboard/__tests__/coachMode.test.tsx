@@ -2,6 +2,7 @@
 
 import {act, fireEvent, render, renderHook, screen, waitFor, within} from '@testing-library/react';
 import {Chess} from 'chess.js';
+import type {BoardRules} from '../rules';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
     canAskCoach, COACH_ENABLED_KEY, COACH_LEVEL_KEY, levelForRating, MAX_WARNINGS_PER_GAME, MIN_MOVES_BETWEEN_WARNINGS, shouldWarn,
@@ -98,7 +99,7 @@ describe('useCoachMode', () => {
         act(() => result.current.showWhy());
         expect(result.current.explanation?.arrows).toHaveLength(2);
 
-        let restored: Chess | null = null;
+        let restored: BoardRules | null = null;
         act(() => {
             restored = result.current.takeBack();
         });

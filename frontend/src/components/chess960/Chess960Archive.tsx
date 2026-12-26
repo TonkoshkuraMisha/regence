@@ -149,7 +149,7 @@ export function Chess960Archive({imported = false}: { imported?: boolean }) {
     return (
         <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="chess960-archive">
             <Link to={imported ? '/import' : '/'} className="text-sm text-amber-400 hover:underline flex items-center gap-1">
-                <ArrowLeft size={14}/> {t(imported ? 'chess960.archive.toImports' : 'chess960.live.toLobby')}
+                <ArrowLeft size={14}/> {t(imported ? 'chess960.archive.toImports' : 'chess960.archive.toBoard')}
             </Link>
             <header className="flex items-center gap-2">
                 <Shuffle className="text-amber-400"/>

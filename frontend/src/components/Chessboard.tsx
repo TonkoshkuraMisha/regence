@@ -21,7 +21,8 @@ import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {setGameInProgress} from '../services/releaseCheck';
 import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
-import {Chess} from 'chess.js';
+import {isChess960, newRules, rulesForFen} from './chessboard/rules';
+import type {BoardRules} from './chessboard/rules';
 import type {Square} from 'chess.js';
 import {ListOrdered, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
@@ -216,8 +217,9 @@ export default function Chessboard() {
     // A bot game can be started from the position standing on the free board.
     const [startFromPosition, setStartFromPosition] = useState<boolean>(false);
 
-    // Live position of the game (chess.js) and its moves in detailed form (history({verbose: true})) change together.
-    const [game, setGame] = useState(new Chess());
+    // Live position of the game (chessboard/rules.ts: chess.js, or the Fischer rules of a 960 game) and its moves in
+    // detailed form (history({verbose: true})) change together.
+    const [game, setGame] = useState<BoardRules>(() => newRules(false));
     const [history, setHistory] = useState<any[]>([]);
     // Board square with keyboard focus (task 26.3) and the squares themselves, to move focus with the arrows.
     // Which position is on screen: -1 is live, -2 is the start of the game before the first move, otherwise the index of the ply in history
@@ -611,7 +613,7 @@ export default function Chessboard() {
 
     // Puts a position on the board as the live one, with no result and nothing pending: no selection, promotion window,
     // premove or status line. The one rule for a reset board, a take-back and a position loaded from FEN.
-    const showPosition = (position: Chess) => {
+    const showPosition = (position: BoardRules) => {
         putPosition(position);
         setGameOverResult(null);
         setDrawOfferStatus(null);
@@ -626,7 +628,7 @@ export default function Chessboard() {
 
     // Puts a position on the board as the live one with nothing pending (no selection, promotion window or premove), and
     // keeps the game's result and status line: the coach's take-back inside a running game; showPosition adds the reset.
-    const putPosition = (position: Chess) => {
+    const putPosition = (position: BoardRules) => {
         setGame(position);
         setHistory(position.history({verbose: true}));
         setViewIndex(-1);
@@ -734,7 +736,7 @@ export default function Chessboard() {
         exitBotGame();
         resetLowTimeWarning();
         setRatingInfo(null);
-        showPosition(new Chess());
+        showPosition(newRules(false));
     };
 
     // A new game started from the "New game" window right after a game against a human leaves that game first, as
@@ -832,7 +834,7 @@ export default function Chessboard() {
             square: squareId, selected: selectedSquare, promotionOpen: Boolean(pendingPromotion), turn: game.turn(),
             myColor, inGame: gameOnBoard, freeBoard: !opponentGame,
             pieceAt: (square) => game.get(square as Square), premovePieceAt: (square) => premoveView.get(square as never),
-            premoveSet: Boolean(premove), quickMove: boardPrefs.quickMove,
+            premoveSet: Boolean(premove), quickMove: boardPrefs.quickMove, chess960: isChess960(game),
         });
         switch (action.kind) {
             case 'closePromotion': setPendingPromotion(null); break;
@@ -1117,7 +1119,7 @@ export default function Chessboard() {
     const handleLoadFen = (fen: string): string | null => {
         const error = validateFen(fen);
         if (error) return error;
-        showPosition(new Chess(fen.trim()));
+        showPosition(rulesForFen(fen.trim()));
         setStartFromPosition(true);
         playAudio('move');
         return null;
@@ -1526,10 +1528,10 @@ export default function Chessboard() {
 
                                         {marks.target && (
                                             piece ? (
-                                                <div
+                                                <div data-move-target=""
                                                     className="absolute inset-0 rounded-full border-[5px] border-black/25 z-30 pointer-events-none m-1"/>
                                             ) : (
-                                                <div
+                                                <div data-move-target=""
                                                     className="w-3.5 h-3.5 rounded-full bg-black/25 z-30 pointer-events-none"/>
                                             )
                                         )}

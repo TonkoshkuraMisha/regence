@@ -1,8 +1,7 @@
 // --- FILE: frontend/src/services/socketListen.ts ---
 // Subscribing a component to several game-socket events at once (task 48.13, step 86): a table "event -> listener"
 // subscribed in its order, and one function that unsubscribes the same listeners - instead of a list of on() calls and a
-// mirrored list of off() calls that had to be kept equal by hand. Used by the main board (hooks/useGameSocket.ts), the
-// Chess960 game against a human (chess960/Chess960LiveGame.tsx) and the game chat (chessboard/gameChat.ts).
+// mirrored list of off() calls that had to be kept equal by hand. Used by the main board (hooks/useGameSocket.ts).
 
 import {gameSocket} from './gameSocket';
 import type {SocketListener} from './gameSocket';
