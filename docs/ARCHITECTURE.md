@@ -360,7 +360,10 @@ For each section: what it does → files → where the data comes from → how i
   `mark_cheater` decision with a written reason (`src/services/moderation.py`); every decision lands in the append-only
   audit log `moderation_actions` (who, what, when, why; `GET /moderation/log`), and the player may file an appeal.
   The flag also withdraws the player's rated lobby challenge (`matchmaker.withdraw_rated_challenge`, after the commit):
-  published before the flag, it would show "rated" while its game starts casual; a casual challenge stays.
+  published before the flag, it would show "rated" while its game starts casual; a casual challenge stays. The read and
+  the removal are one transaction under WATCH, so a casual challenge published meanwhile is never taken, and the
+  player's tabs get `challenge_withdrawn` with its terms: a tab searching on them ends the search instead of waiting for
+  an opponent (task 39.189).
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).

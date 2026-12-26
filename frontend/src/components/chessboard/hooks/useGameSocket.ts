@@ -13,7 +13,9 @@
 // one goes back to the last server position, task 39.185), move_ack (a resent move answered
 // with the current position), clock_sync (the clocks after the server compensated an outage, task 42.17),
 // server_drain_ended (the end of an update's pause of new games: a search the drain refused joins again, task 39.130;
-// a server_draining refusal only pauses the search - DRAIN_REJOIN_MS, DRAIN_PATIENCE). An error or
+// a server_draining refusal only pauses the search - DRAIN_REJOIN_MS, DRAIN_PATIENCE), challenge_withdrawn (the server
+// took the player's rated challenge down, the fair-play flag: a tab searching on its terms ends the search like a
+// cancel, task 39.189; isWithdrawnSearch). An error or
 // move_ack reaches every tab of the player: one naming a game touches only the tab with that game, and a position goes
 // only onto that tab's own live game, never older than it shows (task 51.3, isOwnGamePosition); spectate_started is
 // applied only by the tab that asked for that game (task 39.99). A snapshot of the version shown does not take back
@@ -77,6 +79,7 @@ import {berserkFrom} from '../gameEvents';
 import type {BerserkState, GameEvent, RatingChange} from '../gameEvents';
 import {matchStart} from '../matchStart';
 import {watchStart} from '../watchStart';
+import {isWithdrawnSearch} from './useOwnLobbyChallenge';
 import type {Move} from 'chess.js';
 import type {RematchStatus} from '../GameControlsPanel';
 import type {ColorPref} from '../boardUtils';
@@ -706,6 +709,19 @@ export function useGameSocket({
             settleDrainPause();          // the queue holds the challenge: a drain's pending repeat is not needed
         };
 
+        // The server took the player's rated challenge down on its own (task 39.189: the fair-play flag; the reason
+        // reaches the player as the fair-play notice). A tab searching on those terms ends the search like a cancel: a
+        // lobby poll in flight does not bring it back (resumeSearch), and a reconnect does not re-join it. A join of
+        // this tab still on its way would publish the challenge again after the withdrawal, so it is left at once (the
+        // socket keeps the order: the leave arrives after that join).
+        const handleChallengeWithdrawn = (data: GameEvent & {rated?: boolean}) => {
+            const search = searchParamsRef.current;
+            if (!search || !isSearchingRef.current || gameIdRef.current || !isWithdrawnSearch(search, data)) return;
+            if (joinPendingRef.current) gameSocket.send('leave_queue', {});
+            stopSearching();
+            searchEndedAtRef.current = performance.now();
+        };
+
         // The server made the player a spectator and sent a snapshot of someone else's game: players, clocks, position.
         const handleSpectateStarted = (data: GameEvent) => {
             // Only the tab that asked for this game applies the answer, once; a tab whose own game started meanwhile
@@ -860,6 +876,7 @@ export function useGameSocket({
             'invite_created': handleInviteCreated,
             'spectate_started': handleSpectateStarted,
             'queue_joined': handleQueueJoined,
+            'challenge_withdrawn': handleChallengeWithdrawn,
             'server_drain_ended': endDrainPause,
             'chat_message': handleChatMessage,
             'chat_history': handleChatHistory,
