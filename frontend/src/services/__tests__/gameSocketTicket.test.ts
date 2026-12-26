@@ -27,6 +27,15 @@ class FakeWebSocket {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+/**
+ * The reconnect pause, at most a minute (fake timers): the clock runs until the next attempt's socket is there. A blind
+ * minute would leave that socket connecting past WS_OPEN_TIMEOUT_MS, and it would be given up (task 39.186).
+ */
+async function untilSocket() {
+    for (let waited = 0; waited < 60_000 && FakeWebSocket.instances.length === 0; waited += 500) {
+        await vi.advanceTimersByTimeAsync(500);
+    }
+}
 
 describe('gameSocket: connecting by a one-time ticket', () => {
     let events: string[];
@@ -61,7 +70,7 @@ describe('gameSocket: connecting by a one-time ticket', () => {
             expect(FakeWebSocket.instances).toHaveLength(0);   // still waiting
             expect(fetchMock).toHaveBeenCalledOnce();
             await vi.advanceTimersByTimeAsync(1);              // cut off
-            await vi.advanceTimersByTimeAsync(60_000);         // the reconnect pause
+            await untilSocket();                               // the reconnect pause
             expect(fetchMock).toHaveBeenCalledTimes(2);
             expect(FakeWebSocket.instances).toHaveLength(1);
             expect(FakeWebSocket.instances[0].url).toContain('ticket=second');
@@ -83,7 +92,7 @@ describe('gameSocket: connecting by a one-time ticket', () => {
             gameSocket.connect('jwt.secret.token');
             await vi.advanceTimersByTimeAsync(0);
             expect(FakeWebSocket.instances).toHaveLength(0);   // never "ticket=undefined"
-            await vi.advanceTimersByTimeAsync(60_000);         // the reconnect pause
+            await untilSocket();                               // the reconnect pause
             expect(fetchMock).toHaveBeenCalledTimes(2);
             expect(FakeWebSocket.instances).toHaveLength(1);
             expect(FakeWebSocket.instances[0].url).toContain('ticket=good');
@@ -109,7 +118,7 @@ describe('gameSocket: connecting by a one-time ticket', () => {
 
             gameSocket.connect('jwt.secret.token');
             await vi.advanceTimersByTimeAsync(WS_TICKET_TIMEOUT_MS);
-            await vi.advanceTimersByTimeAsync(60_000);
+            await untilSocket();                               // the reconnect pause
             expect(fetchMock).toHaveBeenCalledTimes(2);
             expect(FakeWebSocket.instances[0].url).toContain('ticket=second');
             warn.mockRestore();
