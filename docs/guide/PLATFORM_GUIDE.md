@@ -414,14 +414,17 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   of that tournament are not played any more.
 - **Time machine** (`/time-machine`): 50 famous tournaments of the past with their real fields; **legends of the
   week** (one event a week for everyone) and the monthly **legends season**.
-- **Correspondence** (`/correspondence`): days per move, up to several games at once, challenge anyone by name or
+- **Correspondence** (`/correspondence`): a game is played on the main board, with its moves, sounds and keyboard as
+  in a live game (no clock, no coach or x-ray: it is a game against a person). Days per move, up to several games at once, challenge anyone by name or
   open a challenge for all. Casual (no rating). A day before your deadline (12 hours in one-day games) the bell and,
   if turned on, a system notification remind you that it is your move. Going away? Take a **vacation** on the
   correspondence page: up to 14 days a year; while it lasts your move deadlines do not run (it cannot be cut short).
   Book it before a deadline passes: a game whose deadline has already passed is lost on time, and a vacation or a late
   move does not bring it back.
-- **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games. The host
-  can end a running simul at any time ("End the simul"): every board still being played ends in a draw.
+- **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games. Your board
+  is the main board, and every other board of the simul is shown live beside it - click one to go to it; the host
+  also gets "Next board where it is your move". The host can end a running simul at any time ("End the simul"):
+  every board still being played ends in a draw.
 
 ---
 

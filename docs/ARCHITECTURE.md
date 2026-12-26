@@ -565,7 +565,12 @@ For each section: what it does → files → where the data comes from → how i
 - **Files.** `src/services/correspondence.py` (challenges, moves, the end, the deadline task), pure rules
   `correspondence_rules.py` (days per move, limits, colours, a move on the stored line, resignation and time), routes
   `src/api/correspondence.py`, tables `correspondence_challenges`, `correspondence_games`; client
-  `components/correspondence/` (`/correspondence`, `/correspondence/:id`), `services/correspondence.ts`.
+  `components/correspondence/` (the overview `/correspondence`), `services/correspondence.ts`. A game itself
+  (`/correspondence/:id`) is played on the main board (task 48.36): `Chessboard` with `correspondenceId`, the hook
+  `chessboard/hooks/useCorrespondenceGame.ts` (reads, polls every 15 s on the opponent's move, sends moves with their
+  ply; stale answers dropped by `correspondenceGame.ts`), `CorrespondenceControls` and `CorrespondenceSide` in place of
+  the live controls and the hall. Its player is in an own game against a person: no coach, x-ray or free-board tools;
+  a live game the socket announces takes the player to `/`.
 - **Not the live engine.** A correspondence game lives only in PostgreSQL: no Redis state, no clock in milliseconds,
   no WebSocket. A player may have up to `MAX_ACTIVE_GAMES` at once (a live game is one at a time,
   `matchmaker._ensure_not_in_game`). Each move is checked against the stored line and the number of moves the page
@@ -590,8 +595,10 @@ For each section: what it does → files → where the data comes from → how i
 - **Simultaneous exhibitions** (`src/services/simuls.py`, routes `src/api/simuls.py`, tables `simuls`,
   `simul_entries`; client `components/simuls/`, `/simuls`, `/simuls/:id`). Built on the same engine: a host opens a
   simul (2-30 boards, the host's colour), players join while it is open, the start creates one `correspondence_games`
-  row per player with `simul_id` and no deadline (`days_per_move` NULL), and the boards are played on the
-  correspondence game page. A board ends on the board, by resignation or by agreement (never on time); the simul is
+  row per player with `simul_id` and no deadline (`days_per_move` NULL), and the boards are played on the main
+  board like any correspondence game; beside it `chessboard/SimulBoards.tsx` shows every board of the simul live
+  (`GET /simuls/{id}` every 3 s; `simulBoardRules.ts`: the host's next board to move, and a newer position of the board
+  on screen makes it read its game at once). A board ends on the board, by resignation or by agreement (never on time); the simul is
   finished when its last board ends, the host's score is the sum over the boards. The host may end a running simul:
   every board still being played is drawn by adjudication (`POST /simuls/{id}/finish`, owner decision of 13.12.2026,
   task 45.17 B-6), so a vanished player cannot hold the host's only simul for good. One open or running simul per host;

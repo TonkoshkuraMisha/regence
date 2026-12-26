@@ -14,6 +14,10 @@ import {API_BASE_URL} from '../../config/api';
 import {useI18n} from '../../i18n';
 import {drawWouldScoreNothing, earlyDrawMoves} from './earlyDraw';
 
+/** The look of "Resign" and "Offer a draw", shared with the correspondence game's controls (task 48.36). */
+export const RESIGN_BUTTON = 'flex items-center justify-center gap-1.5 px-3 py-2 bg-red-950/85 text-red-200 text-xs sm:text-sm font-bold rounded-md hover:bg-red-900 transition shadow border border-red-800/50 disabled:opacity-40 cursor-pointer';
+export const DRAW_BUTTON = 'flex items-center justify-center gap-1.5 px-3 py-2 bg-acacia-dark text-boxwood-light text-xs sm:text-sm font-bold rounded-md hover:bg-black/50 transition shadow border border-amber-700/30 disabled:opacity-40 cursor-pointer';
+
 /** Rematch state after a game against a human (WebSocket events rematch_offered and rematch_declined). */
 export type RematchStatus = 'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined';
 
@@ -117,7 +121,7 @@ export function GameControlsPanel({
                             type="button"
                             onClick={onResign}
                             disabled={!!gameOverResult}
-                            className="flex items-center justify-center gap-1.5 px-3 py-2 bg-red-950/85 text-red-200 text-xs sm:text-sm font-bold rounded-md hover:bg-red-900 transition shadow border border-red-800/50 disabled:opacity-40 cursor-pointer"
+                            className={RESIGN_BUTTON}
                         >
                             <Flag size={15}/> {t('controls.resign')}
                         </button>
@@ -126,7 +130,7 @@ export function GameControlsPanel({
                         type="button"
                         onClick={onOfferDraw}
                         disabled={!!gameOverResult || historyLength < 2}
-                        className="flex items-center justify-center gap-1.5 px-3 py-2 bg-acacia-dark text-boxwood-light text-xs sm:text-sm font-bold rounded-md hover:bg-black/50 transition shadow border border-amber-700/30 disabled:opacity-40 cursor-pointer"
+                        className={DRAW_BUTTON}
                     >
                         <Handshake size={15}/> {t('controls.offerDraw')}
                     </button>
@@ -222,7 +226,7 @@ export function GameControlsPanel({
                             disabled={historyLength === 0 || isBotThinking || !!gameOverResult || undoLocked}
                             title={undoLocked ? t('ladder.undoLocked') : undefined}
                             onClick={onUndoSandboxMove}
-                            className="flex items-center justify-center gap-1.5 px-3 py-2 bg-acacia-dark text-boxwood-light text-xs sm:text-sm font-bold rounded-md hover:bg-black/50 transition shadow border border-amber-700/30 disabled:opacity-40 cursor-pointer"
+                            className={DRAW_BUTTON}
                         >
                             <Undo2 size={15}/> {t('controls.undoMove')}
                         </button>
