@@ -56,8 +56,6 @@ export function versionStep(data: SnapshotFields, shown: number): { apply: boole
 export type MatchSnapshotStep =
     /** No game in it, or an older snapshot of the game already shown: nothing changes. */
     | { kind: 'ignore' }
-    /** A Fischer Random game: it runs on its own page (chess.js cannot replay 960 castling). */
-    | { kind: 'chess960' }
     | {
         kind: 'apply';
         gameId: number;
@@ -77,11 +75,10 @@ export type MatchSnapshotStep =
  * is unanswered (task 39.67: gameSocket resends it on the new socket), the board keeps the move instead of taking it back
  * and redoing it a moment later. unansweredMove is asked only then.
  */
-export function matchSnapshotStep(data: SnapshotFields & { game_id?: number | string | null; variant?: string },
+export function matchSnapshotStep(data: SnapshotFields & { game_id?: number | string | null },
                                   shownGame: number | null, shownVersion: number,
                                   unansweredMove: (gameId: number) => boolean): MatchSnapshotStep {
     if (!data.game_id) return {kind: 'ignore'};
-    if (data.variant === 'chess960') return {kind: 'chess960'};
     const gameId = Number(data.game_id);
     const version = Number(data.state_version || 0);
     const isNewMatch = shownGame !== gameId;

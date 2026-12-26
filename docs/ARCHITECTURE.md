@@ -258,7 +258,9 @@ For each section: what it does → files → where the data comes from → how i
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
-  `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
+  `connection_manager.py`, `odds.py`, `chess960.py` (a setup by number, the archive replay of finished 960 games and their engine analysis; a 960 game itself -
+  live or with a bot - is played on the main board: the client's rules `components/chess960/chess960Rules.ts` behind the
+  board's rules interface `components/chessboard/rules.ts`, proved against python-chess vectors, task 48.35); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts` with its server poll `useServerPoll.ts`, the invitation link `useInviteLink.ts`
   and the pure rules it applies - `chessboard/gameSnapshot.ts`, `serverRefusal.ts`, `offerEvents.ts`, the plan of the opponent's
   offers and presence, `watchStart.ts`, what the start of watching a game sets on the board, and `matchStart.ts`, what a snapshot
@@ -341,7 +343,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Tests.** `game_state`, `game_moves_server`, `game_end_atomicity`, `game_end_reconciliation`, `disconnect_clock`,
   `timeouts_loop`, `multiworker`, `matchmaking_rules`, `rating_categories`, `casual_games`, `odds_pvp`,
   `chess960_pvp`, `ws_rate_limit`, `ws_db_sessions`, `arena_berserk_lag` (lag quota); browser —
-  `e2e/pvp-game.e2e.ts`. **Proofs (task 35.12):** `perft` (the rules library against the reference counts, standard
+  `e2e/pvp-game.e2e.ts`; the client's Chess960 rules against python-chess vectors - `chess960Rules.test.ts` (vectors from
+  `scripts/dev/make_chess960_vectors.py`, task 48.35). **Proofs (task 35.12):** `perft` (the rules library against the reference counts, standard
   and Chess960; the full set nightly - `.github/workflows/nightly.yml`) and the differential check that the server
   accepts exactly the legal moves; `golden_games` (every ending through the move path); `properties` (Hypothesis:
   random games, round-trips, clock, Elo, fuzzing); `integration/test_game_races` (two moves for one half-move, a
@@ -1128,7 +1131,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `ladder.ts`, Fischer random chess — `chess960.ts`, exams — `exam.ts`); shared rules without the network also live
   here: the game date `gameDates.ts`, move numbering `moveNumbers.ts`; board keyboard —
   `chessboard/hooks/useBoardKeyboard.ts` (the main board and the puzzle boards), game chat — `chessboard/gameChat.ts`
-  (the main board and the 960 game); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
+  (the main board); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
   `content/` — educational content; `trainers/` — trainer logic.
 - `i18n/` — the message catalogs, the translation functions and the one date and number formatter (`format.ts`); a link
   may ask for a language (`?lang=uk`), and the tab title follows the page and the language

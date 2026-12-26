@@ -8,11 +8,11 @@
 
 import {useEffect, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent, ReactNode} from 'react';
-import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
 import {boardAxes, isDarkSquare, moveTargets} from './boardUtils';
 import type {PromotionPiece} from './boardUtils';
 import {PromotionDialog} from './PromotionDialog';
+import {rulesForFen} from './rules';
 import type {PendingPromotion} from './types';
 import {XrayOverlay} from '../xray/XrayOverlay';
 import {useBoardKeyboard} from './hooks/useBoardKeyboard';
@@ -73,7 +73,8 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
     // Piece dragging (task B.5): as on the main board, the move goes to the square under the pointer on release.
     const [drag, setDrag] = useState<Drag | null>(null);
 
-    const board = new Chess(sourceFen);
+    // The game's rules at its position: a Fischer game's Shredder-FEN gets the Chess960 rules (task 48.35).
+    const board = rulesForFen(sourceFen);
     for (const san of moves) board.move(san);
 
     const {ranks, files} = boardAxes(flipped);

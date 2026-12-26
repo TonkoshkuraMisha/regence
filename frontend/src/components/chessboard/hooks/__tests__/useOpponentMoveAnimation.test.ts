@@ -7,7 +7,7 @@ import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MOVE_ANIMATION_MS, useOpponentMoveAnimation, slideOffset} from '../useOpponentMoveAnimation';
 
-type Move = {from: string; to: string; color: string};
+type Move = {from: string; to: string; color: string; castle?: {kingTo: string}};
 const E4: Move = {from: 'e2', to: 'e4', color: 'w'};
 const E5: Move = {from: 'e7', to: 'e5', color: 'b'};
 const NF3: Move = {from: 'g1', to: 'f3', color: 'w'};
@@ -30,6 +30,12 @@ describe('useOpponentMoveAnimation', () => {
         expect(hook.result.current).toEqual({from: 'e7', to: 'e5', go: true});
         act(() => { vi.advanceTimersByTime(MOVE_ANIMATION_MS); });
         expect(hook.result.current).toBeNull();
+    });
+
+    it('a Fischer castling move (48.35): the king slides to its own square, not onto the rook it took', () => {
+        const hook = setup('w', {history: [E4], animate: true});
+        hook.rerender({history: [E4, {from: 'b8', to: 'h8', color: 'b', castle: {kingTo: 'g8'}}], animate: true});
+        expect(hook.result.current).toEqual({from: 'b8', to: 'g8', go: false});
     });
 
     it("one's own move does not slide", () => {

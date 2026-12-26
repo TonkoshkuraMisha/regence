@@ -39,7 +39,6 @@ describe('ActiveGameBar', () => {
         expect(screen.queryByTestId('active-game-bar')).toBeNull();
         expect(fetchMock).not.toHaveBeenCalled();
         expect(onBoardScreen('/challenge/abc')).toBe(true);
-        expect(onBoardScreen('/play/960/live')).toBe(true);
         expect(onBoardScreen('/puzzles')).toBe(false);
     });
 

@@ -1,9 +1,8 @@
 // --- FILE: frontend/src/services/chess960.ts ---
-// Fischer random chess against a bot: GET /api/v1/chess960/new[number] — the setup, POST /move — the player's move and the bot's reply,
-// POST /bot-move — the bot's first move as White (src/api/chess960.py, rules — src/services/chess960.py). The server does not store
-// the game: the position and moves are sent in full each time. The bot's move is engine help: during the player's own game against a human
-// the server does not give it (src/api/fair_play.py). Used by chess960/Chess960Page.tsx. Request and errors — http.ts; every
-// answer is checked on arrival (apiChecked, task 48.16).
+// Fischer random chess on the server (src/api/chess960.py, rules — src/services/chess960.py): GET /api/v1/chess960/new[number] — a
+// setup, which the main board starts a game against a bot from (Chessboard.tsx, task 48.35; the bot's moves then come from
+// /bots/move like in any bot game), and the archive of finished Fischer games with its engine evaluation (Chess960Archive.tsx).
+// Request and errors — http.ts; every answer is checked on arrival (apiChecked, task 48.16).
 
 import {apiChecked} from './http';
 import {arrayOf, isBoolean, isNumber, isString, nullable, shape} from './responseShape';
@@ -31,6 +30,18 @@ const isState960: Guard<State960> = shape<State960>({
 });
 
 /** Request to /chess960{path}: without a body — GET (new position), with a body — POST (move or bot move). */
+/** The setup numbers the server knows (src/api/chess960.py: 0-959, 518 is the ordinary one). */
+const FIRST_SETUP = 0;
+const LAST_SETUP = 959;
+
+/** The path of GET /chess960/new for the number a player typed: that setup, or a random one for an empty or wrong entry. */
+export function newSetupPath(typed: string): string {
+    const text = typed.trim();
+    const number = Number(text);
+    const known = text !== '' && Number.isInteger(number) && number >= FIRST_SETUP && number <= LAST_SETUP;
+    return known ? `/new?number=${number}` : '/new';
+}
+
 export const chess960Call = (path: string, body?: object) =>
     apiChecked(`/chess960${path}`, isState960, body ? {method: 'POST', body: JSON.stringify(body)} : {});
 

@@ -12,6 +12,9 @@ import {challengeLink} from '../../services/social';
 import {hasGiver, ODDS} from './odds';
 import type {OddsChoice, OddsGiver, OddsKind} from './odds';
 import type {ColorPref} from './boardUtils';
+import {VariantPicker} from './VariantPicker';
+import type {GameVariant} from './VariantPicker';
+
 
 export interface MatchmakingPanelProps {
     /** Type of new games: a lobby challenge and an invitation by link. */
@@ -28,8 +31,8 @@ export interface MatchmakingPanelProps {
     inviteOdds?: OddsChoice;
     onInviteOddsChange?: (odds: OddsChoice) => void;
     /** Variant of a game by link (21.3): ordinary chess or Fischer; without these props there is no choice. */
-    inviteVariant?: 'standard' | 'chess960';
-    onInviteVariantChange?: (variant: 'standard' | 'chess960') => void;
+    inviteVariant?: GameVariant;
+    onInviteVariantChange?: (variant: GameVariant) => void;
     /** Code of the created link (invite_created event); null means the link is not created yet or the game type was changed. */
     createdInviteCode: string | null;
     /** The link has just been copied to the clipboard: changes the button label for a couple of seconds. */
@@ -143,16 +146,7 @@ export function MatchmakingPanel({
                     </div>
 
                     {onInviteVariantChange && !createdInviteCode && (
-                        <label className="flex flex-wrap items-center gap-1.5 text-xs text-amber-200" data-testid="invite-variant">
-                            {t('matchmaking.variant')}
-                            <select value={inviteVariant} data-testid="invite-variant-select"
-                                    onChange={(e) => onInviteVariantChange(e.target.value as 'standard' | 'chess960')}
-                                    className="bg-black/40 rounded px-1 py-0.5">
-                                <option value="standard">{t('matchmaking.variants.standard')}</option>
-                                <option value="chess960">{t('matchmaking.variants.chess960')}</option>
-                            </select>
-                            {inviteVariant === 'chess960' && <span className="w-full text-boxwood/70">{t('matchmaking.variants.chess960Note')}</span>}
-                        </label>
+                        <VariantPicker value={inviteVariant} onChange={onInviteVariantChange} testId="invite-variant"/>
                     )}
 
                     {inviteOdds && onInviteOddsChange && !createdInviteCode && inviteVariant !== 'chess960' && (
