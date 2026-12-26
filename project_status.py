@@ -29,6 +29,9 @@ ORDER_START = "**\u041d\u043e\u0432\u0438\u0439 \u043f\u043e\u0440\u044f\u0434\u
 RANGE_RE = re.compile(r"\b([A-Z]|\d+)\.(\d+)\s*[–-]\s*(?:\1\.)?(\d+)\b")
 TASK_ID_RE = re.compile(r"\b((?:[A-Z]|\d+)\.\d+[a-z]?)\b")
 SPRINT_RE = re.compile(r"[\u0421\u0441]\u043f\u0440\u0438\u043d\u0442\s+(\d+)")
+# A sprint heading of ToDo.md ("SPRINT N."). Since 27.12.2026 the open tasks stand in a priority queue at the top of
+# the file and the sprint keeps its intro and done tasks, so a sprint is counted by task id, not by position.
+SPRINT_HEADING_RE = re.compile(r"^\u0421\u041f\u0420\u0418\u041d\u0422\s+(\d+)\.")
 
 
 @dataclass
@@ -54,6 +57,8 @@ def parse_plan(text: str) -> Plan:
         heading = SECTION_RE.match(line)
         if heading:
             section = heading.group("title")
+            if SPRINT_HEADING_RE.match(section):
+                plan.sections.setdefault(section, [])
             continue
         match = TASK_RE.match(line)
         if match:
@@ -79,6 +84,18 @@ def parse_plan(text: str) -> Plan:
                 if task_id not in plan.priority:
                     plan.priority.append(task_id)
     return plan
+
+
+def section_rows(plan: Plan) -> list[tuple[str, int, int]]:
+    """(section, done, total) per section: a sprint counts its tasks by id wherever they stand (open ones sit in the
+    queue at the top of ToDo.md), any other section - the queue levels included - counts the tasks under it."""
+    rows = []
+    for section, tasks in plan.sections.items():
+        sprint = SPRINT_HEADING_RE.match(section)
+        if sprint:
+            tasks = [t for t in plan.tasks if t.id.split(".")[0] == sprint.group(1)]
+        rows.append((section, sum(t.done for t in tasks), len(tasks)))
+    return rows
 
 
 def next_tasks(plan: Plan, limit: int = 8) -> list[Task]:
@@ -167,10 +184,9 @@ def build_status(root: Path) -> str:
     upcoming = next_tasks(plan)
     lines += [f"{i}. {t.id} — {t.title}" for i, t in enumerate(upcoming, 1)] or ["- (work order not found)"]
     lines += ["", "By section (done/total):"]
-    for section, tasks in plan.sections.items():
-        finished = sum(t.done for t in tasks)
-        mark = "✅" if finished == len(tasks) else "⏳" if finished else "·"
-        lines.append(f"- {mark} {section}: {finished}/{len(tasks)}")
+    for section, finished, total in section_rows(plan):
+        mark = "✅" if finished == total else "⏳" if finished else "·"
+        lines.append(f"- {mark} {section}: {finished}/{total}")
     lines += [
         "",
         "## Server",

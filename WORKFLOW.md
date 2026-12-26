@@ -393,8 +393,9 @@ goes only to GitHub:
    the task descriptions. Check the scheduled runs too (`gh run list --event schedule --limit 10`): a red Nightly or
    Security run is a finding.
 3. Check every suspicion against the code; keep only what holds, with `file:line` and the failure scenario.
-4. Record: confirmed defects as tasks in `ToDo.md`, sprint 39 (Ukrainian, P0/P1/P2, evidence), a P0 also in the
-   "▶ Now" block; known gaps in the tech-debt register; the day's line in the cold audit log.
+4. Record: confirmed defects as tasks in `ToDo.md` with a sprint 39 number (Ukrainian, P0/P1/P2, evidence), each
+   placed in the priority queue at the top of the file at its level (since 27.12.2026 the open tasks stand there; a P0
+   goes to the start of level П0) and a P0 also in the "▶ Now" block; known gaps in the tech-debt register; the day's line in the cold audit log.
 5. Commit `audit: cold audit YYYY-MM-DD (<slice>)`, push, open the pull request into `dev`; merge after green CI.
 6. Fix the findings as ordinary tasks: first a test that catches the defect, then the fix, and a guard test for the
    class where one is possible.
