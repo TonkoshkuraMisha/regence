@@ -134,14 +134,14 @@ const HALL_ARENA_DETAIL = {...HALL_ARENA, berserk: true, tiebreaks: ['performanc
         berserk_rate: 0.12},
     me: {username: 'KarpovMisha356', joined: true, waiting: false, current_game_id: null}};
 /** --hall: the arena's top boards (GET /arenas/42/boards, task 48.34): the leaders' games in progress, best first. */
-const boardSide = (username, rating, score, time_ms, bot = false) => ({username, bot, rating, score, time_ms});
+const boardSide = (username, score, time_ms, bot = false) => ({username, bot, score, time_ms});
 const HALL_ARENA_BOARDS = {boards: [
     {game_id: 9001, fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4', last_move: 'g8f6', turn: 'white',
-        state_version: 6, white: boardSide('Kosh_from_Vorlon', 1720, 24, 142_000), black: boardSide('QueenBot_C', 1740, 26, 151_000, true)},
+        state_version: 6, white: boardSide('Kosh_from_Vorlon', 24, 142_000), black: boardSide('QueenBot_C', 26, 151_000, true)},
     {game_id: 9002, fen: 'rnbqkb1r/pp2pppp/3p1n2/8/3NP3/8/PPP2PPP/RNBQKB1R w KQkq - 1 5', last_move: 'g8f6', turn: 'white',
-        state_version: 8, white: boardSide('Morphy_fan', 1702, 23, 98_000), black: boardSide('Tal1960', 1684, 22, 120_000)},
+        state_version: 8, white: boardSide('Morphy_fan', 23, 98_000), black: boardSide('Tal1960', 22, 120_000)},
     {game_id: 9003, fen: 'r2q1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1 b - - 3 10', last_move: 'e1g1', turn: 'black',
-        state_version: 19, white: boardSide('Rubinstein_rook', 1648, 20, 61_000), black: boardSide('Nimzo_lover', 1630, 19, 74_000)},
+        state_version: 19, white: boardSide('Rubinstein_rook', 20, 61_000), black: boardSide('Nimzo_lover', 19, 74_000)},
 ]};
 /** --hall: a player's games in the arena (GET /arenas/42/players/{name}, the card a click on a name opens, task 48.34). */
 const HALL_PLAYER_GAMES = {username: 'Kosh_from_Vorlon', games: [

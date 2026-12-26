@@ -45,6 +45,11 @@ from src.services.matchmaker import MatchmakingError
 from src.services.switches import switch_guard
 
 router = APIRouter(dependencies=[Depends(section_limit("arenas"))])
+# The top boards poll (task 48.34): every open arena page reads it every 3 s, so it has its own counter, as the lobby polls
+# do - a school class of guests on one address must not use up the arenas section, the page included. Included before
+# `router` (src/main.py).
+boards_router = APIRouter(dependencies=[Depends(rate_limit("arena_boards", "RATE_LIMIT_ARENA_BOARDS",
+                                                           "RATE_LIMIT_ARENA_BOARDS_GUEST", code="rate_limited"))])
 
 # How long a finished arena stays visible in the list.
 RECENT = timedelta(hours=6)
@@ -301,7 +306,7 @@ async def _may_write(db: AsyncSession, arena: Arena, user: User) -> None:
         raise DomainError("arena_chat_participants_only")
 
 
-@router.get("/{arena_id}/boards", response_model=None)
+@boards_router.get("/{arena_id}/boards", response_model=None)
 async def get_top_boards(arena_id: RowId, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     The arena's top boards live (task 48.34): the leaders' games in progress, best first, each with its position, last

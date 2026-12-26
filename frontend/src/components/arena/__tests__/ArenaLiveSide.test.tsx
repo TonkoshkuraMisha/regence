@@ -7,7 +7,7 @@ import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {ArenaPage} from '../ArenaPages';
-import {BOARDS_POLL_MS} from '../ArenaTopBoards';
+import {BOARDS_FAILURES_TO_HIDE, BOARDS_POLL_MS} from '../ArenaTopBoards';
 
 const SOON = new Date(Date.now() + 40 * 60_000).toISOString();
 const ARENA = {id: 3, schedule_key: 'blitz-3+2', base_time_ms: 180000, increment_ms: 2000, starts_at: new Date().toISOString(),
@@ -15,7 +15,7 @@ const ARENA = {id: 3, schedule_key: 'blitz-3+2', base_time_ms: 180000, increment
         {place: 1, username: 'leader', rating: 1700, score: 9, games: 4, sheet: [2, 2, 4, 1]},
         {place: 2, username: null, hidden: true, rating: null, score: 4, games: 2, sheet: [2, 2]},
     ]};
-const side = (username: string, time_ms: number, score = 0) => ({username, bot: false, rating: 1600, score, time_ms});
+const side = (username: string, time_ms: number, score = 0) => ({username, bot: false, score, time_ms});
 const BOARD = {game_id: 77, fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', last_move: 'e2e4',
     turn: 'black', state_version: 1, white: side('leader', 170_000, 9), black: side('rival', 175_000, 2)};
 const GAMES = {username: 'leader', games: [
@@ -98,6 +98,53 @@ describe('the top boards beside the table (task 48.34)', () => {
         });
         expect(calls.filter((url) => url.endsWith('/arenas/3/boards')).length).toBeGreaterThan(reads);
         expect(await screen.findByRole('button', {name: 'Watch second against third'})).toBeInTheDocument();
+    });
+
+    it('an older answer landing after a newer one is not shown (review of 48.34)', async () => {
+        const pending: Array<(boards: object[]) => void> = [];
+        vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+            const url = String(input);
+            const body = url.includes('/boards')
+                ? await new Promise<object[]>((resolve) => pending.push(resolve)).then((boards) => ({boards}))
+                : url.includes('/chat') ? {lines: [], can_write: false, kid_mode: false} : ARENA;
+            return {ok: true, status: 200, json: async () => body} as Response;
+        }));
+        open();
+        await screen.findByTestId('arena-chat');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(BOARDS_POLL_MS);
+        });
+        expect(pending.length).toBeGreaterThanOrEqual(2);
+        await act(async () => {
+            pending[pending.length - 1]([{...BOARD, game_id: 78, white: side('second', 60_000), black: side('third', 61_000)}]);
+            await vi.advanceTimersByTimeAsync(10);
+            pending[0]([BOARD]);                            // the slow first read comes last
+            await vi.advanceTimersByTimeAsync(10);
+        });
+        expect(screen.getByRole('button', {name: 'Watch second against third'})).toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'Watch leader against rival'})).toBeNull();
+    });
+
+    it('failed reads in a row hide the boards instead of leaving their clocks to run down (review of 48.34)', async () => {
+        let failing = false;
+        vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url.includes('/boards') && failing) return {ok: false, status: 400, json: async () => ({detail: 'x'})} as Response;
+            const body = url.includes('/boards') ? {boards: [BOARD]}
+                : url.includes('/chat') ? {lines: [], can_write: false, kid_mode: false} : ARENA;
+            return {ok: true, status: 200, json: async () => body} as Response;
+        }));
+        open();
+        await screen.findByTestId('arena-top-board');
+        failing = true;
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(BOARDS_POLL_MS * (BOARDS_FAILURES_TO_HIDE - 1));
+        });
+        expect(screen.getByTestId('arena-top-board')).toBeInTheDocument();      // one bad read more is still allowed
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(BOARDS_POLL_MS);
+        });
+        expect(screen.queryByTestId('arena-top-boards')).toBeNull();
     });
 
     it('a click opens the game on the main board as a spectator', async () => {

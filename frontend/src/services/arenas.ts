@@ -251,11 +251,10 @@ export const isArenaDetail: Guard<ArenaDetail> = shape<ArenaDetail>(
 /** The arena list (GET /arenas). */
 export const isArenaList: Guard<{ arenas: ArenaInfo[] }> = shape<{ arenas: ArenaInfo[] }>({arenas: arrayOf(isArenaInfo)});
 
-/** A side of a top board (task 48.34): the player, their arena rating and score, and their clock when the board was read. */
+/** A side of a top board (task 48.34): the player, their arena score, and their clock when the board was read. */
 export interface ArenaBoardSide {
     username: string;
     bot: boolean;
-    rating: number;
     score: number;
     time_ms: number;
 }
@@ -285,7 +284,7 @@ export interface ArenaPlayerGame {
 }
 
 const isBoardSide: Guard<ArenaBoardSide> = shape<ArenaBoardSide>(
-    {username: isString, bot: isBoolean, rating: isNumber, score: isNumber, time_ms: isNumber});
+    {username: isString, bot: isBoolean, score: isNumber, time_ms: isNumber});
 /** GET /arenas/{id}/boards. */
 export const isArenaBoards: Guard<{ boards: ArenaBoard[] }> = shape<{ boards: ArenaBoard[] }>({boards: arrayOf(
     shape<ArenaBoard>({game_id: isNumber, fen: isString, last_move: nullable(isString), turn: isString,

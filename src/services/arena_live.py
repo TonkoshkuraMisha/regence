@@ -6,9 +6,11 @@ Top boards (top_boards): the games of this arena in progress (arena_games rows w
 rank_boards - the leader's game first: the better of the two players' arena scores (arena_players.score), then their sum,
 then the older game - at most TOP_BOARDS of them. Each board is read from the live game state in Redis
 (GameStateManager.get_game_state: the position, the last move, both clocks at this moment - game_state.live_clock_ms -
-and the state version), the players from users and arena_players (the arena rating). The page polls it
-(frontend ArenaTopBoards BOARDS_POLL_MS): the WebSocket watches one game per player (connection_manager.add_spectator),
-so several small boards are read over HTTP, and a click opens the game on the main board, where the spectator gets it live.
+and the state version), the players from users and arena_players (the arena score). The database reads end before the
+game states are read (session.end_reads), so a poll does not hold a pool connection over Redis. The page polls it
+(frontend ArenaTopBoards BOARDS_POLL_MS, with its own request limit RATE_LIMIT_ARENA_BOARDS): the WebSocket watches
+one game per player (connection_manager.add_spectator), so several small boards are read over HTTP, and a click opens the
+game on the main board, where the spectator gets it live.
 
 Who sees which board - the rules of watching a game (src/api/websockets.py, spectate_game): a game with a child the
 viewer may not see (kid_mode.hidden_kids, task 44.4) and a game with a player the viewer has a block with
@@ -32,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.types import JsonObject
+from src.db.session import end_reads
 from src.models.arena import ArenaGame, ArenaPlayer
 from src.models.user import User
 from src.services import contact_rules, kid_mode
@@ -87,12 +90,13 @@ async def top_boards(db: AsyncSession, arena_id: int, viewer_id: int | None) -> 
     if not games:
         return []
     players = {uid for game in games for uid in (game.white_id, game.black_id)}
-    seats = {int(uid): (int(score or 0), int(rating or 0)) for uid, score, rating in (await db.execute(
-        select(ArenaPlayer.user_id, ArenaPlayer.score, ArenaPlayer.rating).where(
+    scores = {int(uid): int(score or 0) for uid, score in (await db.execute(
+        select(ArenaPlayer.user_id, ArenaPlayer.score).where(
             ArenaPlayer.arena_id == arena_id, ArenaPlayer.user_id.in_(players)))).tuples().all()}
-    ranked = rank_boards(games, {uid: score for uid, (score, _) in seats.items()}, limit=len(games))
+    ranked = rank_boards(games, scores, limit=len(games))
     users = {int(uid): (name, bool(bot)) for uid, name, bot in (await db.execute(
         select(User.id, User.username, User.is_bot).where(User.id.in_(players)))).tuples().all()}
+    await end_reads(db)     # the pool connection is not held while the game states are read from Redis
     now_ms = state_manager.clock.now_ms()   # the injected clock (ADR-002), as every clock read
     boards: list[JsonObject] = []
     for game in ranked:
@@ -105,7 +109,7 @@ async def top_boards(db: AsyncSession, arena_id: int, viewer_id: int | None) -> 
         moves = str(state.get("moves_uci") or "").split()
 
         sides = {color: {"username": users.get(uid, ("", False))[0], "bot": users.get(uid, ("", False))[1],
-                         "rating": seats.get(uid, (0, 0))[1], "score": seats.get(uid, (0, 0))[0],
+                         "score": scores.get(uid, 0),
                          "time_ms": max(0, live_clock_ms(state, color, now_ms))}
                  for color, uid in (("white", game.white_id), ("black", game.black_id))}
         boards.append({"game_id": game.game_id, "fen": fen, "last_move": moves[-1] if moves else None,
