@@ -1,0 +1,234 @@
+{
+  "id": "strategy-blockader",
+  "course": "strategy",
+  "order": 31,
+  "title": {
+    "en": "Who should blockade a passed pawn",
+    "uk": "Хто має блокувати прохідного пішака"
+  },
+  "summary": {
+    "en": "The best blockader is a knight, or the king in the endgame. The queen is a poor one: any cheaper piece can drive it away.",
+    "uk": "Найкращий блокувальник — кінь, а в ендшпілі король. Ферзь — поганий: його може прогнати будь-яка дешевша фігура."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "2br2k1/pp3p1p/1q4p1/8/3p4/1P1N4/P3QPPP/2R3K1 b - - 1 1",
+      "highlights": [
+        "d3"
+      ],
+      "arrows": [
+        {
+          "from": "d3",
+          "to": "c5",
+          "color": "green"
+        },
+        {
+          "from": "d3",
+          "to": "e5",
+          "color": "green"
+        },
+        {
+          "from": "d3",
+          "to": "f4",
+          "color": "green"
+        },
+        {
+          "from": "d3",
+          "to": "b4",
+          "color": "green"
+        }
+      ],
+      "text": {
+        "en": "A passed pawn is stopped by a piece standing right in front of it, the blockader. The knight is the best one: on d3 it stops the pawn and still works from there, eyeing c5, e5, f4 and b4. If a bishop attacks it, nothing happens: the knight is protected and stays where it is.",
+        "uk": "Прохідного пішака зупиняє фігура, що стоїть просто перед ним, — блокувальник. Найкращий із них — кінь: на d3 він зупиняє пішака й звідти ж працює, стежачи за c5, e5, f4 і b4. Якщо на нього нападе слон, нічого не станеться: кінь захищений і лишається на місці."
+      }
+    },
+    {
+      "type": "demo",
+      "fen": "2br2k1/pp3p1p/1q4p1/8/3p4/1P1Q4/PN3PPP/2R3K1 b - - 1 1",
+      "actions": [
+        {
+          "do": "move",
+          "uci": "c8f5"
+        },
+        {
+          "do": "arrow",
+          "from": "f5",
+          "to": "d3",
+          "color": "red"
+        },
+        {
+          "do": "pause",
+          "ms": 900
+        },
+        {
+          "do": "clear"
+        },
+        {
+          "do": "move",
+          "uci": "d3e2"
+        },
+        {
+          "do": "pause",
+          "ms": 600
+        },
+        {
+          "do": "move",
+          "uci": "d4d3"
+        },
+        {
+          "do": "arrow",
+          "from": "d3",
+          "to": "e2",
+          "color": "red"
+        },
+        {
+          "do": "pause",
+          "ms": 900
+        },
+        {
+          "do": "clear"
+        },
+        {
+          "do": "move",
+          "uci": "e2d2"
+        },
+        {
+          "do": "highlight",
+          "squares": [
+            "d3"
+          ]
+        }
+      ],
+      "text": {
+        "en": "Now the queen blockades on d3. The bishop goes to f5 and attacks it, protected by the pawn on g6. A queen cannot stay under attack by a bishop, so it steps aside, and the pawn moves on to d3, even attacking the queen again. Now the bishop and the rook support it.",
+        "uk": "Тепер блокує ферзь на d3. Слон іде на f5 і нападає на нього під захистом пішака g6. Ферзь не може лишатися під ударом слона, тож відступає, і пішак іде далі, на d3, ще й знову нападаючи на ферзя. Тепер його підтримують слон і тура."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "3r2k1/pp3p1p/1q4p1/5b2/8/1P1p4/PN1Q1PPP/2R3K1 b - - 1 3",
+      "highlights": [
+        "d3"
+      ],
+      "text": {
+        "en": "Why did the blockade fall?",
+        "uk": "Чому блокада впала?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "The queen had to step away from an attack by a cheaper piece",
+            "uk": "Ферзь мусив відступити від нападу дешевшої фігури"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Yes: a valuable blockader can be chased off by any cheaper piece, and then the pawn moves on.",
+            "uk": "Так: цінного блокувальника проганяє будь-яка дешевша фігура, і тоді пішак іде далі."
+          }
+        },
+        {
+          "text": {
+            "en": "The pawn was protected by the rook",
+            "uk": "Пішака захищала тура"
+          },
+          "feedback": {
+            "en": "A protected pawn still cannot pass a piece standing in front of it. The pawn moved because the queen left the square.",
+            "uk": "Захищений пішак однаково не пройде крізь фігуру, що стоїть перед ним. Пішак пішов, бо ферзь звільнив поле."
+          }
+        },
+        {
+          "text": {
+            "en": "A queen may not blockade a pawn",
+            "uk": "Ферзеві не можна блокувати пішака"
+          },
+          "feedback": {
+            "en": "Any piece may blockade. The queen is simply a poor choice.",
+            "uk": "Блокувати може будь-яка фігура. Ферзь — просто поганий вибір."
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "fen": "8/5pk1/6p1/2p5/3p4/3K1P2/6PP/8 w - - 0 1",
+      "highlights": [
+        "d3"
+      ],
+      "text": {
+        "en": "In the endgame, with the queens off, the king is a fine blockader as well. It stands in front of the pawn and there are few pieces left that could drive it away. Here the white king on d3 stops the protected pawn on d4.",
+        "uk": "В ендшпілі, коли ферзів розміняно, король теж добрий блокувальник. Він стоїть перед пішаком, а фігур, що могли б його прогнати, лишилося мало. Тут білий король d3 зупиняє захищеного пішака d4."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "2br2k1/pp3p1p/1q4p1/8/3p4/1P1N4/P3QPPP/2R3K1 b - - 1 1",
+      "highlights": [
+        "d3"
+      ],
+      "text": {
+        "en": "Remember: choose the blockader by its value. The cheaper the piece, the harder it is to chase away. A knight is the best, and in the endgame the king. Put the queen in front of a passed pawn only for a moment, until a minor piece can take over.",
+        "uk": "Запам'ятайте: обирайте блокувальника за ціною. Що дешевша фігура, то важче її прогнати. Найкращий — кінь, а в ендшпілі король. Ставте ферзя перед прохідним пішаком лише ненадовго, доки його не замінить легка фігура."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "text": {
+        "en": "Which piece is the best blockader of a passed pawn in the middlegame?",
+        "uk": "Яка фігура найкраще блокує прохідного пішака в мітельшпілі?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "A knight",
+            "uk": "Кінь"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "The queen",
+            "uk": "Ферзь"
+          }
+        },
+        {
+          "text": {
+            "en": "A rook",
+            "uk": "Тура"
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "Your queen blockades a passed pawn, and an enemy bishop attacks it. What follows?",
+        "uk": "Ваш ферзь блокує прохідного пішака, а ворожий слон нападає на нього. Що далі?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "The queen has to leave, and the pawn moves on: a cheaper blockader would have stayed",
+            "uk": "Ферзь мусить піти, і пішак іде далі: дешевший блокувальник лишився б"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "Nothing: the queen can simply stay",
+            "uk": "Нічого: ферзь може просто лишитися"
+          }
+        },
+        {
+          "text": {
+            "en": "The bishop is lost",
+            "uk": "Слона втрачено"
+          }
+        }
+      ]
+    }
+  ]
+}
