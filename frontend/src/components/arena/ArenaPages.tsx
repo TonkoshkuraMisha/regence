@@ -22,6 +22,7 @@ import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Bell, Flame, Pause, Swords, Trophy, Users} from 'lucide-react';
 import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
+import {arenaRuleKeys} from './arenaRules';
 import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
@@ -464,8 +465,15 @@ export function ArenaPage() {
             {/* The participants' chat comes right after the standings (owner request 13.12.2026). */}
             <div className={arena.match ? 'contents' : 'flex flex-col gap-4 min-w-0 xl:sticky xl:top-2'} data-testid="arena-side">
             {getToken() && !arena.match && <ArenaChat arenaId={id} live={arena.status !== 'finished'}/>}
-            <p className="text-sm text-boxwood/80" data-testid="arena-rules">{t(arena.format === 'match' ? 'arenas.matchRules' : arena.format === 'swiss' ? 'arenas.swissRules' : 'arenas.rules')}</p>
-            {arena.berserk && <p className="text-sm text-boxwood/80" data-testid="arena-berserk-rule">{t('arenas.berserkRule')}</p>}
+            {/* The rules as short points, not one paragraph (task 48.33, arenaRules.ts). */}
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70" data-testid="arena-rules">
+                <h2 className="font-bold text-amber-200 mb-2">{t('arenas.rulesTitle')}</h2>
+                <ul className="list-disc pl-5 space-y-1 text-sm text-boxwood/90">
+                    {arenaRuleKeys(arena.format, Boolean(arena.berserk)).map((key) => (
+                        <li key={key} data-testid={key === 'arenas.ruleItems.berserk' ? 'arena-berserk-rule' : undefined}>{t(key)}</li>
+                    ))}
+                </ul>
+            </section>
             {!arena.match && (arena.conferences ?? []).length > 0 && (
                 <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                     <h2 className="font-bold text-amber-200 mb-2 flex flex-wrap items-baseline justify-between gap-2">

@@ -1,6 +1,6 @@
 // Arenas (task 17.2): the list, joining, a pair search with a retry and a move to the board, a table with "fire", the lobby announcement.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
@@ -347,6 +347,11 @@ describe('berserk (33.3)', () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => current} as Response)));
         const view = routes('/arenas/3');
         expect(await screen.findByTestId('arena-berserk-rule')).toHaveTextContent('Berserk');
+        // The rules are a list of short points, the berserk one last (task 48.33).
+        const points = within(screen.getByTestId('arena-rules')).getAllByRole('listitem');
+        expect(points[0]).toHaveTextContent('Win: 2 points. Draw: 1.');
+        expect(points[points.length - 1]).toBe(screen.getByTestId('arena-berserk-rule'));
+        expect(points).toHaveLength(8);
         view.unmount();
 
         current = {...current, berserk: false};
