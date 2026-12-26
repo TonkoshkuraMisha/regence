@@ -147,8 +147,11 @@ def validate_start_fen(start_fen: str | None) -> str:
 
 
 def is_standard_start(board: chess.Board) -> bool:
-    """A game started from the ordinary setup (the board has no moves and the position is the starting one)."""
-    return board.root().fen() == STARTING_FEN
+    """
+    A game started from the ordinary setup (the board has no moves and the position is the starting one). A Fischer
+    game never is, even from setup No. 518: its castling is king takes rook, which a standard board refuses (task 48.35).
+    """
+    return not board.chess960 and board.root().fen() == STARTING_FEN
 
 
 # Game results stored by the database (the CHECK on games, imported_games, library_games, arena_games): White wins,

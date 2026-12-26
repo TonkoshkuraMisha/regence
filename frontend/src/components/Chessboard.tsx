@@ -21,12 +21,15 @@ import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {setGameInProgress} from '../services/releaseCheck';
 import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
-import {Chess} from 'chess.js';
+import {isChess960, newRules, rulesForFen} from './chessboard/rules';
+import type {GameVariant} from './chessboard/VariantPicker';
+import {chess960Call, newSetupPath} from '../services/chess960';
+import type {BoardRules} from './chessboard/rules';
 import type {Square} from 'chess.js';
 import {ListOrdered, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
 import {lazyWindow} from './ui/lazyWindow';
-import {NewGameDialog} from './chessboard/NewGameDialog';
+import {NewGameDialog, rememberOpponent} from './chessboard/NewGameDialog';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {GuestNotice} from './GuestNotice';
@@ -125,7 +128,6 @@ import {OwnChallengeCard} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
 import {BotsChooser, type BotsView} from './chessboard/BotsChooser';
-import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
 import {ladderApi} from '../services/ladder';
 import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
@@ -149,7 +151,6 @@ import {squareLabel} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
 import type {Translate} from '../services/a11y/speech';
 import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
-import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
@@ -162,6 +163,11 @@ const OUTCOME_SOUNDS: Record<GameOutcome | 'none', SoundEventType> = {none: 'dec
 
 // The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
 const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
+// The club ladder shows only on its own view of the New game window: a chunk of its own (task 48.35), which made room in
+// the board's first load for the Fischer rules every game may need at once.
+const LadderPanel = lazy(() => import('./chessboard/LadderPanel').then((m) => ({default: m.LadderPanel})));
+// The free board's tools show once the board tools are opened: a chunk of their own too (task 48.35).
+const SandboxTools = lazy(() => import('./chessboard/SandboxTools').then((m) => ({default: m.SandboxTools})));
 // The tournament beside an arena game (owner request 19.12.2026) and the way back to it after the game: one chunk of their
 // own, loaded only for an arena game - with the panel shown from the game's start, the button is there by its end.
 const ArenaGamePanel = lazy(() => import('./arena/ArenaGamePanel'));
@@ -209,15 +215,20 @@ export default function Chessboard() {
     const [spectatingGameId, setSpectatingGameId] = useState<number | null>(null);
     const [inviteColorPref, setInviteColorPref] = useState<ColorPref>('random');
     const [inviteOdds, setInviteOdds] = useState<OddsChoice>({kind: 'none', giver: 'me'});
-    const [inviteVariant, setInviteVariant] = useState<'standard' | 'chess960'>('standard');
+    const [inviteVariant, setInviteVariant] = useState<GameVariant>('standard');
+    // The variant of a new game against a historical bot (task 48.35): Chess960 starts from a random setup of the server's.
+    const [botVariant, setBotVariant] = useState<GameVariant>('standard');
+    // The Fischer setup number the player typed for a bot game (empty - a random one, services/chess960.newSetupPath).
+    const [botSetupNumber, setBotSetupNumber] = useState('');
     // Type of new games (a lobby challenge and an invitation by link) and the type of the game on the board.
     const [ratedChoice, setRatedChoice] = useState<boolean>(true);
     const [isRatedGame, setIsRatedGame] = useState<boolean>(true);
     // A bot game can be started from the position standing on the free board.
     const [startFromPosition, setStartFromPosition] = useState<boolean>(false);
 
-    // Live position of the game (chess.js) and its moves in detailed form (history({verbose: true})) change together.
-    const [game, setGame] = useState(new Chess());
+    // Live position of the game (chessboard/rules.ts: chess.js, or the Fischer rules of a 960 game) and its moves in
+    // detailed form (history({verbose: true})) change together.
+    const [game, setGame] = useState<BoardRules>(() => newRules(false));
     const [history, setHistory] = useState<any[]>([]);
     // Board square with keyboard focus (task 26.3) and the squares themselves, to move focus with the arrows.
     // Which position is on screen: -1 is live, -2 is the start of the game before the first move, otherwise the index of the ply in history
@@ -611,7 +622,7 @@ export default function Chessboard() {
 
     // Puts a position on the board as the live one, with no result and nothing pending: no selection, promotion window,
     // premove or status line. The one rule for a reset board, a take-back and a position loaded from FEN.
-    const showPosition = (position: Chess) => {
+    const showPosition = (position: BoardRules) => {
         putPosition(position);
         setGameOverResult(null);
         setDrawOfferStatus(null);
@@ -626,7 +637,7 @@ export default function Chessboard() {
 
     // Puts a position on the board as the live one with nothing pending (no selection, promotion window or premove), and
     // keeps the game's result and status line: the coach's take-back inside a running game; showPosition adds the reset.
-    const putPosition = (position: Chess) => {
+    const putPosition = (position: BoardRules) => {
         setGame(position);
         setHistory(position.history({verbose: true}));
         setViewIndex(-1);
@@ -734,7 +745,7 @@ export default function Chessboard() {
         exitBotGame();
         resetLowTimeWarning();
         setRatingInfo(null);
-        showPosition(new Chess());
+        showPosition(newRules(false));
     };
 
     // A new game started from the "New game" window right after a game against a human leaves that game first, as
@@ -832,7 +843,7 @@ export default function Chessboard() {
             square: squareId, selected: selectedSquare, promotionOpen: Boolean(pendingPromotion), turn: game.turn(),
             myColor, inGame: gameOnBoard, freeBoard: !opponentGame,
             pieceAt: (square) => game.get(square as Square), premovePieceAt: (square) => premoveView.get(square as never),
-            premoveSet: Boolean(premove), quickMove: boardPrefs.quickMove,
+            premoveSet: Boolean(premove), quickMove: boardPrefs.quickMove, chess960: isChess960(game),
         });
         switch (action.kind) {
             case 'closePromotion': setPendingPromotion(null); break;
@@ -873,6 +884,10 @@ export default function Chessboard() {
     // a message draft, the auxiliary board and settings are not reset when switching.
     const sideTabs = availableSideTabs(boardSituation);
     const gameRunning = Boolean(spectatingGameId) || (opponentGame && !gameOverResult);
+    // The same, read by an answer that arrives later (the Fischer setup request); and whether that request is on its way.
+    const gameRunningNow = useRef(false);
+    gameRunningNow.current = Boolean(gameRunning);
+    const fischerSetupPending = useRef(false);
     // The arena around the player's own arena game (hooks/useArenaGameView.ts): the tournament panel instead of the hall,
     // the places on the player bars, and whether this game's end takes the player back to the arena by itself.
     const arenaView = useArenaGameView({arenaId, gameId, finished: Boolean(gameOverResult), spectating: Boolean(spectatingGameId)});
@@ -961,6 +976,22 @@ export default function Chessboard() {
     const botStartFen = canStartFromPosition && startFromPosition ? sandboxFen : null;
 
     const handleStartBotGame = (botId: HistoricalBotId, colorPref: ColorPref) => {
+        if (botVariant === 'chess960') {
+            // A Fischer game: the server draws the setup (GET /chess960/new, X-FEN); the board keeps it in Shredder-FEN, which
+            // the bot routes read as a Fischer position. No odds and no custom position: the setup is the start.
+            // One setup request at a time; an answer that comes after another game began (a match found meanwhile) is
+            // dropped rather than replacing that game (review of task 48.35).
+            if (fischerSetupPending.current) return;
+            fischerSetupPending.current = true;
+            setActiveOdds(null);
+            chess960Call(newSetupPath(botSetupNumber))
+                .then((setup) => {
+                    if (!gameRunningNow.current) startHistoricalBotGame(botId, colorPref, newRules(true, setup.fen).fen());
+                })
+                .catch(showFailure())
+                .finally(() => { fischerSetupPending.current = false; });
+            return;
+        }
         const odds = botGameOdds(oddsChoice, botStartFen !== null);
         setActiveOdds(odds);
         startHistoricalBotGame(botId, colorPref, botStartFen, odds ? {odds} : {});
@@ -1072,6 +1103,16 @@ export default function Chessboard() {
         if (!gameRunning) newGameWindow.open();
     }, clearRouteIntent);
 
+    // Chess960 from the menu or the trainers (/play/960, task 48.35): the window opens at a historical bot with the
+    // Fischer variant chosen - the game is played on this board like any other.
+    useRouteIntent(routeIntent.chess960, () => {
+        if (gameRunning) return;
+        setBotVariant('chess960');
+        setBotsView('historical');
+        rememberOpponent('bot');
+        newGameWindow.open();
+    }, clearRouteIntent);
+
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
     useRouteIntent(routeIntent.analyzeFen, (analyzeFen) => {
         if (opponentGame) return NOT_NOW;
@@ -1117,7 +1158,7 @@ export default function Chessboard() {
     const handleLoadFen = (fen: string): string | null => {
         const error = validateFen(fen);
         if (error) return error;
-        showPosition(new Chess(fen.trim()));
+        showPosition(rulesForFen(fen.trim()));
         setStartFromPosition(true);
         playAudio('move');
         return null;
@@ -1365,13 +1406,15 @@ export default function Chessboard() {
                             onViewChange={setBotsView}
                             guest={guest}
                             ladder={(
-                                <LadderPanel
-                                    playDisabled={(!!gameId || !!activeBot) && !gameOverResult}
-                                    onStart={handleLadderStart}
-                                    control={controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds)}
-                                    onStartingChange={setLadderStarting}
-                                    lastOutcome={ladderOutcome}
-                                />
+                                <Suspense fallback={null}>
+                                    <LadderPanel
+                                        playDisabled={(!!gameId || !!activeBot) && !gameOverResult}
+                                        onStart={handleLadderStart}
+                                        control={controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds)}
+                                        onStartingChange={setLadderStarting}
+                                        lastOutcome={ladderOutcome}
+                                    />
+                                </Suspense>
                             )}
                             workshop={(
                                 <Suspense fallback={null}>
@@ -1405,6 +1448,10 @@ export default function Chessboard() {
                                     rivals={botRivals}
                                     odds={oddsChoice}
                                     onOddsChange={setOddsChoice}
+                                    variant={botVariant}
+                                    onVariantChange={setBotVariant}
+                                    setupNumber={botSetupNumber}
+                                    onSetupNumberChange={setBotSetupNumber}
                                 />
                             )}
                         />
@@ -1526,10 +1573,10 @@ export default function Chessboard() {
 
                                         {marks.target && (
                                             piece ? (
-                                                <div
+                                                <div data-move-target=""
                                                     className="absolute inset-0 rounded-full border-[5px] border-black/25 z-30 pointer-events-none m-1"/>
                                             ) : (
-                                                <div
+                                                <div data-move-target=""
                                                     className="w-3.5 h-3.5 rounded-full bg-black/25 z-30 pointer-events-none"/>
                                             )
                                         )}
@@ -1718,8 +1765,10 @@ export default function Chessboard() {
                     {boardToolsOpen && (
                         <div data-testid="board-tools" className="shrink-0 flex flex-col gap-2 bg-acacia-dark/60 p-2 rounded-lg">
                             {isSandbox && (
-                                <SandboxTools historyLength={history.length} hasCustomPosition={startFen !== null}
-                                              onLoadFen={handleLoadFen} onReset={handleResetSandbox}/>
+                                <Suspense fallback={null}>
+                                    <SandboxTools historyLength={history.length} hasCustomPosition={startFen !== null}
+                                                  onLoadFen={handleLoadFen} onReset={handleResetSandbox}/>
+                                </Suspense>
                             )}
                             <PositionWords board={boardState} blind={Boolean(blindVisible)}/>
                         </div>

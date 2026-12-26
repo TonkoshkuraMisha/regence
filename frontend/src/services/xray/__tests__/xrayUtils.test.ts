@@ -142,6 +142,13 @@ describe('square safety for a piece', () => {
     it('an empty square — nothing', () => {
         expect(destinationSafety(START, 'e4')).toEqual([]);
     });
+
+    it('a Fischer position (Shredder-FEN, task 48.35) is read too: its castling rights play no part', () => {
+        const fischer = 'rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w HAha - 0 1';
+        expect(gameFor(fischer, 'w')).not.toBeNull();
+        expect(gameFor(fischer, 'b')).not.toBeNull();
+        expect(destinationSafety(fischer, 'e2').map((s) => s.square).sort()).toEqual(['e3', 'e4']);
+    });
 });
 
 describe('full x-ray', () => {

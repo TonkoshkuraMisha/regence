@@ -76,10 +76,12 @@ describe('activePollStep (48.13 step 61)', () => {
 describe('matchSnapshotStep (48.13 step 58)', () => {
     const none = () => false;
 
-    it('ignores a snapshot without a game, and sends a Fischer Random game to its own page', () => {
+    it('ignores a snapshot without a game, and applies a Fischer Random game like any other (48.35)', () => {
         expect(matchSnapshotStep({}, null, 0, none)).toEqual({kind: 'ignore'});
         expect(matchSnapshotStep({game_id: 0}, null, 0, none)).toEqual({kind: 'ignore'});
-        expect(matchSnapshotStep({game_id: 3, variant: 'chess960'}, null, 0, none)).toEqual({kind: 'chess960'});
+        const fischer: Parameters<typeof matchSnapshotStep>[0] & {variant: string} = {game_id: 3, variant: 'chess960'};
+        expect(matchSnapshotStep(fischer, null, 0, none))
+            .toEqual({kind: 'apply', gameId: 3, version: 0, isNewMatch: true, keepBoard: false});
     });
 
     it('a new game applies fresh whatever its version, without asking about an unanswered move', () => {
