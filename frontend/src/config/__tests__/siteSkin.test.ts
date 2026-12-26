@@ -1,10 +1,11 @@
 // Site skins (owner decision 14.12.2026): "classic wood" - the palette before 13.12.2026 - is the default, "calm charcoal"
 // is a choice, saved in this browser and put on <html> as data-skin. jsdom computes no stylesheet, so the token values
 // are read from index.css itself: the @theme defaults must equal the classic block, and every skin must set the same
-// tokens, or a page would mix two skins.
+// tokens, or a page would mix two skins. The skins' chunk that a release removed reloads the page onto the new release
+// (task 39.176).
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {DEFAULT_SITE_SKIN, SITE_SKINS, applySiteSkin, getSavedSiteSkin} from '../siteSkin';
 
 const indexCss = readFileSync(resolve(__dirname, '../../index.css'), 'utf8');
@@ -194,5 +195,27 @@ describe('site skin palettes in index.css', () => {
         expect(calm.get('--color-acacia')).toBe('#241D17');
         expect(calm.get('--color-room')).toBe('#1A1612');
         expect(calm.get('--color-amber-500')).toBe('#C0923F');
+    });
+});
+
+describe('the skins chunk (task 39.176)', () => {
+    afterEach(() => {
+        vi.doUnmock('../../services/staleBundle');
+        vi.doUnmock('../../styles/siteSkinAssets');
+        vi.resetModules();
+    });
+
+    it('a chunk a release removed reloads the page onto the new release, and the next load asks again', async () => {
+        vi.resetModules();
+        const reload = vi.fn(() => true);
+        vi.doMock('../../services/staleBundle', () => ({reloadIfStaleChunk: reload}));
+        vi.doMock('../../styles/siteSkinAssets', () => {
+            throw new Error('Failed to fetch dynamically imported module: https://regence.club/assets/siteSkinAssets-x.js');
+        });
+        const {loadSkinStyles} = await import('../siteSkin');
+        await loadSkinStyles();
+        expect(reload).toHaveBeenCalledTimes(1);
+        await loadSkinStyles();   // a failed load is not kept: the chunk is asked for again
+        expect(reload).toHaveBeenCalledTimes(2);
     });
 });

@@ -2,8 +2,8 @@
 // An optional block loaded on demand (task 48.10, the "Club coach" cards after a game): nothing while its chunk downloads,
 // then the block; a chunk that fails to download leaves nothing in its place and the page around it stays - no error
 // screen, no failure window - while the failure is still reported (renderErrors); an import that gives no module (Vite's
-// preload helper once a reload onto a new release has started) shows nothing and reports nothing; an error in the
-// block's own code goes up to the page's error boundary as before; the next mount asks for the chunk anew.
+// preload helper if a listener prevents its error; none does since task 39.176) shows nothing and reports nothing; an
+// error in the block's own code goes up to the page's error boundary as before; the next mount asks for the chunk anew.
 
 import {Component} from 'react';
 import type {ReactNode} from 'react';
@@ -84,7 +84,7 @@ describe('lazyOptional: an optional block in a chunk of its own (task 48.10)', (
     });
 
     it('an import that gives no module (a reload onto a new release has started): nothing, no error screen, no report', async () => {
-        // Vite's preload helper resolves a failed import with undefined once a listener prevented its error (main.tsx).
+        // Vite's preload helper resolves a failed import with undefined if a listener prevents its error (none does now).
         // The import settles inside act, so React has rendered what follows from it before the checks.
         let give: (module: GreetingModule) => void = () => undefined;
         const Block = lazyOptional(() => new Promise<GreetingModule>((resolve) => {
