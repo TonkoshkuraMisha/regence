@@ -387,6 +387,42 @@ describe('PuzzleBoard: sounds', () => {
         expect(play).toHaveBeenCalledTimes(2);
         play.mockRestore();
     });
+
+    it('turning the sound on later does not replay the last move (a page passes sound={explorer.active})', async () => {
+        const {soundEngine} = await import('../../../services/soundEngine');
+        const play = vi.spyOn(soundEngine, 'play').mockImplementation(() => undefined);
+        const onMove = vi.fn();
+        const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+        const {rerender} = render(<PuzzleBoard fen={START} orientation="white" interactive onMove={onMove} sound={false}/>);
+        rerender(<PuzzleBoard fen={afterE4} orientation="white" interactive onMove={onMove} lastMove={{from: 'e2', to: 'e4'}}
+                              sound={false}/>);
+        rerender(<PuzzleBoard fen={afterE4} orientation="white" interactive onMove={onMove} lastMove={{from: 'e2', to: 'e4'}}/>);
+        expect(play).not.toHaveBeenCalled();
+        play.mockRestore();
+    });
+});
+
+describe('PuzzleBoard: the move read out to screen readers (task 49.6)', () => {
+    it('the move that led to the position is read out, with the sound off too; a board appearing or a new puzzle is not a move', () => {
+        setLanguage('en', {persist: false});
+        const onMove = vi.fn();
+        const announced = () => screen.getByTestId('move-announcer');
+        const {rerender} = render(<PuzzleBoard fen={START} orientation="white" interactive onMove={onMove}/>);
+        expect(announced()).toHaveTextContent(/^$/);
+        expect(announced()).toHaveAttribute('aria-live', 'polite');
+        const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+        rerender(<PuzzleBoard fen={afterE4} orientation="white" interactive onMove={onMove} lastMove={{from: 'e2', to: 'e4'}}
+                              sound={false}/>);
+        expect(announced()).toHaveTextContent('White: pawn e2 to e4');
+
+        rerender(<PuzzleBoard fen="4k3/8/8/8/8/8/8/4K2R w K - 0 1" orientation="white" interactive onMove={onMove}
+                              lastMove={{from: 'e2', to: 'e4'}}/>);
+        expect(announced()).toHaveTextContent(/^$/);   // a different puzzle, not a move
+
+        rerender(<PuzzleBoard fen="4k3/8/8/8/8/8/8/5RK1 b - - 1 1" orientation="white" interactive onMove={onMove}
+                              lastMove={{from: 'e1', to: 'g1'}}/>);
+        expect(announced()).toHaveTextContent('White: castles kingside');
+    });
 });
 
 describe('board from the keyboard (task 26.3)', () => {

@@ -90,5 +90,7 @@ describe('accessibility page', () => {
         expect(statement.reportBody.uk).toContain(`«${uk.nav.reportProblem}»`);
         expect(body(statement.works, 'contrast').en).toContain(`“${en.settings.siteSkins.contrast}”`);
         expect(body(statement.works, 'contrast').uk).toContain(`«${uk.settings.siteSkins.contrast}»`);
+        expect(body(statement.gaps, 'otherBoards').en).toContain(`“${en.coachMode.auxTitle}”`);
+        expect(body(statement.gaps, 'otherBoards').uk).toContain(`«${uk.coachMode.auxTitle}»`);
     });
 });

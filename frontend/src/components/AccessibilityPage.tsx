@@ -1,12 +1,13 @@
 // --- FILE: frontend/src/components/AccessibilityPage.tsx ---
 // "Accessibility" (task 49.6): the site's accessibility statement - the aim (WCAG 2.2 level AA, met in part), what works
 // (keyboard play, screen readers on the board of a game, blindfold play, contrast of the main text colours, state not by
-// colour alone, less motion, two languages), what does not yet (charts, the boards of puzzles, lessons and trainers,
-// small coloured text, mouse-only actions) and how to report a barrier ("Report a problem" in the settings menu,
+// colour alone, less motion, two languages), what does not yet (charts, the analysis board, Chess960 castling, the board
+// puzzles of the trainers, small coloured text, mouse-only actions) and how to report a barrier ("Report a problem" in the settings menu,
 // components/ReportProblem). The text is content/accessibilityStatement.json, in both languages: content of this lazily
 // loaded page, not the shared catalogue every page loads first (the first-load budget of task 36.6, as the glossary keeps
 // its texts). Each claim describes the code as it is: useBoardKeyboard.ts and useMoveNavigationKeys.ts (keyboard),
-// MoveAnnouncer and PositionWords of chessboard/BoardSpeech.tsx on Chessboard.tsx, MoveAnnouncer on GameViewer.tsx and
+// MoveAnnouncer and PositionWords of chessboard/BoardSpeech.tsx on Chessboard.tsx, MoveAnnouncer on GameViewer.tsx and on
+// puzzles/PuzzleBoard.tsx (with its squareLabel names; Chess960 reaches it without castling rights: chess960/fen.ts) and
 // the spoken verdict of ui/AnswerMark (screen readers), BlindfoldPanel, the skin contrast tests (config/siteSkin.ts: the
 // main text tokens), ui/AnswerMark and CoachArrowsOverlay (not by colour alone), the prefers-reduced-motion rule of
 // index.css. When one of them changes, change the statement and its review date (reviewed in the JSON). Open without
