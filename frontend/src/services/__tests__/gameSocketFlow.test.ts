@@ -6,7 +6,9 @@
 // network coming back (connectionBack), and a new socket a test keeps opens at once, as a working server's does.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {gameSocket, HALF_OPEN_MS, LOBBY_ACTION_MAX_AGE_MS, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
+import {
+    gameSocket, HALF_OPEN_MS, LOBBY_ACTION_MAX_AGE_MS, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS, WS_OPEN_TIMEOUT_MS,
+} from '../gameSocket';
 import {ACTION_EXPIRED_EVENT, CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
 import {PROTOCOL_VERSION} from '../wsProtocol';
@@ -144,6 +146,47 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         window.dispatchEvent(new Event('online'));
         expect(states.slice(-2)).toEqual(['offline', 'online']);
         gameSocket.off(CONNECTION_STATE_EVENT, onState);
+    });
+
+    it('a hung handshake shows the connection lost until the next socket opens (task 39.186)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        FakeWebSocket.instances[0].open();                   // online
+        gameSocket.disconnect();                             // signed out and in again: the new handshake hangs
+        const states: string[] = [];
+        const onState = (data: {state: string}) => states.push(data.state);
+        gameSocket.on(CONNECTION_STATE_EVENT, onState);
+        gameSocket.connect('jwt');
+        await flush();
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS);
+        expect(states).toEqual(['reconnecting']);
+        await vi.advanceTimersByTimeAsync(1_500);            // the reconnect pause (Math.random is 1)
+        FakeWebSocket.instances[FakeWebSocket.instances.length - 1].open();
+        expect(states).toEqual(['reconnecting', 'online']);
+        gameSocket.off(CONNECTION_STATE_EVENT, onState);
+    });
+
+    it('handshakes that hang in a row are replaced after a growing pause, as refused attempts are (task 39.186)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        FakeWebSocket.instances[0].close = () => {
+            throw new Error('a handshake this stuck refuses even the close');
+        };
+        window.dispatchEvent(new Event('online'));           // the browser is back: connect() leaves a connecting socket
+        await flush();
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        // Math.random is 1: each pause is exactly 1.5 s, doubled for every failure in a row.
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS + 1_499);
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS + 2_999);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(FakeWebSocket.instances).toHaveLength(3);
+        FakeWebSocket.instances[2].open();
     });
 
     it('a message goes to subscribers by event name and to the "*" subscriber; after off — it does not arrive', async () => {
