@@ -11,8 +11,10 @@
 // * "below" is what stands under the board in its own column: walking up from the board, every column-direction
 //   ancestor adds the later siblings (with the gap) and its bottom padding, until the first row-direction ancestor (the
 //   column ends there; side panels are beside the board, not under it). If the walk reaches the scroller without a row
-//   ancestor (a phone or tablet layout where panels are stacked under the board), only the board's own parent counts:
-//   the stacked panels are the rest of the page and may scroll.
+//   ancestor (a phone or tablet layout where panels are stacked under the board), only the board's own column counts:
+//   its first ancestor that holds more than the board - a wrapper around the board alone, such as the room of
+//   hooks/useBoardRoom.ts, is passed with its padding (task 39.187) - while the stacked panels further down are the rest
+//   of the page and may scroll.
 // Re-measured on window resize and whenever the board's ancestors change size.
 
 import {useLayoutEffect, useState} from 'react';
@@ -52,16 +54,27 @@ function isColumn(style: CSSStyleDeclaration): boolean {
     return true;
 }
 
+/** Height an element takes in the flow: 0 for a hidden one and for an overlay (absolute or fixed). */
+function flowHeight(el: Element): number {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.position === 'absolute' || style.position === 'fixed') return 0;
+    return el.getBoundingClientRect().height;
+}
+
 /** Height of the in-flow siblings after `node` (with the gap between them). */
 function siblingsBelow(node: Element, gap: number): number {
     let total = 0;
     for (let sib = node.nextElementSibling; sib; sib = sib.nextElementSibling) {
-        const style = getComputedStyle(sib);
-        if (style.display === 'none' || style.position === 'absolute' || style.position === 'fixed') continue;
-        const height = sib.getBoundingClientRect().height;
+        const height = flowHeight(sib);
         if (height > 0) total += height + gap;
     }
     return total;
+}
+
+/** Whether `node` is all its parent holds in the flow: the parent is then a wrapper around it, not a column with more. */
+function aloneInParent(node: Element): boolean {
+    const parent = node.parentElement;
+    return parent !== null && Array.from(parent.children).every((child) => child === node || flowHeight(child) === 0);
 }
 
 /** Measures the page around `board` (see the module description). */
@@ -71,7 +84,10 @@ export function measureBoard(board: HTMLElement): BoardFitLayout {
     const scrollerEl = scroller && scroller !== document.body ? scroller : null;
 
     let below = 0;
-    let parentOnly = 0;
+    // The board's own column, for a layout without a row: the wrappers around the board alone and the first parent
+    // that holds more.
+    let ownColumn = 0;
+    let ownColumnFound = false;
     let reachedRow = false;
     for (let node: Element = board; node.parentElement && node.parentElement !== scrollerEl; node = node.parentElement) {
         const parent = node.parentElement;
@@ -81,10 +97,13 @@ export function measureBoard(board: HTMLElement): BoardFitLayout {
             break;
         }
         const add = siblingsBelow(node, px(style.rowGap)) + px(style.paddingBottom) + px(style.borderBottomWidth);
-        if (node === board) parentOnly = add;
+        if (!ownColumnFound) {
+            ownColumn += add;
+            ownColumnFound = !aloneInParent(node);
+        }
         below += add;
     }
-    if (!reachedRow) below = parentOnly;
+    if (!reachedRow) below = ownColumn;
 
     const scrollTop = scrollerEl ? scrollerEl.scrollTop : window.scrollY;
     let limitBottom = window.innerHeight;
