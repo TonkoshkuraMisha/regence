@@ -23,6 +23,7 @@ import {ReservedSlot} from '../ReservedSlot';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
 import {letterColor} from '../chessboard/boardUtils';
+import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 
 /** Questions in one QuizGame attempt; 10 points for a correct answer. */
 export const QUIZ_ROUNDS = 10;
@@ -169,7 +170,9 @@ export function QuizGame({kind, seed, onFinish}: Omit<TrainerGameProps, 'level'>
                         : o.id === quiz.answer ? 'bg-emerald-800 border-emerald-400' : o.id === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
                     return (
                         <button key={o.id} type="button" onClick={() => answer(o.id)} data-testid={`quiz-option-${o.id}`}
-                                className={`px-4 py-2 rounded-lg border font-bold ${tone}`}>{label(o.label)}</button>
+                                className={`px-4 py-2 rounded-lg border font-bold ${tone}`}>
+                            <AnswerMark verdict={verdictOf(o.id, quiz.answer, picked)}/>{label(o.label)}
+                        </button>
                     );
                 })}
             </div>

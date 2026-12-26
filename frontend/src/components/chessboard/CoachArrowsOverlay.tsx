@@ -1,5 +1,7 @@
 // --- FILE: frontend/src/components/chessboard/CoachArrowsOverlay.tsx ---
-// Coach arrows over the board: green is the best move, red is the opponent's threat, blue is the idea of a move. The arrows and
+// Coach arrows over the board: green is the best move, red is the opponent's threat, blue is the idea of a move. The kinds also
+// differ by their line (task 49.6, colour blindness): the best move is solid, the threat dashed, the idea dotted, and the
+// legend (coachMode.legend, CoachPanel.tsx) names both the colour and the line, so red and green need not be told apart. The arrows and
 // squares to highlight are sent by the server in the coach response (the coach field of the /analysis/check-move, /analysis/hint
 // responses and the game review); coachArrows and coachHighlights (services/coach.ts) extract them from the response.
 
@@ -10,6 +12,17 @@ export const COACH_ARROW_COLORS: Record<CoachArrowKind, string> = {
     best: 'rgba(16, 185, 129, 0.88)',
     threat: 'rgba(244, 63, 94, 0.88)',
     idea: 'rgba(56, 189, 248, 0.88)',
+};
+
+/**
+ * Arrow line by its kind (SVG stroke-dasharray in the board's 0..100 units, undefined: solid). The round caps add half the
+ * stroke width (2.1) to each end of every dash, so a gap shows 2.1 narrower than written: the threat's '2.6 3.8' reads as
+ * dashes of 4.7 with gaps of 1.7, visible on a phone-size board too, and the idea's zero-length dashes draw as dots.
+ */
+export const COACH_ARROW_DASHES: Record<CoachArrowKind, string | undefined> = {
+    best: undefined,
+    threat: '2.6 3.8',
+    idea: '0 3.4',
 };
 
 /**
@@ -66,6 +79,7 @@ export function CoachArrowsOverlay({arrows, highlights = [], flipped, idPrefix =
                           data-testid={`coach-arrow-${arrow.kind}`}
                           x1={start.x} y1={start.y} x2={end.x} y2={end.y}
                           stroke={COACH_ARROW_COLORS[arrow.kind]} strokeWidth="2.1" strokeLinecap="round"
+                          strokeDasharray={COACH_ARROW_DASHES[arrow.kind]}
                           markerEnd={`url(#${idPrefix}-arrowhead-${arrow.kind})`}/>
                 );
             })}

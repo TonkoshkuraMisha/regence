@@ -154,6 +154,9 @@ describe('"Don\'t blunder"', () => {
         expect(screen.getByTestId('defense-outcome').textContent).toBe('This move loses.');
         expect(screen.getByTestId('defense-choice-f1c4').className).toContain('emerald');
         expect(screen.getByTestId('defense-choice-f3e5').className).toContain('rose');
+        // Besides the colour, a tick on the move that holds and a cross on the losing pick (task 49.6).
+        expect(screen.getByTestId('defense-choice-f1c4').querySelector('[data-testid="answer-mark-right"]')).not.toBeNull();
+        expect(screen.getByTestId('defense-choice-f3e5').querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
         expect(screen.getByTestId('defense-refutation-f3e5').textContent).toBe('After ♘xe5 your opponent replies ♞xe5.');
 
         // Review on the board (task B.3): the refutation step by step with an arrow for the next move.

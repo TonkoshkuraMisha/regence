@@ -159,6 +159,9 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 
 - Move by clicking or dragging. **Premoves** are allowed. The whole board works from the **keyboard**: Tab to the
   board, arrows to move between squares, Enter or Space to pick a square.
+- **Not by colour alone:** right and wrong answers in lessons, quizzes and trainers carry a tick or a cross besides
+  green and red, and the coach's arrows differ by line as well as colour - the best move solid, the opponent's threat
+  dashed, the idea dotted.
 - **← → ↑ ↓ / Home / End** page through the moves of the game.
 - **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
 - **Against a bot**: **Abort game** until your first move in any bot game - casual, ladder or tournament - it is not

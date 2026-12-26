@@ -23,7 +23,7 @@
 // up: the screen after an arena game, task 48.23; the shot is taken --wait ms after the end), --arena (the game belongs to a
 // running arena and goes on: the tournament beside the board, owner request 19.12.2026; with --arena-over too the arena
 // page GET /arenas/3 answers with a table, the player's score against the opponent and a chat), --path (default "/": another
-// page opened during the live game), --click (data-testids clicked in order before the shot, comma-separated), --idle (no live game: the hall as a
+// page opened during the live game), --click (data-testids clicked in order before the shot, comma-separated; cell:<square> clicks that square of a trainer's grid), --idle (no live game: the hall as a
 // player sees it between games), --in-arena (the player is in a running arena), --hall (a busy hall: the activity
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
 // running arena, whose page is --path /arenas/42 with house bots among the players, the data of /arenas, /conferences,
@@ -368,9 +368,11 @@ for (const move of opt.moves.split(',').filter(Boolean)) {
         await page.waitForTimeout(300);
     }
 }
-// --click <data-testid>[,<data-testid>...]: clicks before the shot, in order (an open menu, a dialog and its steps).
-for (const testId of opt.click.split(',').filter(Boolean)) {
-    await page.getByTestId(testId).click();
+// --click <data-testid>[,<data-testid>...]: clicks before the shot, in order (an open menu, a dialog and its steps). An item
+// cell:<square> clicks a square of a trainer's grid ([data-cell], the board puzzles of components/trainers: task 49.6).
+for (const item of opt.click.split(',').filter(Boolean)) {
+    const target = item.startsWith('cell:') ? page.locator(`[data-cell="${item.slice('cell:'.length)}"]`).first() : page.getByTestId(item);
+    await target.click();
     await page.waitForTimeout(300);
 }
 await page.waitForTimeout(Number(opt.wait));
