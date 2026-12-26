@@ -163,6 +163,9 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 - **Not by colour alone:** right and wrong answers in lessons, quizzes and trainers carry a tick or a cross besides
   green and red, and the coach's arrows differ by line as well as colour - the best move solid, the opponent's threat
   dashed, the idea dotted.
+- **Screen readers:** the board of a game names every square with its piece and reads every move out; the game viewer
+  reads each move as you page through it; a marked answer says "right answer" or "wrong answer". What works and what
+  does not yet is on the **Accessibility** page (`/accessibility`, linked from About and Help).
 - **← → ↑ ↓ / Home / End** page through the moves of the game.
 - **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
 - **Against a bot**: **Abort game** until your first move in any bot game - casual, ladder or tournament - it is not

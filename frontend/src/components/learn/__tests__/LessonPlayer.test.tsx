@@ -101,7 +101,8 @@ describe('LessonPlayer', () => {
         fireEvent.click(screen.getByRole('button', {name: 'The knight threatened checkmate.'}));
         expect(screen.getByTestId('lesson-feedback')).toHaveTextContent('No mate here');
         // Not by colour alone (task 49.6): the wrong pick and the feedback carry a cross, the right answer a tick.
-        expect(screen.getByRole('button', {name: 'The knight threatened checkmate.'}).querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
+        // The picked option's name now starts with the spoken verdict ("Wrong answer: ...").
+        expect(screen.getByRole('button', {name: /^Wrong answer:\s?The knight threatened checkmate\.$/}).querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
         expect(screen.getByTestId('lesson-feedback').querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
         expect(screen.getByRole('button', {name: 'Next'})).toBeDisabled();
         fireEvent.click(screen.getByRole('button', {name: /The check forced the king to move/}));

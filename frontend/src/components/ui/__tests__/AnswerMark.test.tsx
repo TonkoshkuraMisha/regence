@@ -17,6 +17,13 @@ describe('verdictOf', () => {
 });
 
 describe('AnswerMark', () => {
+    it('a screen reader hears the verdict in words, as part of the button\'s name', () => {
+        render(<button type="button"><AnswerMark verdict="right"/>Catches it</button>);
+        // A browser puts a space after the hidden phrase (the sr-only span is absolutely positioned, so not inline);
+        // jsdom loads no CSS and joins the two without it.
+        expect(screen.getByRole('button', {name: /^Right answer:\s?Catches it$/})).toBeInTheDocument();
+    });
+
     it('a tick or a cross, aria-hidden; nothing for a null verdict', () => {
         const {container, rerender} = render(<AnswerMark verdict="right"/>);
         expect(screen.getByTestId('answer-mark-right')).toHaveTextContent(VERDICT_GLYPH.right);

@@ -1,11 +1,12 @@
 // --- FILE: frontend/src/components/AccessibilityPage.tsx ---
 // "Accessibility" (task 49.6): the site's accessibility statement - the aim (WCAG 2.2 level AA, met in part), what works
 // (keyboard play, screen readers on the board of a game, blindfold play, contrast of the main text colours, state not by
-// colour alone, less motion, two languages), what does not yet (charts, other boards, small coloured text, a verdict on
-// answer buttons, mouse-only actions) and how to report a barrier ("Report a problem" in the settings menu,
+// colour alone, less motion, two languages), what does not yet (charts, the boards of puzzles, lessons and trainers,
+// small coloured text, mouse-only actions) and how to report a barrier ("Report a problem" in the settings menu,
 // components/ReportProblem). The text is the `accessibility.*` keys of the i18n catalogs; each claim describes the code
 // as it is: useBoardKeyboard.ts and useMoveNavigationKeys.ts (keyboard), MoveAnnouncer and PositionWords of
-// chessboard/BoardSpeech.tsx, mounted on Chessboard.tsx only (screen readers), BlindfoldPanel, the skin contrast tests
+// chessboard/BoardSpeech.tsx on Chessboard.tsx, MoveAnnouncer on GameViewer.tsx and the spoken verdict of ui/AnswerMark
+// (screen readers), BlindfoldPanel, the skin contrast tests
 // (config/siteSkin.ts: the main text tokens), ui/AnswerMark and CoachArrowsOverlay (not by colour alone), the
 // prefers-reduced-motion rule of index.css. When one of them changes, change the statement and its review date
 // (accessibility.reviewed). Open without sign-in; linked from "About" and "Help". Route is App.tsx.
@@ -18,7 +19,7 @@ import type {MessageKey} from '../i18n';
 /** What works today: each item is accessibility.works.<item>, a heading and its text. */
 const WORKS = ['keyboard', 'screenReader', 'blindfold', 'contrast', 'colour', 'motion', 'languages'] as const;
 /** Known gaps, in the same form: accessibility.gaps.<item>. */
-const GAPS = ['charts', 'otherBoards', 'secondaryText', 'verdict', 'pointer'] as const;
+const GAPS = ['charts', 'otherBoards', 'secondaryText', 'pointer'] as const;
 
 export function AccessibilityPage() {
     const {t} = useI18n();

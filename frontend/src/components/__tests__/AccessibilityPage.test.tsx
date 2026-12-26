@@ -9,7 +9,7 @@ import {en} from '../../i18n/messages/en';
 import {uk} from '../../i18n/messages/uk';
 
 const WORKS = ['keyboard', 'screenReader', 'blindfold', 'contrast', 'colour', 'motion', 'languages'];
-const GAPS = ['charts', 'otherBoards', 'secondaryText', 'verdict', 'pointer'];
+const GAPS = ['charts', 'otherBoards', 'secondaryText', 'pointer'];
 
 describe('accessibility page', () => {
     it('lists what works and what does not yet, how to report, the review date and the links back', () => {
