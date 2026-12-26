@@ -1449,6 +1449,34 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 26.12.2026 - A wrapper added for one measurement changes every measurement that walks the DOM. The board's room
+  (task 39.180) put the board alone in a new wrapper so its width could be measured on whole device pixels, and the
+  height fit, which counts what stands under the board in the board's own parent on a layout without a row, then
+  counted that wrapper: nothing under the board. The memory trainer's palette and "Check" button and the coordinate
+  trainer's answers ended below the window (cold audit 26.12, task 39.187). The fit's tests model each layout by
+  hand, and none had the new wrapper. The rule that should have caught it: "never worse than before" (`CLAUDE.md` 5.9)
+  - a structural change around a measured element needs its before/after pair on every page that measures it, low
+  windows included. The fit now passes a wrapper around the board alone (an overlay in it does not count). Guard:
+  `frontend/src/components/chessboard/__tests__/useBoardHeightFit.test.ts`.
+- 26.12.2026 - Every wait for the network has a limit, the connection's own steps included. The game socket had a
+  limit for its ticket request (task 39.28) and a watchdog for a silent open socket (task 43.13), but none for the
+  handshake between them: a socket lost in a network switch right after its ticket stayed connecting until the
+  browser gave up, for minutes, while the browser's online event and the watchdog left it alone and a queued move
+  waited on the player's clock (cold audit 26.12, task 39.186). The rule that should have caught it: "time is a test
+  input" (`CLAUDE.md` 5.4) - every lifetime is tested past its end, and the connecting state had no lifetime to test.
+  A socket still connecting 10 s after its ticket is now given up and replaced like a refused one. Guard:
+  `frontend/src/services/__tests__/gameSocketResend.test.ts`, `frontend/src/services/__tests__/gameSocketFlow.test.ts`.
+- 26.12.2026 - A board that shows a move before the server answers needs a way back for every refusal, not only for
+  the refusals that carry a position. A refusal with a position took the move back; a failure of the server's handler
+  (`internal_error`, `db_busy`, a move refused right after a Redis loss) carries none, the socket had already
+  forgotten the move, and the poll saw the same version, so the board showed the opponent to move while the server
+  ran the player's clock (cold audit 26.12, task 39.185). The rule that should have caught it: "no lost moves" from
+  the engineering standard, with "client codes used against their meaning" from the ten bug classes - every answer to
+  a move must say what happens to the move on the board. The tab that sent the move now returns to the last position
+  the server gave it, and the next poll shows the move if it went in after all. Guard:
+  `frontend/src/components/chessboard/__tests__/serverRefusal.test.ts`,
+  `frontend/src/components/chessboard/__tests__/useGameSocket.test.tsx`,
+  `frontend/src/services/__tests__/gameSocketResend.test.ts`.
 - 26.12.2026 - Two writers of one table never derive their keys by rules that can meet. The endgame trainer saved an
   exercise's progress as the lesson record `endgame-<id>`, and four School lessons had exactly those ids (Lucena, the
   wrong bishop, bishop against knight, rook against pawn), so each wrote the other's row: a passed lesson marked the
