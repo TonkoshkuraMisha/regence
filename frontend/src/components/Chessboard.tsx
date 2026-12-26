@@ -30,9 +30,6 @@ import {ListOrdered, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide
 import {Button, SegmentedControl} from './ui';
 import {lazyWindow} from './ui/lazyWindow';
 import {NewGameDialog, rememberOpponent} from './chessboard/NewGameDialog';
-import {CorrespondenceControls} from './chessboard/CorrespondenceControls';
-import {CorrespondenceSide} from './chessboard/CorrespondenceSide';
-import {SimulBoards} from './chessboard/SimulBoards';
 import {useCorrespondenceGame} from './chessboard/hooks/useCorrespondenceGame';
 import {rulesOfCorrespondence} from './chessboard/correspondenceGame';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
@@ -127,7 +124,6 @@ import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
 import {GameControlsPanel, type RematchStatus} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
-import {ActivityCalendar} from './profile/ActivityCalendar';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
 import {OwnChallengeCard} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
@@ -173,6 +169,13 @@ const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop'
 const LadderPanel = lazy(() => import('./chessboard/LadderPanel').then((m) => ({default: m.LadderPanel})));
 // The free board's tools show once the board tools are opened: a chunk of their own too (task 48.35).
 const SandboxTools = lazy(() => import('./chessboard/SandboxTools').then((m) => ({default: m.SandboxTools})));
+// A correspondence game's controls and card and a simul's boards (task 48.36): chunks of their own, read only when such a
+// game is on the board.
+const CorrespondenceControls = lazy(() => import('./chessboard/CorrespondenceControls').then((m) => ({default: m.CorrespondenceControls})));
+const CorrespondenceSide = lazy(() => import('./chessboard/CorrespondenceSide').then((m) => ({default: m.CorrespondenceSide})));
+const SimulBoards = lazy(() => import('./chessboard/SimulBoards').then((m) => ({default: m.SimulBoards})));
+// The hall's activity calendar waits for its own data anyway: its code comes in a chunk of its own too (task 48.36).
+const ActivityCalendar = lazy(() => import('./profile/ActivityCalendar').then((m) => ({default: m.ActivityCalendar})));
 // The tournament beside an arena game (owner request 19.12.2026) and the way back to it after the game: one chunk of their
 // own, loaded only for an arena game - with the panel shown from the game's start, the button is there by its end.
 const ArenaGamePanel = lazy(() => import('./arena/ArenaGamePanel'));
@@ -1265,7 +1268,8 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
         />
     );
 
-    const controlsPanel = inCorrespondence ? <CorrespondenceControls game={correspondence}/> : liveControlsPanel;
+    const controlsPanel = inCorrespondence
+        ? <Suspense fallback={null}><CorrespondenceControls game={correspondence}/></Suspense> : liveControlsPanel;
 
     // Player bars: the side at the top of the board and the side at the bottom; their place depends on barsBeside. A
     // correspondence game names its players and has no clock (its deadline is in CorrespondenceControls).
@@ -1328,7 +1332,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
                 />
 
                 {/* A correspondence game shows its own card here instead of the hall (task 48.36). */}
-                {inCorrespondence ? (
+                {inCorrespondence ? (<Suspense fallback={null}>
                     <CorrespondenceSide view={correspondenceView}>
                         {/* A simul board: the simul's other boards live beside ours (owner request 26.12.2026). */}
                         {correspondenceView?.simul_id && correspondenceId !== null && (
@@ -1336,7 +1340,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
                                          shownFen={correspondenceView.fen} onCurrentMoved={correspondence.reload}/>
                         )}
                     </CorrespondenceSide>
-                ) : (<>
+                </Suspense>) : (<>
 
                 <Button variant="primary" size="lg" icon={<Swords size={18}/>} onClick={newGameWindow.open}
                         disabled={gameRunning} data-testid="new-game-open" className="w-full shrink-0">
@@ -1354,8 +1358,10 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
                     arena game, when the column serves the tournament (owner request 19.12.2026). */}
                 {!guest && currentUsername && !gameRunning && !isSearching && !challengeSent && !arenaPanelShown && (
                     <div className="order-last xl:order-none" data-testid="hall-activity">
-                        <ActivityCalendar key={sessionStats.wins + sessionStats.losses + sessionStats.draws}
-                                          username={currentUsername} compact/>
+                        <Suspense fallback={null}>
+                            <ActivityCalendar key={sessionStats.wins + sessionStats.losses + sessionStats.draws}
+                                              username={currentUsername} compact/>
+                        </Suspense>
                     </div>
                 )}
 

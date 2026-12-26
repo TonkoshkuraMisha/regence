@@ -9,9 +9,8 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {correspondenceApi} from '../../../services/correspondence';
 import type {CorrespondenceGame} from '../../../services/correspondence';
-import {errorMessage} from '../../../services/apiErrors';
+import {errorMessage, loadFailure} from '../../../services/apiErrors';
 import {everyWhileVisible} from '../../../hooks/useTick';
-import {loadFailure} from '../../ui/LoadFailed';
 import type {UiMessage} from '../../../i18n';
 import {CORRESPONDENCE_POLL_MS, newerCorrespondenceView} from '../correspondenceGame';
 

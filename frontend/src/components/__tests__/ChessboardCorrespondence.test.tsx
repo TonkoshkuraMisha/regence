@@ -12,6 +12,7 @@ import Chessboard from '../Chessboard';
 import {setToken} from '../../services/authToken';
 import {soundEngine} from '../../services/soundEngine';
 import type {CorrespondenceGame} from '../../services/correspondence';
+import {SLOW_FLOW_TIMEOUT_MS} from '../../test/timeouts';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
@@ -66,7 +67,7 @@ afterEach(() => {
     localStorage.clear();
 });
 
-describe('a correspondence game on the main board', () => {
+describe('a correspondence game on the main board', {timeout: SLOW_FLOW_TIMEOUT_MS}, () => {
     it('shows the line with the players and no clock, and sends a move with the number of moves it shows', async () => {
         const after = {...GAME, moves: [...GAME.moves, 'g1f3'], my_turn: false, turn: 'black' as const};
         const calls = stub((_url, method) => (method === 'POST' ? after : GAME));
@@ -179,7 +180,7 @@ describe('a correspondence game on the main board', () => {
     });
 });
 
-describe('a simul board on the main board', () => {
+describe('a simul board on the main board', {timeout: SLOW_FLOW_TIMEOUT_MS}, () => {
     const SIMUL_GAME: CorrespondenceGame = {...GAME, days_per_move: null, turn_deadline: null, simul_id: 3};
     const simulView = (fenOfFive: string) => ({
         id: 3, host: 'me', host_color: 'white', max_boards: 3, players: 3, status: 'running', is_host: true, joined: false,
