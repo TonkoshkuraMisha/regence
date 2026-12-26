@@ -71,7 +71,7 @@ import {CoachPanel} from './chessboard/CoachPanel';
 import {CoachArrowsOverlay} from './chessboard/CoachArrowsOverlay';
 import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
 import {coachArrows, coachHighlights} from '../services/coach';
-import {XrayOverlay} from './xray/XrayOverlay';
+import {preloadXrayOverlay, XrayOverlay} from './xray/lazyXrayOverlay';
 import {XrayPanel} from './xray/XrayPanel';
 import {useXraySettings} from './xray/useXraySettings';
 import {GameSummaryPanel, preloadCoachCards} from './chessboard/GameSummaryPanel';
@@ -433,6 +433,11 @@ export default function Chessboard() {
     useEffect(() => {
         if (playsGame) preloadCoachCards();
     }, [playsGame]);
+    // The X-ray layer is a chunk of its own too (task 48.10, xray/lazyXrayOverlay.ts): fetched as soon as a mode is on.
+    const xrayOn = xray.modes.size > 0;
+    useEffect(() => {
+        if (xrayOn) preloadXrayOverlay();
+    }, [xrayOn]);
 
     const {
         arenaId, earlyDrawPlies, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
