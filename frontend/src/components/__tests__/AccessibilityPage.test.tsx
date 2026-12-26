@@ -30,6 +30,12 @@ describe('accessibility page', () => {
         expect(uk.accessibility.works.screenReaderBody).toContain(`«${uk.a11y.describe}»`);
         expect(en.accessibility.works.blindfoldBody).toContain(`“${en.blindfold.levels.full}”`);
         expect(uk.accessibility.works.blindfoldBody).toContain(`«${uk.blindfold.levels.full}»`);
+        expect(en.accessibility.works.blindfoldBody).toContain(`“${en.blindfold.levels.own}”`);
+        expect(uk.accessibility.works.blindfoldBody).toContain(`«${uk.blindfold.levels.own}»`);
+        // The peek button reads "Peek (3 s)": the statement quotes its word without the time.
+        const peekWord = (label: string) => label.replace(/\s*\(.*\)$/, '');
+        expect(en.accessibility.works.blindfoldBody).toContain(`“${peekWord(en.blindfold.peek)}”`);
+        expect(uk.accessibility.works.blindfoldBody).toContain(`«${peekWord(uk.blindfold.peek)}»`);
         expect(en.accessibility.reportBody).toContain(`“${en.nav.reportProblem}”`);
         expect(uk.accessibility.reportBody).toContain(`«${uk.nav.reportProblem}»`);
         expect(en.accessibility.works.contrastBody).toContain(`“${en.settings.siteSkins.contrast}”`);
