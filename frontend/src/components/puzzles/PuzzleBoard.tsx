@@ -425,7 +425,7 @@ export function PuzzleBoard({
                     </div>
                 </div>
             )}
-            <MoveAnnouncer lastMove={shown.move}/>
+            <MoveAnnouncer lastMove={shown.move} testId="puzzle-move-announcer"/>
         </div>
         </div>
     );

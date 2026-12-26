@@ -2,6 +2,7 @@
 // promotion with a piece choice, with a capture), prohibitions (an opponent's piece, a pin, check, not your turn, a non-interactive
 // board), cancelling and re-selecting, a position change mid-move, Black's orientation, the square-pick mode (13.6).
 
+import {StrictMode} from 'react';
 import {act, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {PuzzleBoard} from '../PuzzleBoard';
@@ -406,7 +407,7 @@ describe('PuzzleBoard: the move read out to screen readers (task 49.6)', () => {
     it('the move that led to the position is read out, with the sound off too; a board appearing or a new puzzle is not a move', () => {
         setLanguage('en', {persist: false});
         const onMove = vi.fn();
-        const announced = () => screen.getByTestId('move-announcer');
+        const announced = () => screen.getByTestId('puzzle-move-announcer');
         const {rerender} = render(<PuzzleBoard fen={START} orientation="white" interactive onMove={onMove}/>);
         expect(announced()).toHaveTextContent(/^$/);
         expect(announced()).toHaveAttribute('aria-live', 'polite');
@@ -422,6 +423,35 @@ describe('PuzzleBoard: the move read out to screen readers (task 49.6)', () => {
         rerender(<PuzzleBoard fen="4k3/8/8/8/8/8/8/5RK1 b - - 1 1" orientation="white" interactive onMove={onMove}
                               lastMove={{from: 'e1', to: 'g1'}}/>);
         expect(announced()).toHaveTextContent('White: castles kingside');
+    });
+
+    it('Fischer random castling is not read out (the gap the accessibility statement names)', async () => {
+        // A 960 page gives the board its position without castling rights (chess960/fen.ts) and the king's move onto its
+        // rook (e1h1): chess.js finds no such move, so nothing is read out or sounded.
+        setLanguage('en', {persist: false});
+        const {soundEngine} = await import('../../../services/soundEngine');
+        const play = vi.spyOn(soundEngine, 'play').mockImplementation(() => undefined);
+        const onMove = vi.fn();
+        const {rerender} = render(<PuzzleBoard fen="4k3/8/8/8/8/8/8/4K2R w - - 0 1" orientation="white" interactive onMove={onMove}/>);
+        rerender(<PuzzleBoard fen="4k3/8/8/8/8/8/8/5RK1 b - - 1 1" orientation="white" interactive onMove={onMove}
+                              lastMove={{from: 'e1', to: 'h1'}}/>);
+        expect(screen.getByTestId('puzzle-move-announcer')).toHaveTextContent(/^$/);
+        expect(play).not.toHaveBeenCalled();
+        play.mockRestore();
+    });
+
+    it('in StrictMode (double render, effects run twice) a move is read out and sounds once', async () => {
+        setLanguage('en', {persist: false});
+        const {soundEngine} = await import('../../../services/soundEngine');
+        const play = vi.spyOn(soundEngine, 'play').mockImplementation(() => undefined);
+        const onMove = vi.fn();
+        const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+        const {rerender} = render(<StrictMode><PuzzleBoard fen={START} orientation="white" interactive onMove={onMove}/></StrictMode>);
+        rerender(<StrictMode><PuzzleBoard fen={afterE4} orientation="white" interactive onMove={onMove}
+                                          lastMove={{from: 'e2', to: 'e4'}}/></StrictMode>);
+        expect(screen.getByTestId('puzzle-move-announcer')).toHaveTextContent('White: pawn e2 to e4');
+        expect(play).toHaveBeenCalledTimes(1);
+        play.mockRestore();
     });
 });
 
