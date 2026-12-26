@@ -29,8 +29,12 @@ describe('LegendsPage', () => {
         for (const champ of CHAMPIONS_LIST) {
             expect(screen.getByTestId(`legend-${champ.id}`)).toHaveTextContent(champ.name);
         }
+        expect(screen.getByTestId('legend-Sindarov')).toHaveTextContent('World champion • 2026–present');
+        expect(screen.getByTestId('legend-Ding')).toHaveTextContent('World champion • 2023–2024');
+        expect(screen.getByTestId('legend-Ponomariov')).toHaveTextContent('FIDE world champion • 2002–2004');
+        expect(screen.getByTestId('legend-Bogoljubow')).toHaveTextContent('Title challenger • 1929, 1934');
+        expect(screen.getByTestId('legend-Keres')).toHaveTextContent('Career • 1935–1975');
         const first = CHAMPIONS_LIST[0];
-        expect(screen.getByTestId(`legend-${first.id}`)).toHaveTextContent(first.worldChampion ? 'World champion' : 'Career');
         fireEvent.click(screen.getByTestId(`legend-${first.id}`));
         expect(screen.getByTestId('where')).toHaveTextContent(`/champions/${first.id}`);
     });

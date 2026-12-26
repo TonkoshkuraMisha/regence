@@ -76,7 +76,7 @@ describe('config data is translated together with the interface', () => {
     it('bots, champions, boards, pieces and time controls', () => {
         setLanguage('en', {persist: false});
         expect(HISTORICAL_BOTS.morphy.name).toBe('Paul Charles Morphy');
-        expect(CHAMPIONS_LIST.find((c) => c.id === 'Ding')!.years).toBe('2023–present');
+        expect(CHAMPIONS_LIST.find((c) => c.id === 'Sindarov')!.years).toBe('2026–present');
         expect(PIECE_SETS.chessnut.shortName).toBe('Chessnut');
         expect(TIME_CONTROLS[1].title).toBe('Blitz');
         expect(ALL_TIME_CONTROLS.find((o) => o.id === 'blitz-3+2')!.label).toBe('3 min + 2 sec/move');
@@ -84,14 +84,32 @@ describe('config data is translated together with the interface', () => {
 
         setLanguage('uk', {persist: false});
         expect(HISTORICAL_BOTS.morphy.name).toBe('Пол Чарлз Морфі');
-        expect(CHAMPIONS_LIST.find((c) => c.id === 'Ding')!.years).toBe('2023–дотепер');
+        // Owner decision 26.12.2026 (task 48.38): Ding held the title 2023-2024; the champion of today is Sindarov.
+        expect(CHAMPIONS_LIST.find((c) => c.id === 'Ding')!.years).toBe('2023–2024');
+        expect(CHAMPIONS_LIST.find((c) => c.id === 'Sindarov')!.years).toBe('2026–дотепер');
+        expect(CHAMPIONS_LIST.find((c) => c.id === 'Bogoljubow')!.years).toBe('1929, 1934');
         expect(BOARD_THEMES.walnut.name).toBe('Горіх');
         expect(ALL_TIME_CONTROLS.find((o) => o.id === 'blitz-3+2')!.label).toBe('3 хв + 2 с/хід');
     });
 
-    it('every champion has a years label, non-champions — "years of play"', () => {
-        const careers = CHAMPIONS_LIST.filter((c) => !c.worldChampion).map((c) => c.id);
-        expect(careers.sort()).toEqual(['Geller', 'Keres', 'Korchnoi', 'Rubinstein']);
+    it('every card says what its player held or played for (task 48.38)', () => {
+        const ids = (title: string) => CHAMPIONS_LIST.filter((c) => c.title === title).map((c) => c.id).sort();
+        expect(ids('career')).toEqual(['Geller', 'Keres', 'Korchnoi', 'Rubinstein']);
+        expect(ids('fide')).toEqual(['Kasimdzhanov', 'Ponomariov', 'Topalov']);
+        expect(ids('challenger')).toEqual([
+            'Bogoljubow', 'Bronstein', 'Caruana', 'Gelfand', 'Ivanchuk', 'Kamsky', 'Leko', 'Marshall', 'Schlechter',
+            'Short', 'Tarrasch', 'Timman',
+        ]);
+        // Nineteen undisputed champions, Steinitz to Sindarov, the only one without an end year.
+        expect(ids('world')).toHaveLength(19);
+        expect(CHAMPIONS_LIST.filter((c) => /[a-zа-я]$/i.test(c.years)).map((c) => c.id)).toEqual(['Sindarov']);
+        // Owner decision 26.12.2026: not on the page.
+        expect(CHAMPIONS_LIST.some((c) => ['Karjakin', 'Khalifman', 'Nepomniachtchi'].includes(c.id))).toBe(false);
+    });
+
+    it('the cards follow the history of the title, by their first year', () => {
+        const years = CHAMPIONS_LIST.map((c) => c.from);
+        expect(years).toEqual([...years].sort((a, b) => a - b));
     });
 
     it('the game result — in the display language, not in the event language', () => {

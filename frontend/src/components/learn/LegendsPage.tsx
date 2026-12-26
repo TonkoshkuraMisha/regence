@@ -2,13 +2,24 @@
 // "Chess legends" (route /champions, the "School" menu group; owner decision 29.11: it used to be a separate header menu
 // of its own): the world champions and great players of the past as portrait cards leading to their games
 // (/champions/{id}, ChampionGames.tsx), and a card for the masters of the past one can play (/masters). Data:
-// config/champions.ts (CHAMPIONS_LIST - portraits and years); names come from the message catalogs.
+// config/champions.ts (CHAMPIONS_LIST - portraits, the kind of title and its years: world, FIDE, challenger or career;
+// task 48.38); names come from the message catalogs.
 
 import {Link} from 'react-router-dom';
 import {Crown, Swords} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {CHAMPIONS_LIST} from '../../config/champions';
+import type {ChampionTitle} from '../../config/champions';
+import type {MessageKey} from '../../i18n';
 import {Page, PageHeader} from '../ui';
+
+/** The catalog key of the line under a card's name, by what the player held or played for. */
+const TITLE_LABEL: Record<ChampionTitle, MessageKey> = {
+    world: 'nav.worldChampionYears',
+    fide: 'nav.fideChampionYears',
+    challenger: 'nav.challengerYears',
+    career: 'nav.careerYears',
+};
 
 const CARD = 'flex items-center gap-3 p-3 rounded-lg bg-black/30 hover:bg-black/45 border border-amber-900/40 hover:border-amber-600/60 transition';
 
@@ -27,7 +38,7 @@ export function LegendsPage() {
                             <span className="flex flex-col min-w-0">
                                 <span className="font-bold text-amber-200 truncate">{champ.name}</span>
                                 <span className="text-xs text-boxwood/75 font-mono">
-                                    {t(champ.worldChampion ? 'nav.worldChampionYears' : 'nav.careerYears', {years: champ.years})}
+                                    {t(TITLE_LABEL[champ.title], {years: champ.years})}
                                 </span>
                             </span>
                         </Link>

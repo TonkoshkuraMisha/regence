@@ -2,8 +2,10 @@
 """
 The champions' game archive: loading PGN into the users and games tables.
 
-Who is in the archive: 21 masters from CHAMPIONS_META - 17 world champions from Steinitz to Ding Liren and four challengers
-(Rubinstein, Keres, Geller, Korchnoi). In the code and below they are all called "champion".
+Who is in the archive: 38 masters from CHAMPIONS_META (task 48.38) - 19 world champions from Steinitz to Sindarov, three
+FIDE world champions of the split title, twelve title challengers and four great players who never played for the title
+(Rubinstein, Keres, Geller, Korchnoi). In the code and below they are all called "champion"; the page that lists them
+is frontend/src/config/champions.ts.
 
 Where the data comes from: a champion's game file is looked up in src/db/data/pgns and data/pgns; if it is absent - it is
 downloaded from
@@ -87,6 +89,26 @@ CHAMPIONS_META: dict[str, JsonObject] = {
     "anand": {"id": "Anand", "canonical": "Anand, Viswanathan", "rating": 2817, "exclude": ()},
     "carlsen": {"id": "Carlsen", "canonical": "Carlsen, Magnus", "rating": 2882, "exclude": ("henrik",)},
     "ding": {"id": "Ding", "canonical": "Ding, Liren", "rating": 2816, "exclude": ("yilun",)},
+    # Task 48.38 (owner decision 26.12.2026): the world champions after Ding, the FIDE world champions of the split
+    # title and the title challengers. Ratings are the peak FIDE ratings; before the Elo list (Marshall, Tarrasch,
+    # Schlechter, Bogoljubow, Bronstein) a nominal one, as for the champions of that time above.
+    "gukesh": {"id": "Gukesh", "canonical": "Gukesh, Dommaraju", "rating": 2794, "exclude": ()},
+    "sindarov": {"id": "Sindarov", "canonical": "Sindarov, Javokhir", "rating": 2782, "exclude": ("islombek",)},
+    "ivanchuk": {"id": "Ivanchuk", "canonical": "Ivanchuk, Vasyl", "rating": 2787, "exclude": ()},
+    "ponomariov": {"id": "Ponomariov", "canonical": "Ponomariov, Ruslan", "rating": 2764, "exclude": ("boris",)},
+    "kasimdzhanov": {"id": "Kasimdzhanov", "canonical": "Kasimdzhanov, Rustam", "rating": 2715, "exclude": ()},
+    "topalov": {"id": "Topalov", "canonical": "Topalov, Veselin", "rating": 2816, "exclude": ()},
+    "marshall": {"id": "Marshall", "canonical": "Marshall, Frank James", "rating": 2620, "exclude": ()},
+    "tarrasch": {"id": "Tarrasch", "canonical": "Tarrasch, Siegbert", "rating": 2650, "exclude": ()},
+    "schlechter": {"id": "Schlechter", "canonical": "Schlechter, Carl", "rating": 2640, "exclude": ()},
+    "bogoljubow": {"id": "Bogoljubow", "canonical": "Bogoljubow, Efim", "rating": 2640, "exclude": ()},
+    "bronstein": {"id": "Bronstein", "canonical": "Bronstein, David", "rating": 2650, "exclude": ()},
+    "short": {"id": "Short", "canonical": "Short, Nigel", "rating": 2712, "exclude": ("short,p",)},
+    "timman": {"id": "Timman", "canonical": "Timman, Jan", "rating": 2680, "exclude": ("anton",)},
+    "kamsky": {"id": "Kamsky", "canonical": "Kamsky, Gata", "rating": 2763, "exclude": ()},
+    "leko": {"id": "Leko", "canonical": "Leko, Peter", "rating": 2763, "exclude": ()},
+    "gelfand": {"id": "Gelfand", "canonical": "Gelfand, Boris", "rating": 2777, "exclude": ()},
+    "caruana": {"id": "Caruana", "canonical": "Caruana, Fabiano", "rating": 2844, "exclude": ()},
 }
 
 WHITE_TAG_RE = re.compile(r'\[White\s+"([^"]+)"\]')
