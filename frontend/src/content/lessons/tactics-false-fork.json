@@ -157,12 +157,12 @@
         },
         {
           "text": {
-            "en": "The rook escapes with check, then the bishop leaves.",
-            "uk": "Тура втече з шахом, а потім піде слон."
+            "en": "The bishop on h6 takes the knight.",
+            "uk": "Слон h6 забере коня."
           },
           "feedback": {
-            "en": "That was the previous position. Here it is simpler: the knight is lost at once.",
-            "uk": "Так було в попередній позиції. Тут простіше: коня втрачено одразу."
+            "en": "The bishop on h6 does not reach f7. Look at who stands next to that square.",
+            "uk": "Слон h6 не дістає до f7. Подивіться, хто стоїть поруч із цим полем."
           }
         },
         {
@@ -203,8 +203,8 @@
         }
       ],
       "text": {
-        "en": "Before you fork, run three checks. Is the fork square safe? Can one target leave with check, or with a bigger threat? Can one target protect the other? A fork that passes all three is real: then jump.",
-        "uk": "Перш ніж ставити вилку, зробіть три перевірки. Чи безпечне поле вилки? Чи може одна ціль піти з шахом або з більшою загрозою? Чи може одна ціль захистити іншу? Вилка, що пройшла всі три, справжня: тоді стрибайте."
+        "en": "Before you fork, run three checks. Is the fork square safe? Can one target protect the other? Can one target leave with check, or with a bigger threat? A fork that passes all three is real: then jump.",
+        "uk": "Перш ніж ставити вилку, зробіть три перевірки. Чи безпечне поле вилки? Чи може одна ціль захистити іншу? Чи може одна ціль піти з шахом або з більшою загрозою? Вилка, що пройшла всі три, справжня: тоді стрибайте."
       }
     }
   ],
@@ -238,8 +238,8 @@
             "e7c8"
           ],
           "correct": {
-            "en": "The queen is won.",
-            "uk": "Ферзя виграно."
+            "en": "The queen is won for a knight.",
+            "uk": "Ферзя виграно за коня."
           }
         }
       ]
