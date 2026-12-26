@@ -33,6 +33,7 @@ const socket = vi.hoisted(() => {
         setLiveGame: vi.fn(),
         isOnline: vi.fn(() => true),
         hasUnansweredMove: vi.fn((_gameId: number) => false),
+        wasRefused: vi.fn((_commandId: unknown) => false),
     };
 });
 
@@ -103,6 +104,7 @@ beforeEach(() => {
     // A test that took the socket offline and failed before putting it back must not leave the next ones offline
     // (restoreAllMocks does not reset a vi.fn's return value; review of 39.123).
     socket.isOnline.mockReturnValue(true);
+    socket.wasRefused.mockImplementation(() => false);
     setToken('jwt');
     stubFetch();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -740,6 +742,93 @@ describe('useGameSocket: game events', () => {
         expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
         expect(opts.clearPremove).not.toHaveBeenCalled();
         expect(opts.setGame).not.toHaveBeenCalled();
+    });
+
+    // A move the server failed without sending a position back (task 39.185: internal_error or db_busy from
+    // websockets._process_message, exactly as ctx.error sends them): the board, which showed the move at once, goes back
+    // to the last position the server gave it - otherwise it shows the opponent to move while the server runs the
+    // player's clock, and the player loses on time.
+    const FAILED_MOVE = (code: string) => ({event: 'error', code, params: {}, message: 'failed', game_id: 5, command_id: 'c1'});
+    const shownMoves = (opts: Record<string, any>) => opts.setGame.mock.calls.at(-1)?.[0].history();
+    // gameSocket remembered that this tab's waiting move 'c1' was refused (wasRefused; its own test: gameSocketResend).
+    const refusedHere = () => socket.wasRefused.mockImplementation((commandId: unknown) => commandId === 'c1');
+
+    it('a coded refusal of the own move with no position returns the board to the last server position (task 39.185)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4'});        // the server's position: black to move, version 2
+        opts.gameIdRef.current = 5;
+        refusedHere();
+        for (const code of ['internal_error', 'db_busy']) {
+            opts.setGame.mockClear();
+            opts.playAudio.mockClear();
+            opts.clearPremove.mockClear();
+            opts.setDrawOfferStatus.mockClear();
+            await emit('error', FAILED_MOVE(code));
+            expect(shownMoves(opts)).toEqual(['e4']);
+            expect(opts.setViewIndex).toHaveBeenLastCalledWith(-1);
+            expect(opts.playAudio).toHaveBeenCalledWith('illegal');
+            expect(opts.clearPremove).toHaveBeenCalled();
+            expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(1);     // the refusal's own text
+            expect(opts.stateVersionRef.current).toBe(2);                 // the next move goes from the same version
+        }
+    });
+
+    it('a late refusal without a position never takes the board past a move the server confirmed (task 39.185)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4'});
+        opts.gameIdRef.current = 5;
+        await emit('move_made', {game_id: 5, state_version: 3, san: 'e5', pgn: '1. e4 e5'});
+        refusedHere();
+        await emit('error', FAILED_MOVE('internal_error'));
+        expect(shownMoves(opts)).toEqual(['e4', 'e5']);
+    });
+
+    it("another tab's refused move, or a late refusal of a move already answered, leaves this tab's board alone (task 39.185)", async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4'});
+        opts.gameIdRef.current = 5;
+        for (const spy of [opts.setGame, opts.setViewIndex, opts.playAudio, opts.clearPremove]) spy.mockClear();
+        await emit('error', FAILED_MOVE('internal_error'));               // wasRefused('c1') is false on this tab
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
+        expect(opts.clearPremove).not.toHaveBeenCalled();
+        expect(opts.setViewIndex).not.toHaveBeenCalled();
+    });
+
+    it('a refusal without a position while a move of the game still waits for its answer leaves the board to that answer (task 39.185)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4'});
+        opts.gameIdRef.current = 5;
+        opts.setGame.mockClear();
+        refusedHere();
+        socket.hasUnansweredMove.mockImplementation((gameId: number) => gameId === 5);
+        await emit('error', FAILED_MOVE('internal_error'));
+        socket.hasUnansweredMove.mockImplementation(() => false);
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
+    });
+
+    it('a refused move the server applied after all comes back with the next poll (task 39.185)', async () => {
+        vi.useFakeTimers();
+        let applied = false;
+        stubFetch((url) => (url.includes('/my-active')
+            ? {...MATCH, active: true, game_id: 5, ...(applied ? {state_version: 3, pgn: '1. e4 e5'} : {pgn: '1. e4'})}
+            : undefined));
+        const {opts} = mount({gameIdRef: {current: 5}});
+        await emit('match_found', {...MATCH, pgn: '1. e4'});
+        refusedHere();
+        await emit('error', FAILED_MOVE('internal_error'));
+        expect(shownMoves(opts)).toEqual(['e4']);
+        applied = true;                         // the move went in; only its answer failed
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1600);
+        });
+        expect(shownMoves(opts)).toEqual(['e4', 'e5']);
+        expect(opts.stateVersionRef.current).toBe(3);
     });
 
     it('an expired lobby action undoes what it started and says so: the seek ends the search, a rematch offer stops waiting (task 39.71)', async () => {
