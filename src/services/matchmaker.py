@@ -17,7 +17,9 @@ Invariants:
 - a closing account (deletion requested, account_state.open_account) starts no game: its lobby challenge and its links
   are dead (tasks 42.11, 51.4);
 - no database transaction is open while a start talks to the players (task 51.4): everything is read and committed
-  before match_found and the pings are sent, so a slow socket never holds a pool connection.
+  before match_found and the pings are sent, so a slow socket never holds a pool connection;
+- the fair-play flag takes a rated challenge down in one transaction under WATCH and tells the player's tabs
+  (challenge_withdrawn, task 39.189); a casual challenge stays, even one published while the flag was being set.
 
 Atomicity between workers is provided by Redis: a challenge or an invitation is "captured" by the one
 whose DELETE of the key returned 1.
@@ -154,6 +156,15 @@ WITHDRAWN_TTL_S = 60
 
 def _withdrawn_key(uid: int) -> str:
     return f"queue:withdrawn:{int(uid)}"
+
+
+# The event a player's tabs get when the server takes their lobby challenge down on its own (task 39.189: the fair-play
+# flag withdraws a rated one). Not queue_left, the answer to the tab's own leave_queue: a late answer to an earlier cancel
+# would end a search the tab has started since.
+CHALLENGE_WITHDRAWN_EVENT = "challenge_withdrawn"
+# How many times the flag's withdrawal reads a challenge again after it changed under the WATCH; a challenge still
+# changing after that is being replaced by the player, and a new one is casual (rated_game reads the flag).
+WITHDRAW_ATTEMPTS = 3
 
 
 def _queue_name(base_ms: int, inc_ms: int, rated: bool) -> str:
@@ -497,12 +508,48 @@ class Matchmaker:
         set (moderation.resolve, mark_cheater): the challenge was published rated before the flag, so the lobby would
         show "rated" while the game would start casual (rated_game at the start). The player may publish again, and a
         new challenge is casual. Returns whether a challenge was withdrawn.
+
+        The read and the removal are one transaction under WATCH on the challenge (task 39.189): the old read, then
+        leave_queue, took down whatever was there by then, so a casual challenge the player published in between went
+        too. Unlike leave_queue it does not sweep the other queues: a casual challenge listed elsewhere stays, and a
+        stray rated row without settings is never listed (get_queue_players skips it), while any game the flagged
+        player starts is casual anyway (rated_game). The player's tabs are told (CHALLENGE_WITHDRAWN_EVENT, with the
+        challenge's terms): their page showed "Your challenge" and waited for an opponent who would never come.
         """
-        prefs = await self.redis.hgetall(f"queue:prefs:{int(user_id)}")
-        if not prefs or not _prefs_rated(prefs):
-            return False
-        await self.leave_queue(user_id)
-        return True
+        uid = int(user_id)
+        key = f"queue:prefs:{uid}"
+        for _ in range(WITHDRAW_ATTEMPTS):
+            async with self.redis.pipeline(transaction=True) as pipe:
+                await pipe.watch(key)
+                prefs = await pipe.hgetall(key)
+                if not prefs or not _prefs_rated(prefs):
+                    await pipe.unwatch()
+                    return False
+                queue_name = _queue_name(prefs.get("base_time_ms", 180000), prefs.get("increment_ms", 0), True)
+                pipe.multi()
+                pipe.zrem(queue_name, str(uid))
+                pipe.delete(key)
+                try:
+                    await pipe.execute()
+                except WatchError:
+                    continue    # the player changed the challenge meanwhile: read it again
+            await self._prune_queue(queue_name)
+            await self._tell_withdrawn(uid, prefs)
+            return True
+        logger.warning("The rated challenge of player %s kept changing during the flag's withdrawal; left as it is",
+                       uid)
+        return False
+
+    async def _tell_withdrawn(self, uid: int, prefs: JsonObject) -> None:
+        """The player's tabs learn that the server withdrew their rated challenge, and on which terms (task 39.189)."""
+        from src.services.connection_manager import manager
+
+        await manager.send_personal_message({
+            "event": CHALLENGE_WITHDRAWN_EVENT,
+            "rated": True,      # only a rated challenge is withdrawn; the client matches its search by it
+            "base_time_ms": int(prefs.get("base_time_ms", 180000)),
+            "increment_ms": int(prefs.get("increment_ms", 0)),
+        }, uid)
 
     async def leave_queue(self, user_id: int) -> None:
         """

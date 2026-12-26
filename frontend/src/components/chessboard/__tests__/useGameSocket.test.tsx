@@ -142,8 +142,8 @@ describe('useGameSocket: connection', () => {
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
         // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17, action_expired in 39.71,
-        // server_drain_ended in 39.130
-        expect(socket.handlers.size).toBe(21);
+        // server_drain_ended in 39.130, challenge_withdrawn in 39.189
+        expect(socket.handlers.size).toBe(22);
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -1201,6 +1201,74 @@ describe('useGameSocket: player actions', () => {
         await emit('queue_joined', {});
         socket.send.mockClear();
     };
+
+    const joinedTerms = () => {
+        const join = socket.send.mock.calls.find(([action]: [string]) => action === 'join_queue');
+        return join?.[1] as {base_time_ms: number; increment_ms: number; rated: boolean};
+    };
+
+    it('the server withdrawing this rated search (the fair-play flag) ends it like a cancel; other terms stay (39.189)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());
+        await emit('queue_joined', {});
+        const terms = joinedTerms();
+        expect(terms.rated).toBe(true);
+        opts.setIsSearching.mockClear();
+        await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms + 60_000,
+            increment_ms: terms.increment_ms});                // a challenge on other terms: not this search
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        socket.send.mockClear();
+        await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms, increment_ms: terms.increment_ms});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        // The join was answered: the server holds nothing more to leave.
+        expect(socket.send).not.toHaveBeenCalledWith('leave_queue', expect.anything());
+        // A lobby poll that still lists the withdrawn challenge does not bring the search back, and nothing re-joins.
+        opts.setIsSearching.mockClear();
+        socket.send.mockClear();
+        act(() => result.current.resumeSearch({...terms}));
+        await emit('connected', {});
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(true);
+        expect(socket.send).not.toHaveBeenCalledWith('join_queue', expect.anything());
+        vi.useRealTimers();
+    });
+
+    it('a withdrawal while this tab\'s join is still on its way also leaves the challenge that join will publish (39.189)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());   // no queue_joined: the join is on its way
+        const terms = joinedTerms();
+        socket.send.mockClear();
+        await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms, increment_ms: terms.increment_ms});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        expect(socket.send).toHaveBeenCalledWith('leave_queue', {});
+        vi.useRealTimers();
+    });
+
+    it('a casual search on the same terms is not the withdrawn rated challenge: it stays (39.189)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount({ratedChoice: false});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());
+        await emit('queue_joined', {});
+        const terms = joinedTerms();
+        expect(terms.rated).toBe(false);
+        opts.setIsSearching.mockClear();
+        await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms, increment_ms: terms.increment_ms});
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        vi.useRealTimers();
+    });
 
     it("a search-ending refusal of another request leaves a held search on; the refusal of this tab's join ends it (39.132)", async () => {
         vi.useFakeTimers();
