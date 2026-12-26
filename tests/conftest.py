@@ -135,6 +135,9 @@ class MockPipeline:
     async def hget(self, name, key):
         return await self.redis.hget(name, key)
 
+    async def hgetall(self, name):
+        return await self.redis.hgetall(name)
+
     async def exists(self, *names):
         return await self.redis.exists(*names)
 
