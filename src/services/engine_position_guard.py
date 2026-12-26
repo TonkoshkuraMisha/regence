@@ -1,0 +1,153 @@
+"""
+Which positions an engine request asks about (task 48.37, owner decision of 26.12.2026): the server refuses engine help
+for the current position of a correspondence game (or a simul board) the player is playing, and leaves every other
+position open - the least ban that closes the obvious hole, a move of one's own game read off an engine in another tab.
+
+Pure rules, no database or network (src/api/fair_play.py reads the player's games and calls these):
+* position_key - the placement of the pieces. The side to move, the castling rights, the en passant square and the
+  move counters do not count: a request that changes only one of them asks the engine about the same position (the
+  independent review of 48.37 found such a request passing a stricter key), and hardly any other position shares a
+  game's exact placement.
+* positions_match - whether a request's body asks about one of the player's positions (CPU work: run in a thread).
+* POSITIONS_OF_ROUTE - for each engine route, keyed by its path template, how to read from the request's JSON body the
+  position(s) the engine would work on: a FEN, moves from the standard start, moves from a start FEN, or a Fischer
+  setup with moves (where the bot moves after the player's move too). A new engine route gets an entry here; a route
+  with no entry is not checked by position. That is deliberate for the routes that take whole games - imports of one's
+  own games from other sites and the analysis of a finished Fischer game: none of them is a correspondence game in
+  progress. A body that does not read gives no position: the route's own validation then answers it.
+
+Accepted limits (owner's choice of the least ban, 26.12.2026): a request without a token is not checked - a
+correspondence game, unlike a live one, has no address the guard could tie a guest to; and the positions after a
+candidate move are open, as any other position is.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterable
+
+import chess
+from starlette.routing import compile_path
+
+from src.core.types import JsonObject
+from src.services import chess960 as c960
+from src.services.analysis_service import _replay_moves
+from src.services.game_engine import board_from_fen, board_from_start_fen
+
+API = "/api/v1"
+
+
+def position_key(board: chess.Board) -> str:
+    """The position the guard compares: the placement of the pieces (see the module description)."""
+    return board.board_fen()
+
+
+def key_of_fen(fen: str) -> str | None:
+    """The key of a stored FEN; None for one that does not read."""
+    try:
+        return position_key(board_from_fen(fen))
+    except ValueError:
+        return None
+
+
+def _strings(value: object) -> list[str]:
+    """A list of strings from the body, or nothing: anything else does not read."""
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return value
+    raise ValueError("not a list of moves")
+
+
+def _fen(body: JsonObject) -> list[chess.Board]:
+    fen = body.get("fen")
+    if not isinstance(fen, str):
+        return []
+    return [board_from_fen(fen)]
+
+
+def _moves_from_start(body: JsonObject) -> list[chess.Board]:
+    board = chess.Board()
+    for uci in _strings(body.get("moves", [])):
+        board.push_uci(uci)
+    return [board]
+
+
+def _moves_from_start_fen(body: JsonObject) -> list[chess.Board]:
+    start = body.get("start_fen")
+    board = board_from_start_fen(start if isinstance(start, str) else None)
+    _replay_moves(board, _strings(body.get("moves", [])))   # SAN or UCI; the route evaluates where the readable moves end
+    return [board]
+
+
+def _fischer(body: JsonObject) -> list[chess.Board]:
+    number = body.get("number")
+    if not isinstance(number, int):
+        return []
+    game = c960.replay(number, _strings(body.get("moves", [])))
+    boards = [game.board.copy()]
+    move = body.get("move")
+    if isinstance(move, str):   # the player's move, after which the bot answers
+        game.board.push_uci(move)
+        boards.append(game.board)
+    return boards
+
+
+# The engine routes that work on one position (or a few), by path template, and how to read them. Kept beside the
+# guarded routes by tests/test_engine_position_guard.py: every route guarded by forbid_engine_help_during_game has an
+# entry here or is named in WHOLE_GAME_ROUTES.
+POSITIONS_OF_ROUTE: dict[str, Callable[[JsonObject], list[chess.Board]]] = {
+    f"{API}/analysis/position": _moves_from_start_fen,
+    f"{API}/analysis/tablebase": _fen,
+    f"{API}/analysis/find-mate": _fen,
+    f"{API}/analysis/opening-explorer": _moves_from_start,
+    f"{API}/analysis/advice": _fen,
+    f"{API}/analysis/hint": _fen,
+    f"{API}/analysis/check-move": _fen,
+    f"{API}/bots/move": _fen,
+    f"{API}/bots/custom-move": _fen,
+    f"{API}/bots/draw-offer": _fen,
+    f"{API}/chess960/move": _fischer,
+    f"{API}/chess960/bot-move": _fischer,
+    f"{API}/repertoires/{{repertoire_id}}/opponent": _moves_from_start,
+}
+
+# Guarded routes that take whole games, not a position of a game in progress (see the module description).
+WHOLE_GAME_ROUTES = frozenset({
+    f"{API}/chess960/archive/{{game_id}}/analysis",
+    f"{API}/imports/fetch",
+    f"{API}/imports/pgn",
+    f"{API}/imports/games/{{imported_id}}/analysis",
+})
+
+
+# Each template's pattern: a request is matched by its own path, because the route FastAPI records for it carries only the
+# path inside its router (/move is both a bot route and a Fischer one).
+_PATTERNS = [(compile_path(template)[0], template) for template in POSITIONS_OF_ROUTE]
+
+
+def route_of(path: str) -> str | None:
+    """The template of POSITIONS_OF_ROUTE a request path belongs to; None for any other path."""
+    return next((template for pattern, template in _PATTERNS if pattern.match(path)), None)
+
+
+def request_position_keys(route: str, body: object) -> set[str]:
+    """The keys of the positions an engine request on `route` works on; empty when the route has none or the body
+    does not read (CPU work - up to a few hundred moves replayed: the caller runs it in a worker thread)."""
+    read = POSITIONS_OF_ROUTE.get(route)
+    if read is None or not isinstance(body, dict):
+        return set()
+    try:
+        boards: Iterable[chess.Board] = read(body)
+        return {position_key(board) for board in boards}
+    except (ValueError, TypeError, AssertionError):   # DomainValueError and python-chess's move errors are ValueErrors
+        return set()
+
+
+def positions_match(route: str, raw_body: bytes, playing_fens: Iterable[str]) -> bool:
+    """Whether the request body on `route` asks about one of the player's positions (their games' stored FENs). A body
+    that is not JSON matches nothing: the route's own validation answers it."""
+    try:
+        body = json.loads(raw_body or b"null")
+    except ValueError:
+        return False
+    playing = {key for key in (key_of_fen(fen) for fen in playing_fens) if key is not None}
+    return bool(playing & request_position_keys(route, body))
