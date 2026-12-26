@@ -17,9 +17,11 @@ import {gzipSync} from 'node:zlib';
  * (task 48.28), so 366 KB; 22.12.2026 at 361.7 KB, with the skins and avatars of release 0.19.29, after the tournament
  * celebration became a chunk of its own (TournamentGameBar fetches it as soon as it shows), so 364 KB; 25.12.2026 at
  * 354.7 KB on the tree of train 187 (363.9 KB before) after the "Club coach" cards of the game result became a chunk of
- * their own (GameSummaryPanel.tsx, fetched as a game starts), so 357 KB.
+ * their own (GameSummaryPanel.tsx, fetched as a game starts), so 357 KB; 26.12.2026 the game actions kept until answered
+ * (task 39.188) took it to 357.6 KB, and the board's X-ray layer became a chunk of its own (xray/lazyXrayOverlay.ts,
+ * fetched as soon as a mode is on): 353.2 KB without 39.188, about 354 KB with it, so 356 KB.
  */
-const FIRST_LOAD_BUDGET_KB = 357;
+const FIRST_LOAD_BUDGET_KB = 356;
 
 const DIST = join(import.meta.dirname, '..', 'dist');
 const html = readFileSync(join(DIST, 'index.html'), 'utf8');
