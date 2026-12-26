@@ -356,7 +356,11 @@ For each section: what it does → files → where the data comes from → how i
 - **The rule.** During their own rated game the player gets no evaluations or engine moves from the server: all such
   endpoints are guarded by the dependency `forbid_engine_help_during_game` (`src/api/fair_play.py`). The list of
   endpoints — `CLAUDE.md`, rule 2. A request without a token from an address from which someone is currently playing
-  is also refused.
+  is also refused. The same guard refuses the current position of a correspondence game or a simul board the player
+  is playing (`engine_locked_correspondence`, task 48.37, owner decision of 26.12.2026): the route's position is read
+  from its body by `src/services/engine_position_guard.py` (`POSITIONS_OF_ROUTE`, matched by the request path; the
+  whole-game routes are listed in `WHOLE_GAME_ROUTES`), the player's positions by `correspondence.active_positions`;
+  other positions stay open.
 - **Ladder and tournament games with bots** are not refused but noted: every endpoint the guard is on also notes the
   player's fair-play session (`src/api/ladder.note_ladder_analysis`, placed after the guard; the bot's moves and the
   draw offer note in their handlers, the draw offer only from move 10, when its answer rests on an evaluation), and a

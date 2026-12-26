@@ -22,6 +22,11 @@ Ladder and tournament games with bots are noted separately - in their sessions (
 
 What is checked:
 * a request with the token of a player who has a game in progress - refusal (409);
+* a request with a token about the current position of a correspondence game or a simul board the player is playing -
+  refusal (409, engine_locked_correspondence; owner decision of 26.12.2026, task 48.37). Every other position stays open:
+  the positions a route works on are read from its body by src/services/engine_position_guard.py, the player's
+  positions from correspondence_games (services/correspondence.active_positions) - one indexed read, only for a
+  request with a token, and the body is replayed only when the player has such a game;
 * a request without a token from an address from which someone is currently playing - refusal: otherwise the ban
   could be bypassed by simply "not sending the token";
 * a request with another account from the same address - allowed (different people can be on the same
@@ -36,6 +41,8 @@ the shared-address signal is skipped. A request without a token needs the addres
 so it is refused with engine_check_unavailable (503), as is any request when the database fails too.
 """
 
+import asyncio
+import json
 import logging
 import time
 
@@ -49,6 +56,8 @@ from src.core.errors import ApiError
 from src.db import redis as redis_module
 from src.db.session import end_reads, get_db
 from src.models.active_game import ActiveGamePlayer
+from src.services import correspondence
+from src.services.engine_position_guard import key_of_fen, request_position_keys, route_of
 
 logger = logging.getLogger(__name__)
 
@@ -213,8 +222,11 @@ async def _guard(request: Request, db: AsyncSession) -> None:
     requester_id: int | None = None
     try:
         requester_id = await optional_user_id(request, db)
-        # The database part is done (the token): the transaction ends before the Redis round trips, so no pool
-        # connection is held while they run (task 51.8). The fallback below opens a new one only if Redis fails.
+        if requester_id is not None:
+            await _forbid_correspondence_position(request, db, requester_id)
+        # The database part is done (the token, the correspondence games): the transaction ends before the Redis round
+        # trips, so no pool connection is held while they run (task 51.8). The fallback below opens a new one only if
+        # Redis fails.
         await end_reads(db)
 
         if requester_id is not None and await active_rated_game_id(requester_id) is not None:
@@ -237,6 +249,29 @@ async def _guard(request: Request, db: AsyncSession) -> None:
     except Exception as exc:  # Redis (or the token check) failed: decide from the database instead
         logger.warning("Fair play check: Redis unavailable, falling back to the database: %r", exc)
         await _check_without_redis(db, requester_id)
+
+
+async def _forbid_correspondence_position(request: Request, db: AsyncSession, requester_id: int) -> None:
+    """
+    409 engine_locked_correspondence when the request asks about the current position of a correspondence game or a
+    simul board the requester is playing (task 48.37). The player's positions are read first - most players have none,
+    and then the body is not even parsed; the body's positions are replayed in a worker thread (CPU work, up to a few
+    hundred moves). The body was already read by FastAPI for the route's model: request.body() returns its cached bytes.
+    """
+    games = await correspondence.active_positions(db, requester_id)
+    if not games:
+        return
+    path = route_of(request.url.path)
+    if path is None:
+        return
+    try:
+        body = json.loads(await request.body() or b"null")
+    except ValueError:
+        return   # the route's own validation answers a body that does not read
+    asked = await asyncio.to_thread(request_position_keys, path, body)
+    playing = {key for key in (key_of_fen(fen) for fen in games) if key is not None}
+    if asked & playing:
+        raise ApiError(status.HTTP_409_CONFLICT, "engine_locked_correspondence")
 
 
 async def _check_without_redis(db: AsyncSession, requester_id: int | None) -> None:

@@ -1523,6 +1523,7 @@ export const en = {
         engine_rate_limited: 'Too many engine requests — please try again in {retry_after} s',
         daily_limit_reached: 'The free daily limit ({limit}) is used up — it renews in {hours} h',
         engine_locked_in_game: 'Engine analysis and hints are unavailable while you are playing a person',
+        engine_locked_correspondence: 'The engine does not look at the position of your correspondence game while it is being played',
         engine_locked_guest_ip: 'A game against a person is in progress from this address — log in to use the engine',
         engine_check_unavailable: 'The engine is temporarily unavailable, please try again in a minute',
         too_many_registrations: 'Too many registrations from this address — please try again in {retry_after} s',

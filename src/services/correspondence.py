@@ -25,7 +25,8 @@ challenged. A challenge by name is a personal invitation (contact_rules.invite_r
 only with a player the child follows), checked when it is sent and again when it is accepted (task 39.164, as direct
 challenges do, task 51.5): kid mode turned on, or a child who stopped following, since it was sent closes it
 (challenge_closed). An open challenge is public, like a lobby seek: only a block closes it. Correspondence games are
-casual (no rating), so the fair-play locks of rated games do not apply to them.
+casual (no rating); still a person sits on the other side, so the engine routes refuse the current position of a game
+the player is playing (active_positions, read by src/api/fair_play.py; owner decision of 26.12.2026, task 48.37).
 
 Limits (MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES, one waiting challenge per addressee) are checked under the players'
 row locks (_lock_players, task 39.57), so parallel requests are counted one after another; the unique index
@@ -297,6 +298,20 @@ async def withdraw(db: AsyncSession, user: User, challenge_id: int) -> None:
 
 
 # --- the lists and one game -------------------------------------------------------------------------------------
+
+async def active_positions(db: AsyncSession, user_id: int) -> list[str]:
+    """
+    The current positions (FEN) of every correspondence game and simul board the player is playing now - what the engine
+    routes refuse to look at (task 48.37). One indexed read; an empty list for a player with no such game.
+    """
+    rows = await db.scalars(
+        select(CorrespondenceGame.fen).where(
+            CorrespondenceGame.status == "active",
+            or_(CorrespondenceGame.white_id == user_id, CorrespondenceGame.black_id == user_id),
+        )
+    )
+    return list(rows)
+
 
 async def overview(db: AsyncSession, user: User) -> JsonObject:
     """
