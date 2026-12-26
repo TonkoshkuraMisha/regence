@@ -427,7 +427,7 @@ async def test_the_runner_hands_the_bot_the_person_has_not_met_yet(db_session, r
     assert bot.username == expected
 
 
-async def test_a_waiting_person_gets_the_nearest_bot_and_the_bot_moves(db_session, runner, running, no_celery_publish,
+async def test_a_waiting_person_gets_a_bot_of_their_strength_and_the_bot_moves(db_session, runner, running, no_celery_publish,
                                                                        monkeypatch):
     # No bot-vs-bot game here: this test is about the person.
     monkeypatch.setattr(house_bots, "MAX_BOT_GAMES_PER_CONFERENCE", 0)
