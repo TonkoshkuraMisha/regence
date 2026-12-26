@@ -681,6 +681,24 @@ describe('the standings are the main content (owner request 13.12.2026)', () => 
         expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual(['', '1', '2']);
     });
 
+    it('a child hidden from the viewer keeps the page: an anonymous row without a rating (task 39.191)', async () => {
+        // The server masks such a row (kid_mode.mask_hidden_players): no name, rating null, hidden true. The answer's shape
+        // check (task 48.16) refused a null rating, so the whole page failed for every stranger while a child played.
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({
+            ...RUNNING, standings: [
+                {place: 1, username: 'me1', rating: 1500, score: 6, games: 4, sheet: [2, 4]},
+                {place: 2, username: null, hidden: true, rating: null, provisional: null, performance: null,
+                    conference: null, score: 4, games: 2, sheet: [2, 2]},
+            ],
+            me: {username: 'me1', joined: true, withdrawn: false, waiting: false, current_game_id: null},
+        })}) as Response));
+        routes('/arenas/3');
+        expect(await screen.findByTestId('arena-my-place')).toHaveTextContent('Your place: 1 of 2, 6 pts');
+        const rows = Array.from(screen.getByTestId('arena-standings').querySelectorAll('tbody tr'));
+        expect(rows[1]).toHaveTextContent('Hidden player');
+        expect(rows[1]).not.toHaveTextContent('null');
+    });
+
     it('back from a game, the page scrolls to the player\'s row once', async () => {
         serve();
         const scroll = vi.fn();

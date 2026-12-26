@@ -73,8 +73,9 @@ export interface ArenaStanding {
     wins: number;
     /** «Fire»: the win streak at which the next game's points are doubled. */
     fire: boolean;
-    /** The player's rating in the arena's time control at the moment of joining. */
-    rating: number;
+    /** The player's rating in the arena's time control at the moment of joining; null - a child the viewer may not see
+     * (kid_mode.mask_hidden_players hides the rating with the name, task 39.191). */
+    rating: number | null;
     /** The player's rating in this category is still provisional: "?" after it (task 46.6). */
     provisional?: boolean | null;
     /** Performance in the arena — the first tiebreak on equal points. */
@@ -234,7 +235,7 @@ const ARENA_CARD_OPTIONAL = {schedule_key: nullable(isString), format: isString,
 export const isArenaInfo: Guard<ArenaInfo> = shape<ArenaInfo>(ARENA_CARD, ARENA_CARD_OPTIONAL);
 const isArenaStanding: Guard<ArenaStanding> = shape<ArenaStanding>(
     {place: nullable(isNumber), score: isNumber},
-    {username: nullable(isString), bot: isBoolean, games: isNumber, wins: isNumber, fire: isBoolean, rating: isNumber,
+    {username: nullable(isString), bot: isBoolean, games: isNumber, wins: isNumber, fire: isBoolean, rating: nullable(isNumber),
         provisional: nullable(isBoolean), performance: nullable(isNumber), sheet: arrayOf(isNumber),
         fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber),
         // A custom Swiss's tie-breaks by code: the page renders the values as they come (cold audit 16.12).

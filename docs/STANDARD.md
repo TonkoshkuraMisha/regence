@@ -1467,6 +1467,14 @@ FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
   - a structural change around a measured element needs its before/after pair on every page that measures it, low
   windows included. The fit now passes a wrapper around the board alone (an overlay in it does not count). Guard:
   `frontend/src/components/chessboard/__tests__/useBoardHeightFit.test.ts`.
+- 26.12.2026 - Two protections that touch the same answer are tested together. The kid-mode mask (task 44.5) hides a
+  child's row with its name and its rating set to null; the answer shape checks (task 48.16) came later and declared
+  the arena standings' rating a number, so for every stranger the whole arena page was refused as an unexpected answer
+  while a child played in it - found by chance while building task 48.34 (task 39.191). The rule that should have caught
+  it: "a protection missing on one of the channels" from the self-review (`CLAUDE.md` section 4) read the other way - a
+  new check on a channel must accept what the existing protections send through it. Guard:
+  `frontend/src/services/__tests__/maskedRows.test.ts` masks a valid row as the server does and asks the page's check to
+  keep it; `tests/test_masked_fields_contract.py` keeps its field list equal to `kid_mode._MASKED_FIELDS`.
 - 26.12.2026 - Every wait for the network has a limit, the connection's own steps included. The game socket had a
   limit for its ticket request (task 39.28) and a watchdog for a silent open socket (task 43.13), but none for the
   handshake between them: a socket lost in a network switch right after its ticket stayed connecting until the
