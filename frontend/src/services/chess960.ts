@@ -1,9 +1,8 @@
 // --- FILE: frontend/src/services/chess960.ts ---
-// Fischer random chess against a bot: GET /api/v1/chess960/new[number] — the setup, POST /move — the player's move and the bot's reply,
-// POST /bot-move — the bot's first move as White (src/api/chess960.py, rules — src/services/chess960.py). The server does not store
-// the game: the position and moves are sent in full each time. The bot's move is engine help: during the player's own game against a human
-// the server does not give it (src/api/fair_play.py). Used by chess960/Chess960Page.tsx. Request and errors — http.ts; every
-// answer is checked on arrival (apiChecked, task 48.16).
+// Fischer random chess on the server (src/api/chess960.py, rules — src/services/chess960.py): GET /api/v1/chess960/new[number] — a
+// setup, which the main board starts a game against a bot from (Chessboard.tsx, task 48.35; the bot's moves then come from
+// /bots/move like in any bot game), and the archive of finished Fischer games with its engine evaluation (Chess960Archive.tsx).
+// Request and errors — http.ts; every answer is checked on arrival (apiChecked, task 48.16).
 
 import {apiChecked} from './http';
 import {arrayOf, isBoolean, isNumber, isString, nullable, shape} from './responseShape';

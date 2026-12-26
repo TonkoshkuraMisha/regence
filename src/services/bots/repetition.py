@@ -13,6 +13,8 @@ from collections.abc import Collection
 
 import chess
 
+from src.services.game_engine import fen_of
+
 # How far ahead (cp, for the bot) the bot must be to refuse a repetition: a pawn - a clearly better position.
 REPETITION_AVOID_CP = 100
 # How many earlier positions a request may carry: a repetition needs no irreversible move in between, and the fifty-move
@@ -41,7 +43,7 @@ def avoid_repetition(
     fresh = {}
     for move, cp in scores.items():
         board.push(move)
-        repeats = position_key(board.fen()) in keys
+        repeats = position_key(fen_of(board)) in keys   # a Fischer position is compared in Shredder-FEN, as sent
         board.pop()
         if not repeats and cp >= threshold:
             fresh[move] = cp

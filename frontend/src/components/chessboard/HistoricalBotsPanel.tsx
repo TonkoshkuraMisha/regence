@@ -16,6 +16,9 @@ import {scorePoints} from '../../services/botCatalog';
 import type {BotRival} from '../../services/botCatalog';
 import {buttonClasses} from '../ui/Button';
 import type {ColorPref} from './boardUtils';
+import {VariantPicker} from './VariantPicker';
+import type {GameVariant} from './VariantPicker';
+
 
 export interface HistoricalBotsPanelProps {
     /** Bot selected in the list (its card is shown), not necessarily the one the game is being played against. */
@@ -45,17 +48,23 @@ export interface HistoricalBotsPanelProps {
     /** Handicap (task 21.1); without a handler the choice is not shown. */
     odds?: OddsChoice;
     onOddsChange?: (odds: OddsChoice) => void;
+    /** Standard chess or Chess960 from a random setup (task 48.35); without a handler the choice is not shown. */
+    variant?: GameVariant;
+    onVariantChange?: (variant: GameVariant) => void;
 }
 
 /**
  * Choice of a historical bot, a card with its motto/rating and game start buttons. The handicap is unavailable when
- * starting from a custom position (a material handicap defines the starting position itself).
+ * starting from a custom position (a material handicap defines the starting position itself), and a Chess960 game has
+ * neither: its random setup is the start.
  */
 export function HistoricalBotsPanel({
     selectedBotId, onSelectBot, selectedBotProfile, activeBot, activeBotProfile, gameId,
     gameOverResult, isBotThinking, botComment, onStartBotGame,
     canStartFromPosition, startFromPosition, onStartFromPositionChange, measured = {}, live = {}, rivals = {}, odds, onOddsChange,
+    variant = 'standard', onVariantChange,
 }: HistoricalBotsPanelProps) {
+    const fischer = variant === 'chess960';
     const {t} = useI18n();
     return (
         <div
@@ -167,7 +176,9 @@ export function HistoricalBotsPanel({
                     {t('bots.quote', {text: selectedBotProfile.motto})}
                 </p>
 
-                {canStartFromPosition && (
+                {onVariantChange && <VariantPicker value={variant} onChange={onVariantChange} testId="bot-variant"/>}
+
+                {canStartFromPosition && !fischer && (
                     <label className="flex items-center gap-2 text-xs text-amber-200 cursor-pointer select-none">
                         <input
                             type="checkbox"
@@ -179,7 +190,7 @@ export function HistoricalBotsPanel({
                     </label>
                 )}
 
-                {odds && onOddsChange && (
+                {odds && onOddsChange && !fischer && (
                     <div className="flex flex-wrap items-center gap-1.5 text-xs text-amber-200" data-testid="odds-picker">
                         <label className="flex items-center gap-1.5 min-w-0">
                             {t('odds.label')}

@@ -40,6 +40,7 @@ import type {OddsChoice} from '../odds';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {NavigateFunction} from 'react-router-dom';
 import {newRules, rulesFromServer} from '../rules';
+import type {GameVariant} from '../VariantPicker';
 import type {BoardRules, RulesMove} from '../rules';
 import {gameSocket} from '../../../services/gameSocket';
 import {listenAll} from '../../../services/socketListen';
@@ -142,8 +143,8 @@ export interface UseGameSocketOptions {
     inviteColorPref: ColorPref;
     /** Handicap in a game by link (21.1): the server builds the position or time after the colours are assigned. */
     inviteOdds?: OddsChoice;
-    /** Variant of a game by link: ordinary chess or Fischer (21.3; 960 runs on a separate page). */
-    inviteVariant?: 'standard' | 'chess960';
+    /** Variant of a game by link: ordinary chess or Fischer (21.3; played on this board, task 48.35). */
+    inviteVariant?: GameVariant;
     /** Type of new games chosen by the player: rated or friendly. */
     ratedChoice: boolean;
     /** Type of the game currently on the board (comes from the server). */

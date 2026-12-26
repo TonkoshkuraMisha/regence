@@ -16,7 +16,7 @@ import {giverColor, oddsFen, oddsTimes} from '../odds';
 import type {OddsChoice} from '../odds';
 import {getBlindfold} from '../../../config/blindfold';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {newRules, rulesForFen} from '../rules';
+import {newRules, rulesForFen, rulesFromServer} from '../rules';
 import type {BoardRules, RulesMove} from '../rules';
 import type {RatingChange} from '../gameEvents';
 import {gameSocket} from '../../../services/gameSocket';
@@ -621,13 +621,9 @@ export function useBotGame({
     // Resuming a game from a snapshot (services/botGameSnapshot.ts): the same entry into a game, but the position, clocks and flags
     // of the ladder and tournament come from the snapshot; the server is not notified of the start (for it the game is already running). No start sound.
     const resumeBotGame = useCallback((snapshot: BotGameSnapshot): boolean => {
-        let restored: BoardRules;
-        try {
-            restored = newRules(false);
-            restored.loadPgn(snapshot.pgn);
-        } catch {
-            return false;   // a damaged snapshot: the board stays free
-        }
+        // The PGN of the snapshot: a Fischer game is known by its Variant header (rules.ts, task 48.35).
+        const restored = snapshot.pgn ? rulesFromServer({pgn: snapshot.pgn}) : newRules(false);
+        if (!restored) return false;   // a damaged snapshot: the board stays free
         ladderRef.current = snapshot.ladder;
         ladderSessionRef.current = snapshot.ladder ? snapshot.ladderSessionId ?? null : null;
         setIsLadderGame(snapshot.ladder);

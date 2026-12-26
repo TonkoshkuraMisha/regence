@@ -22,12 +22,14 @@ import {setGameInProgress} from '../services/releaseCheck';
 import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {isChess960, newRules, rulesForFen} from './chessboard/rules';
+import type {GameVariant} from './chessboard/VariantPicker';
+import {chess960Call} from '../services/chess960';
 import type {BoardRules} from './chessboard/rules';
 import type {Square} from 'chess.js';
 import {ListOrdered, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
 import {lazyWindow} from './ui/lazyWindow';
-import {NewGameDialog} from './chessboard/NewGameDialog';
+import {NewGameDialog, rememberOpponent} from './chessboard/NewGameDialog';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
 import {GuestNotice} from './GuestNotice';
@@ -126,7 +128,6 @@ import {OwnChallengeCard} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
 import {BotsChooser, type BotsView} from './chessboard/BotsChooser';
-import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
 import {ladderApi} from '../services/ladder';
 import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
@@ -163,6 +164,9 @@ const OUTCOME_SOUNDS: Record<GameOutcome | 'none', SoundEventType> = {none: 'dec
 
 // The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
 const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
+// The club ladder shows only on its own view of the New game window: a chunk of its own (task 48.35), which made room in
+// the board's first load for the Fischer rules every game may need at once.
+const LadderPanel = lazy(() => import('./chessboard/LadderPanel').then((m) => ({default: m.LadderPanel})));
 // The tournament beside an arena game (owner request 19.12.2026) and the way back to it after the game: one chunk of their
 // own, loaded only for an arena game - with the panel shown from the game's start, the button is there by its end.
 const ArenaGamePanel = lazy(() => import('./arena/ArenaGamePanel'));
@@ -210,7 +214,9 @@ export default function Chessboard() {
     const [spectatingGameId, setSpectatingGameId] = useState<number | null>(null);
     const [inviteColorPref, setInviteColorPref] = useState<ColorPref>('random');
     const [inviteOdds, setInviteOdds] = useState<OddsChoice>({kind: 'none', giver: 'me'});
-    const [inviteVariant, setInviteVariant] = useState<'standard' | 'chess960'>('standard');
+    const [inviteVariant, setInviteVariant] = useState<GameVariant>('standard');
+    // The variant of a new game against a historical bot (task 48.35): Chess960 starts from a random setup of the server's.
+    const [botVariant, setBotVariant] = useState<GameVariant>('standard');
     // Type of new games (a lobby challenge and an invitation by link) and the type of the game on the board.
     const [ratedChoice, setRatedChoice] = useState<boolean>(true);
     const [isRatedGame, setIsRatedGame] = useState<boolean>(true);
@@ -963,6 +969,15 @@ export default function Chessboard() {
     const botStartFen = canStartFromPosition && startFromPosition ? sandboxFen : null;
 
     const handleStartBotGame = (botId: HistoricalBotId, colorPref: ColorPref) => {
+        if (botVariant === 'chess960') {
+            // A Fischer game: the server draws the setup (GET /chess960/new, X-FEN); the board keeps it in Shredder-FEN, which
+            // the bot routes read as a Fischer position. No odds and no custom position: the setup is the start.
+            setActiveOdds(null);
+            chess960Call('/new')
+                .then((setup) => startHistoricalBotGame(botId, colorPref, newRules(true, setup.fen).fen()))
+                .catch(showFailure());
+            return;
+        }
         const odds = botGameOdds(oddsChoice, botStartFen !== null);
         setActiveOdds(odds);
         startHistoricalBotGame(botId, colorPref, botStartFen, odds ? {odds} : {});
@@ -1072,6 +1087,16 @@ export default function Chessboard() {
     // "New game" from the Play menu (48.24, step 2b): the window opens at once, unless a game is already on the board.
     useRouteIntent(routeIntent.newGame, () => {
         if (!gameRunning) newGameWindow.open();
+    }, clearRouteIntent);
+
+    // Chess960 from the menu or the trainers (/play/960, task 48.35): the window opens at a historical bot with the
+    // Fischer variant chosen - the game is played on this board like any other.
+    useRouteIntent(routeIntent.chess960, () => {
+        if (gameRunning) return;
+        setBotVariant('chess960');
+        setBotsView('historical');
+        rememberOpponent('bot');
+        newGameWindow.open();
     }, clearRouteIntent);
 
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
@@ -1367,13 +1392,15 @@ export default function Chessboard() {
                             onViewChange={setBotsView}
                             guest={guest}
                             ladder={(
-                                <LadderPanel
-                                    playDisabled={(!!gameId || !!activeBot) && !gameOverResult}
-                                    onStart={handleLadderStart}
-                                    control={controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds)}
-                                    onStartingChange={setLadderStarting}
-                                    lastOutcome={ladderOutcome}
-                                />
+                                <Suspense fallback={null}>
+                                    <LadderPanel
+                                        playDisabled={(!!gameId || !!activeBot) && !gameOverResult}
+                                        onStart={handleLadderStart}
+                                        control={controlFields(effectiveWhiteBaseMinutes, effectiveIncSeconds)}
+                                        onStartingChange={setLadderStarting}
+                                        lastOutcome={ladderOutcome}
+                                    />
+                                </Suspense>
                             )}
                             workshop={(
                                 <Suspense fallback={null}>
@@ -1407,6 +1434,8 @@ export default function Chessboard() {
                                     rivals={botRivals}
                                     odds={oddsChoice}
                                     onOddsChange={setOddsChoice}
+                                    variant={botVariant}
+                                    onVariantChange={setBotVariant}
                                 />
                             )}
                         />
