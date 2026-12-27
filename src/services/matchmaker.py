@@ -356,6 +356,18 @@ class Matchmaker:
             reserved.append(uid)
         return token
 
+    @asynccontextmanager
+    async def holding(self, user_id: int) -> AsyncIterator[None]:
+        """
+        Holds the player's start reservation for a change no game may start during (task 39.214: closing the account).
+        A start in progress refuses it with players_busy; while it is held, every start refuses with players_busy.
+        """
+        token = await self._reserve_players(user_id)
+        try:
+            yield
+        finally:
+            await self._release_players(token, user_id)
+
     async def _settled_game(self, user_id: int, db: AsyncSession | None = None) -> int | None:
         """
         The player's live game once a start holding their reservation has finished (it sets the game, then releases the
@@ -901,7 +913,12 @@ class Matchmaker:
         session's transaction is over before the launch (task 51.4): match_found and the pings wait on the players'
         sockets, and a pool connection must not wait with them (the same order as arena._launch_round: commit, then
         launch). The game's first clock moment is the game clock's (state_manager.clock), as every later one is.
+        Both accounts are read open first, with the reservations already held (task 39.214): a deletion that committed
+        before the start reserved is seen here, and one still running holds the player's reservation (holding).
         """
+        for uid in players:
+            if not await self._account_open(session, uid):
+                raise MatchmakingError("player_not_found")
         from src.services.connection_manager import manager as ws_manager
         for uid in players:
             await self.leave_queue(uid)

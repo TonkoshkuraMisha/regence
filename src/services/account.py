@@ -477,22 +477,30 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     until then. All tokens are revoked, open connections are closed and fair-play sessions are dropped, so the player is
     logged out everywhere at once.
     """
-    await _ensure_not_in_game(db, user)
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
     requested = now or datetime.now(UTC)
-    user.deletion_requested_at = requested
-    await auth_sessions.bump_token_version(db, user)
-    # The closed account's devices get no more notifications during the grace period (task 39.63); a restore lets the
-    # player turn push on again.
-    await web_push.forget_all(db, user.id)
-    # An address letter asked for before is spent (review of 39.116): an owner closing the account after a leak and
-    # restoring it later must not find an intruder's mailbox bound in between.
-    await email_links.spend_unused(db, user.id, email_links.VERIFY)
-    await db.commit()
+    try:
+        # The player's start reservation is held from the game check to the commit (task 39.214): a game start in
+        # progress refuses the closing (it would leave a game against a closed account), and none starts meanwhile -
+        # every start reads both accounts open with its reservations held (matchmaker._start_reserved_game).
+        async with matchmaker.holding(user.id):
+            await _ensure_not_in_game(db, user)
+            user.deletion_requested_at = requested
+            await auth_sessions.bump_token_version(db, user)
+            # The closed account's devices get no more notifications during the grace period (task 39.63); a restore
+            # lets the player turn push on again.
+            await web_push.forget_all(db, user.id)
+            # An address letter asked for before is spent (review of 39.116): an owner closing the account after a leak
+            # and restoring it later must not find an intruder's mailbox bound in between.
+            await email_links.spend_unused(db, user.id, email_links.VERIFY)
+            await db.commit()
+    except MatchmakingError:
+        raise ApiError(409, "account_in_game") from None
 
     # Fair-play sessions (ladder, tournament) and open WebSockets.
     from src.services import ladder
     from src.services.connection_manager import manager
-    from src.services.matchmaker import matchmaker
 
     for scope in ladder.SCOPES:
         await ladder.clear_session(user.id, scope)
@@ -594,6 +602,8 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     user.country = None
     user.country_season = None
     user.invite_id = None  # which partner link brought the person in (task 51.2); the invite's use count stays
+    # The chosen picture (task 39.214): a set code, not a photo, but a trace of the person next to deleted_<id>.
+    user.avatar = None
     user.kid_mode = False
     user.kid_guardian_hash = None
     # Roles and marks go with the person (task 42.11): deleted_<id> moderates nothing and coaches nobody.

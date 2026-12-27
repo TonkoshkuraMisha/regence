@@ -389,14 +389,47 @@ async def test_an_invite_link_of_a_closed_account_cannot_start_a_game(db_session
     assert await matchmaker.get_private_invite(invite["code"]) is None   # not put back for anyone else
 
 
+async def test_cannot_delete_while_a_game_of_the_player_is_starting(client, db_session, test_user_1, token_user_1):
+    """External review 27.12 (task 39.214): the game check had no lock - a challenge accepted at that moment started a
+    game against the closing account. A start in progress holds the player's reservation: the closing is refused as
+    during a game."""
+    from src.services.matchmaker import matchmaker
+
+    await with_password(db_session, test_user_1)
+    token = await matchmaker._reserve_players(test_user_1.id)          # a start of theirs is under way
+    response = client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD})
+    await matchmaker._release_players(token, test_user_1.id)
+
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "account_in_game"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.deletion_requested_at is None
+
+
+async def test_a_game_never_starts_against_a_closing_account(db_session, test_user_1, test_user_2):
+    """Task 39.214: the start reads both accounts open with its reservations held, so a closing that committed before it
+    reserved is seen - no game against a closing account."""
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    test_user_2.deletion_requested_at = datetime.now(UTC)
+    await db_session.commit()
+    with pytest.raises(MatchmakingError) as refused:
+        await matchmaker.start_pvp_game(test_user_1.id, test_user_2.id, 180000, 0, db=db_session)
+
+    assert refused.value.code == "player_not_found"
+    assert await db_session.scalar(select(func.count(Game.id))) == 0
+
+
 async def test_anonymise_clears_the_roles(db_session, test_user_1):
     """The moderator role, the verified-coach mark and the translation helper mode went on with deleted_<id>."""
     test_user_1.is_moderator = True
     test_user_1.coach_verified_at = datetime.now(UTC)
     test_user_1.translation_helper = True
     await db_session.commit()
+    test_user_1.avatar = "fantasy.wQ-2"
+    await db_session.commit()
     await account.anonymise(db_session, test_user_1)
     assert (test_user_1.is_moderator, test_user_1.coach_verified_at, test_user_1.translation_helper) == (False, None, False)
+    assert test_user_1.avatar is None             # task 39.214: the chosen picture goes with the person
 
 
 async def test_the_purge_postpones_an_account_in_a_game_and_erases_the_next(db_session, test_user_1, test_user_2):

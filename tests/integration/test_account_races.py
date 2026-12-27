@@ -106,3 +106,52 @@ async def test_a_restore_after_the_list_was_read_keeps_the_account(pg, monkeypat
     assert await _purge(pg) == 0
     requested, deleted_at, email = await _state(pg, user_id)
     assert requested is None and deleted_at is None and email == "returning_player@example.com"
+
+
+ROUNDS = 10
+
+
+async def test_closing_an_account_while_its_challenge_is_accepted_never_leaves_a_game_against_it(pg, real_redis):
+    """External review 27.12 (task 39.214): the closing checked for games without a lock, and the accept read the
+    account open without one - in between a game started against the closing account. The closing now holds the
+    player's start reservation from its check to its commit, and the start reads both accounts with its own held, so
+    exactly one of the two goes through: a game (the closing refused with account_in_game) or a closed account (the
+    accept refused). Two parallel calls on real PostgreSQL and Redis."""
+    from sqlalchemy import or_, select
+
+    from src.models.game import Game
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    for round_no in range(ROUNDS):
+        async with pg() as db:
+            challenger = User(username=f"closing_{round_no}", hashed_password="x", blitz_rating=1500)
+            acceptor = User(username=f"acceptor_{round_no}", hashed_password="x", blitz_rating=1500)
+            db.add_all([challenger, acceptor])
+            await db.commit()
+            challenger_id, acceptor_id = challenger.id, acceptor.id
+            await matchmaker.join_queue(challenger_id, challenger.username, 1500, 180000, 0, db=db)
+
+        async def close_account(challenger_id: int = challenger_id) -> str:
+            async with pg() as db:
+                try:
+                    await account.request_deletion(db, await db.get(User, challenger_id))
+                    return "closed"
+                except ApiError as refused:
+                    return refused.code
+
+        async def accept(challenger_id: int = challenger_id, acceptor_id: int = acceptor_id) -> str:
+            async with pg() as db:
+                try:
+                    await matchmaker.accept_challenge(challenger_id, acceptor_id, None, db=db)
+                    return "game"
+                except MatchmakingError as refused:
+                    return refused.code
+
+        closing, accepting = await asyncio.gather(close_account(), accept())
+
+        async with pg() as db:
+            closed = (await db.get(User, challenger_id)).deletion_requested_at is not None
+            games = (await db.execute(select(Game.id).where(
+                or_(Game.white_player_id == challenger_id, Game.black_player_id == challenger_id)))).all()
+        assert not (closed and games), (closing, accepting)
+        assert closed or games, (closing, accepting)              # one of the two went through
