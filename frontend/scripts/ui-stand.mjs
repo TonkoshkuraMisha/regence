@@ -28,7 +28,7 @@
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
 // running arena, whose page is --path /arenas/42 with house bots among the players, its top boards and the card of
 // a player's games for any name (task 48.34), the data of /arenas, /conferences,
-// /teams, /leaderboard and /watch, a club page at --path /clubs/7 and a conference match at --path /arenas/43, and the
+// /teams, /leaderboard and /watch, the Friends page at --path /friends, a club page at --path /clubs/7 and a conference match at --path /arenas/43, and the
 // players' status dots - the two players of the live game are playing), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
 // config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --profile (another player's profile with a year of games,
@@ -167,6 +167,10 @@ const GAME_ARENA_DETAIL = {...HALL_ARENA_DETAIL, id: 3, me: {username: 'KarpovMi
  *  lower-case names the client asks. */
 const PRESENCE = {players: Object.fromEntries(ARENA_NAMES.map((username, i) => [username.toLowerCase(),
     {status: ['online', 'playing', 'offline'][i % 3], game_id: i % 3 === 1 ? 900 + i : null}]))};
+/** --hall: the players one follows (GET /social/following, the Friends page /friends of task 44.13) - six of the hall's
+ *  players (not the viewer), every second one following back (a friend), with the status dots of PRESENCE. */
+const FOLLOWING = {players: ARENA_NAMES.filter((name) => name !== 'KarpovMisha356').slice(0, 6).map((username, i) => ({username, online: i % 3 !== 2,
+    blitz_rating: 1720 - i * 37, rapid_rating: 1680 - i * 29, friend: i % 2 === 0, podium: i === 0 ? 1 : null}))};
 /** --hall: a club's page (GET /clubs/7, open --path /clubs/7) seen by a student: classmates and one hidden child. */
 const HALL_CLUB = {id: 7, name: 'Kyiv juniors', about: '', coach: 'Capa_endgame', students: 9, is_coach: false, listed: false,
     public: false, members: [...ARENA_NAMES.slice(0, 8), null], assignments: [], max_students: 60, max_items: 12};
@@ -410,7 +414,7 @@ await page.route('**/api/v1/**', (route) => {
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
             '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT,
             '/arenas/42/boards': HALL_ARENA_BOARDS,
-            '/clubs/7': HALL_CLUB, '/arenas/43': HALL_MATCH,
+            '/clubs/7': HALL_CLUB, '/arenas/43': HALL_MATCH, '/social/following': FOLLOWING,
             // The two players of the live game on the board are playing it.
             '/social/presence': opt.idle ? PRESENCE : {players: {...PRESENCE.players,
                 ...Object.fromEntries([GAME.white_username, GAME.black_username].map((name) => [name.toLowerCase(),
