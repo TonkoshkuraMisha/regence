@@ -147,6 +147,7 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "src/services/league.py", "src/services/study_room.py", "src/services/club*.py", "src/services/web_push.py",
         "src/services/contact_rules.py", "src/services/ban_evasion.py", "src/services/achievements.py",
         "src/services/activity.py", "src/services/player_marks.py", "src/services/weekly_summary.py",
+        "src/services/head_to_head.py",
         "src/api/social.py", "src/api/messages.py", "src/api/feed.py", "src/api/moderation.py", "src/api/clubs.py",
         "src/api/teams.py", "src/api/study.py", "src/api/push.py", "src/api/public.py",
         "frontend/src/components/social/*", "frontend/src/components/clubs/*", "frontend/src/components/study/*",
