@@ -47,6 +47,7 @@ class FakeLichess:
         self.listed: dict[str, str] = {}
         self.requests: list[tuple[str, str]] = []
         self.fail: dict[str, int] = {}
+        self.no_length = False
 
     def publish(self, name: str, content: bytes) -> None:
         self.files[name] = content
@@ -63,7 +64,7 @@ class FakeLichess:
             return httpx.Response(404)
         body = self.files[name]
         if request.method == "HEAD":
-            return httpx.Response(200, headers={"content-length": str(len(body))})
+            return httpx.Response(200, headers={} if self.no_length else {"content-length": str(len(body))})
         return httpx.Response(200, content=body)
 
     def downloads(self) -> list[str]:
@@ -179,6 +180,11 @@ async def test_a_failed_download_or_import_leaves_nothing_and_alerts(lichess, im
     assert sorted(lichess.alerts) == [("evals", "download_failed"), ("puzzles", "import_failed")]
     assert sorted(os.listdir(settings.DATA_REFRESH_DIR)) == [data_refresh.STATE_NAME]
     assert not pathlib.Path(settings.DATA_REFRESH_EVAL_OUTPUT).exists()  # noqa: ASYNC240
+    assert "sha256" not in data_refresh.read_state()["puzzles"]  # a failed import is never remembered as done
+    # Both recover: the next check imports them.
+    del lichess.fail["lichess_db_eval.jsonl.zst"]
+    outcomes = await data_refresh.refresh(importers[0], now=MONTH_1, free_bytes=PLENTY)
+    assert outcomes == {"puzzles": "imported", "evals": "imported"}
 
 
 async def test_no_checksum_list_no_refresh(lichess, importers):
@@ -275,3 +281,133 @@ def test_the_service_runs_at_low_priority_with_its_own_limits_and_only_when_enab
     assert env["DB_POOL_SIZE"] == "1" and env["DB_MAX_OVERFLOW"] == "0" and env["DB_STATEMENT_TIMEOUT_MS"] == "0"
     mounts = " ".join(service["volumes"])
     assert "./data/lichess:/srv/lichess" in mounts and "./data/evals:/srv/evals" in mounts
+
+
+async def test_leftovers_of_a_killed_refresh_are_removed_first(lichess, importers):
+    """A killed container runs no cleanup: the dump, partial files, the busy mark and the build's buckets stay."""
+    folder = pathlib.Path(settings.DATA_REFRESH_DIR)
+    output = pathlib.Path(settings.DATA_REFRESH_EVAL_OUTPUT)
+    await asyncio.to_thread(_leave_leftovers, folder, output)
+    outcomes = await data_refresh.refresh(importers[0], now=MONTH_1, free_bytes=PLENTY)
+    assert outcomes == {"puzzles": "imported", "evals": "imported"}
+    assert sorted(os.listdir(folder)) == sorted([data_refresh.STATE_NAME] + _lock_files())
+    assert sorted(os.listdir(output.parent)) == ["evals.bin"]
+
+
+def _leave_leftovers(folder: pathlib.Path, output: pathlib.Path) -> None:
+    folder.mkdir(parents=True)
+    output.parent.mkdir(parents=True)
+    (folder / "lichess_db_eval.jsonl.zst").write_bytes(b"x" * 10)
+    (folder / "lichess_db_puzzle.csv.zst.partial").write_bytes(b"x")
+    (folder / data_refresh.BUSY_NAME).write_text("evals")
+    (output.parent / "evals.bin.partial").write_bytes(b"x")
+    (output.parent / "tmpab12cd").mkdir()
+    (output.parent / "tmpab12cd" / "000.bin").write_bytes(b"x")
+
+
+def _lock_files() -> list[str]:
+    return [] if sys.platform == "win32" else [data_refresh.LOCK_NAME]
+
+
+async def test_a_full_disk_while_downloading_is_an_outcome_not_a_crash(lichess, importers, monkeypatch):
+    real_open = pathlib.Path.open
+
+    def full_disk(self, mode="r", *args, **kwargs):
+        if self.name.endswith(".zst" + data_refresh.PARTIAL_SUFFIX) and "w" in mode:
+            raise OSError(28, "No space left on device")
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "open", full_disk)
+    outcomes = await data_refresh.refresh(importers[0], now=MONTH_1, free_bytes=PLENTY)
+    assert outcomes == {"puzzles": "disk_error", "evals": "disk_error"}
+    assert ("puzzles", "disk_error") in lichess.alerts and importers[1] == []
+    assert "sha256" not in data_refresh.read_state()["puzzles"]
+
+
+async def test_no_size_means_no_download(lichess, importers):
+    lichess.no_length = True  # the disk check would have nothing to check
+    outcomes = await data_refresh.refresh(importers[0], now=MONTH_1, free_bytes=PLENTY)
+    assert outcomes == {"puzzles": "size_unknown", "evals": "size_unknown"}
+    assert lichess.downloads() == []
+
+
+async def test_an_empty_rebuild_never_replaces_a_working_base(lichess, importers, monkeypatch):
+    """A dump whose format changed keeps no record: the base stays and the checksum is not remembered."""
+    table, _ = importers
+    monkeypatch.setattr(settings, "DATA_REFRESH_SOURCES", "evals")
+    assert await data_refresh.refresh(table, now=MONTH_1, free_bytes=PLENTY) == {"evals": "imported"}
+    lichess.publish("lichess_db_eval.jsonl.zst", zstd.compress(b'{"position": "a new format"}\n'))
+    assert await data_refresh.refresh(table, now=MONTH_2, free_bytes=PLENTY) == {"evals": "import_failed"}
+    store = eval_store.EvalStore(pathlib.Path(settings.DATA_REFRESH_EVAL_OUTPUT))
+    try:
+        assert store.lookup(chess.Board()).cp_white == 20  # the previous month's base
+    finally:
+        store.close()
+    assert data_refresh.read_state()["evals"]["imported_at"] == MONTH_1.isoformat()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock is Linux's; production runs there")
+async def test_a_second_run_waits_for_the_first(lichess, importers):
+    folder = pathlib.Path(settings.DATA_REFRESH_DIR)
+    await asyncio.to_thread(folder.mkdir, parents=True)
+    held = data_refresh._lock(folder)
+    try:
+        assert await data_refresh.refresh(importers[0], now=MONTH_1, free_bytes=PLENTY) == {"puzzles": "busy",
+                                                                                            "evals": "busy"}
+        assert lichess.requests == []
+    finally:
+        held.close()
+
+
+async def test_an_alert_that_cannot_be_sent_never_ends_the_refresh(monkeypatch):
+    monkeypatch.setattr(settings, "DATA_REFRESH_ALERT_WEBHOOK_URL", "not a url at all")
+    await data_refresh.alert("evals", "no_room")  # logged, not raised
+
+
+async def test_the_loop_survives_an_unexpected_failure(monkeypatch):
+    calls = {"refresh": 0}
+
+    async def broken_refresh(importers):
+        calls["refresh"] += 1
+        raise RuntimeError("unexpected")
+
+    class Stop(Exception):
+        pass
+
+    async def stop_sleep(seconds):
+        raise Stop
+
+    async def no_alert(source, code):
+        pass
+
+    monkeypatch.setattr(data_refresh, "refresh", broken_refresh)
+    monkeypatch.setattr(data_refresh, "alert", no_alert)
+    monkeypatch.setattr(refresh_lichess_data.asyncio, "sleep", stop_sleep)
+    with pytest.raises(Stop):
+        await refresh_lichess_data.loop()
+    assert calls["refresh"] == 1  # the failure was caught; the loop went on to wait for the next check
+
+
+def test_the_work_runs_at_the_lowest_priority_before_anything_starts(monkeypatch):
+    order: list[str] = []
+    monkeypatch.setattr(sys, "argv", ["refresh_lichess_data", "once"])
+    monkeypatch.setattr(refresh_lichess_data, "setup_logging", lambda component: order.append("logging"))
+    monkeypatch.setattr(refresh_lichess_data.os, "nice", lambda n: order.append(f"nice {n}"), raising=False)
+
+    def fake_run(coroutine):
+        coroutine.close()
+        order.append("run")
+        return {"puzzles": "current"}
+
+    monkeypatch.setattr(refresh_lichess_data.asyncio, "run", fake_run)
+    with pytest.raises(SystemExit) as stopped:
+        refresh_lichess_data.main()
+    assert stopped.value.code == 0
+    assert order == ["logging", "nice 19", "run"]
+
+
+def test_an_update_never_kills_a_running_refresh():
+    script = (pathlib.Path(__file__).resolve().parent.parent / "scripts" / "deploy" / "update.sh").read_text(
+        encoding="utf-8")
+    assert "grep -vxE 'api|web|migrate|data-refresh'" in script
+    assert f"data/lichess/{data_refresh.BUSY_NAME}" in script

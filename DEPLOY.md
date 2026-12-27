@@ -302,12 +302,14 @@ It starts only with its profile - the owner's switch:
     mkdir -p data/lichess data/evals && chown 10001:10001 data/lichess data/evals   # the image's user writes there
     echo 'COMPOSE_PROFILES=data-refresh' >> .env          # optional: DATA_REFRESH_SOURCES=puzzles (no evaluation base)
     docker compose up -d data-refresh
-    docker compose logs -f data-refresh                  # refresh_lichess source=... outcome=...
+    docker compose logs --follow data-refresh            # refresh_lichess source=... outcome=...
     docker compose run --rm --no-deps data-refresh python -m scripts.refresh_lichess_data status
 
 Set `EVAL_STORE_PATH=/srv/evals/evals.bin` so the API reads the base it builds. Outcomes other than `imported` or
 `current` (`no_room`, `checksum_mismatch`, `download_failed`, `import_failed`, `sums_unavailable`) are tried again at the
-next daily check. Set `DATA_REFRESH_ALERT_WEBHOOK_URL` (it can be the same as `BACKUP_ALERT_WEBHOOK_URL`) to be told
+next daily check (`size_unknown` and `disk_error` too; leftovers of an interrupted refresh are removed first). An update
+(`scripts/deploy/update.sh`) leaves a refresh that is running on its old image, so the hours of a rebuild are not
+lost, and moves the service to the new image at the next update that finds it idle. Set `DATA_REFRESH_ALERT_WEBHOOK_URL` (it can be the same as `BACKUP_ALERT_WEBHOOK_URL`) to be told
 of a failure. To stop it, run `docker compose stop data-refresh` and remove the profile from `.env`.
 
 > The release from sprint 7 changes the token format: all users will log in again once.

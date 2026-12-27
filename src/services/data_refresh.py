@@ -31,6 +31,7 @@ import logging
 import os
 import pathlib
 import shutil
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -49,6 +50,11 @@ CHUNK = 1 << 20  # bytes read and hashed per step of a download
 HTTP_TIMEOUT_S = 60.0  # per network step (connect, each read) - a stalled download fails instead of hanging
 DISK_MARGIN = 5 * 1024**3  # free space left over after a refresh, so the database, its WAL and the logs keep room
 USER_AGENT = "regence-data-refresh"  # who downloads, as Lichess asks of automated clients
+LOCK_NAME = "refresh.lock"  # the flock that keeps one refresh at a time
+# Present while a source is being refreshed: scripts/deploy/update.sh leaves a busy service on its old image instead of
+# killing a build of hours (review of 54.8); a leftover after a crash is removed by the next refresh.
+BUSY_NAME = "refresh.busy"
+BUILD_TMP_PREFIX = "tmp"  # tempfile's prefix of the evaluation build's bucket folders (scripts/build_eval_store.py)
 
 
 @dataclass(frozen=True)
@@ -91,8 +97,11 @@ def enabled_sources() -> list[Source]:
 
 def due(sources: list[Source], sums: dict[str, str], state: JsonObject) -> list[Source]:
     """The sources whose published checksum differs from the one last imported; one missing from the list is not due."""
-    return [source for source in sources if source.file_name in sums
-            and (state.get(source.name) or {}).get("sha256") != sums[source.file_name]]
+    def imported(source: Source) -> object:
+        entry = state.get(source.name)
+        return entry.get("sha256") if isinstance(entry, dict) else None  # a hand-edited entry: refresh again
+
+    return [source for source in sources if source.file_name in sums and imported(source) != sums[source.file_name]]
 
 
 def room_needed(source: Source, size: int) -> int:
@@ -182,31 +191,98 @@ async def download(client: httpx.AsyncClient, source: Source, expected_sha: str,
 
 
 async def alert(source: str, code: str) -> None:
-    """Posts a failure to DATA_REFRESH_ALERT_WEBHOOK_URL when set; a webhook that fails is logged, never raised."""
+    """
+    Posts a failure to DATA_REFRESH_ALERT_WEBHOOK_URL when set, as a plain-text body like the backup's alerts
+    (scripts/backup/pg_backup.sh), so one webhook serves both. Never raises: an alert that cannot be sent - a bad
+    address, a refusal, the network - is logged, and the refresh's own outcome stays what it was.
+    """
     url = settings.DATA_REFRESH_ALERT_WEBHOOK_URL
     if not url:
         return
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.post(url, json={"text": f"regence data refresh failed: {source} - {code}"})
-    except httpx.HTTPError as exc:
+            response = await client.post(url, content=f"regence data refresh failed: {source} - {code}".encode())
+            response.raise_for_status()
+    except Exception as exc:  # the alert is best effort by design: its failure must not end the refresh
         logger.warning("refresh_lichess alert for %s not sent: %s", source, type(exc).__name__)
+
+
+def _lock(folder: pathlib.Path) -> object | None:
+    """
+    The refresh's lock (LOCK_NAME in folder, an exclusive flock released when the process ends, also when killed): two
+    runs at once - the loop and a manual `once` - would write the same partial files. None - another run holds it. On a
+    system without flock (Windows, development only) the lock is not taken.
+    """
+    if sys.platform == "win32":
+        return True
+    import fcntl
+
+    handle = (folder / LOCK_NAME).open("w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
+
+
+def clean_leftovers(folder: pathlib.Path) -> list[str]:
+    """
+    Removes what an interrupted refresh left (a killed container runs no cleanup): the dumps and partial downloads in
+    folder, the busy marker, and in the evaluation output's folder the partial output and the build's temporary bucket
+    folders. Called under the lock, before the disk check, so leftovers never fill the disk or block the next refresh.
+    Returns the names removed (logged).
+    """
+    removed: list[str] = []
+    names = {source.file_name for source in SOURCES}
+    for path in folder.iterdir():
+        if path.name in names or path.name.endswith(PARTIAL_SUFFIX) or path.name == BUSY_NAME:
+            path.unlink(missing_ok=True)
+            removed.append(path.name)
+    output = pathlib.Path(settings.DATA_REFRESH_EVAL_OUTPUT)
+    if output.parent.is_dir():
+        for path in output.parent.iterdir():
+            if path.name == output.name + PARTIAL_SUFFIX:
+                path.unlink(missing_ok=True)
+                removed.append(path.name)
+            elif path.is_dir() and path.name.startswith(BUILD_TMP_PREFIX):
+                shutil.rmtree(path, ignore_errors=True)
+                removed.append(path.name)
+    return removed
 
 
 async def refresh(importers: dict[str, Importer], *, now: datetime | None = None,
                   free_bytes: Callable[[pathlib.Path], int] | None = None) -> JsonObject:
     """
     One check (steps 1-4 of the module docstring) over the enabled sources; returns {source: outcome}. Outcomes:
-    "imported", "current" (nothing new), or a failure code - sums_unavailable, no_room, download_failed,
-    checksum_mismatch, import_failed. now and free_bytes are injected by tests.
+    "imported", "current" (nothing new), "busy" (another run holds the lock), or a failure code - sums_unavailable,
+    no_room, size_unknown, download_failed, disk_error, checksum_mismatch, import_failed. now and free_bytes are
+    injected by tests.
     """
     now = now or datetime.now(UTC)
     folder = pathlib.Path(settings.DATA_REFRESH_DIR)
     await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
-    free = free_bytes or (lambda path: shutil.disk_usage(path).free)
+    sources = enabled_sources()
+    lock = await asyncio.to_thread(_lock, folder)
+    if lock is None:
+        logger.info("refresh_lichess outcome=busy")
+        return {source.name: "busy" for source in sources}
+    try:
+        removed = await asyncio.to_thread(clean_leftovers, folder)
+        if removed:
+            logger.warning("refresh_lichess removed leftovers of an interrupted refresh: %s", removed)
+        return await _refresh_locked(importers, sources, folder, now,
+                                     free_bytes or (lambda path: shutil.disk_usage(path).free))
+    finally:
+        if hasattr(lock, "close"):
+            await asyncio.to_thread(lock.close)
+
+
+async def _refresh_locked(importers: dict[str, Importer], sources: list[Source], folder: pathlib.Path,
+                          now: datetime, free: Callable[[pathlib.Path], int]) -> JsonObject:
+    """refresh under its lock."""
     state = await asyncio.to_thread(read_state)
     outcomes: JsonObject = {}
-    sources = enabled_sources()
     async with _client() as client:
         try:
             sums = await fetch_sums(client)
@@ -219,43 +295,71 @@ async def refresh(importers: dict[str, Importer], *, now: datetime | None = None
             if source not in pending:
                 outcomes[source.name] = "current"
         for source in pending:
-            entry = dict(state.get(source.name) or {})
-            entry["checked_at"] = now.isoformat()
-            dump: pathlib.Path | None = None
-            try:
-                size = await remote_size(client, source)
-                if free(folder) < room_needed(source, size):
-                    raise RefreshError("no_room")
-                try:
-                    dump = await download(client, source, sums[source.file_name], folder)
-                except httpx.HTTPError as exc:
-                    logger.warning("refresh_lichess source=%s download error %s", source.name, type(exc).__name__)
-                    raise RefreshError("download_failed") from None
-                try:
-                    counts = await importers[source.name](dump)
-                except Exception as exc:  # the importer's own failure: logged with its type, retried next check
-                    logger.exception("refresh_lichess source=%s import error %s", source.name, type(exc).__name__)
-                    raise RefreshError("import_failed") from None
-            except RefreshError as exc:
-                entry["last_error"] = exc.code
-                outcomes[source.name] = exc.code
-                logger.error("refresh_lichess source=%s outcome=%s", source.name, exc.code)
-                await alert(source.name, exc.code)
-            except httpx.HTTPError as exc:
-                entry["last_error"] = "download_failed"
-                outcomes[source.name] = "download_failed"
-                logger.error("refresh_lichess source=%s outcome=download_failed error=%s", source.name,
-                             type(exc).__name__)
-                await alert(source.name, "download_failed")
-            else:
-                entry.update({"sha256": sums[source.file_name], "imported_at": now.isoformat(), "last_error": None,
-                              "counts": counts})
-                outcomes[source.name] = "imported"
-                logger.info("refresh_lichess source=%s outcome=imported counts=%s", source.name, counts)
-            finally:
-                if dump is not None:
-                    # The next refresh downloads the next month's file anyway.
-                    await asyncio.to_thread(dump.unlink, missing_ok=True)
-                state[source.name] = entry
-                await asyncio.to_thread(write_state, state)
+            outcomes[source.name] = await _refresh_one(client, source, sums[source.file_name], importers, state,
+                                                       folder, now, free)
     return outcomes
+
+
+async def _refresh_one(client: httpx.AsyncClient, source: Source, sha: str, importers: dict[str, Importer],
+                       state: JsonObject, folder: pathlib.Path, now: datetime,
+                       free: Callable[[pathlib.Path], int]) -> str:
+    """One due source, steps 1-4; the outcome. The state is written whatever happens, the checksum only on success."""
+    previous = state.get(source.name)
+    entry = dict(previous) if isinstance(previous, dict) else {}
+    entry["checked_at"] = now.isoformat()
+    busy = folder / BUSY_NAME
+    dump: pathlib.Path | None = None
+    outcome = "import_failed"
+    try:
+        await asyncio.to_thread(busy.write_text, source.name, encoding="utf-8")
+        try:
+            size = await remote_size(client, source)
+        except ValueError:
+            raise RefreshError("size_unknown") from None
+        if size <= 0:
+            raise RefreshError("size_unknown")  # no size, no disk check: never download blind
+        if free(folder) < room_needed(source, size):
+            raise RefreshError("no_room")
+        try:
+            dump = await download(client, source, sha, folder)
+        except httpx.HTTPError as exc:
+            logger.warning("refresh_lichess source=%s download error %s", source.name, type(exc).__name__)
+            raise RefreshError("download_failed") from None
+        except OSError as exc:  # a full disk, a folder the service may not write
+            logger.warning("refresh_lichess source=%s disk error %s", source.name, exc)
+            raise RefreshError("disk_error") from None
+        try:
+            counts = await importers[source.name](dump)
+        except Exception as exc:  # the importer's own failure: logged with its type, retried next check
+            logger.exception("refresh_lichess source=%s import error %s", source.name, type(exc).__name__)
+            raise RefreshError("import_failed") from None
+    except RefreshError as exc:
+        outcome = exc.code
+        entry["last_error"] = exc.code
+        logger.error("refresh_lichess source=%s outcome=%s", source.name, exc.code)
+        await alert(source.name, exc.code)
+    except httpx.HTTPError as exc:
+        outcome = "download_failed"
+        entry["last_error"] = outcome
+        logger.error("refresh_lichess source=%s outcome=download_failed error=%s", source.name, type(exc).__name__)
+        await alert(source.name, outcome)
+    except OSError as exc:  # the busy marker or the size request's own files: the disk again
+        outcome = "disk_error"
+        entry["last_error"] = outcome
+        logger.error("refresh_lichess source=%s outcome=disk_error error=%s", source.name, exc)
+        await alert(source.name, outcome)
+    else:
+        outcome = "imported"
+        entry.update({"sha256": sha, "imported_at": now.isoformat(), "last_error": None, "counts": counts})
+        logger.info("refresh_lichess source=%s outcome=imported counts=%s", source.name, counts)
+    finally:
+        if dump is not None:
+            # The next refresh downloads the next month's file anyway.
+            await asyncio.to_thread(dump.unlink, missing_ok=True)
+        await asyncio.to_thread(busy.unlink, missing_ok=True)
+        state[source.name] = entry
+        try:
+            await asyncio.to_thread(write_state, state)
+        except OSError as exc:
+            logger.error("refresh_lichess state not written: %s", exc)
+    return outcome

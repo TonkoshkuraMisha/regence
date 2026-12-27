@@ -95,13 +95,21 @@ class EvalStore:
     def __init__(self, path: pathlib.Path):
         """Opens and maps the file; raises ValueError when its header is not this format's."""
         self._file = path.open("rb")
-        self._map = mmap.mmap(self._file.fileno(), 0, access=mmap.ACCESS_READ)
-        if len(self._map) < HEADER.size:
-            raise ValueError(f"evaluation store {path} is too short")
-        magic, count = HEADER.unpack_from(self._map, 0)
-        self.count: int = count
-        if magic != MAGIC or len(self._map) != HEADER.size + self.count * RECORD.size:
-            raise ValueError(f"evaluation store {path} has an unknown format")
+        try:
+            self._map = mmap.mmap(self._file.fileno(), 0, access=mmap.ACCESS_READ)
+        except (OSError, ValueError):
+            self._file.close()
+            raise
+        try:
+            if len(self._map) < HEADER.size:
+                raise ValueError(f"evaluation store {path} is too short")
+            magic, count = HEADER.unpack_from(self._map, 0)
+            self.count: int = count
+            if magic != MAGIC or len(self._map) != HEADER.size + self.count * RECORD.size:
+                raise ValueError(f"evaluation store {path} has an unknown format")
+        except ValueError:
+            self.close()  # a refused file is released at once (the reopen path meets broken files, task 54.8)
+            raise
 
     def close(self) -> None:
         """Unmaps and closes the file."""
@@ -172,7 +180,7 @@ _clock = time.monotonic  # tests move it past EVAL_STORE_RECHECK_S
 
 
 def _identity(path: str) -> tuple[int, int, int] | None:
-    """Which file the path names now (inode, change time, size); None when there is none."""
+    """Which file the path names now (inode, modification time, size); None when there is none."""
     try:
         found = os.stat(path)
     except OSError:

@@ -1816,6 +1816,15 @@ refreshed in four steps:
 | A broken new file | The old store keeps answering | `test_a_broken_new_file_never_replaces_a_working_one` |
 | The base is built after the API started | Opened at the next recheck | `test_a_file_built_after_start_is_opened_without_a_restart` |
 | The service limits | Profile, at most one core, a memory cap, one connection | `test_the_service_runs_at_low_priority_with_its_own_limits_and_only_when_enabled` |
+| A deploy while a rebuild runs | `update.sh` leaves a busy service (`refresh.busy`) on its old image | `test_an_update_never_kills_a_running_refresh` |
+| A killed refresh left a dump, partial files and build buckets | Removed under the lock before the disk check | `test_leftovers_of_a_killed_refresh_are_removed_first` |
+| The disk fills during the download | `disk_error`: an outcome and an alert, not a crash loop | `test_a_full_disk_while_downloading_is_an_outcome_not_a_crash` |
+| The server gives no size | `size_unknown`: no blind download | `test_no_size_means_no_download` |
+| A dump whose format changed keeps no record | `import_failed`: the working base stays, the checksum is not recorded | `test_an_empty_rebuild_never_replaces_a_working_base` |
+| Two runs at once (the loop and a manual `once`) | flock: the second answers `busy` | `test_a_second_run_waits_for_the_first` (Linux) |
+| An unexpected failure in a check | Logged and alerted; the loop waits for the next check | `test_the_loop_survives_an_unexpected_failure` |
+| The priority | `os.nice(19)` before any work | `test_the_work_runs_at_the_lowest_priority_before_anything_starts` |
+| A move check across a reopen | One base read for both positions | `move_check._stored_pair` reads one store |
 
 **Not proved here.** Two things are left for after the owner's switch-on:
 - a measurement of the live-game move latency while a rebuild runs on the server;

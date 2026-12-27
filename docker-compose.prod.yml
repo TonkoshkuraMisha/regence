@@ -178,7 +178,7 @@ services:
   # API reopens it within a minute). Started only with the profile (COMPOSE_PROFILES=data-refresh in .env - the owner's
   # switch, DEPLOY.md): an evaluation rebuild takes hours of one core and ≈35 GB of disk while it runs. Lowest CPU
   # priority (os.nice in the script) on at most one core; one database connection, no statement timeout (a load batch
-  # may run long) - the one-off budget of tests/test_db_budget.py covers it.
+  # may run long) - counted in tests/test_db_budget.py. scripts/deploy/update.sh recreates it only between refreshes.
   data-refresh:
     <<: *backend
     command: ["python", "-m", "scripts.refresh_lichess_data", "loop"]

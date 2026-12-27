@@ -15,16 +15,36 @@ as a partial file and renamed over the old one, so the API's mapped file is neve
 import argparse
 import asyncio
 import json
+import logging
 import os
 import pathlib
+import struct
 import sys
 
 from scripts import build_eval_store, import_lichess_puzzles
 from src.core.config import settings
+from src.core.logging_setup import setup_logging
 from src.core.types import JsonObject
 from src.services import data_refresh
+from src.services.eval_store import HEADER, MAGIC
+
+logger = logging.getLogger(__name__)
 
 LOWEST_PRIORITY = 19  # os.nice: the live site's processes always come first
+# A rebuilt evaluation base must keep at least this share of the base it replaces (a dump whose format changed would
+# keep nothing and switch the base off silently - review of 54.8); with no base yet, at least one record.
+MIN_KEPT_SHARE = 0.5
+
+
+def _current_count(output: pathlib.Path) -> int:
+    """The number of positions in the base being replaced; 0 when there is none or it is not this format."""
+    try:
+        with output.open("rb") as file:
+            magic, count = HEADER.unpack(file.read(HEADER.size))
+    except (OSError, ValueError, struct.error):
+        return 0
+    return int(count) if magic == MAGIC else 0
+
 
 
 async def import_puzzles(dump: pathlib.Path) -> JsonObject:
@@ -35,8 +55,9 @@ async def import_puzzles(dump: pathlib.Path) -> JsonObject:
 async def build_evals(dump: pathlib.Path) -> JsonObject:
     """The evaluation dump into the base file, in a worker thread (hours of CPU; the event loop stays free)."""
     output = pathlib.Path(settings.DATA_REFRESH_EVAL_OUTPUT)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    counts = await asyncio.to_thread(build_eval_store.build, dump, output, tmp=output.parent)
+    await asyncio.to_thread(output.parent.mkdir, parents=True, exist_ok=True)
+    floor = max(1, int(await asyncio.to_thread(_current_count, output) * MIN_KEPT_SHARE))
+    counts = await asyncio.to_thread(build_eval_store.build, dump, output, tmp=output.parent, min_kept=floor)
     return dict(counts)
 
 
@@ -44,9 +65,16 @@ IMPORTERS: dict[str, data_refresh.Importer] = {"puzzles": import_puzzles, "evals
 
 
 async def loop() -> None:
-    """Checks now and then every DATA_REFRESH_CHECK_HOURS, for ever (the service restarts it if it ever stops)."""
+    """
+    Checks now and then every DATA_REFRESH_CHECK_HOURS, for ever. A check that fails unexpectedly is logged and the loop
+    waits for the next one: exiting would restart the service and check again at once, over and over.
+    """
     while True:
-        await data_refresh.refresh(IMPORTERS)
+        try:
+            await data_refresh.refresh(IMPORTERS)
+        except Exception:  # noqa: BLE001 - the loop's last line: logged with its traceback, retried next check
+            logger.exception("refresh_lichess check failed unexpectedly")
+            await data_refresh.alert("all", "check_failed")
         await asyncio.sleep(settings.DATA_REFRESH_CHECK_HOURS * 3600)
 
 
@@ -55,6 +83,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("loop", "once", "status"))
     args = parser.parse_args()
+    setup_logging("data-refresh")  # the JSON lines Grafana reads, like the API's and the workers'
     if args.command == "status":
         print(json.dumps(data_refresh.read_state(), indent=2, sort_keys=True))
         sys.exit(0)

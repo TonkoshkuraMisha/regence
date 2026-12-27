@@ -48,10 +48,13 @@ def _budget() -> dict[str, int]:
         # Each child: its pool, plus one connection of a task's own NullPool engine (src/worker/tasks.py).
         workers += children * (worker_pool + 1)
     beat = worker_pool
+    # The monthly refresh of the Lichess dumps (task 54.8): a long-running service of its own pool.
+    refresh_env = services["data-refresh"]["environment"]
+    refresh = int(refresh_env["DB_POOL_SIZE"]) + int(refresh_env["DB_MAX_OVERFLOW"])
     db_command = " ".join(str(part) for part in services["db"]["command"])
     limit = _default(re.search(r"max_connections=(\S+)", db_command).group(1))
     return {"api": api, "api_steady": processes * defaults["DB_POOL_SIZE"].default,
-            "others": workers + beat + ONE_OFF + RESERVED, "limit": limit}
+            "others": workers + beat + refresh + ONE_OFF + RESERVED, "limit": limit}
 
 
 def test_every_pool_fits_max_connections():
