@@ -120,7 +120,7 @@ async def test_a_new_dump_is_imported_once_and_remembered(lichess, importers):
     assert state["puzzles"]["sha256"] == lichess.listed["lichess_db_puzzle.csv.zst"]
     assert state["evals"]["imported_at"] == MONTH_1.isoformat() and state["evals"]["last_error"] is None
     # The dumps are gone, nothing partial is left: only the state.
-    assert sorted(os.listdir(settings.DATA_REFRESH_DIR)) == [data_refresh.STATE_NAME]
+    assert sorted(os.listdir(settings.DATA_REFRESH_DIR)) == sorted([data_refresh.STATE_NAME] + _lock_files())
 
     # The same list the next day: nothing is downloaded.
     lichess.requests.clear()
@@ -148,7 +148,7 @@ async def test_a_damaged_download_is_never_imported_and_is_tried_again(lichess, 
     lichess.listed["lichess_db_puzzle.csv.zst"] = "0" * 64  # the list and the file disagree
     assert await data_refresh.refresh(table, now=MONTH_1, free_bytes=PLENTY) == {"puzzles": "checksum_mismatch"}
     assert seen == [] and lichess.alerts == [("puzzles", "checksum_mismatch")]
-    assert sorted(os.listdir(settings.DATA_REFRESH_DIR)) == [data_refresh.STATE_NAME]  # no partial file
+    assert sorted(os.listdir(settings.DATA_REFRESH_DIR)) == sorted([data_refresh.STATE_NAME] + _lock_files())  # no partial file
     state = data_refresh.read_state()["puzzles"]
     assert state["last_error"] == "checksum_mismatch" and "sha256" not in state
     # Fixed upstream: the next check imports it.
@@ -178,7 +178,7 @@ async def test_a_failed_download_or_import_leaves_nothing_and_alerts(lichess, im
     outcomes = await data_refresh.refresh(table, now=MONTH_1, free_bytes=PLENTY)
     assert outcomes == {"puzzles": "import_failed", "evals": "download_failed"}
     assert sorted(lichess.alerts) == [("evals", "download_failed"), ("puzzles", "import_failed")]
-    assert sorted(os.listdir(settings.DATA_REFRESH_DIR)) == [data_refresh.STATE_NAME]
+    assert sorted(os.listdir(settings.DATA_REFRESH_DIR)) == sorted([data_refresh.STATE_NAME] + _lock_files())
     assert not pathlib.Path(settings.DATA_REFRESH_EVAL_OUTPUT).exists()  # noqa: ASYNC240
     assert "sha256" not in data_refresh.read_state()["puzzles"]  # a failed import is never remembered as done
     # Both recover: the next check imports them.
