@@ -9,9 +9,13 @@ API process's first request, a theme's showcase up to 1.4 s. The summary is a fe
 puzzle_theme_stats table (src/models/puzzle.py), read in a millisecond.
 
 Where it comes from: ``refresh`` derives the whole summary from the puzzles and puzzle_themes tables in one pass and
-replaces it in one transaction (readers see either the old or the new summary). The puzzle database changes only by
-import and re-tagging (src/services/puzzle_import.py): both call ``refresh`` when they changed something, and
-scripts/import_puzzles.py fills a summary that is still empty (the first deploy after the migration f1c8a3d6b2e9).
+replaces it in one transaction (readers see either the old or the new summary); on PostgreSQL it first takes an
+exclusive lock on the summary table, so two refreshes at once (a manual import beside the deploy's) run one after the
+other instead of colliding on the primary key. The puzzle database changes only by import and re-tagging
+(src/services/puzzle_import.py): the first write of either empties the summary in the same transaction (``clear``) and
+a run that changed something rebuilds it, so an interrupted run leaves an empty summary, never a stale one;
+scripts/import_puzzles.py rebuilds a summary that is still empty (the first deploy after the migration f1c8a3d6b2e9, or
+after an interrupted run). A future migration that changes puzzles or their themes must empty it the same way.
 
 The readers (``stage_counts``, ``showcase_ids``) answer None while the summary is empty - a fresh database, or tests
 that add puzzles directly - and their callers (src/services/puzzles.py) then compute the same values live, as before
@@ -20,7 +24,7 @@ the summary existed. tests/test_puzzle_stats.py proves that the summary and the 
 
 from typing import Any
 
-from sqlalchemy import ColumnElement, delete, exists, func, select
+from sqlalchemy import ColumnElement, delete, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.puzzle import Puzzle, PuzzleTheme, PuzzleThemeStat
@@ -64,10 +68,21 @@ async def refresh(db: AsyncSession) -> int:
         if stat is None:
             stat = summary[(theme, stage)] = PuzzleThemeStat(theme=theme, stage=stage, puzzles=puzzles, showcase=[])
         stat.showcase = [*stat.showcase, puzzle_id]
+    if db.get_bind().dialect.name == "postgresql":
+        # Serialises refreshes: a second one waits here, and its DELETE then sees the first one's committed rows.
+        await db.execute(text("LOCK TABLE puzzle_theme_stats IN EXCLUSIVE MODE"))
     await db.execute(delete(PuzzleThemeStat))
     db.add_all(summary.values())
     await db.commit()
     return len(summary)
+
+
+async def clear(db: AsyncSession) -> None:
+    """
+    Empties the summary inside the caller's transaction (not committed here): an import or re-tagging calls it with its
+    first write, so the summary is never older than the puzzles it describes.
+    """
+    await db.execute(delete(PuzzleThemeStat))
 
 
 async def is_empty(db: AsyncSession) -> bool:

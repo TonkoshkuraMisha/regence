@@ -133,3 +133,112 @@ async def test_the_puzzle_of_the_day_falls_back_to_any_puzzle(db_session):
     await db_session.commit()
     chosen = await service.daily_puzzle(db_session, dt.date(2026, 12, 27))
     assert chosen.popularity == 0
+
+
+def _puzzle(source_id: str, stage: int, popularity: int = 90, plays: int = 500, theme: str = "fork") -> Puzzle:
+    puzzle = Puzzle(source="test", source_id=source_id, fen=SAMPLE[0]["FEN"], moves=SAMPLE[0]["Moves"], rating=1500,
+                    popularity=popularity, plays=plays, stage=stage, tag_version=0)
+    puzzle.themes = [PuzzleTheme(theme=theme)]
+    return puzzle
+
+
+async def test_ties_and_a_short_easiest_stage_give_the_live_showcase(db_session):
+    # Stage 2 rows go in first, so insertion order is not the showcase order; stage 1 has a single puzzle, so the
+    # showcase continues into stage 2, where popularity and plays tie and only the id decides.
+    db_session.add_all(_puzzle(f"S2-{i}", stage=2) for i in range(5))
+    db_session.add(_puzzle("S1", stage=1, popularity=10))
+    db_session.add(_puzzle("S3", stage=3, popularity=100))
+    await db_session.commit()
+    await puzzle_stats.refresh(db_session)
+    showcase = await puzzle_stats.showcase_ids(db_session, "fork")
+    live = await _live_showcase(db_session, "fork")
+    assert showcase == live
+    stages = {p.id: p.stage for p in (await db_session.execute(select(Puzzle))).scalars()}
+    assert [stages[i] for i in showcase] == [1, 2, 2, 2]
+    assert showcase[1:] == sorted(showcase[1:])
+    assert await puzzle_stats.stage_counts(db_session) == {("fork", 1): 1, ("fork", 2): 5, ("fork", 3): 1}
+
+
+async def test_an_interrupted_import_leaves_an_empty_summary_not_a_stale_one(db_session, monkeypatch):
+    await import_rows(db_session, SAMPLE[:50])
+    assert not await puzzle_stats.is_empty(db_session)
+
+    async def killed(db):  # the process dies after the last batch was committed, before the rebuild
+        raise RuntimeError("killed")
+
+    monkeypatch.setattr(puzzle_stats, "refresh", killed)
+    try:
+        await import_rows(db_session, SAMPLE[50:100])
+    except RuntimeError:
+        pass
+    assert await puzzle_stats.is_empty(db_session)  # the readers fall back to the live values
+    assert await puzzle_stats.stage_counts(db_session) is None
+
+
+async def test_an_interrupted_retagging_leaves_an_empty_summary(db_session, monkeypatch):
+    await import_rows(db_session, SAMPLE[:50])
+    await db_session.execute(update(Puzzle).values(tag_version=0))
+    await db_session.commit()
+
+    async def killed(db):
+        raise RuntimeError("killed")
+
+    monkeypatch.setattr(puzzle_stats, "refresh", killed)
+    try:
+        await retag_outdated(db_session)
+    except RuntimeError:
+        pass
+    assert await puzzle_stats.is_empty(db_session)
+
+
+async def test_the_deploy_script_rebuilds_the_summary_once_after_all_steps(db_session, monkeypatch):
+    from scripts import import_puzzles
+
+    calls = []
+    real_refresh = puzzle_stats.refresh
+
+    async def counted(db):
+        calls.append(1)
+        return await real_refresh(db)
+
+    monkeypatch.setattr(puzzle_stats, "refresh", counted)
+    monkeypatch.setattr(import_puzzles, "AsyncSessionLocal", lambda: _Same(db_session))
+    monkeypatch.setattr(import_puzzles, "import_drills", _no_drills)
+    monkeypatch.setattr("sys.argv", ["import_puzzles", "--limit", "30"])
+    await import_puzzles.main()
+    assert calls == [1]
+    assert await puzzle_stats.stage_counts(db_session) == await _live_counts(db_session)
+    await import_puzzles.main()  # nothing new: the summary stays, no rebuild
+    assert calls == [1]
+
+
+class _Same:
+    """An async context manager that yields the test's session (the script opens its own otherwise)."""
+
+    def __init__(self, db):
+        self.db = db
+
+    async def __aenter__(self):
+        return self.db
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+async def _no_drills(db, rows):
+    return {"added": 0}
+
+
+async def test_the_puzzle_of_the_day_handles_gaps_in_the_ids(db_session):
+    # Suitable puzzles far apart in the id range, unsuitable ones between: every day lands on a suitable one, and a
+    # pivot past the last unsuitable run reaches the highest suitable id.
+    suitable = dict(popularity=service.DAILY_POPULARITY, plays=500)
+    rows = [_puzzle("A", 1, **suitable)] + [_puzzle(f"U{i}", 1, popularity=0) for i in range(40)] + [
+        _puzzle("B", 1, **suitable)]
+    for puzzle in rows:
+        puzzle.rating = 1500
+    db_session.add_all(rows)
+    await db_session.commit()
+    ids = {p.source_id: p.id for p in rows}
+    chosen = {(await service.daily_puzzle(db_session, dt.date(2026, 1, 1) + dt.timedelta(days=d))).id for d in range(60)}
+    assert chosen == {ids["A"], ids["B"]}

@@ -89,7 +89,8 @@ class PuzzleThemeStat(Base):
     """
     The catalogue summary of one theme at one stage (task 54.2): how many puzzles it has and its showcase - the ids of its
     first SHOWCASE_SIZE puzzles in the showcase order. Derived from puzzles and puzzle_themes by
-    src/services/puzzle_stats.refresh after every import and re-tagging; never edited by hand.
+    src/services/puzzle_stats.refresh after an import or re-tagging that changed something (their first write empties
+    it); never edited by hand.
     """
     __tablename__ = "puzzle_theme_stats"
 

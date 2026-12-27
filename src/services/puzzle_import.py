@@ -137,11 +137,14 @@ def validate_row(row: JsonObject) -> bool:
     return True
 
 
-async def retag_outdated(db: AsyncSession) -> int:
+async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True) -> int:
     """
     Re-tag puzzles whose tagging version is below TAG_VERSION (themes and stage). Returns the number of puzzles. Goes in
-    batches of BATCH with a commit after each: an interrupted run continues from the remaining ones. At the end the cache
-    of puzzle counts by stage is reset (puzzles.reset_stage_counts).
+    batches of BATCH with a commit after each: an interrupted run continues from the remaining ones. The first batch
+    also empties the catalogue summary (puzzle_stats.clear) and a run that re-tagged something rebuilds it at the end
+    (refresh_summary=False leaves that to the caller - scripts/import_puzzles.py rebuilds once after all its steps): an
+    interrupted run leaves an empty summary, which the readers replace by the live values and the next deploy refills,
+    never a stale one. At the end the cache of puzzle counts by stage is reset (puzzles.reset_stage_counts).
     """
     from sqlalchemy import delete
 
@@ -154,6 +157,8 @@ async def retag_outdated(db: AsyncSession) -> int:
         )).scalars().all()
         if not batch:
             break
+        if count == 0:
+            await puzzle_stats.clear(db)
         ids = [p.id for p in batch]
         await db.execute(delete(PuzzleTheme).where(PuzzleTheme.puzzle_id.in_(ids)))
         for puzzle in batch:
@@ -164,17 +169,21 @@ async def retag_outdated(db: AsyncSession) -> int:
         await db.commit()
         db.expire_all()
         count += len(batch)
-    if count:
+    if count and refresh_summary:
         await puzzle_stats.refresh(db)
     reset_stage_counts()
     return count
 
 
-async def import_rows(db: AsyncSession, rows: Iterable[JsonObject], source: str = SOURCE) -> tuple[int, int]:
+async def import_rows(
+        db: AsyncSession, rows: Iterable[JsonObject], source: str = SOURCE, *, refresh_summary: bool = True,
+) -> tuple[int, int]:
     """
     Loads rows; returns (added, skipped - already present or invalid). "Already present" is by the pair
     puzzles.source (source: SOURCE or GENERATED_SOURCE) and puzzles.source_id; a repeated PuzzleId within one run
-    is also skipped. Commit - every BATCH puzzles.
+    is also skipped. Commit - every BATCH puzzles. The catalogue summary is emptied with the first added puzzle and,
+    when something was added, rebuilt at the end (refresh_summary=False leaves that to the caller), as in
+    ``retag_outdated``.
     """
     existing = set((await db.execute(select(Puzzle.source_id).where(Puzzle.source == source))).scalars())
     added = skipped = 0
@@ -190,6 +199,8 @@ async def import_rows(db: AsyncSession, rows: Iterable[JsonObject], source: str 
             stage=stage_for(int(row["Rating"]), row["Moves"].split()), tag_version=TAG_VERSION,
         )
         puzzle.themes = [PuzzleTheme(theme=code) for code in themes_for_row(row)]
+        if added == 0:  # the summary goes in the first batch's transaction: an interrupted load leaves it empty
+            await puzzle_stats.clear(db)
         db.add(puzzle)
         existing.add(row["PuzzleId"])
         added += 1
@@ -198,7 +209,7 @@ async def import_rows(db: AsyncSession, rows: Iterable[JsonObject], source: str 
             await db.commit()
             pending = 0
     await db.commit()
-    if added:
+    if added and refresh_summary:
         await puzzle_stats.refresh(db)
     from src.services.puzzles import reset_stage_counts
 
