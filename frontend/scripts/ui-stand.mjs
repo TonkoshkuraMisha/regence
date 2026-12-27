@@ -30,7 +30,9 @@
 // a player's games for any name (task 48.34), the data of /arenas, /conferences,
 // /teams, /leaderboard and /watch, and the players' status dots), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
-// config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --full (the whole page, not only the window: a catalogue of
+// config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --profile (another player's profile with a year of games,
+// rating histories, achievements and trophies at --path /profile/Kosh_from_Vorlon, ?look=new for its new header, task
+// 44.2), --full (the whole page, not only the window: a catalogue of
 // position cards, owner request of 24.12.2026), --done (lesson ids the player has completed, comma-separated, each with an
 // optional exam result - tactics-pin:2/3: GET /learn/progress answers them, so the catalogues mark them), --started (lesson
 // ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
@@ -68,6 +70,7 @@ const {values: opt} = parseArgs({options: {
     hall: {type: 'boolean', default: false},
     tournament: {type: 'boolean', default: false},
     skin: {type: 'string', default: ''},
+    profile: {type: 'boolean', default: false},
     full: {type: 'boolean', default: false},
     done: {type: 'string', default: ''},
     started: {type: 'string', default: ''},
@@ -254,6 +257,36 @@ const LINES = ['Привіт', 'Як твої справи?', 'в мене вс�
 const HISTORY = LINES.map((text, i) => ({sender: i % 2 ? GAME.white_username : GAME.black_username, text,
     timestamp: 1796848000000 + i * 1000}));
 
+/** --profile: another player's page (task 44.2) - Kosh_from_Vorlon, a club candidate master with a sponsor's mark, arena
+ *  trophies, a provisional classical rating and no classical game yet. */
+const PROFILE_NAME = 'Kosh_from_Vorlon';
+const PROFILE = {id: 10, username: PROFILE_NAME, avatar: null, sponsor: true, podium: null, kid_mode: false,
+    bullet_rating: 1684, blitz_rating: 1847, rapid_rating: 1912, classical_rating: 1200, provisional: ['classical'],
+    created_at: '2026-03-02T10:00:00Z', title: 'candidate', ladder: {rating: 1420, games: 30, step: 14, total: 20},
+    arena_trophies: {gold: 2, silver: 1, bronze: 3}};
+const PROFILE_STATS = {total: 1034, wins: 571, draws: 118, losses: 345,
+    rated_games: {bullet: 214, blitz: 502, rapid: 318, classical: 0}};
+/** A rating line of `games` games ending at `end`: a drift of `step` a game with slow waves, one point per game, oldest
+ *  first; each point's change is the step from the one before. */
+const ratingLine = (games, end, step) => Array.from({length: games}, (_, i) => {
+    const back = games - 1 - i;
+    const rating = end - Math.round(back * step + 14 * Math.sin(back / 3));
+    return {game_id: 5000 + i, finished_at: new Date(Date.now() - back * 3 * 3_600_000).toISOString(), rating,
+        delta: 8, color: 'white', result: '1-0', kind: 'game'};
+}).map((point, i, all) => ({...point, delta: i === 0 ? point.delta : point.rating - all[i - 1].rating}));
+const RATING_LINES = {bullet: ratingLine(60, 1684, 1.1), blitz: ratingLine(80, 1847, 1.4), rapid: ratingLine(40, 1912, -0.4),
+    classical: []};
+const YEAR = {from: day(364), to: day(0), today_games: 2, streak: 6, best_streak: 18,
+    days: Array.from({length: 365}, (_, i) => ({day: day(364 - i), games: (i * 37) % 11 < 4 ? 0 : (i * 13) % 7,
+        visited: true}))};
+const PROFILE_ACHIEVEMENTS = {title: 'candidate', achievements: [
+    {code: 'first_game', target: 1, progress: 1, earned_at: '2026-03-02T12:00:00Z', new: false},
+    {code: 'wins_10', target: 10, progress: 10, earned_at: '2026-03-09T12:00:00Z', new: false},
+    {code: 'wins_100', target: 100, progress: 100, earned_at: '2026-05-21T12:00:00Z', new: false},
+    {code: 'human_win', target: 1, progress: 1, earned_at: '2026-03-04T12:00:00Z', new: false}]};
+const PROFILE_RELATION = {username: PROFILE_NAME, self: false, following: false, followed_by: true, friends: false,
+    online: true, blocked: false};
+
 /** The mating course overview (GET /puzzles/course/mates, task 48.31): the server's answer from the open puzzle database
  * of a dev install, where two patterns have no puzzles yet (their "soon" cards). */
 const MATE_COURSE = {tasks: 10, exam_size: 10, exam_minutes: 10, constructions: [
@@ -369,8 +402,18 @@ await page.route('**/api/v1/**', (route) => {
             '/social/presence': PRESENCE} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
         ...(opt.tablebase ? {'/analysis/tablebase': {category: opt.tablebase, dtm: 0, dtz: 0, best: null}} : {}),
+        ...(opt.profile ? {[`/profile/${PROFILE_NAME}`]: PROFILE, [`/profile/${PROFILE_NAME}/stats`]: PROFILE_STATS,
+            [`/profile/${PROFILE_NAME}/activity`]: YEAR, [`/profile/${PROFILE_NAME}/achievements`]: PROFILE_ACHIEVEMENTS,
+            [`/profile/${PROFILE_NAME}/games`]: {items: [], total: 0}, [`/social/relation/${PROFILE_NAME}`]: PROFILE_RELATION,
+            [`/feed/user/${PROFILE_NAME}`]: {posts: [], page: 0},
+            '/social/presence': {players: {[PROFILE_NAME.toLowerCase()]: {status: 'online', game_id: null}}}} : {}),
         ...(opt['arena-over'] || opt.arena ? {'/arenas/3': GAME_ARENA_DETAIL, '/arenas/3/chat': HALL_ARENA_CHAT} : {}),
     };
+    if (opt.profile && path === `/profile/${PROFILE_NAME}/rating-history`) {
+        const query = new URL(route.request().url()).searchParams;
+        const points = RATING_LINES[query.get('category') ?? 'blitz'].slice(-Number(query.get('limit') ?? 200));
+        return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({points})});
+    }
     if (path.startsWith('/learn/endgame-reviews/')) {
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({exercise_id: path.split('/').pop(),
             due_at: new Date(Date.now() + 86_400_000).toISOString(), interval_days: 1, due: false})});

@@ -66,6 +66,15 @@ async def test_profile_by_exact_name_returns_all_category_ratings(client, db_ses
     assert "trust_factor" not in body and "hashed_password" not in body
 
 
+async def test_profile_names_the_club_title_by_the_rule_of_the_achievements(client, db_session):
+    # Task 44.2: the profile header shows the club title, so the profile answer names it - by the same rule as
+    # /achievements (achievements.title), without asking that route, which also records unlocked achievements.
+    await _add(db_session, _user("Fresh"), _user("Seasoned", blitz=1750, blitz_games_played=10))
+
+    assert client.get(f"{API}/Fresh").json()["title"] == "newcomer"
+    assert client.get(f"{API}/Seasoned").json()["title"] == "candidate"
+
+
 async def test_profile_lookup_ignores_case(client, db_session):
     await _add(db_session, _user("Alice"), _user("Steinitz, William", key=False, is_bot=True))
 

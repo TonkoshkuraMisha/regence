@@ -56,7 +56,17 @@ from src.models.rating_history import RatingHistory
 from src.models.tournament import TournamentGame
 from src.models.user import RatingCategory, User
 from src.schemas.user import username_key
-from src.services import account_state, activity, arena_awards, kid_mode, legal, player_kinds, player_marks, sponsors
+from src.services import (
+    account_state,
+    achievements,
+    activity,
+    arena_awards,
+    kid_mode,
+    legal,
+    player_kinds,
+    player_marks,
+    sponsors,
+)
 from src.services.avatars import AVATAR_MAX_LENGTH, is_valid_avatar
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
@@ -578,8 +588,6 @@ async def get_user_activity(username: str, db: AsyncSession = Depends(get_db),
 async def get_user_achievements(username: str, db: AsyncSession = Depends(get_db),
                                 viewer: User | None = Depends(optional_user)) -> JsonObject:
     """Achievements and the club title (task 17.6): progress for each, newly unlocked ones are recorded."""
-    from src.services import achievements
-
     user = await _resolve_user(db, username, viewer)
     if not user:
         raise ApiError(404, "user_not_found", username=username)
@@ -608,6 +616,9 @@ async def get_user_profile(username: str, db: AsyncSession = Depends(get_db),
         # The categories still provisional (task 46.6): the page marks their rating with "?".
         "provisional": provisional_categories(user),
         "created_at": user.created_at,
+        # The club title code (task 17.6, the same rule as /achievements): the profile header shows it as a chip (task
+        # 44.2). A pure rule over the ratings, so this read records nothing - /achievements also unlocks achievements.
+        "title": achievements.title(user),
         # The club ladder - separate from the rating of games between people (src/services/ladder.py).
         "ladder": {
             "rating": user.ladder_rating,
