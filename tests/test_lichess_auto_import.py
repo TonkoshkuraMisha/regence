@@ -1,9 +1,10 @@
 """
-After signing in with Lichess (task 55.3, lichess_oauth.start_import, game_import_schedule.subscribe_verified): a new
-account made with Lichess and a Lichess account linked from the settings turn on the daily import of that player's
-Lichess games with the user name Lichess itself confirmed, so the games reach the mentor's review and the personal
-puzzles without the player typing anything. A Lichess subscription the player chose before stays as it is; the
-player sees it on the import page and turns it off there; the next hourly run takes it first.
+After signing up with Lichess (task 55.3, lichess_oauth.start_import, game_import_schedule.subscribe_verified): a new
+account made with Lichess turns on the daily import of that player's Lichess games with the user name Lichess itself
+confirmed, so the games reach the mentor's review and the personal puzzles without the player typing anything; the
+player sees it on the import page and turns it off there; the next hourly run takes it. A link from the settings does
+not (an existing account's own choice, and a link returns after every password change); a Lichess subscription the
+player chose stays as it is, also when it appears while the subscription is being written.
 """
 
 from sqlalchemy import select
@@ -32,29 +33,42 @@ async def test_a_new_lichess_account_imports_its_lichess_games(client, lichess, 
     assert await _subscriptions(db_session) == []
 
 
-async def test_linking_lichess_turns_the_import_on(client, lichess, db_session, test_user_1):  # noqa: F811
+async def test_linking_lichess_does_not_turn_the_import_on(client, lichess, db_session, test_user_1):  # noqa: F811
+    """An existing account chose its imports; a link also returns after every password change (review of 55.3)."""
     await _owned(db_session, test_user_1)
     assert "oauth_linked" in _query(_callback(client, _link(client, test_user_1)))
-    assert await _subscriptions(db_session) == [(test_user_1.id, "lichess", "KnightRider")]
+    assert await _subscriptions(db_session) == []
 
 
-async def test_a_subscription_the_player_chose_stays(client, lichess, db_session, test_user_1):  # noqa: F811
-    await _owned(db_session, test_user_1)
+async def test_a_subscription_the_player_chose_stays(db_session, test_user_1):
     db_session.add(ImportSubscription(user_id=test_user_1.id, source="lichess", username="MyOtherName", last_added=0))
     await db_session.commit()
-    assert "oauth_linked" in _query(_callback(client, _link(client, test_user_1)))
+    assert await game_import_schedule.subscribe_verified(db_session, test_user_1, "lichess", "KnightRider") is False
     assert await _subscriptions(db_session) == [(test_user_1.id, "lichess", "MyOtherName")]
 
 
-async def test_a_refused_link_turns_nothing_on(client, lichess, db_session, test_user_1, test_user_2):  # noqa: F811
-    await _owned(db_session, test_user_1, test_user_2)
-    assert "oauth_linked" in _query(_callback(client, _link(client, test_user_1)))
-    taken = _callback(client, _link(client, test_user_2))
-    assert _query(taken)["oauth_error"] == ["oauth_identity_taken"]
-    assert await _subscriptions(db_session) == [(test_user_1.id, "lichess", "KnightRider")]
+async def test_a_subscription_made_meanwhile_never_costs_the_callers_transaction(db_session, test_user_1, monkeypatch):
+    """The check missed a subscription another request wrote: the unique key rolls back only the savepoint."""
+    db_session.add(ImportSubscription(user_id=test_user_1.id, source="lichess", username="MyOtherName", last_added=0))
+    await db_session.commit()
+    test_user_1.bullet_rating = 1337
+    real_scalar = db_session.scalar
+    calls = {"n": 0}
+
+    async def missing_once(statement, *args, **kwargs):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else await real_scalar(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "scalar", missing_once)
+    assert await game_import_schedule.subscribe_verified(db_session, test_user_1, "lichess", "KnightRider") is False
+    monkeypatch.undo()
+    await db_session.commit()  # the caller's own change still commits
+    await db_session.refresh(test_user_1)
+    assert test_user_1.bullet_rating == 1337
+    assert await _subscriptions(db_session) == [(test_user_1.id, "lichess", "MyOtherName")]
 
 
-async def test_the_next_run_takes_the_new_subscription_first(db_session, test_user_1, test_user_2, monkeypatch):
+async def test_the_next_run_takes_the_new_subscription(db_session, test_user_1, test_user_2, monkeypatch):
     db_session.add(ImportSubscription(user_id=test_user_2.id, source="chesscom", username="older", last_added=0,
                                       last_run_at=None))
     await db_session.commit()
