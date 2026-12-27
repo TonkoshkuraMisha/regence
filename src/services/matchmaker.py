@@ -62,6 +62,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
@@ -780,12 +781,13 @@ class Matchmaker:
         reservations. No such challenge - challenge_gone, as for a challenge taken meanwhile.
         """
         for row in await self.get_queue_players():
-            if hmac.compare_digest(str(row["ticket"]), ticket):
+            if constant_time.same(str(row["ticket"]), ticket):
                 challenger = int(row["user_id"])
                 async with self._session(db) as session:
                     hidden = challenger in await kid_mode.hidden_kids(session, int(acceptor_id), [challenger])
-                return await self.accept_challenge(challenger, acceptor_id, connection_manager, state_manager,
-                                                   db=db, ticket=ticket, conceal_window=hidden)
+                return await self.accept_challenge(
+                    challenger_id=challenger, acceptor_id=acceptor_id, connection_manager=connection_manager,
+                    state_manager=state_manager, db=db, ticket=ticket, conceal_window=hidden)
         raise MatchmakingError("challenge_gone")
 
     async def accept_by_id(
@@ -805,7 +807,8 @@ class Matchmaker:
         async with self._session(db) as session:
             if int(challenger_id) in await kid_mode.hidden_kids(session, int(acceptor_id), [int(challenger_id)]):
                 raise MatchmakingError("challenge_gone")
-        return await self.accept_challenge(challenger_id, acceptor_id, connection_manager, state_manager, db=db)
+        return await self.accept_challenge(challenger_id=challenger_id, acceptor_id=acceptor_id,
+                                           connection_manager=connection_manager, state_manager=state_manager, db=db)
 
     # ------------------------------------------------------------------ game start
 
@@ -1186,8 +1189,8 @@ class Matchmaker:
             prefs = await self.redis.hgetall(prefs_key)
             if not prefs:
                 raise MatchmakingError("challenge_gone")
-            if ticket is not None and not hmac.compare_digest(
-                    ticket, challenge_ticket(c_id, str(prefs.get("published_at", "")))):
+            if ticket is not None and not constant_time.same(
+                    challenge_ticket(c_id, str(prefs.get("published_at", ""))), ticket):
                 raise MatchmakingError("challenge_gone")
 
             if await self._state_manager.get_active_game_id(c_id) is not None:

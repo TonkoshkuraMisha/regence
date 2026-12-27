@@ -49,7 +49,7 @@ UCI_MOVE_PATTERN = r"^[a-h][1-8][a-h][1-8][qrbn]?$"
 
 Id = Annotated[int, Field(strict=True, ge=1, le=MAX_ID)]
 # The longest lobby challenge ticket taken (matchmaker.challenge_ticket makes 24 hex characters; task 39.214a), and its
-# alphabet: lowercase hex only - hmac.compare_digest refuses a str with other than ASCII letters (a TypeError, a 500).
+# alphabet: lowercase hex only - nothing else is a ticket (the comparison itself, constant_time.same, takes any text).
 TICKET_MAX_CHARS = 64
 TICKET_PATTERN = r"^[0-9a-f]+$"
 # The terms of a lobby challenge, shared with its HTTP twin (profile.QueueJoinRequest, audit 39.85): both channels
