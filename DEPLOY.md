@@ -275,7 +275,7 @@ one worker plus the merging process. An interrupted run is not resumed: start it
 `run-*.run` files.
 
     cd /opt/regence
-    mkdir -p data/people
+    mkdir -p data/people && chown 10001:10001 data/people    # the image's user writes the runs and the result
     docker compose run --no-deps -d --name people-stats -v "$PWD/data/people:/out" puzzles \
         nice -n 19 python -m scripts.measure_people_stats --month 2026-11 --games 200000000 --workers 1 \
         --build /out/people-2026-11.bin --min-games 5 --run-cells 4000000
