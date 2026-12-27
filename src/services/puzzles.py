@@ -294,8 +294,9 @@ _stage_counts: dict[tuple[str, int], int] | None = None
 async def stage_counts(db: AsyncSession) -> dict[tuple[str, int], int]:
     """
     How many puzzles each theme has at each stage, from the catalogue summary (src/services/puzzle_stats.py; live while
-    it is empty). The puzzle database changes only by import - read once per process (the import runs at deployment,
-    before the API starts; an import into a running system is seen by the API processes after a restart). The themes
+    it is empty). The puzzle database changes only by import - read once per process (the deploy's `puzzles` job runs beside
+    the started API - nothing waits for it - and a manual load runs in a live system: either is seen by the API
+    processes after their next restart). The themes
     "What Does the Opponent Threaten?" and "Don't Blunder" are solved by defensive exercises (task 13.6) - their count
     comes from there.
     """
