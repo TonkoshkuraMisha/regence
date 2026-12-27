@@ -53,6 +53,7 @@ from src.models.imported_game import ImportedGame
 from src.models.puzzle import PersonalPuzzle
 from src.models.user import User
 from src.services.analysis_service import evaluate_pgn, is_current_analysis, is_fallback_review
+from src.services.engine_position_guard import game_meets
 from src.services.game_engine import CHESS960_VARIANT, game_variant, normalize_result
 
 logger = logging.getLogger(__name__)
@@ -342,6 +343,24 @@ async def _room_left(db: AsyncSession, user: User) -> int:
     return max(0, settings.GAME_IMPORT_MAX_STORED - stored)
 
 
+# The refusal of a game that passes the player's off-book correspondence position (task 39.194): the import would put that
+# position into the engine's review (src/api/fair_play.correspondence_locked_keys gives the positions).
+LOCKED_CODE = "engine_locked_correspondence"
+
+
+async def refuse_locked(games: list[chess.pgn.Game], locked: frozenset[str]) -> None:
+    """409 engine_locked_correspondence when any of the games passes one of the `locked` positions (CPU work: replayed
+    in a worker thread; nothing to do for the many players with no locked position)."""
+    if not locked:
+        return
+
+    def meets() -> bool:
+        return any(game_meets(game, locked) for game in games)
+
+    if await asyncio.to_thread(meets):
+        raise GameImportError(LOCKED_CODE, 409)
+
+
 async def _save(db: AsyncSession, user: User, source: str,
                 items: ToSave) -> JsonObject:
     """
@@ -372,7 +391,8 @@ async def _save(db: AsyncSession, user: User, source: str,
     return {"added": [record.id for record in added], "duplicates": duplicates}
 
 
-async def import_from_site(db: AsyncSession, user: User, source: str, username: str, limit: int) -> JsonObject:
+async def import_from_site(db: AsyncSession, user: User, source: str, username: str, limit: int,
+                           locked: frozenset[str] = frozenset()) -> JsonObject:
     """
     Import of a player's recent games from lichess or chess.com by username. Games in which this username did not play are
     skipped;
@@ -389,11 +409,13 @@ async def import_from_site(db: AsyncSession, user: User, source: str, username: 
         items.append((external_id, game, speed, color))
     if not items:
         return {"added": [], "duplicates": 0, "skipped": skipped}
+    await refuse_locked([game for _, game, _, _ in items], locked)
     saved = await _save(db, user, source, items)
     return {**saved, "skipped": skipped}
 
 
-async def import_pgn(db: AsyncSession, user: User, pgn_text: str, player: str, limit: int) -> JsonObject:
+async def import_pgn(db: AsyncSession, user: User, pgn_text: str, player: str, limit: int,
+                     locked: frozenset[str] = frozenset()) -> JsonObject:
     """A pasted PGN: the player's side -- by name in the White/Black headers (by default the site username)."""
     if len(pgn_text) > MAX_PGN_CHARS:
         raise GameImportError("import_pgn_too_large", max_kb=MAX_PGN_CHARS // 1000)
@@ -411,6 +433,7 @@ async def import_pgn(db: AsyncSession, user: User, pgn_text: str, player: str, l
         items.append((_moves_digest(game), game, None, color))
     if not items:
         raise GameImportError("import_player_not_in_pgn", player=name)
+    await refuse_locked([game for _, game, _, _ in items], locked)
     saved = await _save(db, user, "pgn", items)
     return {**saved, "skipped": skipped}
 

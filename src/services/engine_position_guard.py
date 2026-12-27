@@ -18,9 +18,13 @@ Pure rules, no database or network (src/api/fair_play.py reads the player's game
 * POSITIONS_OF_ROUTE - for each engine route, keyed by its path template, how to read from the request's JSON body the
   position(s) the engine would work on: a FEN, moves from the standard start, moves from a start FEN, or a Fischer
   setup with moves (where the bot moves after the player's move too). A new engine route gets an entry here; a route
-  with no entry is not checked by position. That is deliberate for the routes that take whole games - imports of one's
-  own games from other sites and the analysis of a finished Fischer game: none of them is a correspondence game in
-  progress. A body that does not read gives no position: the route's own validation then answers it.
+  with no entry is not checked by position. The routes that take whole games (WHOLE_GAME_ROUTES) are checked by the
+  games themselves instead: an import of PGN or of one's games from another site, and the review of an imported game,
+  refuse a game whose main line passes the player's off-book position (game_meets, task 39.194 - pasting one's own
+  correspondence moves got the engine's review of its current position); the analysis of a finished Fischer game is
+  no correspondence game in progress. A body that does not read gives no position: the route's own validation then
+  answers it.
+* locked_keys / game_meets - the player's positions that lock (off the book) and whether a PGN game passes one.
 
 Accepted limits (owner's choice of the least ban, 26.12.2026): a request without a token is not checked - a
 correspondence game, unlike a live one, has no address the guard could tie a guest to; and the positions after a
@@ -34,6 +38,7 @@ import threading
 from collections.abc import Callable, Iterable
 
 import chess
+import chess.pgn
 from pydantic import TypeAdapter, ValidationError
 from starlette.routing import compile_path
 
@@ -206,6 +211,29 @@ def request_position_keys(route: str, body: object) -> set[str]:
         return set()
 
 
+def locked_keys(playing_fens: Iterable[str]) -> frozenset[str]:
+    """The keys of the player's positions that lock: their games' stored FENs off the book (a book position locks
+    nothing, task 39.193). The first call builds the book: CPU work, run in a worker thread."""
+    return frozenset(key for key in (key_of_fen(fen) for fen in playing_fens) if key is not None) - book_position_keys()
+
+
+def game_meets(game: chess.pgn.Game, locked: frozenset[str]) -> bool:
+    """Whether a position of a PGN game's main line - from its own start, a Fischer setup or a FEN header too - is one
+    of `locked` (task 39.194). CPU work, at most MAX_GUARD_MOVES moves: run in a worker thread."""
+    if not locked:
+        return False
+    board = game.board()
+    if position_key(board) in locked:
+        return True
+    for ply, move in enumerate(game.mainline_moves()):
+        if ply >= MAX_GUARD_MOVES:
+            break
+        board.push(move)
+        if position_key(board) in locked:
+            return True
+    return False
+
+
 def positions_match(route: str, raw_body: bytes, playing_fens: Iterable[str]) -> bool:
     """Whether the request body on `route` asks about one of the player's positions (their games' stored FENs) that is
     off the book (book_position_keys: a game in a book position locks nothing). A body that is not JSON matches nothing:
@@ -214,7 +242,7 @@ def positions_match(route: str, raw_body: bytes, playing_fens: Iterable[str]) ->
         body = json.loads(raw_body or b"null")
     except ValueError:
         return False
-    playing = {key for key in (key_of_fen(fen) for fen in playing_fens) if key is not None} - book_position_keys()
+    playing = locked_keys(playing_fens)
     if not playing:
         return False
     return bool(playing & request_position_keys(route, body))
