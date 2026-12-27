@@ -24,7 +24,7 @@ import random
 from collections.abc import Sequence
 
 import chess
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
@@ -48,14 +48,37 @@ EXAM_MINUTES = 10  # time for the check; the server only reports it to the clien
 assert all(THEMES_BY_CODE[code].section == "F" for code in COURSE)
 
 
-async def task_ids(db: AsyncSession, theme: str) -> list[int]:
-    """Pattern puzzles from easy to hard: TASKS of them, evenly by theme rating."""
+async def theme_counts(db: AsyncSession) -> dict[str, int]:
+    """How many puzzles each course pattern has: one grouped count over the theme index, no puzzle rows read."""
     rows = (await db.execute(
-        select(Puzzle.id).join(PuzzleTheme).where(PuzzleTheme.theme == theme).order_by(Puzzle.rating, Puzzle.id)
-    )).scalars().all()
-    if len(rows) <= TASKS:
+        select(PuzzleTheme.theme, func.count()).where(PuzzleTheme.theme.in_(COURSE)).group_by(PuzzleTheme.theme)
+    )).all()
+    return {theme: int(count) for theme, count in rows}
+
+
+async def task_ids(db: AsyncSession, theme: str) -> list[int]:
+    """
+    Pattern puzzles from easy to hard: TASKS of them, evenly by theme rating. The database ranks the theme and returns
+    only the TASKS chosen rows (cold audit 27.12, task 39.196): with the full open database a frequent theme holds tens
+    of thousands of puzzles, and reading all their ids into the API on every course page would not hold.
+    """
+    total = await theme_counts_of(db, theme)
+    ordered = (Puzzle.rating, Puzzle.id)
+    if total <= TASKS:
+        rows = (await db.execute(
+            select(Puzzle.id).join(PuzzleTheme).where(PuzzleTheme.theme == theme).order_by(*ordered))).scalars().all()
         return list(rows)
-    return [rows[round(i * (len(rows) - 1) / (TASKS - 1))] for i in range(TASKS)]
+    positions = sorted({round(i * (total - 1) / (TASKS - 1)) + 1 for i in range(TASKS)})  # 1-based ranks
+    ranked = (select(Puzzle.id, func.row_number().over(order_by=ordered).label("rank"))
+              .join(PuzzleTheme).where(PuzzleTheme.theme == theme).subquery())
+    rows = (await db.execute(
+        select(ranked.c.id).where(ranked.c.rank.in_(positions)).order_by(ranked.c.rank))).scalars().all()
+    return list(rows)
+
+
+async def theme_counts_of(db: AsyncSession, theme: str) -> int:
+    """How many puzzles one pattern has (an index-only count)."""
+    return int(await db.scalar(select(func.count()).select_from(PuzzleTheme).where(PuzzleTheme.theme == theme)) or 0)
 
 
 def mate_position(fen: str, moves: Sequence[str]) -> str:
@@ -73,12 +96,13 @@ async def overview(db: AsyncSession) -> JsonObject:
     - the preview of its card: the mate of its first demonstration (puzzles.demo_puzzles, the most popular puzzle of the
       easiest stage) and the solver's colour, the side at the bottom of the diagram; None when it has no puzzles.
     """
+    counts = await theme_counts(db)
     constructions: list[JsonObject] = []
     for code in COURSE:
         demos = await puzzles_service.demo_puzzles(db, code, 1)
         preview = ({"fen": mate_position(demos[0]["fen"], demos[0]["moves"]), "color": demos[0]["color"]}
                    if demos else None)
-        constructions.append({"code": code, "available": len(await task_ids(db, code)), "preview": preview})
+        constructions.append({"code": code, "available": min(counts.get(code, 0), TASKS), "preview": preview})
     return {"tasks": TASKS, "exam_size": EXAM_SIZE, "exam_minutes": EXAM_MINUTES, "constructions": constructions}
 
 
@@ -105,9 +129,10 @@ async def exam_plan(db: AsyncSession, rng: random.Random | None = None) -> list[
     number in the set" -- the client opens the puzzle itself via ``start_task``.
     """
     rng = rng or random.Random()
+    counts = await theme_counts(db)
     pool = []
     for code in COURSE:
-        count = len(await task_ids(db, code))
+        count = min(counts.get(code, 0), TASKS)
         if count:
             pool.append((code, count))
     rng.shuffle(pool)
