@@ -61,8 +61,27 @@ async def test_login_with_a_bcrypt_hash_stores_argon2id(client, db_session):
 
 # --- Account guards without Redis -------------------------------------------------------------
 
+class _DownPipeline:
+    """A pipeline of a stopped Redis: commands queue in memory as in redis-py, the execute fails."""
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: self
+
+    async def execute(self):
+        raise ConnectionError("redis is down")
+
+
 class _RedisDown:
     """A Redis client whose every call fails, like a stopped container."""
+
+    def pipeline(self, transaction=True):
+        return _DownPipeline()
 
     def __getattr__(self, name):
         async def fail(*args, **kwargs):

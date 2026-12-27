@@ -20,6 +20,7 @@ victims of a cheater.
 Pure arithmetic only; the caller commits.
 """
 
+import itertools
 from dataclasses import dataclass
 
 from sqlalchemy import and_, or_, select
@@ -29,6 +30,10 @@ from src.models.game import Game, GameStatus
 from src.models.rating_history import RatingHistory
 from src.models.user import RatingCategory, User
 from src.services.rating import classify_time_control
+
+# Ids per IN list (task 39.212): asyncpg takes at most 32767 bind parameters a statement, and a cheater of several years
+# can have more rated games, or opponents, than that. Chunks of this size stay far below it.
+IN_CHUNK = 5000
 
 
 def record_side(db: AsyncSession, game_id: int, user_id: int, category: str, before: int,
@@ -93,16 +98,22 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> list[
     # players before this call (moderation.resolve sets the mark after it). FOR NO KEY UPDATE, like finish_game: it
     # still orders the rating writers, but a foreign key check (an arena award or a notification for a victim, written
     # by another decision) does not wait for it - with FOR UPDATE that closed a cycle with an arena lock (task 39.111).
+    # The lock goes in IN_CHUNK pieces of the sorted ids, one after another: still one ascending order overall.
     victim_ids = sorted({victim_of(g) for g in games})
-    locked = {user.id: user for user in (await db.execute(
-        select(User).where(User.id.in_([*victim_ids, cheater_id])).order_by(User.id).with_for_update(key_share=True)
-        .execution_options(populate_existing=True))).scalars()}
+    locked: dict[int, User] = {}
+    for chunk in itertools.batched(sorted({*victim_ids, cheater_id}), IN_CHUNK, strict=False):
+        locked.update((user.id, user) for user in (await db.execute(
+            select(User).where(User.id.in_(chunk)).order_by(User.id).with_for_update(key_share=True)
+            .execution_options(populate_existing=True))).scalars())
     victims = {uid: locked[uid] for uid in victim_ids if uid in locked}
     # Read after the lock (task 39.107): a second decision about the same player waits on it and then sees the rows the
     # first committed. Read before it, the second added the same rows and failed on the unique key - a 500.
-    done = set((await db.execute(select(RatingHistory.game_id, RatingHistory.user_id).where(
-        RatingHistory.kind == "compensation", RatingHistory.game_id.in_([g.id for g in games]),
-    ))).all())
+    done: set[tuple[int, int]] = set()
+    for chunk in itertools.batched([g.id for g in games], IN_CHUNK, strict=False):
+        done.update((game_id, user_id) for game_id, user_id in (await db.execute(
+            select(RatingHistory.game_id, RatingHistory.user_id).where(
+                RatingHistory.kind == "compensation", RatingHistory.game_id.in_(chunk))
+        )).all())
 
     added: dict[tuple[int, str], int] = {}
     for game in games:

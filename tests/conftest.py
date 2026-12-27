@@ -156,8 +156,15 @@ class MockPipeline:
     def sadd(self, name, *values):
         self.commands.append(("sadd", name, values))
 
-    def expire(self, name, time):
+    def expire(self, name, time, nx=False):
+        # nx is not modelled: the mock keeps no expiries (expire only reports whether the key exists)
         self.commands.append(("expire", name, time))
+
+    def incr(self, name, amount=1):
+        self.commands.append(("incr", name, amount))
+
+    def incrby(self, name, amount=1):
+        self.commands.append(("incr", name, amount))
 
     def pfadd(self, name, *values):
         self.commands.append(("pfadd", name, values))
@@ -207,6 +214,9 @@ class MockPipeline:
         for cmd in self.commands:
             if cmd[0] == "lrange":            # a read inside the transaction (redis.keep_latest_owned, task 39.202)
                 replies.append(await self.redis.lrange(cmd[1], cmd[2], cmd[3]))
+                continue
+            if cmd[0] == "incr":              # a counter read back (rate_limit._step_in_window, task 39.212)
+                replies.append(await self.redis.incr(cmd[1], cmd[2]))
                 continue
             replies.append(await self.redis.xadd(cmd[1], cmd[2], maxlen=cmd[3], approximate=cmd[4])
                            if cmd[0] == "xadd" else None)
