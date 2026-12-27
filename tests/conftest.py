@@ -598,6 +598,7 @@ def override_redis(monkeypatch):
     from src.services.game_state import state_manager
 
     monkeypatch.setattr(state_manager, "redis", mock_redis)
+    monkeypatch.setattr(state_manager, "_outage_owed", False)   # what this process saw owed starts clean per test
     from src.services.matchmaker import matchmaker as _matchmaker
     monkeypatch.setattr(_matchmaker, "_entries_without_settings", set())   # the prune's sightings start empty per test
     monkeypatch.setattr(manager, "redis", mock_redis)
