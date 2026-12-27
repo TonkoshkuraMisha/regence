@@ -24,6 +24,7 @@ import type {GuessAnswer, GuessPosition} from '../../services/guess';
 import {guessLevel} from '../../services/guessLevel';
 import {GameQuiz} from './GameQuiz';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
 import {ReservedSlot} from '../ReservedSlot';
@@ -183,8 +184,8 @@ export function GuessPage() {
     const percent = understanding(scores);
     const verdict = answer && (answer.score === 100 ? 'guess.perfect' : answer.score >= 80 ? 'guess.near' : 'guess.miss');
 
-    return (
-        <div className="w-full max-w-5xl flex flex-col gap-4 text-boxwood-light" data-testid="guess-page">
+    const page = (
+        <>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h1 className="text-2xl font-bold text-amber-200 flex items-center gap-2"><Crown size={22}/> {t('guess.title')}</h1>
@@ -209,120 +210,139 @@ export function GuessPage() {
                 {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
                 {empty && <p className="text-sm text-amber-200" data-testid="guess-empty">{t('guess.empty')}</p>}
             </ReservedSlot>
+        </>
+    );
 
-            {position && (
-                <div className="flex flex-col md:flex-row gap-5 items-start">
-                    <div className="w-full max-w-[520px]">
-                        <PuzzleBoard fen={explorer.fen ?? position.fen} orientation={position.side} interactive onMove={(uci) => void submit(uci)}
+    // A position is guessed on the main board, as a game is played (task 48.40): the section, the game and the session
+    // on the left, the attempts, the choices and the answer on the right between the players' bars.
+    if (position) {
+        return (
+            <div className="contents" data-testid="guess-page">
+                <MainBoardLayout
+                    orientation={position.side}
+                    players={{white: position.white, black: position.black}}
+                    board={(sidePx) => (
+                        <PuzzleBoard sidePx={sidePx} fen={explorer.fen ?? position.fen} orientation={position.side} interactive onMove={(uci) => void submit(uci)}
                                      lastMove={explorer.active ? explorer.lastMove
                                          : position.last_move ? uciSquares(position.last_move) : null}
                                      arrows={explorer.active ? [] : arrows}/>
-                        <ExplorerControls explorer={explorer}/>
-                    </div>
-                    <div className="flex-1 flex flex-col gap-3 min-w-0">
-                        <div className="bg-black/30 rounded p-3 text-sm flex flex-col gap-1">
-                            <div className="font-bold text-amber-200" data-testid="guess-players">
-                                {position.white} — {position.black}{position.event ? `, ${position.event}` : ''}{position.date ? ` ${position.date}` : ''}
-                            </div>
-                            {position.previous.length > 0 && <div className="font-mono text-xs text-boxwood/80">{movesText(position)}</div>}
-                            <div className="text-amber-300">{t(position.side === 'white' ? 'guess.whiteToMove' : 'guess.blackToMove')}</div>
-                            {whole && plan && plan.ids.includes(position.id) && (
-                                <div className="text-xs text-boxwood/70" data-testid="guess-whole-progress">
-                                    {t('guess.wholeProgress', {index: plan.ids.indexOf(position.id) + 1, total: plan.ids.length})}
+                    )}
+                    left={(
+                        <div className="flex flex-col gap-4 text-boxwood-light">
+                            {page}
+                            <div className="bg-black/30 rounded p-3 text-sm flex flex-col gap-1">
+                                <div className="font-bold text-amber-200" data-testid="guess-players">
+                                    {position.white} — {position.black}{position.event ? `, ${position.event}` : ''}{position.date ? ` ${position.date}` : ''}
                                 </div>
-                            )}
-                            {!whole && position.series_id !== null && position.series_length > 1 && (
-                                <div className="text-xs text-boxwood/70" data-testid="guess-series">
-                                    {t('guess.seriesProgress', {index: position.series_index + 1, total: position.series_length})}
+                                {position.previous.length > 0 && <div className="font-mono text-xs text-boxwood/80">{movesText(position)}</div>}
+                                <div className="text-amber-300">{t(position.side === 'white' ? 'guess.whiteToMove' : 'guess.blackToMove')}</div>
+                                {whole && plan && plan.ids.includes(position.id) && (
+                                    <div className="text-xs text-boxwood/70" data-testid="guess-whole-progress">
+                                        {t('guess.wholeProgress', {index: plan.ids.indexOf(position.id) + 1, total: plan.ids.length})}
+                                    </div>
+                                )}
+                                {!whole && position.series_id !== null && position.series_length > 1 && (
+                                    <div className="text-xs text-boxwood/70" data-testid="guess-series">
+                                        {t('guess.seriesProgress', {index: position.series_index + 1, total: position.series_length})}
+                                    </div>
+                                )}
+                            </div>
+                            {percent !== null && (
+                                <div className="text-xs text-boxwood/80" data-testid="guess-session">
+                                    {t('guess.session', {points: scores.reduce((a, b) => a + b, 0), max: scores.length * 100, percent})}
                                 </div>
                             )}
                         </div>
-
-                        {!answer && (
-                            <div className="bg-black/30 rounded p-3 text-sm flex flex-col gap-2" data-testid="guess-attempts">
-                                <div className="flex flex-wrap items-center gap-3">
-                                    <span data-testid="guess-attempt">{t('guess.attempt', {n: attempt, max: MAX_ATTEMPTS})}</span>
-                                    <button type="button" onClick={() => void takeHint()} disabled={hints >= 3} data-testid="guess-hint"
-                                            className="px-2.5 py-1 rounded border border-amber-900/60 hover:border-amber-500 disabled:opacity-40">
-                                        {t('guess.hint', {n: Math.min(hints + 1, 3)})}
-                                    </button>
-                                </div>
-                                {retryNote && <p className="text-amber-200" role="status" data-testid="guess-retry">{t('guess.retry')}</p>}
-                                {hint && coachText(hint, t) && <p className="text-boxwood/90" data-testid="guess-hint-text">{coachText(hint, t)}</p>}
-                                <span className="text-xs text-boxwood/60">{t('guess.penaltyNote')}</span>
-                            </div>
-                        )}
-
-                        {choices && !answer && position.candidates && position.candidates.length > 0 && (
-                            <div className="flex flex-col gap-1.5" data-testid="guess-choices">
-                                <span className="text-xs text-boxwood/70">{t('guess.choicesHint')}</span>
-                                <div className="flex flex-wrap gap-2">
-                                    {position.candidates.map((c) => (
-                                        <button key={c.uci} type="button" onClick={() => void submit(c.uci)} data-testid={`guess-choice-${c.uci}`}
-                                                className="px-3 py-1.5 rounded bg-black/40 border border-amber-900/60 font-mono hover:border-amber-500">
-                                            {c.san}
+                    )}
+                    right={(
+                        <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                            <ExplorerControls explorer={explorer}/>
+                            {!answer && (
+                                <div className="bg-black/30 rounded p-3 text-sm flex flex-col gap-2" data-testid="guess-attempts">
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        <span data-testid="guess-attempt">{t('guess.attempt', {n: attempt, max: MAX_ATTEMPTS})}</span>
+                                        <button type="button" onClick={() => void takeHint()} disabled={hints >= 3} data-testid="guess-hint"
+                                                className="px-2.5 py-1 rounded border border-amber-900/60 hover:border-amber-500 disabled:opacity-40">
+                                            {t('guess.hint', {n: Math.min(hints + 1, 3)})}
                                         </button>
-                                    ))}
+                                    </div>
+                                    {retryNote && <p className="text-amber-200" role="status" data-testid="guess-retry">{t('guess.retry')}</p>}
+                                    {hint && coachText(hint, t) && <p className="text-boxwood/90" data-testid="guess-hint-text">{coachText(hint, t)}</p>}
+                                    <span className="text-xs text-boxwood/60">{t('guess.penaltyNote')}</span>
                                 </div>
-                            </div>
-                        )}
+                            )}
 
-                        {answer && (
-                            <div className="bg-black/40 rounded p-3 flex flex-col gap-2" data-testid="guess-answer">
-                                <div className="flex items-baseline gap-3">
-                                    <span className="text-3xl font-bold text-amber-300" data-testid="guess-score">{answer.score}</span>
-                                    {verdict && <span className="text-sm">{t(verdict)}</span>}
-                                </div>
-                                <div className="text-sm">{t('guess.masterMove', {san: answer.master_san})}</div>
-                                {coachText(answer, t) && <p className="text-sm text-boxwood/90">{coachText(answer, t)}</p>}
-                                {answer.themes && answer.themes.some((code) => hasMessage(`themes.${code}.name`)) && (
-                                    <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="guess-themes">
-                                        <span className="text-boxwood/70">{t('guess.themes')}:</span>
-                                        {answer.themes.map((code) => `themes.${code}.name`).filter(hasMessage).map((key) => (
-                                            <span key={key} className="px-1.5 py-0.5 rounded bg-amber-900/40 border border-amber-900/60">{t(key)}</span>
+                            {choices && !answer && position.candidates && position.candidates.length > 0 && (
+                                <div className="flex flex-col gap-1.5" data-testid="guess-choices">
+                                    <span className="text-xs text-boxwood/70">{t('guess.choicesHint')}</span>
+                                    <div className="flex flex-wrap gap-2">
+                                        {position.candidates.map((c) => (
+                                            <button key={c.uci} type="button" onClick={() => void submit(c.uci)} data-testid={`guess-choice-${c.uci}`}
+                                                    className="px-3 py-1.5 rounded bg-black/40 border border-amber-900/60 font-mono hover:border-amber-500">
+                                                {c.san}
+                                            </button>
                                         ))}
                                     </div>
-                                )}
-                                <div className="text-xs text-boxwood/70">
-                                    {t('guess.engineLines')}: {answer.lines.map((l) => `${l.san} ${evalText(l.cp)}`).join(', ')}
                                 </div>
-                                <div className="flex flex-wrap gap-2 mt-1">
-                                    {!gameDone && (
-                                        <button type="button" onClick={goNext} data-testid="guess-next"
-                                                className={buttonClasses('primary', 'md', 'flex')}>
-                                            {t(whole ? 'guess.nextMoment' : answer.next_id ? 'guess.continueSeries' : 'guess.next')} <ArrowRight size={15}/>
-                                        </button>
+                            )}
+
+                            {answer && (
+                                <div className="bg-black/40 rounded p-3 flex flex-col gap-2" data-testid="guess-answer">
+                                    <div className="flex items-baseline gap-3">
+                                        <span className="text-3xl font-bold text-amber-300" data-testid="guess-score">{answer.score}</span>
+                                        {verdict && <span className="text-sm">{t(verdict)}</span>}
+                                    </div>
+                                    <div className="text-sm">{t('guess.masterMove', {san: answer.master_san})}</div>
+                                    {coachText(answer, t) && <p className="text-sm text-boxwood/90">{coachText(answer, t)}</p>}
+                                    {answer.themes && answer.themes.some((code) => hasMessage(`themes.${code}.name`)) && (
+                                        <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="guess-themes">
+                                            <span className="text-boxwood/70">{t('guess.themes')}:</span>
+                                            {answer.themes.map((code) => `themes.${code}.name`).filter(hasMessage).map((key) => (
+                                                <span key={key} className="px-1.5 py-0.5 rounded bg-amber-900/40 border border-amber-900/60">{t(key)}</span>
+                                            ))}
+                                        </div>
                                     )}
-                                    <Link to={`/game/${position.game_id}`} className="px-3 py-1.5 rounded border border-amber-900/60 text-sm hover:border-amber-600">
-                                        {t('guess.toGame')}
-                                    </Link>
+                                    <div className="text-xs text-boxwood/70">
+                                        {t('guess.engineLines')}: {answer.lines.map((l) => `${l.san} ${evalText(l.cp)}`).join(', ')}
+                                    </div>
+                                    <div className="flex flex-wrap gap-2 mt-1">
+                                        {!gameDone && (
+                                            <button type="button" onClick={goNext} data-testid="guess-next"
+                                                    className={buttonClasses('primary', 'md', 'flex')}>
+                                                {t(whole ? 'guess.nextMoment' : answer.next_id ? 'guess.continueSeries' : 'guess.next')} <ArrowRight size={15}/>
+                                            </button>
+                                        )}
+                                        <Link to={`/game/${position.game_id}`} className="px-3 py-1.5 rounded border border-amber-900/60 text-sm hover:border-amber-600">
+                                            {t('guess.toGame')}
+                                        </Link>
+                                    </div>
                                 </div>
-                            </div>
-                        )}
+                            )}
 
-                        {gameDone && (
-                            <div className="bg-amber-900/40 border border-amber-600 rounded p-3 text-sm flex flex-col gap-2" data-testid="guess-whole-done">
-                                <span className="font-bold text-amber-200">
-                                    {t('guess.wholeDone', {points: gameScores.reduce((a, b) => a + b, 0), max: gameScores.length * 100})}
-                                </span>
-                                <span className="text-amber-100" data-testid="guess-whole-level">
-                                    {t('guess.wholeLevel', {percent: wholeLevel.percent, level: t(`guess.level.${wholeLevel.id}`)})}
-                                </span>
-                                {position && <GameQuiz gameId={position.game_id}/>}
-                                <button type="button" onClick={() => navigate('/guess')} className="self-start text-amber-300 underline">
-                                    {t('guess.next')}
-                                </button>
-                            </div>
-                        )}
+                            {gameDone && (
+                                <div className="bg-amber-900/40 border border-amber-600 rounded p-3 text-sm flex flex-col gap-2" data-testid="guess-whole-done">
+                                    <span className="font-bold text-amber-200">
+                                        {t('guess.wholeDone', {points: gameScores.reduce((a, b) => a + b, 0), max: gameScores.length * 100})}
+                                    </span>
+                                    <span className="text-amber-100" data-testid="guess-whole-level">
+                                        {t('guess.wholeLevel', {percent: wholeLevel.percent, level: t(`guess.level.${wholeLevel.id}`)})}
+                                    </span>
+                                    {position && <GameQuiz gameId={position.game_id}/>}
+                                    <button type="button" onClick={() => navigate('/guess')} className="self-start text-amber-300 underline">
+                                        {t('guess.next')}
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                />
+            </div>
+        );
+    }
 
-                        {percent !== null && (
-                            <div className="text-xs text-boxwood/80" data-testid="guess-session">
-                                {t('guess.session', {points: scores.reduce((a, b) => a + b, 0), max: scores.length * 100, percent})}
-                            </div>
-                        )}
-                    </div>
-                </div>
-            )}
+    return (
+        <div className="w-full max-w-5xl flex flex-col gap-4 text-boxwood-light" data-testid="guess-page">
+            {page}
         </div>
     );
 }

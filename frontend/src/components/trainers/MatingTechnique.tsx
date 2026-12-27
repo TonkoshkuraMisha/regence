@@ -146,13 +146,15 @@ export function MatingTrainerPage() {
         }
     };
     return (
-        <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="mating-trainer">
-            <div>
-                <h1 className="text-2xl font-bold text-amber-200">{MATING_CLASS_NAMES[cls.id][language]}</h1>
-                <p className="text-boxwood/85" data-testid="endgame-goal">{taskText(t, exercise)}</p>
-                <p className="text-xs text-boxwood/70" data-testid="mating-setup">{t('mating.setup', {n: index + 1, total: cls.positions.length})}</p>
-            </div>
+        <div className="contents" data-testid="mating-trainer">
             <EndgamePlay key={`${cls.id}-${index}`} exercise={exercise} ignoreFifty levelKey={LEVEL_KEY} defaultLevel="club" onSolved={solved}
+                         column={(
+                             <div className="flex flex-col gap-1 text-boxwood-light">
+                                 <h1 className="text-2xl font-bold text-amber-200">{MATING_CLASS_NAMES[cls.id][language]}</h1>
+                                 <p className="text-boxwood/85" data-testid="endgame-goal">{taskText(t, exercise)}</p>
+                                 <p className="text-xs text-boxwood/70" data-testid="mating-setup">{t('mating.setup', {n: index + 1, total: cls.positions.length})}</p>
+                             </div>
+                         )}
                          actions={(
                              <button type="button" onClick={newSetup} data-testid="mating-new-setup"
                                      className={buttonClasses('secondary', 'md', 'self-start')}>

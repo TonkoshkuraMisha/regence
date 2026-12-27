@@ -9,6 +9,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {localized} from '../../content/lessons';
 import type {ChoiceStep, DemoAction, FindMoveStep, Lesson, QuestionStep, Step} from '../../content/lessons/format';
@@ -38,6 +39,8 @@ export interface LessonPlayerProps {
     onFinish?: (result: LessonResult) => void;
     /** Buttons under the lesson result (next lesson, all courses). */
     finishActions?: React.ReactNode;
+    /** The page's own line above the lesson in the left column (the way back to the courses, a save error). */
+    before?: React.ReactNode;
 }
 
 /** Lesson phase: steps -> exam intro -> exam -> result. */
@@ -85,7 +88,7 @@ function apply(fen: string, uci: string): { fen: string; from: string; to: strin
  * Player: steps in turn, then the exam. A hint or a wrong move deprives a question of credit (firstTry); all the timers
  * of the demonstration and the answer live in timers and are reset on a step change and on unmount.
  */
-export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishActions}: LessonPlayerProps) {
+export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishActions, before}: LessonPlayerProps) {
     const {t, tp, language} = useI18n();
     const [phase, setPhase] = useState<Phase>('steps');
     const [index, setIndex] = useState(() => Math.min(initialStep, lesson.steps.length - 1));
@@ -306,10 +309,15 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
     const isLastStep = phase === 'steps' && index === lesson.steps.length - 1;
     const interactive = step.type === 'find_move' && !solved && !waiting;
 
+    // A lesson is played on the main board, as a game is (task 48.40): the lesson's text on the left, the task, the
+    // answers and the step buttons on the right between the player bars.
     return (
-        <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row gap-4 items-start" data-testid="lesson-player">
-            <div className="w-full max-w-[min(90vw,520px)] lg:w-[520px] shrink-0">
+        <MainBoardLayout
+            testId="lesson-player"
+            orientation={orientationOf(step)}
+            board={(sidePx) => (
                 <PuzzleBoard
+                    sidePx={sidePx}
                     fen={board.fen}
                     orientation={orientationOf(step)}
                     interactive={interactive}
@@ -320,59 +328,64 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                     ghost={board.ghost}
                     onMove={onMove}
                 />
-            </div>
-            <div className="flex-1 w-full bg-acacia p-4 rounded-lg border border-acacia-light/70 text-boxwood-light flex flex-col gap-3">
-                <div className="flex items-baseline justify-between gap-2">
-                    <h1 className="text-lg font-bold text-amber-200">{phase === 'exam' ? `${title} · ${t('learn.examTitle')}` : title}</h1>
-                    <span className="text-xs font-mono text-boxwood/70" data-testid="lesson-counter">{counter}</span>
+            )}
+            left={(
+                <div className="flex flex-col gap-3 text-boxwood-light">
+                    {before}
+                    <div className="flex items-baseline justify-between gap-2">
+                        <h1 className="text-lg font-bold text-amber-200">{phase === 'exam' ? `${title} · ${t('learn.examTitle')}` : title}</h1>
+                        <span className="text-xs font-mono text-boxwood/70" data-testid="lesson-counter">{counter}</span>
+                    </div>
+                    <p className="leading-relaxed" data-testid="lesson-text">{localized(step.text, language)}</p>
+                    {phase === 'steps' && <LessonTerms lessonId={lesson.id}/>}
                 </div>
-                <p className="leading-relaxed" data-testid="lesson-text">{localized(step.text, language)}</p>
-
-                {step.type === 'find_move' && !solved && (
-                    <p className="text-amber-300 text-sm">
-                        {waiting ? t('learn.opponentReplies') : taskIndex > 0 ? t('learn.playOn') : t('learn.yourMove')}
-                    </p>
-                )}
-                {step.type === 'choice' && (
-                    <ChoiceOptions step={step} chosen={chosen} solved={solved} onChoose={choose}/>
-                )}
-                {feedback && (
-                    <p role="status" data-testid="lesson-feedback"
-                       className={`text-sm p-2 rounded border ${feedback.ok ? 'border-emerald-600/60 bg-emerald-950/40 text-emerald-200' : 'border-rose-600/60 bg-rose-950/40 text-rose-200'}`}>
-                        <AnswerMark verdict={feedback.ok ? 'right' : 'wrong'}/>{feedback.text}
-                    </p>
-                )}
-
-                <div className="flex flex-wrap gap-2 mt-auto pt-2">
-                    {phase === 'steps' && index > 0 && (
-                        <button type="button" onClick={() => setIndex(index - 1)}
-                                className={buttonClasses('secondary', 'md')}>
-                            {t('learn.back')}
-                        </button>
+            )}
+            right={(
+                <div className="flex flex-col gap-3 text-boxwood-light">
+                    {step.type === 'find_move' && !solved && (
+                        <p className="text-amber-300 text-sm">
+                            {waiting ? t('learn.opponentReplies') : taskIndex > 0 ? t('learn.playOn') : t('learn.yourMove')}
+                        </p>
                     )}
-                    {step.type === 'demo' && (
-                        <button type="button" onClick={() => setDemoRun((n) => n + 1)} disabled={!demoDone}
-                                className={buttonClasses('secondary', 'md')}>
-                            {t('learn.replay')}
-                        </button>
+                    {step.type === 'choice' && (
+                        <ChoiceOptions step={step} chosen={chosen} solved={solved} onChoose={choose}/>
                     )}
-                    {step.type === 'find_move' && !solved && (step as FindMoveStep).hint !== undefined && (
-                        <button type="button" onClick={showHint}
-                                className="px-3 py-1.5 rounded-md bg-black/40 border border-sky-700/60 hover:bg-black/60 cursor-pointer">
-                            {t('learn.hint')}
-                        </button>
+                    {feedback && (
+                        <p role="status" data-testid="lesson-feedback"
+                           className={`text-sm p-2 rounded border ${feedback.ok ? 'border-emerald-600/60 bg-emerald-950/40 text-emerald-200' : 'border-rose-600/60 bg-rose-950/40 text-rose-200'}`}>
+                            <AnswerMark verdict={feedback.ok ? 'right' : 'wrong'}/>{feedback.text}
+                        </p>
                     )}
                     {step.type === 'find_move' && hint && (step as FindMoveStep).hint && (
-                        <span className="text-xs text-sky-200 self-center">{localized((step as FindMoveStep).hint, language)}</span>
+                        <span className="text-xs text-sky-200">{localized((step as FindMoveStep).hint, language)}</span>
                     )}
-                    <button type="button" onClick={next} disabled={!canGoNext}
-                            className={buttonClasses('primary', 'lg', 'ml-auto')}>
-                        {isLastStep ? t('learn.finish') : t('learn.next')}
-                    </button>
+                    <div className="flex flex-wrap gap-2 pt-2">
+                        {phase === 'steps' && index > 0 && (
+                            <button type="button" onClick={() => setIndex(index - 1)}
+                                    className={buttonClasses('secondary', 'md')}>
+                                {t('learn.back')}
+                            </button>
+                        )}
+                        {step.type === 'demo' && (
+                            <button type="button" onClick={() => setDemoRun((n) => n + 1)} disabled={!demoDone}
+                                    className={buttonClasses('secondary', 'md')}>
+                                {t('learn.replay')}
+                            </button>
+                        )}
+                        {step.type === 'find_move' && !solved && (step as FindMoveStep).hint !== undefined && (
+                            <button type="button" onClick={showHint}
+                                    className="px-3 py-1.5 rounded-md bg-black/40 border border-sky-700/60 hover:bg-black/60 cursor-pointer">
+                                {t('learn.hint')}
+                            </button>
+                        )}
+                        <button type="button" onClick={next} disabled={!canGoNext}
+                                className={buttonClasses('primary', 'lg', 'ml-auto')}>
+                            {isLastStep ? t('learn.finish') : t('learn.next')}
+                        </button>
+                    </div>
                 </div>
-                {phase === 'steps' && <LessonTerms lessonId={lesson.id}/>}
-            </div>
-        </div>
+            )}
+        />
     );
 }
 

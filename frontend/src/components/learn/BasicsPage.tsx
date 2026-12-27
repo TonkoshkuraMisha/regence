@@ -20,6 +20,7 @@ import {BASICS, progressId, sectionById} from '../../content/basics/levels';
 import {boardState, goalMove, rating, starsMove, starsPar} from '../../content/basics/rules';
 import type {BoardState, Level} from '../../content/basics/rules';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
@@ -127,7 +128,16 @@ type Feedback = { key: MessageKey; ok: boolean } | null;
  * goal means reach a goal (mate, stalemate etc.) in one move; question means identify the board state with a button. The state is reset
  * by changing key in the parent.
  */
-function LevelPlayer({level, onSolved}: { level: Level; onSolved: (stars: 1 | 2 | 3) => void }) {
+/**
+ * One level on the main board, as a game is played (task 48.40): `column` is the section's column, the level's task,
+ * answers and `result` stand on the right between the player bars.
+ */
+function LevelPlayer({level, onSolved, column, result}: {
+    level: Level;
+    onSolved: (stars: 1 | 2 | 3) => void;
+    column: React.ReactNode;
+    result: React.ReactNode;
+}) {
     const {t} = useI18n();
     const par = useMemo(() => (level.kind === 'stars' ? starsPar(level) ?? 0 : 0), [level]);
     const [fen, setFen] = useState(level.fen);
@@ -209,12 +219,16 @@ function LevelPlayer({level, onSolved}: { level: Level; onSolved: (stars: 1 | 2 
         : level.kind === 'goal' ? t(`basics.goals.${level.goal}`) : t('basics.goals.question');
 
     return (
-        <div className="flex flex-col md:flex-row gap-5 items-start">
-            <div className="w-full max-w-[600px]">
-                <PuzzleBoard fen={fen} orientation="white" interactive={!solved && level.kind !== 'question'} onMove={onMove}
-                             lastMove={lastMove} stars={left}/>
-            </div>
-            <div className="flex-1 flex flex-col gap-3 min-w-0">
+        <MainBoardLayout
+            testId="basics-level"
+            orientation="white"
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={fen} orientation="white" interactive={!solved && level.kind !== 'question'}
+                             onMove={onMove} lastMove={lastMove} stars={left}/>
+            )}
+            left={column}
+            right={(
+            <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
                 <p className="text-lg text-amber-200" data-testid="basics-task">{task}</p>
                 {level.kind === 'stars' && (
                     <p className="text-sm" data-testid="basics-moves">{t('basics.moves', {moves, par})}</p>
@@ -240,8 +254,10 @@ function LevelPlayer({level, onSolved}: { level: Level; onSolved: (stars: 1 | 2 
                         <RotateCcw size={14}/> {t('basics.retry')}
                     </button>
                 )}
+                {result}
             </div>
-        </div>
+            )}
+        />
     );
 }
 
@@ -286,47 +302,55 @@ export function BasicsSectionPage() {
     };
 
     return (
-        <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="basics-section">
-            <Link to="/learn/basics" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('basics.title')}</Link>
-            <div>
-                <h1 className="text-2xl font-bold text-amber-200">{t(`basics.sections.${section.id}.title`)}</h1>
-                <p className="text-boxwood/85">{t(`basics.sections.${section.id}.text`)}</p>
-            </div>
-            <div className="flex flex-wrap gap-1.5" aria-label={t('basics.levels')}>
-                {section.levels.map((_, i) => (
-                    <button key={i} type="button" onClick={() => go(i)} aria-current={i === index}
-                            className={`w-8 h-8 rounded text-sm border ${i === index ? 'bg-amber-700 border-amber-400 text-white' : 'bg-black/30 border-amber-900/50'}`}>
-                        {i + 1}
-                    </button>
-                ))}
-            </div>
-            <p className="text-xs text-boxwood/70">{t('basics.levelOf', {index: index + 1, total})}</p>
-            <LevelPlayer key={`${section.id}-${index}`} level={section.levels[index]} onSolved={solved}/>
-            {result && (
-                <div className="bg-black/40 rounded p-3 flex flex-wrap items-center gap-3" data-testid="basics-result">
-                    <span className="flex gap-0.5" aria-label={t('basics.rating', {stars: result})}>
-                        {[1, 2, 3].map((n) => <Star key={n} size={22} className={n <= result ? 'text-yellow-400 fill-yellow-400' : 'text-boxwood/40'}/>)}
-                    </span>
-                    {result < 3 && <span className="text-sm">{t('basics.tryFewer')}</span>}
-                    {!last && (
-                        <button type="button" onClick={() => go(index + 1)} data-testid="basics-next"
-                                className={buttonClasses('primary', 'md', 'flex')}>
-                            {t('basics.nextLevel')} <ArrowRight size={15}/>
-                        </button>
-                    )}
-                    {last && (
-                        <>
-                            <span className="text-emerald-300 flex items-center gap-1"><Check size={16}/> {t('basics.sectionDone')}</span>
-                            {nextSection
-                                ? <Link to={`/learn/basics/${nextSection.id}`} onClick={() => go(0)} data-testid="basics-next-section"
-                                        className={buttonClasses('primary', 'md')}>
-                                    {t('basics.nextSection', {title: t(`basics.sections.${nextSection.id}.title`)})}
-                                </Link>
-                                : <Link to="/puzzles" className={buttonClasses('primary', 'md')}>{t('basics.toThemes')}</Link>}
-                        </>
-                    )}
-                </div>
-            )}
+        <div className="contents" data-testid="basics-section">
+            <LevelPlayer key={`${section.id}-${index}`} level={section.levels[index]} onSolved={solved}
+                         column={(
+                             <div className="flex flex-col gap-4 text-boxwood-light">
+                                 <Link to="/learn/basics" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('basics.title')}</Link>
+                                 <div>
+                                     <h1 className="text-2xl font-bold text-amber-200">{t(`basics.sections.${section.id}.title`)}</h1>
+                                     <p className="text-boxwood/85">{t(`basics.sections.${section.id}.text`)}</p>
+                                 </div>
+                                 <div className="flex flex-wrap gap-1.5" aria-label={t('basics.levels')}>
+                                     {section.levels.map((_, i) => (
+                                         <button key={i} type="button" onClick={() => go(i)} aria-current={i === index}
+                                                 className={`w-8 h-8 rounded text-sm border ${i === index ? 'bg-amber-700 border-amber-400 text-white' : 'bg-black/30 border-amber-900/50'}`}>
+                                             {i + 1}
+                                         </button>
+                                     ))}
+                                 </div>
+                                 <p className="text-xs text-boxwood/70">{t('basics.levelOf', {index: index + 1, total})}</p>
+                             </div>
+                         )}
+                         result={(
+                             <>
+                                 {result && (
+                                     <div className="bg-black/40 rounded p-3 flex flex-wrap items-center gap-3" data-testid="basics-result">
+                                         <span className="flex gap-0.5" aria-label={t('basics.rating', {stars: result})}>
+                                             {[1, 2, 3].map((n) => <Star key={n} size={22} className={n <= result ? 'text-yellow-400 fill-yellow-400' : 'text-boxwood/40'}/>)}
+                                         </span>
+                                         {result < 3 && <span className="text-sm">{t('basics.tryFewer')}</span>}
+                                         {!last && (
+                                             <button type="button" onClick={() => go(index + 1)} data-testid="basics-next"
+                                                     className={buttonClasses('primary', 'md', 'flex')}>
+                                                 {t('basics.nextLevel')} <ArrowRight size={15}/>
+                                             </button>
+                                         )}
+                                         {last && (
+                                        <>
+                                                 <span className="text-emerald-300 flex items-center gap-1"><Check size={16}/> {t('basics.sectionDone')}</span>
+                                                 {nextSection
+                                                     ? <Link to={`/learn/basics/${nextSection.id}`} onClick={() => go(0)} data-testid="basics-next-section"
+                                                             className={buttonClasses('primary', 'md')}>
+                                                         {t('basics.nextSection', {title: t(`basics.sections.${nextSection.id}.title`)})}
+                                                     </Link>
+                                                     : <Link to="/puzzles" className={buttonClasses('primary', 'md')}>{t('basics.toThemes')}</Link>}
+                                             </>
+                                         )}
+                                     </div>
+                                 )}
+                             </>
+                         )}/>
         </div>
     );
 }

@@ -4,7 +4,7 @@
 // hall (Chessboard.tsx): on the left a panel with the page's own content (the task, the section, the progress), in the
 // centre the board at the main board's side (useMainBoardSide: the player's chosen size, stretched by the corner, fitted
 // to the window), on the right a panel with the player bars at its top and bottom - the opponent's side and "You" - and
-// the page's controls between them. Below the wide layout (WIDE_LAYOUT_QUERY) the board goes first, the bars stand above
+// the page's controls between them (a replayed game - a classic, a master's game - names its players instead). Below the wide layout (WIDE_LAYOUT_QUERY) the board goes first, the bars stand above
 // and below it at its width, and the panels follow, as in a game. While mounted the shell holds the window's height for
 // the board (nav/singleScreen.ts). The page draws the board itself through `board(sidePx)` - PuzzleBoard with sidePx,
 // which takes the main board's look - and keeps every rule of right and wrong.
@@ -30,6 +30,8 @@ export interface MainBoardLayoutProps {
     right: ReactNode;
     /** The board at the main board's side (CSS px, whole device pixels per square). */
     board: (sidePx: number) => ReactNode;
+    /** A replayed game's players by colour: the bars name them instead of "Opponent" and "You". */
+    players?: {white: string; black: string};
     testId?: string;
 }
 
@@ -37,7 +39,7 @@ export interface MainBoardLayoutProps {
 const PANEL_CLASS = 'w-full xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light shrink-0';
 
 /** The main board shell (see the file header). */
-export function MainBoardLayout({orientation, left, right, board, testId}: MainBoardLayoutProps) {
+export function MainBoardLayout({orientation, left, right, board, players, testId}: MainBoardLayoutProps) {
     const {t} = useI18n();
     useClaimSingleScreen();
     const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
@@ -48,8 +50,10 @@ export function MainBoardLayout({orientation, left, right, board, testId}: MainB
                        isWhiteSide={white} idleLabel={label} showGameInfo={false} playerInfo={NOBODY}
                        hasRatingInfo={false} capturedSymbols={[]} advantage={0} timeMs={0} clock={false}/>
     );
-    const topBar = bar(!whiteBelow, t(whiteBelow ? 'board.opponentBlack' : 'board.opponentWhite'));
-    const bottomBar = bar(whiteBelow, t(whiteBelow ? 'board.youWhite' : 'board.youBlack'));
+    const topBar = bar(!whiteBelow, players
+        ? (whiteBelow ? players.black : players.white) : t(whiteBelow ? 'board.opponentBlack' : 'board.opponentWhite'));
+    const bottomBar = bar(whiteBelow, players
+        ? (whiteBelow ? players.white : players.black) : t(whiteBelow ? 'board.youWhite' : 'board.youBlack'));
 
     return (
         <div data-testid={testId ?? 'main-board-layout'}

@@ -24,6 +24,7 @@ import type {LessonProgress} from '../../services/lessonProgress';
 import {CLASSIC_ERAS, classicLink, eraOf, firstStopPreview, loadAllClassics, loadClassic, progressId, scoreStop, startsWithStops} from '../../content/classics';
 import type {ClassicEra, ClassicGame} from '../../content/classics';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 import {showFailure} from '../../services/failures';
@@ -204,17 +205,34 @@ export function ClassicGamePage() {
     const orientation = game.result === '0-1' ? 'black' : 'white';
     const moveNumber = (index: number) => (index % 2 === 0 ? `${index / 2 + 1}.` : '');
 
+    // The game is replayed on the main board, as a game is played (task 48.40): its story on the left, the moves, the
+    // stops and the comments on the right between the players' bars.
     return (
-        <div className="w-full max-w-6xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="classic-game">
-            <Link to="/learn/classics" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('classics.title')}</Link>
-            <div>
-                <h1 className="text-2xl font-bold text-amber-200">{title(game)}</h1>
-                <p className="text-sm text-boxwood/75">{[game.event, game.year].filter(Boolean).join(', ')} · {game.result}</p>
-            </div>
-            <div className="flex flex-col lg:flex-row gap-5 items-start">
-                <div className="w-full max-w-[560px] flex flex-col gap-2">
-                    <PuzzleBoard fen={positions[ply].fen} orientation={orientation} interactive={Boolean(stop && !stop.answer)}
-                                 onMove={answer} lastMove={stop ? positions[ply].last : positions[ply].last} arrows={arrows}/>
+        <MainBoardLayout
+            testId="classic-game"
+            orientation={orientation}
+            players={{white: game.white, black: game.black}}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={positions[ply].fen} orientation={orientation} interactive={Boolean(stop && !stop.answer)}
+                             onMove={answer} lastMove={stop ? positions[ply].last : positions[ply].last} arrows={arrows}/>
+            )}
+            left={(
+                <div className="flex flex-col gap-3 text-boxwood-light">
+                    <Link to="/learn/classics" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('classics.title')}</Link>
+                    <div>
+                        <h1 className="text-2xl font-bold text-amber-200">{title(game)}</h1>
+                        <p className="text-sm text-boxwood/75">{[game.event, game.year].filter(Boolean).join(', ')} · {game.result}</p>
+                    </div>
+                    {game.intro[language] && (
+                        <p className="bg-black/30 rounded p-3 text-boxwood/90" data-testid="classic-intro">{game.intro[language]}</p>
+                    )}
+                    {atEnd && game.summary[language] && (
+                        <p className="bg-black/30 rounded p-3 text-boxwood/90" data-testid="classic-summary">{game.summary[language]}</p>
+                    )}
+                </div>
+            )}
+            right={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
                     <div className="flex items-center justify-center gap-2">
                         {[
                             {icon: <ChevronFirst size={18}/>, to: 0, label: t('classics.first')},
@@ -236,13 +254,6 @@ export function ClassicGamePage() {
                         <input type="checkbox" checked={withStops} onChange={(e) => setWithStops(e.target.checked)} data-testid="classic-stops-toggle"/>
                         {t('classics.withStops')}
                     </label>
-                </div>
-                <div className="flex-1 flex flex-col gap-3 min-w-0">
-                    {/* The intro is always shown, and beside the board, not above it: a block above the board that disappears
-                        after the first move shifts the board under the player's eyes. */}
-                    {game.intro[language] && (
-                        <p className="bg-black/30 rounded p-3 text-boxwood/90" data-testid="classic-intro">{game.intro[language]}</p>
-                    )}
                     {stop && (
                         <div className="bg-amber-900/40 border border-amber-600 rounded p-3 flex flex-col gap-2" data-testid="classic-stop">
                             <p className="font-bold text-amber-200">
@@ -285,11 +296,8 @@ export function ClassicGamePage() {
                             {t('classics.stopsTotal', {points: answered.reduce((a, b) => a + b, 0), max: answered.length * 100})}
                         </p>
                     )}
-                    {atEnd && game.summary[language] && (
-                        <p className="bg-black/30 rounded p-3 text-boxwood/90" data-testid="classic-summary">{game.summary[language]}</p>
-                    )}
                 </div>
-            </div>
-        </div>
+            )}
+        />
     );
 }

@@ -37,6 +37,7 @@ import exercisesData from '../../content/endgames.json';
 import {MINIMUM, MUST_KNOW, STUDIES} from '../../content/mustKnow';
 import {otherSide} from '../../content/endgamePairs';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {quietFailure, showFailure} from '../../services/failures';
 import {Badge, buttonClasses, CardGrid, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section} from '../ui';
 import {uciMove, uciSquares} from '../../services/uci';
@@ -281,6 +282,8 @@ export interface EndgamePlayProps {
     note?: ReactNode;
     /** More buttons next to "Start again" (the mating trainer's "New setup"). */
     actions?: ReactNode;
+    /** The page's left column: the way back, the exercise's title and goal (task 48.40). */
+    column?: ReactNode;
 }
 
 /**
@@ -291,7 +294,7 @@ export interface EndgamePlayProps {
  * after the player's move rolls that move back; busy guards against a second move during a request, and an answer that
  * comes after "Start again" belongs to the old attempt and is dropped. Remount it (key) for a new position.
  */
-export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLevel, onSolved, onFinished, note, actions}: EndgamePlayProps) {
+export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLevel, onSolved, onFinished, note, actions, column}: EndgamePlayProps) {
     const {t} = useI18n();
     const them: 'w' | 'b' = exercise.side === 'white' ? 'b' : 'w';
     const computerStarts = turnOf(exercise.fen) === them;
@@ -414,14 +417,21 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
         }
     };
 
+    // The exercise is played on the main board, as a game is (task 48.40): the page's column on the left, the computer's
+    // level, the count of moves, the result and the buttons on the right between the player bars.
     return (
-        <div className="flex flex-col md:flex-row gap-5 items-start">
-            {/* The board fits the window's height under the header and the title (CLAUDE.md 2, boards that fit the window). */}
-            <div className="w-full max-w-[max(16rem,min(560px,calc(100dvh-14rem)))]" data-testid="endgame-board">
-                <PuzzleBoard fen={fen} orientation={exercise.side} interactive={status === 'playing'} onMove={(uci) => void onMove(uci)}
-                             lastMove={lastMove}/>
-            </div>
-            <div className="flex flex-col gap-2 text-sm min-w-0">
+        <MainBoardLayout
+            testId="endgame-play"
+            orientation={exercise.side}
+            board={(sidePx) => (
+                <div className="w-full h-full" data-testid="endgame-board">
+                    <PuzzleBoard sidePx={sidePx} fen={fen} orientation={exercise.side} interactive={status === 'playing'}
+                                 onMove={(uci) => void onMove(uci)} lastMove={lastMove}/>
+                </div>
+            )}
+            left={column}
+            right={(
+            <div className="flex flex-col gap-2 text-sm min-w-0 text-boxwood-light">
                 <div className="flex flex-col gap-1" role="group" aria-label={t('endgames.level.label')} data-testid="endgame-level">
                     <span className="text-boxwood/80">{t('endgames.level.label')}</span>
                     <div className="flex flex-wrap gap-1">
@@ -464,7 +474,8 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
                     {actions}
                 </div>
             </div>
-        </div>
+            )}
+        />
     );
 }
 
@@ -521,14 +532,17 @@ export function EndgameTrainerPage() {
         </>
     );
     return (
-        <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="endgame-trainer">
-            <Link to="/learn/endgames" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('endgames.title')}</Link>
-            <div>
-                <h1 className="text-2xl font-bold text-amber-200">{t(`endgames.items.${exercise.id}` as MessageKey)}</h1>
-                <p className="text-boxwood/85" data-testid="endgame-goal">{taskText(t, exercise)}</p>
-            </div>
+        <div className="contents" data-testid="endgame-trainer">
             <EndgamePlay key={exercise.id} exercise={exercise} levelKey={LEARN_LEVEL_KEY} defaultLevel="perfect" onSolved={solved}
-                         onFinished={finished} note={note}/>
+                         onFinished={finished} note={note} column={(
+                             <div className="flex flex-col gap-4 text-boxwood-light">
+                                 <Link to="/learn/endgames" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('endgames.title')}</Link>
+                                 <div>
+                                     <h1 className="text-2xl font-bold text-amber-200">{t(`endgames.items.${exercise.id}` as MessageKey)}</h1>
+                                     <p className="text-boxwood/85" data-testid="endgame-goal">{taskText(t, exercise)}</p>
+                                 </div>
+                             </div>
+                         )}/>
         </div>
     );
 }
