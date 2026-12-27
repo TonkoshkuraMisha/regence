@@ -55,6 +55,7 @@ def real_redis(monkeypatch):
     client = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(state_manager, "redis", client)
     monkeypatch.setattr(state_manager, "_missing_state_seen", set())
+    monkeypatch.setattr(state_manager, "_outage_owed", False)
     return client
 
 
@@ -602,3 +603,82 @@ async def test_an_older_outage_replayed_after_a_later_one_was_paid_moves_nothing
     })
     clock.advance(10 * 60_000)
     assert await state_manager._shift_game_clock(gid, start - 5 * 60_000, start) is None
+
+
+async def _with_two_moves(gid: int) -> int:
+    await _running_game(gid)
+    for ply, (user, move) in enumerate(((51, "e2e4"), (52, "e7e5"))):
+        assert (await state_manager.process_atomic_move(gid, user, f"c{gid}-{ply}", move))["status"] == "success"
+    return gid
+
+
+async def test_a_move_the_holder_serves_during_its_own_pass_does_not_pay_the_outage(clock, real_redis, monkeypatch):
+    """Second review of 39.208 (P2): the holder never marked the outage owed for itself - after Redis came back its
+    earlier beats had all failed - so a move it served in a game its pass had not reached yet paid the outage."""
+    first, second = await _with_two_moves(871), await _with_two_moves(872)
+    await state_manager.compensate_outage()
+    clock.advance(5 * 60_000)
+    real_shift, results, started = state_manager._shift_game_clock, [], []
+
+    async def a_move_arrives_meanwhile(game_id, *args):
+        if not started:                                        # the pass's first game: a move lands in the other
+            started.append(game_id)
+            other = second if game_id == first else first
+            results.append(await state_manager.process_atomic_move(other, 51, f"c{other}-2", "g1f3"))
+        return await real_shift(game_id, *args)
+
+    monkeypatch.setattr(state_manager, "_shift_game_clock", a_move_arrives_meanwhile)
+    await state_manager.compensate_outage()
+    assert results[0]["status"] == "success", results           # not a flag after the outage
+
+
+async def test_a_game_end_claim_owed_an_outage_judges_the_paid_clocks(clock, real_redis, monkeypatch):
+    """Second review of 39.208 (P3): an abandonment claim judged the absent player's timer before the owed outage was
+    paid - the outage counted as absence."""
+    games = [await _running_game(gid) for gid in (881, 882)]
+    for gid in games:
+        await state_manager.update_game_state(gid, {"black_disconnect_started_at": clock.now_ms()})
+    await state_manager.compensate_outage()
+    clock.advance(5 * 60_000)
+    paid = await _a_holder_dies_after_one_game(clock, real_redis, monkeypatch)
+    behind = next(gid for gid in games if gid != paid)
+    clock.advance(500)
+
+    def absent_for_a_minute(state):
+        return clock.now_ms() - int(state["black_disconnect_started_at"]) >= 60_000
+
+    assert await state_manager.claim_game_end(behind, "1-0", "abandoned", guard=absent_for_a_minute) is None
+    assert (await state_manager.get_game_state(behind))["status"] == "in_progress"
+
+
+async def test_a_failed_beat_makes_moves_pay_what_may_be_owed(clock, real_redis, monkeypatch):
+    """Second review of 39.208 (P2): while beats fail (Redis gone) nothing tells this process an outage will be owed once
+    Redis is back; a failed beat marks it, so its moves pay their game's share first until a beat says otherwise."""
+    async def gone(*args, **kwargs):
+        raise ConnectionError("redis gone")
+
+    monkeypatch.setattr(state_manager, "compensate_outage", gone)
+    monkeypatch.setattr(game_state_module, "HEARTBEAT_EVERY_S", 0.001)
+    await _loops_until(lambda: state_manager._outage_owed, state_manager.heartbeat_loop())
+
+
+async def test_a_redis_client_error_mid_pass_keeps_the_outage_owed(clock, real_redis, monkeypatch):
+    """Review of 39.208: redis-py's own connection errors (not the built-in one) also mean Redis is gone - the pass stops
+    and keeps the outage owed, never settles it with games unpaid."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    first, second = await _running_game(891), await _running_game(892)
+    await state_manager.compensate_outage()
+    clock.advance(5 * 60_000)
+    real_shift = state_manager._shift_game_clock
+
+    async def drop_after_one(game_id, *args):
+        if game_id != first:
+            raise RedisConnectionError("connection reset")
+        return await real_shift(game_id, *args)
+
+    monkeypatch.setattr(state_manager, "_shift_game_clock", drop_after_one)
+    with pytest.raises(RedisConnectionError):
+        await state_manager.compensate_outage()
+    assert await real_redis.llen(game_state_module.OUTAGE_PENDING_KEY) == 1
+    assert second

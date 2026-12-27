@@ -592,6 +592,7 @@ def override_redis(monkeypatch):
     from src.services.game_state import state_manager
 
     monkeypatch.setattr(state_manager, "redis", mock_redis)
+    monkeypatch.setattr(state_manager, "_outage_owed", False)   # what this process saw owed starts clean per test
     monkeypatch.setattr(manager, "redis", mock_redis)
     monkeypatch.setattr(manager, "pubsub", mock_redis.pubsub())
 
