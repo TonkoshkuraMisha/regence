@@ -16,7 +16,9 @@ both counted as rejected. The handler (registered in ACTION_HANDLERS) receives o
 * rematch - offer_rematch, accept_rematch, decline_rematch.
 
 General rules: an action on a game is accepted only from its participant and only in a suitable status
-(_participant_game), otherwise it is silently ignored; a player's resent move (the same command_id) gets move_ack;
+(_participant_game), otherwise it is silently ignored; a player's resent move (the same command_id) gets move_ack; a
+kept game action (ws_protocol.KEPT_ACTIONS) with a command_id gets action_ack after it is handled, whatever the outcome
+(task 39.195);
 a refusal with an explanation goes as an error code
 (src/core/errors.py). Every refusal of an action that names a game carries that game_id (task 51.3): an error goes to
 every tab of the player, and a tab with another game, a bot or someone else's game on its board tells "mine" by the id.
@@ -46,7 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.api.deps import check_ws_origin, get_current_user_ws
 from src.api.fair_play import remember_player_ip
 from src.api.rate_limit import try_consume
-from src.api.ws_protocol import MAX_CODE_CHARS, PROTOCOL_VERSION, ProtocolError, parse_action
+from src.api.ws_protocol import KEPT_ACTIONS, MAX_CODE_CHARS, PROTOCOL_VERSION, ProtocolError, parse_action
 from src.api.ws_protocol import MAX_FIELD_NAME_CHARS as MAX_ECHOED_ACTION_CHARS
 from src.core import feature_flags
 from src.core import observability as obs
@@ -1169,6 +1171,10 @@ async def _dispatch_action(
                 outcome = obs.OUTCOME_ERROR
                 logger.exception("Error processing WS action '%s' for user %s", action_name, user.id)
                 await ctx.error("internal_error")
+        if action_name in KEPT_ACTIONS and ctx.command_id is not None:
+            # The answer the client waits for (task 39.195): after the action's own frames (game_over, a refusal), so
+            # the client sees the outcome first; sent for an ignored action too, which has no reply of its own.
+            await ctx.send({"event": "action_ack", "game_id": named_game, "command_id": ctx.command_id})
     # action_name is a key from ACTION_HANDLERS, i.e. a finite set of label values.
     obs.WS_ACTIONS.labels(action_name, outcome).inc()
     elapsed = time.perf_counter() - start
@@ -1240,10 +1246,13 @@ async def _within_rate_limit(user_id: int, action_name: str) -> bool:
 def _echoed_command_id(action_name: str, data: JsonObject) -> str | None:
     """
     The command id a refusal of this message echoes (task 39.67): a move's own, so the client forgets exactly the move
-    refused. data may be a raw message (_reject), so only a plain string within MAX_CODE_CHARS is echoed.
+    refused, and a kept game action's (task 39.195). data may be a raw message (_reject), so only a plain string within
+    MAX_CODE_CHARS is echoed.
     """
     command_id = data.get("command_id")
-    if action_name != "make_move" or type(command_id) is not str or not 0 < len(command_id) <= MAX_CODE_CHARS:
+    if action_name != "make_move" and action_name not in KEPT_ACTIONS:
+        return None
+    if type(command_id) is not str or not 0 < len(command_id) <= MAX_CODE_CHARS:
         return None
     return command_id
 

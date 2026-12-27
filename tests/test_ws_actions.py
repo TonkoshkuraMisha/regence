@@ -1017,3 +1017,32 @@ async def test_a_refusal_rolls_back_instead_of_committing(monkeypatch):
     assert calls == ["rollback", "rollback"] and sent == [(7, "error"), (7, "error")]
     await ctx.send({"event": "ok"})
     assert calls[-1] == "commit"
+
+
+# --- a kept game action is answered by its own acknowledgement (cold audit 27.12, task 39.195) -------------------------
+
+@pytest.mark.parametrize("message", [
+    {"action": "resign", "game_id": GID},                      # ends the game: game_over, then the acknowledgement
+    {"action": "decline_draw", "game_id": GID},                # nothing to decline: ignored, no reply of its own
+    {"action": "accept_draw", "game_id": GID},                 # refused: the refusal names the command too
+    {"action": "claim_abandoned", "game_id": GID, "claim": "win"},
+])
+async def test_every_kept_action_with_a_command_id_is_acknowledged(duo, message):
+    """
+    The client keeps a resignation, an abort, a claim and a draw action until the server answers it, and resends it on
+    the next socket (task 39.188). Some have no reply of their own (a decline goes to the opponent; an ignored one is
+    silent), so a frame that merely crossed it - the opponent's move, a chat line - used to count as the answer. Now the
+    server acknowledges the command itself, whatever the outcome.
+    """
+    white, _, _ = duo
+    socket = await _run(white, [{**message, "command_id": "kept-1"}])
+    acks = socket.events("action_ack")
+    assert acks == [{"event": "action_ack", "game_id": GID, "command_id": "kept-1"}]
+    assert all(m.get("command_id") == "kept-1" for m in socket.events("error"))
+
+
+async def test_an_action_without_a_command_id_gets_no_acknowledgement(duo):
+    """A client from before 39.195 sends none: nothing changes for it."""
+    white, _, _ = duo
+    socket = await _run(white, [{"action": "decline_draw", "game_id": GID}])
+    assert not socket.events("action_ack") and not socket.events("error")
