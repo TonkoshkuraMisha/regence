@@ -165,9 +165,12 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/services/game_state.py: compensate_outage: set: HEARTBEAT_KEY':
         ('no TTL, overwritten every HEARTBEAT_EVERY_S',
          'fixed single key'),
-    'src/services/game_state.py: compensate_outage: set: OUTAGE_LOCK_KEY':
+    'src/services/game_state.py: _take_outage_lock: rpush: OUTAGE_PENDING_KEY':
+        ('LREM of each entry once a pass went over every game (task 39.208)',
+         'fixed single list; one entry per outage of OUTAGE_MIN_MS or more, each starting after the last owed one'),
+    'src/services/game_state.py: _take_outage_lock: set: OUTAGE_LOCK_KEY':
         ('PX OUTAGE_LOCK_TTL_MS (30 s); delete_if_equal in finally',
-         'fixed single key (NX)'),
+         'fixed single key (taken under WATCH only when absent)'),
     'src/services/game_state.py: initialize_game: hset: self._get_key(game_id)':
         ('no TTL while in_progress; deleted by clear_game_state after the record (PENDING_FINISH_KEY + reconcile retry)',
          'one per live game; one live game per player (active_game_players PK)'),
