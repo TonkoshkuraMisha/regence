@@ -899,13 +899,22 @@ def short_game_voided(result: str, plies: int | None, termination: str | None, n
 
 
 async def _pair_had_short_game(db: AsyncSession, game: ArenaGame) -> bool:
-    """Whether the two players of this game already finished a short decisive game in the same arena (either colours)."""
+    """
+    Whether the two players of this game already finished a short decisive game in the same arena (either colours). An
+    earlier short game that ended in SHORT_WIN_ALWAYS_COUNTS (an abandoned game, a fair-play decision) is not one: its
+    win stands, so it must not void the pair's next honest short win either (task 39.211). The ending is read from the
+    game row (games.termination); a no-show has no plies and is not short.
+    """
+    from src.models.game import Game
+
     pair = or_(and_(ArenaGame.white_id == game.white_id, ArenaGame.black_id == game.black_id),
                and_(ArenaGame.white_id == game.black_id, ArenaGame.black_id == game.white_id))
-    found = await db.scalar(select(ArenaGame.id).where(
+    always_counts = [termination.value for termination in SHORT_WIN_ALWAYS_COUNTS]
+    found = await db.scalar(select(ArenaGame.id).join(Game, Game.id == ArenaGame.game_id).where(
         ArenaGame.arena_id == game.arena_id, ArenaGame.id != game.id, pair,
         ArenaGame.result.is_not(None), ArenaGame.result != GameResult.DRAW,
         ArenaGame.plies.is_not(None), ArenaGame.plies < MIN_DECISIVE_PLIES,
+        or_(Game.termination.is_(None), Game.termination.not_in(always_counts)),
     ).limit(1))
     return found is not None
 
@@ -1345,6 +1354,8 @@ async def _score_unplayed(db: AsyncSession, arena: Arena, white: int, black: int
         if player is not None:
             player.games += 1
             player.score += earned[user_id]
+            if len(busy) == 1 and user_id not in busy:
+                player.wins += 1          # the forfeit is recorded as a win: the wins column agrees (task 39.211)
 
 
 def performance(results: list[tuple[int, float]]) -> int | None:
