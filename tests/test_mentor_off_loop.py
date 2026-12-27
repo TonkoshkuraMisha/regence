@@ -36,7 +36,7 @@ def threads(monkeypatch):
         spy(move_check, name)
     spy(analysis_service, "_replay_moves")
 
-    async def evaluation(board):
+    async def evaluation(board, **kwargs):  # kwargs: use_base (task 54.3)
         return PositionEval(cp_white=20, mate=None, best_uci="f1c4")
 
     monkeypatch.setattr(move_check, "evaluate_cached", evaluation)

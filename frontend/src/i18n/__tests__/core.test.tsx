@@ -83,6 +83,14 @@ describe('language choice', () => {
         expect(screen.getByTestId('p').textContent).toMatch(/^Game analysis .* the source code is at source\. The engine/);
         expect(screen.getByRole('link', {name: 'source'})).toBeInTheDocument();
     });
+
+    it('richPlural chooses the form by the count and may put an element in place of the count (task 44.2)', () => {
+        render(<p data-testid="p">{makeI18n('uk').richPlural('profile.hero.games', 1034, {count: <b>1034</b>})}</p>);
+        expect(screen.getByTestId('p').textContent).toBe('1034 партії');
+        expect(screen.getByTestId('p').querySelector('b')?.textContent).toBe('1034');
+        render(<p data-testid="plain">{makeI18n('en').richPlural('profile.hero.games', 1)}</p>);
+        expect(screen.getByTestId('plain').textContent).toBe('1 game');
+    });
 });
 
 function Title() {

@@ -6,13 +6,13 @@
 // language, the theme set and the avatar. Section pages are in components/<section>/; a new page is added here
 // as a route and, if it has no parameters, to the ROUTES list of the layout check (e2e/layout.e2e.ts).
 
-import {lazy, Suspense, useState, useRef, useEffect} from 'react';
+import {lazy, Suspense, useCallback, useState, useRef, useEffect, useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation, Navigate, useParams} from 'react-router-dom';
-import Chessboard from './components/Chessboard';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {MaintenanceBanner} from './components/MaintenanceBanner';
-import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
+import {OAUTH_ERROR_PARAM, OAUTH_LINKED_PARAM, OAUTH_PROVIDER_PARAM, OAUTH_SIGNUP_PARAM, PROVIDER_NAMES, parseProvider} from './services/oauthParams';
+import type {SignInProvider} from './services/oauthParams';
 import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
 import {PageErrorBoundary} from './components/PageErrorBoundary';
@@ -28,10 +28,9 @@ import {isLearningPath, setCheckSounds} from './services/soundEngine';
 import {Bug, Gavel, LogIn, LogOut, MessageSquare, Scale, Settings as SettingsIcon, User} from 'lucide-react';
 import {isLanguage, uiMessage, useI18n} from './i18n';
 import type {UiMessage} from './i18n';
-import {saveProfileSettings, setTranslationHelper} from './services/profileSettings';
+import {isTranslationHelperOn, saveProfileSettings, setTranslationHelper, subscribeTranslationHelper} from './services/profileSettings';
 import {setKidModeOn, useKidMode} from './services/kidMode';
 import {applyPreset, findPreset, getSavedPresetId} from './config/themePresets';
-import {TranslationHelper} from './components/social/TranslationHelper';
 import {PlayerAvatar} from './components/PlayerAvatar';
 import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
@@ -51,7 +50,8 @@ import {useClickOutside} from './hooks/useClickOutside';
 import {NotFoundPage} from './components/NotFoundPage';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
-// downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
+// downloaded when it is opened; the header and the menu stay in the first bundle, and since task 48.10 the board is a
+// chunk of its own too (loadChessboard below).
 // Windows that are not needed to show the first page (task 48.10): off the first load. The sign-in window is fetched as
 // soon as the browser is idle for a guest (preloadSignIn below), so it still opens at once. Each is a lazyWindow
 // (task 39.69): a chunk that fails to download becomes a message with "Try again", never a blank client.
@@ -75,6 +75,27 @@ function whenIdle(work: () => void): () => void {
     return () => window.clearTimeout(id);
 }
 
+// The translation helper loads only once a player turns it on (task 39.195 made room in the first load this way).
+const TranslationHelper = lazyWindow(() => import('./components/social/TranslationHelper')
+    .then((m) => ({default: m.TranslationHelper})));
+// The board - the lobby, bots and the live game, the largest part of the client - is a chunk of its own as well (task
+// 48.10): a page without a board does not download it on first load. Opened on the board's own addresses (BOARD_PATH),
+// the client starts its download on the first render, alongside the restore of sign-in that every page waits for; any
+// other first page fetches it once that page is shown and the browser is idle (App below).
+const loadChessboard = () => import('./components/Chessboard');
+const Chessboard = lazy(loadChessboard);
+// The addresses that open the board: the home page and an invitation link (/challenge/:inviteCode).
+const BOARD_PATH = /^\/(challenge\/[^/]+\/?)?$/;
+
+/**
+ * Says that the first page's own content is on screen (task 48.10). Rendered inside the routes' Suspense, it commits only
+ * once the page's chunk has loaded, so what is fetched for later - the board, the sign-in window - waits until then
+ * instead of sharing a phone's slow network with the page the player opened.
+ */
+function PageShown({onShown}: { onShown: () => void }) {
+    useEffect(onShown, [onShown]);
+    return null;
+}
 const Profile = lazy(() => import('./components/Profile'));
 const GameViewer = lazy(() => import('./components/GameViewer'));
 const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
@@ -207,17 +228,22 @@ export default function App() {
     const {t, language, setLanguage} = useI18n();
     // The token is in memory (services/authToken): on load sign-in is restored by the httpOnly cookie (task 17.5).
     const [token, setToken] = useState<string | null>(() => auth.getToken());
+    const translationHelperOn = useSyncExternalStore(subscribeTranslationHelper, isTranslationHelperOn, isTranslationHelperOn);
     // Pages are rendered after the first attempt to restore sign-in (cookie -> token). Otherwise, on a direct visit and on
     // a page refresh, they requested data before the token appeared and got 401: "Time Machine"
     // showed "Failed to load tournaments", the tournament page showed an error, the tournament list stayed empty.
     const [sessionChecked, setSessionChecked] = useState<boolean>(() => auth.getToken() !== null);
-    // A guest will likely sign in: the sign-in window is fetched while the browser is idle (task 48.10). A failed fetch is
-    // harmless here - opening the window loads it again - so it is only logged: as an unhandled rejection it would make
-    // installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69), and since task
-    // 39.176 nothing else reloads for a failure that is handled (services/staleBundle.ts).
-    useEffect(() => (token ? undefined : whenIdle(() => {
+    // The first page's own content is on screen (PageShown inside the routes' Suspense): from then on the chunks a later
+    // step needs are fetched while the browser is idle (task 48.10).
+    const [pageShown, setPageShown] = useState(false);
+    const markPageShown = useCallback(() => setPageShown(true), []);
+    // A guest will likely sign in: the sign-in window is fetched once the page is shown and the browser is idle (task 48.10).
+    // A failed fetch is harmless here - opening the window loads it again - so it is only logged: as an unhandled rejection
+    // it would make installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69), and
+    // since task 39.176 nothing else reloads for a failure that is handled (services/staleBundle.ts).
+    useEffect(() => (token || !pageShown ? undefined : whenIdle(() => {
         loadAuthModal().catch(quietFailure('sign-in window preload'));
-    })), [token]);
+    })), [token, pageShown]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [profileRetry, setProfileRetry] = useState(0);
 
@@ -275,7 +301,7 @@ export default function App() {
 
     const [showAuthModal, setShowAuthModal] = useState(false);
     // The return of the Google sign-in (task 23.4): a new player's sign-up token, or the code of a refusal.
-    const [googleSignup, setGoogleSignup] = useState<string | null>(null);
+    const [googleSignup, setGoogleSignup] = useState<{ token: string; provider: SignInProvider } | null>(null);
     const [authNotice, setAuthNotice] = useState<UiMessage | null>(null);
     // Beta programme (task 24.4): "Report a problem" from any page; whether registration is closed comes from the server.
     const [showReport, setShowReport] = useState(false);
@@ -285,6 +311,17 @@ export default function App() {
     const dropdownRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
     const location = useLocation();
+    // The board's chunk (task 48.10): needed now on the board's own addresses - the routes render only after the restore
+    // of sign-in, and the download runs alongside it - otherwise fetched once the first page is shown and the browser is
+    // idle, so going to the board later is instant. A failed fetch is harmless for the same reason as the sign-in
+    // window's: opening the board loads it again.
+    const [boardFirst] = useState(() => BOARD_PATH.test(location.pathname));
+    useEffect(() => {
+        if (boardFirst) loadChessboard().catch(quietFailure('board preload'));
+    }, [boardFirst]);
+    useEffect(() => (boardFirst || !pageShown ? undefined : whenIdle(() => {
+        loadChessboard().catch(quietFailure('board preload'));
+    })), [boardFirst, pageShown]);
     useDocumentTitle();   // the tab title follows the page and the language (task 48.11)
     // Invitation link (/?invite=CODE): the code is remembered, removed from the address, and a guest gets registration opened at once.
     const [inviteCode] = useState(() => new URLSearchParams(location.search).get('invite')?.trim() || undefined);
@@ -328,20 +365,26 @@ export default function App() {
         };
     }, [inviteCode]);
 
-    // The Google callback returns with ?oauth_signup=<token> (finish the sign-up) or ?oauth_error=<code> (show it in the
-    // sign-in window); the parameter is removed from the address at once.
+    // A provider's callback (Google, Lichess - task 55.2) returns with ?oauth_signup=<token> (finish the sign-up) or
+    // ?oauth_error=<code> (show it in the sign-in window), with ?oauth_provider=<provider> naming it; a link from the
+    // settings returns with ?oauth_linked=<provider> (the settings read the identities again). The parameters are removed
+    // from the address at once.
     useEffect(() => {
         const query = new URLSearchParams(location.search);
         const signup = query.get(OAUTH_SIGNUP_PARAM);
         const failed = query.get(OAUTH_ERROR_PARAM);
-        if (!signup && !failed) return;
-        if (signup) setGoogleSignup(signup);
+        const linked = query.get(OAUTH_LINKED_PARAM);
+        if (!signup && !failed && !linked) return;
+        const provider = parseProvider(query.get(OAUTH_PROVIDER_PARAM));
+        if (signup) setGoogleSignup({token: signup, provider});
         if (failed) {
-            setAuthNotice(serverErrorMessage(failed) ?? uiMessage('common.networkError'));
+            setAuthNotice(serverErrorMessage(failed, {provider: PROVIDER_NAMES[provider]}) ?? uiMessage('common.networkError'));
             setShowAuthModal(true);
         }
         query.delete(OAUTH_SIGNUP_PARAM);
         query.delete(OAUTH_ERROR_PARAM);
+        query.delete(OAUTH_PROVIDER_PARAM);
+        query.delete(OAUTH_LINKED_PARAM);
         const rest = query.toString();
         navigate(location.pathname + (rest ? `?${rest}` : ''), {replace: true});
     }, [location.pathname, location.search, navigate]);
@@ -652,6 +695,7 @@ export default function App() {
                 ) : (
                 // A page chunk is still downloading: the same quiet empty place as while the session is restored.
                 <Suspense fallback={<div className="flex-1" data-testid="page-loading" aria-busy="true"/>}>
+                <PageShown onShown={markPageShown}/>
                 <Routes>
                     <Route path="/" element={<Chessboard key={boardKey(token)}/>}/>
                     <Route path="/challenge/:inviteCode" element={<Chessboard key={boardKey(token)}/>}/>
@@ -762,7 +806,7 @@ export default function App() {
                 )}
                 </PageErrorBoundary>
             </main>
-            <TranslationHelper/>
+            {translationHelperOn && <TranslationHelper/>}
             <FailureToasts/>
             <ConfirmHost/>
             {/* Each window loads on demand (task 48.10) under its own Suspense and error boundary (lazyWindow, task 39.69):
@@ -781,6 +825,7 @@ export default function App() {
                     }}
                     notice={authNotice}
                     googleSignIn={siteConfig.googleSignIn}
+                    lichessSignIn={siteConfig.lichessSignIn}
                     turnstileSiteKey={siteConfig.turnstileSiteKey}
                     onFirstGame={(rating) => navigate('/', {state: {firstGame: {rating}}})}
                     onBasics={() => navigate('/learn/basics')}
@@ -795,7 +840,7 @@ export default function App() {
                                   onAccepted={() => setUserProfile({...userProfile, consent_outdated: false})}/>
             )}
             {googleSignup && (
-                <GoogleSignupModal token={googleSignup} inviteOnly={siteConfig.inviteOnly}
+                <GoogleSignupModal token={googleSignup.token} provider={googleSignup.provider} inviteOnly={siteConfig.inviteOnly}
                                    onDone={(newToken, next) => {
                                        setToken(newToken);
                                        setGoogleSignup(null);

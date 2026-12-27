@@ -37,7 +37,6 @@ import time
 import uuid
 import zlib
 from dataclasses import asdict, dataclass
-from typing import Any
 
 import chess
 from redis.exceptions import WatchError
@@ -51,9 +50,10 @@ from src.db import redis as redis_module
 from src.db.sampling import pick_random
 from src.models.puzzle import ALL_THEMES, Puzzle, PuzzleAttempt, PuzzleAttemptTotal, PuzzleTheme, ThemeProgress
 from src.models.user import User
-from src.services import product_metrics, puzzle_leaders
+from src.services import product_metrics, puzzle_leaders, puzzle_stats
 from src.services.elo import PUZZLES, expected_score
 from src.services.game_engine import legal_move
+from src.services.puzzle_stats import showcase_order
 from src.services.themes import GOAL_THEMES, PUZZLE_GOALS, SECTIONS, THEMES, THEMES_BY_CODE, puzzle_goal
 
 SESSION_TTL_S = 2 * 60 * 60  # an active puzzle without moves lives 2 hours, then counts as abandoned (rating unchanged)
@@ -254,20 +254,24 @@ async def pick_puzzle(
 
 async def daily_puzzle(db: AsyncSession, day: dt.date) -> Puzzle:
     """
-    One puzzle for everybody for this day: popular, of medium level, by date. The index among suitable puzzles (in
-    ascending id order) is the checksum of the date modulo their count: a day always gives the same puzzle until the database
-    changes. If there are no suitable ones, the choice is made from all puzzles.
+    One puzzle for everybody for this day: popular, of medium level, by date. The checksum of the date picks a point in
+    the id range of the suitable puzzles, and the day's puzzle is the first suitable one at or after it: a day always
+    gives the same puzzle until the database changes. Three reads along the primary key, whatever the size of the
+    database - COUNT and OFFSET over the suitable puzzles took 0.8 s on 6.1 million puzzles (task 54.2). If there are
+    no suitable ones, the choice is made from all puzzles.
     """
     condition: ColumnElement[bool] = (Puzzle.popularity >= DAILY_POPULARITY) & Puzzle.rating.between(*DAILY_RATING)
-    count = await db.scalar(select(func.count()).select_from(Puzzle).where(condition)) or 0
-    if count == 0:
+    low = await db.scalar(select(Puzzle.id).where(condition).order_by(Puzzle.id).limit(1))
+    if low is None:
         condition = Puzzle.id.is_not(None)
-        count = await db.scalar(select(func.count()).select_from(Puzzle)) or 0
-    if count == 0:
+        low = await db.scalar(select(func.min(Puzzle.id)))
+    if low is None:
         raise PuzzleError("no_puzzles_available", 404)
-    offset = zlib.crc32(day.isoformat().encode()) % count
-    puzzle = await db.scalar(select(Puzzle).where(condition).order_by(Puzzle.id).offset(offset).limit(1))
-    assert puzzle is not None
+    high = await db.scalar(select(Puzzle.id).where(condition).order_by(Puzzle.id.desc()).limit(1))
+    assert high is not None
+    pivot = low + zlib.crc32(day.isoformat().encode()) % (high - low + 1)
+    puzzle = await db.scalar(select(Puzzle).where(condition, Puzzle.id >= pivot).order_by(Puzzle.id).limit(1))
+    assert puzzle is not None  # the puzzle with the id "high" is suitable and not below the pivot
     return puzzle
 
 
@@ -289,20 +293,24 @@ _stage_counts: dict[tuple[str, int], int] | None = None
 
 async def stage_counts(db: AsyncSession) -> dict[tuple[str, int], int]:
     """
-    How many puzzles each theme has at each stage. The puzzle database changes only by import - computed once per
-    process (the import runs at deployment, before the API starts; an import into a running system is seen by the API
-    processes after a restart). The themes "What Does the Opponent Threaten?" and "Don't Blunder" are solved by defensive
-    exercises (task 13.6) - their count comes from there.
+    How many puzzles each theme has at each stage, from the catalogue summary (src/services/puzzle_stats.py; live while
+    it is empty). The puzzle database changes only by import - read once per process (the deploy's `puzzles` job runs beside
+    the started API - nothing waits for it - and a manual load runs in a live system: either is seen by the API
+    processes after their next restart). The themes
+    "What Does the Opponent Threaten?" and "Don't Blunder" are solved by defensive exercises (task 13.6) - their count
+    comes from there.
     """
     from src.services import defense_drills
 
     global _stage_counts
     if _stage_counts is None:
-        rows = await db.execute(
-            select(PuzzleTheme.theme, Puzzle.stage, func.count()).join(Puzzle, Puzzle.id == PuzzleTheme.puzzle_id)
-            .group_by(PuzzleTheme.theme, Puzzle.stage)
-        )
-        counts = {(theme, stage): count for theme, stage, count in rows}
+        counts = await puzzle_stats.stage_counts(db)
+        if counts is None:  # no summary yet: the same counts computed live
+            rows = await db.execute(
+                select(PuzzleTheme.theme, Puzzle.stage, func.count()).join(Puzzle, Puzzle.id == PuzzleTheme.puzzle_id)
+                .group_by(PuzzleTheme.theme, Puzzle.stage)
+            )
+            counts = {(theme, stage): count for theme, stage, count in rows}
         for key, count in (await defense_drills.stage_counts(db)).items():
             counts[key] = counts.get(key, 0) + count
         _stage_counts = counts
@@ -411,15 +419,6 @@ async def update_theme_progress(db: AsyncSession, user_id: int, theme: str, stag
             "advanced": advanced, "window": STAGE_WINDOW, "pass": STAGE_PASS}
 
 
-def showcase_order() -> tuple[ColumnElement[Any], ...]:
-    """
-    The order of a showcase - the puzzles that present a theme or a goal (demo_puzzles; the puzzle page's cards,
-    src/services/puzzle_previews.py): the easiest stage first, then the most popular and the most played; the id
-    settles a tie, so a showcase stays the same until the database changes.
-    """
-    return Puzzle.stage.asc(), Puzzle.popularity.desc(), Puzzle.plays.desc(), Puzzle.id.asc()
-
-
 async def demo_puzzles(db: AsyncSession, theme: str, count: int = 2) -> list[JsonObject]:
     """
     Showing a technique on the board: the most popular puzzles of the theme from the easiest stage - together with the
@@ -427,10 +426,18 @@ async def demo_puzzles(db: AsyncSession, theme: str, count: int = 2) -> list[Jso
     """
     if theme not in THEMES_BY_CODE:
         raise PuzzleError("unknown_theme", 400, theme=theme)
-    rows = await db.execute(
-        select(Puzzle).join(PuzzleTheme).where(PuzzleTheme.theme == theme).order_by(*showcase_order()).limit(count)
-    )
-    return [{"fen": p.fen, "moves": p.moves.split(), "color": solver_color(p)} for p in rows.scalars()]
+    ids = await puzzle_stats.showcase_ids(db, theme)
+    if ids is None:  # no summary yet: the same showcase computed live
+        shown = list((await db.execute(
+            select(Puzzle).join(PuzzleTheme).where(PuzzleTheme.theme == theme).order_by(*showcase_order()).limit(count)
+        )).scalars())
+    else:
+        # Joined with the theme: a re-tagging in progress may have taken the theme from a puzzle the summary still lists.
+        found = {p.id: p for p in (await db.execute(
+            select(Puzzle).join(PuzzleTheme).where(Puzzle.id.in_(ids[:count]), PuzzleTheme.theme == theme)
+        )).scalars()}
+        shown = [found[i] for i in ids[:count] if i in found]
+    return [{"fen": p.fen, "moves": p.moves.split(), "color": solver_color(p)} for p in shown]
 
 
 async def training_overview(db: AsyncSession, user: Solver) -> JsonObject:

@@ -11,7 +11,8 @@ from pathlib import Path
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 GUARDED = ("/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/restore", "/api/v1/auth/change-password",
-           "/api/v1/auth/oauth/google/signup", "/api/v1/account/password-reset", "/api/v1/account/password-reset/confirm",
+           "/api/v1/auth/oauth/google/signup", "/api/v1/auth/oauth/lichess/signup", "/api/v1/auth/oauth/lichess/link",
+           "/api/v1/account/password-reset", "/api/v1/account/password-reset/confirm",
            "/api/v1/account/delete", "/api/v1/account/email", "/api/v1/account/email/remove", "/api/v1/account/kid-mode",
            "/api/v1/auth/2fa/setup", "/api/v1/auth/2fa/enable", "/api/v1/auth/2fa/disable")
 # Reads and token links stay out: a settings page polls the 2FA status, and a limit there would only slow players.
@@ -39,7 +40,7 @@ def test_every_password_endpoint_is_limited_by_nginx():
 
 
 # The helpers a route calls to check a password or a code (src/api/account.py, src/api/two_factor.py).
-_SECRET_CHECKS = re.compile(r"\b(_check_password|_check_secret|_check_address_owner|_check_code|verify_password)\(")
+_SECRET_CHECKS = re.compile(r"\b(_check_password|_check_secret|check_account_owner|_check_code|verify_password)\(")
 
 
 def test_a_new_route_that_checks_a_password_is_under_the_guard_too():

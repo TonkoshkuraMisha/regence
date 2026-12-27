@@ -169,6 +169,34 @@ services:
     environment:
       <<: [*backend-env, *job-db]
     restart: "no"
+    # A low CPU weight against the other containers (cold audit 27.12, task 39.198): the hand-run loads of DEPLOY.md
+    # run in this service, and `nice` orders work only inside one container - between containers the weight decides.
+    cpu_shares: ${JOB_CPU_SHARES:-128}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # The monthly refresh of the Lichess dumps (task 54.8, scripts/refresh_lichess_data.py, src/services/data_refresh.py):
+  # reads the checksum list once a day; a new puzzle dump is loaded, a new evaluation dump rebuilt into data/evals (the
+  # API reopens it within a minute). Started only with the profile (COMPOSE_PROFILES=data-refresh in .env - the owner's
+  # switch, DEPLOY.md): an evaluation rebuild takes hours of one core and ≈35 GB of disk while it runs. A low CPU
+  # weight against the other containers (cpu_shares; os.nice in the script orders only its own threads - task 39.198)
+  # on at most one core; one database connection, no statement timeout (a load batch may run long) - counted in
+  # tests/test_db_budget.py. scripts/deploy/update.sh recreates it only between refreshes.
+  data-refresh:
+    <<: *backend
+    command: ["python", "-m", "scripts.refresh_lichess_data", "loop"]
+    profiles: ["data-refresh"]
+    environment:
+      <<: [*backend-env, *job-db]
+      DB_POOL_SIZE: "1"
+      DB_MAX_OVERFLOW: "0"
+    volumes:
+      - ./data/lichess:/srv/lichess
+      - ./data/evals:/srv/evals
+    cpus: ${DATA_REFRESH_CPUS:-1.0}
+    cpu_shares: ${JOB_CPU_SHARES:-128}
+    mem_limit: ${DATA_REFRESH_MEM_LIMIT:-1536m}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -177,6 +205,8 @@ services:
     <<: *backend
     # Longer than uvicorn's timeout_graceful_shutdown (src/serve.py): SIGTERM first, SIGKILL only after this (35.10).
     stop_grace_period: 20s
+    # The open evaluation base (task 54.3, DEPLOY.md): read-only; used only when EVAL_STORE_PATH in .env names a file here.
+    volumes: [./data/evals:/srv/evals:ro]
     environment:
       <<: *app-db
       ENVIRONMENT: production

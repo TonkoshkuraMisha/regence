@@ -37,6 +37,11 @@ node_modules/
 # Project snapshots
 project_snapshot*.txt
 data/pgns/
+# The Lichess dumps and the evaluation base on the server (DEPLOY.md, tasks 54.2, 54.3, 54.8): tens of GB in the working
+# copy at /opt/regence, never a commit or a stash (cold audit 27.12, task 39.198).
+/data/lichess/
+/data/evals/
+/data/people/
 
 # Caches and reports of code-quality tools
 .coverage

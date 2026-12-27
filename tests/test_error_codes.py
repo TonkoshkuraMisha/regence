@@ -72,6 +72,8 @@ def _codes_used_in_source() -> set[str]:
         "refuse_kid_mode": 0, "ensure_not_kid": 1, "_check_secret": 4,
         # Contact rules (task 46.8): the channel's own closed code, used when the blocked player is refused.
         "block_refusal": 3,
+        # Provider sign-ins (task 55.2): a refusal that names the provider (oauth_flow.refusal).
+        "refusal": 0, "_refusal": 0,
     }
     used: set[str] = set()
     for path in (ROOT / "src").rglob("*.py"):

@@ -34,10 +34,11 @@
 // player, and only the tab that showed the move has a move to take back.
 // Game actions without an answer (task 39.188, cold audit 26.12): a resignation, an abort, a claim or a draw offer or answer
 // written to a half-open socket was gone too - the screen had moved on (an accepted offer cleared) and only the 16 s
-// watchdog noticed the dead socket. Each of KEPT_GAME_ACTIONS is kept like a move until a frame the server did not send on
-// its own (UNPROMPTED_EVENTS) arrives on the socket it went out on (the server answers some of them to the opponent only,
-// or not at all for a finished game, so no reply of their own exists), and makes a silent socket count as dead after
-// MOVE_ANSWER_SILENCE_MS. On the next socket a
+// watchdog noticed the dead socket. Each of KEPT_GAME_ACTIONS goes out with a command id and is kept like a move until
+// the server's action_ack or refusal with that id, game_over of its game, or (a 'position' one) a newer position of its
+// game (cold audit 27.12, task 39.195: some have no reply of their own, and a frame that merely crossed one - the
+// opponent's move, a chat line - used to count as its answer, so an action lost with a dying socket was never resent);
+// it makes a silent socket count as dead after MOVE_ANSWER_SILENCE_MS. On the next socket a
 // 'standing' one (resign, abort_game, claim_abandoned) goes out again at once, in order with the moves: the server
 // re-checks it and ignores it once the game is over (claim_game_end has one claimant). A 'position' one (the draw
 // actions) answers the position it was made at, so it waits for that socket's snapshot of its game and goes out again
@@ -54,6 +55,7 @@ import {clearToken, getToken, onTokenChange, refreshOutcome, tokenSubject} from 
 import {addBreadcrumb} from './breadcrumbs';
 import {ACTION_EXPIRED_EVENT, CONNECTION_STATE_EVENT} from './connectionState';
 import {PROTOCOL_VERSION} from './wsProtocol';
+import {randomUuid} from './randomId';
 import {isRecord} from './responseShape';
 import type {ConnectionState} from './connectionState';
 
@@ -168,13 +170,6 @@ export const KEPT_GAME_ACTIONS: ReadonlyMap<string, KeptKind> = new Map<string, 
 /** The latest position (state_version) of at most this many games is remembered, to bind a draw action to its position. */
 const MAX_KNOWN_POSITIONS = 16;
 /**
- * Frames the server sends on its own (task 39.188): the ping every 5 s and, as a socket connects, the greeting, the
- * snapshot and the drain warning (websockets.matchmaking_endpoint). Sent regardless of what the client wrote - a game
- * action resent right as the socket opened meets all of them before the server reads it - so none of them answers a kept
- * game action; any other frame on its socket does.
- */
-const UNPROMPTED_EVENTS: ReadonlySet<string> = new Set(['ping', 'connected', 'match_found', 'server_draining']);
-/**
  * An unanswered move older than this is not sent again: after so long the board has been resynced by the snapshot and
  * the polls, and the server would refuse a move for a position that moved on anyway (state_version, ply).
  */
@@ -182,7 +177,7 @@ export const UNANSWERED_MOVE_MAX_AGE_MS = 10 * 60_000;
 
 /**
  * A make_move (task 39.67) or a game action (task 39.188) kept until the server answers it: action - its name, commandId -
- * a move's (null for a game action), sentVersion - the position it was made at (a move's own state_version; for a game
+ * the id its answer names (task 39.195), sentVersion - the position it was made at (a move's own state_version; for a game
  * action the latest one this socket saw, null if none), at - when the player made it (its age), sentAt - when it last went
  * out, socket - the one it last went out on (null: still queued).
  */
@@ -260,6 +255,12 @@ class GameWebSocketService {
     private pendingMessages: {text: string; action: string; at: number; droppable: boolean}[] = [];
     // Moves and game actions sent and not yet answered, oldest first (tasks 39.67, 39.188).
     private unanswered: UnansweredMove[] = [];
+    /**
+     * Whether the server acknowledges kept game actions (task 39.195). A server from before (a rolled-back API) refuses
+     * their command_id as invalid_message: the refused one goes out again without it, quietly, and later ones go plain,
+     * unkept, as before 39.188 - until the page reloads or the player signs out.
+     */
+    private acks = true;
     // The latest position (state_version) seen for each game, oldest first, at most MAX_KNOWN_POSITIONS (task 39.188).
     private knownVersions = new Map<number, number>();
     // Games whose draw offer went out again after a snapshot, with that position (wasResentDrawOffer, task 39.188).
@@ -482,7 +483,7 @@ class GameWebSocketService {
             }
             const data = parsed;
             const eventType = String(data.event);
-            this.noteAnswer(data, socket);
+            if (this.noteAnswer(data, socket)) return;
             // The server measures the network delay itself (task 35.9a): a ping is answered at once, before any
             // listener, so the round trip is not stretched by the page's own work.
             if (eventType === 'ping') {
@@ -743,9 +744,9 @@ class GameWebSocketService {
         const gameId = Number(payload.game_id);
         let commandId: string | null = null;
         let sentVersion: number | null;
+        if (typeof payload.command_id !== 'string' || !payload.command_id) return;
+        commandId = payload.command_id;
         if (action === MOVE_ACTION) {
-            if (typeof payload.command_id !== 'string' || !payload.command_id) return;
-            commandId = payload.command_id;
             sentVersion = Number(payload.state_version ?? 0);
         } else {
             if (!KEPT_GAME_ACTIONS.has(action) || !Number.isFinite(gameId)) return;
@@ -778,31 +779,38 @@ class GameWebSocketService {
      * a refusal (error) with its command_id - the server echoes it in every refusal of a move (reject_move, _reject,
      * ctx.error); a position of that game newer than the one the move was sent from (it went in, or the game moved past
      * it); game_over of that game. A refusal without a command id (a server before 39.67) answers every waiting move of the
-     * game it names. A game action (task 39.188): any frame on the socket it went out on but UNPROMPTED_EVENTS (the
-     * socket delivered it - some have no reply of their own); game_over of its game; for a 'position' one waiting for the
-     * next socket's snapshot, a newer position of its game. Then a snapshot of a game sends its waiting 'position'
+     * game it names. A game action (task 39.188): its action_ack or refusal by command id (task 39.195); game_over of its
+     * game; for a 'position' one, a newer position of its game. Then a snapshot of a game sends its waiting 'position'
      * actions again or drops them (resendOnSnapshot).
      */
-    private noteAnswer(data: Record<string, unknown>, socket: WebSocket) {
+    private noteAnswer(data: Record<string, unknown>, socket: WebSocket): boolean {
         const event = data.event;
+        if (data.code === 'invalid_message' && isRecord(data.params) && data.params.field === 'command_id') {
+            this.acks = false;
+            this.unanswered = this.unanswered.filter((kept) => {
+                if (kept.action !== data.action) return true;
+                socket.send(kept.text.replace(`,"command_id":"${kept.commandId}"`, ''));
+                return false;
+            });
+            return true;
+        }
         const gameId = data.game_id == null ? null : Number(data.game_id);
         const version = data.state_version == null ? null : Number(data.state_version);
         this.noteVersion(gameId, version);
-        if (this.unanswered.length === 0) return;
+        if (this.unanswered.length === 0) return false;
         const named = typeof data.command_id === 'string';
         const legacyRefusal = event === 'error' && !named && gameId !== null
             && (data.action === MOVE_ACTION || (data.action === undefined && data.reason !== undefined));
         this.unanswered = this.unanswered.filter((kept) => {
+            if (data.command_id === kept.commandId && /^(move_made|move_ack|action_ack|error)$/.test(String(event))) {
+                if (event === 'error' && kept.action === MOVE_ACTION) this.noteRefused(String(kept.commandId));
+                return false;
+            }
             if (kept.action !== MOVE_ACTION) {
-                if (kept.socket === socket && !UNPROMPTED_EVENTS.has(String(event))) return false;
                 if (gameId !== kept.gameId) return true;
                 if (event === 'game_over') return false;
                 return !(KEPT_GAME_ACTIONS.get(kept.action) === 'position' && version !== null
                     && (kept.sentVersion === null || version > kept.sentVersion));
-            }
-            if ((event === 'move_made' || event === 'move_ack' || event === 'error') && data.command_id === kept.commandId) {
-                if (event === 'error' && kept.commandId !== null) this.noteRefused(kept.commandId);
-                return false;
             }
             if (gameId !== kept.gameId) return true;
             if (legacyRefusal || event === 'game_over') return false;
@@ -812,6 +820,7 @@ class GameWebSocketService {
         if (event === 'match_found' && gameId !== null && version !== null) {
             this.resendOnSnapshot(data, gameId, version, socket);
         }
+        return false;
     }
 
     /**
@@ -898,6 +907,7 @@ class GameWebSocketService {
     }
 
     send(action: string, payload: Record<string, unknown> = {}) {
+        if (this.acks && KEPT_GAME_ACTIONS.has(action)) payload = {command_id: randomUuid(), ...payload};  // its ack names it
         const serialized = this.encode(action, payload);
         const open = this.ws !== null && this.ws.readyState === WebSocket.OPEN;
         this.keepUntilAnswered(action, payload, serialized, open ? this.ws : null);
@@ -932,6 +942,7 @@ class GameWebSocketService {
         this.currentToken = null;
         this.currentUser = null;
         this.failures = 0;
+        this.acks = true;
         this.resetQuickWindows();
         this.pendingMessages = [];
         this.unanswered = [];

@@ -90,7 +90,8 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "frontend/src/services/__tests__/personalities*", "frontend/src/services/__tests__/pendingBotSave*"]),
     "mentor": ("Mentor, coach, analysis, move check, positional features, themes, skill map, x-ray", [
         "src/services/mentor_service.py", "src/services/positional.py", "src/services/coach*.py",
-        "src/services/move_check.py", "src/services/themes.py", "src/services/theme_detectors.py",
+        "src/services/move_check.py", "src/services/eval_store.py", "src/services/themes.py",
+        "src/services/theme_detectors.py",
         "src/services/analysis_service.py", "src/services/tablebase.py", "src/services/beauty.py",
         "src/services/skills.py", "src/api/analysis.py", "src/api/themes.py", "src/api/skills.py",
         "frontend/src/components/chessboard/hooks/useCoachMode.ts", "frontend/src/services/coach*.ts",
@@ -163,7 +164,8 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "frontend/src/services/__tests__/push*"]),
     "accounts": ("Sign-up, sign-in, sessions, two-factor, OAuth, mail, profile, settings, kid mode, account deletion", [
         "src/core/security.py", "src/services/auth*.py", "src/services/account*.py", "src/services/kid_*.py",
-        "src/services/two_factor*.py", "src/services/google_oauth.py", "src/services/registration.py",
+        "src/services/two_factor*.py", "src/services/google_oauth.py", "src/services/lichess_oauth.py",
+        "src/services/oauth_flow.py", "src/services/registration.py",
         "src/services/password_policy.py", "src/services/username_policy.py", "src/services/known_device.py",
         "src/services/email_links.py", "src/services/turnstile.py", "src/services/legal.py",
         "src/services/onboarding.py", "src/services/mail*.py", "src/services/avatars.py",
@@ -178,6 +180,7 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "frontend/src/components/GuestNotice.tsx", "frontend/src/components/AvatarPicker.tsx",
         "frontend/src/components/Settings.tsx", "frontend/src/components/settings/*",
     ], ["tests/test_auth*", "tests/test_account*", "tests/test_kid*", "tests/test_two_factor*", "tests/test_google_oauth*",
+        "tests/test_lichess_oauth*",
         "tests/test_profile*", "tests/test_security*", "tests/test_password*", "tests/test_username*",
         "tests/test_signup*", "tests/test_email_links*", "tests/test_turnstile*", "tests/test_legal*",
         "tests/test_onboarding*", "tests/test_mail*", "tests/test_avatars*", "tests/test_player_kinds*",
@@ -189,6 +192,7 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "src/services/cbh_reader.py", "src/services/structure_quiz.py", "src/services/miniatures.py",
         "src/services/repertoire*.py", "src/services/course_progress.py", "src/services/mate_course.py",
         "src/services/level_exam.py", "src/services/opening*.py", "src/services/position_index.py",
+        "src/services/people_stats*.py",
         "src/services/collections.py", "src/services/guess*.py", "src/services/game_import*.py",
         "src/services/pgn_normalize.py", "src/services/endgame_review*.py", "src/api/learn.py", "src/api/library.py",
         "src/api/repertoire.py",
@@ -241,8 +245,9 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "Dockerfile*", "docker-compose*.yml", "frontend/Dockerfile*", "frontend/nginx*.conf",
         "frontend/nginx_locations.inc", "scripts/deploy/*", "scripts/backup/*", "scripts/ci/*", ".github/workflows/*",
         "migrations/env.py", "alembic.ini", "DEPLOY.md", ".env.example",
+        "src/services/data_refresh.py", "scripts/refresh_lichess_data.py",
     ], ["tests/test_deploy*", "tests/test_nginx*", "tests/test_backup*", "tests/test_ci_*",
-        "tests/test_db_budget*", "tests/test_migrations*"]),
+        "tests/test_db_budget*", "tests/test_migrations*", "tests/test_data_refresh*"]),
 }
 # The areas that collect every source file no named area claims: name -> (title, path prefix).
 OTHER_AREAS: dict[str, tuple[str, str]] = {

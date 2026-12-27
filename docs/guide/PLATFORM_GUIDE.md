@@ -45,6 +45,15 @@ summary. During the beta, sign-up may need an invite code.
   signing in with Google again links it back when Google's address is the account's. If someone else changed your
   e-mail, put yours back: their Google is unlinked and cannot link again, while a password change alone would let it
   link again through their address.
+- **Sign-in with Lichess** works when it is enabled on the site. The first time, you choose a name here and accept
+  the terms like any registration; the account has no e-mail until you add one. Regence reads only who you are on
+  Lichess and forgets Lichess's key at once. An existing account links Lichess in Settings → Sign-in with Lichess,
+  after typing its password (on a child's account, the guardian code); an account made with Google sets a password first
+  through "Forgot password".
+  Unlinking is refused while it is your only way in (add an e-mail or Google first). Changing or resetting the password,
+  or changing or unlinking the e-mail, unlinks Lichess too. Signing up with Lichess also turns on the daily import of
+  your Lichess games (for the mentor's review and your own puzzles); turn it off on the import page. Linking Lichess to
+  an existing account leaves your imports as they are.
 - **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered. When a new address
   replaces a confirmed one or is unlinked, the old address gets a letter saying so (no link; a new address is partly
   hidden).
@@ -439,7 +448,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Avatar** (Settings -> Avatar): a "Pieces" tab - any piece of the site's illustrated piece sets - and a "People"
   tab - illustrated portraits in five drawing styles (24 each); then one of eight background colours. Until you choose,
   the avatar is a piece picked from your name. All pictures come from the site itself.
-- **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - online, yellow -
+- **Status dot** next to a player (profile, leaderboard, player search, arena standings, the lobby, the game chat, the
+  Watch page, a club's members, the boards of a conference match): green - online, yellow -
   playing, so busy for a challenge (a click opens the game to watch), a hollow grey ring - offline; in the arena
   standings and on a profile its word (online, playing, offline) stands beside it on one line. Only signed-in players see the dots. Settings ->
   Avatar -> "Show my online status" hides yours from everyone else. It hides the dot only: a game you are playing is
@@ -489,7 +499,7 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   figurines.
 - **Language:** English or Ukrainian.
 - **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.
-- **Sign-in methods:** password, Google; log out on all devices.
+- **Sign-in methods:** password, Google, Lichess (link or unlink); log out on all devices.
 - **Two-step sign-in:** after the password, sign-in also asks for a code from an authenticator app on your phone; you
   get 8 one-time recovery codes for a lost phone. Turning it on (and off) asks for your password; an account made with
   Google sets a password first (Sign in → Forgot password). Required for moderators: after you turn it on, the site owner
@@ -552,7 +562,8 @@ support. The link sets a new code; kid mode stays on.
 
 - During your live game against a person you get no engine evaluations, hints or bot moves from the site.
 - In a correspondence game or on a simul board the engine does not look at the game's current position while it is
-  played (analysis, hints, bots from that position); any other position stays open.
+  played (analysis, hints, bots from that position); any other position stays open, and so do the starting position
+  and the ordinary openings, which any opening book shows.
 - Using outside help (an engine, another person) in a game against a person is forbidden.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
@@ -593,5 +604,7 @@ support. The link sets a new code; kid mode stays on.
 - **Report a problem** - from the menu, on any page.
 - **Rules** (`/rules`), **Terms of use** (`/terms`), **Privacy** (`/privacy`), **Moderation transparency**
   (`/transparency`), **About and licences** (`/about`).
+- **Who runs regence** - the terms, the privacy summary and the help page end with it: a non-commercial personal project
+  of a private individual in Ukraine; questions, complaints, privacy requests and notices go to `support@regence.club`.
 - **Open data** - the transparency page lists the read-only open API and links to its OpenAPI 3 description
   (`/api/v1/public/openapi.json`), which code generators and API tools read as is.

@@ -28,9 +28,12 @@
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
 // running arena, whose page is --path /arenas/42 with house bots among the players, its top boards and the card of
 // a player's games for any name (task 48.34), the data of /arenas, /conferences,
-// /teams, /leaderboard and /watch, and the players' status dots), --tournament (a tournament with bots where the player's game waits, at
+// /teams, /leaderboard and /watch, a club page at --path /clubs/7 and a conference match at --path /arenas/43, and the
+// players' status dots - the two players of the live game are playing), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
-// config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --full (the whole page, not only the window: a catalogue of
+// config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --profile (another player's profile with a year of games,
+// rating histories, achievements and trophies at --path /profile/Kosh_from_Vorlon, ?look=new for its new header, task
+// 44.2), --full (the whole page, not only the window: a catalogue of
 // position cards, owner request of 24.12.2026), --done (lesson ids the player has completed, comma-separated, each with an
 // optional exam result - tactics-pin:2/3: GET /learn/progress answers them, so the catalogues mark them), --started (lesson
 // ids begun and not finished), --scroll (a data-testid scrolled to the top of the window before the shot: a section far down
@@ -68,6 +71,7 @@ const {values: opt} = parseArgs({options: {
     hall: {type: 'boolean', default: false},
     tournament: {type: 'boolean', default: false},
     skin: {type: 'string', default: ''},
+    profile: {type: 'boolean', default: false},
     full: {type: 'boolean', default: false},
     done: {type: 'string', default: ''},
     started: {type: 'string', default: ''},
@@ -163,6 +167,16 @@ const GAME_ARENA_DETAIL = {...HALL_ARENA_DETAIL, id: 3, me: {username: 'KarpovMi
  *  lower-case names the client asks. */
 const PRESENCE = {players: Object.fromEntries(ARENA_NAMES.map((username, i) => [username.toLowerCase(),
     {status: ['online', 'playing', 'offline'][i % 3], game_id: i % 3 === 1 ? 900 + i : null}]))};
+/** --hall: a club's page (GET /clubs/7, open --path /clubs/7) seen by a student: classmates and one hidden child. */
+const HALL_CLUB = {id: 7, name: 'Kyiv juniors', about: '', coach: 'Capa_endgame', students: 9, is_coach: false, listed: false,
+    public: false, members: [...ARENA_NAMES.slice(0, 8), null], assignments: [], max_students: 60, max_items: 12};
+/** --hall: a conference match's page (GET /arenas/43, open --path /arenas/43): the score and four boards. */
+const HALL_MATCH_SEAT = (i, score) => ({username: ARENA_NAMES[i], rating: 1700 - i * 15, score});
+const HALL_MATCH = {...HALL_ARENA, id: 43, format: 'match', conference: 'central', opponent_conference: 'western', rounds: 2,
+    current_round: 2, standings: [], conferences: [], me: {joined: false, waiting: false, current_game_id: null},
+    match: {home: 'central', guest: 'western', home_score: 2.5, guest_score: 1.5, home_players: 4, guest_players: 4,
+        entry_open: false, boards: [0, 1, 2, 3].map((board) => ({board: board + 1, home: HALL_MATCH_SEAT(board * 2, [1, 0.5, 1, 0][board]),
+            guest: HALL_MATCH_SEAT(board * 2 + 1, [0, 0.5, 0, 1][board])}))}};
 /** --hall: games of players against bots for the Watch page (GET /watch/bot-games, open --path /watch). */
 const BOT_GAMES = ARENA_NAMES.slice(0, 9).map((username, i) => ({username, bot_id: ['morphy', 'tal', 'capablanca'][i % 3],
     player_color: i % 2 ? 'black' : 'white', fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
@@ -253,6 +267,36 @@ const LINES = ['Привіт', 'Як твої справи?', 'в мене вс�
     'У мене менше', 'Удачі!'];
 const HISTORY = LINES.map((text, i) => ({sender: i % 2 ? GAME.white_username : GAME.black_username, text,
     timestamp: 1796848000000 + i * 1000}));
+
+/** --profile: another player's page (task 44.2) - Kosh_from_Vorlon, a club candidate master with a sponsor's mark, arena
+ *  trophies, a provisional classical rating and no classical game yet. */
+const PROFILE_NAME = 'Kosh_from_Vorlon';
+const PROFILE = {id: 10, username: PROFILE_NAME, avatar: null, sponsor: true, podium: null, kid_mode: false,
+    bullet_rating: 1684, blitz_rating: 1847, rapid_rating: 1912, classical_rating: 1200, provisional: ['classical'],
+    created_at: '2026-03-02T10:00:00Z', title: 'candidate', ladder: {rating: 1420, games: 30, step: 14, total: 20},
+    arena_trophies: {gold: 2, silver: 1, bronze: 3}};
+const PROFILE_STATS = {total: 1034, wins: 571, draws: 118, losses: 345,
+    rated_games: {bullet: 214, blitz: 502, rapid: 318, classical: 0}};
+/** A rating line of `games` games ending at `end`: a drift of `step` a game with slow waves, one point per game, oldest
+ *  first; each point's change is the step from the one before. */
+const ratingLine = (games, end, step) => Array.from({length: games}, (_, i) => {
+    const back = games - 1 - i;
+    const rating = end - Math.round(back * step + 14 * Math.sin(back / 3));
+    return {game_id: 5000 + i, finished_at: new Date(Date.now() - back * 3 * 3_600_000).toISOString(), rating,
+        delta: 8, color: 'white', result: '1-0', kind: 'game'};
+}).map((point, i, all) => ({...point, delta: i === 0 ? point.delta : point.rating - all[i - 1].rating}));
+const RATING_LINES = {bullet: ratingLine(60, 1684, 1.1), blitz: ratingLine(80, 1847, 1.4), rapid: ratingLine(40, 1912, -0.4),
+    classical: []};
+const YEAR = {from: day(364), to: day(0), today_games: 2, streak: 6, best_streak: 18,
+    days: Array.from({length: 365}, (_, i) => ({day: day(364 - i), games: (i * 37) % 11 < 4 ? 0 : (i * 13) % 7,
+        visited: true}))};
+const PROFILE_ACHIEVEMENTS = {title: 'candidate', achievements: [
+    {code: 'first_game', target: 1, progress: 1, earned_at: '2026-03-02T12:00:00Z', new: false},
+    {code: 'wins_10', target: 10, progress: 10, earned_at: '2026-03-09T12:00:00Z', new: false},
+    {code: 'wins_100', target: 100, progress: 100, earned_at: '2026-05-21T12:00:00Z', new: false},
+    {code: 'human_win', target: 1, progress: 1, earned_at: '2026-03-04T12:00:00Z', new: false}]};
+const PROFILE_RELATION = {username: PROFILE_NAME, self: false, following: false, followed_by: true, friends: false,
+    online: true, blocked: false};
 
 /** The mating course overview (GET /puzzles/course/mates, task 48.31): the server's answer from the open puzzle database
  * of a dev install, where two patterns have no puzzles yet (their "soon" cards). */
@@ -366,11 +410,25 @@ await page.route('**/api/v1/**', (route) => {
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
             '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT,
             '/arenas/42/boards': HALL_ARENA_BOARDS,
-            '/social/presence': PRESENCE} : {}),
+            '/clubs/7': HALL_CLUB, '/arenas/43': HALL_MATCH,
+            // The two players of the live game on the board are playing it.
+            '/social/presence': opt.idle ? PRESENCE : {players: {...PRESENCE.players,
+                ...Object.fromEntries([GAME.white_username, GAME.black_username].map((name) => [name.toLowerCase(),
+                    {status: 'playing', game_id: GAME.game_id}]))}}} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
         ...(opt.tablebase ? {'/analysis/tablebase': {category: opt.tablebase, dtm: 0, dtz: 0, best: null}} : {}),
+        ...(opt.profile ? {[`/profile/${PROFILE_NAME}`]: PROFILE, [`/profile/${PROFILE_NAME}/stats`]: PROFILE_STATS,
+            [`/profile/${PROFILE_NAME}/activity`]: YEAR, [`/profile/${PROFILE_NAME}/achievements`]: PROFILE_ACHIEVEMENTS,
+            [`/profile/${PROFILE_NAME}/games`]: {items: [], total: 0}, [`/social/relation/${PROFILE_NAME}`]: PROFILE_RELATION,
+            [`/feed/user/${PROFILE_NAME}`]: {posts: [], page: 0},
+            '/social/presence': {players: {[PROFILE_NAME.toLowerCase()]: {status: 'online', game_id: null}}}} : {}),
         ...(opt['arena-over'] || opt.arena ? {'/arenas/3': GAME_ARENA_DETAIL, '/arenas/3/chat': HALL_ARENA_CHAT} : {}),
     };
+    if (opt.profile && path === `/profile/${PROFILE_NAME}/rating-history`) {
+        const query = new URL(route.request().url()).searchParams;
+        const points = RATING_LINES[query.get('category') ?? 'blitz'].slice(-Number(query.get('limit') ?? 200));
+        return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({points})});
+    }
     if (path.startsWith('/learn/endgame-reviews/')) {
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({exercise_id: path.split('/').pop(),
             due_at: new Date(Date.now() + 86_400_000).toISOString(), interval_days: 1, due: false})});

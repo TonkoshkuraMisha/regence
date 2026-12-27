@@ -75,8 +75,10 @@ on any worker - not closing the last tab - is the disconnect the opponent and th
 sockets and a board is never refused. A `make_move` is kept by the client until the server answers it (its `move_made`
 or `move_ack` by `command_id`, a refusal naming the game, a newer position, `game_over`) and goes out again on every new
 socket - the server applies a `command_id` once - so a move written into a half-open socket is not lost (task 39.67). The
-game actions of `gameSocket.KEPT_GAME_ACTIONS` are kept the same way until a frame the server did not send on its own (not
-a ping, nor the greeting, snapshot or drain warning of a connection) arrives on the socket they went out on (task 39.188):
+game actions of `gameSocket.KEPT_GAME_ACTIONS` are kept the same way (task 39.188): each goes out with a `command_id`
+and waits for the server's `action_ack` or refusal naming it, `game_over` of its game or (a draw action) a newer
+position - never a frame that merely crossed it, like the opponent's move or a chat line (task 39.195; the server's
+`ws_protocol.KEPT_ACTIONS` acknowledge a command whatever the outcome, since some have no reply of their own):
 a resignation, an abort or a claim goes out again at once on the next socket (the server re-checks it and ignores one
 for a finished game), a draw offer or answer only after that socket's snapshot shows the same position with the offer
 still fitting - otherwise it is dropped and the snapshot shows the game; a `draw_offer_too_soon` for an offer sent again
@@ -93,7 +95,7 @@ replaced like a refused one, so a handshake lost in a network switch never holds
 | Players | `users`, `email_tokens`, `user_achievements`, `product_events` | `user.py`, `email_token.py`, `achievement.py`, `product_event.py` |
 | Games | `games`, `moves`, `imported_games`, `import_subscriptions` | `game.py`, `move.py`, `imported_game.py` |
 | Openings and positions | `position_stats`, `position_games`, `repertoires`, `repertoire_moves`, `repertoire_cards` | `position.py`, `repertoire.py` |
-| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_attempts`, `puzzle_attempt_totals` (attempts older than a year as counts, `data_retention.py`), `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `endgame_reviews`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `endgame_review.py`, `trainer.py` |
+| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_theme_stats` (catalogue summary), `puzzle_attempts`, `puzzle_attempt_totals` (attempts older than a year as counts, `data_retention.py`), `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `endgame_reviews`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `endgame_review.py`, `trainer.py` |
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_rival_error_games`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
@@ -360,7 +362,9 @@ For each section: what it does → files → where the data comes from → how i
   is playing (`engine_locked_correspondence`, task 48.37, owner decision of 26.12.2026): the route's position is read
   from its body by `src/services/engine_position_guard.py` (`POSITIONS_OF_ROUTE`, matched by the request path; the
   whole-game routes are listed in `WHOLE_GAME_ROUTES`), the player's positions by `correspondence.active_positions`;
-  positions compare by the placement of the pieces; other positions stay open. Accepted limits: a request without a
+  positions compare by the placement of the pieces; other positions stay open, and so does the opening book - the start
+  and every position of the openings table (`book_position_keys`, task 39.193, owner decision of 27.12.2026): a game
+  standing there locks nothing. Accepted limits: a request without a
   token is not checked by position (no address ties a guest to a correspondence game), and positions after a candidate
   move are open.
 - **Ladder and tournament games with bots** are not refused but noted: every endpoint the guard is on also notes the
@@ -409,7 +413,10 @@ For each section: what it does → files → where the data comes from → how i
   evaluation.
 - **Files.** `src/api/analysis.py`, `src/services/analysis_service.py` (engine evaluation of every move),
   `mentor_service.py` (rule-based motif detector, no engine), `positional.py` (positional features), `coach.py`
-  (assembly of the explanation), `move_check.py` (move check and evaluation cache), `game_summary.py`; client —
+  (assembly of the explanation), `move_check.py` (move check and evaluation cache), `eval_store.py` (the open evaluation base read before the engine,
+  task 54.3: a 14-byte-per-position file built by `scripts/build_eval_store.py`, on when `EVAL_STORE_PATH` names it;
+  a rebuilt file renamed over it is opened within `EVAL_STORE_RECHECK_S`, task 54.8),
+  `game_summary.py`; client —
   `components/GameViewer.tsx`, `chessboard/CoachPanel.tsx`, the hook `useCoachMode.ts`. Game links (task 35.14b,
   decision 7.7): every new game gets a random short `games.public_id` (`src/core/public_ids.py`); the route
   `/game/:ref` (`SiteGameRoute.tsx`) resolves an old numeric or a new public id (`GET /profile/games/ref/{ref}`), shows
@@ -619,6 +626,14 @@ For each section: what it does → files → where the data comes from → how i
   23.7) solves by rating, the daily puzzle and theme training without an account: the browser sends a random id
   (`X-Guest-Id`, `frontend/src/services/guestId.ts`; `get_user_or_guest_id` in `src/api/deps.py`), the active puzzle
   lives in Redis under it, and nothing of a guest is written to the database (no rating, attempts or progress).
+  The catalogue's counts per theme and stage and every theme's showcase come from the summary table
+  `puzzle_theme_stats` (`src/services/puzzle_stats.py`, task 54.2), which an import or re-tagging marks stale as it
+  writes and rebuilds at the end (the deploy rebuilds a summary still marked); while it is empty the same values are
+  computed live. The full open database (≈4 million puzzles past the quality floor) is loaded by hand at the lowest
+  priority (`scripts/import_lichess_puzzles.py`, DEPLOY.md), never at deploy; the monthly refresh (task 54.8,
+  `src/services/data_refresh.py`, the `data-refresh` service, off until the owner turns its profile on) loads each new
+  puzzle dump and rebuilds the evaluation base after checking Lichess's published SHA-256. The puzzle of the day is picked along the primary key
+  (a date checksum points into the id range of the suitable puzzles), so neither grows with a database of millions.
 - **The puzzle page's mode cards** (task 48.31, step 8): before the first puzzle the page lists its modes as cards
   (`components/puzzles/PuzzleModeCard.tsx`), and each mode that serves positions shows one it really serves, from the side
   that solves it: `GET /puzzles/previews` (`src/services/puzzle_previews.py`, a registry by mode code) gives the daily
@@ -740,10 +755,16 @@ For each section: what it does → files → where the data comes from → how i
   **The explorer** (`opening_explorer.py`) — moves from a position with statistics and masters' games: the archive and
   the public library collections; a duplicate (the same surnames and year) is shown once — as a library game. A library
   example carries its structure and theme marks (27.5); the client links them to `/library?structure=` / `?theme=`.
+  **What people play** (tasks 54.6 and 54.7 for Chess960, stage 1 - measured, not shown yet): `people_stats.py` holds the rules of an
+  aggregate "position → move → games by rating band and speed, and their results" over the Lichess open database (CC0),
+  never storing raw games; `scripts/measure_people_stats.py` streams the head of one monthly dump and reports the speed
+  and the size at several depths and prunings, or with `--build` counts it exactly into one file sorted by position
+  through sorted runs on disk (`people_stats_store.py`) (figures: `docs/RESEARCH.md`, "What people play: one month measured").
+  Building it for all games waits for the owner (decisions, section 27).
 - **The repertoire** (`repertoire.py`, `repertoire_drill.py`, `repertoire_deviations.py`, `repertoire_starters.py`):
   one's own lines as a graph of positions, scheduled repetition by SM-2, playing against the repertoire, review of
   deviations in a played game.
-- **Tests.** `opening_explorer`, `explorer_library`, `position_index`, `repertoire`, `repertoire_drill`,
+- **Tests.** `opening_explorer`, `explorer_library`, `people_stats`, `people_stats_store`, `position_index`, `repertoire`, `repertoire_drill`,
   `repertoire_deviations`, `repertoire_advanced`.
 
 ### 4.12. Archive, library, viewing, import
@@ -784,7 +805,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Status dot** (44.1, `presence.py` + pure `presence_rules.py`; `GET /social/presence`): online / playing / offline
   for up to 100 names in two Redis round trips (`connection_manager.online_among`, `game_state.active_games_of`); a child
   is seen only by the players the child follows, `users.show_presence` off hides the dot from everyone else. Client -
-  `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`;
+  `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`
+  (`NameWithStatus` binds a dot to its name in running text: the lobby, the game chat, the Watch page, a match board);
   every signed-in tab opens the WebSocket in `App.tsx`, which is what makes a player online.
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending). A conversation with a child who
@@ -848,6 +870,21 @@ For each section: what it does → files → where the data comes from → how i
   password), and a link by the address is made under the player's row; taking the address back is what closes an
   intruder's Google for good. Off while
   `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET` are empty (`/beta/config` says `google_sign_in`).
+- **Sign-in with Lichess** (task 55.2; `lichess_oauth.py`, the part shared with Google `oauth_flow.py`, the same routes
+  and table, `/auth/oauth/{provider}/...`; client the same files plus the "Continue with Lichess" button in
+  `AuthModal.tsx`; mini-spec - `docs/RESEARCH.md`, "Sign-in with Lichess: mini-spec"). OAuth2 code flow with PKCE and
+  no scope: the token gives the Lichess `id` (the identity's subject) and is revoked at once, never stored. A known
+  identity signs in; otherwise the same sign-up form (no e-mail). There is no link by e-mail: the signed-in owner links
+  Lichess from the settings (`POST /auth/oauth/lichess/link`, after the password or a child's guardian code -
+  `account.check_account_owner`, so a stolen session cannot add a way in), and the callback links under the player's
+  row only while `token_version` is unchanged. Unlinking counts the other ways in under the same row lock. One Lichess account per player (unique keys); unlinking keeps another way in (a
+  confirmed address or another provider); a change of the sign-in secrets unlinks every provider. A 429 pauses the
+  start for a minute (`oauth_busy`). Off until `LICHESS_OAUTH_ENABLED` (`/beta/config` says `lichess_sign_in`).
+  A new Lichess account turns on the daily import of the player's Lichess games with the confirmed user name (task 55.3,
+  `game_import_schedule.subscribe_verified`, in a savepoint); a link does not (an existing account's own choice, and a
+  link returns after every password change). The owner's funnel by sign-up method (task 55.4): `oauth_flow.link`
+  writes `signed_up_google` / `signed_up_lichess` into `product_events`; `product_metrics.build_report` and
+  `scripts/product_metrics.py` count per method the sign-ups, those who played or solved, and the day-7 returns.
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
@@ -896,6 +933,11 @@ For each section: what it does → files → where the data comes from → how i
 - **Activity calendar** (`activity.py`, 01.12): a profile's year of days - finished games by UTC day for everyone, the
   days the player was on the site (`product_events`) only for the player; `GET /profile/{username}/activity`, client
   `components/profile/ActivityCalendar.tsx` with the pure layout of `activityGrid.ts`.
+- **The profile's new header** (task 44.2, variant A of the owner's choice): `components/profile/ProfileHero.tsx` - a
+  cover, a big avatar with the status dot, the club title (`title` of `GET /profile/{username}`, the rule of
+  `achievements.title`), the social actions, a line of totals and `RatingCards.tsx` (each time control's rating with its
+  change and line over the latest 20 games: `useRatingTrends`, the pure `ratingTrend.ts`). It stands next to the old
+  header behind `/profile/<name>?look=new` until the owner compares them (rule 9).
 - **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`,
   `sponsors`, `clubs`, `club_rules`.
 
@@ -1078,7 +1120,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 ## 6. The client
 
 - `frontend/src/App.tsx` — the header, the account menu and all routes (about 60 of them). Pages are lazy chunks
-  (`React.lazy`, task 36.6); the first load is budgeted in CI (`npm run size`, `frontend/scripts/check-bundle-size.mjs`).
+  (`React.lazy`, task 36.6), the board too (task 48.10): opened on `/` or an invitation link, its download starts on
+  the first render alongside the restore of sign-in; any other first page fetches it - and a guest's sign-in window -
+  once that page is shown (`PageShown` inside the routes' Suspense) and the browser is idle. The first load is budgeted
+  in CI (`npm run size`, `frontend/scripts/check-bundle-size.mjs`).
   The logo (emblem and wordmark) is `components/brand/Logo.tsx`; the favicon and app icons are the same emblem. The
   knight and the laurel are shared drawings (`components/brand/knightShape.ts`, `laurel.ts`) used by the emblem script,
   the glyphs and the name marks (`WreathBadge.tsx`), so all of them match. The header menu is
