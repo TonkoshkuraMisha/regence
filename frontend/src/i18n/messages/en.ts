@@ -670,6 +670,12 @@ export const en = {
         color: 'Your colour',
         send: 'Send the challenge',
     },
+    gameStartAlert: {
+        title: 'Your game has started',
+        body: 'Your opponent is waiting - the clock is running.',
+        setting: 'Signal when my game starts in a hidden tab',
+        settingHint: 'A louder sound, a notification (if the browser allows them) and a blinking tab title.',
+    },
     matchmaking: {
         variant: 'Variant',
         variants: {standard: 'Standard chess', chess960: 'Chess960 (Fischer random)', chess960Note: 'A random start position for both players; no odds, no rating.'},
