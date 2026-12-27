@@ -159,6 +159,8 @@ On **Play → New game** (`/`):
   withdrawn).
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
   **Cancel** next to the link withdraws it: nobody can accept it any more.
+- **Friends** (Community -> Friends, `/friends`): the players you follow, those online first, with the status dot, the
+  ratings, "friends" when you follow each other, a search by name and **Challenge** next to each.
 - **Challenge a player** from their profile. The card of your challenge has **Cancel** until the player answers;
   a cancelled challenge also disappears from the player's notifications.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds

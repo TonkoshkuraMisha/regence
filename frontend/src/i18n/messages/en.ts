@@ -175,6 +175,7 @@ export const en = {
             leaderboard: 'Leaderboard',
             conferences: 'Conferences',
             teams: 'Teams',
+            friends: 'Friends',
             feed: 'Feed',
             messages: 'Messages',
             analysis: 'Analysis board',
@@ -664,6 +665,14 @@ export const en = {
             'classical-60+30': 'Long classical, close to a tournament pace',
             'classical-manual': 'Your own time and increment within the classical range',
         },
+    },
+    friends: {
+        title: 'Friends',
+        description: 'The players you follow: who is online now, and a challenge in one click.',
+        empty: 'You follow nobody yet. Open a player\'s profile and press "Follow".',
+        search: 'Find by name',
+        noMatch: 'No one by that name among the players you follow.',
+        mutual: 'friends',
     },
     matchmaking: {
         variant: 'Variant',
