@@ -1762,7 +1762,7 @@ the project is funded. So a stage that does not fit runs on bought capacity only
 | 54.3 evaluations | Keep one line per position: a 64-bit position key plus a 32-bit check, the best move and its evaluation, depth - 16 bytes; a sorted file read through `mmap` with binary search, built offline from the stream | **Yes** | ≈6.7 GB for all 419 million positions (a PostgreSQL table would take ≈25-60 GB with row headers and an index). Lookups cost microseconds and no engine time; the fair-play guard covers them like any evaluation |
 | 54.4 opening names | Already imported; refresh from the repository and add the Ukrainian names | Yes | negligible |
 | 54.5 broadcasts | Into the library as their own source with the licence shown on each game | Yes, after the licence check | ≈3-4 GB |
-| 54.6 standard games | Never stored raw: stream each monthly file and aggregate "position → moves, counts, results" by rating band and speed, up to a fixed ply, dropping rare positions | One month - yes; all 167 months - no | Parsing with python-chess runs at a few thousand games a second per core: all 8.4 billion games take ≈8 days on 4 cores. The aggregate size is unknown until one month is measured (stage 1) |
+| 54.6 standard games | Never stored raw: stream each monthly file and aggregate "position → moves, counts, results" by rating band and speed, up to a fixed ply, dropping rare positions | One month - yes; all 167 months - no | Measured 27.12 (below, "What people play: one month measured"): ≈615 games a second per core, ≈3,800 core-hours for all 8.4 billion games; ≈430 bytes a game unpruned, ≈18 bytes a game pruned at 5 games, still growing in proportion |
 | 54.7 Chess960 games | The same aggregator per start position | Yes | ≈10 GB to stream, small aggregate |
 | other variants | Only if variants are ever built (the "long drawer") | — | — |
 
@@ -1777,6 +1777,81 @@ the project is funded. So a stage that does not fit runs on bought capacity only
    2026 price change - ≈€11 a month for 200 GB). Prices are approximate and are checked on Hetzner's own page before
    ordering.
 3. **Monthly refresh** (54.8) of every imported dump: a scheduled low-priority job with checksum checks.
+
+### What people play: one month measured (task 54.6, stage 1, 27.12.2026)
+
+`scripts/measure_people_stats.py` streamed the head of `lichess_db_standard_rated_2026-11.pgn.zst` (the November 2026
+dump, ≈95 million games) through `src/services/people_stats.py`: each counted game adds one count per (position, move)
+of its first 30 plies, split by 4 rating bands and 4 speeds, with the results. About 1% of games do not count (BOT
+accounts, abandoned games, no clock). Measured on the development machine with 6 worker processes, keeping 1 position
+in 16 by key and scaling the totals. On 25 thousand games the sample was within 0.5% of the full count.
+
+| Games | Speed, games/s | Positions (all) | Cap 30 plies, all moves | Cap 30, moves seen ≥ 5 times | ≥ 10 | ≥ 50 | Cap 16, ≥ 5 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 101,728 | 2,439 | 2.0 M | 51 MB | 1.8 MB | 1.1 MB | 0.3 MB | 1.8 MB |
+| 506,168 | 3,271 | 9.1 M | 236 MB | 9.1 MB | 5.0 MB | 1.3 MB | 9.0 MB |
+| 1,000,125 | 3,451 | 17.2 M | 450 MB | 18.3 MB | 10.2 MB | 2.5 MB | 17.7 MB |
+| 1,985,098 | 3,690 | 32.7 M | 862 MB | 36.4 MB | 20.2 MB | 5.0 MB | 34.4 MB |
+
+The sizes are those of a compact file: an 8-byte position key and a 2-byte move per kept move, plus 13 bytes per
+non-empty (band, speed) cell (`people_stats.EDGE_BYTES`, `CELL_BYTES`).
+
+What it shows:
+- **Speed.** About 615 games a second per core with python-chess. That is four times slower than the earlier estimate
+  above ("a few thousand a second per core"). One month is ≈43 core-hours. All 8.4 billion games are ≈3,800 core-hours:
+  about 5 days on a rented 32-vCPU machine, not on an 8-vCPU one. The rental figure in section 27 of the decisions
+  needs this correction before the owner decides.
+- **Size.** Unpruned, the aggregate grows by ≈430 bytes per game: ≈41 GB for one month. Even pruned at a fixed
+  threshold it still grows in proportion to the games: from 0.5 to 2 million games, every pruned column grew ×4. So
+  the long tail of moves seen a few times keeps widening at this scale. A month pruned at ≥ 5 is roughly 1.7 GB if the
+  growth stays linear. For all games the threshold has to rise with the volume, or the depth has to fall: depth matters
+  little once rare moves are dropped (cap 16 against cap 30 at ≥ 5: 34 against 36 MB).
+- **Memory.** Counting in a Python dictionary needs ≈100 bytes per cell, and 2 million games already hold 39 million
+  cells (≈4 GB unsampled). A whole month cannot be counted in memory on the 8 GB server. A month needs either a
+  disk-based count (sorted runs merged at the end, dropping rare moves at the merge) or a two-pass count (find the
+  moves seen often enough on a sample, then count only those).
+
+**The disk-based count (27.12.2026).** `src/services/people_stats_store.py` with `scripts/measure_people_stats.py
+--build FILE`: the counts go to sorted runs of 24-byte records every `--run-cells` cells, and the runs are merged at
+the end. Equal cells are summed, and moves seen in fewer than `--min-games` games are dropped only after the sum. Over
+128 runs are merged in groups first. Memory stays at about `--run-cells` × 100 bytes, whatever the month.
+
+Checked on the first 500 thousand games, with 2 million cells a run and moves kept at 5 games or more:
+- the result matched the sampled measurement within 0.5%: 65,293 positions, 117,482 moves, 608,738 cells, 14.6 MB;
+- counting took 148 s on 6 cores and 6 runs (272 MB);
+- the merge took 15 s.
+
+A whole month at that rate:
+- ≈52 GB of runs (≈545 bytes a game), which fits the 76 GB free;
+- ≈50 minutes of merging;
+- ≈43 core-hours of counting.
+
+On the server it runs at the lowest priority, one core, in about two days. The run files are deleted after the merge.
+
+Next step of 54.6 (stage 1 continued, no cost): run `--build` over one whole month at the lowest priority (the owner
+starts it, as with the puzzle load), then choose the depth and threshold from the result. Stage 2 stays with the owner.
+
+### Chess960: one whole month measured (task 54.7, 27.12.2026)
+
+The same count over the whole `lichess_db_chess960_rated_2026-11.pgn.zst` (125 MB) with `--variant chess960`. Each
+game starts from its FEN header, and all start positions share one table. 1 position in 4 was kept by key.
+
+| Games | Skipped | Speed, games/s | Cap 30, all moves | Cap 30, moves seen ≥ 5 times | ≥ 10 | ≥ 50 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 101,662 | 3,496 | 2,141 | 64 MB | 0.8 MB | 0.4 MB | < 0.1 MB |
+| 202,789 | 7,203 | 2,566 | 126 MB | 1.8 MB | 0.9 MB | 0.1 MB |
+| 354,492 (the month) | 13,294 | 2,945 | 217 MB | 3.4 MB | 1.7 MB | 0.3 MB |
+
+What it shows:
+- A month takes 2 minutes on 6 cores. All 30.6 million games of the dump are ≈86 such months: about 3 hours on 6 cores
+  or ≈17 core-hours, which the current server can do at the lowest priority.
+- About 3.6% of games do not count, mostly BOT accounts.
+- Every start position occurs within a month: about 370 games each. So below the first few plies the games spread
+  out, and pruning keeps few positions (21 thousand at ≥ 5 in a month).
+- Unpruned, the whole dump would be ≈19 GB. Pruned at ≥ 5 it would be at most ≈300 MB if the growth stays
+  proportional (it can only be less: repeated starts make it sublinear). That fits the server.
+- A month counted in memory unsampled is ≈10 million cells, about 1 GB, so it fits on its own. Merging all the months
+  still needs the disk-based count of 54.6, because moves seen a few times in each month add up to frequent ones.
 
 ## Sign-in with Lichess: mini-spec (task 55.1)
 
