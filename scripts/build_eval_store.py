@@ -64,11 +64,14 @@ def record_of(line: str, min_depth: int) -> bytes | None:
         board = chess.Board(entry["fen"])
         line_ = best["pvs"][0]
         move = board.parse_uci(line_["line"].split()[0])  # also reads castling written as king-takes-rook
-    except (ValueError, KeyError, IndexError, TypeError):
+        # Inside the try too (cold audit 27.12, task 39.198): a line with neither cp nor mate, or a mate that is not a
+        # number, is counted and skipped like any unreadable line instead of ending a build of hours.
+        mate = None if line_.get("mate") is None else int(line_["mate"])
+        cp = (CP_LIMIT if mate > 0 else -CP_LIMIT) if mate is not None else int(line_["cp"])
+        depth = int(best["depth"])
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):  # Infinity parses as JSON
         return None
-    mate = line_.get("mate")
-    cp = (CP_LIMIT if mate > 0 else -CP_LIMIT) if mate is not None else int(line_["cp"])
-    return pack_record(position_key(board), cp, mate, int(best["depth"]), move)
+    return pack_record(position_key(board), cp, mate, depth, move)
 
 
 class TooFewRecords(ValueError):
