@@ -4,10 +4,11 @@ kid mode, limits), notification centre."""
 
 from sqlalchemy import select
 
+from src.models.game import Game, GameStatus
 from src.models.social import Notification
 from src.models.tournament import Tournament
 from src.models.user import User
-from src.services import notifications
+from src.services import head_to_head, notifications
 from src.services import tournaments as tournament_service
 from src.services.matchmaker import matchmaker
 from src.services.player_kinds import archive_player
@@ -54,6 +55,46 @@ async def test_follow_unfollow_and_friends(client, token_user_1, token_user_2):
     me = client.post(f"{API}/follow/player1", headers=auth(token_user_1))
     assert me.status_code == 400 and me.json()["detail"]["code"] == "cannot_follow_self"
     assert client.post(f"{API}/follow/nobody", headers=auth(token_user_1)).status_code == 404
+
+
+def test_head_to_head_fold_counts_each_side_from_the_colour_and_the_result():
+    """Task 44.13: the score is the player's, whatever colour; a game without a result or without the player adds nothing."""
+    rows = [(1, 2, "1-0", 2), (2, 1, "1-0", 1), (2, 1, "0-1", 3), (1, 2, "1/2-1/2", 1), (1, 3, "0-1", 1),
+            (1, 2, "*", 4), (1, 2, None, 1), (4, 5, "1-0", 9), (1, 1, "1-0", 1)]
+    assert head_to_head.fold(1, rows) == {2: head_to_head.Score(wins=5, draws=1, losses=1),
+                                          3: head_to_head.Score(wins=0, draws=0, losses=1)}
+    assert head_to_head.fold(2, rows) == {1: head_to_head.Score(wins=1, draws=1, losses=5)}
+
+
+async def test_following_shows_my_score_against_each_player(client, token_user_1, test_user_1, test_user_2, db_session):
+    """
+    Task 44.13 (owner's look 27.12): the Friends page shows one's score against each player one follows - finished games
+    between the two only, either colour; a game in progress, a simulation and a game against someone else do not count.
+    """
+    stranger = User(username="player3", hashed_password="x")
+    db_session.add(stranger)
+    await db_session.flush()
+    me, friend = test_user_1.id, test_user_2.id
+    db_session.add_all([
+        Game(white_player_id=me, black_player_id=friend, status=GameStatus.COMPLETED, result="1-0"),
+        Game(white_player_id=friend, black_player_id=me, status=GameStatus.COMPLETED, result="0-1"),
+        Game(white_player_id=friend, black_player_id=me, status=GameStatus.COMPLETED, result="1/2-1/2"),
+        Game(white_player_id=friend, black_player_id=me, status=GameStatus.COMPLETED, result="1-0"),
+        Game(white_player_id=me, black_player_id=friend, status=GameStatus.IN_PROGRESS),
+        Game(white_player_id=me, black_player_id=friend, status=GameStatus.COMPLETED, result="1-0", is_simulation=True),
+        Game(white_player_id=me, black_player_id=stranger.id, status=GameStatus.COMPLETED, result="1-0"),
+    ])
+    await db_session.commit()
+    client.post(f"{API}/follow/player2", headers=auth(token_user_1))
+    client.post(f"{API}/follow/player3", headers=auth(token_user_1))
+    players = {p["username"]: p for p in client.get(f"{API}/following", headers=auth(token_user_1)).json()["players"]}
+    assert players["player2"]["score"] == {"wins": 2, "draws": 1, "losses": 1}
+    assert players["player3"]["score"] == {"wins": 1, "draws": 0, "losses": 0}
+    db_session.add(User(username="player4", hashed_password="x"))
+    await db_session.commit()
+    client.post(f"{API}/follow/player4", headers=auth(token_user_1))
+    players = {p["username"]: p for p in client.get(f"{API}/following", headers=auth(token_user_1)).json()["players"]}
+    assert players["player4"]["score"] == {"wins": 0, "draws": 0, "losses": 0}   # never met
 
 
 async def test_challenge_becomes_a_notification(client, token_user_1, token_user_2, test_user_1):

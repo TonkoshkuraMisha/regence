@@ -26,6 +26,7 @@ from src.schemas.user import USERNAME_MAX_LENGTH
 from src.services import (
     direct_challenge,
     direct_messages,
+    head_to_head,
     kid_mode,
     kid_watchers,
     notifications,
@@ -153,7 +154,10 @@ async def relation(username: str, db: AsyncSession = Depends(get_db), user: User
 
 @router.get("/following", response_model=None)
 async def following_list(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
-    """Whom I follow - with the "online" and "friend" marks; those online first."""
+    """
+    Whom I follow - with the "online" and "friend" marks and my score against each (src/services/head_to_head.py: wins,
+    draws and losses in the games played between us); those online first.
+    """
     # A child who does not follow the viewer back is left out (task 44.5): a follow made before the child's kid mode
     # must not keep showing the child's card; the follow row itself stays and is undone by unfollow.
     rows = (await db.execute(
@@ -164,7 +168,9 @@ async def following_list(db: AsyncSession = Depends(get_db), user: User = Depend
     mutual = set((await db.execute(
         select(Follow.follower_id).where(Follow.followee_id == user.id)
     )).scalars().all())
-    players = [{**card, "friend": u.id in mutual} for u, card in zip(rows, await _cards(db, user, rows), strict=True)]
+    met = await head_to_head.scores(db, user.id, [u.id for u in rows])
+    players = [{**card, "friend": u.id in mutual, "score": met.get(u.id, head_to_head.Score()).as_json()}
+               for u, card in zip(rows, await _cards(db, user, rows), strict=True)]
     players.sort(key=lambda p: (not p["online"], p["username"].lower()))
     return {"players": players}
 

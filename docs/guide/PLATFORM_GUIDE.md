@@ -159,7 +159,14 @@ On **Play → New game** (`/`):
   withdrawn).
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
   **Cancel** next to the link withdraws it: nobody can accept it any more.
-- **Challenge a player** from their profile. The card of your challenge has **Cancel** until the player answers;
+- **Your game has started** while you are in another tab or program: a louder sound, a system notification (if your
+  browser allows notifications from the site) and a blinking tab title until you come back. Turn it off in Settings ->
+  Sound.
+- **Friends** (Community -> Friends, `/friends`): the players you follow, those online first, with the status dot, the
+  avatar, the ratings, "friends" when you follow each other, your personal score against each as +wins -losses =draws (all
+  finished games between you), a search by name and **Challenge** next to each.
+- **Challenge a player** from their profile. A window asks the terms first - the time control, rated or casual, your
+  colour - and **Send the challenge** sends it. The card of your challenge has **Cancel** until the player answers;
   a cancelled challenge also disappears from the player's notifications.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
   does not change ratings; its rematch keeps the same odds for the same player, who then plays the other colour.
@@ -186,6 +193,11 @@ You can play **one live game at a time**. Correspondence games and simuls are se
   time. **Pause** only in a casual game. A game cut short by a reload, a closed page
   or a power cut continues when you come back: on your move your clock has kept running, as in a live game; on the
   bot's move neither clock pays for the break - the bot thinks its move again.
+- **Play the other side** in a casual game against a bot: after you confirm, the game so far ends without a result (it
+  is not saved), and a new game against the same bot goes on from the same position with the other colour, the same
+  handicap and full clocks of the same time control. The board turns; if it is now the bot's move, it moves at once (a
+  pause ends with the old game). Moves before the switch do not count towards a repetition. Not in a ladder or
+  tournament game, whose result counts.
 - **Chat** with your opponent (up to 140 characters), or quick phrases that each player sees in their own language. The
   conversation stays when the page reloads or the connection drops. On a wide screen the Chat tab fills the whole side
   column, and a new message scrolls into view unless you are reading older ones; under the input there is a row of emoji
@@ -443,7 +455,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 ## 10. Community
 
-- **Profile** (`/profile/<name>`): ratings, games, trophies and achievements, the activity calendar. Marks after a
+- **Profile** (`/profile/<name>`): a header with a cover, a big avatar with the status dot, the club title, the line of
+  totals and a card per rating with its change over the latest 20 games; below - games, achievements, the activity
+  calendar. Marks after a
   name: a cup for a podium place in the last 24 hours, a wreath for a supporter.
 - **Avatar** (Settings -> Avatar): a "Pieces" tab - any piece of the site's illustrated piece sets - and a "People"
   tab - illustrated portraits in five drawing styles (24 each); then one of eight background colours. Until you choose,
@@ -563,7 +577,8 @@ support. The link sets a new code; kid mode stays on.
 - During your live game against a person you get no engine evaluations, hints or bot moves from the site.
 - In a correspondence game or on a simul board the engine does not look at the game's current position while it is
   played (analysis, hints, bots from that position); any other position stays open, and so do the starting position
-  and the ordinary openings, which any opening book shows.
+  and the ordinary openings, which any opening book shows. An import of a game that passes that position, and the
+  review of such an imported game, wait until the correspondence game moves on.
 - Using outside help (an engine, another person) in a game against a person is forbidden.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given

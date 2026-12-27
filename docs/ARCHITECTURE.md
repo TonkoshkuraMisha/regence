@@ -361,7 +361,9 @@ For each section: what it does → files → where the data comes from → how i
   is also refused. The same guard refuses the current position of a correspondence game or a simul board the player
   is playing (`engine_locked_correspondence`, task 48.37, owner decision of 26.12.2026): the route's position is read
   from its body by `src/services/engine_position_guard.py` (`POSITIONS_OF_ROUTE`, matched by the request path; the
-  whole-game routes are listed in `WHOLE_GAME_ROUTES`), the player's positions by `correspondence.active_positions`;
+  whole-game routes are listed in `WHOLE_GAME_ROUTES` and check the games themselves: the PGN and site imports and the
+  review of an imported game refuse a game whose main line passes the player's off-book position - `game_meets`,
+  `fair_play.correspondence_locked_keys`, task 39.194), the player's positions by `correspondence.active_positions`;
   positions compare by the placement of the pieces; other positions stay open, and so does the opening book - the start
   and every position of the openings table (`book_position_keys`, task 39.193, owner decision of 27.12.2026): a game
   standing there locks nothing. Accepted limits: a request without a
@@ -808,6 +810,10 @@ For each section: what it does → files → where the data comes from → how i
   `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`
   (`NameWithStatus` binds a dot to its name in running text: the lobby, the game chat, the Watch page, a match board);
   every signed-in tab opens the WebSocket in `App.tsx`, which is what makes a player online.
+- **Friends** (44.13, `/friends`, `components/social/FriendsPage.tsx`): the follow list `GET /social/following` with the
+  avatar and its status dot, one's personal score against each player (`head_to_head.py`: wins, draws and losses over the
+  finished games between the two, one grouped query over `games`), a name filter in the browser and "Challenge" - the
+  profile's route intent, so the hall asks the terms (44.14).
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending). A conversation with a child who
   turned kid mode on later and does not follow the viewer leaves the viewer's list and unread count (task 39.163).
@@ -1147,7 +1153,13 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   (`services/pendingBotSave.ts`, key `regence_pending_bot_saves`, keyed by `save_id`) until the server takes or refuses it; it is repeated
   while the network is down and sent again when the board next opens, and the server answers a repeat with the game
   already written (`games.client_save_id`, unique - task 41.44). In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the
-  position is hidden; stored in the snapshot as `paused`; not in a ladder or tournament game). Every bot game has "Abort
+  position is hidden; stored in the snapshot as `paused`; not in a ladder or tournament game). In a casual bot game "Play
+  the other side" (task 53.12, `useBotGame.switchSides`, after a confirmation) ends the game without a result - not saved,
+  like any unfinished game - and starts a new game against the same bot from the current position with the other colour,
+  the same handicap (also after a resume from a snapshot) and full clocks of the same control; a pause ends with the old
+  game. It is saved as a game from a position (`start_fen`), so the bot's memory and the rival's error log skip it, and
+  nothing of the old game (a late bot reply, a draw answer, a premove) acts on the new one; the button and the hook share
+  one rule (`switchSidesAllowed`): never in a ladder or tournament game, whose session keeps the colour. Every bot game has "Abort
   game" until the player's first move (no result, nothing saved - owner decision of 08.12.2026, task 44.7); a ladder or
   tournament game is cancelled on the server too (`ladder.abort_unstarted`, `tournaments.abort_unstarted_game`: the
   session goes, the tournament game becomes unstarted; `abort_too_late` once the player has moved; a tournament cancel

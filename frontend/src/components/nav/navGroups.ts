@@ -160,12 +160,13 @@ export const NAV_GROUPS: NavGroup[] = [
     },
     {
         id: 'community', label: 'nav.groups.community', glyph: 'pawns',
-        prefixes: ['/leaderboard', '/teams', '/clubs', '/feed', '/messages', '/support'],
+        prefixes: ['/leaderboard', '/teams', '/clubs', '/friends', '/feed', '/messages', '/support'],
         items: [
             {to: '/leaderboard', label: 'nav.items.leaderboard', glyph: 'ranking', section: 'rankings'},
             {to: '/conferences', label: 'nav.items.conferences', glyph: 'flags', section: 'rankings'},
             {to: '/teams', label: 'nav.items.teams', glyph: 'crest', section: 'together'},
             {to: '/clubs', label: 'nav.items.clubs', glyph: 'clubhouse', section: 'together'},
+            {to: '/friends', label: 'nav.items.friends', glyph: 'portrait', signedIn: true, section: 'together'},
             {to: '/feed', label: 'nav.items.feed', glyph: 'feed', signedIn: true, noKid: true, section: 'together'},
             {to: '/messages', label: 'nav.items.messages', glyph: 'bubble', signedIn: true, noKid: true, section: 'together'},
             {to: '/support', label: 'nav.items.support', glyph: 'heart'},

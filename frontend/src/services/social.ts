@@ -25,6 +25,11 @@ export interface PlayerCard {
     podium?: number | null;
     /** Mutual follow; the field is present only in the follow list (GET /social/following). */
     friend?: boolean;
+    /**
+     * The viewer's results against this player over the games played between them (task 44.13, src/services/head_to_head.py);
+     * present only in the follow list.
+     */
+    score?: {wins: number; draws: number; losses: number};
 }
 
 /** The viewer's relation to a player: whether they follow, whether the player follows them; together — "friends". */

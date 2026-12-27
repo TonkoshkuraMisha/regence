@@ -46,6 +46,8 @@ import {gameSocket} from '../../../services/gameSocket';
 import {listenAll} from '../../../services/socketListen';
 import {ACTION_EXPIRED_EVENT} from '../../../services/connectionState';
 import {resolveMoveSound} from '../../../services/soundEngine';
+import {alertGameStart} from '../../../services/gameStartAlert';
+import {t} from '../../../i18n';
 import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {cloneChessInstance, otherColor, turnColor} from '../boardUtils';
@@ -567,7 +569,8 @@ export function useGameSocket({
         if (line.kind === 'started') {
             const {startMessage} = line;
             setDrawOfferStatus(line.status);
-            playAudio('start');
+            // A player in another tab or program gets a louder signal, a notification and a blinking title (44.15).
+            if (!alertGameStart({title: t('gameStartAlert.title'), body: t('gameStartAlert.body')})) playAudio('start');
             // We remove only our own message: within 3 s another status could have taken its place.
             later(() => setDrawOfferStatus(prev => (prev === startMessage ? null : prev)), NOTICE_SHOW_MS);
         } else if (line.kind === 'drawOffered') {

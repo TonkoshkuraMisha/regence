@@ -4,23 +4,16 @@
 // posts, subscription and challenge; for the player themselves also the skill map. Data is GET /api/v1/profile/<name> (the profile and
 // the ladder), /stats (results over all games), /games (in pages of GAMES_PAGE_SIZE), /rating-history; the rating
 // history is taken from values saved by the server when games finished. The graph's axis labels (a day once, or the
-// time when all games are from one day) - ratingChartAxis.ts. Route is App.tsx. The new header of task 44.2
-// (profile/ProfileHero.tsx) stands next to the old one behind ?look=new until the owner compares them.
+// time when all games are from one day) - ratingChartAxis.ts. Route is App.tsx. The header is profile/ProfileHero.tsx
+// (task 44.2, the owner's variant A; the only header since the owner's yes of 27.12.2026).
 
 import {useState, useEffect} from 'react';
-import {useParams, Link, useNavigate, useSearchParams} from 'react-router-dom';
+import {useParams, Link, useNavigate} from 'react-router-dom';
 import {ratingAxis, type AxisPoint} from './ratingChartAxis';
 import {
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
-import {
-    Trophy,
-    Swords,
-    Calendar,
-    Download,
-    Crosshair,
-    Target
-} from 'lucide-react';
+import {Swords, Download} from 'lucide-react';
 import {API_BASE_URL} from '../config/api';
 import {gameDisplayDate} from '../services/gameDates';
 import {errorMessage} from '../services/apiErrors';
@@ -28,38 +21,21 @@ import {formatRatingDelta, profileApi} from '../services/profile';
 import type {PlayerStats, ProfileGame, RatingCategory, RatingPoint, UserProfile} from '../services/profile';
 import {dayKey, formatDate, getLanguage, renderUiMessage, useI18n, type Language} from '../i18n';
 import type {UiMessage} from '../i18n';
-import {displayPlayerName} from '../config/players';
 import {PlayerNameLink} from './PlayerNameLink';
-import {ProfileSocial} from './social/ProfileSocial';
 import {ProfilePosts} from './social/FeedPage';
-import {PlayerMarks} from './PlayerMarks';
 import {ActivityCalendar} from './profile/ActivityCalendar';
-import {MEDAL_COLORS, ProfileHero} from './profile/ProfileHero';
-import {PlayerAvatar} from './PlayerAvatar';
+import {ProfileHero} from './profile/ProfileHero';
 import {TournamentHistory} from './tournaments/TournamentHistory';
 import {Achievements} from './social/Achievements';
 import {SkillMap} from './SkillMap';
 import {quietFailure} from '../services/failures';
 import {buttonClasses} from './ui/Button';
 
-// Mapping of a profile field to a time control category, in display order.
-const RATING_CATEGORIES: Array<{ key: 'bullet_rating' | 'blitz_rating' | 'rapid_rating' | 'classical_rating'; category: RatingCategory }> = [
-    {key: 'bullet_rating', category: 'bullet'},
-    {key: 'blitz_rating', category: 'blitz'},
-    {key: 'rapid_rating', category: 'rapid'},
-    {key: 'classical_rating', category: 'classical'},
-];
-
 // Categories the rating graph switches between.
 const CHART_CATEGORIES: RatingCategory[] = ['bullet', 'blitz', 'rapid', 'classical'];
 
 // How many history games are loaded per request.
 const GAMES_PAGE_SIZE = 30;
-
-// The profile's new header (task 44.2) stands next to the old one until the owner compares them (rule 9 of CLAUDE.md):
-// /profile/<name>?look=new shows it. After the owner's yes it becomes the only header and this switch goes.
-const LOOK_PARAM = 'look';
-const NEW_LOOK = 'new';
 
 /** Rating graph point: the rating after a game, the change from it and a link to the game. */
 export interface RatingChartPoint extends AxisPoint {
@@ -168,11 +144,9 @@ function mostPlayedCategory(stats: PlayerStats | null): RatingCategory {
 
 /** Player profile page by the name from the address; loading the profile, results, games and rating history. */
 export default function Profile() {
-    const {t, language, date} = useI18n();
+    const {t, language} = useI18n();
     const {targetUsername} = useParams<{ targetUsername: string }>();
     const navigate = useNavigate();
-    const [searchParams] = useSearchParams();
-    const newLook = searchParams.get(LOOK_PARAM) === NEW_LOOK;
     const [profile, setProfile] = useState<UserProfile | null>(null);
     const [games, setGames] = useState<ProfileGame[]>([]);
     const [gamesTotal, setGamesTotal] = useState(0);
@@ -287,24 +261,12 @@ export default function Profile() {
     const totalPages = Math.max(1, Math.ceil(gamesTotal / GAMES_PAGE_SIZE));
 
     // The sections under the header, the same in both looks; the new header has the arena trophies in its line of totals.
-    const sections = (withTrophies: boolean) => (
+    const sections = (
         <>
             <ActivityCalendar username={profile.username}/>
             <Achievements username={profile.username}/>
             <SkillMap username={profile.username}/>
             <TournamentHistory username={profile.username}/>
-            {withTrophies && profile.arena_trophies && profile.arena_trophies.gold + profile.arena_trophies.silver + profile.arena_trophies.bronze > 0 && (
-                <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
-                     data-testid="profile-arena-trophies">
-                    <div className="text-boxwood/70 text-xs flex-1">{t('profile.arenaTrophies')}</div>
-                    {(['gold', 'silver', 'bronze'] as const).map((medal) => (
-                        <span key={medal} className={`flex items-center gap-1 font-mono font-bold ${MEDAL_COLORS[medal]}`}
-                              title={t(`profile.medals.${medal}`)} data-testid={`profile-trophy-${medal}`}>
-                            <Trophy size={14} aria-label={t(`profile.medals.${medal}`)}/>{profile.arena_trophies![medal]}
-                        </span>
-                    ))}
-                </div>
-            )}
             <ProfilePosts username={profile.username}/>
             {profile.ladder && profile.ladder.games > 0 && (
                 <div className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
@@ -326,89 +288,8 @@ export default function Profile() {
 
     return (
         <div className="w-full max-w-6xl flex flex-col gap-6 font-serif">
-            {newLook ? (
-                <>
-                    <ProfileHero profile={profile} stats={stats} totals={{games: totalGames, wins, draws, losses, winRate}}/>
-                    <div className="flex flex-col gap-4">{sections(false)}</div>
-                </>
-            ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div
-                    className="bg-acacia-dark border border-amber-900/40 p-6 rounded shadow-heavy flex flex-col items-center justify-center text-center relative overflow-hidden">
-                    <PlayerAvatar username={profile.username} avatar={profile.avatar} sponsor={profile.sponsor} presence
-                                  className="w-24 h-24 rounded-lg shadow-inner border-2 border-amber-600/40 mb-3 z-10"/>
-                    {/* A long name (up to 30 characters, without spaces) wraps inside the card: on a tablet the column is narrow,
-                        and the name on one line stuck out past its edges. */}
-                    <h1 className="text-3xl font-bold text-amber-200 z-10 max-w-full break-all">
-                        {displayPlayerName(profile.username, t)} <PlayerMarks sponsor={profile.sponsor} podium={profile.podium} size={26}/>
-                    </h1>
-                    <ProfileSocial username={profile.username} kidMode={profile.kid_mode}/>
-
-                    <div className="flex items-center gap-2 mt-3 text-boxwood-light/80 text-sm z-10">
-                        <Calendar size={16} className="text-amber-600"/>
-                        {t('profile.memberSince', {date: date(profile.created_at, 'long')})}
-                    </div>
-                </div>
-
-                <div className="md:col-span-2 flex flex-col gap-4">
-                    {/* The ratings and the results first: what a visitor opens a profile for (visual pass, step 17 - on a
-                        phone they sat below the calendar, every achievement, the skill map and the posts). */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        {RATING_CATEGORIES.map(({key, category}) => (
-                            <div
-                                key={key}
-                                className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex flex-col items-center justify-center"
-                            >
-                                <div className="text-boxwood/60 text-[12px] mb-0.5 flex items-center gap-1">
-                                    <Trophy size={11}/> {t(`ratingCategory.${category}`)}
-                                </div>
-                                {/* "?" while the rating is provisional (task 46.6), as in the header. */}
-                                <div className="text-2xl font-mono font-bold text-amber-400" data-testid={`profile-rating-${category}`}
-                                     title={profile.provisional?.includes(category) ? t('nav.provisional') : undefined}>
-                                    {profile[key]}{profile.provisional?.includes(category) ? '?' : ''}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                    {/* Three cards in three columns (on a phone: two, the results card below them across both) - they were in a
-                        four-column grid with an empty fourth column, and the results label ran out of its card
-                        (production 06.12.2026). Labels wrap instead of overflowing. */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        <div
-                            className="min-w-0 bg-room-dark border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
-                            <div
-                                className="text-boxwood/60 text-xs mb-1 flex items-center gap-1.5">
-                                <Swords size={14} className="shrink-0"/> {t('profile.gamesPlayed')}
-                            </div>
-                            <div className="text-4xl font-mono font-bold text-blue-400">{totalGames}</div>
-                        </div>
-                        <div
-                            className="min-w-0 bg-room-dark border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
-                            <div
-                                className="text-boxwood/60 text-xs mb-1 flex items-center gap-1.5">
-                                <Target size={14} className="shrink-0"/> {t('profile.winRate')}
-                            </div>
-                            <div className="text-4xl font-mono font-bold text-emerald-400">{winRate}%</div>
-                        </div>
-                        <div
-                            className="col-span-2 sm:col-span-1 min-w-0 bg-room-dark border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
-                            <div
-                                className="text-boxwood/60 text-xs mb-1 flex items-center gap-1.5">
-                                <Crosshair size={14} className="shrink-0"/> {t('profile.winDrawLoss')}
-                            </div>
-                            <div className="text-2xl font-mono font-bold flex gap-2">
-                                <span className="text-emerald-400">{wins}</span>
-                                <span className="text-boxwood/40">/</span>
-                                <span className="text-gray-400">{draws}</span>
-                                <span className="text-boxwood/40">/</span>
-                                <span className="text-red-400">{losses}</span>
-                            </div>
-                        </div>
-                    </div>
-                    {sections(true)}
-                </div>
-            </div>
-            )}
+            <ProfileHero profile={profile} stats={stats} totals={{games: totalGames, wins, draws, losses, winRate}}/>
+            <div className="flex flex-col gap-4">{sections}</div>
 
             <div className="bg-acacia-dark border border-amber-900/40 p-5 rounded shadow-heavy">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-6">

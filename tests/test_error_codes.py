@@ -76,15 +76,23 @@ def _codes_used_in_source() -> set[str]:
         "refusal": 0, "_refusal": 0,
     }
     used: set[str] = set()
-    for path in (ROOT / "src").rglob("*.py"):
+    trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in (ROOT / "src").rglob("*.py")}
+    # Module constants that name a code (drain.DRAINING_CODE = "server_draining"): an error raised with the name emits
+    # its value - in its own module and in a module that imports it (engine_position_guard.LOCKED_CODE, task 39.194).
+    constants = {
+        ".".join(path.relative_to(ROOT).with_suffix("").parts): {
+            node.targets[0].id: node.value.value for node in tree.body
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)}
+        for path, tree in trees.items()}
+    for path, tree in trees.items():
         if path.name == "errors.py":
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        # Module constants that name a code (drain.DRAINING_CODE = "server_draining"): an error raised with the name
-        # emits its value.
-        named = {node.targets[0].id: node.value.value for node in tree.body
-                 if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
-                 and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)}
+        named = dict(constants[".".join(path.relative_to(ROOT).with_suffix("").parts)])
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom) and node.module in constants:
+                named.update({alias.asname or alias.name: constants[node.module][alias.name]
+                              for alias in node.names if alias.name in constants[node.module]})
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 func = node.func

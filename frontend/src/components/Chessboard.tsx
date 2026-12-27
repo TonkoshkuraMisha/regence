@@ -94,6 +94,7 @@ import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
 import {useTournamentGameStart} from './chessboard/hooks/useTournamentGameStart';
 import {useDirectChallenge} from './chessboard/hooks/useDirectChallenge';
+import {ChallengeDialog} from './chessboard/ChallengeDialog';
 import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
@@ -131,7 +132,7 @@ import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
 import {BotsChooser, type BotsView} from './chessboard/BotsChooser';
 import type {LadderStart} from '../services/ladder';
 import {ladderApi} from '../services/ladder';
-import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
+import {ladderOutcomeMessage, switchSidesAllowed} from './chessboard/hooks/useBotGame';
 import {botGameOverStatus, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
@@ -428,7 +429,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
         startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, concludeBotGame, exitBotGame,
-        isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
+        isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot, switchSides,
         resumeBotGame, botGameInfo, botGameGeneration,
     } = useBotGame({
         game, myColor, gameOverResult, whiteTimeMs, blackTimeMs, isSearching, setIsSearching,
@@ -782,6 +783,23 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
             const res = winFor(otherColor(now.myColor));
             concludeBotGame(now.activeBot, now.myColor, res,
                 status('status.resigned', {bot: botNameParam(now.activeBot), result: res}), now.game, 'resignation');
+        }
+    };
+
+    // Play the other side of a bot game (task 53.12): the player confirms that the game so far is not saved, and the answer
+    // acts only on the same game still in progress (gameQuestion, as for resigning) - a game that ended meanwhile stays, and
+    // a second quick click, asked about the game the first click already left, does nothing. Entering the new game drops
+    // the move in hand (a premove, a promotion window); a pause ends with the old game, since the new one starts like any
+    // new game - its clock runs and the bot moves if it is to move; the status line, a live region, says which side the
+    // player now has, for a screen reader as much as for the eye.
+    const handleSwitchSides = async () => {
+        const asked = gameQuestion.ask();
+        if (!asked.game.activeBot || asked.game.gameOverResult) return;
+        if (!(await confirmAction(t('controls.switchSidesConfirm')))) return;
+        if (!gameQuestion.stillOn(asked)) return;
+        if (switchSides()) {
+            setBotPaused(false);
+            setDrawOfferStatus(status(asked.game.myColor === 'white' ? 'status.sidesSwitchedBlack' : 'status.sidesSwitchedWhite'));
         }
     };
 
@@ -1199,6 +1217,18 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
         onFailure: showFailure(),
     });
     const challengeSent = directChallenge.sent;
+    // The time control picker of the game hall: the "New game" window and the challenge window (44.14) share it and its state.
+    const timeControlPicker = (
+        <TimeControlPicker
+            selectedTimeControl={timeChoice.selected}
+            manualBaseMinutes={timeChoice.manualBaseMinutes}
+            manualIncSeconds={timeChoice.manualIncSeconds}
+            onManualBaseMinutesChange={timeChoice.setManualBaseMinutes}
+            onManualIncSecondsChange={timeChoice.setManualIncSeconds}
+            onSelect={timeChoice.pick}
+            disabled={isSearching || gameRunning || ladderStarting}
+        />
+    );
 
     // "Your challenge" in the lobby: the player's own row of the lobby list (what the others see), from the moment the
     // search began; a challenge the server still lists after a reload shows the search again (useOwnLobbyChallenge).
@@ -1267,6 +1297,8 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
             onBerserk={canBerserk ? handleBerserk : undefined}
             onResign={handleResign}
             onOfferDraw={activeBot ? () => void offerDrawToBot() : handleOfferDraw}
+            onSwitchSides={switchSidesAllowed({bot: activeBot, over: Boolean(gameOverResult), ladder: isLadderGame,
+                tournament: isTournamentGame}) ? () => void handleSwitchSides() : undefined}
             onAcceptRematch={handleAcceptRematch}
             onDeclineRematch={handleDeclineRematch}
             onOfferRematch={handleOfferRematch}
@@ -1426,22 +1458,25 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
                     />
                 </div>}
 
+                <ChallengeDialog
+                    opponent={directChallenge.asking}
+                    timeControl={timeControlPicker}
+                    rated={ratedChoice}
+                    onRatedChange={setRatedChoice}
+                    color={inviteColorPref}
+                    onColorChange={setInviteColorPref}
+                    onSend={() => {
+                        leaveFinishedGame();
+                        directChallenge.confirmAsk();
+                    }}
+                    onCancel={directChallenge.dismissAsk}
+                />
                 <NewGameDialog
                     open={newGameShown}
                     onClose={newGameWindow.close}
                     onOpponent={(opponent) => setShowInvitePanel(opponent === 'friend')}
                     options={<BlindfoldLevelPicker/>}
-                    timeControl={(
-                        <TimeControlPicker
-                            selectedTimeControl={timeChoice.selected}
-                            manualBaseMinutes={timeChoice.manualBaseMinutes}
-                            manualIncSeconds={timeChoice.manualIncSeconds}
-                            onManualBaseMinutesChange={timeChoice.setManualBaseMinutes}
-                            onManualIncSecondsChange={timeChoice.setManualIncSeconds}
-                            onSelect={timeChoice.pick}
-                            disabled={isSearching || gameRunning || ladderStarting}
-                        />
-                    )}
+                    timeControl={timeControlPicker}
                     human={guest ? <GuestNotice text="hall.guestHuman"/> : (
                         <MatchmakingPanel
                             ratedChoice={ratedChoice}
