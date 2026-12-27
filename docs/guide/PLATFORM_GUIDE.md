@@ -443,7 +443,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 ## 10. Community
 
-- **Profile** (`/profile/<name>`): ratings, games, trophies and achievements, the activity calendar. Marks after a
+- **Profile** (`/profile/<name>`): a header with a cover, a big avatar with the status dot, the club title, the line of
+  totals and a card per rating with its change over the latest 20 games; below - games, achievements, the activity
+  calendar. Marks after a
   name: a cup for a podium place in the last 24 hours, a wreath for a supporter.
 - **Avatar** (Settings -> Avatar): a "Pieces" tab - any piece of the site's illustrated piece sets - and a "People"
   tab - illustrated portraits in five drawing styles (24 each); then one of eight background colours. Until you choose,
@@ -563,7 +565,8 @@ support. The link sets a new code; kid mode stays on.
 - During your live game against a person you get no engine evaluations, hints or bot moves from the site.
 - In a correspondence game or on a simul board the engine does not look at the game's current position while it is
   played (analysis, hints, bots from that position); any other position stays open, and so do the starting position
-  and the ordinary openings, which any opening book shows.
+  and the ordinary openings, which any opening book shows. An import of a game that passes that position, and the
+  review of such an imported game, wait until the correspondence game moves on.
 - Using outside help (an engine, another person) in a game against a person is forbidden.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given

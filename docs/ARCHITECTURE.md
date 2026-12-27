@@ -361,7 +361,9 @@ For each section: what it does → files → where the data comes from → how i
   is also refused. The same guard refuses the current position of a correspondence game or a simul board the player
   is playing (`engine_locked_correspondence`, task 48.37, owner decision of 26.12.2026): the route's position is read
   from its body by `src/services/engine_position_guard.py` (`POSITIONS_OF_ROUTE`, matched by the request path; the
-  whole-game routes are listed in `WHOLE_GAME_ROUTES`), the player's positions by `correspondence.active_positions`;
+  whole-game routes are listed in `WHOLE_GAME_ROUTES` and check the games themselves: the PGN and site imports and the
+  review of an imported game refuse a game whose main line passes the player's off-book position - `game_meets`,
+  `fair_play.correspondence_locked_keys`, task 39.194), the player's positions by `correspondence.active_positions`;
   positions compare by the placement of the pieces; other positions stay open, and so does the opening book - the start
   and every position of the openings table (`book_position_keys`, task 39.193, owner decision of 27.12.2026): a game
   standing there locks nothing. Accepted limits: a request without a

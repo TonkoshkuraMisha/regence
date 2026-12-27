@@ -1,9 +1,9 @@
 // --- FILE: frontend/src/components/profile/ProfileHero.tsx ---
-// The profile's new header (task 44.2, variant A of the owner's choice on 08.12.2026): a cover band, a big avatar with
+// The profile's header (task 44.2, variant A of the owner's choice on 08.12.2026): a cover band, a big avatar with
 // the status dot (task 44.1), the name with its marks, the club title and the date of joining, the social actions
 // (follow, challenge, message, block, report - ProfileSocial.tsx), a line of totals (games, the share of wins, wins /
-// draws / losses, arena trophies) and a card for each rating with its trend (RatingCards.tsx). It stands next to the
-// old header while the owner compares them: /profile/<name>?look=new (Profile.tsx, rule 9 of CLAUDE.md). Data: the
+// draws / losses, arena trophies) and a card for each rating with its trend (RatingCards.tsx). The only header since
+// the owner's yes of 27.12.2026 (it stood next to the old one behind ?look=new until then). Data: the
 // profile and /stats that Profile.tsx loaded; the cards load the rating trends themselves.
 
 import {Calendar, Trophy} from 'lucide-react';

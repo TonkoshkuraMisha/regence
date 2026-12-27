@@ -5,15 +5,20 @@ Import of games from lichess, chess.com and PGN (task 24.1): list, review with t
 Only for logged-in users: games are bound to the player. During a game with a human import and review are closed
 (forbid_engine_help_during_game): otherwise the PGN of a game in progress could be pasted into the "import" and an engine
 evaluation obtained. During a ladder or tournament game with a bot they are noted in that game's session for the same
-reason (note_ladder_analysis, task 39.157). The import frequency is RATE_LIMIT_GAME_IMPORT per
+reason (note_ladder_analysis, task 39.157). A game whose main line passes the player's off-book correspondence position
+is neither imported nor reviewed while that game stands there (409 engine_locked_correspondence, task 39.194:
+fair_play.correspondence_locked_keys, game_import.refuse_locked). The import frequency is RATE_LIMIT_GAME_IMPORT per
 RATE_LIMIT_GAME_IMPORT_WINDOW_S per player; the review has the shared game analysis limit. /subscriptions - the opt-in
 daily import (game_import_schedule.py): no foreign request is made here, the scheduled task does the import.
 /games/{id}/chess960 - the positions of an imported Fischer random game for the 960 viewer: the client chess library has
 no 960 castling, so the server replays the game.
 """
 
+import asyncio
+import io
 from typing import Literal
 
+import chess.pgn
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
@@ -21,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.analysis import GAME_ANALYSIS_QUOTA, _engine_busy, _game_analysis_lock
 from src.api.deps import get_current_user
-from src.api.fair_play import forbid_engine_help_during_game
+from src.api.fair_play import correspondence_locked_keys, forbid_engine_help_during_game
 from src.api.ladder import note_ladder_analysis
 from src.api.rate_limit import enforce_rate_limit, rate_limit, section_limit
 from src.api.route_params import RowId
@@ -84,7 +89,9 @@ async def import_from_site(payload: SiteImportRequest, user: User = Depends(get_
                            db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The player's latest games from lichess or chess.com by nickname."""
     try:
-        result = await game_import.import_from_site(db, user, payload.source, payload.username, _limit(payload.max))
+        locked = await correspondence_locked_keys(db, user.id)
+        result = await game_import.import_from_site(db, user, payload.source, payload.username, _limit(payload.max),
+                                                    locked)
     except game_import.GameImportError as exc:
         raise _http(exc) from None
     return await _finish(db, user, result)
@@ -96,7 +103,8 @@ async def import_pgn(payload: PgnImportRequest, user: User = Depends(get_current
                      db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Games from the pasted PGN; the player's side is determined by the name in the headers."""
     try:
-        result = await game_import.import_pgn(db, user, payload.pgn, payload.player, _limit(payload.max))
+        locked = await correspondence_locked_keys(db, user.id)
+        result = await game_import.import_pgn(db, user, payload.pgn, payload.player, _limit(payload.max), locked)
     except game_import.GameImportError as exc:
         raise _http(exc) from None
     return await _finish(db, user, result)
@@ -147,6 +155,19 @@ async def delete_game(imported_id: RowId, user: User = Depends(get_current_user)
     await game_import.remove(db, user, imported_id)
 
 
+async def _refuse_locked_game(db: AsyncSession, user: User, game: ImportedGame) -> None:
+    """An imported game whose main line passes the player's off-book correspondence position gets no review while that
+    game stands there (task 39.194): it may have been imported before the correspondence game reached the position."""
+    locked = await correspondence_locked_keys(db, user.id)
+    if locked:
+        stored = await asyncio.to_thread(chess.pgn.read_game, io.StringIO(game.pgn))   # CPU work, off the event loop
+        if stored is not None:
+            try:
+                await game_import.refuse_locked([stored], locked)
+            except game_import.GameImportError as exc:
+                raise _http(exc) from None
+
+
 def _report(game: ImportedGame, data: JsonObject) -> JsonObject:
     return {**data, "game_id": game.id, "summary": summarize(data.get("moves", []), game.result)}
 
@@ -157,6 +178,7 @@ async def get_analysis(imported_id: RowId, user: User = Depends(get_current_user
                        db: AsyncSession = Depends(get_db)) -> JsonObject | None:
     """The finished review (after the background task) or null."""
     game = await _own(db, user, imported_id)
+    await _refuse_locked_game(db, user, game)
     data = game_import.cached_analysis(game)
     return _report(game, data) if data is not None else None
 
@@ -173,6 +195,7 @@ async def run_analysis(imported_id: RowId, http: Request, force: bool = Query(de
     mistakes, unless the installed engine did not start (is_fallback_review, task 39.177): the static review is answered,
     and puzzles never come from it or from an older stored one."""
     game = await _own(db, user, imported_id)
+    await _refuse_locked_game(db, user, game)
     async with _game_analysis_lock(f"imported:{imported_id}"):
         try:
             with engine_work("analysis"):
