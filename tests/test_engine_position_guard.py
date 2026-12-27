@@ -19,6 +19,7 @@ from src.models.correspondence import CorrespondenceGame, Simul
 from src.models.user import User
 from src.services import correspondence
 from src.services.engine_position_guard import (
+    API,
     POSITIONS_OF_ROUTE,
     WHOLE_GAME_ROUTES,
     key_of_fen,
@@ -182,3 +183,12 @@ async def test_a_simul_board_counts_like_a_correspondence_game(db_session, test_
                                       moves=" ".join(LINE), fen=AFTER_E4_E5, simul_id=simul.id))
     await db_session.commit()
     assert await correspondence.active_positions(db_session, test_user_1.id) == [AFTER_E4_E5]
+
+
+@pytest.mark.parametrize("number", ["518", 518.0, " 518"])
+async def test_a_setup_number_sent_another_way_is_still_guarded(client, corr_game, token_user_1, number):
+    """Cold audit 27.12 (task 39.194): the model reads "518" as 518, the standard setup; the guard reads it the same."""
+    body = {"number": number, "moves": LINE}
+    assert request_position_keys(f"{API}/chess960/bot-move", body) == {position_key(chess.Board(AFTER_E4_E5))}
+    refused = client.post("/api/v1/chess960/bot-move", json=body, headers=auth(token_user_1))
+    assert refused.json()["detail"]["code"] == LOCKED
