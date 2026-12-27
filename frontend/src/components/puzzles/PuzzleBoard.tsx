@@ -43,6 +43,7 @@ import {
     boardThemeOf,
 } from '../../config/boardAppearance';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
+import {SquareCoordinates} from '../chessboard/SquareCoordinates';
 import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
@@ -89,6 +90,12 @@ interface Props {
     stars?: string[];
     /** Move and wrong-solution sounds, as on the main board (on by default; the toggle is shared). */
     sound?: boolean;
+    /**
+     * The board of the main board shell (board/MainBoardLayout.tsx, task 48.40): drawn at this side (useMainBoardSide)
+     * with the game board's look - the theme's frame, rounded corners and shadow, coordinates on the edge squares,
+     * the pieces' margin - instead of filling the width its page gives it.
+     */
+    sidePx?: number;
 }
 
 /** Arrow over the board: from and to are squares, color is green by default. */
@@ -161,7 +168,7 @@ function playedMove(before: string, fen: string, lastMove: { from: string; to: s
 
 export function PuzzleBoard({
     fen, orientation, interactive, lastMove, hint, mark, onMove, onSquare, promotionAsk = null, onPromotionCancel,
-    arrows = [], highlights = [], darkHighlights = [], ghost = null, stars = [], sound = true,
+    arrows = [], highlights = [], darkHighlights = [], ghost = null, stars = [], sound = true, sidePx,
 }: Props) {
     const {t} = useI18n();
     const [selection, setSelection] = useState<{ square: string; fen: string } | null>(null);
@@ -292,16 +299,22 @@ export function PuzzleBoard({
     // The board in its room on whole device pixels; until the room is measured it fills the room as before.
     const squares = roomPx === null ? null
         : squareGridIn(maxSide === null ? roomPx : Math.min(roomPx, maxSide), devicePixelRatio, SQUARES_BORDER_PX);
+    // On the main board shell (task 48.40) the side is given and the look is the game board's (see the sidePx prop).
+    const main = sidePx !== undefined;
 
-    return (
-        <div ref={roomRef} className="w-full" style={BOARD_ROOM_STYLE}>
-        <div ref={boardRef}
-             style={squares ? {width: squares.outer, height: squares.outer} : maxSide === null ? undefined : {maxWidth: maxSide}}
-             className={`relative mx-auto select-none touch-none ${squares ? '' : 'w-full aspect-square'}`} data-testid="puzzle-board"
+    const boardBox = (
+        <div ref={main ? undefined : boardRef}
+             style={main ? {width: sidePx, height: sidePx, backgroundColor: theme.border}
+                 : squares ? {width: squares.outer, height: squares.outer} : maxSide === null ? undefined : {maxWidth: maxSide}}
+             className={main ? 'relative select-none touch-none rounded-xl shadow-heavy'
+                 : `relative mx-auto select-none touch-none ${squares ? '' : 'w-full aspect-square'}`}
+             data-testid="puzzle-board" data-main-board={main ? 'true' : undefined}
              onPointerDown={notes.handlers.onPointerDown} onPointerUp={notes.handlers.onPointerUp}
              onContextMenu={(event) => event.preventDefault()}>
-            <div className={`grid grid-cols-8 grid-rows-8 border border-black/60 rounded-[2px] overflow-hidden ${squares ? '' : 'w-full h-full'}`}
-                 style={squares ? framedSquaresStyle(squares) : undefined}
+            {main && <BoardTextureLayer theme={theme} where="frame"/>}
+            <div className={main ? 'grid grid-cols-8 grid-rows-8 w-full h-full relative z-10 rounded-xl overflow-hidden'
+                     : `grid grid-cols-8 grid-rows-8 border border-black/60 rounded-[2px] overflow-hidden ${squares ? '' : 'w-full h-full'}`}
+                 style={!main && squares ? framedSquaresStyle(squares) : undefined}
                  role="group" aria-label={t('a11y.board')}>
                 {ranks.map((rank) => files.map((file) => {
                     const square = `${file}${rank}`;
@@ -349,9 +362,11 @@ export function PuzzleBoard({
                             {piece && (
                                 <img loading="eager" src={getPieceSvgUrl(pieceSet, piece.color, piece.type)} alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
                                      draggable={false}
-                                     className={`w-full h-full object-contain pointer-events-none relative ${lifted ? 'opacity-30' : ''}`}
+                                     className={`w-full h-full object-contain pointer-events-none relative ${main ? 'p-[1.5%]' : ''} ${lifted ? 'opacity-30' : ''}`}
                                      style={getHarmoniousPieceStyle(pieceSet, themeKey, piece.color)}/>
                             )}
+                            {main && <SquareCoordinates file={file} rank={rank} files={files} ranks={ranks} isDark={dark}
+                                                        theme={theme}/>}
                             {mark?.square === square && (
                                 <span data-testid={mark.ok ? 'puzzle-mark-ok' : 'puzzle-mark-wrong'}
                                       className={`absolute top-0.5 right-0.5 w-5 h-5 rounded-full text-[12px] leading-5 text-center font-bold text-white z-20 ${mark.ok ? 'bg-emerald-600' : 'bg-rose-600'}`}>
@@ -385,8 +400,9 @@ export function PuzzleBoard({
             {drag && dragged && (
                 <img loading="eager" src={getPieceSvgUrl(pieceSet, dragged.color, dragged.type)} alt="" aria-hidden="true" draggable={false}
                      data-testid="puzzle-drag-piece"
-                     className="fixed w-[12%] max-w-[90px] aspect-square object-contain pointer-events-none z-50 -translate-x-1/2 -translate-y-1/2"
-                     style={{left: drag.x, top: drag.y, ...getHarmoniousPieceStyle(pieceSet, themeKey, dragged.color)}}/>
+                     className={`fixed aspect-square object-contain pointer-events-none z-50 -translate-x-1/2 -translate-y-1/2 ${main ? '' : 'w-[12%] max-w-[90px]'}`}
+                     style={{left: drag.x, top: drag.y, ...(main ? {width: sidePx / 8} : {}),
+                         ...getHarmoniousPieceStyle(pieceSet, themeKey, dragged.color)}}/>
             )}
             <AnnotationsOverlay arrows={notes.arrows} squares={notes.squares} flipped={orientation === 'black'}
                                 idPrefix="puzzle-notes"/>
@@ -427,6 +443,6 @@ export function PuzzleBoard({
             )}
             <MoveAnnouncer lastMove={shown.move} testId="puzzle-move-announcer"/>
         </div>
-        </div>
     );
+    return main ? boardBox : <div ref={roomRef} className="w-full" style={BOARD_ROOM_STYLE}>{boardBox}</div>;
 }

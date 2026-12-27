@@ -6,6 +6,7 @@
 // language, the theme set and the avatar. Section pages are in components/<section>/; a new page is added here
 // as a route and, if it has no parameters, to the ROUTES list of the layout check (e2e/layout.e2e.ts).
 
+import {useSingleScreen} from './components/nav/singleScreen';
 import {lazy, Suspense, useCallback, useState, useRef, useEffect, useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation, Navigate, useParams} from 'react-router-dom';
@@ -332,14 +333,8 @@ export default function App() {
         setCheckSounds(isLearningPath(location.pathname));
     }, [location.pathname]);
 
-    const isSingleScreenRoute =
-        location.pathname === '/' ||
-        location.pathname.startsWith('/challenge/') ||
-        // A correspondence game and a simul board are played on the main board (task 48.36).
-        location.pathname.startsWith('/correspondence/') ||
-        // The game viewer is the same screen with a board for the library and for games from other sites: otherwise the move
-        // panel stretches over the whole game, and the page moves along with the current move.
-        /^\/(game|library\/game|import\/game)\//.test(location.pathname);
+    // The board's screen: the fixed board routes and any page showing the main board shell (nav/singleScreen.ts, 48.40).
+    const isSingleScreenRoute = useSingleScreen(location.pathname);
 
     useEffect(() => {
         const unsubscribe = auth.onTokenChange((current) => {

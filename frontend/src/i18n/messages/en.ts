@@ -1384,6 +1384,9 @@ export const en = {
         idleBlack: 'Black (analysis)',
         youWhite: 'You (White)',
         youBlack: 'You (Black)',
+        // The opponent's bar of the main board shell (board/MainBoardLayout.tsx, task 48.40): a puzzle or a test.
+        opponentWhite: 'Opponent (White)',
+        opponentBlack: 'Opponent (Black)',
         appearance: 'Choose the piece set, theme and size of the board',
         appearanceTitle: 'Pieces and board appearance',
         pieceSet: '♟ Piece set:',

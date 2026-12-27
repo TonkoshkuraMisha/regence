@@ -46,7 +46,7 @@
 // profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
 // (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
 // catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
-// page of a request that waits (/clubs/join/WAIT2345), the team league and no team of one's own, a Fischer setup of /chess960/new and one
+// page of a request that waits (/clubs/join/WAIT2345), the diagnostic exam's summary and a question of section F (/exam?test=F), the team league and no team of one's own, a Fischer setup of /chess960/new and one
 // bot reply of /bots/move (task 48.35), a simul board the player hosts and its simul (/correspondence/5, task 48.36); every other API call gets an empty object.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
@@ -406,6 +406,11 @@ await (await context.newCDPSession(page)).send('Emulation.setDeviceMetricsOverri
     {width: Number(opt.width), height: Number(opt.height), deviceScaleFactor: 0, mobile: false});
 await page.addInitScript((lang) => localStorage.setItem('regence_language', lang), opt.lang);
 if (opt.skin) await page.addInitScript((skin) => localStorage.setItem('regence_site_skin', skin), opt.skin);
+// The diagnostic exam (--path '/exam?test=F', task 48.40): the summary and one question of section F - the position of
+// the owner's screenshot of 27.12.2026.
+const EXAM_SUMMARY = {tests: ['F'], results: {}, overall: null, level: null, passed: 0, of: 1};
+const EXAM_QUESTIONS = {section: 'F', time_limit_s: null, questions: [
+    {id: 1, fen: 'r5kr/p3pp1p/6pP/1p3q2/8/8/PP1Q1PP1/2KR3R w - - 0 1', color: 'white', previous_move: 'd5f5'}]};
 await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     const answers = {
@@ -418,6 +423,7 @@ await page.route('**/api/v1/**', (route) => {
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},
         '/learn/progress': PROGRESS,
+        '/exam': EXAM_SUMMARY, '/exam/F/questions': EXAM_QUESTIONS,
         '/learn/endgame-reviews': REVIEWS,
         '/learn/course-progress': {lessons: PROGRESS.filter((row) => row.completed).map((row) => row.lesson_id), themes: [],
             trainers: [], exams: {}},

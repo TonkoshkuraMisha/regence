@@ -174,6 +174,16 @@ describe('diagnostic exam', () => {
         expect(screen.queryByTestId('exam-clock')).toBeNull();
     });
 
+    it('a question is played on the main board, as a game is (task 48.40)', async () => {
+        stub();
+        await act(async () => render(<MemoryRouter initialEntries={['/exam?test=F']}><ExamPage/></MemoryRouter>));
+        const question = screen.getByTestId('exam-question');
+        expect(screen.getByTestId('puzzle-board')).toHaveAttribute('data-main-board', 'true');
+        expect(screen.getByTestId('main-board-left')).toContainElement(screen.getByTestId('exam-progress'));
+        expect(screen.getByTestId('main-board-right')).toContainElement(screen.getByTestId('exam-skip'));
+        expect(question).toContainElement(screen.getByText('You (White)'));
+    });
+
     it('a course level exam (27.12): a start by the ?test= link, the result by branches', async () => {
         const calls = stub({...GRADED, branches: {T: {correct: 1, total: 1}, E: {correct: 0, total: 1}}});
         await act(async () => render(<MemoryRouter initialEntries={['/exam?test=level2']}><ExamPage/></MemoryRouter>));

@@ -5,6 +5,8 @@
 // a level by rank and a review. The game rating does not change; the results are starting data for the skill map.
 // Great Course level exams (27.12, /exam?test=level<n>) are timed: the time_limit_s deadline is sent by the server along with
 // the questions, the clock runs on the page, and on expiry the test is submitted by itself (positions not reached are empty, without points).
+// A question is played on the main board (board/MainBoardLayout.tsx, task 48.40): the board of a game, the test on the left,
+// the task and the controls on the right.
 
 import {useEffect, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
@@ -17,6 +19,7 @@ import {errorMessage} from '../services/apiErrors';
 import {examCall} from '../services/exam';
 import {useReleaseHold} from '../services/releaseCheck';
 import {PuzzleBoard} from './puzzles/PuzzleBoard';
+import {MainBoardLayout} from './board/MainBoardLayout';
 import {buttonClasses} from './ui/Button';
 import {GuestNotice} from './GuestNotice';
 import {uciMove, uciSquares} from '../services/uci';
@@ -283,6 +286,53 @@ export function ExamPage() {
 
     const clock = secondsLeft === null ? null : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
 
+    // A question is played on the main board, as a game is (task 48.40): the test and the progress on the left, the task
+    // and the controls on the right between the player bars.
+    if (current && position && section) {
+        return (
+            <MainBoardLayout
+                testId="exam-question"
+                orientation={current.color}
+                board={(sidePx) => (
+                    <PuzzleBoard key={current.id} sidePx={sidePx} fen={position.fen} orientation={current.color}
+                                 interactive={!busy && !waiting} onMove={(uci) => void move(uci)}
+                                 lastMove={squares(position.last)}
+                                 mark={position.mark === undefined ? null : {square: position.last.slice(2, 4), ok: position.mark}}/>
+                )}
+                left={(
+                    <div className="flex flex-col gap-2 text-sm" data-testid="exam-page">
+                        <header className="flex items-center gap-2">
+                            <ClipboardCheck className="text-amber-400"/>
+                            <h1 className="text-xl font-bold text-amber-200">{t('exam.title')}</h1>
+                        </header>
+                        <button type="button" onClick={back} className="self-start text-sm text-amber-400 hover:underline flex items-center gap-1">
+                            <ArrowLeft size={14}/> {t('exam.backToList')}
+                        </button>
+                        <p className="font-bold text-amber-200">{sectionLabel(t, section)}</p>
+                        <p data-testid="exam-progress">{t('exam.progress', {n: answers.length + 1, total: questions.length})}</p>
+                        {clock && <p className="font-mono font-bold text-amber-200" data-testid="exam-clock">{t('exam.timeLeft', {time: clock})}</p>}
+                        <p className="font-bold text-amber-300" data-testid="exam-points">{t('exam.pointsNow', {points})}</p>
+                    </div>
+                )}
+                right={(
+                    <div className="flex flex-col gap-2 text-sm">
+                        <p className="font-bold text-amber-200">{t(current.color === 'white' ? 'exam.whiteToMove' : 'exam.blackToMove')}</p>
+                        <p className="text-xs text-boxwood/70">{t('exam.playToEnd')}</p>
+                        <p className={`min-h-5 font-bold ${flash?.kind === 'wrong' ? 'text-rose-300' : 'text-emerald-300'}`}
+                           data-testid="exam-flash" aria-live="polite">
+                            {flash?.kind === 'right' && t('exam.moveRight', {gain: flash.gain})}
+                            {flash?.kind === 'solved' && t('exam.solved', {gain: flash.gain})}
+                            {flash?.kind === 'wrong' && t('exam.moveWrong')}
+                        </p>
+                        {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
+                        <button type="button" onClick={() => void finish(played)} disabled={busy || waiting} data-testid="exam-skip"
+                                className={buttonClasses('secondary', 'sm', 'self-start')}>{t('exam.skip')}</button>
+                    </div>
+                )}
+            />
+        );
+    }
+
     return (
         <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="exam-page">
             <header className="flex items-center gap-2">
@@ -291,8 +341,8 @@ export function ExamPage() {
             </header>
             {!section && <p className="text-boxwood/85">{t('exam.intro')}</p>}
             {!logged && <GuestNotice text="exam.loginRequired" testId="exam-login"/>}
-            {/* With a question on screen the error is shown beside the board (below): a line above it would shift the board. */}
-            {error && !current && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
+            {/* With a question on screen the error is shown beside the board (the main board shell above). */}
+            {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
 
             {!section && summary && (
                 <>
@@ -349,34 +399,6 @@ export function ExamPage() {
                 <button type="button" onClick={back} className="self-start text-sm text-amber-400 hover:underline flex items-center gap-1">
                     <ArrowLeft size={14}/> {t('exam.backToList')}
                 </button>
-            )}
-
-            {current && position && (
-                <div className="flex flex-col lg:flex-row gap-5 items-start" data-testid="exam-question">
-                    <div className="w-full max-w-[480px]">
-                        <PuzzleBoard key={current.id} fen={position.fen} orientation={current.color}
-                                     interactive={!busy && !waiting} onMove={(uci) => void move(uci)}
-                                     lastMove={squares(position.last)}
-                                     mark={position.mark === undefined ? null : {square: position.last.slice(2, 4), ok: position.mark}}/>
-                    </div>
-                    <div className="flex flex-col gap-2 text-sm">
-                        <p className="font-bold text-amber-200">{sectionLabel(t, section!)}</p>
-                        <p data-testid="exam-progress">{t('exam.progress', {n: answers.length + 1, total: questions.length})}</p>
-                        {clock && <p className="font-mono font-bold text-amber-200" data-testid="exam-clock">{t('exam.timeLeft', {time: clock})}</p>}
-                        <p className="font-bold text-amber-300" data-testid="exam-points">{t('exam.pointsNow', {points})}</p>
-                        <p className="text-boxwood/80">{t(current.color === 'white' ? 'exam.whiteToMove' : 'exam.blackToMove')}</p>
-                        <p className="text-xs text-boxwood/70">{t('exam.playToEnd')}</p>
-                        <p className={`min-h-5 font-bold ${flash?.kind === 'wrong' ? 'text-rose-300' : 'text-emerald-300'}`}
-                           data-testid="exam-flash" aria-live="polite">
-                            {flash?.kind === 'right' && t('exam.moveRight', {gain: flash.gain})}
-                            {flash?.kind === 'solved' && t('exam.solved', {gain: flash.gain})}
-                            {flash?.kind === 'wrong' && t('exam.moveWrong')}
-                        </p>
-                        {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
-                        <button type="button" onClick={() => void finish(played)} disabled={busy || waiting} data-testid="exam-skip"
-                                className={buttonClasses('secondary', 'sm', 'self-start')}>{t('exam.skip')}</button>
-                    </div>
-                </div>
             )}
 
             {graded && (
