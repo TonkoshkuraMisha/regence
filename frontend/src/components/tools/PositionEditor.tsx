@@ -10,6 +10,7 @@ import {Eraser} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {otherColor, validateFen} from '../chessboard/boardUtils';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {STANDARD_FEN} from '../../services/pgnExport';
 import {buttonClasses} from '../ui/Button';
 
@@ -111,63 +112,70 @@ export function PositionEditor({initialFen, onUse}: Props) {
     };
 
     return (
-        <div className="flex flex-col lg:flex-row gap-5 items-start" data-testid="position-editor">
-            <div className="w-full max-w-[520px] flex flex-col gap-2">
-                <PuzzleBoard fen={fen} orientation={orientation} interactive onMove={() => undefined} onSquare={place}/>
-                <div className="grid grid-cols-7 gap-1" role="radiogroup" aria-label={t('tools.editor.palette')}>
-                    {PIECES.map((p) => (
-                        <button key={p} type="button" role="radio" aria-checked={brush === p} onClick={() => setBrush(p)}
-                                data-testid={`brush-${p}`} aria-label={p}
-                                className={`text-2xl leading-none py-1 rounded border ${brush === p ? 'bg-amber-700 border-amber-300' : 'bg-black/30 border-amber-900/50'}`}>
-                            {GLYPHS[p]}
+        <MainBoardLayout
+            testId="position-editor"
+            orientation={orientation}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={fen} orientation={orientation} interactive onMove={() => undefined} onSquare={place}/>
+            )}
+            left={(
+                null
+            )}
+            right={(
+                <div className="min-w-0 text-boxwood-light flex-1 flex flex-col gap-3 text-sm min-w-0">
+                    <div className="grid grid-cols-7 gap-1" role="radiogroup" aria-label={t('tools.editor.palette')}>
+                        {PIECES.map((p) => (
+                            <button key={p} type="button" role="radio" aria-checked={brush === p} onClick={() => setBrush(p)}
+                                    data-testid={`brush-${p}`} aria-label={p}
+                                    className={`text-2xl leading-none py-1 rounded border ${brush === p ? 'bg-amber-700 border-amber-300' : 'bg-black/30 border-amber-900/50'}`}>
+                                {GLYPHS[p]}
+                            </button>
+                        ))}
+                        <button type="button" role="radio" aria-checked={brush === 'x'} onClick={() => setBrush('x')} data-testid="brush-erase"
+                                aria-label={t('tools.editor.erase')}
+                                className={`flex items-center justify-center rounded border ${brush === 'x' ? 'bg-amber-700 border-amber-300' : 'bg-black/30 border-amber-900/50'}`}>
+                            <Eraser size={18}/>
                         </button>
-                    ))}
-                    <button type="button" role="radio" aria-checked={brush === 'x'} onClick={() => setBrush('x')} data-testid="brush-erase"
-                            aria-label={t('tools.editor.erase')}
-                            className={`flex items-center justify-center rounded border ${brush === 'x' ? 'bg-amber-700 border-amber-300' : 'bg-black/30 border-amber-900/50'}`}>
-                        <Eraser size={18}/>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => load(STANDARD_FEN)} className={buttonClasses('secondary', 'sm')}>{t('tools.editor.start')}</button>
+                        <button type="button" onClick={() => setPlacement({})} data-testid="editor-clear" className={buttonClasses('secondary', 'sm')}>{t('tools.editor.clear')}</button>
+                        <button type="button" onClick={() => setOrientation(otherColor)} className={buttonClasses('secondary', 'sm')}>{t('common.flipBoard')}</button>
+                    </div>
+                    <fieldset className="flex gap-3 items-center">
+                        <legend className="sr-only">{t('tools.editor.turn')}</legend>
+                        <span>{t('tools.editor.turn')}:</span>
+                        {(['w', 'b'] as const).map((side) => (
+                            <label key={side} className="flex items-center gap-1">
+                                <input type="radio" name="turn" checked={turn === side} onChange={() => setTurn(side)} data-testid={`turn-${side}`}/>
+                                {t(side === 'w' ? 'tools.editor.white' : 'tools.editor.black')}
+                            </label>
+                        ))}
+                    </fieldset>
+                    <div className="flex flex-wrap gap-3 items-center">
+                        <span>{t('tools.editor.castling')}:</span>
+                        {CASTLING.map((c) => {
+                            const possible = placement[c.king] === c.piece && placement[c.rook] === c.rookPiece;
+                            return (
+                                <label key={c.flag} className={`flex items-center gap-1 ${possible ? '' : 'opacity-40'}`}>
+                                    <input type="checkbox" disabled={!possible} checked={possible && castling.includes(c.flag)}
+                                           onChange={() => toggleCastle(c.flag)}/>
+                                    {t(`tools.editor.castle.${c.flag === c.flag.toUpperCase() ? 'white' : 'black'}${c.flag.toLowerCase() === 'k' ? 'Short' : 'Long'}`)}
+                                </label>
+                            );
+                        })}
+                    </div>
+                    <code className="block bg-black/40 rounded p-2 break-all text-xs" data-testid="editor-fen">{fen}</code>
+                    {problem
+                        ? <p className="text-rose-300" role="alert" data-testid="editor-problem">{t(problem as never)}</p>
+                        : <p className="text-emerald-300" data-testid="editor-ok">{t('tools.editor.valid')}</p>}
+                    <button type="button" disabled={Boolean(problem) || validateFen(fen) !== null} onClick={() => onUse(fen)}
+                            data-testid="editor-use"
+                            className={buttonClasses('primary', 'lg', 'self-start')}>
+                        {t('tools.editor.use')}
                     </button>
                 </div>
-            </div>
-            <div className="flex-1 flex flex-col gap-3 text-sm min-w-0">
-                <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => load(STANDARD_FEN)} className={buttonClasses('secondary', 'sm')}>{t('tools.editor.start')}</button>
-                    <button type="button" onClick={() => setPlacement({})} data-testid="editor-clear" className={buttonClasses('secondary', 'sm')}>{t('tools.editor.clear')}</button>
-                    <button type="button" onClick={() => setOrientation(otherColor)} className={buttonClasses('secondary', 'sm')}>{t('common.flipBoard')}</button>
-                </div>
-                <fieldset className="flex gap-3 items-center">
-                    <legend className="sr-only">{t('tools.editor.turn')}</legend>
-                    <span>{t('tools.editor.turn')}:</span>
-                    {(['w', 'b'] as const).map((side) => (
-                        <label key={side} className="flex items-center gap-1">
-                            <input type="radio" name="turn" checked={turn === side} onChange={() => setTurn(side)} data-testid={`turn-${side}`}/>
-                            {t(side === 'w' ? 'tools.editor.white' : 'tools.editor.black')}
-                        </label>
-                    ))}
-                </fieldset>
-                <div className="flex flex-wrap gap-3 items-center">
-                    <span>{t('tools.editor.castling')}:</span>
-                    {CASTLING.map((c) => {
-                        const possible = placement[c.king] === c.piece && placement[c.rook] === c.rookPiece;
-                        return (
-                            <label key={c.flag} className={`flex items-center gap-1 ${possible ? '' : 'opacity-40'}`}>
-                                <input type="checkbox" disabled={!possible} checked={possible && castling.includes(c.flag)}
-                                       onChange={() => toggleCastle(c.flag)}/>
-                                {t(`tools.editor.castle.${c.flag === c.flag.toUpperCase() ? 'white' : 'black'}${c.flag.toLowerCase() === 'k' ? 'Short' : 'Long'}`)}
-                            </label>
-                        );
-                    })}
-                </div>
-                <code className="block bg-black/40 rounded p-2 break-all text-xs" data-testid="editor-fen">{fen}</code>
-                {problem
-                    ? <p className="text-rose-300" role="alert" data-testid="editor-problem">{t(problem as never)}</p>
-                    : <p className="text-emerald-300" data-testid="editor-ok">{t('tools.editor.valid')}</p>}
-                <button type="button" disabled={Boolean(problem) || validateFen(fen) !== null} onClick={() => onUse(fen)}
-                        data-testid="editor-use"
-                        className={buttonClasses('primary', 'lg', 'self-start')}>
-                    {t('tools.editor.use')}
-                </button>
-            </div>
-        </div>
+            )}
+        />
     );
 }

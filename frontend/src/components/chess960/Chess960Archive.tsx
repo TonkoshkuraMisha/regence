@@ -22,6 +22,7 @@ import type {FullGameAnalysisReport} from '../gameViewer/viewerModel';
 import type {Analysis960, Archive960} from '../../services/chess960';
 import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
 import {buttonClasses} from '../ui/Button';
@@ -147,70 +148,95 @@ export function Chess960Archive({imported = false}: { imported?: boolean }) {
     }, [analysis]);
 
     return (
-        <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="chess960-archive">
-            <Link to={imported ? '/import' : '/'} className="text-sm text-amber-400 hover:underline flex items-center gap-1">
-                <ArrowLeft size={14}/> {t(imported ? 'chess960.archive.toImports' : 'chess960.archive.toBoard')}
-            </Link>
-            <header className="flex items-center gap-2">
-                <Shuffle className="text-amber-400"/>
-                <h1 className="text-2xl font-bold text-amber-200" data-testid="c960a-title">
-                    {meta ? t('chess960.archive.importedTitle', {site: t(`gameImport.source.${meta.source}`), white: meta.white, black: meta.black})
-                        : t('chess960.archive.title', {id: gameId ?? ''})}
-                </h1>
-            </header>
-            {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
-            {!record && !error && <p>{t('chess960.loading')}</p>}
-            {record && (
-                <div className="flex flex-col lg:flex-row gap-5 items-start">
-                    <div className="w-full max-w-[480px] flex flex-col gap-2">
-                        <PuzzleBoard fen={displayFen(record.fens[index])} orientation="white" interactive={false} onMove={() => undefined}
+        // A finished game is replayed on the main board, as a game is played (task 48.40): the way back and the title on
+        // the left, the moves and the analysis on the right; until the record loads the page says so.
+        record ? (
+            <div className="contents" data-testid="chess960-archive">
+                <MainBoardLayout
+                    testId="c960a-board"
+                    orientation="white"
+                    board={(sidePx) => (
+                        <PuzzleBoard sidePx={sidePx} fen={displayFen(record.fens[index])} orientation="white" interactive={false} onMove={() => undefined}
                                      lastMove={move ? uciSquares(move) : null}/>
-                        <div className="flex justify-center gap-2">
-                            <button type="button" onClick={() => go(0)} aria-label={t('chess960.archive.first')} data-testid="c960a-first"><ChevronsLeft/></button>
-                            <button type="button" onClick={() => go(index - 1)} aria-label={t('chess960.archive.prev')} data-testid="c960a-prev"><ChevronLeft/></button>
-                            <button type="button" onClick={() => go(index + 1)} aria-label={t('chess960.archive.next')} data-testid="c960a-next"><ChevronRight/></button>
-                            <button type="button" onClick={() => go(last)} aria-label={t('chess960.archive.last')} data-testid="c960a-last"><ChevronsRight/></button>
+                    )}
+                    left={(
+                        <div className="flex flex-col gap-3 text-boxwood-light">
+                            <Link to={imported ? '/import' : '/'} className="text-sm text-amber-400 hover:underline flex items-center gap-1">
+                                <ArrowLeft size={14}/> {t(imported ? 'chess960.archive.toImports' : 'chess960.archive.toBoard')}
+                            </Link>
+                            <header className="flex items-center gap-2">
+                                <Shuffle className="text-amber-400"/>
+                                <h1 className="text-2xl font-bold text-amber-200" data-testid="c960a-title">
+                                    {meta ? t('chess960.archive.importedTitle', {site: t(`gameImport.source.${meta.source}`), white: meta.white, black: meta.black})
+                                        : t('chess960.archive.title', {id: gameId ?? ''})}
+                                </h1>
+                            </header>
+                            {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
+                            {!record && !error && <p>{t('chess960.loading')}</p>}
                         </div>
-                    </div>
-                    <div className="flex-1 min-w-0 flex flex-col gap-2 text-sm">
-                        <p className="text-amber-300" data-testid="c960a-position">{t('chess960.archive.ply', {n: index, total: last})}{record.result ? ` · ${record.result}` : ''}</p>
-                        <p className="font-mono text-xs break-words" data-testid="c960a-moves">{numberedMoves(record.sans).join(' ')}</p>
-                        {analysis && (
-                            <p data-testid="c960a-score">{t('chess960.archive.score')}: {formatScore(analysis.scores[Math.min(index, analysis.scores.length - 1)])}</p>
-                        )}
-                        <button type="button" onClick={() => void analyse()} disabled={busy || !!analysis} data-testid="c960a-analyse"
-                                className={buttonClasses('primary', 'md', 'self-start')}>
-                            {busy ? t('chess960.archive.analysing') : t('chess960.archive.analyse')}
-                        </button>
-                        {analysis && (
-                            <>
-                                <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="w-full h-24 bg-black/30 rounded" role="img"
-                                     aria-label={t('chess960.archive.curve')} data-testid="c960a-curve">
-                                    <line x1="0" y1="50" x2="100" y2="50" stroke="currentColor" strokeOpacity="0.3" strokeWidth="0.5"/>
-                                    <polyline points={points} fill="none" stroke="#fbbf24" strokeWidth="1.2" vectorEffect="non-scaling-stroke"/>
-                                </svg>
-                                {!analysis.complete && <p className="text-xs text-boxwood/70">{t('chess960.archive.partial')}</p>}
-                                {analysis.accuracy && (
-                                    <p className="text-xs" data-testid="c960a-accuracy">{t('chess960.archive.accuracy', {
-                                        white: Math.round(analysis.accuracy.white), black: Math.round(analysis.accuracy.black)})}</p>
-                                )}
-                                {swings.length > 0 && (
-                                    <ul className="text-xs" data-testid="c960a-swings">
-                                        {swings.map((swing) => (
-                                            <li key={swing.ply}>
-                                                <button type="button" className="text-amber-300 hover:underline" onClick={() => go(swing.ply + 1)}>
-                                                    {t('chess960.archive.swing', {move: record.sans[swing.ply], n: Math.floor(swing.ply / 2) + 1,
-                                                        loss: (swing.loss / 100).toFixed(1)})}
-                                                </button>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </>
-                        )}
-                    </div>
-                </div>
-            )}
-        </div>
+                    )}
+                    right={(
+                        <div className="min-w-0 text-boxwood-light flex-1 min-w-0 flex flex-col gap-2 text-sm">
+                            <div className="flex justify-center gap-2">
+                                <button type="button" onClick={() => go(0)} aria-label={t('chess960.archive.first')} data-testid="c960a-first"><ChevronsLeft/></button>
+                                <button type="button" onClick={() => go(index - 1)} aria-label={t('chess960.archive.prev')} data-testid="c960a-prev"><ChevronLeft/></button>
+                                <button type="button" onClick={() => go(index + 1)} aria-label={t('chess960.archive.next')} data-testid="c960a-next"><ChevronRight/></button>
+                                <button type="button" onClick={() => go(last)} aria-label={t('chess960.archive.last')} data-testid="c960a-last"><ChevronsRight/></button>
+                            </div>
+                            <p className="text-amber-300" data-testid="c960a-position">{t('chess960.archive.ply', {n: index, total: last})}{record.result ? ` · ${record.result}` : ''}</p>
+                            <p className="font-mono text-xs break-words" data-testid="c960a-moves">{numberedMoves(record.sans).join(' ')}</p>
+                            {analysis && (
+                                <p data-testid="c960a-score">{t('chess960.archive.score')}: {formatScore(analysis.scores[Math.min(index, analysis.scores.length - 1)])}</p>
+                            )}
+                            <button type="button" onClick={() => void analyse()} disabled={busy || !!analysis} data-testid="c960a-analyse"
+                                    className={buttonClasses('primary', 'md', 'self-start')}>
+                                {busy ? t('chess960.archive.analysing') : t('chess960.archive.analyse')}
+                            </button>
+                            {analysis && (
+                                <>
+                                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="w-full h-24 bg-black/30 rounded" role="img"
+                                         aria-label={t('chess960.archive.curve')} data-testid="c960a-curve">
+                                        <line x1="0" y1="50" x2="100" y2="50" stroke="currentColor" strokeOpacity="0.3" strokeWidth="0.5"/>
+                                        <polyline points={points} fill="none" stroke="#fbbf24" strokeWidth="1.2" vectorEffect="non-scaling-stroke"/>
+                                    </svg>
+                                    {!analysis.complete && <p className="text-xs text-boxwood/70">{t('chess960.archive.partial')}</p>}
+                                    {analysis.accuracy && (
+                                        <p className="text-xs" data-testid="c960a-accuracy">{t('chess960.archive.accuracy', {
+                                            white: Math.round(analysis.accuracy.white), black: Math.round(analysis.accuracy.black)})}</p>
+                                    )}
+                                    {swings.length > 0 && (
+                                        <ul className="text-xs" data-testid="c960a-swings">
+                                            {swings.map((swing) => (
+                                                <li key={swing.ply}>
+                                                    <button type="button" className="text-amber-300 hover:underline" onClick={() => go(swing.ply + 1)}>
+                                                        {t('chess960.archive.swing', {move: record.sans[swing.ply], n: Math.floor(swing.ply / 2) + 1,
+                                                            loss: (swing.loss / 100).toFixed(1)})}
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    )}
+                />
+            </div>
+        ) : (
+            <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="chess960-archive">
+                <Link to={imported ? '/import' : '/'} className="text-sm text-amber-400 hover:underline flex items-center gap-1">
+                    <ArrowLeft size={14}/> {t(imported ? 'chess960.archive.toImports' : 'chess960.archive.toBoard')}
+                </Link>
+                <header className="flex items-center gap-2">
+                    <Shuffle className="text-amber-400"/>
+                    <h1 className="text-2xl font-bold text-amber-200" data-testid="c960a-title">
+                        {meta ? t('chess960.archive.importedTitle', {site: t(`gameImport.source.${meta.source}`), white: meta.white, black: meta.black})
+                            : t('chess960.archive.title', {id: gameId ?? ''})}
+                    </h1>
+                </header>
+                {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
+                {!record && !error && <p>{t('chess960.loading')}</p>}
+            </div>
+        )
     );
 }

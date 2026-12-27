@@ -16,6 +16,7 @@ import {numberedMoves} from '../../services/moveNumbers';
 import {edgesFrom, followLine, repertoireApi} from '../../services/repertoire';
 import type {Repertoire, RepertoireColor, RepertoireSummary, Starter} from '../../services/repertoire';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {OpeningExplorer} from '../OpeningExplorer';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
@@ -254,33 +255,58 @@ export function RepertoireEditorPage() {
     const fresh = tokens.slice(follow.known);
 
     return (
-        <div className="w-full max-w-6xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="repertoire-editor">
-            <Link to="/repertoire" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('repertoire.title')}</Link>
-            <header className="flex flex-wrap items-center gap-2">
-                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} data-testid="repertoire-rename"
-                       placeholder={rep.starter ? t(`repertoire.starters.${rep.starter}.name`) : t('repertoire.untitled')}
-                       aria-label={t('repertoire.namePlaceholder')}
-                       className="field px-2 py-1 text-xl font-bold min-w-0 flex-1"/>
-                <button type="button" onClick={() => void rename()} disabled={busy || !name.trim() || name.trim() === rep.name} className={BUTTON}>
-                    {t('repertoire.save')}
-                </button>
-                <span className="text-sm text-boxwood/80">{t(`repertoire.colors.${rep.color}`)} · {tp('repertoire.movesCount', rep.moves.length)}</span>
-                <Link to={`/repertoire/${rep.id}/drill`} data-testid="repertoire-drill-link"
-                      className={buttonClasses('primary', 'md')}>{t('repertoire.drill.open')}</Link>
-                <button type="button" onClick={() => void removeAll()} disabled={busy} data-testid="repertoire-delete" className={`${BUTTON} text-rose-300`}>
-                    <Trash2 size={14}/> {t('repertoire.delete')}
-                </button>
-            </header>
-            {rep.starter && <p className="text-sm text-boxwood/85">{t(`repertoire.starters.${rep.starter}.intro`)}</p>}
-            <ReservedSlot>
-                {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
-                {notice && <p className="text-sm text-emerald-300" data-testid="repertoire-notice">{notice}</p>}
-            </ReservedSlot>
+        // The tree is built on the main board, as a game is played (task 48.40): the repertoire, the explorer and the PGN
+        // import on the left, the line, the moves here and the current move on the right between the player bars.
+        <MainBoardLayout
+            testId="repertoire-editor"
+            orientation={rep.color}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={position.fen} orientation={rep.color} interactive onMove={play} lastMove={position.last}
+                             arrows={children.map((m) => ({...uciSquares(m.uci), color: m.mine ? 'green' as const : 'blue' as const}))}/>
+            )}
+            left={(
+                <div className="flex flex-col gap-4 text-boxwood-light">
+                    <Link to="/repertoire" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('repertoire.title')}</Link>
+                    <header className="flex flex-wrap items-center gap-2">
+                        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} data-testid="repertoire-rename"
+                               placeholder={rep.starter ? t(`repertoire.starters.${rep.starter}.name`) : t('repertoire.untitled')}
+                               aria-label={t('repertoire.namePlaceholder')}
+                               className="field px-2 py-1 text-xl font-bold min-w-0 flex-1"/>
+                        <button type="button" onClick={() => void rename()} disabled={busy || !name.trim() || name.trim() === rep.name} className={BUTTON}>
+                            {t('repertoire.save')}
+                        </button>
+                        <span className="text-sm text-boxwood/80">{t(`repertoire.colors.${rep.color}`)} · {tp('repertoire.movesCount', rep.moves.length)}</span>
+                        <Link to={`/repertoire/${rep.id}/drill`} data-testid="repertoire-drill-link"
+                              className={buttonClasses('primary', 'md')}>{t('repertoire.drill.open')}</Link>
+                        <button type="button" onClick={() => void removeAll()} disabled={busy} data-testid="repertoire-delete" className={`${BUTTON} text-rose-300`}>
+                            <Trash2 size={14}/> {t('repertoire.delete')}
+                        </button>
+                    </header>
+                    {rep.starter && <p className="text-sm text-boxwood/85">{t(`repertoire.starters.${rep.starter}.intro`)}</p>}
+                    <ReservedSlot>
+                        {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
+                        {notice && <p className="text-sm text-emerald-300" data-testid="repertoire-notice">{notice}</p>}
+                    </ReservedSlot>
+                    <OpeningExplorer moves={line} onPlay={play}/>
+                    {line.length > 0 && (
+                        <Link to={`/library?moves=${encodeURIComponent(line.join(' '))}`} data-testid="repertoire-library-link"
+                              className="self-start text-sm text-amber-300 hover:underline">{t('repertoire.libraryGames')}</Link>
+                    )}
 
-            <div className="flex flex-col lg:flex-row gap-5 items-start">
-                <div className="w-full max-w-[560px] flex flex-col gap-2">
-                    <PuzzleBoard fen={position.fen} orientation={rep.color} interactive onMove={play} lastMove={position.last}
-                                 arrows={children.map((m) => ({...uciSquares(m.uci), color: m.mine ? 'green' as const : 'blue' as const}))}/>
+                    <section className="bg-black/30 rounded-lg p-3 flex flex-col gap-2 text-sm">
+                        <h3 className="font-bold text-amber-200">{t('repertoire.importPgn')}</h3>
+                        <p className="text-xs text-boxwood/70">{t('repertoire.importHint')}</p>
+                        <textarea value={pgn} onChange={(e) => setPgn(e.target.value)} rows={4} data-testid="repertoire-pgn"
+                                  aria-label={t('repertoire.importPgn')} className="field p-2 font-mono text-xs"/>
+                        <button type="button" onClick={() => void importPgn()} disabled={busy || !pgn.trim()} data-testid="repertoire-import"
+                                className={buttonClasses('primary', 'md', 'self-start')}>
+                            {t('repertoire.import')}
+                        </button>
+                    </section>
+                </div>
+            )}
+            right={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
                     <div className="flex flex-wrap gap-2 text-sm">
                         <button type="button" onClick={() => setLine((list) => list.slice(0, -1))} disabled={line.length === 0} className={BUTTON}>
                             <Undo2 size={14}/> {t('repertoire.back')}
@@ -303,9 +329,6 @@ export function RepertoireEditorPage() {
                             {tp('repertoire.addNew', fresh.length)}
                         </button>
                     )}
-                </div>
-
-                <div className="flex-1 w-full min-w-0 flex flex-col gap-3">
                     <section className="bg-black/30 rounded-lg p-3 flex flex-col gap-2 text-sm" data-testid="repertoire-moves">
                         <h3 className="font-bold text-amber-200">{t('repertoire.movesHere')}</h3>
                         {!inTree && <p className="text-boxwood/70">{t('repertoire.outOfTree')}</p>}
@@ -336,25 +359,8 @@ export function RepertoireEditorPage() {
                             </div>
                         </section>
                     )}
-
-                    <OpeningExplorer moves={line} onPlay={play}/>
-                    {line.length > 0 && (
-                        <Link to={`/library?moves=${encodeURIComponent(line.join(' '))}`} data-testid="repertoire-library-link"
-                              className="self-start text-sm text-amber-300 hover:underline">{t('repertoire.libraryGames')}</Link>
-                    )}
-
-                    <section className="bg-black/30 rounded-lg p-3 flex flex-col gap-2 text-sm">
-                        <h3 className="font-bold text-amber-200">{t('repertoire.importPgn')}</h3>
-                        <p className="text-xs text-boxwood/70">{t('repertoire.importHint')}</p>
-                        <textarea value={pgn} onChange={(e) => setPgn(e.target.value)} rows={4} data-testid="repertoire-pgn"
-                                  aria-label={t('repertoire.importPgn')} className="field p-2 font-mono text-xs"/>
-                        <button type="button" onClick={() => void importPgn()} disabled={busy || !pgn.trim()} data-testid="repertoire-import"
-                                className={buttonClasses('primary', 'md', 'self-start')}>
-                            {t('repertoire.import')}
-                        </button>
-                    </section>
                 </div>
-            </div>
-        </div>
+            )}
+        />
     );
 }
