@@ -1814,6 +1814,28 @@ What it shows:
 Next step of 54.6 (stage 1 continued, no cost): the disk-based or two-pass count for one whole month, run at the lowest
 priority, then the decision on depth and threshold from its size. Stage 2 stays with the owner.
 
+### Chess960: one whole month measured (task 54.7, 27.12.2026)
+
+The same count over the whole `lichess_db_chess960_rated_2026-11.pgn.zst` (125 MB) with `--variant chess960`. Each
+game starts from its FEN header, and all start positions share one table. 1 position in 4 was kept by key.
+
+| Games | Skipped | Speed, games/s | Cap 30, all moves | Cap 30, moves seen ≥ 5 times | ≥ 10 | ≥ 50 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 101,662 | 3,496 | 2,141 | 64 MB | 0.8 MB | 0.4 MB | < 0.1 MB |
+| 202,789 | 7,203 | 2,566 | 126 MB | 1.8 MB | 0.9 MB | 0.1 MB |
+| 354,492 (the month) | 13,294 | 2,945 | 217 MB | 3.4 MB | 1.7 MB | 0.3 MB |
+
+What it shows:
+- A month takes 2 minutes on 6 cores. All 30.6 million games of the dump are ≈86 such months: about 3 hours on 6 cores
+  or ≈17 core-hours, which the current server can do at the lowest priority.
+- About 3.6% of games do not count, mostly BOT accounts.
+- Every start position occurs within a month: about 370 games each. So below the first few plies the games spread
+  out, and pruning keeps few positions (21 thousand at ≥ 5 in a month).
+- Unpruned, the whole dump would be ≈19 GB. Pruned at ≥ 5 it would be at most ≈300 MB if the growth stays
+  proportional (it can only be less: repeated starts make it sublinear). That fits the server.
+- A month counted in memory unsampled is ≈10 million cells, about 1 GB, so it fits on its own. Merging all the months
+  still needs the disk-based count of 54.6, because moves seen a few times in each month add up to frequent ones.
+
 ## Sign-in with Lichess: mini-spec (task 55.1)
 
 The owner's condition (27.12.2026): add it if it brings players; task 55.4 measures that. This mini-spec (STANDARD.md,

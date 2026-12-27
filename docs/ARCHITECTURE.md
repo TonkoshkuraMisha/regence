@@ -751,7 +751,7 @@ For each section: what it does → files → where the data comes from → how i
   **The explorer** (`opening_explorer.py`) — moves from a position with statistics and masters' games: the archive and
   the public library collections; a duplicate (the same surnames and year) is shown once — as a library game. A library
   example carries its structure and theme marks (27.5); the client links them to `/library?structure=` / `?theme=`.
-  **What people play** (task 54.6, stage 1 - measured, not shown yet): `people_stats.py` holds the rules of an
+  **What people play** (tasks 54.6 and 54.7 for Chess960, stage 1 - measured, not shown yet): `people_stats.py` holds the rules of an
   aggregate "position → move → games by rating band and speed, and their results" over the Lichess open database (CC0),
   never storing raw games; `scripts/measure_people_stats.py` streams the head of one monthly dump and reports the speed
   and the size at several depths and prunings (figures: `docs/RESEARCH.md`, "What people play: one month measured").
