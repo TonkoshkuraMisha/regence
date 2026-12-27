@@ -157,6 +157,7 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `data/puzzles/defense_drills.csv.gz` | Defence exercises | `scripts/dev/build_defense_drills.py` |
 | `data/drills/seeds.json` | Verified positions for the generator exercises | `scripts/dev/build_drill_seeds.py` |
 | `src/services/data/openings.tsv` | Opening table (CC0) | `scripts/build_openings.py` |
+| `frontend/src/content/openingNamesUk.json` | Ukrainian translations of the opening names' parts (task 54.4) | by hand; `openingNames.test.tsx` checks every name of `openings.tsv` |
 | `src/services/data/level_exams.json` | Level exams of the Grand Course | `scripts/build_level_exams.py` (strategy branch: quiet moves from library games; rest: puzzles) |
 | `src/services/bots/books/*.json` (22) | Bot opening books from masters' games | `scripts/build_opening_books.py`, `build_master_books.py` |
 | `src/services/bots/calibration.json` | Measured bot strength | `scripts/calibrate_bots.py` |
@@ -752,7 +753,10 @@ For each section: what it does → files → where the data comes from → how i
 ### 4.11. Openings
 
 - **The opening table** (`openings.py`, data `openings.tsv`): an opening is identified by the position, so transpositions
-  are recognised. **The position index** (`position_index.py`): the first 30 plies of every finished game — into
+  are recognised. The server sends the table's English names; the client shows them in the reader's language
+  (`frontend/src/i18n/openingNames.ts`, task 54.4): a name splits at ": " and ", " into parts, each part comes from a
+  per-language dictionary (`content/openingNamesUk.json`, a lazily loaded chunk), and a name with an unknown part stays
+  English whole; a test holds every name of the table to a full translation. **The position index** (`position_index.py`): the first 30 plies of every finished game — into
   `position_stats` and `position_games`; library games — only into `position_library_games` (examples, no statistics).
   **The explorer** (`opening_explorer.py`) — moves from a position with statistics and masters' games: the archive and
   the public library collections; a duplicate (the same surnames and year) is shown once — as a library game. A library

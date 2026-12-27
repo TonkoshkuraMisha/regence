@@ -3,13 +3,14 @@
 // wins), the opening name and master games from the archive and the library (a library game leads to the library and is marked
 // "in the library" or "with explanations"). Structures and tactical themes of those library games (task 27.5) are links to
 // the library search with that mark (/library?structure= / ?theme=). Data is services/openingExplorer.ts (exploreOpening,
-// the server response for a list of moves; libraryMarks). Used in "Tools" (/tools), in the game viewer (GameViewer) and in the repertoire section.
+// the server response for a list of moves; libraryMarks); the names in the reader's language - i18n/openingNames.ts (task 54.4). Used in "Tools" (/tools), in the game viewer (GameViewer) and in the repertoire section.
 
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {BookOpen} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
+import {useOpeningName} from '../i18n/openingNames';
 import {errorMessage} from '../services/apiErrors';
 import {exploreOpening, libraryMarks, shares} from '../services/openingExplorer';
 import type {ExplorerResult} from '../services/openingExplorer';
@@ -27,6 +28,7 @@ interface Props {
  */
 export function OpeningExplorer({moves, onPlay}: Props) {
     const {t} = useI18n();
+    const openingName = useOpeningName();
     const [data, setData] = useState<ExplorerResult | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const key = moves.join(' ');
@@ -54,7 +56,7 @@ export function OpeningExplorer({moves, onPlay}: Props) {
             {data && (
                 <>
                     <p className="text-amber-300" data-testid="explorer-opening">
-                        {data.opening ? `${data.opening.eco} · ${data.opening.name}` : t('explorer.noName')}
+                        {data.opening ? `${data.opening.eco} · ${openingName(data.opening.name)}` : t('explorer.noName')}
                     </p>
                     {data.moves.length === 0 ? (
                         <p className="text-boxwood/70" data-testid="explorer-empty">{t('explorer.noGames')}</p>
@@ -74,9 +76,9 @@ export function OpeningExplorer({moves, onPlay}: Props) {
                                         <tr key={m.uci} className="align-middle">
                                             <td className="py-0.5">
                                                 {onPlay
-                                                    ? <button type="button" onClick={() => onPlay(m.uci)} title={m.opening?.name}
+                                                    ? <button type="button" onClick={() => onPlay(m.uci)} title={m.opening ? openingName(m.opening.name) : undefined}
                                                               className="font-mono font-bold text-amber-200 hover:underline">{m.san}</button>
-                                                    : <span className="font-mono font-bold" title={m.opening?.name}>{m.san}</span>}
+                                                    : <span className="font-mono font-bold" title={m.opening ? openingName(m.opening.name) : undefined}>{m.san}</span>}
                                             </td>
                                             <td className="text-right pr-2 font-mono text-boxwood/80">{m.games}</td>
                                             <td className="w-1/2">

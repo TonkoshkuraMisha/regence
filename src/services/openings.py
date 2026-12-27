@@ -4,7 +4,8 @@ Opening detection (task 16.1): one table instead of two copies of hard-coded pre
 Data - src/services/data/openings.tsv (built by scripts/build_openings.py from the open lichess set, CC0).
 
 The opening is determined by position: we walk the game's moves and remember the last position that is in the table - this way
-transpositions are recognised too. The names are English proper nouns from the set (like player names), not translated.
+transpositions are recognised too. The server keeps and sends the set's English names, the original; the client shows them in
+the reader's language from its own dictionary of name parts (frontend/src/i18n/openingNames.ts, task 54.4).
 
 The table (3865 rows as of 17.11.2026; columns eco, name, epd, uci) is read from disk once per process and stays in
 memory. A position is compared by EPD: piece placement, side to move, castling rights and the en passant square.
