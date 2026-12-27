@@ -19,6 +19,11 @@ from src.services import puzzle_stats
 from src.services.defense_drills import import_drills, read_drills
 from src.services.puzzle_import import ENDGAME, EXTRA, GENERATED_SOURCE, import_rows, read_subset, retag_outdated
 
+# Puzzles re-tagged per deploy at most (about 3.5 minutes of one core at 4.3 ms a puzzle): with the full open database
+# (6.2 million puzzles, task 54.2) a TAG_VERSION bump would cost ~7 CPU hours beside the live site. The rest is
+# re-tagged by the following deploys or at once by scripts/import_lichess_puzzles.py --retag, at the lowest priority.
+RETAG_AT_DEPLOY = 50_000
+
 
 async def main() -> None:
     """Loads the puzzle selection and defence drills into the DB at deployment."""
@@ -36,7 +41,7 @@ async def main() -> None:
         if ENDGAME.exists() and not args.limit:  # our own endgame technique (scripts/dev/build_endgame_puzzles.py)
             own_added, own_skipped = await import_rows(db, read_subset(ENDGAME), GENERATED_SOURCE, refresh_summary=False)
             added, skipped = added + own_added, skipped + own_skipped
-        retagged = await retag_outdated(db, refresh_summary=False)
+        retagged = await retag_outdated(db, refresh_summary=False, limit=RETAG_AT_DEPLOY)
         # One rebuild after all steps (task 54.2): a step that changed something emptied the summary, and so may have
         # an interrupted earlier run or the first deploy after the summary's migration.
         if await puzzle_stats.is_empty(db):

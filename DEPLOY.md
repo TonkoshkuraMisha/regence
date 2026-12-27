@@ -239,6 +239,26 @@ Migrations are applied automatically by the `migrate` service before `api` and `
 import (`puzzles`) runs after it, beside the started site: `docker compose ps -a puzzles` shows `Exited (0)` when it
 succeeded; on another code read `docker compose logs puzzles`, fix the cause and rerun `docker compose up -d puzzles`.
 
+### The full open puzzle database (task 54.2)
+
+The deploy loads only the shipped subset (27 thousand puzzles) and re-tags at most `RETAG_AT_DEPLOY` puzzles
+(`scripts/import_puzzles.py`). The full open database (≈6.2 million puzzles, CC0) is loaded by hand, once, at the
+lowest priority: tagging costs ≈4.3 ms of one core per puzzle, so the whole dump takes hours. The load is idempotent and
+resumable, so an interrupted run is simply started again.
+
+    cd /opt/regence
+    mkdir -p data/lichess && curl -o data/lichess/lichess_db_puzzle.csv.zst https://database.lichess.org/lichess_db_puzzle.csv.zst
+    # how many rows pass the quality floor (no database):
+    docker compose run --rm -v "$PWD/data/lichess:/dump:ro" puzzles \
+        python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst --count
+    # the load (beside the live site; nice keeps it behind the API and the engines):
+    docker compose run --rm -d -v "$PWD/data/lichess:/dump:ro" puzzles \
+        nice -n 19 python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst
+
+The catalogue summary is rebuilt at the end (≈1 minute at 6 million). The API processes pick up the new counts at
+their next restart, which is the next deploy. After a `TAG_VERSION` bump, every deploy re-tags its share; to re-tag
+all at once instead, run `... nice -n 19 python -m scripts.import_lichess_puzzles --retag` the same way.
+
 > The release from sprint 7 changes the token format: all users will log in again once.
 
 > **Rename michess → regence (2026-11-19).** In `.env.example` the database and its user are now `regence_db` /
