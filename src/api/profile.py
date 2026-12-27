@@ -42,7 +42,7 @@ from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit, section_limit
 from src.api.route_params import RowId
-from src.api.ws_protocol import TICKET_MAX_CHARS, BaseTimeMs, IncrementMs, LobbyRating
+from src.api.ws_protocol import TICKET_MAX_CHARS, TICKET_PATTERN, BaseTimeMs, IncrementMs, LobbyRating
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
@@ -472,7 +472,7 @@ async def accept_challenge_http(
 
 @router.post("/matchmaking/accept-ticket/{ticket}", response_model=None)
 async def accept_ticket_http(
-        ticket: Annotated[str, Path(min_length=1, max_length=TICKET_MAX_CHARS)],
+        ticket: Annotated[str, Path(min_length=1, max_length=TICKET_MAX_CHARS, pattern=TICKET_PATTERN)],
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
 ) -> JsonObject:

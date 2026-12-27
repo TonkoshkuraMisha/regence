@@ -129,6 +129,8 @@ async def test_a_hidden_childs_challenge_is_accepted_by_a_ticket_new_with_every_
     (second,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(stranger)).json()
     assert first["ticket"] != second["ticket"]
 
+    odd = client.post("/api/v1/profile/matchmaking/accept-ticket/%C3%A9t%C3%A9", headers=auth(stranger))
+    assert odd.status_code == 422                       # not a ticket's alphabet: refused, never a 500 (compare_digest)
     stale = client.post(f"/api/v1/profile/matchmaking/accept-ticket/{first['ticket']}", headers=auth(stranger))
     assert (stale.status_code, stale.json()["detail"]["code"]) == (404, "challenge_gone")
     started = client.post(f"/api/v1/profile/matchmaking/accept-ticket/{second['ticket']}", headers=auth(stranger))

@@ -163,9 +163,10 @@ async def test_accept_challenge_by_ticket_is_one_handle_and_bounded(duo):
     socket = await _run(white, [
         {"action": "accept_challenge", "ticket": "0" * 24, "target_user_id": black.id},   # two handles
         {"action": "accept_challenge", "ticket": "0" * 65},                               # past TICKET_MAX_CHARS
+        {"action": "accept_challenge", "ticket": "\u0436" * 24},                         # not hex (compare_digest)
         {"action": "accept_challenge", "ticket": "0" * 24},                               # no such challenge
     ])
-    assert socket.codes() == ["invalid_message", "invalid_message", "challenge_gone"]
+    assert socket.codes() == ["invalid_message", "invalid_message", "invalid_message", "challenge_gone"]
 
 
 async def test_invite_creation_and_acceptance_errors(duo):
