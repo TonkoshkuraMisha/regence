@@ -142,8 +142,13 @@ their sessions with the same factory; Celery tasks open their own with autoflush
 | Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
 | Long-lived sign-in | `refresh:<hash>` | `auth_sessions.py` |
 | Fair-play game sessions (ladder, tournament) and engine requests during a game | `fairplay:*` keys, ladder sessions | `fair_play.py`, `ladder.py` |
-| Position evaluation cache, endgame tablebase responses, the player's active puzzle, review rooms | — | `move_check.py`, `tablebase.py`, `puzzles.py`, `study_room.py` |
+| Position evaluation cache, the player's active puzzle, review rooms (at most `ROOMS_PER_HOST` per host, list `study:host:{id}`), mini-game rooms (at most `ROOMS_PER_USER`, list `minigame:rooms:{id}`; task 39.202) | — | `move_check.py`, `puzzles.py`, `study_room.py`, `mini_game_rooms.py` |
 | Request rate limits | — | `rate_limit.py` |
+
+Endgame tablebase answers are cached in each API process's memory, at most `CACHE_MAX_ENTRIES` positions (`tablebase.py`,
+task 39.202: in Redis they stayed 30 days per position a player sent). Every Redis write in `src/` names what ends its
+key and what bounds how many there are in `src/core/redis_key_bounds.py`; the guard `tests/test_redis_key_bounds.py`
+fails on a write without an entry (task 39.202, external review 27.12).
 
 A game is written to the database as it is played (`sync_authoritative_state_to_db`) and finally when it ends; if the
 state in Redis is lost, it is restored from the database (`_recover_state_from_db`). Long-lived sign-in sessions are not
