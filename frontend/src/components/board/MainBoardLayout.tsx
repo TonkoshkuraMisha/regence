@@ -7,8 +7,11 @@
 // the page's controls between them (a replayed game - a classic, a master's game - names its players instead). Below the wide layout (WIDE_LAYOUT_QUERY) the board goes first, the bars stand above
 // and below it at its width, and the panels follow, as in a game. While mounted the shell holds the window's height for
 // the board (nav/singleScreen.ts). The page draws the board itself through `board(sidePx)` - PuzzleBoard with sidePx,
-// which takes the main board's look - and keeps every rule of right and wrong.
+// which takes the main board's look - and keeps every rule of right and wrong. A page that hosts games of its own (the
+// trainers' page) gives the top of the left column once through MainBoardColumn - the way back, the title, the rules -
+// and every game it hosts adds its own part under it.
 
+import {createContext, useContext} from 'react';
 import type {ReactNode} from 'react';
 import {useI18n} from '../../i18n';
 import {useMainBoardSide} from '../chessboard/hooks/useMainBoardSide';
@@ -17,6 +20,14 @@ import {WIDE_LAYOUT_QUERY} from '../chessboard/boardUtils';
 import {BoardResizeCorner} from '../chessboard/BoardResizeCorner';
 import {PlayerInfoBar} from '../chessboard/PlayerInfoBar';
 import {useClaimSingleScreen} from '../nav/singleScreen';
+
+/** The top of the left column a hosting page gives every game it hosts (see the file header); none by default. */
+const ColumnContext = createContext<ReactNode>(null);
+
+/** A hosting page's part of the left column for the shells inside it. */
+export function MainBoardColumn({content, children}: {content: ReactNode; children: ReactNode}) {
+    return <ColumnContext.Provider value={content}>{children}</ColumnContext.Provider>;
+}
 
 /** No player behind a bar: the bar shows its label only. */
 const NOBODY = {username: '', rating: ''};
@@ -41,6 +52,7 @@ const PANEL_CLASS = 'w-full xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy f
 /** The main board shell (see the file header). */
 export function MainBoardLayout({orientation, left, right, board, players, testId}: MainBoardLayoutProps) {
     const {t} = useI18n();
+    const hosted = useContext(ColumnContext);
     useClaimSingleScreen();
     const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
     const {sidePx, measureRef, isResizing, onResizePointerDown, onResizeDoubleClick} = useMainBoardSide();
@@ -60,6 +72,7 @@ export function MainBoardLayout({orientation, left, right, board, players, testI
              className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
             <div data-testid="main-board-left"
                  className={`${PANEL_CLASS} xl:w-[400px] 2xl:w-[440px] order-2 xl:order-1 xl:overflow-y-auto`}>
+                {hosted}
                 {left}
             </div>
 

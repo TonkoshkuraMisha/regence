@@ -10,6 +10,7 @@ import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
 import {libraryApi} from '../../services/library';
 import type {StructureCode, StructureQuestion} from '../../services/library';
@@ -70,48 +71,58 @@ export function StructureQuiz({seed, onFinish, variant = 'name'}: Props) {
     const option = (code: StructureCode) => (variant === 'plan' ? t(`structurePlans.${code}`) : name(code));
 
     return (
-        <div className="flex flex-col gap-3" data-testid="structure-quiz">
-            <div className="flex flex-wrap items-baseline gap-3">
-                <span className="font-bold text-amber-200">{t('trainers.calc.question', {n: index + 1, total: questions.length})}</span>
-                <span className="text-sm" data-testid="quiz-score">{t('trainers.coord.score', {score: score.correct, mistakes: score.wrong})}</span>
-            </div>
-            <p className="text-lg">{t(variant === 'plan' ? 'trainers.planPrompt' : 'trainers.structurePrompt')}</p>
-            <div className="w-full max-w-[420px]">
-                <PuzzleBoard fen={explorer.fen ?? quiz.fen} orientation="white" interactive={Boolean(picked)} sound={false}
+        <MainBoardLayout
+            testId="structure-quiz"
+            orientation="white"
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={explorer.fen ?? quiz.fen} orientation="white" interactive={Boolean(picked)} sound={false}
                              lastMove={explorer.lastMove}
                              onMove={(uci) => {
-                                 if (explorer.active) explorer.play(uci);
-                                 else explorer.start(quiz.fen, [uci]);
+                             if (explorer.active) explorer.play(uci);
+                             else explorer.start(quiz.fen, [uci]);
                              }}/>
-                <ExplorerControls explorer={explorer}/>
-            </div>
-            <div className={`grid gap-2 ${variant === 'plan' ? '' : 'sm:grid-cols-2'}`}>
-                {quiz.options.map((code) => {
-                    const tone = !picked ? 'bg-black/40 border-amber-800/60 hover:border-amber-400'
-                        : code === quiz.answer ? 'bg-emerald-800 border-emerald-400' : code === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
-                    return (
-                        <button key={code} type="button" onClick={() => answer(code)} data-testid={`quiz-option-${code}`}
-                                className={`px-3 py-2 rounded-lg border text-left ${variant === 'plan' ? 'text-sm' : 'font-bold'} ${tone}`}>
-                            <AnswerMark verdict={verdictOf(code, quiz.answer, picked)}/>{option(code)}
-                        </button>
-                    );
-                })}
-            </div>
-            {picked && variant === 'plan' && (
-                <p className="text-sm text-amber-200" data-testid="plan-verdict">{t('trainers.planVerdict', {name: name(quiz.answer)})}</p>
             )}
-            {picked && (
-                <div className="flex flex-wrap items-center gap-3">
-                    <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg')}>
-                        {t(index + 1 >= questions.length ? 'trainers.memory.finish' : 'trainers.memory.next')}
-                    </button>
-                    {quiz.game_id !== null && (
-                        <Link to={`/library/game/${quiz.game_id}`} className="text-sm text-amber-300 hover:underline" data-testid="structure-game-link">
-                            {t('trainers.structureGame')}
-                        </Link>
+            left={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <div className="flex flex-wrap items-baseline gap-3">
+                        <span className="font-bold text-amber-200">{t('trainers.calc.question', {n: index + 1, total: questions.length})}</span>
+                        <span className="text-sm" data-testid="quiz-score">{t('trainers.coord.score', {score: score.correct, mistakes: score.wrong})}</span>
+                    </div>
+                    <p className="text-lg">{t(variant === 'plan' ? 'trainers.planPrompt' : 'trainers.structurePrompt')}</p>
+                </div>
+            )}
+            right={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <ExplorerControls explorer={explorer}/>
+                    <div className={`grid gap-2 ${variant === 'plan' ? '' : 'sm:grid-cols-2'}`}>
+                        {quiz.options.map((code) => {
+                            const tone = !picked ? 'bg-black/40 border-amber-800/60 hover:border-amber-400'
+                                : code === quiz.answer ? 'bg-emerald-800 border-emerald-400' : code === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
+                            return (
+                                <button key={code} type="button" onClick={() => answer(code)} data-testid={`quiz-option-${code}`}
+                                        className={`px-3 py-2 rounded-lg border text-left ${variant === 'plan' ? 'text-sm' : 'font-bold'} ${tone}`}>
+                                    <AnswerMark verdict={verdictOf(code, quiz.answer, picked)}/>{option(code)}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {picked && variant === 'plan' && (
+                        <p className="text-sm text-amber-200" data-testid="plan-verdict">{t('trainers.planVerdict', {name: name(quiz.answer)})}</p>
+                    )}
+                    {picked && (
+                        <div className="flex flex-wrap items-center gap-3">
+                            <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg')}>
+                                {t(index + 1 >= questions.length ? 'trainers.memory.finish' : 'trainers.memory.next')}
+                            </button>
+                            {quiz.game_id !== null && (
+                                <Link to={`/library/game/${quiz.game_id}`} className="text-sm text-amber-300 hover:underline" data-testid="structure-game-link">
+                                    {t('trainers.structureGame')}
+                                </Link>
+                            )}
+                        </div>
                     )}
                 </div>
             )}
-        </div>
+        />
     );
 }
