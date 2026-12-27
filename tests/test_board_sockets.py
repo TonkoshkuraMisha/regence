@@ -203,3 +203,38 @@ async def test_the_board_action_through_the_socket(client, monkeypatch):
             refused = ws.receive_json()
         assert refused["code"] == "invalid_message"
         assert await manager.is_at_board(901)
+
+
+async def test_a_board_closed_with_the_last_tab_is_left_even_if_a_plain_tab_opens_within_the_grace(manager, heard,
+                                                                                                    monkeypatch):
+    """External review 27.12 (task 39.205): the last socket's close judged the leave with "any new socket is back", so a
+    player who closed the board tab and opened their profile within BOARD_GRACE_S was never shown as gone - no
+    opponent_disconnected, no claim window, the lobby challenge stayed. For a client that announces its boards only a
+    board is back."""
+    monkeypatch.setattr(cm, "BOARD_GRACE_S", 0.2)
+    board = _Socket()
+    await manager.connect(board, 7, announces_boards=True)
+    await manager.set_board(board, 7, True)
+    heard.clear()
+
+    leaving = asyncio.create_task(manager.disconnect(7, board))     # the only tab, a board, is closed
+    await asyncio.sleep(0.05)
+    await manager.connect(_Socket(), 7, announces_boards=True)      # the profile opens within the grace
+    await leaving
+
+    assert heard == LEFT
+
+
+async def test_an_old_client_closing_its_last_socket_is_still_back_on_any_new_socket(manager, heard, monkeypatch):
+    """The old rule stays for a client that never says "board": its new socket within the grace is back."""
+    monkeypatch.setattr(cm, "BOARD_GRACE_S", 0.2)
+    old = _Socket()
+    await manager.connect(old, 7)
+    heard.clear()
+
+    leaving = asyncio.create_task(manager.disconnect(7, old))
+    await asyncio.sleep(0.05)
+    await manager.connect(_Socket(), 7)                               # a reload of the old client
+    await leaving
+
+    assert "left" not in heard
