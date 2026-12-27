@@ -3,7 +3,9 @@
 No engine for the position of one's own correspondence game (task 48.37, owner decision of 26.12.2026): the engine routes
 refuse the current position of a correspondence game or a simul board the player is playing (409
 engine_locked_correspondence) and answer every other position - another position, a finished game, a guest, another
-player's game - however the position is sent, and with Redis down; unreadable games refuse (503). The pure rules: a
+player's game - however the position is sent, and with Redis down; unreadable games refuse (503). A game in a book
+position (the start or a position of the openings table) locks nothing (task 39.193, owner decision of 27.12.2026), so
+the route tests use a game off the book. The pure rules: a
 position matches by the placement of its pieces, whatever its side, castling, en passant or counters say; every
 guarded route reads its position or is a whole-game route.
 """
@@ -299,7 +301,8 @@ async def test_a_new_correspondence_game_leaves_the_bot_and_the_explorer_open(cl
     assert await correspondence.active_positions(db_session, test_user_1.id) == [chess.STARTING_FEN]
     bot = client.post("/api/v1/bots/move", json={"bot_id": "philidor", "fen": chess.STARTING_FEN},
                       headers=auth(token_user_1))
-    assert bot.status_code != 409, bot.json()
+    assert bot.status_code < 500, bot.json()
+    assert bot.json().get("detail", {}).get("code") != LOCKED
     for moves in ([], BOOK_LINE):
         explorer = client.post("/api/v1/analysis/opening-explorer", json={"moves": moves}, headers=auth(token_user_1))
         assert explorer.status_code == 200, moves

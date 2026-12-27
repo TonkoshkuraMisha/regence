@@ -257,7 +257,8 @@ async def _guard(request: Request, db: AsyncSession) -> None:
 async def _forbid_correspondence_position(request: Request, db: AsyncSession, requester_id: int) -> None:
     """
     409 engine_locked_correspondence when the request asks about the current position of a correspondence game or a
-    simul board the requester is playing (task 48.37). Only routes of POSITIONS_OF_ROUTE are checked; the player's
+    simul board the requester is playing (task 48.37), unless that position is in the opening book (task 39.193).
+    Only routes of POSITIONS_OF_ROUTE are checked; the player's
     positions are read then - most players have none, and the body is not even parsed; the body is parsed and replayed
     in a worker thread (CPU work, up to a few hundred moves). The body was already read by FastAPI for the route's
     model: request.body() returns its cached bytes. A database failure here refuses with engine_check_unavailable

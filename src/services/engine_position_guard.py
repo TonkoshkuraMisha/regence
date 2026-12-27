@@ -30,8 +30,8 @@ candidate move are open, as any other position is.
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable, Iterable
-from functools import lru_cache
 
 import chess
 from pydantic import TypeAdapter, ValidationError
@@ -60,12 +60,27 @@ def position_key(board: chess.Board) -> str:
 type _LineTree = dict[str, _LineTree]
 
 
-@lru_cache(maxsize=1)
+_book: frozenset[str] | None = None
+# One build per process: right after a deploy many players' first engine requests arrive together, and each building the
+# book in its own worker thread would hold the GIL that much longer (the independent review of 39.193).
+_book_lock = threading.Lock()
+
+
 def book_position_keys() -> frozenset[str]:
     """The keys of the opening book: the start and every position along every line of the openings table (7,980
-    placements from 3,865 lines on 27.12.2026). Built once per process from a tree of the lines' shared beginnings, so
-    each position is replayed once (about 8,000 moves, a few tenths of a second); the first call is CPU work like the
-    rest of the guard and runs in its worker thread (positions_match)."""
+    placements from 3,865 lines on 27.12.2026). Built once per process, under _book_lock; the first call is CPU work like
+    the rest of the guard and runs in its worker thread (positions_match)."""
+    global _book
+    if _book is None:
+        with _book_lock:
+            if _book is None:
+                _book = _build_book()
+    return _book
+
+
+def _build_book() -> frozenset[str]:
+    """The book from a tree of the table lines' shared beginnings, so each position is replayed once (about 8,000
+    moves, a few tenths of a second)."""
     tree: _LineTree = {}
     for line in openings.lines().values():
         node = tree
