@@ -46,7 +46,8 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    `tests/test_route_int_bounds.py` fails on an integer path or query parameter or request-body field without an upper
    bound, tasks 39.93 and 39.95), the request rate limit
    (`src/api/rate_limit.py`; every route has one - a section's default `section_limit` sits on its router, and
-   `tests/test_route_limits.py` fails on a route without a limit or a named reason, task 43.12) and, if the endpoint returns an evaluation or an engine move, the fair play rule
+   `tests/test_route_limits.py` fails on a route without a limit or a named reason, task 43.12; a guest is counted by
+   `limit_address` - an IPv6 address by its /64 network, task 39.215) and, if the endpoint returns an evaluation or an engine move, the fair play rule
    (`src/api/fair_play.py`).
 3. The route calls a service from `src/services/`; the service reads and writes the database through the models in
    `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a
@@ -133,13 +134,13 @@ their sessions with the same factory; Celery tasks open their own with autoflush
 | What | Keys | Who writes |
 |---|---|---|
 | State of a game in progress: position, clocks, version, draw offer, berserk, lag quota spent | `game:{id}:state`, `game:{id}:commands`, `game:{id}:moves` | `game_state.py` |
-| Which games are in progress and the nearest deadline of each (flag, no-show, abandoned game) | `active_games`, `game_deadlines`, `games:pending_finish`, `games:db_sync_pending` (a `games` row lagging behind Redis, caught up by the leader — task 35.1), `server:heartbeat_ms` and `server:outage_compensation` (an outage moves running clocks forward — task 35.2), `user:{id}:current_game` | `game_state.py` |
+| Which games are in progress and the nearest deadline of each (flag, no-show, abandoned game) | `active_games`, `game_deadlines`, `games:pending_finish`, `games:db_sync_pending` (a `games` row lagging behind Redis, caught up by the leader — task 35.1), `server:heartbeat_ms`, `server:outage_compensation` and `server:outage_pending` (an outage moves running clocks forward — task 35.2; the outage is recorded with the lock and removed only once every game is moved, so a holder that dies mid-pass leaves the rest to the next one — task 39.208), `user:{id}:current_game` | `game_state.py` |
 | Lobby and private challenges | `queue:prefs:{id}` and the queue keys | `matchmaker.py` |
 | Games of players against bots for spectators (the position after the bot's last reply, 5 minutes without a bot move — off the list; owner's report of 11.12.2026) | `live_bot_game:{user_id}`, `live_bot_games` | `live_bot_games.py` (from `/bots/move`, `/bots/custom-move`; `/bots/save-game` removes) |
 | Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels, `broadcast:all` (a message for every player) | `connection_manager.py` |
 | The drain around a restart (no new live games; an update holds it only while its old API stops; ends by itself after `DRAIN_MAX_S` — task 35.10) | `server:drain` | `drain.py`, `scripts/deploy/drain.py` |
 | Incident switches (paused heavy features) and the announced maintenance (task 41.10) | `switches:paused`, `site:maintenance_at` | `switches.py`, `scripts/site_switches.py` |
-| Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
+| Waiting for a pairing in an arena | `arena:{id}:waiting`, `arena:{id}:cancelled:{uid}` (20 s) | `arena.py` |
 | Long-lived sign-in | `refresh:<hash>` | `auth_sessions.py` |
 | Fair-play game sessions (ladder, tournament) and engine requests during a game | `fairplay:*` keys, ladder sessions | `fair_play.py`, `ladder.py` |
 | Position evaluation cache, the player's active puzzle, review rooms (at most `ROOMS_PER_HOST` per host, list `study:host:{id}`), mini-game rooms (at most `ROOMS_PER_USER`, list `minigame:rooms:{id}`; task 39.202) | — | `move_check.py`, `puzzles.py`, `study_room.py`, `mini_game_rooms.py` |
@@ -208,7 +209,8 @@ For each section: what it does → files → where the data comes from → how i
   `src/services/auth_sessions.py`,
   `email_links.py`, `mailer.py`, `mail_suppression.py` + `src/api/mail.py` (Brevo's delivery webhook: a bounced or
   complaining address gets no more letters, task 41.1), `account.py` (export of everything the deletion erases — a test keeps the two lists
-  in step; request, restore, daily purge `purge_deleted_accounts`), `account_names.py` (every stored copy of a
+  in step; only the blocks the player made, never who blocked them; its own limit `RATE_LIMIT_EXPORT` and at most
+  `EXPORTS_AT_ONCE` built at once per process, task 39.203; request, restore, daily purge `purge_deleted_accounts`), `account_names.py` (every stored copy of a
   player's name - `NAME_COPIES` - and the rewrite of those copies on anonymisation; guard tests fail on a name-like or
   JSON column that is not listed, a "rewritten" entry scrub does not rewrite, an "erased" one in a table the deletion
   keeps, and a notification payload key filled from a username - directly or through a local variable - that is not
@@ -265,7 +267,11 @@ For each section: what it does → files → where the data comes from → how i
   at most +500); colours come from `Matchmaker.rng` (a seeded source in tests). A signed-in viewer's lobby rows carry
   the stakes of each rated challenge of another player - their change for a win, a draw and a loss
   (`rating.rating_stakes` over the same `calculate_new_ratings` the finished game applies, `matchmaker.add_lobby_stakes`,
-  after the kid-mode masking, task 53.13).
+  after the kid-mode masking, task 53.13). Lobby races (task 39.206): `join_queue` reads the lobby again after
+  publishing, so two players asking for the same control at once meet (one of two crossing acceptances gets both
+  reservations); a cancel landing mid-publication takes the new challenge down (the `queue:withdrawn` mark); a failed
+  start puts a taken challenge back only for an open account, and a rated one only for an unflagged player
+  (`_may_restore`); the leader's pass drops a queue entry two passes in a row found without its challenge row.
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
@@ -510,7 +516,11 @@ For each section: what it does → files → where the data comes from → how i
   (task 39.151).
 - **Pairing on "Play"** (`arena.ready`). The nearest waiting player is tried first; if that opponent cannot start (in
   another game, reserved by a parallel start), the next nearest is tried, up to `MAX_PAIRING_ATTEMPTS`. A player in a
-  live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6).
+  live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6). An opponent whose
+  start failed goes back with their own time unless they pressed "stop waiting" meanwhile (`arena.cancel_waiting`
+  leaves a short mark `arena:{id}:cancelled:{uid}`; the put-back is an HSETNX, task 39.207).
+- **Berserk** (`arena.berserk`): the game state in Redis is the source of truth. A repeat after a failed commit writes
+  the row's mark, and the finish copies the state's marks onto the row, so the +1 for a win is never lost (task 39.207).
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
   `house_bots.py` (the bots that play in conference arenas),
   `src/api/arenas.py`, `src/api/conferences.py`; client — `components/arena/`.

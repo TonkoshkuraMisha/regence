@@ -25,6 +25,7 @@ DailyQuota - daily quotas of the free tier; while FREE_TIER_LIMITS is off, they 
 """
 
 import hashlib
+import ipaddress
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -107,7 +108,7 @@ def _client_identity(request: Request) -> str:
                 return f"user:{subject}"
         except jwt.InvalidTokenError:
             pass
-    return f"ip:{client_ip(request)}"
+    return f"ip:{limit_address(request)}"
 
 
 def client_identity(request: Request) -> str:
@@ -121,6 +122,29 @@ def client_ip(request: Request) -> str:
     which nginx sets; without a proxy - the connection address. "unknown" - the address could not be determined.
     """
     return request.client.host if request.client else "unknown"
+
+
+# The network size an IPv6 address is counted by in the limits (task 39.215): a provider hands one customer a whole /64
+# (2^64 addresses), so per address every limit "by address" was void for them and their keys multiplied in Redis.
+IPV6_LIMIT_PREFIX = 64
+
+
+def limit_address(request: Request) -> str:
+    """
+    The address the limits count a client by (task 39.215): an IPv4 address as it is (an IPv4-mapped IPv6 one as its
+    IPv4 address), an IPv6 address as its /IPV6_LIMIT_PREFIX network; anything unparsable ("unknown") as it is. Only for
+    limit keys - the CAPTCHA check, fair play and the address records keep the client's own address (client_ip).
+    """
+    host = client_ip(request)
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{address}/{IPV6_LIMIT_PREFIX}", strict=False))
+    return host
 
 
 def window_clock() -> float:
