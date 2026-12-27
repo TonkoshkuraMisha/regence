@@ -527,3 +527,100 @@ def test_a_changed_password_is_the_one_that_signs_in(client):
     assert client.post(LOGIN, data={"username": "Changer", "password": "another-secret"}).status_code == 200
     old = client.post(LOGIN, data={"username": "Changer", "password": PASSWORD})
     assert old.status_code == 401
+
+
+# --- Task 39.202: a device's refreshes leave a bounded number of keys -------------------------------------------------
+
+async def test_a_device_refreshed_again_and_again_keeps_a_bounded_number_of_refresh_keys(monkeypatch):
+    """External review 27.12: every refresh left the replaced token's key for a day with no cap, so one script refreshing
+    in a loop filled Redis (noeviction) and stopped every write of the site. A device now keeps at most
+    REPLACED_TOKENS_KEPT replaced tokens; the one falling off is erased in the same transaction."""
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    token = await auth_sessions.issue(41, 0, None)
+    first = token
+    for _ in range(auth_sessions.REPLACED_TOKENS_KEPT * 3):
+        clock[0] += 3600                                     # an hour apart: the rotation is never throttled
+        _, _, token = await auth_sessions.rotate(token, version=0)
+        assert token is not None
+    assert len(_refresh_records()) <= 1 + auth_sessions.REPLACED_TOKENS_KEPT
+    assert await auth_sessions.owner_of(first) is None       # the oldest replaced token is gone, not kept for a day
+    assert await _live(token) == (41, 0)
+
+
+async def test_rapid_refreshes_of_one_device_are_throttled_and_write_no_new_keys(monkeypatch):
+    """A loop of refreshes within an hour rotates at most ROTATIONS_PER_HOUR times; the rest get an access token for the
+    current cookie (no new token, no new key), as a second tab does."""
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    token = await auth_sessions.issue(42, 0, None)
+    rotated = 0
+    for _ in range(200):
+        clock[0] += 1
+        user_id, version, fresh = await auth_sessions.rotate(token, version=0)
+        assert (user_id, version) == (42, 0)
+        if fresh is not None:
+            rotated += 1
+            token = fresh
+    assert rotated == auth_sessions.ROTATIONS_PER_HOUR
+    assert len(_refresh_records()) == 1 + auth_sessions.ROTATIONS_PER_HOUR
+    clock[0] += 3600                                         # an hour later the device rotates again
+    assert (await auth_sessions.rotate(token, version=0))[2] is not None
+
+
+async def test_a_replaced_token_still_in_the_window_used_late_closes_the_device(monkeypatch):
+    """Theft detection keeps working for the replaced tokens a device still remembers."""
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    stolen = await auth_sessions.issue(43, 0, None)
+    token = stolen
+    for _ in range(5):
+        clock[0] += 3600
+        _, _, token = await auth_sessions.rotate(token, version=0)
+    assert await auth_sessions.rotate(stolen, version=0) is None     # replayed after its grace: theft
+    assert await _live(token) is None                                # the device is signed out, the current token too
+    assert _refresh_records() == {}                                  # and its replaced tokens with it
+
+
+async def test_signing_out_everywhere_erases_the_replaced_tokens_too(monkeypatch):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    token = await auth_sessions.issue(44, 0, None)
+    for _ in range(3):
+        clock[0] += 3600
+        _, _, token = await auth_sessions.rotate(token, version=0)
+    await auth_sessions.forget_all(44)
+    assert _refresh_records() == {}
+
+
+def test_the_throttle_never_counts_past_the_remembered_tokens():
+    """The throttle counts rotations from the remembered replaced tokens, so it needs at least as many of them."""
+    assert auth_sessions.ROTATIONS_PER_HOUR <= auth_sessions.REPLACED_TOKENS_KEPT
+    # A thief rotating as fast as allowed cannot push the victim's cookie out of memory within a day (review of 39.202).
+    assert auth_sessions.REPLACED_TOKENS_KEPT / auth_sessions.ROTATIONS_PER_HOUR * 3600 >= \
+        auth_sessions.OLD_TOKEN_MEMORY_S
+
+
+def test_a_throttled_refresh_through_the_route_answers_an_access_token_and_keeps_the_cookie(client, monkeypatch):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    _login(client)
+    for _ in range(auth_sessions.ROTATIONS_PER_HOUR):
+        clock[0] += auth_sessions.GRACE_S + 1                 # past each grace: every refresh uses the current cookie
+        assert "set-cookie" in client.post(REFRESH).headers
+    clock[0] += auth_sessions.GRACE_S + 1
+    throttled = client.post(REFRESH)
+    assert throttled.status_code == 200 and "set-cookie" not in throttled.headers
+    assert _me(client, throttled.json()["access_token"]).json()["username"] == "Sessioner"
+
+
+async def test_a_sign_in_past_its_absolute_lifetime_erases_its_replaced_tokens(monkeypatch):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    token = await auth_sessions.issue(45, 0, None)
+    for _ in range(3):
+        clock[0] += 3600
+        _, _, token = await auth_sessions.rotate(token, version=0)
+    clock[0] += (auth_sessions.settings.REFRESH_SESSION_MAX_DAYS + 1) * 86400
+    assert await auth_sessions.rotate(token, version=0) is None
+    assert _refresh_records() == {}

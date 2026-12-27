@@ -100,6 +100,26 @@ async def hset_if_absent(client: Any, key: str, mapping: dict[str, str]) -> bool
                 continue
 
 
+async def keep_latest_owned(client: Any, index_key: str, item_key: str, keep: int, ttl_s: int,
+                            companions: tuple[str, ...] = ()) -> None:
+    """
+    Records item_key as its owner's newest in the list index_key and deletes the owner's items beyond the newest `keep`
+    (with the keys item + each suffix of companions) - the bound on how many keys one player's creations hold (task
+    39.202: a room per request with no cap let one account fill Redis). The push, the read of the surplus, the trim
+    and the index's TTL are one MULTI; the surplus items are deleted right after it (a crash in between leaves them to
+    their own TTL). Called by the services that create a key per request (study_room, mini_game_rooms).
+    """
+    async with client.pipeline(transaction=True) as pipe:
+        pipe.lpush(index_key, item_key)
+        pipe.lrange(index_key, keep, -1)
+        pipe.ltrim(index_key, 0, keep - 1)
+        pipe.expire(index_key, ttl_s)
+        replies = await pipe.execute()
+    dropped = [key.decode() if isinstance(key, bytes) else key for key in replies[1] or []]
+    if dropped:
+        await client.delete(*(key + suffix for key in dropped for suffix in ("", *companions)))
+
+
 async def pexpire_if_equal(client: Any, key: str, value: str, ttl_ms: int) -> bool:
     """
     Renews the key's lifetime only while it still holds this value - compare and PEXPIRE in one WATCH/MULTI, so an owner

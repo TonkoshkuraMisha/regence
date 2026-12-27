@@ -276,7 +276,8 @@ async def refresh_session(request: Request, response: Response,
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "session_store_unavailable") from None
     if user is None or found is None or found[0] != user.id:
         return _refresh_refused()
-    # The rotated token goes to the cookie (task 36.12); within the grace of a replaced token the cookie already has it.
+    # The rotated token goes to the cookie (task 36.12); within the grace of a replaced token the cookie already has it,
+    # and a device past its rotations of the hour keeps its cookie (task 39.202).
     if found[2] is not None:
         auth_sessions.set_refresh_cookie(response, found[2])
     return {"access_token": create_user_token(user), "token_type": "bearer"}
