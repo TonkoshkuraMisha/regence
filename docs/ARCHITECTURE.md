@@ -224,7 +224,7 @@ For each section: what it does → files → where the data comes from → how i
   39.120), and its later use closes that device's session as stolen. Settings lists the signed-in devices
   (`GET /auth/sessions`: browser and system codes, dates) and signs any of them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`); at most `SESSION_DEVICES_MAX` (30)
   devices, a sign-in past it signs the least recently used one out (task 39.88). Each device remembers at most
-  `REPLACED_TOKENS_KEPT` (48) replaced tokens and rotates at most `ROTATIONS_PER_HOUR` (12) times an hour - a refresh
+  `REPLACED_TOKENS_KEPT` (48) replaced tokens and rotates at most `ROTATIONS_PER_HOUR` (2) times an hour - a refresh
   past that gets an access token without a new cookie - so a script refreshing in a loop cannot fill Redis (task
   39.202, external review 27.12). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:
