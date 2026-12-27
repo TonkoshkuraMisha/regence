@@ -229,6 +229,32 @@ def _report(moves: list[str], errors: dict[int, str]) -> list[dict]:
              "classification": errors.get(i + 1, "Best")} for i, uci in enumerate(moves)]
 
 
+async def test_a_game_saved_from_a_position_teaches_the_bot_nothing(client, token_user_1, test_user_1, db_session):
+    # A game played on from a position - started there, or with the sides switched mid-way (task 53.12), where the
+    # moves before belong to someone else - is not the bot's experience: its opening stats, rating and the rival's
+    # errors skip it (save_bot_game: start_fen is None; memory.record_rival_errors: a FEN tag in the PGN).
+    from src.models.game import Game
+
+    line = _morphy_line()
+    body = {"bot_id": "morphy", "player_color": "white", "result": "0-1", "moves_uci": line, "termination": "resignation"}
+    for _ in range(2):
+        response = client.post("/api/v1/bots/save-game", headers=auth(token_user_1), json=body)
+        assert response.status_code == 200, response.text
+    # The same setup with another move counter is a position, not the ordinary start: the same moves, a game from it.
+    from_position = chess.STARTING_FEN.replace(" 0 1", " 0 2")
+    saved = client.post("/api/v1/bots/save-game", headers=auth(token_user_1), json={**body, "start_fen": from_position})
+    assert saved.status_code == 200, saved.text
+    game = await db_session.get(Game, saved.json()["game_id"])
+    assert "[FEN " in game.pgn
+    [stat] = (await db_session.execute(select(BotOpeningStat).where(BotOpeningStat.bot_id == "morphy"))).scalars().all()
+    rating = await db_session.get(BotRating, "morphy")
+    assert (stat.games, rating.games) == (2, 2)
+    # The same blunder that teaches the bot in a game from the start (the test above) is not taken from this one.
+    game.analysis_json = json.dumps({"moves": _report(line, {3: "Blunder"})})
+    await db_session.commit()
+    assert await memory.record_rival_errors(db_session, game.id) == 0
+
+
 def test_erred_after_counts_only_player_errors_inside_the_window():
     book = [(2, "k2", "m2"), (4, "k4", "m4")]
     moves = [f"m{i}" for i in range(1, 30)]
