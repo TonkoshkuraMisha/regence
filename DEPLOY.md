@@ -251,7 +251,8 @@ resumable, so an interrupted run is simply started again.
     # how many rows pass the quality floor (no database):
     docker compose run --rm --no-deps -v "$PWD/data/lichess:/dump:ro" puzzles \
         python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst --count
-    # the load, in the background (nice keeps it behind the API and the engines); the container is kept after it ends
+    # the load, in the background (the service's low CPU weight, cpu_shares, keeps it behind the API and the engines;
+    # nice only orders work inside its own container); the container is kept after it ends
     # (no --rm), so its output - the final counts or a traceback - stays readable:
     docker compose run --no-deps -d --name puzzle-load -v "$PWD/data/lichess:/dump:ro" puzzles \
         nice -n 19 python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst
@@ -292,7 +293,7 @@ The `data-refresh` service (`scripts/refresh_lichess_data.py`, rules - `src/serv
 not imported, it checks the free disk, downloads the dump into `data/lichess`, verifies the SHA-256, loads the puzzles
 (new ones added) or rebuilds `data/evals/evals.bin` (the API opens the new file within a minute, no restart), deletes
 the dump and records the result in `data/lichess/refresh-state.json`. It runs at the lowest CPU priority on at most one
-core. An evaluation rebuild takes ≈13 hours and ≈35 GB of disk while it runs (the 22.6 GB dump, the output and the same
+core with a low CPU weight against the other containers (`cpu_shares`, `JOB_CPU_SHARES`). An evaluation rebuild takes ≈13 hours and ≈35 GB of disk while it runs (the 22.6 GB dump, the output and the same
 again of temporary space); a puzzle refresh takes ≈7 hours of one core for a full dump, less when most puzzles are
 already loaded.
 

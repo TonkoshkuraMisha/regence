@@ -20,8 +20,9 @@ the one last imported (the state file, STATE_NAME in DATA_REFRESH_DIR) is refres
    next check tries again.
 
 Every outcome is a log line (refresh_lichess source=... outcome=...), Grafana reads the console; a failure is also
-posted to DATA_REFRESH_ALERT_WEBHOOK_URL when it is set. The work runs at the lowest CPU priority on one core (the
-service's limits), so it never takes the live games' share. No player data is involved.
+posted to DATA_REFRESH_ALERT_WEBHOOK_URL when it is set. The work runs on at most one core with a low CPU weight
+against the other containers (the service's cpu_shares; os.nice only orders its own threads), so the live games come
+first. No player data is involved.
 """
 
 import asyncio

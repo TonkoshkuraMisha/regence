@@ -3,7 +3,7 @@
 The monthly refresh of the imported Lichess dumps (task 54.8; the rules - src/services/data_refresh.py): the
 data-refresh service of docker-compose.prod.yml runs `loop`; the owner may run a check by hand.
 
-    python -m scripts.refresh_lichess_data loop     # check every DATA_REFRESH_CHECK_HOURS, at the lowest CPU priority
+    python -m scripts.refresh_lichess_data loop     # check every DATA_REFRESH_CHECK_HOURS (the service's low CPU weight)
     python -m scripts.refresh_lichess_data once     # one check now: refresh what is new, print the outcomes
     python -m scripts.refresh_lichess_data status   # what was imported when, and the last failure; no network
 

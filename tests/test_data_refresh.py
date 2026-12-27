@@ -277,6 +277,10 @@ def test_the_service_runs_at_low_priority_with_its_own_limits_and_only_when_enab
     assert service["profiles"] == ["data-refresh"]  # started only when the owner turns it on
     assert float(str(service["cpus"]).split(":-")[-1].rstrip("}")) <= 1.0
     assert service["mem_limit"] and service["pids_limit"]
+    # nice orders work only inside a container; between containers the CPU weight does (task 39.198).
+    for name in ("data-refresh", "puzzles"):
+        shares = int(str(compose["services"][name]["cpu_shares"]).split(":-")[-1].rstrip("}"))
+        assert shares < 1024, name  # below Docker's default weight of the API and the workers
     env = service["environment"]
     assert env["DB_POOL_SIZE"] == "1" and env["DB_MAX_OVERFLOW"] == "0" and env["DB_STATEMENT_TIMEOUT_MS"] == "0"
     mounts = " ".join(service["volumes"])
