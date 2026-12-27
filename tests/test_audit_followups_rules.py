@@ -12,6 +12,7 @@ import pytest
 from src.api.bots import BotGameSaveRequest, resolve_bot_game_outcome
 from src.core.security import verify_password
 from src.services.game_state import ABANDON_DRAW_TERMINATION, ABANDON_TIMEOUT_MS, evaluate_clock_expiry
+from tests.state_setup import set_state_fields
 
 FOOLS_MATE = ["f2f3", "e7e5", "g2g4", "d8h4"]
 
@@ -262,7 +263,7 @@ async def test_draw_offer_expires_when_opponent_moves():
     from src.services.game_state import state_manager
 
     await state_manager.initialize_game(game_id=71, white_id=801, black_id=802, base_time_ms=60000, increment_ms=0)
-    await state_manager.update_game_state(71, {"draw_offer": "802"})  # Black offered a draw
+    await set_state_fields(71, {"draw_offer": "802"})  # Black offered a draw
 
     await state_manager.process_atomic_move(71, 801, "c1", "e2e4")  # White answered with a move
     assert (await state_manager.get_game_state(71))["draw_offer"] == ""
@@ -272,7 +273,7 @@ async def test_own_move_keeps_draw_offer():
     from src.services.game_state import state_manager
 
     await state_manager.initialize_game(game_id=72, white_id=801, black_id=802, base_time_ms=60000, increment_ms=0)
-    await state_manager.update_game_state(72, {"draw_offer": "801"})  # White offered and is on move
+    await set_state_fields(72, {"draw_offer": "801"})  # White offered and is on move
 
     await state_manager.process_atomic_move(72, 801, "c1", "e2e4")
     assert (await state_manager.get_game_state(72))["draw_offer"] == "801"

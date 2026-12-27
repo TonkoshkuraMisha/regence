@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from src.models.arena import Arena, ArenaGame
 from src.services import arena
 from src.services.game_state import state_manager
+from tests.state_setup import set_state_fields
 
 API = "/api/v1/arenas"
 
@@ -66,7 +67,7 @@ async def test_pairing_and_scores(client, db_session, running, test_user_1, test
     # A normal game finish counts it in the arena - a game of at least MIN_DECISIVE_PLIES half-moves (a shorter decisive
     # one brings no points, P2-14; tests/test_arena_fair_end.py).
     opening = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5", "b1c3", "d7d6"]
-    await state_manager.update_game_state(game_id, {"moves_uci": " ".join(opening)})
+    await set_state_fields(game_id, {"moves_uci": " ".join(opening)})
     await state_manager.finish_game(db_session, game_id, "1-0", termination="resignation")
     await db_session.refresh(record)
     assert (record.result, record.white_points, record.black_points) == ("1-0", 2, 0)
@@ -90,7 +91,7 @@ async def test_a_long_draw_counts_its_half_moves_from_the_game_not_the_telemetry
     client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1))
     game_id = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()["game_id"]
     shuffle = ["g1f3", "g8f6", "f3g1", "f6g8"] * 15  # 60 half-moves, legal from the start
-    await state_manager.update_game_state(game_id, {"moves_uci": " ".join(shuffle)})
+    await set_state_fields(game_id, {"moves_uci": " ".join(shuffle)})
     assert await state_manager.read_all_moves(game_id) == []  # no telemetry survived
 
     await state_manager.finish_game(db_session, game_id, "1/2-1/2", termination="draw_agreement")
@@ -471,7 +472,7 @@ async def test_a_game_finished_with_berserk_only_in_its_state_still_pays_the_bon
     record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()
     assert record.white_berserk is False                   # the row never got the mark (its commit failed)
     opening = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5", "b1c3", "d7d6"]
-    await state_manager.update_game_state(game_id, {"moves_uci": " ".join(opening), "white_berserk": "1"})
+    await set_state_fields(game_id, {"moves_uci": " ".join(opening), "white_berserk": "1"})
     await state_manager.finish_game(db_session, game_id, "1-0", termination="resignation")
     await db_session.refresh(record)
     assert record.white_berserk is True

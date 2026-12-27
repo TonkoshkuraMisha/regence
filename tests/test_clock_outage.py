@@ -26,6 +26,7 @@ from src.services.game_state import (
     next_timeout_deadline_ms,
     state_manager,
 )
+from tests.state_setup import set_state_fields
 
 START_MS = 1_800_000_000_000
 
@@ -97,7 +98,7 @@ async def test_a_short_gap_of_a_leader_hand_over_changes_nothing(clock, real_red
 
 async def test_disconnect_timers_move_with_the_clock(clock, real_redis):
     gid = await _running_game()
-    await state_manager.update_game_state(gid, {"black_disconnect_started_at": START_MS})
+    await set_state_fields(gid, {"black_disconnect_started_at": START_MS})
     await state_manager.compensate_outage()
     clock.advance(60_000)
 
@@ -110,7 +111,7 @@ async def test_disconnect_timers_move_with_the_clock(clock, real_redis):
 
 async def test_a_finished_game_is_not_touched(clock, real_redis):
     gid = await _running_game()
-    await state_manager.update_game_state(gid, {"status": "completed"})
+    await set_state_fields(gid, {"status": "completed"})
     before = (await state_manager.get_game_state(gid))["last_move_at"]
     await state_manager.compensate_outage()
     clock.advance(60_000)
@@ -637,7 +638,7 @@ async def test_a_game_end_claim_owed_an_outage_judges_the_paid_clocks(clock, rea
     paid - the outage counted as absence."""
     games = [await _running_game(gid) for gid in (881, 882)]
     for gid in games:
-        await state_manager.update_game_state(gid, {"black_disconnect_started_at": clock.now_ms()})
+        await set_state_fields(gid, {"black_disconnect_started_at": clock.now_ms()})
     await state_manager.compensate_outage()
     clock.advance(5 * 60_000)
     paid = await _a_holder_dies_after_one_game(clock, real_redis, monkeypatch)

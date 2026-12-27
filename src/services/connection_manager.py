@@ -831,16 +831,25 @@ class ConnectionManager:
         gid, uid = int(game_id), int(user_id)
         if str(gid) == await self.redis.get(_spectating_key(uid)):
             return True                                  # already watching this game
-        await self.redis.sadd(_spectators_key(gid), str(uid))
+        await self._join_spectators(gid, uid)
         if int(await self.redis.scard(_spectators_key(gid))) > MAX_SPECTATORS_PER_GAME:
             # Refused before leaving the game the player watches now: that one keeps its events.
             await self.redis.srem(_spectators_key(gid), str(uid))
             return False
         await self.remove_user_from_all_spectating(uid)
-        await self.redis.sadd(_spectators_key(gid), str(uid))     # the old game may have been this one's set too
-        await self.redis.expire(_spectators_key(gid), SPECTATING_TTL_S)
+        await self._join_spectators(gid, uid)     # the old game may have been this one's set too
         await self.redis.set(_spectating_key(uid), str(gid), ex=SPECTATING_TTL_S)
         return True
+
+    async def _join_spectators(self, gid: int, uid: int) -> None:
+        """
+        Adds the player to the game's spectator set with the set's lifetime in one MULTI (task 39.216): a process gone
+        between a plain SADD and its EXPIRE left the set without one.
+        """
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.sadd(_spectators_key(gid), str(uid))
+            pipe.expire(_spectators_key(gid), SPECTATING_TTL_S)
+            await pipe.execute()
 
     async def remove_spectator(self, game_id: int, user_id: int) -> None:
         gid, uid = int(game_id), int(user_id)

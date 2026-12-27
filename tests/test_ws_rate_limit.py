@@ -14,6 +14,7 @@ from src.api import websockets as ws_module
 from src.api.websockets import matchmaking_endpoint
 from src.models.user import User
 from src.services.game_state import state_manager
+from tests.state_setup import set_state_fields
 
 _CLOSE = object()
 
@@ -134,18 +135,18 @@ async def test_flooding_connection_is_closed(monkeypatch):
 
 
 async def test_draw_can_be_offered_once_per_move(game):
-    await state_manager.update_game_state(game, {"state_version": "2"})   # both have moved: an offer is taken (46.6)
+    await set_state_fields(game, {"state_version": "2"})   # both have moved: an offer is taken (46.6)
     offer = {"action": "offer_draw", "game_id": game}
     socket = await _run(_user(901), [offer, offer])
     assert socket.events("error")[0]["code"] == "draw_offer_too_soon"
 
     # The opponent declined, the position did not change - cannot repeat.
-    await state_manager.update_game_state(game, {"draw_offer": ""})
+    await set_state_fields(game, {"draw_offer": ""})
     socket = await _run(_user(901), [offer])
     assert socket.events("error")[0]["code"] == "draw_offer_too_soon"
 
     # After a move - possible again.
-    await state_manager.update_game_state(game, {"state_version": "3"})
+    await set_state_fields(game, {"state_version": "3"})
     socket = await _run(_user(901), [offer])
     assert not socket.events("error")
     state = await state_manager.get_game_state(game)
@@ -256,7 +257,7 @@ FINISHED_GAME_ID = 82
 async def finished_game():
     await state_manager.initialize_game(game_id=FINISHED_GAME_ID, white_id=901, black_id=902, base_time_ms=60000,
                                         increment_ms=0)
-    await state_manager.update_game_state(FINISHED_GAME_ID, {"status": "completed"})
+    await set_state_fields(FINISHED_GAME_ID, {"status": "completed"})
     return FINISHED_GAME_ID
 
 

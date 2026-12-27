@@ -17,6 +17,7 @@ from src.services.game_state import (
     TIMEOUT_RETRY_MAX_MS,
     state_manager,
 )
+from tests.state_setup import set_state_fields
 
 NOW = 10_000_000
 
@@ -61,7 +62,7 @@ def finished(monkeypatch) -> list[tuple[int, str, str]]:
 async def _flagged_game(game_id: int, white_id: int, black_id: int) -> None:
     """A game where White (to move) has run out of time."""
     await state_manager.initialize_game(game_id, white_id, black_id, base_time_ms=60000, increment_ms=0)
-    await state_manager.update_game_state(game_id, {
+    await set_state_fields(game_id, {
         "state_version": "4", "white_time_ms": "1000", "last_move_at": str(NOW - 5000),
     })
     # update_game_state does not touch the deadline (production code changes it only for draw/rematch
@@ -71,7 +72,7 @@ async def _flagged_game(game_id: int, white_id: int, black_id: int) -> None:
 
 async def _broken_game(game_id: int) -> None:
     await state_manager.initialize_game(game_id, 1, 2, base_time_ms=60000, increment_ms=0)
-    await state_manager.update_game_state(game_id, {"state_version": "4", "white_id": "broken"})
+    await set_state_fields(game_id, {"state_version": "4", "white_id": "broken"})
     await state_manager.redis.zadd(GAME_DEADLINES_KEY, {str(game_id): NOW})
 
 
@@ -95,7 +96,7 @@ async def test_failing_game_is_retried_with_backoff_and_recovers(finished):
     assert state_manager._timeout_failures[93] == (1, NOW + TIMEOUT_RETRY_BASE_MS)
 
     # The state was repaired (or the DB failure passed), and meanwhile White's flag fell.
-    await state_manager.update_game_state(93, {
+    await set_state_fields(93, {
         "white_id": "1", "white_time_ms": "1000", "last_move_at": str(NOW - 5000),
     })
 
@@ -146,7 +147,7 @@ async def test_games_far_from_deadline_are_not_touched(finished):
     will notice via the failure counter.
     """
     await state_manager.initialize_game(98, 1, 2, base_time_ms=600000, increment_ms=0)
-    await state_manager.update_game_state(98, {"white_id": "broken"})
+    await set_state_fields(98, {"white_id": "broken"})
     await state_manager.redis.zadd(GAME_DEADLINES_KEY, {"98": NOW + 600000})
 
     await state_manager.check_timeouts_once(DummyManager(), now_ms=NOW)
@@ -164,7 +165,7 @@ async def test_a_flag_found_by_the_loop_leaves_the_clocks_a_move_would(finished,
     """
     await _flagged_game(95, 10, 20)
     if hourglass:
-        await state_manager.update_game_state(95, {"hourglass": "1"})
+        await set_state_fields(95, {"hourglass": "1"})
 
     await state_manager.check_timeouts_once(DummyManager(), now_ms=NOW)
 
@@ -230,7 +231,7 @@ async def test_a_first_move_no_show_pairs_the_next_round_off_the_pass(finished, 
     monkeypatch.setattr(state_manager, "_after_abort", slow_round)
     monkeypatch.setattr(state_manager, "abort_game", aborted)
     await state_manager.initialize_game(103, 10, 20, base_time_ms=60000, increment_ms=0)
-    await state_manager.update_game_state(103, {"last_move_at": str(NOW - 60_000)})
+    await set_state_fields(103, {"last_move_at": str(NOW - 60_000)})
     await state_manager.redis.zadd(GAME_DEADLINES_KEY, {"103": NOW - 30_000})
     monkeypatch.setattr(state_manager.clock, "now_ms", lambda: NOW)
     manager = DummyManager()
@@ -386,7 +387,7 @@ async def test_a_first_move_abort_lost_to_a_move_sends_nothing(finished, monkeyp
 
     monkeypatch.setattr(state_manager, "abort_game", too_late)
     await state_manager.initialize_game(114, 10, 20, base_time_ms=60000, increment_ms=0)
-    await state_manager.update_game_state(114, {"last_move_at": str(NOW - 60_000)})
+    await set_state_fields(114, {"last_move_at": str(NOW - 60_000)})
     monkeypatch.setattr(state_manager.clock, "now_ms", lambda: NOW)
     manager = DummyManager()
 

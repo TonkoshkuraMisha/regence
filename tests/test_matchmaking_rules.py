@@ -11,6 +11,7 @@ from src.models.game import Game
 from src.models.user import User
 from src.services.game_state import state_manager
 from src.services.matchmaker import MatchmakingError, matchmaker
+from tests.state_setup import set_state_fields
 
 
 async def _users(db_session, *ratings: int) -> list[User]:
@@ -169,7 +170,7 @@ async def test_invite_is_kept_when_creator_is_busy(db_session):
 async def test_finished_game_does_not_block_new_one(db_session):
     a, b = await _users(db_session, 1500, 1500)
     await state_manager.initialize_game(4444, a.id, b.id, 180000, 0)
-    await state_manager.update_game_state(4444, {"status": "completed"})
+    await set_state_fields(4444, {"status": "completed"})
 
     started = await matchmaker.start_pvp_game(a.id, b.id, 180000, 0, db=db_session)
     assert started["game_id"]
