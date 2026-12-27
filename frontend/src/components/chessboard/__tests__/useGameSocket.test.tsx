@@ -1917,3 +1917,19 @@ describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
         expect(result.current.opponentGone).toBeNull();
     });
 });
+
+describe('useGameSocket: the board the server counts the player at (cold audit 27.12, task 39.199)', () => {
+    it('a correspondence game or simul board on the board is not a live game board: the live opponent sees the player left', async () => {
+        socket.setBoard.mockClear();
+        const opts = makeOptions();
+        const view = renderHook(({held}: {held: boolean}) => useGameSocket(
+            {...opts, boardHeld: held} as unknown as UseGameSocketOptions), {initialProps: {held: true}});
+        expect(socket.setBoard).not.toHaveBeenCalled();
+        view.rerender({held: false});                 // back on the main board: counted at the game again
+        expect(socket.setBoard.mock.calls).toEqual([[true]]);
+        view.rerender({held: true});                  // onto a correspondence game again: the live board is left
+        expect(socket.setBoard.mock.calls).toEqual([[true], [false]]);
+        view.unmount();
+        expect(socket.setBoard.mock.calls).toEqual([[true], [false]]);
+    });
+});
