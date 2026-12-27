@@ -142,3 +142,19 @@ async def test_a_replaced_token_of_a_signed_out_device_gets_nothing_within_its_g
     sid = next(iter(await real_redis.hgetall(auth_sessions._sessions_key(9))))
     assert await auth_sessions.revoke_session(9, sid) is True
     assert await auth_sessions.rotate(token, None, version=0) is None
+
+
+async def test_a_device_refreshed_many_times_keeps_a_bounded_number_of_keys_on_real_redis(real_redis, monkeypatch):
+    """Task 39.202 on a real Redis: the forgotten replaced token is erased inside the rotation's MULTI, so a device's
+    refresh keys stay at most 1 + REPLACED_TOKENS_KEPT however long it refreshes."""
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    token = first = await auth_sessions.issue(9, 0, None)
+    for _ in range(auth_sessions.REPLACED_TOKENS_KEPT + 10):
+        clock[0] += 3600
+        _, _, token = await auth_sessions.rotate(token, None, version=0)
+    keys = [key async for key in real_redis.scan_iter(match=f"{auth_sessions.REFRESH_PREFIX}*")]
+    assert len(keys) == 1 + auth_sessions.REPLACED_TOKENS_KEPT
+    assert await real_redis.exists(auth_sessions._key(first)) == 0
+    await auth_sessions.forget_all(9)
+    assert [key async for key in real_redis.scan_iter(match=f"{auth_sessions.REFRESH_PREFIX}*")] == []

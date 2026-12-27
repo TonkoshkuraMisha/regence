@@ -223,7 +223,10 @@ For each section: what it does → files → where the data comes from → how i
   replaced token works only for a 60-second grace (another tab) and only while that device is still signed in (task
   39.120), and its later use closes that device's session as stolen. Settings lists the signed-in devices
   (`GET /auth/sessions`: browser and system codes, dates) and signs any of them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`); at most `SESSION_DEVICES_MAX` (30)
-  devices, a sign-in past it signs the least recently used one out (task 39.88). A password change, "sign out
+  devices, a sign-in past it signs the least recently used one out (task 39.88). Each device remembers at most
+  `REPLACED_TOKENS_KEPT` (48) replaced tokens and rotates at most `ROTATIONS_PER_HOUR` (12) times an hour - a refresh
+  past that gets an access token without a new cookie - so a script refreshing in a loop cannot fill Redis (task
+  39.202, external review 27.12). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:
   `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (hashed like a password).
 - **Password hashes (task 35.13).** Argon2id (`src/core/security.py`); bcrypt hashes from before 35.13 still verify and

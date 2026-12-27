@@ -26,6 +26,14 @@ transaction (task 42.10: a sign-out racing a refresh can no longer bring the tok
 SessionStoreUnavailable - the refresh route answers 503 and keeps the cookie (task 42.3), never "no session". The
 player sees the signed-in devices (browser and system names only, never the User-Agent itself) and can sign any of them
 out (devices, revoke_session - also one WATCH/MULTI transaction, so a refresh racing it cannot keep a token alive).
+Bounded keys (task 39.202, external review 27.12): every rotation used to leave the replaced token's key for
+OLD_TOKEN_MEMORY_S with no cap, so a script refreshing in a loop filled Redis (maxmemory with noeviction) and stopped
+every write of the site. A device now remembers at most REPLACED_TOKENS_KEPT replaced tokens (their keys are listed in
+its entry; the one falling off is erased in the rotation's transaction, and signing the device out erases them all), and
+it rotates at most ROTATIONS_PER_HOUR times an hour - a refresh past that gets an access token for the current cookie
+without a new token, as a second tab does. Theft detection covers the replaced tokens still remembered: at least
+REPLACED_TOKENS_KEPT / ROTATIONS_PER_HOUR hours of rotations, so a thief cannot rotate the victim's cookie out of memory
+before the victim's next refresh (an active page refreshes every ACCESS_TOKEN_EXPIRE_MINUTES).
 """
 
 import hashlib
@@ -95,8 +103,15 @@ GRACE_S = 60
 OLD_TOKEN_MEMORY_S = 24 * 60 * 60
 # How many times a refresh re-reads its token when another tab or a sign-out changed it mid-swap (task 42.10).
 ROTATE_ATTEMPTS = 3
+# Task 39.202: the replaced tokens one device remembers (theft detection) - the bound on its refresh keys in Redis.
+REPLACED_TOKENS_KEPT = 48
+# Task 39.202: most rotations of one device within ROTATION_WINDOW_S; a page refreshes about 4 times an hour per tab, so
+# only several tabs or a script reach it, and they still get their access token, only without a new cookie.
+ROTATIONS_PER_HOUR = 12
+ROTATION_WINDOW_S = 3600
 # The player's devices: a Redis hash sessions:<user_id>, field = session id, value = JSON {k: the key of the session's
-# current token, b: browser code, o: system code, c: created, l: last used (Unix seconds)}.
+# current token, b: browser code, o: system code, c: created, l: last used (Unix seconds), r: the replaced tokens still
+# remembered as [key, rotated at] pairs, oldest first (task 39.202)}.
 SESSIONS_PREFIX = "sessions:"
 # Most devices one player stays signed in on (task 39.88): every sign-in adds an entry, so a script signing in again and
 # again grew the hash and the device list's reads without end. A sign-in past the cap signs the least recently used
@@ -149,10 +164,28 @@ def _parse(value: object) -> JsonObject | None:
     return {"u": int(user_id), "v": int(version), "s": None}
 
 
-def _device_record(token_key: str, user_agent: str | None, now: int, created: int | None = None) -> JsonObject:
-    """A device's entry in the player's list: its current token key, browser and system codes, first and last use."""
+def _device_record(token_key: str, user_agent: str | None, now: int, created: int | None = None,
+                   replaced: list[list[Any]] | None = None) -> JsonObject:
+    """A device's entry in the player's list: its current token key, browser and system codes, first and last use, and
+    the replaced tokens it still remembers."""
     browser, system = device_of(user_agent)
-    return {"k": token_key, "b": browser, "o": system, "c": created or now, "l": now}
+    entry: JsonObject = {"k": token_key, "b": browser, "o": system, "c": created or now, "l": now}
+    if replaced:
+        entry["r"] = replaced
+    return entry
+
+
+def _replaced_of(entry: str | None) -> list[list[Any]]:
+    """The [key, rotated at] pairs of a device's remembered replaced tokens; [] when unreadable or absent."""
+    try:
+        pairs = json.loads(entry).get("r", []) if entry else []
+    except (ValueError, AttributeError):
+        return []
+    if not isinstance(pairs, list):
+        return []
+    return [[pair[0], pair[1]] for pair in pairs
+            if isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str)
+            and pair[0].startswith(REFRESH_PREFIX) and isinstance(pair[1], int) and not isinstance(pair[1], bool)]
 
 
 async def _remember_device(user_id: int, sid: str, token_key: str, user_agent: str | None, now: int,
@@ -281,12 +314,21 @@ async def _rotate(redis: Any, token: str, user_agent: str | None, now: int,
                 except WatchError:
                     continue
                 return None
+            replaced = _replaced_of(known)
+            if sum(1 for _, at in replaced if at > now - ROTATION_WINDOW_S) >= ROTATIONS_PER_HOUR:
+                # Rotated too often this hour (task 39.202): the current cookie keeps working, no new token, no new key.
+                return user_id, version, None
+            replaced.append([key, now])
+            dropped = [old for old, _ in replaced[:-REPLACED_TOKENS_KEPT]]
+            replaced = replaced[-REPLACED_TOKENS_KEPT:]
             fresh = secrets.token_urlsafe(32)
             pipe.multi()
             pipe.set(key, _record(user_id, version, sid, now + GRACE_S), ex=OLD_TOKEN_MEMORY_S)
+            if dropped:
+                pipe.delete(*dropped)                         # forgotten replaced tokens: the bound on the keys
             pipe.set(_key(fresh), _record(user_id, version, sid), ex=_ttl_s())
             pipe.hset(_sessions_key(user_id), mapping={
-                sid: json.dumps(_device_record(_key(fresh), user_agent, now, created))})
+                sid: json.dumps(_device_record(_key(fresh), user_agent, now, created, replaced))})
             pipe.expire(_sessions_key(user_id), _ttl_s())
             try:
                 await pipe.execute()
@@ -367,7 +409,7 @@ async def revoke_session(user_id: int, sid: str) -> bool:
             if token_key is None:
                 return False
             pipe.multi()
-            pipe.delete(token_key)
+            pipe.delete(token_key, *(old for old, _ in _replaced_of(raw)))  # its remembered replaced tokens too
             pipe.hdel(_sessions_key(user_id), sid)
             try:
                 await pipe.execute()
@@ -392,6 +434,7 @@ async def forget_all(user_id: int) -> None:
             await pipe.watch(sessions_key)
             entries = await pipe.hgetall(sessions_key)
             token_keys = [key for key in (_token_key_of(raw) for raw in entries.values()) if key]
+            token_keys += [old for raw in entries.values() for old, _ in _replaced_of(raw)]  # task 39.202
             pipe.multi()
             if token_keys:
                 pipe.delete(*token_keys)
