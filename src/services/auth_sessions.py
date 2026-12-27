@@ -151,7 +151,11 @@ def _record(user_id: int, version: int, sid: str, grace_until: int | None = None
 
 
 def _parse(value: object) -> JsonObject | None:
-    """A token record, also the old "<user_id>:<version>" form (sessions issued before rotation, no session id)."""
+    """
+    A token record, also the old "<user_id>:<version>" form (sessions issued before rotation, no session id); None when
+    it is not one. "u" and "v" must be ints (not bools), and "g", when present, an int too (task 39.212): another type
+    would reach a comparison with a number - a 500 - or an equality that never holds.
+    """
     if value is None:
         return None
     text = str(value)
@@ -160,8 +164,9 @@ def _parse(value: object) -> JsonObject | None:
             record = json.loads(text)
         except ValueError:
             return None
-        valid = isinstance(record, dict) and all(type(record.get(field)) is int for field in ("u", "v"))
-        return record if valid else None    # task 39.212: a "v" of another type never equals the version
+        valid = (isinstance(record, dict) and all(type(record.get(field)) is int for field in ("u", "v"))
+                 and ("g" not in record or type(record["g"]) is int))
+        return record if valid else None
     user_id, _, version = text.partition(":")
     if not user_id.isdigit() or not version.lstrip("-").isdigit():
         return None

@@ -205,13 +205,21 @@ async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> b
 
 async def _count_in_window(redis_client: Any, key: str, window_s: int) -> int:
     """
-    One more attempt under key: INCR and EXPIRE NX in one MULTI (task 39.212). A separate INCR then EXPIRE left a
-    counter with no expiry when the connection dropped in between (review 2, C-12); SET NX EX before the INCR still
-    did when the key expired between the two calls - the INCR made a new key without one. NX keeps the window's
-    first expiry: later attempts never push it out.
+    One more attempt under key (_step_in_window).
+    """
+    return await _step_in_window(redis_client, key, window_s, 1)
+
+
+async def _step_in_window(redis_client: Any, key: str, window_s: int, delta: int) -> int:
+    """
+    Adds delta to a window counter and returns the new count: INCRBY and EXPIRE NX in one MULTI (task 39.212), so the
+    key never exists without an expiry. A separate INCR then EXPIRE left one when the connection dropped in between
+    (review 2, C-12); SET NX EX before the INCR still did when the key expired between the two calls - the INCR made a
+    new key without one. NX keeps the window's first expiry: later steps never push it out. EXPIRE NX needs Redis 7.0
+    or later (DEPLOY.md).
     """
     async with redis_client.pipeline(transaction=True) as pipe:
-        pipe.incr(key)
+        pipe.incrby(key, delta)
         pipe.expire(key, window_s + 1, nx=True)
         count, _ = await pipe.execute()
     return int(count)
@@ -276,8 +284,7 @@ class FailedAttemptGuard:
             return
         try:
             # The key keeps an expiry even if its window ended in between (a bare DECR would recreate it without one).
-            await redis_module.redis_client.set(self._key, 0, ex=self._window_s + 1, nx=True)
-            await redis_module.redis_client.decr(self._key)
+            await _step_in_window(redis_module.redis_client, self._key, self._window_s, -1)
         except Exception as exc:
             logger.warning("Rate limiter unavailable for %s: %s", self._scope, exc)
             _local.decr(self._key)

@@ -633,6 +633,8 @@ async def test_a_sign_in_past_its_absolute_lifetime_erases_its_replaced_tokens(m
     ('{"u": 7, "v": "2", "s": "a"}', None),       # a version of another type: never compared, never a TypeError
     ('{"u": 7, "s": "a"}', None),
     ('{"u": true, "v": 2, "s": "a"}', None),       # bool is an int subclass, not a player id
+    ('{"u": 7, "v": 2, "s": "a", "g": 99}', {"u": 7, "v": 2, "s": "a", "g": 99}),
+    ('{"u": 7, "v": 2, "s": "a", "g": "99"}', None),   # a grace deadline is compared with now
     ("7:2", {"u": 7, "v": 2, "s": None}),
 ])
 def test_a_token_record_needs_an_integer_player_and_version(stored, parsed):

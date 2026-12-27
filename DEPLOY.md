@@ -15,7 +15,7 @@ The stack comes up with one command via `docker-compose.prod.yml`:
 | `migrate` | one-shot: applies Alembic migrations before api and worker start | — |
 | `puzzles` | one-shot after `migrate`: loads the puzzle database and defence drills; nothing waits for it | — |
 | `db`      | PostgreSQL 16                                                      | —            |
-| `redis`   | Redis 7.4 with AOF (game state, queues, limits, Celery broker)     | —            |
+| `redis`   | Redis 7.4 with AOF (game state, queues, limits, Celery broker); 7.0+ required (EXPIRE NX) | —            |
 | `backup`  | scheduled `pg_dump` into `BACKUP_DIR`, deletion of old copies       | —            |
 
 ## 0. The server

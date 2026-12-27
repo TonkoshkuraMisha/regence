@@ -254,6 +254,11 @@ def test_identity_by_token_or_ip():
 
 
 class _BrokenRedis:
+    def pipeline(self, transaction=True):
+        from tests.test_password_argon2_and_guards import _DownPipeline
+
+        return _DownPipeline()
+
     async def incr(self, *a, **k):
         raise ConnectionError("down")
 
@@ -277,6 +282,25 @@ async def test_a_window_counter_always_carries_its_expiry():
     await client.expire("ratelimit:s:ip:9:1", 30)
     await rate_limit._count_in_window(client, "ratelimit:s:ip:9:1", 60)
     assert await client.ttl("ratelimit:s:ip:9:1") <= 30                 # NX: the window's first expiry stays
+
+
+async def test_a_give_back_after_the_window_expired_leaves_a_key_with_an_expiry(monkeypatch, freeze_rate_limit_window):
+    """Review of task 39.212: _give_back did SET NX EX then DECR - the same race; a key expiring between the two was
+    made again by the DECR at -1 with no expiry. It now steps the counter in the same MULTI as _count_in_window."""
+    import fakeredis.aioredis
+
+    class ExpiresRightAfterASet(fakeredis.aioredis.FakeRedis):
+        async def set(self, name, *args, **kwargs):
+            done = await super().set(name, *args, **kwargs)
+            await self.delete(name)                                     # the window ends between two calls
+            return done
+
+    client = ExpiresRightAfterASet(decode_responses=True)
+    monkeypatch.setattr(rate_limit.redis_module, "redis_client", client)
+    async with rate_limit.FailedAttemptGuard("login_failures", "account:gb", 5, 900, "account_login_locked"):
+        await client.flushall()                                         # the window's key expires meanwhile
+    (key,) = await client.keys("ratelimit:*")
+    assert await client.get(key) == "-1" and 0 < await client.ttl(key) <= 901
 
 
 async def test_try_consume_counts_and_unlimited(freeze_rate_limit_window):
