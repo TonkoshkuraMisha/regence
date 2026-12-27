@@ -10,6 +10,7 @@ WAL and base backups but never half-written files, and the script offering every
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -29,8 +30,10 @@ def test_database_archives_every_wal_segment_atomically():
     command = " ".join(_service("db")["command"])
     assert "wal_level=replica" in command and "archive_mode=on" in command
     assert "archive_timeout=${WAL_ARCHIVE_TIMEOUT_S:-60}" in command
-    # Compressed under a temporary name and renamed: the archive never holds half a segment.
-    assert "gzip -c %p > /wal/%f.gz.tmp && mv /wal/%f.gz.tmp /wal/%f.gz" in command
+    # Compressed under a temporary name and renamed: the archive never holds half a segment. Synced before the rename
+    # and the folder after it (task 39.213): PostgreSQL drops the segment on success, a crash must not leave an empty .gz.
+    assert ("gzip -c %p > /wal/%f.gz.tmp && sync /wal/%f.gz.tmp && mv /wal/%f.gz.tmp /wal/%f.gz && sync /wal"
+            in command)
     # A segment archived twice: an identical copy succeeds, a different one fails (review 2, C-11) - compressed or plain.
     assert "if test -f /wal/%f.gz; then gzip -dc /wal/%f.gz | cmp -s %p -;" in command
     assert "elif test -f /wal/%f; then cmp -s %p /wal/%f;" in command
@@ -40,7 +43,10 @@ def test_database_archives_every_wal_segment_atomically():
 def _archive_command(archive: Path) -> str:
     command = _service("db")["command"]
     line = next(part for part in command if part.startswith("archive_command=")).split("=", 1)[1]
-    return line.replace("/wal/", f"{archive.as_posix()}/")
+    if sys.platform == "win32":
+        # Git Bash's sync opens a file read-only, and Windows refuses to flush such a handle; the server and CI run it.
+        line = line.replace("sync ", "true ")
+    return line.replace("/wal/", f"{archive.as_posix()}/").replace("sync /wal;", f"sync {archive.as_posix()};")
 
 
 def _restore_command(archive: str) -> str:
