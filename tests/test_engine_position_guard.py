@@ -10,10 +10,12 @@ position matches by the placement of its pieces, whatever its side, castling, en
 guarded route reads its position or is a whole-game route.
 """
 
+import io
 import json
 import typing
 
 import chess
+import chess.pgn
 import pytest
 
 from src.api import fair_play
@@ -22,14 +24,16 @@ from src.core.security import create_user_token
 from src.main import app
 from src.models.correspondence import CorrespondenceGame, Simul
 from src.models.user import User
-from src.services import correspondence, openings
+from src.services import correspondence, game_import, openings
 from src.services.engine_position_guard import (
     API,
     MAX_GUARD_MOVES,
     POSITIONS_OF_ROUTE,
     WHOLE_GAME_ROUTES,
     book_position_keys,
+    game_meets,
     key_of_fen,
+    locked_keys,
     position_key,
     positions_match,
     request_position_keys,
@@ -306,3 +310,80 @@ async def test_a_new_correspondence_game_leaves_the_bot_and_the_explorer_open(cl
     for moves in ([], BOOK_LINE):
         explorer = client.post("/api/v1/analysis/opening-explorer", json={"moves": moves}, headers=auth(token_user_1))
         assert explorer.status_code == 200, moves
+
+
+# --- cold audit 27.12, task 39.194 part 1: the routes that take whole games meet the player's off-book game ----------
+
+# A game of "player1" (test_user_1) that passes through the correspondence game's position (1.e4 e5 2.Qh5 Ke7) and goes
+# on, and one that never does.
+PGN_THROUGH = '[White "player1"]\n[Black "rival"]\n[Result "*"]\n\n1. e4 e5 2. Qh5 Ke7 3. Nf3 d6 *\n'
+PGN_OTHER = '[White "player1"]\n[Black "rival"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 *\n'
+
+
+def _read(pgn: str) -> chess.pgn.Game:
+    game = chess.pgn.read_game(io.StringIO(pgn))
+    assert game is not None
+    return game
+
+
+def test_a_pgn_game_meets_the_players_off_book_position():
+    """Any position of the game's main line counts, the start included; book positions lock nothing (39.193)."""
+    assert game_meets(_read(PGN_THROUGH), locked_keys([GAME_FEN]))
+    assert not game_meets(_read(PGN_THROUGH), locked_keys([chess.STARTING_FEN, AFTER_E4_E5]))
+    assert locked_keys([chess.STARTING_FEN, AFTER_E4_E5]) == frozenset()
+    assert not game_meets(_read(PGN_OTHER), locked_keys([GAME_FEN]))
+
+
+async def test_a_pgn_through_ones_correspondence_position_is_not_imported(client, corr_game, token_user_1):
+    """Pasting the moves of one's own correspondence game would put its current position into the engine's review."""
+    refused = client.post("/api/v1/imports/pgn", json={"pgn": PGN_THROUGH}, headers=auth(token_user_1))
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == LOCKED
+    assert client.get("/api/v1/imports/games", headers=auth(token_user_1)).json()["total"] == 0   # nothing saved
+    other = client.post("/api/v1/imports/pgn", json={"pgn": PGN_OTHER}, headers=auth(token_user_1))
+    assert other.status_code == 200, other.text
+    assert len(other.json()["added"]) == 1
+
+
+async def test_a_site_import_through_ones_correspondence_position_is_not_imported(client, corr_game, token_user_1,
+                                                                                    monkeypatch):
+    async def fetched(source, username, limit):
+        return [("abcd1234", _read(PGN_THROUGH.replace('"player1"', '"site_name"')), "blitz")]
+
+    monkeypatch.setattr(game_import, "fetch_games", fetched)
+    refused = client.post("/api/v1/imports/fetch", json={"source": "lichess", "username": "site_name"},
+                          headers=auth(token_user_1))
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == LOCKED
+    assert client.get("/api/v1/imports/games", headers=auth(token_user_1)).json()["total"] == 0   # nothing saved
+
+
+async def test_unreadable_games_refuse_the_import_and_the_review(client, test_user_1, token_user_1, monkeypatch):
+    """Fail closed, as the guard does: the correspondence games cannot be read, so no import and no review."""
+    added = client.post("/api/v1/imports/pgn", json={"pgn": PGN_OTHER}, headers=auth(token_user_1)).json()["added"]
+
+    async def broken(*args, **kwargs):
+        raise ConnectionError("database is down")
+
+    monkeypatch.setattr(correspondence, "active_positions", broken)
+    for answer in (client.post("/api/v1/imports/pgn", json={"pgn": PGN_THROUGH}, headers=auth(token_user_1)),
+                   client.get(f"/api/v1/imports/games/{added[0]['id']}/analysis", headers=auth(token_user_1))):
+        assert answer.status_code == 503, answer.text
+        assert answer.json()["detail"]["code"] == "engine_check_unavailable"
+
+
+async def test_an_imported_game_is_not_reviewed_once_ones_correspondence_game_stands_in_it(client, db_session,
+                                                                                         test_user_1, test_user_2,
+                                                                                         token_user_1):
+    """Imported before the correspondence game got there: the stored review and a new one are refused while it stands
+    there (the import's own background review ran before, when nothing was locked)."""
+    added = client.post("/api/v1/imports/pgn", json={"pgn": PGN_THROUGH}, headers=auth(token_user_1))
+    assert added.status_code == 200, added.text
+    game_id = added.json()["added"][0]["id"]
+    db_session.add(CorrespondenceGame(white_id=test_user_1.id, black_id=test_user_2.id, days_per_move=3,
+                                      moves=" ".join(GAME_LINE), fen=GAME_FEN))
+    await db_session.commit()
+    for answer in (client.get(f"/api/v1/imports/games/{game_id}/analysis", headers=auth(token_user_1)),
+                   client.post(f"/api/v1/imports/games/{game_id}/analysis", headers=auth(token_user_1))):
+        assert answer.status_code == 409, answer.text
+        assert answer.json()["detail"]["code"] == LOCKED

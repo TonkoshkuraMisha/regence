@@ -565,7 +565,8 @@ support. The link sets a new code; kid mode stays on.
 - During your live game against a person you get no engine evaluations, hints or bot moves from the site.
 - In a correspondence game or on a simul board the engine does not look at the game's current position while it is
   played (analysis, hints, bots from that position); any other position stays open, and so do the starting position
-  and the ordinary openings, which any opening book shows.
+  and the ordinary openings, which any opening book shows. An import of a game that passes that position, and the
+  review of such an imported game, wait until the correspondence game moves on.
 - Using outside help (an engine, another person) in a game against a person is forbidden.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
