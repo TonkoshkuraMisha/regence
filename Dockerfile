@@ -17,10 +17,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # base image (task 51.10): a moved tag cannot swap the binary that installs every dependency.
 COPY --from=ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 /uv /usr/local/bin/uv
 
-# Stockfish from Debian packages (/usr/games/stockfish - this is where resolve_stockfish_path looks for it).
+# Stockfish from Debian packages (/usr/games/stockfish - this is where resolve_stockfish_path looks for it). The bots'
+# calibration (src/services/bots/calibration.json) was measured on Stockfish 17: a rebuild after a Debian point release
+# that brings another major fails here instead of silently changing every bot's strength (task 39.213). A new major is
+# taken on purpose: recalibrate, then raise STOCKFISH_MAJOR.
+ARG STOCKFISH_MAJOR=17
 RUN apt-get update \
     && apt-get install -y --no-install-recommends stockfish \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && echo quit | /usr/games/stockfish | head -n 1 | grep -E "^Stockfish ${STOCKFISH_MAJOR}([. ]|$)"
 
 WORKDIR /app
 
