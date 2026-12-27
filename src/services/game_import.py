@@ -53,7 +53,7 @@ from src.models.imported_game import ImportedGame
 from src.models.puzzle import PersonalPuzzle
 from src.models.user import User
 from src.services.analysis_service import evaluate_pgn, is_current_analysis, is_fallback_review
-from src.services.engine_position_guard import game_meets
+from src.services.engine_position_guard import LOCKED_CODE, game_meets
 from src.services.game_engine import CHESS960_VARIANT, game_variant, normalize_result
 
 logger = logging.getLogger(__name__)
@@ -343,14 +343,11 @@ async def _room_left(db: AsyncSession, user: User) -> int:
     return max(0, settings.GAME_IMPORT_MAX_STORED - stored)
 
 
-# The refusal of a game that passes the player's off-book correspondence position (task 39.194): the import would put that
-# position into the engine's review (src/api/fair_play.correspondence_locked_keys gives the positions).
-LOCKED_CODE = "engine_locked_correspondence"
-
-
 async def refuse_locked(games: list[chess.pgn.Game], locked: frozenset[str]) -> None:
-    """409 engine_locked_correspondence when any of the games passes one of the `locked` positions (CPU work: replayed
-    in a worker thread; nothing to do for the many players with no locked position)."""
+    """409 engine_locked_correspondence when any of the games passes one of the `locked` positions - the player's
+    off-book correspondence positions (task 39.194; src/api/fair_play.correspondence_locked_keys reads them). The whole
+    import is refused, so the player learns why instead of seeing a game silently skipped. CPU work: replayed in a
+    worker thread; nothing to do for the many players with no locked position."""
     if not locked:
         return
 

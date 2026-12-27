@@ -339,6 +339,7 @@ async def test_a_pgn_through_ones_correspondence_position_is_not_imported(client
     refused = client.post("/api/v1/imports/pgn", json={"pgn": PGN_THROUGH}, headers=auth(token_user_1))
     assert refused.status_code == 409
     assert refused.json()["detail"]["code"] == LOCKED
+    assert client.get("/api/v1/imports/games", headers=auth(token_user_1)).json()["total"] == 0   # nothing saved
     other = client.post("/api/v1/imports/pgn", json={"pgn": PGN_OTHER}, headers=auth(token_user_1))
     assert other.status_code == 200, other.text
     assert len(other.json()["added"]) == 1
@@ -354,6 +355,21 @@ async def test_a_site_import_through_ones_correspondence_position_is_not_importe
                           headers=auth(token_user_1))
     assert refused.status_code == 409
     assert refused.json()["detail"]["code"] == LOCKED
+    assert client.get("/api/v1/imports/games", headers=auth(token_user_1)).json()["total"] == 0   # nothing saved
+
+
+async def test_unreadable_games_refuse_the_import_and_the_review(client, test_user_1, token_user_1, monkeypatch):
+    """Fail closed, as the guard does: the correspondence games cannot be read, so no import and no review."""
+    added = client.post("/api/v1/imports/pgn", json={"pgn": PGN_OTHER}, headers=auth(token_user_1)).json()["added"]
+
+    async def broken(*args, **kwargs):
+        raise ConnectionError("database is down")
+
+    monkeypatch.setattr(correspondence, "active_positions", broken)
+    for answer in (client.post("/api/v1/imports/pgn", json={"pgn": PGN_THROUGH}, headers=auth(token_user_1)),
+                   client.get(f"/api/v1/imports/games/{added[0]['id']}/analysis", headers=auth(token_user_1))):
+        assert answer.status_code == 503, answer.text
+        assert answer.json()["detail"]["code"] == "engine_check_unavailable"
 
 
 async def test_an_imported_game_is_not_reviewed_once_ones_correspondence_game_stands_in_it(client, db_session,

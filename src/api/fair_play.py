@@ -60,7 +60,7 @@ from src.db import redis as redis_module
 from src.db.session import end_reads, get_db
 from src.models.active_game import ActiveGamePlayer
 from src.services import correspondence
-from src.services.engine_position_guard import locked_keys, positions_match, route_of
+from src.services.engine_position_guard import LOCKED_CODE, locked_keys, positions_match, route_of
 
 logger = logging.getLogger(__name__)
 
@@ -279,7 +279,7 @@ async def _forbid_correspondence_position(request: Request, db: AsyncSession, re
     await end_reads(db)
     matched: bool = await asyncio.to_thread(positions_match, path, await request.body(), games)
     if matched:
-        raise ApiError(status.HTTP_409_CONFLICT, "engine_locked_correspondence")
+        raise ApiError(status.HTTP_409_CONFLICT, LOCKED_CODE)
 
 
 async def correspondence_locked_keys(db: AsyncSession, requester_id: int) -> frozenset[str]:
@@ -287,14 +287,17 @@ async def correspondence_locked_keys(db: AsyncSession, requester_id: int) -> fro
     The off-book positions of the requester's active correspondence games and simul boards (engine_position_guard
     .locked_keys), for the routes that take whole games and check the games themselves (task 39.194: the PGN and site
     imports, the review of an imported game). Empty for most players; a database failure refuses with
-    engine_check_unavailable (fail closed, as _forbid_correspondence_position does). The session stays usable: the
-    route goes on to save or read with it.
+    engine_check_unavailable (fail closed, as _forbid_correspondence_position does). The read transaction ends right
+    away (end_reads), so no pool connection is held while the route fetches from another site, parses a PGN in a
+    thread or builds the book (the independent review of 39.194, the class 39.201 fixed); the session stays usable for
+    the route's own save or read.
     """
     try:
         games = await correspondence.active_positions(db, requester_id)
     except Exception as exc:  # the games cannot be read: refuse rather than risk engine help
         logger.warning("Fair play check: correspondence games of user %s unreadable, refusing: %r", requester_id, exc)
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_check_unavailable") from exc
+    await end_reads(db)
     if not games:
         return frozenset()
     return await asyncio.to_thread(locked_keys, games)   # the first call builds the opening book: CPU work

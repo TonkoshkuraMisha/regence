@@ -49,6 +49,9 @@ from src.services.analysis_service import _replay_moves
 from src.services.game_engine import board_from_fen, board_from_start_fen
 
 API = "/api/v1"
+# The refusal of engine help for the player's correspondence position, on the guarded routes (src/api/fair_play.py) and
+# on the imports that take whole games (src/services/game_import.py).
+LOCKED_CODE = "engine_locked_correspondence"
 # The longest move list the guard replays: the largest a guarded route accepts (the analysis position's moves, 1000). The
 # guard runs before FastAPI reports body errors, so the routes' own limits do not protect its replay; a longer list
 # reads as no position, and the route then refuses the body itself (cold audit 27.12, task 39.201; the bound is kept
