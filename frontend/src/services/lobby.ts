@@ -14,9 +14,10 @@ export const QUEUE_PATH = '/profile/matchmaking/queue';
 const isStakes: Guard<RatingStakes> = shape<RatingStakes>({win: isNumber, draw: isNumber, loss: isNumber});
 
 /**
- * An open challenge: the player (null name and rating - a child this viewer may not see, task 44.5) and the control; the
- * hidden mark, the rating flag, the category and the viewer's stakes are checked when present.
+ * An open challenge: the player (null id, name and rating - a child this viewer may not see, tasks 44.5 and 39.214a), the
+ * ticket it is accepted by and the control; the hidden mark, the rating flag, the category and the viewer's stakes are
+ * checked when present.
  */
 export const isQueuePlayerList: Guard<QueuePlayer[]> = arrayOf(shape<QueuePlayer>({
-    user_id: isNumber, username: nullable(isString), rating: nullable(isNumber), base_time_ms: isNumber, increment_ms: isNumber,
+    user_id: nullable(isNumber), ticket: isString, username: nullable(isString), rating: nullable(isNumber), base_time_ms: isNumber, increment_ms: isNumber,
 }, {hidden: isBoolean, rated: isBoolean, category: isString, provisional: nullable(isBoolean), stakes: isStakes}));

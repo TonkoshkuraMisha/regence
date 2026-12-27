@@ -48,6 +48,8 @@ MAX_FIELD_NAME_CHARS = 32           # the field or action name echoed back in a 
 UCI_MOVE_PATTERN = r"^[a-h][1-8][a-h][1-8][qrbn]?$"
 
 Id = Annotated[int, Field(strict=True, ge=1, le=MAX_ID)]
+# The longest lobby challenge ticket taken (matchmaker.challenge_ticket makes 24 hex characters; task 39.214a).
+TICKET_MAX_CHARS = 64
 # The terms of a lobby challenge, shared with its HTTP twin (profile.QueueJoinRequest, audit 39.85): both channels
 # store the same challenge in Redis, so both take the same bounds.
 BaseTimeMs = Annotated[int, Field(ge=0, le=MAX_BASE_TIME_MS)]
@@ -85,7 +87,15 @@ class LeaveQueue(_Message):
 
 
 class AcceptChallenge(_Message):
-    target_user_id: Id
+    """A lobby challenge to accept: by its ticket (task 39.214a), or by the challenger's id (clients loaded before)."""
+    target_user_id: Id | None = None
+    ticket: Annotated[str, Field(min_length=1, max_length=TICKET_MAX_CHARS)] | None = None
+
+    @model_validator(mode="after")
+    def _one_handle(self) -> AcceptChallenge:
+        if (self.target_user_id is None) == (self.ticket is None):
+            raise ValueError("target_user_id or ticket")
+        return self
 
 
 class CreateInvite(_Message):

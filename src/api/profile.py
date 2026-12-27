@@ -27,8 +27,9 @@ the lobby - Redis.
 Archived champion pages load their games on first access (src/db/seed.ensure_champion_seeded).
 """
 
+from collections.abc import Awaitable
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import PlainTextResponse
@@ -41,7 +42,7 @@ from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit, section_limit
 from src.api.route_params import RowId
-from src.api.ws_protocol import BaseTimeMs, IncrementMs, LobbyRating
+from src.api.ws_protocol import TICKET_MAX_CHARS, BaseTimeMs, IncrementMs, LobbyRating
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
@@ -454,26 +455,50 @@ async def accept_challenge_http(
 ) -> JsonObject:
     """
     Accepts an opponent's challenge from the lobby over HTTP and returns the data of the game that has started.
-    Safe against races with the WebSocket message accept_challenge.
+    Safe against races with the WebSocket message accept_challenge. Kept for clients loaded before task 39.214a; the
+    lobby now accepts by ticket (accept_ticket_http).
     """
     from src.services.connection_manager import manager
     from src.services.game_state import state_manager
-    from src.services.matchmaker import MatchmakingError, matchmaker
+    from src.services.matchmaker import matchmaker
 
-    # A plain value: players_busy is refused after the matchmaker rolled this session back, which expires current_user,
-    # and reading it then would be a lazy load (MissingGreenlet).
     user_id = current_user.id
     if int(target_user_id) == user_id:
         raise ApiError(400, "own_challenge")
+    return await _accept_and_reply(db, user_id, matchmaker.accept_challenge(
+        challenger_id=int(target_user_id), acceptor_id=user_id, connection_manager=manager,
+        state_manager=state_manager, db=db))
+
+
+@router.post("/matchmaking/accept-ticket/{ticket}", response_model=None)
+async def accept_ticket_http(
+        ticket: Annotated[str, Path(min_length=1, max_length=TICKET_MAX_CHARS)],
+        current_user: User = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db),
+) -> JsonObject:
+    """
+    Accepts the lobby challenge a ticket names (task 39.214a: a hidden child's row carries no user id) and returns the
+    data of the game that has started; the same races and answers as accept_challenge_http.
+    """
+    from src.services.connection_manager import manager
+    from src.services.game_state import state_manager
+    from src.services.matchmaker import matchmaker
+
+    user_id = current_user.id
+    return await _accept_and_reply(db, user_id, matchmaker.accept_ticket(
+        ticket, user_id, connection_manager=manager, state_manager=state_manager, db=db))
+
+
+async def _accept_and_reply(db: AsyncSession, user_id: int, accepting: Awaitable[int]) -> JsonObject:
+    """
+    Runs a lobby acceptance and answers with the started game. user_id is a plain value: players_busy is refused after
+    the matchmaker rolled this session back, which expires the current user, and reading it then would be a lazy load
+    (MissingGreenlet).
+    """
+    from src.services.matchmaker import MatchmakingError
 
     try:
-        game_id = await matchmaker.accept_challenge(
-            challenger_id=int(target_user_id),
-            acceptor_id=user_id,
-            connection_manager=manager,
-            state_manager=state_manager,
-            db=db,
-        )
+        game_id = await accepting
     except MatchmakingError as err:
         # The frontend duplicates the action over WS and HTTP: the request that lost the race returns the
         # already started game of the player rather than an error.
@@ -481,10 +506,10 @@ async def accept_challenge_http(
             payload = await _active_game_payload_or_none(db, user_id)
             if payload:
                 return payload
-        status_code = 404 if err.code == "challenge_gone" else 409
+        status_code = {"challenge_gone": 404, "own_challenge": 400}.get(err.code, 409)
         raise err.to_http(status_code) from err
 
-    payload = await _build_active_game_payload(db, int(game_id), current_user.id)
+    payload = await _build_active_game_payload(db, int(game_id), user_id)
     if not payload:
         raise ApiError(404, "game_init_failed")
 
@@ -1064,7 +1089,8 @@ async def get_matchmaking_queue(db: AsyncSession = Depends(get_db),
     win, a draw and a loss (task 53.13, matchmaker.add_lobby_stakes).
     """
     from src.services.matchmaker import add_lobby_stakes, matchmaker
-    rows = await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, await matchmaker.get_queue_players(),
-                                              keep=("user_id",))   # the challenge is accepted by it
+    # A hidden child's row loses its user id with the rest of the masked fields (task 39.214a): the challenge is
+    # accepted by its ticket, which is new with every challenge, so no number follows the child from one to the next.
+    rows = await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, await matchmaker.get_queue_players())
     # After the masking: a hidden child's row has no rating left, so no stakes give it away.
     return add_lobby_stakes(rows, viewer) if viewer else rows

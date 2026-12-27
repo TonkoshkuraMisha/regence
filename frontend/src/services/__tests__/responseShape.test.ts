@@ -283,9 +283,15 @@ describe('watch lists', () => {
 describe('lobby challenges', () => {
     // A row of GET /profile/matchmaking/queue (src/services/matchmaker.py get_queue_players) and the same row of a child
     // this viewer may not see (src/services/kid_mode.py: name and rating become null, "hidden" is set).
-    const row = {user_id: 4, username: 'anna', rating: 1500, min_rating: 0, max_rating: 4000, base_time_ms: 180000,
-        increment_ms: 2000, category: 'blitz', rated: true};
-    const hidden = {...row, username: null, rating: null, min_rating: null, max_rating: null, hidden: true};
+    const row = {user_id: 4, ticket: 'a1b2', username: 'anna', rating: 1500, min_rating: 0, max_rating: 4000,
+        base_time_ms: 180000, increment_ms: 2000, category: 'blitz', rated: true};
+    // Task 39.214a: a hidden child's row has no user id either; it keeps the ticket it is accepted by.
+    const hidden = {...row, user_id: null, username: null, rating: null, min_rating: null, max_rating: null, hidden: true};
+
+    it('a row without its ticket does not fit (task 39.214a): the lobby could not accept it', () => {
+        const {ticket: _ticket, ...noTicket} = row;
+        expect(isQueuePlayerList([noTicket])).toBe(false);
+    });
 
     it('the server\'s rows, a hidden child\'s row and an empty list fit', () => {
         expect(isQueuePlayerList([row, hidden])).toBe(true);

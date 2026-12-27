@@ -43,6 +43,8 @@ from src/api/websockets.py.
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import random
@@ -188,6 +190,22 @@ def _prefs_rated(prefs: JsonObject) -> bool:
     return str(prefs.get("rated", "1")) != "0"
 
 
+# Hex characters of a lobby challenge ticket (task 39.214a): 96 bits, not guessable, short in a URL.
+TICKET_CHARS = 24
+
+
+def challenge_ticket(user_id: int, published_at: str) -> str:
+    """
+    The opaque handle of one lobby challenge (task 39.214a, external review of 27.12): an HMAC of the challenger and the
+    challenge's publication time under SECRET_KEY. A hidden child's lobby row carries it instead of the user id, so a
+    stranger can accept the challenge (the openness rule) without a number that follows the child from challenge to
+    challenge: every new challenge has a new publication time and so a new ticket; a challenge put back after a failed
+    start keeps its row and its ticket.
+    """
+    message = f"lobby-challenge:{int(user_id)}:{published_at}".encode()
+    return hmac.new(settings.SECRET_KEY.encode(), message, hashlib.sha256).hexdigest()[:TICKET_CHARS]
+
+
 def add_lobby_stakes(rows: list[JsonObject], viewer: User) -> list[JsonObject]:
     """
     The lobby's challenges with what accepting each would give the viewer (task 53.13): a row gets "stakes", the
@@ -202,7 +220,7 @@ def add_lobby_stakes(rows: list[JsonObject], viewer: User) -> list[JsonObject]:
     publishing gets a casual game (the follow-up is recorded under task 53.13 in ToDo.md).
     """
     for row in rows:
-        if row.get("rating") is None or row.get("hidden") or row["user_id"] == viewer.id:
+        if row.get("rating") is None or row.get("hidden") or row.get("user_id") == viewer.id:
             continue
         if not rated_game(bool(row.get("rated")), viewer):
             continue
@@ -715,7 +733,8 @@ class Matchmaker:
         """
         Returns the list of all active challenges in the lobby (one per player): walks the queues from ``active_queues``
         and reads the challenge parameters from ``queue:prefs:{user_id}``; a queue entry without parameters is skipped.
-        Each row carries the time-control ``category`` (``classify_time_control``) for the lobby filter.
+        Each row carries the time-control ``category`` (``classify_time_control``) for the lobby filter and the
+        challenge's ``ticket`` (``challenge_ticket``), the handle the lobby accepts it by (task 39.214a).
         """
         players = []
         seen: set[int] = set()
@@ -732,6 +751,7 @@ class Matchmaker:
                     increment_ms = int(prefs.get("increment_ms", 0))
                     players.append({
                         "user_id": int(prefs.get("user_id", uid)),
+                        "ticket": challenge_ticket(uid, str(prefs.get("published_at", ""))),
                         "username": prefs.get("username", ""),
                         "rating": int(prefs.get("rating", 1200)),
                         "min_rating": int(prefs.get("min_rating", 0)),
@@ -745,6 +765,25 @@ class Matchmaker:
                         "provisional": prefs.get("provisional") == "1",
                     })
         return players
+
+    async def accept_ticket(
+            self,
+            ticket: str,
+            acceptor_id: int,
+            connection_manager: ConnectionManager | None,
+            state_manager: GameStateManager | None = None,
+            db: AsyncSession | None = None,
+    ) -> int:
+        """
+        Accepts the lobby challenge a ticket names (task 39.214a): the challenger is found among the open challenges by
+        their tickets (a lobby of hundreds - one HMAC each), then accept_challenge checks the ticket again under the
+        reservations. No such challenge - challenge_gone, as for a challenge taken meanwhile.
+        """
+        for row in await self.get_queue_players():
+            if hmac.compare_digest(str(row["ticket"]), ticket):
+                return await self.accept_challenge(row["user_id"], acceptor_id, connection_manager, state_manager,
+                                                   db=db, ticket=ticket)
+        raise MatchmakingError("challenge_gone")
 
     # ------------------------------------------------------------------ game start
 
@@ -1095,11 +1134,13 @@ class Matchmaker:
             connection_manager: ConnectionManager | None,
             state_manager: GameStateManager | None = None,
             db: AsyncSession | None = None,
+            ticket: str | None = None,
     ) -> int:
         """
         Atomic acceptance of a challenge from the lobby: busy and rating range checks, capture of the
         challenge, creating the game and notifying both players. Returns game_id or raises
-        MatchmakingError.
+        MatchmakingError. ticket - the challenge the acceptor saw (task 39.214a): read under the reservations, a
+        challenge the player has replaced since then is challenge_gone, never a game on terms the acceptor did not see.
 
         The challenge range is checked against the accepting player's fresh rating from the DB -- in the challenge's time
         control category.
@@ -1119,6 +1160,9 @@ class Matchmaker:
             prefs_key = f"queue:prefs:{c_id}"
             prefs = await self.redis.hgetall(prefs_key)
             if not prefs:
+                raise MatchmakingError("challenge_gone")
+            if ticket is not None and not hmac.compare_digest(
+                    ticket, challenge_ticket(c_id, str(prefs.get("published_at", "")))):
                 raise MatchmakingError("challenge_gone")
 
             if await self._state_manager.get_active_game_id(c_id) is not None:

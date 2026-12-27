@@ -121,7 +121,7 @@ afterEach(() => {
 
 
 /** A lobby challenge and a game in progress as the server builds them (src/api/profile.py). */
-const QUEUE_ROW = {user_id: 1, username: 'X', rating: 1, base_time_ms: 1, increment_ms: 0};
+const QUEUE_ROW = {user_id: 1, ticket: 't1', username: 'X', rating: 1, base_time_ms: 1, increment_ms: 0};
 const LIVE_ROW = {game_id: 3, white_username: 'A', white_rating: 1500, black_username: 'B', black_rating: 1490,
     base_time_ms: 180000, increment_ms: 2000, spectators_count: 0};
 describe('opponentGoneOnDrop (48.13 step 65)', () => {
@@ -1557,18 +1557,18 @@ describe('useGameSocket: player actions', () => {
     });
 
     it('accepting a challenge offline: HTTP; an answer with a snapshot puts the game, an HTTP failure is written to the console', async () => {
-        stubFetch((url) => (url.includes('/matchmaking/accept/') ? {...MATCH} : undefined));
+        stubFetch((url) => (url.includes('/matchmaking/accept-ticket/') ? {...MATCH} : undefined));
         socket.isOnline.mockReturnValue(false);
         const {opts, result} = mount();
         await flush();
-        await act(async () => result.current.acceptChallenge(9));
+        await act(async () => result.current.acceptChallenge('t9'));
         expect(socket.send).not.toHaveBeenCalledWith('accept_challenge', expect.anything());
         expect(opts.setGameId).toHaveBeenCalledWith(5);
 
         vi.stubGlobal('fetch', vi.fn(async () => {
             throw new TypeError('offline');
         }));
-        await act(async () => result.current.acceptChallenge(9));
+        await act(async () => result.current.acceptChallenge('t9'));
         expect(console.error).toHaveBeenCalled();
         socket.isOnline.mockReturnValue(true);
     });
@@ -1580,22 +1580,22 @@ describe('useGameSocket: player actions', () => {
         const fetchMock = stubFetch();
         const {opts, result} = mount({gameIdRef: {current: 5}, gameOverResultRef: {current: '1-0'}});
         await flush();
-        await act(async () => result.current.acceptChallenge(9));
-        expect(socket.send).toHaveBeenCalledWith('accept_challenge', {target_user_id: 9});
+        await act(async () => result.current.acceptChallenge('t9'));
+        expect(socket.send).toHaveBeenCalledWith('accept_challenge', {ticket: 't9'});
         fetchMock.mockClear();
         await act(async () => {
             await vi.advanceTimersByTimeAsync(5100);                     // SOCKET_FALLBACK_MS: no match_found came
         });
-        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/accept/9'))).toBe(true);
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/accept-ticket/t9'))).toBe(true);
 
         fetchMock.mockClear();                                         // the new game did start: no HTTP repeat
-        await act(async () => result.current.acceptChallenge(9));
+        await act(async () => result.current.acceptChallenge('t9'));
         opts.gameIdRef.current = 6;
         opts.gameOverResultRef.current = null;
         await act(async () => {
             await vi.advanceTimersByTimeAsync(5100);
         });
-        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/accept/'))).toBe(false);
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/accept-ticket/'))).toBe(false);
     });
 
     it('the HTTP fallback of an accept never acts after the player moved on: another accept or an own search (task 39.128)', async () => {
@@ -1608,11 +1608,11 @@ describe('useGameSocket: player actions', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(0);
         });
-        const accepts = (id: number) => fetchMock.mock.calls.filter(([url]) => String(url).includes(`/matchmaking/accept/${id}`));
+        const accepts = (id: number) => fetchMock.mock.calls.filter(([url]) => String(url).includes(`/matchmaking/accept-ticket/t${id}`));
 
-        await act(async () => result.current.acceptChallenge(9));    // X, into a half-open socket
+        await act(async () => result.current.acceptChallenge('t9'));    // X, into a half-open socket
         socket.isOnline.mockReturnValue(false);
-        await act(async () => result.current.acceptChallenge(10));   // Y over HTTP: gone, the answer has no game
+        await act(async () => result.current.acceptChallenge('t10'));   // Y over HTTP: gone, the answer has no game
         await act(async () => {
             await vi.advanceTimersByTimeAsync(6000);
         });
@@ -1620,7 +1620,7 @@ describe('useGameSocket: player actions', () => {
         expect(accepts(10)).toHaveLength(1);
 
         socket.isOnline.mockReturnValue(true);
-        await act(async () => result.current.acceptChallenge(9));    // X again, into a half-open socket
+        await act(async () => result.current.acceptChallenge('t9'));    // X again, into a half-open socket
         socket.isOnline.mockReturnValue(false);
         await act(async () => result.current.startMatchmaking());    // a search of one's own, over HTTP
         await act(async () => {
@@ -1636,8 +1636,8 @@ describe('useGameSocket: player actions', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(0);
         });
-        const acceptsOfX = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/matchmaking/accept/9'));
-        const acceptX = () => act(async () => result.current.acceptChallenge(9));  // into a half-open socket
+        const acceptsOfX = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/matchmaking/accept-ticket/t9'));
+        const acceptX = () => act(async () => result.current.acceptChallenge('t9'));  // into a half-open socket
         const waitPastTheFallback = () => act(async () => {
             await vi.advanceTimersByTimeAsync(6000);
         });
@@ -1666,8 +1666,8 @@ describe('useGameSocket: player actions', () => {
         const {result} = mount();
         await flush();
         fetchMock.mockClear();
-        await act(async () => result.current.acceptChallenge(9));
-        expect(socket.send).toHaveBeenCalledWith('accept_challenge', {target_user_id: 9});
+        await act(async () => result.current.acceptChallenge('t9'));
+        expect(socket.send).toHaveBeenCalledWith('accept_challenge', {ticket: 't9'});
         expect(fetchMock).not.toHaveBeenCalled();
     });
 

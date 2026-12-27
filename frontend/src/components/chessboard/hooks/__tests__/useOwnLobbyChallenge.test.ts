@@ -14,7 +14,7 @@ import {
 const ME = 5;
 const TERMS = {baseMs: 300000, incrementMs: 3000, rated: true};
 const row = (user_id: number, extra: Partial<QueuePlayer> = {}): QueuePlayer =>
-    ({user_id, username: `p${user_id}`, rating: 1500, base_time_ms: 180000, increment_ms: 2000, ...extra});
+    ({user_id, ticket: `t${user_id}`, username: `p${user_id}`, rating: 1500, base_time_ms: 180000, increment_ms: 2000, ...extra});
 
 function setup(initial: Partial<OwnLobbyChallengeOptions> = {}) {
     const resumeSearch = vi.fn();

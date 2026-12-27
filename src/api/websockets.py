@@ -445,9 +445,12 @@ async def _rtt_pinger(user_id: int, websocket: WebSocket) -> None:
 
 @action("accept_challenge")
 async def _accept_challenge(ctx: ActionContext, data: JsonObject) -> None:
-    """Accept the challenge of player target_user_id from the lobby; the game is created and both are notified by
-    matchmaker."""
-    await matchmaker.accept_challenge(data["target_user_id"], ctx.user.id, manager, state_manager, db=ctx.db)
+    """Accept a challenge from the lobby - by its ticket (task 39.214a) or by the challenger's id (clients loaded before);
+    the game is created and both are notified by matchmaker."""
+    if data.get("ticket") is not None:
+        await matchmaker.accept_ticket(data["ticket"], ctx.user.id, manager, state_manager, db=ctx.db)
+    else:
+        await matchmaker.accept_challenge(data["target_user_id"], ctx.user.id, manager, state_manager, db=ctx.db)
 
 
 @action("create_invite")
