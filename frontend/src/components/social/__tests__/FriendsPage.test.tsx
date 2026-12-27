@@ -60,17 +60,17 @@ describe('FriendsPage', () => {
         expect(screen.getByTestId('hall')).toHaveTextContent('{"challenge":"boris"}');
     });
 
-    it('each player has the avatar and one\'s personal score: points each way, the counts on hover, none before a game', async () => {
+    it('each player has the avatar and one\'s personal score: +wins -losses =draws, the words on hover, none before a game', async () => {
         stubFetch(() => ({ok: true, body: {players: [
-            {...card('anna', true), avatar: null, score: {wins: 3, draws: 1, losses: 1}},
+            {...card('anna', true), avatar: null, score: {wins: 3, draws: 10, losses: 2}},
             {...card('boris', false), score: {wins: 0, draws: 0, losses: 0}},
         ]}}));
         renderPage();
         const anna = await screen.findByTestId('friend-anna');
         expect(anna.querySelector('img')).not.toBeNull();
         const score = within(anna).getByTestId('friend-score');
-        expect(score).toHaveTextContent('Score 3,5–1,5');
-        expect(score).toHaveAttribute('title', 'Won 3, drawn 1, lost 1');
+        expect(score).toHaveTextContent('Score +3 -2 =10');
+        expect(score).toHaveAttribute('title', 'Won 3, drawn 10, lost 2');
         expect(within(screen.getByTestId('friend-boris')).getByTestId('friend-score')).toHaveTextContent('no games yet');
     });
 

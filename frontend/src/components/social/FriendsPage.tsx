@@ -1,7 +1,7 @@
 // --- FILE: frontend/src/components/social/FriendsPage.tsx ---
 // "Friends" (task 44.13, owner request of 09.12.2026): the players one follows, at hand, each with the avatar and its
 // status dot (task 44.1), the marks after the name, the blitz and rapid ratings, "friends" when the follow is mutual, one's
-// personal score against the player (wins and half the draws each way; owner's look 27.12.2026), a link to the
+// personal score against the player in the crosstable notation +wins -losses =draws (owner's look 27.12.2026), a link to the
 // profile and "Challenge" - the same route intent as the profile's button, so the game hall asks the terms first
 // (ChallengeDialog, task 44.14). A search box filters the list by name in the browser. Data: GET /api/v1/social/following
 // (socialApi.following, services/social.ts) - the server orders it, those online first; nothing is written here. Route /friends (App.tsx),
@@ -18,7 +18,6 @@ import {PlayerMarks} from '../PlayerMarks';
 import {Button, Page, PageHeader} from '../ui';
 import {LoadFailed, useRetry} from '../ui/LoadFailed';
 import {errorMessage} from '../../services/apiErrors';
-import {formatPoints} from '../../services/tournamentResults';
 import type {UiMessage} from '../../i18n';
 
 /** The list, a failure to load it, or still loading. */
@@ -95,7 +94,7 @@ export function FriendsPage() {
     );
 }
 
-/** One's personal score against the player: points each way (a draw is half), the counts on hover; none before a game. */
+/** One's personal score against the player, +wins -losses =draws as a crosstable writes it (owner, 27.12); none before a game. */
 function Score({score}: {score?: PlayerCard['score']}) {
     const {t} = useI18n();
     if (!score) return null;
@@ -105,7 +104,7 @@ function Score({score}: {score?: PlayerCard['score']}) {
     }
     return (
         <div className="text-sm text-boxwood-light" data-testid="friend-score" title={t('friends.scoreDetail', {wins, draws, losses})}>
-            {t('friends.score', {mine: formatPoints(wins + draws / 2), theirs: formatPoints(losses + draws / 2)})}
+            {t('friends.score', {wins, losses, draws})}
         </div>
     );
 }
