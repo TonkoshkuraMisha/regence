@@ -155,6 +155,16 @@ class Settings(BaseSettings):
     # The open evaluation base (task 54.3, src/services/eval_store.py): the path of the file scripts/build_eval_store.py
     # builds from the open lichess evaluation dump. Empty - off: the mentor asks the engine for every position.
     EVAL_STORE_PATH: str = ""
+    # The monthly refresh of the Lichess dumps (task 54.8, src/services/data_refresh.py, the data-refresh service): where
+    # the dumps come from, where they are downloaded (and the state file kept), where the evaluation base is rebuilt
+    # (the file EVAL_STORE_PATH names, seen from that service), which sources are refreshed, how often the checksum list
+    # is read, and where a failure is posted (empty - only the log).
+    LICHESS_DATA_URL: str = "https://database.lichess.org"
+    DATA_REFRESH_DIR: str = "/srv/lichess"
+    DATA_REFRESH_EVAL_OUTPUT: str = "/srv/evals/evals.bin"
+    DATA_REFRESH_SOURCES: str = "puzzles,evals"
+    DATA_REFRESH_CHECK_HOURS: int = 24
+    DATA_REFRESH_ALERT_WEBHOOK_URL: str = ""
     # Continuation of the Celery settings: the broker connection timeout and the pause during which, after a broker failure,
     # we do not even try to queue new tasks.
     CELERY_BROKER_CONNECT_TIMEOUT_S: float = 1.0

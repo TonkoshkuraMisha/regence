@@ -101,7 +101,16 @@ docker exec "$new" python scripts/deploy/drain.py stop
 draining=""
 echo "the old API is gone; new games start again"
 # shellcheck disable=SC2046  # one argument per service name
-compose up -d --no-deps $(compose config --services | grep -vxE 'api|web|migrate')
+compose up -d --no-deps $(compose config --services | grep -vxE 'api|web|migrate|data-refresh')
+# The monthly refresh of the Lichess dumps (task 54.8) is recreated only when idle: a rebuild runs for hours, and a
+# killed one starts its 22.6 GB download again. data/lichess/refresh.busy exists while it refreshes a source.
+if compose config --services | grep -qx data-refresh; then
+  if [ -f data/lichess/refresh.busy ] && [ -n "$(compose ps -q --status running data-refresh 2>/dev/null)" ]; then
+    echo "data-refresh is refreshing $(cat data/lichess/refresh.busy): it stays on its image until the next update"
+  else
+    compose up -d --no-deps data-refresh
+  fi
+fi
 echo "recreating web"
 compose up -d --no-deps web
 # The observability agent reads ops/alloy/config.alloy only when it starts or on SIGHUP (task 39.133). Its folder is
