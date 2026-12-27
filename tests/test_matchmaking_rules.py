@@ -187,3 +187,68 @@ async def test_http_join_while_in_game_returns_active_game(client, db_session, t
 
     assert res.status_code == 200
     assert res.json()["game_id"] == started["game_id"]
+
+
+async def test_a_cancel_landing_while_the_challenge_is_published_takes_it_down(db_session, monkeypatch):
+    """External review 27.12 (task 39.206): the cancel mark was cleared, then the challenge written; a cancel (the HTTP
+    fallback while the socket joins) landing between the two found nothing to take down, and the challenge stayed."""
+    (a,) = await _users(db_session, 1500)
+    real_zadd = matchmaker.redis.zadd
+
+    async def zadd_after_a_cancel(name, mapping, *args, **kwargs):
+        if name.startswith("queue:"):
+            await matchmaker.withdraw(a.id)                   # the cancel arrives mid-publication
+        return await real_zadd(name, mapping, *args, **kwargs)
+
+    monkeypatch.setattr(matchmaker.redis, "zadd", zadd_after_a_cancel)
+    assert await matchmaker.join_queue(a.id, "a", 1500, 180000, 0, db=db_session) is None
+    monkeypatch.setattr(matchmaker.redis, "zadd", real_zadd)
+    assert not await _in_queue(a.id)
+    assert not await matchmaker.redis.hgetall(f"queue:prefs:{a.id}")
+
+
+async def test_a_cancel_racing_an_acceptance_of_the_new_challenge_still_returns_the_game(db_session, monkeypatch):
+    """Review of 39.206: an acceptor took the challenge, then the cancel's mark was seen - the join answered "queued"
+    while the player was in a game (the HTTP join is the path used when the socket is down)."""
+    (a,) = await _users(db_session, 1500)
+
+    async def settled(uid, db=None):
+        # Before the publication no start ran; after the cancel's mark an acceptor has started a game with it.
+        return 4242 if await matchmaker.redis.exists(f"queue:withdrawn:{a.id}") else None
+
+    real_zadd = matchmaker.redis.zadd
+
+    async def zadd_after_a_cancel(name, mapping, *args, **kwargs):
+        if name.startswith("queue:"):
+            await matchmaker.redis.set(f"queue:withdrawn:{a.id}", "1")
+        return await real_zadd(name, mapping, *args, **kwargs)
+
+    monkeypatch.setattr(matchmaker.redis, "zadd", zadd_after_a_cancel)
+    monkeypatch.setattr(matchmaker, "_settled_game", settled)
+    assert await matchmaker.join_queue(a.id, "a", 1500, 180000, 0, db=db_session) == 4242
+
+
+async def test_a_cancel_during_the_second_look_accepts_nobody(db_session, monkeypatch):
+    """Review of 39.206: the second look at the lobby reads the cancel before accepting - a player who cancelled while
+    it ran is never given a game."""
+    a, b = await _users(db_session, 1500, 1500)
+    real_exists = matchmaker.redis.exists
+    reads = 0
+
+    async def exists_then_cancel(*names):
+        nonlocal reads
+        if any(str(n) == f"queue:withdrawn:{a.id}" for n in names):
+            reads += 1
+            if reads == 1:                                   # the read after publishing: no cancel yet...
+                await matchmaker.redis.hset(f"queue:prefs:{b.id}", mapping={                 # b publishes meanwhile
+                    "user_id": str(b.id), "username": "b", "rating": "1500", "min_rating": "1300",
+                    "max_rating": "1700", "base_time_ms": "180000", "increment_ms": "0", "rated": "1",
+                    "published_at": str(matchmaker.clock())})
+                await matchmaker.redis.zadd("queue:180000:0", {str(b.id): 1500})
+                await matchmaker.withdraw(a.id)                                         # ...and a cancels
+                return 0
+        return await real_exists(*names)
+
+    monkeypatch.setattr(matchmaker.redis, "exists", exists_then_cancel)
+    assert await matchmaker.join_queue(a.id, "a", 1500, 180000, 0, db=db_session) is None
+    assert await _in_queue(b.id)                             # b still waits: a did not take their challenge
