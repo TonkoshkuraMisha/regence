@@ -270,8 +270,9 @@ async def ready(arena_id: RowId, db: AsyncSession = Depends(get_db), user: User 
 
 @router.post("/{arena_id}/leave-waiting", response_model=None)
 async def leave_waiting(arena_id: RowId, user: User = Depends(get_current_user)) -> JsonObject:
-    """Stop waiting for a pairing: removes the player from the arena waiting list in Redis."""
-    await service.leave_waiting(arena_id, user.id)
+    """Stop waiting for a pairing: removes the player from the arena waiting list in Redis (and remembers it for a
+    moment, so a failed pair start does not put them back - arena.cancel_waiting)."""
+    await service.cancel_waiting(arena_id, user.id)
     return {"waiting": False}
 
 

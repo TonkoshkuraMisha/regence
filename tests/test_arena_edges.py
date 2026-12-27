@@ -125,3 +125,52 @@ async def test_a_failed_berserk_clock_copy_is_queued_and_the_berserk_still_holds
     db_session.expire_all()
     assert (await db_session.get(ArenaGame, game_id)).white_berserk is True
     assert queued == [game_id]
+
+
+async def test_a_berserk_whose_mark_failed_to_commit_gets_it_on_the_repeat(db_session, test_user_1, test_user_2,
+                                                                           monkeypatch):
+    """External review 27.12 (task 39.207): the clock was cut in Redis, then the arena row's commit failed; the repeat
+    saw "already" and returned None - the row never got its mark, and the +1 for a win is read from it."""
+    from src.models.arena import ArenaGame
+    from src.services.game_state import state_manager
+
+    game_id = await _arena_game_with_copy(db_session, test_user_1, test_user_2, version=0, white_ms=180_000)
+    white_id = test_user_1.id                       # plain values: the rollback below expires the loaded rows
+    _berserk_applied(monkeypatch, 90_000)
+    real_commit, failed = db_session.commit, []
+
+    async def commit_fails_once():
+        if not failed:
+            failed.append(True)
+            raise RuntimeError("database hiccup")
+        await real_commit()
+
+    monkeypatch.setattr(db_session, "commit", commit_fails_once)
+    with pytest.raises(RuntimeError):
+        await arena.berserk(db_session, game_id, white_id)
+    await db_session.rollback()
+
+    async def already(game_id, user_id):            # Redis holds the berserk from the first call
+        return {"status": "ignored", "color": "white", "state": {"state_version": 0, "white_time_ms": 90_000}}
+
+    monkeypatch.setattr(state_manager, "apply_berserk", already)
+    assert (await arena.berserk(db_session, game_id, white_id))["color"] == "white"   # announced this time
+    db_session.expire_all()
+    assert (await db_session.get(ArenaGame, game_id)).white_berserk is True
+    assert await arena.berserk(db_session, game_id, white_id) is None                 # a true repeat: nothing
+
+
+async def test_the_win_bonus_follows_the_game_state_s_berserk_mark(db_session, test_user_1, test_user_2):
+    """Task 39.207: the finish passes the game state's berserk marks, so a row whose own mark is missing still pays."""
+    from src.models.arena import ArenaGame, ArenaPlayer
+
+    game_id = await _arena_game_with_copy(db_session, test_user_1, test_user_2, version=3, white_ms=60_000)
+    arena_id = (await db_session.get(ArenaGame, game_id)).arena_id
+    db_session.add_all([ArenaPlayer(arena_id=arena_id, user_id=uid, rating=1500) for uid in (test_user_1.id, test_user_2.id)])
+    await db_session.commit()
+    await arena.on_game_finished(db_session, game_id, "1-0", termination="resignation", plies=40,
+                                 berserked=("white",))
+    await db_session.commit()
+    record = await db_session.get(ArenaGame, game_id)
+    assert record.white_berserk is True
+    assert record.white_points == arena.points(1.0, 0) + arena.BERSERK_BONUS

@@ -431,3 +431,28 @@ async def test_a_drain_that_begins_while_a_pair_starts_leaves_both_searching(
     assert len(starts) == 1
     # Both waiting ones keep their place; the presser's page repeats "Play" and joins the line again.
     assert await arena.waiting_ids(running.id) == {test_user_1.id, third.id}
+
+
+async def test_an_opponent_who_stops_waiting_during_a_failed_start_is_not_put_back(
+        client, db_session, running, test_user_1, token_user_1, monkeypatch):
+    """External review 27.12 (task 39.207): a failed pair start put the opponent back on the line with their old time,
+    although they pressed "stop waiting" while it ran (their removal found nothing) - a pair for someone who left."""
+    from src.api import arenas as arenas_api
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
+    (other,) = await _entrants(db_session, running, 1200)
+    await _waiting(running, other)
+
+    async def refused_while_the_opponent_leaves(white, black, *args, **kwargs):
+        await arenas_api.leave_waiting(running.id, user=other)          # their page's "stop waiting" lands now
+        raise MatchmakingError("players_busy")
+
+    async def engaged(user_id):
+        return False
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", refused_while_the_opponent_leaves)
+    monkeypatch.setattr(matchmaker, "is_engaged", engaged)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert other.id not in await arena.waiting_ids(running.id)
+
