@@ -46,7 +46,8 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    `tests/test_route_int_bounds.py` fails on an integer path or query parameter or request-body field without an upper
    bound, tasks 39.93 and 39.95), the request rate limit
    (`src/api/rate_limit.py`; every route has one - a section's default `section_limit` sits on its router, and
-   `tests/test_route_limits.py` fails on a route without a limit or a named reason, task 43.12) and, if the endpoint returns an evaluation or an engine move, the fair play rule
+   `tests/test_route_limits.py` fails on a route without a limit or a named reason, task 43.12; a guest is counted by
+   `limit_address` - an IPv6 address by its /64 network, task 39.215) and, if the endpoint returns an evaluation or an engine move, the fair play rule
    (`src/api/fair_play.py`).
 3. The route calls a service from `src/services/`; the service reads and writes the database through the models in
    `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a

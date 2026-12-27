@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
-from src.api.rate_limit import client_identity, client_ip, enforce_rate_limit, section_limit
+from src.api.rate_limit import client_identity, enforce_rate_limit, limit_address, section_limit
 from src.api.route_params import RowId
 from src.core.config import settings
 from src.core.errors import DomainError
@@ -72,7 +72,7 @@ async def site_config() -> JsonObject:
 async def check_invite(request: Request, code: str = Query(..., min_length=1, max_length=beta.MAX_CODE_LENGTH),
                        db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A hint for the registration form: whether the code is valid. The code itself is not spent."""
-    await enforce_rate_limit("invite_check", f"ip:{client_ip(request)}", settings.RATE_LIMIT_INVITE_CHECK,
+    await enforce_rate_limit("invite_check", f"ip:{limit_address(request)}", settings.RATE_LIMIT_INVITE_CHECK,
                              settings.RATE_LIMIT_WINDOW_S, "too_many_invite_checks")
     return {"valid": await beta.invite_usable(db, code)}
 
