@@ -435,8 +435,9 @@ def is_berserk(state: GameState, color: str) -> bool:
 
 def berserked_sides(state: GameState | None) -> tuple[str, ...]:
     """
-    The sides the game state marks as berserk (task 39.207): the state is their source of truth, and the arena row's copy
-    may be missing when its commit failed after the clock was cut. Passed to the arena on every way a game closes.
+    The sides the game state marks as berserk (task 39.217, review of 39.207): the state is their source of truth, and
+    the arena row's copy may be missing when its commit failed after the clock was cut. Passed to the arena on every way
+    a game closes.
     """
     return tuple(color for color in ("white", "black") if state and is_berserk(state, color))
 

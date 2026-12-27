@@ -93,6 +93,11 @@ START_SETTLE_S = 2.0
 # How old the previous pass's sightings of queue entries without a challenge may be (task 39.217): two passes of the
 # leader's reconciliation (game_state.RECONCILE_INTERVAL_MS, 30 s; tests/test_matchmaker_paths.py keeps them in step).
 SIGHTING_MAX_AGE_S = 60.0
+# Refusals of an acceptance that stay true for the rest of a join (task 39.217): the second look skips such candidates.
+# players_busy and challenge_gone are left out on purpose - they pass when a start in progress settles (a failed start
+# puts its challenge back), and the second look exists to try those again after START_SETTLE_S.
+LASTING_REFUSALS = frozenset({"opponent_in_game", "player_not_found", "rating_out_of_range", "own_challenge",
+                              "self_play"})
 START_SETTLE_POLL_S = 0.05
 INVITE_TTL_S = 900  # an invitation by link is valid for 15 minutes
 # The most links one author keeps alive at once (task 39.108): past it the oldest is withdrawn, nothing is refused. It
@@ -258,7 +263,7 @@ class Matchmaker:
         self.clock = clock
         # Queue entries the last prune pass found without a challenge row (task 39.206): dropped if the next sees them so.
         self._entries_without_settings: set[tuple[str, int]] = set()
-        self._sightings_at = 0.0   # time.monotonic() of the pass that made them (task 39.217)
+        self._sightings_at = 0.0   # self.clock() of the pass that made them (task 39.217)
 
     def _waiting_window(self, prefs: JsonObject) -> tuple[int, int]:
         """A published challenge's rating window, widened by how long it has waited (matchmaking_rules.widened)."""
@@ -428,7 +433,7 @@ class Matchmaker:
 
         await self._ensure_not_in_game(uid, is_self=True)
 
-        refused: set[int] = set()      # candidates the first look tried and lost: the second look skips them (39.217)
+        refused: set[int] = set()      # candidates the first look lost for good: the second look skips them (39.217)
         matched = await self._accept_a_waiting_challenge(uid, rating, window, queue_name, db, refused=refused)
         if matched is not None:
             return matched
@@ -502,7 +507,8 @@ class Matchmaker:
         nobody blocked either way; the next candidate when one was taken meanwhile or its player is busy. The game id, or
         None when none could be accepted or the player cancelled (cancelled, read before each acceptance). self_in_game
         (the player already has a live game) is raised; a start of theirs in progress refuses with players_busy.
-        refused - the candidates this join already tried and lost: skipped, and each new loss is added (task 39.217).
+        refused - the candidates this join already lost for good (LASTING_REFUSALS): skipped, and each new such loss is
+        added (task 39.217); a candidate lost to a start in progress is tried again.
         """
         candidates: list[tuple[int, int]] = []
         waiting = [int(cand_raw) for cand_raw in await self.redis.zrange(queue_name, 0, -1)]
@@ -527,7 +533,7 @@ class Matchmaker:
             except MatchmakingError as err:
                 if err.code == "self_in_game":
                     raise
-                if refused is not None:
+                if refused is not None and err.code in LASTING_REFUSALS:
                     refused.add(cand_id)
                 continue  # the challenge was taken in the meantime, the opponent is busy and so on -- try the next one
             if matched_game_id is not None:
@@ -562,7 +568,7 @@ class Matchmaker:
         39.217): a process that lost the leader's pass and won it back hours later must not take its old sightings for
         the previous pass, or an entry being published right now would be dropped.
         """
-        now = time.monotonic()
+        now = self.clock()
         if now - self._sightings_at > SIGHTING_MAX_AGE_S:
             self._entries_without_settings = set()
         self._sightings_at = now

@@ -647,7 +647,7 @@ async def test_old_sightings_are_not_taken_for_the_previous_pass(monkeypatch):
         return True
 
     now = [1000.0]
-    monkeypatch.setattr(matchmaker_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(matchmaker, "clock", lambda: now[0])
     await matchmaker.redis.zadd("queue:180000:0", {"902": 1500})
     await matchmaker.redis.sadd("active_queues", "queue:180000:0")
     await matchmaker.prune_absent_challengers(online)                     # seen once, then the pass moves elsewhere
@@ -659,9 +659,15 @@ async def test_old_sightings_are_not_taken_for_the_previous_pass(monkeypatch):
     assert not await matchmaker.redis.zrange("queue:180000:0", 0, -1)      # two recent passes: a zombie
 
 
-async def test_the_second_look_skips_the_candidates_the_first_one_lost(monkeypatch):
+@pytest.mark.parametrize("code, skipped", [
+    ("opponent_in_game", True),        # stays true for the rest of the join: not tried again
+    ("players_busy", False),           # a start in progress: the second look, after it settles, tries again
+    ("challenge_gone", False),         # a failed start puts the challenge back
+])
+async def test_the_second_look_skips_only_the_candidates_lost_for_good(monkeypatch, code, skipped):
     """Review of 39.206 (task 39.217): the second look of a join tried again every candidate the first look had just
-    lost (taken, busy) - work for nothing on a crowded lobby."""
+    lost for good - work for nothing on a crowded lobby; one lost to a start in progress must be tried again (Opus
+    review of 39.217: skipping it brought back two waiting challenges that never meet)."""
     tried: list[int] = []
     refused: set[int] = set()
 
@@ -670,7 +676,7 @@ async def test_the_second_look_skips_the_candidates_the_first_one_lost(monkeypat
 
     async def taken(cand_id, *args, **kwargs):
         tried.append(cand_id)
-        raise MatchmakingError("players_busy")
+        raise MatchmakingError(code)
 
     monkeypatch.setattr(matchmaker, "_challenges_of", challenges_of)
     monkeypatch.setattr(matchmaker, "accept_challenge", taken)
@@ -678,7 +684,8 @@ async def test_the_second_look_skips_the_candidates_the_first_one_lost(monkeypat
     for _ in range(2):
         assert await matchmaker._accept_a_waiting_challenge(1, 1500, (1300, 1700), "queue:180000:0", None,
                                                             refused=refused) is None
-    assert sorted(tried) == [903, 904] and refused == {903, 904}
+    assert sorted(tried) == ([903, 904] if skipped else [903, 903, 904, 904])
+    assert refused == ({903, 904} if skipped else set())
 
 
 async def test_a_flagged_player_whose_rated_challenge_is_not_put_back_is_told(db_session, monkeypatch):
