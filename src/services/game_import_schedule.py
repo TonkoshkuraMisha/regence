@@ -27,6 +27,7 @@ import datetime as dt
 import logging
 
 from sqlalchemy import delete, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
@@ -84,17 +85,23 @@ async def subscribe(db: AsyncSession, user: User, source: str, username: str) ->
 
 async def subscribe_verified(db: AsyncSession, user: User, source: str, username: str) -> bool:
     """
-    Turn the daily import on for an account the site itself confirmed is this player's (a sign-in or link with Lichess,
-    task 55.3), unless the player already has a subscription to that site - their own choice of username stays. The
-    caller commits. The first run comes with the next hourly run (subscriptions never run go first); the player sees it
-    on the import page and turns it off there. False - nothing added.
+    Turn the daily import on for an account the site itself confirmed is this player's (a sign-up with Lichess, task
+    55.3), unless the player already has a subscription to that site - their own choice of username stays. Written in a
+    savepoint: a subscription made meanwhile (the unique key user_id + source) only rolls this back, never the caller's
+    transaction. The caller commits. The first run comes with the next hourly run (subscriptions never run go first); the
+    player sees it on the import page and turns it off there. False - nothing added.
     """
     if not game_import.USERNAME_RE.match(username):
         return False
     if await db.scalar(select(ImportSubscription.id).where(ImportSubscription.user_id == user.id,
                                                            ImportSubscription.source == source)) is not None:
         return False
-    db.add(ImportSubscription(user_id=user.id, source=source, username=username, last_added=0))
+    try:
+        async with db.begin_nested():
+            db.add(ImportSubscription(user_id=user.id, source=source, username=username, last_added=0))
+            await db.flush()
+    except IntegrityError:
+        return False  # subscribed meanwhile: that choice stays
     return True
 
 
