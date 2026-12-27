@@ -4,7 +4,7 @@ Loading the puzzle database (task 13.1) from data/puzzles/lichess_subset.csv.gz 
 our own endgame technique endgame_generated) and the defence drills (task 13.6) from data/puzzles/defense_drills.csv.gz
 into the server database. Run after
 migrations at deployment (idempotent: puzzles already loaded are skipped). The catalogue summary
-(src/services/puzzle_stats.py) is rebuilt once at the end when a step emptied it.
+(src/services/puzzle_stats.py) is rebuilt once at the end when it is marked stale or empty.
 
     python -m scripts.import_puzzles [--limit N]
 """
@@ -42,9 +42,10 @@ async def main() -> None:
             own_added, own_skipped = await import_rows(db, read_subset(ENDGAME), GENERATED_SOURCE, refresh_summary=False)
             added, skipped = added + own_added, skipped + own_skipped
         retagged = await retag_outdated(db, refresh_summary=False, limit=RETAG_AT_DEPLOY)
-        # One rebuild after all steps (task 54.2): a step that changed something emptied the summary, and so may have
-        # an interrupted earlier run or the first deploy after the summary's migration.
-        if await puzzle_stats.is_empty(db):
+        # One rebuild after all steps (task 54.2): a step that changed something marked the summary stale, and so may
+        # have an interrupted earlier run or a long load still running; the first deploy after the migration finds it
+        # empty.
+        if await puzzle_stats.needs_refresh(db):
             await puzzle_stats.refresh(db)
         drills = await import_drills(db, read_drills())
     print(f"Puzzles: added {added}, skipped {skipped}, retagged {retagged} in {time.monotonic() - started:.1f}s")

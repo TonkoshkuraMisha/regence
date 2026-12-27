@@ -620,8 +620,10 @@ For each section: what it does → files → where the data comes from → how i
   (`X-Guest-Id`, `frontend/src/services/guestId.ts`; `get_user_or_guest_id` in `src/api/deps.py`), the active puzzle
   lives in Redis under it, and nothing of a guest is written to the database (no rating, attempts or progress).
   The catalogue's counts per theme and stage and every theme's showcase come from the summary table
-  `puzzle_theme_stats` (`src/services/puzzle_stats.py`, task 54.2), which an import or re-tagging that changed something
-  rebuilds; while it is empty the same values are computed live. The puzzle of the day is picked along the primary key
+  `puzzle_theme_stats` (`src/services/puzzle_stats.py`, task 54.2), which an import or re-tagging marks stale as it
+  writes and rebuilds at the end (the deploy rebuilds a summary still marked); while it is empty the same values are
+  computed live. The full open database (≈4 million puzzles past the quality floor) is loaded by hand at the lowest
+  priority (`scripts/import_lichess_puzzles.py`, DEPLOY.md), never at deploy. The puzzle of the day is picked along the primary key
   (a date checksum points into the id range of the suitable puzzles), so neither grows with a database of millions.
 - **The puzzle page's mode cards** (task 48.31, step 8): before the first puzzle the page lists its modes as cards
   (`components/puzzles/PuzzleModeCard.tsx`), and each mode that serves positions shows one it really serves, from the side

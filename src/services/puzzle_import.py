@@ -9,7 +9,8 @@ patterns, for which the database has no tags, are recognised from the final posi
 
 The tagging is versioned (TAG_VERSION): when the registry, the detector or the mate classifier changes, the version grows and
 the import re-tags the already loaded puzzles (``retag_outdated``) - without a repeated load. A load or a re-tagging that
-changed something refreshes the catalogue summary (src/services/puzzle_stats.py, task 54.2).
+changed something marks the catalogue summary stale as it writes and rebuilds it at the end
+(src/services/puzzle_stats.py, task 54.2).
 
 The load is run by scripts/import_puzzles.py (on deployment - the migrate service): the main sample SUBSET, then,
 if the file exists, the EXTRA supplement for themes without database tags and the own ENDGAME puzzles, then re-tagging. The
@@ -169,13 +170,13 @@ def validate_row(row: JsonObject) -> bool:
 async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True, limit: int | None = None) -> int:
     """
     Re-tag puzzles whose tagging version is below TAG_VERSION (themes and stage). Returns the number of puzzles. Goes in
-    batches of BATCH with a commit after each: an interrupted run continues from the remaining ones. The first batch
-    also empties the catalogue summary (puzzle_stats.clear) and a run that re-tagged something rebuilds it at the end
-    (refresh_summary=False leaves that to the caller - scripts/import_puzzles.py rebuilds once after all its steps): an
-    interrupted run leaves an empty summary, which the readers replace by the live values and the next deploy refills,
-    never a stale one. limit - re-tag at most about that many (whole batches) and leave the rest to the next run: the
-    deploy caps its share (scripts/import_puzzles.py, RETAG_AT_DEPLOY), since re-tagging the full database costs hours
-    of CPU (task 54.2). At the end the cache of puzzle counts by stage is reset (puzzles.reset_stage_counts).
+    batches of BATCH with a commit after each: an interrupted run continues from the remaining ones. Every batch also
+    marks the catalogue summary stale (puzzle_stats.mark_stale, same transaction) and a run that re-tagged something
+    rebuilds it at the end (refresh_summary=False leaves that to the caller - the scripts rebuild once after all their
+    steps); an interrupted run leaves the mark, and the next deploy rebuilds. limit - re-tag at most about that many
+    (whole batches) and leave the rest to the next run: the deploy caps its share (scripts/import_puzzles.py,
+    RETAG_AT_DEPLOY), since re-tagging the full database costs hours of CPU (task 54.2). At the end the cache of puzzle
+    counts by stage is reset (puzzles.reset_stage_counts).
     """
     from sqlalchemy import delete
 
@@ -188,8 +189,7 @@ async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True, limi
         )).scalars().all()
         if not batch:
             break
-        if count == 0:
-            await puzzle_stats.clear(db)
+        await puzzle_stats.mark_stale(db)
         ids = [p.id for p in batch]
         await db.execute(delete(PuzzleTheme).where(PuzzleTheme.puzzle_id.in_(ids)))
         for puzzle in batch:
@@ -214,9 +214,10 @@ async def import_rows(
     puzzles.source (source: SOURCE or GENERATED_SOURCE) and puzzles.source_id; a repeated PuzzleId within one run
     is also skipped. The rows go in chunks of BATCH: the ids of a chunk are looked up in one query and its new puzzles
     are committed together, so memory does not grow with the database (the full open database has 6.2 million
-    puzzles, task 54.2) and an interrupted run resumes where it stopped. The catalogue summary is emptied with the first
-    added puzzle and, when something was added, rebuilt at the end (refresh_summary=False leaves that to the caller),
-    as in ``retag_outdated``.
+    puzzles, task 54.2) and an interrupted run resumes where it stopped; a chunk without new puzzles ends its read
+    transaction too, so a rerun over millions of present rows holds no snapshot for minutes. A chunk with new puzzles
+    marks the catalogue summary stale in its transaction, and a run that added something rebuilds it at the end
+    (refresh_summary=False leaves that to the caller), as in ``retag_outdated``.
     """
     added = skipped = 0
     for chunk in itertools.batched(rows, BATCH, strict=False):
@@ -236,16 +237,15 @@ async def import_rows(
                 stage=stage_for(int(row["Rating"]), row["Moves"].split()), tag_version=TAG_VERSION,
             )
             puzzle.themes = [PuzzleTheme(theme=code) for code in themes_for_row(row)]
-            if added == 0:  # the summary goes in the first batch's transaction: an interrupted load leaves it empty
-                await puzzle_stats.clear(db)
             db.add(puzzle)
             present.add(row["PuzzleId"])
             added += 1
             new.append(puzzle)
         if new:
-            await db.commit()
-            for puzzle in new:  # the session does not keep millions of loaded puzzles (the caller's objects stay)
-                db.expunge(puzzle)
+            await puzzle_stats.mark_stale(db)
+        await db.commit()
+        for puzzle in new:  # the session does not keep millions of loaded puzzles (the caller's objects stay)
+            db.expunge(puzzle)
     if added and refresh_summary:
         await puzzle_stats.refresh(db)
     from src.services.puzzles import reset_stage_counts

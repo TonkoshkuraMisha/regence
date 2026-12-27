@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from scripts import import_lichess_puzzles, import_puzzles
-from src.models.puzzle import Puzzle
+from src.models.puzzle import Puzzle, PuzzleTheme
 from src.services import puzzle_import, puzzle_stats
 from src.services.puzzle_import import import_rows, meets_quality, read_subset, retag_outdated
 
@@ -58,7 +58,8 @@ def test_the_quality_floor_is_inclusive_at_each_bound(field, value, passes):
 
 async def test_the_load_goes_in_chunks_and_skips_repeats_and_present_puzzles(db_session, monkeypatch):
     monkeypatch.setattr(puzzle_import, "BATCH", 3)
-    rows = [*ROWS[:4], ROWS[1], *ROWS[4:7], ROWS[0]]  # a repeat inside the first chunk and one three chunks later
+    # Chunks of 3: [R0, R1, R0] repeats inside one chunk, [R2, R3, R1] across chunks, then [R4, R5, R6].
+    rows = [ROWS[0], ROWS[1], ROWS[0], ROWS[2], ROWS[3], ROWS[1], *ROWS[4:7]]
     assert await import_rows(db_session, rows) == (7, 2)
     assert await import_rows(db_session, [*ROWS[:7], *ROWS[7:10]]) == (3, 7)
     assert await db_session.scalar(select(func.count()).select_from(Puzzle)) == 10
@@ -138,3 +139,36 @@ async def test_the_dump_script_counts_loads_and_retags(db_session, monkeypatch, 
     retagged = await import_lichess_puzzles.run(None, limit=None, count_only=False, retag=True)
     assert retagged["retagged"] == 6 and retagged["summary_rows"] > 0
     assert await puzzle_stats.stage_counts(db_session)
+
+
+@pytest.mark.parametrize("argv", [
+    ["--count", "--retag", "dump.csv.zst"],
+    ["--count"],
+    ["--limit", "0", "dump.csv.zst"],
+    [],
+])
+async def test_the_dump_script_refuses_arguments_it_would_misread(argv, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["import_lichess_puzzles", *argv])
+    with pytest.raises(SystemExit) as refused:
+        await import_lichess_puzzles.main()
+    assert refused.value.code == 2
+
+
+async def test_the_dump_script_rebuilds_after_a_load_even_when_a_deploy_rebuilt_midway(db_session, monkeypatch, tmp_path):
+    dump = tmp_path / "lichess_db_puzzle.csv.zst"
+    _write(dump, ROWS[:10], zstd.open)
+    monkeypatch.setattr(import_lichess_puzzles, "AsyncSessionLocal", lambda: _Same(db_session))
+    real_import = import_lichess_puzzles.import_rows
+
+    async def import_with_a_deploy_midway(db, rows, **kwargs):
+        result = await real_import(db, rows, **kwargs)
+        await puzzle_stats.refresh(db)  # stands for a deploy that rebuilt the summary before the load ended
+        await real_import(db, ROWS[10:15], **kwargs)  # ...and the load went on
+        return result[0] + 5, result[1]
+
+    monkeypatch.setattr(import_lichess_puzzles, "import_rows", import_with_a_deploy_midway)
+    loaded = await import_lichess_puzzles.run(dump, limit=None, count_only=False, retag=False)
+    assert loaded["summary_rows"] > 0
+    assert not await puzzle_stats.needs_refresh(db_session)
+    assert sum((await puzzle_stats.stage_counts(db_session)).values()) == await db_session.scalar(
+        select(func.count()).select_from(PuzzleTheme))

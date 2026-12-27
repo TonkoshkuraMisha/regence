@@ -249,15 +249,20 @@ resumable, so an interrupted run is simply started again.
     cd /opt/regence
     mkdir -p data/lichess && curl -o data/lichess/lichess_db_puzzle.csv.zst https://database.lichess.org/lichess_db_puzzle.csv.zst
     # how many rows pass the quality floor (no database):
-    docker compose run --rm -v "$PWD/data/lichess:/dump:ro" puzzles \
+    docker compose run --rm --no-deps -v "$PWD/data/lichess:/dump:ro" puzzles \
         python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst --count
-    # the load (beside the live site; nice keeps it behind the API and the engines):
-    docker compose run --rm -d -v "$PWD/data/lichess:/dump:ro" puzzles \
+    # the load, in the background (nice keeps it behind the API and the engines); the container is kept after it ends
+    # (no --rm), so its output - the final counts or a traceback - stays readable:
+    docker compose run --no-deps -d --name puzzle-load -v "$PWD/data/lichess:/dump:ro" puzzles \
         nice -n 19 python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst
+    docker logs -f puzzle-load    # when it has ended: docker rm puzzle-load
 
-The catalogue summary is rebuilt at the end (≈1 minute at 6 million). The API processes pick up the new counts at
-their next restart, which is the next deploy. After a `TAG_VERSION` bump, every deploy re-tags its share; to re-tag
-all at once instead, run `... nice -n 19 python -m scripts.import_lichess_puzzles --retag` the same way.
+While the load runs the puzzle page keeps the previous catalogue summary (marked stale); it is rebuilt at the end
+(≈1 minute at 6 million), and a deploy in the middle rebuilds it too. The API processes pick up the new counts at
+their next restart, which is the next deploy. Disk: ≈2 GB in PostgreSQL for ≈4 million puzzles with their themes and
+indexes, plus the same again in the WAL archive until the next base backup, and every later dump is larger by it -
+check `df -h` before the load (76 GB were free on 27.12.2026). After a `TAG_VERSION` bump, every deploy re-tags its
+share; to re-tag all at once instead, run `nice -n 19 python -m scripts.import_lichess_puzzles --retag` the same way.
 
 > The release from sprint 7 changes the token format: all users will log in again once.
 

@@ -6,8 +6,8 @@ Loading the full open puzzle database (task 54.2) from its dump as downloaded fr
 Only puzzles that meet the quality floor (src/services/puzzle_import.meets_quality) are taken; they are validated and
 tagged exactly like the shipped subset (puzzle_import.import_rows). The run is idempotent and resumable: puzzles already
 present are skipped, and every chunk of BATCH puzzles is committed. The catalogue summary (src/services/puzzle_stats.py)
-is rebuilt once at the end; the API processes read the new counts after their next restart (puzzles.stage_counts keeps
-them per process).
+is marked stale as the load writes - the puzzle page keeps serving the previous one - and rebuilt once at the end; the
+API processes read the new counts after their next restart (puzzles.stage_counts keeps them per process).
 
 Not run at deploy: tagging costs ~4.3 ms of CPU a puzzle, hours for the whole dump. Run it by hand at the lowest
 priority, one core (DEPLOY.md, "The full open puzzle database"):
@@ -51,7 +51,7 @@ async def run(dump: pathlib.Path | None, *, limit: int | None, count_only: bool,
     result: JsonObject = {}
     if dump is not None:
         rows: Iterable[JsonObject] = passing(read_subset(dump), counters)
-        if limit:
+        if limit is not None:
             rows = itertools.islice(rows, limit)
         if count_only:
             for _ in rows:
@@ -65,7 +65,9 @@ async def run(dump: pathlib.Path | None, *, limit: int | None, count_only: bool,
             result["retagged"] = await retag_outdated(db, refresh_summary=False)
     if not count_only:
         async with AsyncSessionLocal() as db:
-            if await puzzle_stats.is_empty(db):  # emptied by a step that changed something
+            # Always after a change (a deploy may have rebuilt the summary in the middle of this load and dropped the
+            # mark), and whenever it is marked stale or empty.
+            if result.get("added") or result.get("retagged") or await puzzle_stats.needs_refresh(db):
                 result["summary_rows"] = await puzzle_stats.refresh(db)
     return result
 
@@ -80,6 +82,10 @@ async def main() -> None:
     args = parser.parse_args()
     if args.dump is None and not args.retag:
         parser.error("give the dump, --retag, or both")
+    if args.count and (args.retag or args.dump is None):
+        parser.error("--count only reads a dump: give the dump, without --retag")
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be at least 1")
     started = time.monotonic()
     result = await run(args.dump, limit=args.limit, count_only=args.count, retag=args.retag)
     print(", ".join(f"{key} {value}" for key, value in result.items()) + f" in {time.monotonic() - started:.0f}s")
