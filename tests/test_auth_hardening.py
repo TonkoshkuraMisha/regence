@@ -236,3 +236,40 @@ async def test_a_name_as_long_as_the_column_still_signs_in_one_longer_is_a_wrong
     assert _login(client, name).status_code == 200
     too_long = _login(client, name + "l")
     assert too_long.status_code == 401 and too_long.json()["detail"]["code"] == "login_failed"
+
+
+def test_ipv6_addresses_are_counted_by_their_slash_64_network():
+    """External review 27.12 (task 39.215): an IPv6 client owns a whole /64, so per address no limit applied to them."""
+    from starlette.requests import Request
+
+    from src.api.rate_limit import limit_address
+
+    def at(host: str | None) -> str:
+        return limit_address(Request({"type": "http", "headers": [], "method": "GET", "path": "/",
+                                      "client": (host, 1) if host else None}))
+
+    assert at("2001:db8:1:2::1") == at("2001:db8:1:2:ffff:ffff:ffff:ffff") == "2001:db8:1:2::/64"
+    assert at("2001:db8:1:3::1") != at("2001:db8:1:2::1")
+    assert at("203.0.113.9") == "203.0.113.9"
+    assert at("::ffff:203.0.113.9") == "203.0.113.9"            # an IPv4 client seen through an IPv6 socket
+    assert at(None) == "unknown"
+
+
+async def test_two_addresses_of_one_ipv6_network_share_the_login_limit(monkeypatch, freeze_rate_limit_window):
+    """Task 39.215, the client's real path: logins from two addresses of one /64 count against one limit; another /64
+    has its own."""
+    from httpx import ASGITransport, AsyncClient
+
+    from src.main import app
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_IP", 1)
+
+    async def login_from(host: str) -> int:
+        transport = ASGITransport(app=app, client=(host, 4321))
+        async with AsyncClient(transport=transport, base_url="http://test") as http:
+            response = await http.post(LOGIN, data={"username": "nobody_here", "password": "guess"})
+            return response.status_code
+
+    assert await login_from("2001:db8:7:7::1") == 401
+    assert await login_from("2001:db8:7:7::beef") == 429          # the same network: the limit is spent
+    assert await login_from("2001:db8:7:8::1") == 401             # another network

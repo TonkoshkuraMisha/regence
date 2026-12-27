@@ -28,8 +28,8 @@ from src.api.rate_limit import (
     DAY_S,
     FailedAttemptGuard,
     account_attempt_guard,
-    client_ip,
     enforce_rate_limit,
+    limit_address,
     rate_limit,
     section_limit,
 )
@@ -159,7 +159,7 @@ async def _limit_mail(request: Request, email: str) -> None:
     """E-mails with links: at most N per address and per IP within the window - so that we cannot be used to flood someone
     else's mailbox."""
     window = settings.RATE_LIMIT_EMAIL_WINDOW_S
-    await enforce_rate_limit("mail", f"ip:{client_ip(request)}", settings.RATE_LIMIT_EMAIL_PER_IP, window,
+    await enforce_rate_limit("mail", f"ip:{limit_address(request)}", settings.RATE_LIMIT_EMAIL_PER_IP, window,
                              "too_many_emails")
     await enforce_rate_limit("mail", f"to:{email_links.normalize(email)}", settings.RATE_LIMIT_EMAIL_PER_ADDRESS,
                              window, "too_many_emails")

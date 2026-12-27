@@ -25,7 +25,7 @@ from typing import Literal
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, Field
 
-from src.api.rate_limit import client_ip, try_consume
+from src.api.rate_limit import limit_address, try_consume
 from src.api.route_params import BodyInt
 from src.core.config import settings
 from src.core.logging_setup import REQUEST_ID_PATTERN, bind_log_context
@@ -68,7 +68,7 @@ class ClientErrorIn(BaseModel):
 @router.post("/client-errors", status_code=status.HTTP_204_NO_CONTENT)
 async def report_client_error(report: ClientErrorIn, request: Request) -> Response:
     """Writes the client report to the log; over the per-address limit - silently drops it (204 in both cases)."""
-    if not await try_consume("client_error", f"ip:{client_ip(request)}",
+    if not await try_consume("client_error", f"ip:{limit_address(request)}",
                              settings.RATE_LIMIT_CLIENT_ERRORS, settings.RATE_LIMIT_CLIENT_ERRORS_WINDOW_S):
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     bind_log_context(game_id=report.game_id)
@@ -116,7 +116,7 @@ def csp_violation(body: bytes) -> JsonObject | None:
 @router.post("/csp-report", status_code=status.HTTP_204_NO_CONTENT)
 async def report_csp_violation(request: Request) -> Response:
     """Writes a browser's CSP violation report to the log (csp_violation); always 204, nothing for the page to do."""
-    if not await try_consume("csp_report", f"ip:{client_ip(request)}",
+    if not await try_consume("csp_report", f"ip:{limit_address(request)}",
                              settings.RATE_LIMIT_CLIENT_ERRORS, settings.RATE_LIMIT_CLIENT_ERRORS_WINDOW_S):
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     violation = csp_violation(await request.body())
