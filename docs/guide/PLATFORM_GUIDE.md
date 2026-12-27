@@ -525,7 +525,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
   sign out any one of them. A copied sign-in is closed automatically. At most 30 devices stay signed in: a new sign-in
   past that signs out the one used least recently.
-- **My data:** download everything the site holds about you; delete your account. A live, correspondence or simul game
+- **My data:** download everything the site holds about you (up to three times an hour; blocks - only the ones you
+  made); delete your account. A live, correspondence or simul game
   still running is finished or resigned first, so no opponent is left with a game that can never move again.
 
 **Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,

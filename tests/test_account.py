@@ -420,3 +420,98 @@ async def test_the_purge_postpones_an_account_in_a_game_and_erases_the_next(db_s
     db_session.expire_all()
     assert (await db_session.get(User, playing)).deleted_at is None
     assert (await db_session.get(User, leaving)).deleted_at is not None
+
+
+async def test_the_export_never_tells_who_blocked_the_player(client, db_session, token_user_1, token_user_2,
+                                                            test_user_1, test_user_2):
+    """External review 27.12 (task 39.203): the export carried every block row the player was on, also the other side's
+    with blocker_id - while the block rule (contact_rules) is that the blocked player is never told."""
+    from src.models.social import Block
+
+    db_session.add_all([Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id),
+                        Block(blocker_id=test_user_1.id, blocked_id=test_user_2.id)])
+    await db_session.commit()
+    mine = client.get(f"{API}/export", headers=auth(token_user_1)).json()["blocks"]
+    assert [(row["blocker_id"], row["blocked_id"]) for row in mine] == [(test_user_1.id, test_user_2.id)]
+    theirs = client.get(f"{API}/export", headers=auth(token_user_2)).json()["blocks"]
+    assert [(row["blocker_id"], row["blocked_id"]) for row in theirs] == [(test_user_2.id, test_user_1.id)]
+
+
+def test_the_export_has_its_own_limit(client, token_user_1, monkeypatch):
+    """Task 39.203: the export loads every game with its PGN, and only the section's general limit stood before it."""
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_EXPORT", 2)
+    assert [client.get(f"{API}/export", headers=auth(token_user_1)).status_code for _ in range(3)] == [200, 200, 429]
+
+
+async def test_a_third_export_waits_for_a_slot_without_holding_a_connection(db_session, test_user_1, test_user_2,
+                                                                            monkeypatch):
+    """Task 39.203 with two real parallel requests: with EXPORTS_AT_ONCE slots taken the next export waits, and while it
+    waits its session holds no transaction (review of 39.203: a waiting export kept the user's read open)."""
+    import asyncio
+
+    from httpx import ASGITransport, AsyncClient
+
+    from src.api import account as account_api
+    from src.core.security import create_user_token
+    from src.main import app
+
+    monkeypatch.setattr(account_api, "_EXPORT_SLOTS", asyncio.Semaphore(1))
+    release = asyncio.Event()
+    first_started = asyncio.Event()
+    started: list[int] = []
+    real = account.export_data
+
+    async def gated(db, user):
+        started.append(user.id)
+        first_started.set()
+        if len(started) == 1:
+            await release.wait()                   # the first export holds the only slot
+        return await real(db, user)
+
+    seen_in_transaction: list[bool] = []
+    real_end_reads = account_api.end_reads
+
+    async def watching_end_reads(db):
+        await real_end_reads(db)
+        seen_in_transaction.append(db.in_transaction())
+
+    monkeypatch.setattr(account, "export_data", gated)
+    monkeypatch.setattr(account_api, "end_reads", watching_end_reads)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        first = asyncio.ensure_future(ac.get(f"{API}/export", headers=auth(create_user_token(test_user_1))))
+        await asyncio.wait_for(first_started.wait(), 5)
+        second = asyncio.ensure_future(ac.get(f"{API}/export", headers=auth(create_user_token(test_user_2))))
+        await asyncio.sleep(0.2)
+        assert started == [test_user_1.id]          # the second waits for the slot
+        assert seen_in_transaction[:2] == [False, False]   # and neither holds a transaction while waiting
+        release.set()
+        assert (await first).status_code == 200 and (await second).status_code == 200
+    assert started == [test_user_1.id, test_user_2.id]
+
+
+def test_an_export_is_built_inside_an_export_slot(client, token_user_1, monkeypatch):
+    """At most EXPORTS_AT_ONCE exports are built at once in a process (task 39.203): the data is loaded and encoded
+    while the export holds a slot of _EXPORT_SLOTS, and the slot is given back after."""
+    from src.api import account as account_api
+
+    events: list[str] = []
+
+    class RecordingSlots:
+        async def __aenter__(self):
+            events.append("slot taken")
+
+        async def __aexit__(self, *_):
+            events.append("slot given back")
+
+    real = account.export_data
+
+    async def recording(db, user):
+        events.append("data loaded")
+        return await real(db, user)
+
+    monkeypatch.setattr(account_api, "_EXPORT_SLOTS", RecordingSlots())
+    monkeypatch.setattr(account, "export_data", recording)
+    assert client.get(f"{API}/export", headers=auth(token_user_1)).status_code == 200
+    assert events == ["slot taken", "data loaded", "slot given back"]

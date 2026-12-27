@@ -208,7 +208,8 @@ For each section: what it does → files → where the data comes from → how i
   `src/services/auth_sessions.py`,
   `email_links.py`, `mailer.py`, `mail_suppression.py` + `src/api/mail.py` (Brevo's delivery webhook: a bounced or
   complaining address gets no more letters, task 41.1), `account.py` (export of everything the deletion erases — a test keeps the two lists
-  in step; request, restore, daily purge `purge_deleted_accounts`), `account_names.py` (every stored copy of a
+  in step; only the blocks the player made, never who blocked them; its own limit `RATE_LIMIT_EXPORT` and at most
+  `EXPORTS_AT_ONCE` built at once per process, task 39.203; request, restore, daily purge `purge_deleted_accounts`), `account_names.py` (every stored copy of a
   player's name - `NAME_COPIES` - and the rewrite of those copies on anonymisation; guard tests fail on a name-like or
   JSON column that is not listed, a "rewritten" entry scrub does not rewrite, an "erased" one in a table the deletion
   keeps, and a notification payload key filled from a username - directly or through a local variable - that is not
