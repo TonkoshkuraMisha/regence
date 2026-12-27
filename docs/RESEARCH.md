@@ -1726,3 +1726,54 @@ forced move, a book move) but never slower. Over the same positions the 1000 bot
 13.7% of 3+0 games and 7.7% of 3+2 games. `test_over_the_positions_of_a_game_a_bot_runs_out_no_more_often_than_people`
 checks this, and `test_nothing_in_a_position_makes_a_bot_think_longer_than_the_people_draw` guards the class. A bot that
 thinks longer in sharp positions would need the people's data split by the captures on offer, with their total time kept.
+
+## Lichess open databases: what we import and how (task 54.1)
+
+Owner decision of 27.12.2026 (`docs/owner-decisions/README.md`, section 26): import every large open database of
+Lichess. This section is the plan of task 54.1: what each dump is, what it costs to hold, what fits the current server
+and in which order the tasks 54.2-54.8 go. Figures were read on 27.12.2026 from https://database.lichess.org (plain
+HTTP requests; the files answer `200` to a normal client) and measured on this repository.
+
+**Licence.** The site states: "Database exports are released under the Creative Commons CC0 license". Broadcast games
+are the exception: CC BY-SA 4.0 (task 54.5 checks that showing them is compatible with the project licence first).
+
+### The dumps
+
+| Dump | Size (compressed) | Content | Updated |
+|---|---:|---|---|
+| Standard rated games | 2.67 TB in 167 monthly `.pgn.zst` files; November 2026 alone is 30.9 GB | 8,410,854,903 games (≈95 million a month now) | monthly |
+| Chess960 games | 10 GB, 160 files | 30,553,404 games | monthly |
+| Seven other variants | 0.8-7.9 GB each, ≈26 GB together | 135 million games together | monthly |
+| Broadcast games | 790 MB, 83 files | 1,335,880 games (CC BY-SA 4.0) | monthly |
+| Puzzles | 311 MB (`lichess_db_puzzle.csv.zst`) | 6,217,718 puzzles, rated and tagged | 24.12.2026 |
+| Position evaluations | 22.6 GB (`lichess_db_eval.jsonl.zst`) | 418,731,891 positions, several PVs each | 02.12.2026 |
+| Opening names | GitHub `lichess-org/chess-openings` | ECO codes and names | already imported (`src/services/data/openings.tsv`, 15.11.2026) |
+
+### The server (27.12.2026)
+
+150 GB disk, 76 GB free; 8 GB RAM; 4 vCPU shared with the live site. Owner decision of 16.12: no outside storage until
+the project is funded. So a stage that does not fit runs on bought capacity only after the owner's yes.
+
+### What fits and how
+
+| Task | Plan | Fits now? | Estimate |
+|---|---|---|---|
+| 54.2 puzzles | Stream the `.zst` with the standard library (`compression.zstd`, Python 3.14), keep good-quality puzzles (the `acceptable` filter of `scripts/dev/build_puzzle_subset.py` and stricter), tag them with the existing `themes_for_row`, insert through `import_rows` in batches with a per-batch existence check (no set of millions of ids in memory) | **Yes** | ≈2 GB in PostgreSQL. Tagging costs 4.3 ms a puzzle (measured on 400 puzzles of the subset), so ≈7 CPU hours for all 6.2 million: a resumable one-off job at the lowest priority, one core, never at deploy time |
+| 54.3 evaluations | Keep one line per position: a 64-bit position key plus a 32-bit check, the best move and its evaluation, depth - 16 bytes; a sorted file read through `mmap` with binary search, built offline from the stream | **Yes** | ≈6.7 GB for all 419 million positions (a PostgreSQL table would take ≈25-60 GB with row headers and an index). Lookups cost microseconds and no engine time; the fair-play guard covers them like any evaluation |
+| 54.4 opening names | Already imported; refresh from the repository and add the Ukrainian names | Yes | negligible |
+| 54.5 broadcasts | Into the library as their own source with the licence shown on each game | Yes, after the licence check | ≈3-4 GB |
+| 54.6 standard games | Never stored raw: stream each monthly file and aggregate "position → moves, counts, results" by rating band and speed, up to a fixed ply, dropping rare positions | One month - yes; all 167 months - no | Parsing with python-chess runs at a few thousand games a second per core: all 8.4 billion games take ≈8 days on 4 cores. The aggregate size is unknown until one month is measured (stage 1) |
+| 54.7 Chess960 games | The same aggregator per start position | Yes | ≈10 GB to stream, small aggregate |
+| other variants | Only if variants are ever built (the "long drawer") | — | — |
+
+### Stages and the owner's decision
+
+1. **Now, on the current server, no cost:** puzzles (54.2), evaluations as a compact file (54.3), opening names
+   (54.4), Chess960 statistics (54.7), one month of standard games to measure the aggregate (54.6, stage 1).
+2. **Needs the owner's yes:** the aggregate of all 8.4 billion games (54.6, stage 2). The cheapest way is not a bigger
+   server for good: rent an hourly cloud machine for the few days of computing (a Hetzner CCX33, 8 vCPU / 32 GB,
+   ≈$0.22 an hour by third-party price checks of July 2026 - about $25-35 for ≈5 days) and bring back only the
+   aggregate; if the aggregate does not fit the 76 GB free, a Hetzner volume (≈€0.057 per GB a month after the June
+   2026 price change - ≈€11 a month for 200 GB). Prices are approximate and are checked on Hetzner's own page before
+   ordering.
+3. **Monthly refresh** (54.8) of every imported dump: a scheduled low-priority job with checksum checks.

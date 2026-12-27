@@ -7,7 +7,19 @@ Themes are registry codes (src/services/themes.py) in a separate table, so that 
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.models.base import Base, one_of
@@ -65,6 +77,27 @@ class PuzzleTheme(Base):
     theme: Mapped[str] = mapped_column(String(40), primary_key=True, index=True)
 
     puzzle: Mapped[Puzzle] = relationship(back_populates="themes", lazy="raise")  # no implicit loading (35.16)
+
+
+# The showcase order (src/services/puzzle_stats.showcase_order): a goal's showcase (the "Save the game" card,
+# src/services/puzzle_previews.py) walks this index to its first match instead of sorting every match - 1.6 s against
+# 17 ms on 6.1 million puzzles (task 54.2, measured 27.12.2026).
+Index("ix_puzzles_showcase", Puzzle.stage, Puzzle.popularity.desc(), Puzzle.plays.desc(), Puzzle.id)
+
+
+class PuzzleThemeStat(Base):
+    """
+    The catalogue summary of one theme at one stage (task 54.2): how many puzzles it has and its showcase - the ids of its
+    first SHOWCASE_SIZE puzzles in the showcase order. Derived from puzzles and puzzle_themes by
+    src/services/puzzle_stats.refresh after an import or re-tagging that changed something (their first write empties
+    it); never edited by hand.
+    """
+    __tablename__ = "puzzle_theme_stats"
+
+    theme: Mapped[str] = mapped_column(String(40), primary_key=True)
+    stage: Mapped[int] = mapped_column(Integer, primary_key=True)
+    puzzles: Mapped[int] = mapped_column(Integer, nullable=False)
+    showcase: Mapped[list[int]] = mapped_column(JSON, nullable=False)
 
 
 class ThemeProgress(Base):

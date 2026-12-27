@@ -36,7 +36,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.puzzle import Puzzle
 from src.models.user import User
 from src.services import defense_drills, generated_drills, personal_puzzles
-from src.services.puzzles import PuzzleError, Solver, daily_puzzle, demo_puzzles, goal_clause, showcase_order, solver_color
+from src.services.puzzle_stats import showcase_order
+from src.services.puzzles import PuzzleError, Solver, daily_puzzle, demo_puzzles, goal_clause, solver_color
 from src.services.themes import THEMES
 
 logger = logging.getLogger(__name__)
