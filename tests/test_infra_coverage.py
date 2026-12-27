@@ -264,6 +264,21 @@ class _BrokenRedis:
         raise ConnectionError("down")
 
 
+async def test_a_window_counter_always_carries_its_expiry():
+    """Task 39.212: SET NX EX then INCR - a key expiring between the two calls was made again by the INCR with no
+    expiry, a counter left in Redis for good. INCR and EXPIRE NX go in one MULTI: a counter without an expiry gets
+    one, and later attempts never push the window's expiry out. On fakeredis, which runs the real commands."""
+    import fakeredis.aioredis
+
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    await client.set("ratelimit:s:ip:9:1", 3)                         # a counter that lost its expiry
+    assert await rate_limit._count_in_window(client, "ratelimit:s:ip:9:1", 60) == 4
+    assert 0 < await client.ttl("ratelimit:s:ip:9:1") <= 61
+    await client.expire("ratelimit:s:ip:9:1", 30)
+    await rate_limit._count_in_window(client, "ratelimit:s:ip:9:1", 60)
+    assert await client.ttl("ratelimit:s:ip:9:1") <= 30                 # NX: the window's first expiry stays
+
+
 async def test_try_consume_counts_and_unlimited(freeze_rate_limit_window):
     assert await rate_limit.try_consume("s", "ip:1", 0, 60) is True  # limit<=0 means unlimited
     assert [await rate_limit.try_consume("s", "ip:1", 2, 60) for _ in range(3)] == [True, True, False]
@@ -436,23 +451,18 @@ async def test_game_analysis_background_task_is_tracked(cooldown_reset):
 
 
 async def test_a_rate_limit_key_is_created_with_its_expiry_before_it_is_counted(monkeypatch, freeze_rate_limit_window):
-    """Review 2, C-12: INCR then a separate EXPIRE left an eternal key when the connection dropped in between."""
-    calls: list[tuple] = []
-    real = rate_limit.redis_module.redis_client
+    """Review 2, C-12: INCR then a separate EXPIRE left an eternal key when the connection dropped in between. Since
+    task 39.212 both go in one MULTI: every key try_consume and record_attempt count carries the window's expiry (on
+    fakeredis, which runs the real commands)."""
+    import fakeredis.aioredis
 
-    class Recorder:
-        async def set(self, key, value, **kwargs):
-            calls.append(("set", kwargs.get("ex"), kwargs.get("nx")))
-            return await real.set(key, value, **kwargs)
-
-        async def incr(self, key):
-            calls.append(("incr",))
-            return await real.incr(key)
-
-    monkeypatch.setattr(rate_limit.redis_module, "redis_client", Recorder())
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(rate_limit.redis_module, "redis_client", client)
     assert await rate_limit.try_consume("s", "ip:9", 5, 60) is True
     await rate_limit.record_attempt("s", "ip:9", 60)
-    assert calls == [("set", 61, True), ("incr",), ("set", 61, True), ("incr",)]
+    keys = await client.keys("ratelimit:*")
+    ttls = [await client.ttl(key) for key in keys]
+    assert ttls and all(0 < ttl <= 61 for ttl in ttls)
 
 
 def test_the_local_fallback_keeps_its_memory_bounded_and_never_evicts_a_live_counter(monkeypatch):

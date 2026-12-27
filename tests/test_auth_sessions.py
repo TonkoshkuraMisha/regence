@@ -7,6 +7,8 @@ device out; the player lists the signed-in devices and signs any of them out.
 
 import time
 
+import pytest
+
 from src.db import redis as redis_module
 from src.services import auth_sessions
 
@@ -624,3 +626,16 @@ async def test_a_sign_in_past_its_absolute_lifetime_erases_its_replaced_tokens(m
     clock[0] += (auth_sessions.settings.REFRESH_SESSION_MAX_DAYS + 1) * 86400
     assert await auth_sessions.rotate(token, version=0) is None
     assert _refresh_records() == {}
+
+
+@pytest.mark.parametrize("stored, parsed", [
+    ('{"u": 7, "v": 2, "s": "a"}', {"u": 7, "v": 2, "s": "a"}),
+    ('{"u": 7, "v": "2", "s": "a"}', None),       # a version of another type: never compared, never a TypeError
+    ('{"u": 7, "s": "a"}', None),
+    ('{"u": true, "v": 2, "s": "a"}', None),       # bool is an int subclass, not a player id
+    ("7:2", {"u": 7, "v": 2, "s": None}),
+])
+def test_a_token_record_needs_an_integer_player_and_version(stored, parsed):
+    """Task 39.212: _parse checked only "u"; a "v" of another type reached `record["v"] < token_version` (a 500) or
+    an equality that never holds."""
+    assert auth_sessions._parse(stored) == parsed

@@ -160,7 +160,8 @@ def _parse(value: object) -> JsonObject | None:
             record = json.loads(text)
         except ValueError:
             return None
-        return record if isinstance(record, dict) and isinstance(record.get("u"), int) else None
+        valid = isinstance(record, dict) and all(type(record.get(field)) is int for field in ("u", "v"))
+        return record if valid else None    # task 39.212: a "v" of another type never equals the version
     user_id, _, version = text.partition(":")
     if not user_id.isdigit() or not version.lstrip("-").isdigit():
         return None

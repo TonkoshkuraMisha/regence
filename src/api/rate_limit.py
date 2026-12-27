@@ -205,12 +205,16 @@ async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> b
 
 async def _count_in_window(redis_client: Any, key: str, window_s: int) -> int:
     """
-    One more attempt under key. The key is created with its expiry first (SET NX EX), then counted: an INCR followed
-    by a separate EXPIRE left a counter with no expiry in Redis forever when the connection dropped in between
-    (review 2, C-12).
+    One more attempt under key: INCR and EXPIRE NX in one MULTI (task 39.212). A separate INCR then EXPIRE left a
+    counter with no expiry when the connection dropped in between (review 2, C-12); SET NX EX before the INCR still
+    did when the key expired between the two calls - the INCR made a new key without one. NX keeps the window's
+    first expiry: later attempts never push it out.
     """
-    await redis_client.set(key, 0, ex=window_s + 1, nx=True)
-    return int(await redis_client.incr(key))
+    async with redis_client.pipeline(transaction=True) as pipe:
+        pipe.incr(key)
+        pipe.expire(key, window_s + 1, nx=True)
+        count, _ = await pipe.execute()
+    return int(count)
 
 
 async def enforce_rate_limit(scope: str, identity: str, limit: int, window_s: int, code: str) -> None:
