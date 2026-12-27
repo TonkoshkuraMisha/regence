@@ -1811,8 +1811,25 @@ What it shows:
   disk-based count (sorted runs merged at the end, dropping rare moves at the merge) or a two-pass count (find the
   moves seen often enough on a sample, then count only those).
 
-Next step of 54.6 (stage 1 continued, no cost): the disk-based or two-pass count for one whole month, run at the lowest
-priority, then the decision on depth and threshold from its size. Stage 2 stays with the owner.
+**The disk-based count (27.12.2026).** `src/services/people_stats_store.py` with `scripts/measure_people_stats.py
+--build FILE`: the counts go to sorted runs of 24-byte records every `--run-cells` cells, and the runs are merged at
+the end. Equal cells are summed, and moves seen in fewer than `--min-games` games are dropped only after the sum. Over
+128 runs are merged in groups first. Memory stays at about `--run-cells` × 100 bytes, whatever the month.
+
+Checked on the first 500 thousand games, with 2 million cells a run and moves kept at 5 games or more:
+- the result matched the sampled measurement within 0.5%: 65,293 positions, 117,482 moves, 608,738 cells, 14.6 MB;
+- counting took 148 s on 6 cores and 6 runs (272 MB);
+- the merge took 15 s.
+
+A whole month at that rate:
+- ≈52 GB of runs (≈545 bytes a game), which fits the 76 GB free;
+- ≈50 minutes of merging;
+- ≈43 core-hours of counting.
+
+On the server it runs at the lowest priority, one core, in about two days. The run files are deleted after the merge.
+
+Next step of 54.6 (stage 1 continued, no cost): run `--build` over one whole month at the lowest priority (the owner
+starts it, as with the puzzle load), then choose the depth and threshold from the result. Stage 2 stays with the owner.
 
 ### Chess960: one whole month measured (task 54.7, 27.12.2026)
 

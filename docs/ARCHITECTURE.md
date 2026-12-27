@@ -754,12 +754,13 @@ For each section: what it does → files → where the data comes from → how i
   **What people play** (tasks 54.6 and 54.7 for Chess960, stage 1 - measured, not shown yet): `people_stats.py` holds the rules of an
   aggregate "position → move → games by rating band and speed, and their results" over the Lichess open database (CC0),
   never storing raw games; `scripts/measure_people_stats.py` streams the head of one monthly dump and reports the speed
-  and the size at several depths and prunings (figures: `docs/RESEARCH.md`, "What people play: one month measured").
+  and the size at several depths and prunings, or with `--build` counts it exactly into one file sorted by position
+  through sorted runs on disk (`people_stats_store.py`) (figures: `docs/RESEARCH.md`, "What people play: one month measured").
   Building it for all games waits for the owner (decisions, section 27).
 - **The repertoire** (`repertoire.py`, `repertoire_drill.py`, `repertoire_deviations.py`, `repertoire_starters.py`):
   one's own lines as a graph of positions, scheduled repetition by SM-2, playing against the repertoire, review of
   deviations in a played game.
-- **Tests.** `opening_explorer`, `explorer_library`, `people_stats`, `position_index`, `repertoire`, `repertoire_drill`,
+- **Tests.** `opening_explorer`, `explorer_library`, `people_stats`, `people_stats_store`, `position_index`, `repertoire`, `repertoire_drill`,
   `repertoire_deviations`, `repertoire_advanced`.
 
 ### 4.12. Archive, library, viewing, import

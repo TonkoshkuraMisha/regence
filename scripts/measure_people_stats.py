@@ -9,6 +9,9 @@ to the database; with --out the report is saved as JSON for docs/RESEARCH.md.
 Run: uv run python -m scripts.measure_people_stats [--variant standard|chess960] [--month 2026-11] [--games 1000000]
      [--workers 6] [--checkpoints 100000,250000,500000,1000000] [--sample 16] [--out report.json]
 (--sample keeps 1 position in N, by its key, and scales the totals: 1 million games unsampled need several GB.)
+With --build FILE it counts every position instead (no sample, no size report) in bounded memory: the counts go to a
+sorted run in --scratch every --run-cells cells, and at the end the runs are merged into FILE, dropping the moves seen
+in fewer than --min-games games (src/services/people_stats_store.py). The run files take ≈24 bytes per cell.
 Low priority on a shared machine: the caller lowers it (nice, or a JOB_CPU_SHARES container); never at deploy time.
 """
 
@@ -24,7 +27,7 @@ from collections import deque
 from pathlib import Path
 
 from scripts.build_time_use import DUMP_URL, GAME_START, QUEUE_PER_WORKER, batches
-from src.services import people_stats
+from src.services import people_stats, people_stats_store
 
 # The dumps by variant: the command-line name -> (the dump URL for a month, the Variant header people_stats expects).
 DUMPS = {
@@ -58,6 +61,51 @@ def count_batch(blob: bytes, sample: int = 1, variant: str = "Standard") -> tupl
     return counts, plies, counted, skipped
 
 
+def build(args: argparse.Namespace, url: str, variant: str) -> None:
+    """The exact count of the head of a dump into a merged file (--build): runs flushed by size, merged at the end."""
+    scratch: Path = args.scratch or args.build.parent
+    scratch.mkdir(parents=True, exist_ok=True)
+    counts: dict[int, int] = {}
+    runs: list[Path] = []
+    counted = skipped = 0
+    started = time.monotonic()
+
+    def flush() -> None:
+        if counts:
+            runs.append(scratch / f"run-{len(runs):05d}.run")
+            people_stats_store.write_run(counts, runs[-1])
+            counts.clear()
+
+    def absorb(result: tuple[dict[int, int], dict[int, int], int, int]) -> None:
+        nonlocal counted, skipped
+        people_stats.merge(counts, result[0])
+        counted += result[2]
+        skipped += result[3]
+        if len(counts) >= args.run_cells:
+            flush()
+            print(f"{counted} games, {len(runs)} runs, {time.monotonic() - started:.0f} s", file=sys.stderr)
+
+    with multiprocessing.Pool(args.workers) as pool:
+        pending: deque[multiprocessing.pool.AsyncResult[tuple[dict[int, int], dict[int, int], int, int]]] = deque()
+        for blob in batches(url.format(month=args.month), args.games):
+            pending.append(pool.apply_async(count_batch, (blob, 1, variant)))
+            while len(pending) >= QUEUE_PER_WORKER * args.workers:
+                absorb(pending.popleft().get())
+        while pending:
+            absorb(pending.popleft().get())
+    flush()
+    counting_s = time.monotonic() - started
+    run_bytes = sum(path.stat().st_size for path in runs)
+    stats = people_stats_store.merge_runs(runs, args.build, args.min_games, scratch)
+    for path in runs:
+        path.unlink()
+    report = {"variant": args.variant, "month": args.month, "games": counted, "skipped": skipped,
+              "counting_seconds": round(counting_s), "merge_seconds": round(time.monotonic() - started - counting_s),
+              "runs": len(runs), "run_bytes": run_bytes, "min_games": args.min_games, "positions": stats.positions,
+              "edges": stats.edges, "cells": stats.cells, "bytes": stats.bytes}
+    print(json.dumps(report, indent=1))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--variant", choices=sorted(DUMPS), default="standard")
@@ -67,8 +115,15 @@ def main() -> None:
     parser.add_argument("--checkpoints", default="100000,250000,500000,1000000")
     parser.add_argument("--sample", type=int, default=16, help="keep 1 position in N (memory); totals are scaled")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--build", type=Path, help="count exactly into this merged file (no sample)")
+    parser.add_argument("--min-games", type=int, default=5, help="--build: drop moves seen in fewer games")
+    parser.add_argument("--run-cells", type=int, default=4_000_000, help="--build: cells per run (≈100 B each in RAM)")
+    parser.add_argument("--scratch", type=Path, help="--build: where the runs go (default: next to the file)")
     args = parser.parse_args()
     url, variant = DUMPS[args.variant]
+    if args.build:
+        build(args, url, variant)
+        return
     checkpoints = sorted(int(n) for n in args.checkpoints.split(","))
     counts: dict[int, int] = {}
     plies: dict[int, int] = {}

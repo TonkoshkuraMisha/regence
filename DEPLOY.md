@@ -265,6 +265,24 @@ indexes, plus the same again in the WAL archive until the next base backup, and 
 check `df -h` before the load (76 GB were free on 27.12.2026). After a `TAG_VERSION` bump, every deploy re-tags its
 share; to re-tag all at once instead, run `nice -n 19 python -m scripts.import_lichess_puzzles --retag` the same way.
 
+### What people play: one month counted on the server (task 54.6, stage 1)
+
+Not needed by the site yet: it measures the size of the "what people play" aggregate on one whole month so the owner
+can choose its depth and threshold (`docs/RESEARCH.md`, "What people play: one month measured"). It streams the
+monthly dump from Lichess (nothing is downloaded first), and writes ≈52 GB of temporary runs for November 2026, deleted
+after the merge, and one result file of a few GB. Check `df -h` first. It takes about two days at the lowest priority,
+one worker plus the merging process. An interrupted run is not resumed: start it again and delete the old
+`run-*.run` files.
+
+    cd /opt/regence
+    mkdir -p data/people
+    docker compose run --no-deps -d --name people-stats -v "$PWD/data/people:/out" puzzles \
+        nice -n 19 python -m scripts.measure_people_stats --month 2026-11 --games 200000000 --workers 1 \
+        --build /out/people-2026-11.bin --min-games 5 --run-cells 4000000
+    docker logs -f people-stats    # the final JSON names the counts and sizes; then docker rm people-stats
+
+`--variant chess960` does the same for a Chess960 month (≈2 minutes on 6 cores, task 54.7).
+
 ### The open evaluation base (task 54.3)
 
 The mentor (move check, advice, hints) and the bots' draw offers answer a position from the open lichess evaluation
