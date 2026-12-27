@@ -7,7 +7,8 @@
 // this tab's waiting moves is remembered by its command id before any listener runs (wasRefused, task 39.185). A
 // socket whose handshake hangs is given up after WS_OPEN_TIMEOUT_MS, and the queued move goes out on the next one
 // (task 39.186). Game actions are kept the same way (task 39.188): a standing one goes out again at once, a draw action
-// after the snapshot of the same position; frames the server sends on its own answer none of them.
+// after the snapshot of the same position; only the action's own acknowledgement or refusal (by its command id) answers
+// it, never a frame that crossed it (task 39.195).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {gameSocket, HALF_OPEN_MS, MAX_UNANSWERED_MOVES, MOVE_ANSWER_SILENCE_MS, WS_OPEN_TIMEOUT_MS} from '../gameSocket';
@@ -324,6 +325,9 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
     const OPPONENT = 22;
     const ME = 11;
     const actions = (socket: FakeWebSocket) => socket.sent.map((m) => JSON.parse(m).action).filter((a) => a !== 'pong');
+    /** The last message of this action written to the socket. */
+    const sentOf = (socket: FakeWebSocket, action: string) =>
+        socket.sent.map((m) => JSON.parse(m)).filter((m) => m.action === action).at(-1);
     /** The reconnect snapshot of game 7 (websockets._active_game_snapshot): its position and the standing offer. */
     const snapshot = (version: number, offerFrom: number | null) => ({
         event: 'match_found', game_id: 7, opponent_id: OPPONENT, state_version: version, draw_offer_from: offerFrom,
@@ -374,6 +378,23 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         expect(actions(third)).toEqual(['resign']);
     });
 
+    it('a server without acknowledgements (a rolled-back API) refuses the command id: the action goes out plain, quietly', async () => {
+        const first = await liveGame();
+        const seen = vi.fn();
+        gameSocket.on('error', seen);
+        gameSocket.send('resign', {game_id: 7});
+        first.receive({event: 'error', action: 'resign', game_id: 7, code: 'invalid_message',
+            params: {action: 'resign', field: 'command_id'}});
+        const sent = first.sent.map((m) => JSON.parse(m)).filter((m) => m.action === 'resign');
+        expect(sent).toHaveLength(2);
+        expect(sent[1]).not.toHaveProperty('command_id');       // the same resignation, as that server reads it
+        expect(seen).not.toHaveBeenCalled();                     // no "reload the page" for the player
+        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(false);
+        gameSocket.send('offer_draw', {game_id: 7});
+        expect(JSON.parse(first.sent[first.sent.length - 1])).not.toHaveProperty('command_id');
+        gameSocket.off('error', seen);
+    });
+
     it('abort_game and claim_abandoned are kept and go out again at once, like a resignation', async () => {
         await liveGame();
         gameSocket.send('abort_game', {game_id: 7});
@@ -383,7 +404,7 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
             .toEqual([expect.objectContaining({action: 'abort_game'}), expect.objectContaining({action: 'claim_abandoned', claim: 'win'})]);
     });
 
-    it('S5: a frame after the action keeps the socket; a frame the server sent on its own does not answer it', async () => {
+    it('S5: a frame after the action keeps the socket; only the action\'s own acknowledgement answers it', async () => {
         const first = await liveGame();
         gameSocket.send('resign', {game_id: 7});
         await vi.advanceTimersByTimeAsync(MOVE_ANSWER_SILENCE_MS - 100);
@@ -392,9 +413,25 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         expect(FakeWebSocket.instances).toHaveLength(1);
         expect(gameSocket.hasKeptAction(7, 'resign')).toBe(true);   // a ping may have crossed it: not an answer
         first.receive({event: 'chat_message', game_id: 7, text: 'gg'});
-        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(false);  // the server wrote after reading it
+        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(true);   // nor a chat line already on its way (task 39.195)
+        first.receive({event: 'action_ack', game_id: 7, command_id: 'another tab'});
+        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(true);   // another tab's action
+        first.receive({event: 'action_ack', game_id: 7, command_id: sentOf(first, 'resign').command_id});
+        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(false);  // the server read it
         const second = await reconnect();
         expect(actions(second)).toEqual([]);
+    });
+
+    it('task 39.195: the opponent\'s move arriving after a resignation does not answer it; the dead socket resends it', async () => {
+        const first = await liveGame();
+        gameSocket.send('resign', {game_id: 7});
+        const sent = sentOf(first, 'resign');
+        expect(typeof sent.command_id).toBe('string');
+        first.receive({event: 'move_made', game_id: 7, command_id: 'theirs-2', state_version: 5});   // was on its way
+        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(true);
+        const second = await replacedAfterSilence();           // and the socket proves dead
+        expect(second.sent.map((m) => JSON.parse(m)).filter((m) => m.action === 'resign'))
+            .toEqual([expect.objectContaining({command_id: sent.command_id})]);   // the same command, sent again
     });
 
     it('an action sent again as the socket opens is not answered by that socket\'s greeting, snapshot, ping or drain warning', async () => {
@@ -461,7 +498,7 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         expect(actions(second)).toEqual([]);
     });
 
-    it('a draw offer goes out again at the same position with no offer standing, and is kept until a frame answers it', async () => {
+    it('a draw offer goes out again at the same position with no offer standing, and is kept until its refusal or acknowledgement answers it', async () => {
         await liveGame();
         gameSocket.send('offer_draw', {game_id: 7});
         const second = await reconnect();
@@ -471,7 +508,8 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         expect(gameSocket.wasResentDrawOffer(7)).toBe(true);   // a draw_offer_too_soon now means: declined meanwhile
         second.receive({event: 'ping', n: 'p'});
         expect(gameSocket.hasKeptAction(7, 'offer_draw')).toBe(true);
-        second.receive({event: 'error', game_id: 7, code: 'draw_offer_too_soon'});
+        second.receive({event: 'error', game_id: 7, code: 'draw_offer_too_soon',
+            command_id: sentOf(second, 'offer_draw').command_id});
         expect(gameSocket.hasKeptAction(7, 'offer_draw')).toBe(false);
         expect(gameSocket.wasResentDrawOffer(7)).toBe(true);   // still known when the game hook reads the refusal
         gameSocket.send('offer_draw', {game_id: 7});           // the player offers again at that position: a real refusal
