@@ -162,6 +162,9 @@ On **Play → New game** (`/`):
 - **Your game has started** while you are in another tab or program: a louder sound, a system notification (if your
   browser allows notifications from the site) and a blinking tab title until you come back. Turn it off in Settings ->
   Sound.
+- **Friends** (Community -> Friends, `/friends`): the players you follow, those online first, with the status dot, the
+  avatar, the ratings, "friends" when you follow each other, your personal score against each as +wins -losses =draws (all
+  finished games between you), a search by name and **Challenge** next to each.
 - **Challenge a player** from their profile. A window asks the terms first - the time control, rated or casual, your
   colour - and **Send the challenge** sends it. The card of your challenge has **Cancel** until the player answers;
   a cancelled challenge also disappears from the player's notifications.
