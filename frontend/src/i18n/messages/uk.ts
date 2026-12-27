@@ -275,6 +275,7 @@ export const uk: Messages = {
             notLinked: 'Прив’яжіть свій акаунт Lichess, щоб входити тут через нього.',
             link: 'Прив’язати Lichess',
             unlink: 'Відв’язати Lichess',
+            importNote: 'Ваші останні партії з Lichess прийдуть сюди на розбір наставником і для власних задач; вимкнути можна на сторінці імпорту.',
         },
         acceptTermsLead: 'Я приймаю',
         ageLabel: 'Вік',

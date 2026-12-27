@@ -20,6 +20,10 @@ Flow.
      a one-time sign-up token, and the player completes the same sign-up form as a password or Google registration
      (name, consent, age; a player under 16 needs the guardian's consent and code). The account has no e-mail and no
      usable password: Lichess is its way in until the player adds an address.
+   A new account also turns on the daily import of the player's Lichess games (task 55.3, start_import): they come for
+   the mentor's review and the personal puzzles, and the player turns it off on the import page. A link does not: an
+   existing account has made its own import choices, and a link comes again after every password change (which
+   unlinks every provider) - it would turn back on an import the player switched off (review of 55.3).
    There is no link by e-mail: Lichess gives no address without a scope we do not ask for.
 
 Lichess's API terms: a User-Agent that says who calls (USER_AGENT_TEMPLATE with PUBLIC_BASE_URL); a flow's requests go
@@ -50,7 +54,7 @@ from src.db import redis as redis_module
 from src.models.oauth import OAuthIdentity
 from src.models.user import User
 from src.schemas.user import USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH
-from src.services import account_state, oauth_flow
+from src.services import account_state, game_import_schedule, oauth_flow
 from src.services.oauth_flow import Outcome, safe_next
 
 logger = logging.getLogger(__name__)
@@ -201,6 +205,7 @@ async def callback(db: AsyncSession, *, code: str, state: str, cookie_state: str
         raise DomainError("oauth_expired")
     account = await _identity(code, str(pending["verifier"]))
     subject = str(account["id"]).lower()
+    name = str(account.get("username") or subject)
     if "link" in pending:
         await link_existing(db, int(pending["link"]), int(pending["version"]), subject)
         return Outcome(next_path=str(pending["next"]), linked=True)
@@ -210,9 +215,18 @@ async def callback(db: AsyncSession, *, code: str, state: str, cookie_state: str
             raise DomainError("oauth_account_closed")
         return Outcome(next_path=str(pending["next"]), user=user)
     token = await oauth_flow.save_signup(PROVIDER, {
-        "sub": subject, "email": "", "username": suggest_username(str(account.get("username") or subject)),
+        "sub": subject, "email": "", "username": suggest_username(name), "lichess_name": name,
         "next": pending["next"]})
     return Outcome(next_path=str(pending["next"]), signup_token=token)
+
+
+async def start_import(db: AsyncSession, user: User, lichess_name: str) -> None:
+    """
+    Task 55.3: a new account's recent Lichess games come for the mentor's review and the personal puzzles - the daily
+    import is turned on with the user name Lichess confirmed (game_import_schedule.subscribe_verified, in a savepoint:
+    it never costs the sign-up; the caller commits).
+    """
+    await game_import_schedule.subscribe_verified(db, user, PROVIDER, lichess_name)
 
 
 async def link_existing(db: AsyncSession, user_id: int, version: int, subject: str) -> None:

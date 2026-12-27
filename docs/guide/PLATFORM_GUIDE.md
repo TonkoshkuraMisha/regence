@@ -51,7 +51,9 @@ summary. During the beta, sign-up may need an invite code.
   after typing its password (on a child's account, the guardian code); an account made with Google sets a password first
   through "Forgot password".
   Unlinking is refused while it is your only way in (add an e-mail or Google first). Changing or resetting the password,
-  or changing or unlinking the e-mail, unlinks Lichess too.
+  or changing or unlinking the e-mail, unlinks Lichess too. Signing up with Lichess also turns on the daily import of
+  your Lichess games (for the mentor's review and your own puzzles); turn it off on the import page. Linking Lichess to
+  an existing account leaves your imports as they are.
 - **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered. When a new address
   replaces a confirmed one or is unlinked, the old address gets a letter saying so (no link; a new address is partly
   hidden).

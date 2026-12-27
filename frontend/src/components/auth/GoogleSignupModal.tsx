@@ -69,6 +69,10 @@ export function GoogleSignupModal({token, provider = 'google', inviteOnly, onDon
                 <p className="text-sm text-boxwood/80 mb-3">
                     {email ? t('auth.google.signupEmail', {email}) : t('auth.google.signupNoEmail')}
                 </p>
+                {provider === 'lichess' && (
+                    // Task 55.3: the account turns on the daily import of the player's Lichess games.
+                    <p className="text-xs text-boxwood/70 mb-3" data-testid="signup-import-note">{t('auth.lichess.importNote')}</p>
+                )}
                 {error && <p role="alert" className="text-sm text-rose-300 mb-3">{renderUiMessage(error, t)}</p>}
                 <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
                     <div>

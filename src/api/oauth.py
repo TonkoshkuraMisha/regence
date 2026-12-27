@@ -197,6 +197,8 @@ async def provider_signup(provider: Provider, payload: SignupIn, request: Reques
         await oauth_flow.link(db, user, provider, str(signup["sub"]))
     except DomainError as exc:
         raise _http(exc) from exc
+    if provider == "lichess":
+        await lichess_oauth.start_import(db, user, str(signup.get("lichess_name") or signup["sub"]))
     user = await registration.finish(db, user)
     # Ban evasion to a moderator, like a password registration (task 39.119: this channel used to skip it).
     await review_new_account(db, user, request)
