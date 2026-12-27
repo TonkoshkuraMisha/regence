@@ -9,6 +9,9 @@ The merged file is the aggregate itself: records sorted by position, so a later 
 binary search, as src/services/eval_store.py does for evaluations. Nothing here touches the database or the network;
 the caller (scripts/measure_people_stats.py --build) chooses the files and runs it at the lowest priority.
 
+Disk: a merge of more than MAX_FAN_IN runs holds the intermediate runs beside the given ones, about twice the run bytes
+plus the output at its peak; an interrupted build leaves its run-*.run and merge-*.run files in the scratch directory.
+
 A record (RECORD, little-endian): the position key (8 bytes), the move, band and speed of people_stats' packed cell key
 (4 bytes), and the White wins, draws and Black wins (4 bytes each).
 """
@@ -43,12 +46,20 @@ class MergeStats:
     bytes: int
 
 
+_FIELD_LIMIT = (1 << people_stats.RESULT_BITS) - 1
+
+
 def write_run(counts: Mapping[int, int], path: Path) -> int:
-    """Writes counts (people_stats' packed cell key -> packed results) to `path` sorted by key; returns the records."""
+    """
+    Writes counts (people_stats' packed cell key -> packed results) to `path` sorted by key; returns the records. A
+    result field at its limit may have carried into the next one, so it is refused (OverflowError: flush runs sooner).
+    """
     with path.open("wb") as out:
         buffer = bytearray()
         for key in sorted(counts):
             white, draws, black = people_stats.unpack_results(counts[key])
+            if max(white, draws) >= _FIELD_LIMIT or counts[key] >> 3 * people_stats.RESULT_BITS:
+                raise OverflowError(f"a packed result of cell {key:#x} reached its {people_stats.RESULT_BITS}-bit limit")
             buffer += RECORD.pack(key >> _LOW_BITS, key & _LOW_MASK, white, draws, black)
             if len(buffer) >= READ_RECORDS * RECORD.size:
                 out.write(buffer)

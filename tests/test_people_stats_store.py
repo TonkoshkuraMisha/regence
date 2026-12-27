@@ -45,6 +45,8 @@ def test_a_run_holds_its_counts_sorted_and_reads_back_exactly(tmp_path):
 
 def test_merged_runs_equal_one_count_of_all_games_and_rare_moves_go_only_after_the_sum(tmp_path):
     parts = [_games(seed, 30) for seed in range(5)]
+    parts[1].append((["b3", "e5"], GameCell(0, 0, 0)))            # a line played twice in all: below 12 after the sum
+    parts[3].append((["b3", "d5"], GameCell(0, 0, 2)))
     runs = []
     for index, part in enumerate(parts):
         runs.append(tmp_path / f"{index}.run")
@@ -61,6 +63,9 @@ def test_merged_runs_equal_one_count_of_all_games_and_rare_moves_go_only_after_t
     assert max(per_part) < 12 <= sum(per_part)                    # 1.c4: rare in every part, frequent in all
     assert any(key >> 4 == c4 for key in merged)                  # kept: dropped only after the parts are summed
     assert all(run.exists() for run in runs)                      # the caller's runs are left in place
+    assert len(merged) < len(everything)                          # and some moves were dropped after the sum:
+    rare = people_stats.cell_key(chess.polyglot.zobrist_hash(chess.Board()), chess.Move.from_uci("b2b3"), 0, 0) >> 4
+    assert all(key >> 4 != rare for key in merged)                # 1.b3, played twice in all, is gone
 
 
 def test_many_runs_are_merged_in_groups_with_the_same_result(tmp_path, monkeypatch):
@@ -102,3 +107,11 @@ def test_the_build_mode_counts_a_dump_into_one_merged_file(tmp_path, monkeypatch
     assert (report["games"], report["runs"], report["edges"], report["positions"]) == (5, 2, 4, 4)
     assert [white for _, white, _, _ in people_stats_store.read_run(out)] == [5, 5, 5, 5]
     assert list((tmp_path / "runs").iterdir()) == []
+
+
+def test_a_result_field_at_its_limit_is_refused_rather_than_carried(tmp_path):
+    import pytest
+
+    full = (1 << people_stats.RESULT_BITS) - 1
+    with pytest.raises(OverflowError):
+        people_stats_store.write_run({1 << 19: full}, tmp_path / "over.run")
