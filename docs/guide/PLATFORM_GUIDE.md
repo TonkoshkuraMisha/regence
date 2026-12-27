@@ -443,7 +443,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 ## 10. Community
 
-- **Profile** (`/profile/<name>`): ratings, games, trophies and achievements, the activity calendar. Marks after a
+- **Profile** (`/profile/<name>`): a header with a cover, a big avatar with the status dot, the club title, the line of
+  totals and a card per rating with its change over the latest 20 games; below - games, achievements, the activity
+  calendar. Marks after a
   name: a cup for a podium place in the last 24 hours, a wreath for a supporter.
 - **Avatar** (Settings -> Avatar): a "Pieces" tab - any piece of the site's illustrated piece sets - and a "People"
   tab - illustrated portraits in five drawing styles (24 each); then one of eight background colours. Until you choose,

@@ -32,7 +32,7 @@
 // players' status dots - the two players of the live game are playing), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
 // config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --profile (another player's profile with a year of games,
-// rating histories, achievements and trophies at --path /profile/Kosh_from_Vorlon, ?look=new for its new header, task
+// rating histories, achievements and trophies at --path /profile/Kosh_from_Vorlon, task
 // 44.2), --full (the whole page, not only the window: a catalogue of
 // position cards, owner request of 24.12.2026), --done (lesson ids the player has completed, comma-separated, each with an
 // optional exam result - tactics-pin:2/3: GET /learn/progress answers them, so the catalogues mark them), --started (lesson
