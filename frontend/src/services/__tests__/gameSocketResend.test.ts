@@ -378,6 +378,23 @@ describe('gameSocket: a game action without an answer is kept like a move (task 
         expect(actions(third)).toEqual(['resign']);
     });
 
+    it('a server without acknowledgements (a rolled-back API) refuses the command id: the action goes out plain, quietly', async () => {
+        const first = await liveGame();
+        const seen = vi.fn();
+        gameSocket.on('error', seen);
+        gameSocket.send('resign', {game_id: 7});
+        first.receive({event: 'error', action: 'resign', game_id: 7, code: 'invalid_message',
+            params: {action: 'resign', field: 'command_id'}});
+        const sent = first.sent.map((m) => JSON.parse(m)).filter((m) => m.action === 'resign');
+        expect(sent).toHaveLength(2);
+        expect(sent[1]).not.toHaveProperty('command_id');       // the same resignation, as that server reads it
+        expect(seen).not.toHaveBeenCalled();                     // no "reload the page" for the player
+        expect(gameSocket.hasKeptAction(7, 'resign')).toBe(false);
+        gameSocket.send('offer_draw', {game_id: 7});
+        expect(JSON.parse(first.sent[first.sent.length - 1])).not.toHaveProperty('command_id');
+        gameSocket.off('error', seen);
+    });
+
     it('abort_game and claim_abandoned are kept and go out again at once, like a resignation', async () => {
         await liveGame();
         gameSocket.send('abort_game', {game_id: 7});

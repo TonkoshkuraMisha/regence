@@ -6,7 +6,7 @@
 // language, the theme set and the avatar. Section pages are in components/<section>/; a new page is added here
 // as a route and, if it has no parameters, to the ROUTES list of the layout check (e2e/layout.e2e.ts).
 
-import {lazy, Suspense, useState, useRef, useEffect} from 'react';
+import {lazy, Suspense, useState, useRef, useEffect, useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation, Navigate, useParams} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
@@ -28,10 +28,9 @@ import {isLearningPath, setCheckSounds} from './services/soundEngine';
 import {Bug, Gavel, LogIn, LogOut, MessageSquare, Scale, Settings as SettingsIcon, User} from 'lucide-react';
 import {isLanguage, uiMessage, useI18n} from './i18n';
 import type {UiMessage} from './i18n';
-import {saveProfileSettings, setTranslationHelper} from './services/profileSettings';
+import {isTranslationHelperOn, saveProfileSettings, setTranslationHelper, subscribeTranslationHelper} from './services/profileSettings';
 import {setKidModeOn, useKidMode} from './services/kidMode';
 import {applyPreset, findPreset, getSavedPresetId} from './config/themePresets';
-import {TranslationHelper} from './components/social/TranslationHelper';
 import {PlayerAvatar} from './components/PlayerAvatar';
 import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
@@ -75,6 +74,9 @@ function whenIdle(work: () => void): () => void {
     return () => window.clearTimeout(id);
 }
 
+// The translation helper loads only once a player turns it on (task 39.195 made room in the first load this way).
+const TranslationHelper = lazyWindow(() => import('./components/social/TranslationHelper')
+    .then((m) => ({default: m.TranslationHelper})));
 const Profile = lazy(() => import('./components/Profile'));
 const GameViewer = lazy(() => import('./components/GameViewer'));
 const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
@@ -207,6 +209,7 @@ export default function App() {
     const {t, language, setLanguage} = useI18n();
     // The token is in memory (services/authToken): on load sign-in is restored by the httpOnly cookie (task 17.5).
     const [token, setToken] = useState<string | null>(() => auth.getToken());
+    const translationHelperOn = useSyncExternalStore(subscribeTranslationHelper, isTranslationHelperOn, isTranslationHelperOn);
     // Pages are rendered after the first attempt to restore sign-in (cookie -> token). Otherwise, on a direct visit and on
     // a page refresh, they requested data before the token appeared and got 401: "Time Machine"
     // showed "Failed to load tournaments", the tournament page showed an error, the tournament list stayed empty.
@@ -762,7 +765,7 @@ export default function App() {
                 )}
                 </PageErrorBoundary>
             </main>
-            <TranslationHelper/>
+            {translationHelperOn && <TranslationHelper/>}
             <FailureToasts/>
             <ConfirmHost/>
             {/* Each window loads on demand (task 48.10) under its own Suspense and error boundary (lazyWindow, task 39.69):
