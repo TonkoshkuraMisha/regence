@@ -6,7 +6,8 @@ pressing "import". The imported games go to the same review with the mentor and 
 Rules:
 * Opt-in per site: the player gives his own username there (the same check as a manual import); one subscription per
   site, a new username replaces the old one. Nothing is fetched at subscription time - the first run comes with the
-  schedule.
+  schedule. A sign-up or link with Lichess (task 55.3) turns it on with the user name Lichess confirmed, unless the
+  player has a Lichess subscription already; the player turns it off like any other.
 * A subscription is due once IMPORT_INTERVAL has passed since its last run. The beat task (src/worker/tasks.py,
   import_subscriptions, every hour) takes at most RUN_BATCH due subscriptions, the longest waiting first, and imports up to
   GAMES_PER_RUN recent games for each - through game_import.import_from_site, so the same politeness to the sites holds
@@ -79,6 +80,22 @@ async def subscribe(db: AsyncSession, user: User, source: str, username: str) ->
         row.username, row.last_run_at, row.last_added, row.last_error = username, None, 0, None
     await db.commit()
     return view(row)
+
+
+async def subscribe_verified(db: AsyncSession, user: User, source: str, username: str) -> bool:
+    """
+    Turn the daily import on for an account the site itself confirmed is this player's (a sign-in or link with Lichess,
+    task 55.3), unless the player already has a subscription to that site - their own choice of username stays. The
+    caller commits. The first run comes with the next hourly run (subscriptions never run go first); the player sees it
+    on the import page and turns it off there. False - nothing added.
+    """
+    if not game_import.USERNAME_RE.match(username):
+        return False
+    if await db.scalar(select(ImportSubscription.id).where(ImportSubscription.user_id == user.id,
+                                                           ImportSubscription.source == source)) is not None:
+        return False
+    db.add(ImportSubscription(user_id=user.id, source=source, username=username, last_added=0))
+    return True
 
 
 async def unsubscribe(db: AsyncSession, user: User, source: str) -> None:

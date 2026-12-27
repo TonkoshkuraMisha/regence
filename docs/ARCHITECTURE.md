@@ -862,6 +862,8 @@ For each section: what it does → files → where the data comes from → how i
   row only while `token_version` is unchanged. Unlinking counts the other ways in under the same row lock. One Lichess account per player (unique keys); unlinking keeps another way in (a
   confirmed address or another provider); a change of the sign-in secrets unlinks every provider. A 429 pauses the
   start for a minute (`oauth_busy`). Off until `LICHESS_OAUTH_ENABLED` (`/beta/config` says `lichess_sign_in`).
+  A new Lichess account and a link turn on the daily import of the player's Lichess games with the confirmed user name
+  (task 55.3, `game_import_schedule.subscribe_verified`), unless the player has a Lichess subscription already.
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
