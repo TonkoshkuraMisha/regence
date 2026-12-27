@@ -12,7 +12,7 @@ import type {StructureCode} from './library';
 
 type GameThemeCode = typeof GAME_THEMES[number];
 
-/** Opening by the openings table: ECO code and English name (a proper noun, not translated). */
+/** Opening by the openings table: ECO code and English name (shown translated through i18n/openingNames.ts). */
 export interface ExplorerOpening {
     eco: string;
     name: string;

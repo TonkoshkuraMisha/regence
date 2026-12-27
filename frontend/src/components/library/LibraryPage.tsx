@@ -3,13 +3,15 @@
 // two columns on a phone (paired short fields, the rest full width) and one wrapping row from the sm width up.
 // Data is services/library.ts (/api/v1/library: collections, games, search). The address accepts ?structure= (a structure
 // from the Great Course or the opening explorer), ?theme= (a tactic mark from the opening explorer) and ?moves= (the start
-// of a game from a repertoire) and opens the search at once. The route is in App.tsx.
+// of a game from a repertoire) and opens the search at once. A game's opening tag shows in the reader's language when the
+// openings table knows it (i18n/openingNames.ts, task 54.4). The route is in App.tsx.
 
 import {useEffect, useState} from 'react';
 import {Link, useSearchParams} from 'react-router-dom';
 import {ChevronDown, ChevronRight, Library, Lock} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
+import {useOpeningName} from '../../i18n/openingNames';
 import {errorMessage} from '../../services/apiErrors';
 import {childrenOf, GAME_THEMES, LIBRARY_PAGE, libraryApi, STRUCTURES, totalGames} from '../../services/library';
 import type {LibraryCollection, LibraryPage as Page, LibrarySearch} from '../../services/library';
@@ -59,6 +61,7 @@ function Tree({list, parent, open, selected, onToggle, onSelect}: {
 /** Page /library: a search form, a collection tree and a paged list of games (by LIBRARY_PAGE). */
 export function LibraryPage() {
     const {t} = useI18n();
+    const openingName = useOpeningName();
     const [collections, setCollections] = useState<LibraryCollection[]>([]);
     const [open, setOpen] = useState<Set<number>>(new Set());
     // ?structure=... opens a search of games with this pawn structure at once (Great Course modules, 27.6);
@@ -207,7 +210,7 @@ export function LibraryPage() {
                                             </span>
                                             {(g.event || g.opening || g.structure) && (
                                                 <span className="w-full text-xs text-boxwood/60 truncate">
-                                                    {[g.event, g.opening, g.structure && (STRUCTURES as readonly string[]).includes(g.structure)
+                                                    {[g.event, g.opening && openingName(g.opening), g.structure && (STRUCTURES as readonly string[]).includes(g.structure)
                                                         ? t(`structures.${g.structure as typeof STRUCTURES[number]}`) : ''].filter(Boolean).join(' · ')}
                                                 </span>
                                             )}

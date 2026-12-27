@@ -324,7 +324,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
 - **All trainers** (`/train`) - board vision, memory, calculation, "plan in this position", "recognise the
-  structure", mini-games; some can be played with a friend by link. The drills stand in groups: how pieces move and
+  structure", mini-games; some can be played with a friend by link (up to five open rooms at a time: a sixth closes
+  your oldest; the same holds for joint review rooms you host). The drills stand in groups: how pieces move and
   strike, coordinates, memory and blindfold play, calculation, evaluation and plans. Each drill is a card with a
   position of its kind, new on every visit, and your record.
 - **Mating technique in the endgame** (`/train/mating`) - two dozen endings to mate against the computer: king and
@@ -343,7 +344,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 - **Opening repertoire** (`/repertoire`): your lines as a tree, drilled by spaced repetition; play against your
   repertoire; after a game the site shows where you left it.
-- **Opening explorer** (in the analysis board): moves from a position with statistics and master games.
+- **Opening explorer** (in the analysis board): moves from a position with statistics and master games. Opening names
+  (the explorer, a bot's favourite openings, the library, the masters' catalogue) show in the site's language: English is
+  the original of the open openings table, Ukrainian a full translation of all its 3,865 names.
 - **Live games** (`/watch`): watch games in progress, the game of the day, themed collections. Games of players
   against bots are shown there too, as a live diagram refreshed after each bot move (the lobby's "Live" tab links to
   them). Ladder and tournament games against bots are not shown (fair play). A child's game is shown only to the

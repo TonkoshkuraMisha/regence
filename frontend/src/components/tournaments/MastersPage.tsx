@@ -5,13 +5,15 @@
 // one master (the "to the opponent" jump from a tournament). The list shows MASTERS_PAGE cards and a "Show more" button
 // (visual step 22: all 230 cards made the phone page ~58 000 px long); a new search, order or filter starts from the top.
 // Data: services/masters.ts - getMasters (the list) and getMasterConfig (bot setup for the game); the game is
-// started by navigating to "/" with the guestGame route state (parsed by the main board). Route - App.tsx.
+// started by navigating to "/" with the guestGame route state (parsed by the main board). The signature openings are names of
+// the openings table, shown in the reader's language (i18n/openingNames.ts, task 54.4). Route - App.tsx.
 
 import {useEffect, useMemo, useState} from 'react';
 import {Link, useNavigate, useSearchParams} from 'react-router-dom';
 import {Users} from 'lucide-react';
 import {renderUiMessage, uiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
+import {useOpeningName} from '../../i18n/openingNames';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {getMasterConfig, getMasters, matchesQuery, sortMasters} from '../../services/masters';
@@ -31,7 +33,8 @@ export const MASTERS_PAGE = 24;
 function MasterCard({master, busy, onPlay}: { master: Master; busy: boolean; onPlay: (master: Master, color: MasterColor) => void }) {
     const {t} = useI18n();
     const about = guestAbout(master.id, t);
-    const openings = [...master.openings.white, ...master.openings.black];
+    const openingName = useOpeningName();
+    const openings = [...master.openings.white, ...master.openings.black].map(openingName);
     return (
         <li className={`${sectionClass} flex flex-col gap-2 min-w-0`} data-testid={`master-${master.id}`}>
             <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">

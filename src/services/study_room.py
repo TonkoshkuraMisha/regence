@@ -12,6 +12,10 @@ database. Every change is one WATCH/MULTI on the room (_mutate, task 39.15): a p
 chat line, answer or board change another wrote a moment before, and the once-a-second polls touch only the presence
 hash. Errors are study_* codes (src/core/errors.py). Called by src/api/study.py, which also applies kid mode, the
 moderator's chat ban, the insult filter and blocks (task 39.92) to the room.
+
+A host keeps at most ROOMS_PER_HOST rooms (task 39.202): the list study:host:<user_id> holds their newest room keys,
+and creating one past the cap closes the oldest (redis.keep_latest_owned) - a room per request with no cap let one
+account fill Redis.
 """
 
 import asyncio
@@ -31,6 +35,8 @@ from src.db import redis as redis_module
 
 # Lifetime of the room key in Redis, seconds; extended on every write.
 ROOM_TTL_S = 6 * 3600
+# Most live rooms one host keeps (task 39.202); a new one past it closes the host's oldest.
+ROOMS_PER_HOST = 5
 # How many of the latest chat messages are kept.
 CHAT_KEEP = 50
 # Limit on the length of a message and question text, characters.
@@ -177,6 +183,8 @@ async def create(host_id: int, username: str) -> JsonObject:
             "board": {"fen": chess.STARTING_FEN, "last_move": None, "arrows": [], "highlights": [], "ghost": None},
             "chat": [], "question": None, "answers": {}}
     await _save(code, room)
+    await redis_module.keep_latest_owned(redis_module.redis_client, f"study:host:{host_id}", _key(code),
+                                         ROOMS_PER_HOST, ROOM_TTL_S, companions=(":seen",))
     return view(room, host_id, [])
 
 

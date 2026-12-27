@@ -173,6 +173,20 @@ const PRESENCE = {players: Object.fromEntries(ARENA_NAMES.map((username, i) => [
 const FOLLOWING = {players: ARENA_NAMES.filter((name) => name !== 'KarpovMisha356').slice(0, 6).map((username, i) => ({username, online: i % 3 !== 2,
     blitz_rating: 1720 - i * 37, rapid_rating: 1680 - i * 29, friend: i % 2 === 0, podium: i === 0 ? 1 : null,
     score: {wins: [3, 0, 5, 1, 0, 2][i], draws: [1, 0, 2, 1, 0, 0][i], losses: [2, 0, 1, 3, 0, 2][i]}}))};
+/** The opening explorer of /tools (POST /analysis/opening-explorer, task 54.4: the names in the reader's language) - the
+ *  Najdorf after 5...a6 (--moves e2-e4,c7-c5,g1-f3,d7-d6,d2-d4,c5-d4,f3-d4,g8-f6,b1-c3,a7-a6 puts it on the board),
+ *  whatever moves are sent. */
+const EXPLORER = {fen: 'rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 6',
+    opening: {eco: 'B90', name: 'Sicilian Defense: Najdorf Variation'},
+    moves: [['c1e3', 'Be3', 4210, 'Sicilian Defense: Najdorf Variation, English Attack'],
+        ['c1g5', 'Bg5', 2630, 'Sicilian Defense: Najdorf Variation'],
+        ['f1e2', 'Be2', 1480, 'Sicilian Defense: Najdorf Variation, Opocensky Variation'],
+        ['h2h3', 'h3', 960, 'Sicilian Defense: Najdorf Variation, Adams Attack'],
+        ['f1c4', 'Bc4', 720, 'Sicilian Defense: Najdorf Variation, Lipnitsky Attack'],
+        ['f2f4', 'f4', 540, 'Sicilian Defense: Najdorf Variation, Amsterdam Variation']].map(([uci, san, games, name], i) => ({
+        uci, san, games, white_wins: Math.round(games * (0.38 - i * 0.01)), draws: Math.round(games * 0.3),
+        black_wins: games - Math.round(games * (0.38 - i * 0.01)) - Math.round(games * 0.3), opening: {eco: 'B90', name}})),
+    games: []};
 /** --hall: a club's page (GET /clubs/7, open --path /clubs/7) seen by a student: classmates and one hidden child. */
 const HALL_CLUB = {id: 7, name: 'Kyiv juniors', about: '', coach: 'Capa_endgame', students: 9, is_coach: false, listed: false,
     public: false, members: [...ARENA_NAMES.slice(0, 8), null], assignments: [], max_students: 60, max_items: 12};
@@ -410,6 +424,7 @@ await page.route('**/api/v1/**', (route) => {
         '/puzzles/training': {window: 10, pass: 8, themes: []},
         '/exam': {tests: [], results: {}, overall: null, level: null},
         // Two personal records, so the trainers list shows its record line (task 48.31, step 7).
+        '/analysis/opening-explorer': EXPLORER, '/repertoires': {repertoires: []},
         '/trainers/records': {records: {quiet_path: {best: 450, max_level: 3, attempts: 4}, calc_square: {best: 90, max_level: 1, attempts: 2}}},
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,

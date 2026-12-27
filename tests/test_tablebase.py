@@ -143,3 +143,19 @@ async def test_closed_during_a_game_with_a_person(client, lichess, test_user_1, 
     )
     response = client.post(API, json={"fen": KQK}, headers={"Authorization": f"Bearer {token_user_1}"})
     assert response.status_code == 409 and response.json()["detail"]["code"] == "engine_locked_in_game"
+
+
+def test_the_answer_cache_is_bounded_and_never_in_redis(client, lichess, monkeypatch):
+    """Task 39.202: every position a player sent stayed in Redis for 30 days, so a script sending new endgame positions
+    could fill it. The cache is the process's own, at most CACHE_MAX_ENTRIES positions, least recently used out first."""
+    from src.db import redis as redis_module
+
+    monkeypatch.setattr(tablebase, "CACHE_MAX_ENTRIES", 2)
+    positions = [KQK, "8/8/8/4k3/8/8/8/KR6 w - - 0 1", "8/8/8/4k3/8/8/8/K1Q5 w - - 0 1"]
+    for fen in positions:
+        assert client.post(API, json={"fen": fen}).status_code == 200
+    assert len(tablebase._CACHE) == 2
+    assert not [key for key in redis_module.redis_client.kv if key.startswith("tablebase:")]
+    client.post(API, json={"fen": positions[-1]})                    # still cached
+    client.post(API, json={"fen": KQK})                              # dropped: asked again
+    assert lichess == [*positions, KQK]

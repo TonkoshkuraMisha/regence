@@ -303,3 +303,24 @@ def test_an_answer_after_the_deadline_is_refused(client, monkeypatch, token_user
     now[0] += 31
     late = client.post(f"{API}/{code}/answer", json={"answer": 0}, headers=auth(token_user_2))
     assert late.json()["detail"]["code"] == "study_question_closed"
+
+
+def test_a_host_keeps_at_most_rooms_per_host_rooms(client, token_user_1, token_user_2):
+    """Task 39.202: every POST made a new room with no cap, so one account could fill Redis. Past ROOMS_PER_HOST the
+    host's oldest room closes (its presence hash too); the newer ones stay."""
+    from src.db import redis as redis_module
+    from src.services import study_room
+
+    codes = [client.post(API, headers=auth(token_user_1)).json()["code"]]
+    assert client.get(f"{API}/{codes[0]}", headers=auth(token_user_2)).status_code == 200   # polled: presence hash
+    assert f"study:{codes[0]}:seen" in redis_module.redis_client.store
+    for _ in range(study_room.ROOMS_PER_HOST):
+        created = client.post(API, headers=auth(token_user_1))
+        assert created.status_code == 201
+        codes.append(created.json()["code"])
+    gone = client.get(f"{API}/{codes[0]}", headers=auth(token_user_2))
+    assert gone.status_code == 404 and gone.json()["detail"]["code"] == "study_room_not_found"
+    assert client.get(f"{API}/{codes[-1]}", headers=auth(token_user_2)).status_code == 200
+    live = [key for key in redis_module.redis_client.kv if key.startswith("study:") and key.count(":") == 1]
+    assert len(live) == study_room.ROOMS_PER_HOST
+    assert f"study:{codes[0]}:seen" not in redis_module.redis_client.store

@@ -142,8 +142,13 @@ their sessions with the same factory; Celery tasks open their own with autoflush
 | Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
 | Long-lived sign-in | `refresh:<hash>` | `auth_sessions.py` |
 | Fair-play game sessions (ladder, tournament) and engine requests during a game | `fairplay:*` keys, ladder sessions | `fair_play.py`, `ladder.py` |
-| Position evaluation cache, endgame tablebase responses, the player's active puzzle, review rooms | — | `move_check.py`, `tablebase.py`, `puzzles.py`, `study_room.py` |
+| Position evaluation cache, the player's active puzzle, review rooms (at most `ROOMS_PER_HOST` per host, list `study:host:{id}`), mini-game rooms (at most `ROOMS_PER_USER`, list `minigame:rooms:{id}`; task 39.202) | — | `move_check.py`, `puzzles.py`, `study_room.py`, `mini_game_rooms.py` |
 | Request rate limits | — | `rate_limit.py` |
+
+Endgame tablebase answers are cached in each API process's memory, at most `CACHE_MAX_ENTRIES` positions (`tablebase.py`,
+task 39.202: in Redis they stayed 30 days per position a player sent). Every Redis write in `src/` names what ends its
+key and what bounds how many there are in `src/core/redis_key_bounds.py`; the guard `tests/test_redis_key_bounds.py`
+fails on a write without an entry (task 39.202, external review 27.12).
 
 A game is written to the database as it is played (`sync_authoritative_state_to_db`) and finally when it ends; if the
 state in Redis is lost, it is restored from the database (`_recover_state_from_db`). Long-lived sign-in sessions are not
@@ -157,6 +162,7 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `data/puzzles/defense_drills.csv.gz` | Defence exercises | `scripts/dev/build_defense_drills.py` |
 | `data/drills/seeds.json` | Verified positions for the generator exercises | `scripts/dev/build_drill_seeds.py` |
 | `src/services/data/openings.tsv` | Opening table (CC0) | `scripts/build_openings.py` |
+| `frontend/src/content/openingNamesUk.json` | Ukrainian translations of the opening names' parts (task 54.4) | by hand; `openingNames.test.tsx` checks every name of `openings.tsv` |
 | `src/services/data/level_exams.json` | Level exams of the Grand Course | `scripts/build_level_exams.py` (strategy branch: quiet moves from library games; rest: puzzles) |
 | `src/services/bots/books/*.json` (22) | Bot opening books from masters' games | `scripts/build_opening_books.py`, `build_master_books.py` |
 | `src/services/bots/calibration.json` | Measured bot strength | `scripts/calibrate_bots.py` |
@@ -223,7 +229,10 @@ For each section: what it does → files → where the data comes from → how i
   replaced token works only for a 60-second grace (another tab) and only while that device is still signed in (task
   39.120), and its later use closes that device's session as stolen. Settings lists the signed-in devices
   (`GET /auth/sessions`: browser and system codes, dates) and signs any of them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`); at most `SESSION_DEVICES_MAX` (30)
-  devices, a sign-in past it signs the least recently used one out (task 39.88). A password change, "sign out
+  devices, a sign-in past it signs the least recently used one out (task 39.88). Each device remembers at most
+  `REPLACED_TOKENS_KEPT` (48) replaced tokens and rotates at most `ROTATIONS_PER_HOUR` (2) times an hour - a refresh
+  past that gets an access token without a new cookie - so a script refreshing in a loop cannot fill Redis (task
+  39.202, external review 27.12). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:
   `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (hashed like a password).
 - **Password hashes (task 35.13).** Argon2id (`src/core/security.py`); bcrypt hashes from before 35.13 still verify and
@@ -752,7 +761,10 @@ For each section: what it does → files → where the data comes from → how i
 ### 4.11. Openings
 
 - **The opening table** (`openings.py`, data `openings.tsv`): an opening is identified by the position, so transpositions
-  are recognised. **The position index** (`position_index.py`): the first 30 plies of every finished game — into
+  are recognised. The server sends the table's English names; the client shows them in the reader's language
+  (`frontend/src/i18n/openingNames.ts`, task 54.4): a name splits at ": " and ", " into parts, each part comes from a
+  per-language dictionary (`content/openingNamesUk.json`, a lazily loaded chunk), and a name with an unknown part stays
+  English whole; a test holds every name of the table to a full translation. **The position index** (`position_index.py`): the first 30 plies of every finished game — into
   `position_stats` and `position_games`; library games — only into `position_library_games` (examples, no statistics).
   **The explorer** (`opening_explorer.py`) — moves from a position with statistics and masters' games: the archive and
   the public library collections; a duplicate (the same surnames and year) is shown once — as a library game. A library
