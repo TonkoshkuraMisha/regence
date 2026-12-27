@@ -25,7 +25,7 @@ from src.api.rate_limit import rate_limit, section_limit
 from src.api.route_params import RowId
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.arena import Arena
 from src.models.user import USERNAME_COLUMN_LENGTH, RatingCategory, User
 from src.services import arena as service
@@ -269,10 +269,15 @@ async def ready(arena_id: RowId, db: AsyncSession = Depends(get_db), user: User 
 
 
 @router.post("/{arena_id}/leave-waiting", response_model=None)
-async def leave_waiting(arena_id: RowId, user: User = Depends(get_current_user)) -> JsonObject:
+async def leave_waiting(arena_id: RowId, db: AsyncSession = Depends(get_db),
+                        user: User = Depends(get_current_user)) -> JsonObject:
     """Stop waiting for a pairing: removes the player from the arena waiting list in Redis (and remembers it for a
-    moment, so a failed pair start does not put them back - arena.cancel_waiting)."""
-    await service.cancel_waiting(arena_id, user.id)
+    moment, so a failed pair start does not put them back - arena.cancel_waiting). Only a player of the arena leaves a
+    mark (task 39.217): anyone else - or any arena id - has nothing to cancel, and writes nothing."""
+    joined = await service.is_player(db, arena_id, user.id)
+    await end_reads(db)                                  # no database connection held across the Redis calls
+    if joined:
+        await service.cancel_waiting(arena_id, user.id)
     return {"waiting": False}
 
 

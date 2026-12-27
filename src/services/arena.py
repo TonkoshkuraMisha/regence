@@ -311,6 +311,11 @@ async def _player(db: AsyncSession, arena_id: int, user_id: int) -> ArenaPlayer 
     )).scalar_one_or_none()
 
 
+async def is_player(db: AsyncSession, arena_id: int, user_id: int) -> bool:
+    """Whether the user joined this arena (a row of arena_players, withdrawn or not)."""
+    return await _player(db, arena_id, user_id) is not None
+
+
 async def get(db: AsyncSession, arena_id: int) -> Arena:
     arena = await db.get(Arena, arena_id)
     if arena is None:
@@ -855,18 +860,19 @@ async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | 
     return {"color": color, "state": res["state"]}
 
 
-async def on_game_aborted(db: AsyncSession, game_id: int, no_show: str | None) -> bool:
+async def on_game_aborted(db: AsyncSession, game_id: int, no_show: str | None,
+                          berserked: Iterable[str] = ()) -> bool:
     """
-    Arena game cancelled before the first moves (without commit). no_show is the side that did not make the first move: it
-    loses,
-    the opponent wins with points (abort_game and the reconciliation of a claimed abort pass it, task 51.6). None (the side
-    is unknown) — the game is closed without points so that
-    the arena results do not wait for it forever.
+    Arena game cancelled before the first moves (without commit). no_show is the side that did not make the first move:
+    it loses, the opponent wins with points (abort_game and the reconciliation of a claimed abort pass it, task 51.6).
+    None (the side is unknown) - the game is closed without points so that the arena results do not wait for it forever.
+    berserked - the sides the game state marks as berserk, copied onto the row like any finish (task 39.217): no bonus
+    point, but the berserk counts.
     """
     if no_show in ("white", "black"):
         # A win by no-show has no berserk bonus: there was no risk at the board.
         winner = GameResult.BLACK_WINS if no_show == "white" else GameResult.WHITE_WINS
-        return await on_game_finished(db, game_id, winner, berserk_bonus=False, no_show=no_show)
+        return await on_game_finished(db, game_id, winner, berserk_bonus=False, no_show=no_show, berserked=berserked)
     game = await _locked_game(db, game_id)
     if game is None or game.result is not None:
         return False

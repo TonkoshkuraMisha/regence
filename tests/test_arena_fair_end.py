@@ -181,6 +181,27 @@ async def test_no_show_loses_and_unknown_abort_closes_without_points(client, db_
 
 
 
+async def test_a_no_show_keeps_the_berserk_marks_of_the_game_state(client, db_session, test_user_1, test_user_2,
+                                                                  token_user_1, token_user_2):
+    """Review of 39.207 (task 39.217): the no-show path closed the arena game without copying the state's berserk marks,
+    so a berserk lost from the row stayed lost. The mark is copied; the win by no-show still brings no bonus."""
+    now = datetime.now(UTC)
+    item = blitz(now, started=timedelta(minutes=5), left=timedelta(minutes=50))
+    db_session.add(item)
+    await db_session.commit()
+    for token in (token_user_1, token_user_2):
+        client.post(f"{API}/{item.id}/join", headers=auth(token))
+    client.post(f"{API}/{item.id}/ready", headers=auth(token_user_1))
+    game_id = client.post(f"{API}/{item.id}/ready", headers=auth(token_user_2)).json()["game_id"]
+    await state_manager.redis.hset(state_manager._get_key(game_id), mapping={"black_berserk": "1"})   # the state only
+
+    assert (await state_manager.abort_game(db_session, game_id))["status"] == "aborted"
+    record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()
+    await db_session.refresh(record)
+    assert record.black_berserk is True and not record.white_berserk
+    assert (record.result, record.black_points) == ("0-1", 2)
+
+
 async def test_the_no_show_is_the_side_to_move_even_when_black_starts(client, db_session, test_user_1, test_user_2,
                                                                        token_user_1, token_user_2):
     # Task 42.1: the no-show was "White at version 0" - in a game from a position with Black to move it blamed White.

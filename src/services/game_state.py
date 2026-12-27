@@ -434,6 +434,15 @@ def is_berserk(state: GameState, color: str) -> bool:
     return str(state.get(f"{color}_berserk") or "") == "1"
 
 
+def berserked_sides(state: GameState | None) -> tuple[str, ...]:
+    """
+    The sides the game state marks as berserk (task 39.217, review of 39.207): the state is their source of truth, and
+    the arena row's copy may be missing when its commit failed after the clock was cut. Passed to the arena on every way
+    a game closes.
+    """
+    return tuple(color for color in ("white", "black") if state and is_berserk(state, color))
+
+
 def berserk_fields(state: GameState) -> JsonObject:
     """
     Arena fields of the game snapshot for the client, the same on every path it takes the game by (the pairing, the
@@ -2076,11 +2085,9 @@ class GameStateManager:
         # half-moves are counted on the authoritative line, not the telemetry (task 39.12): after a Redis loss the
         # telemetry holds only the moves since the recovery, and a long draw would count as an early one - no points.
         from src.services import arena as arena_service
-        # The berserk marks of the game state too (task 39.207): the state is their source of truth, and the arena row's
-        # copy may be missing when its commit failed after the clock was cut.
-        berserked = tuple(color for color in ("white", "black") if state and is_berserk(state, color))
+        # The berserk marks of the game state too (task 39.207, berserked_sides).
         await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line),
-                                             berserked=berserked)
+                                             berserked=berserked_sides(state))
         await db.commit()
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
         # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
@@ -2481,7 +2488,8 @@ class GameStateManager:
         # a game from a position may start with Black (task 42.1).
         no_show = side_to_move(state)
         w_rating, b_rating, counted_no_show = await self._finalize_abort_in_db(db, game_id, white_id, black_id,
-                                                                                no_show=no_show)
+                                                                                no_show=no_show,
+                                                                                berserked=berserked_sides(state))
         # The record is in the database: the state, the command and move logs go (task 43.3 - an abort used to leave them
         # in Redis for ever). Not before the record: a failure in between is finished by reconciliation from that state.
         await self.clear_game_state(game_id)
@@ -2503,7 +2511,8 @@ class GameStateManager:
         }
 
     async def _finalize_abort_in_db(self, db: AsyncSession, game_id: int, white_id: int, black_id: int,
-                                    no_show: str | None = None) -> tuple[int, int, str | None]:
+                                    no_show: str | None = None,
+                                    berserked: tuple[str, ...] = ()) -> tuple[int, int, str | None]:
         """
         Writes a game abort to the DB (idempotently). Called after a successful capture of
         completion with the status aborted -- from abort_game or from reconciliation after a failure.
@@ -2531,7 +2540,8 @@ class GameStateManager:
             # Arena: a no-show -- a loss for the one who did not make the first move (abort_game and reconciliation both
             # pass the side to move); no side given -- a game without points.
             from src.services import arena as arena_service
-            if await arena_service.on_game_aborted(db, game_id, no_show) and no_show in ("white", "black"):
+            # The berserk marks too (task 39.217): a no-show closed the game, but the berserk counts in the statistics.
+            if await arena_service.on_game_aborted(db, game_id, no_show, berserked) and no_show in ("white", "black"):
                 counted_no_show = no_show
         await db.commit()  # and releases the lock if the game was already finished
         await self._mark_finished_in_db(game_id)
@@ -2629,7 +2639,7 @@ class GameStateManager:
             # first-move no-show finished here closed without the winner's points and without counting the no-show.
             async with AsyncSessionLocal() as db:
                 w_rating, b_rating, counted_no_show = await self._finalize_abort_in_db(
-                    db, game_id, white_id, black_id, no_show=side_to_move(raw))
+                    db, game_id, white_id, black_id, no_show=side_to_move(raw), berserked=berserked_sides(raw))
             await self.clear_game_state(game_id)
             # game_over, then the next round - in the background, like the timeout pass (task 39.105).
             await self._in_background(self._deliver_game_over(manager, game_id, (white_id, black_id), {

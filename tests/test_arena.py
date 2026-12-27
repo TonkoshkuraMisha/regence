@@ -270,6 +270,19 @@ async def test_leaving_the_page_leaves_the_line(client, db_session, running, tes
     assert await arena.waiting_ids(running.id) == set()
 
 
+async def test_stopping_to_wait_in_an_arena_one_never_joined_writes_nothing(client, running, test_user_2,
+                                                                            token_user_2):
+    """Review of 39.207 (task 39.217): the route wrote a cancel mark for any user and any arena id. Only a player of the
+    arena leaves one."""
+    from src.db import redis as redis_module
+
+    assert client.post(f"{API}/{running.id}/leave-waiting", headers=auth(token_user_2)).json() == {"waiting": False}
+    assert not await redis_module.redis_client.exists(arena._wait_cancel_key(running.id, test_user_2.id))
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_2)).status_code == 200
+    client.post(f"{API}/{running.id}/leave-waiting", headers=auth(token_user_2))
+    assert await redis_module.redis_client.exists(arena._wait_cancel_key(running.id, test_user_2.id))
+
+
 async def _entrants(db_session, item: Arena, *ratings: int) -> list:
     """Players with these blitz ratings, joined to the arena."""
     from src.models.user import User
@@ -445,8 +458,11 @@ async def test_an_opponent_who_stops_waiting_during_a_failed_start_is_not_put_ba
     (other,) = await _entrants(db_session, running, 1200)
     await _waiting(running, other)
 
+    from src.db.session import make_session_factory
+
     async def refused_while_the_opponent_leaves(white, black, *args, **kwargs):
-        await arenas_api.leave_waiting(running.id, user=other)          # their page's "stop waiting" lands now
+        async with make_session_factory(db_session.bind)() as their_request:    # their page's "stop waiting" lands now
+            await arenas_api.leave_waiting(running.id, db=their_request, user=other)
         raise MatchmakingError("players_busy")
 
     async def engaged(user_id):
