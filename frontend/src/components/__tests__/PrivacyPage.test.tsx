@@ -8,7 +8,7 @@ describe('PrivacyPage', () => {
     it('shows the title and ten sections with the server figures', () => {
         render(<PrivacyPage/>);
         expect(screen.getByRole('heading', {level: 1})).toHaveTextContent('Privacy');
-        expect(screen.getAllByRole('heading', {level: 2})).toHaveLength(10);
+        expect(screen.getAllByRole('heading', {level: 2})).toHaveLength(11); // ten sections and the controller (task 49.1)
         const page = screen.getByTestId('privacy-page');
         expect(page).toHaveTextContent('90 days');
         expect(page).toHaveTextContent('12 hours'); // PLAYER_IP_TTL_S in src/api/fair_play.py

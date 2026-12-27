@@ -2,7 +2,8 @@
 // bundle size tracked in CI"). After `npm run build`, sums the gzip size of what the home page loads before it can run:
 // the entry script of dist/index.html, the chunks it preloads, and its stylesheets. Fails when the sum is over
 // FIRST_LOAD_BUDGET_KB, so a heavy library imported into the first bundle is caught in the pull request, not by players.
-// Pages, charts, lessons and Sentry are separate chunks (App.tsx lazy routes) and do not count.
+// Pages, the board, charts, lessons and Sentry are separate chunks (App.tsx lazy routes) and do not count: the sum is what
+// every page loads first; the home page adds the board's chunks to it (about 118 KB, fetched alongside the sign-in restore).
 // Run: npm run size   (CI: the frontend job, after the build)
 
 import {readFileSync} from 'node:fs';
@@ -19,9 +20,11 @@ import {gzipSync} from 'node:zlib';
  * 354.7 KB on the tree of train 187 (363.9 KB before) after the "Club coach" cards of the game result became a chunk of
  * their own (GameSummaryPanel.tsx, fetched as a game starts), so 357 KB; 26.12.2026 the game actions kept until answered
  * (task 39.188) took it to 357.6 KB, and the board's X-ray layer became a chunk of its own (xray/lazyXrayOverlay.ts,
- * fetched as soon as a mode is on): 353.2 KB without 39.188, about 354 KB with it, so 356 KB.
+ * fetched as soon as a mode is on): 353.2 KB without 39.188, about 354 KB with it, so 356 KB; 27.12.2026 at
+ * 280.2 KB on the tree of train 223 (355.1 KB before) after the board (Chessboard, with chess.js) became a chunk
+ * of its own (task 48.10), so 283 KB.
  */
-const FIRST_LOAD_BUDGET_KB = 356;
+const FIRST_LOAD_BUDGET_KB = 283;
 
 const DIST = join(import.meta.dirname, '..', 'dist');
 const html = readFileSync(join(DIST, 'index.html'), 'utf8');

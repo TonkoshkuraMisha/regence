@@ -990,8 +990,11 @@ turned them on in production on 15.12.2026.
 > The sender `noreply@regence.club` is verified; transactional tracking is anonymous. SMTP: `smtp-relay.brevo.com:587`,
 > the login and a key from Brevo's "SMTP & API" page - one key per machine (`regence-dev` on the owner's PC,
 > `regence-prod` on the server), each valid for a year: **renew before it expires**, or mail stops silently.
-> Receiving (`support@regence.club` → Gmail) would be Cloudflare Email Routing; it adds its own MX and an SPF
-> `include:` - merge that into the one SPF record (two SPF records fail the check).
+> **Receiving: `support@regence.club` → the owner's mailbox by Cloudflare Email Routing (free; enabled 27.12.2026, task
+> 49.1).** DNS: three MX records `route1/2/3.mx.cloudflare.net`, the DKIM TXT `cf2024-1._domainkey`, and one SPF record
+> holding both senders - `v=spf1 include:_spf.mx.cloudflare.net include:spf.brevo.com ~all` (two SPF records fail the
+> check). The routing rule forwards only `support@`; the address is the contact of the terms, the privacy summary and
+> the help page (`frontend/src/config/operator.ts`).
 
 A player's e-mail is optional; it is linked via a link from an email and is needed to restore access if the password is
 forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do. A letter is

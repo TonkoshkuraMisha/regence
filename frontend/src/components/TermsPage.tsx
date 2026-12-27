@@ -3,10 +3,12 @@
 // catalogs; the facts in it (minimum age 16, the fair-play rule, account deletion, the beta status) must match the code
 // (src/schemas/user.py, src/api/fair_play.py, src/services/account.py). It is a working draft written from the code, not a legal
 // text: the owner's lawyer reviews it before launch (ToDo 23.1). Open without sign-in; linked from the consent checkbox in the
-// registration window (AuthModal.tsx). Changing its meaning means bumping TERMS_VERSION (src/services/legal.py). Route is App.tsx.
+// registration window (AuthModal.tsx). Changing its meaning means bumping TERMS_VERSION (src/services/legal.py). Ends with who runs
+// the site and its contact address (OperatorNotice.tsx, task 49.1). Route is App.tsx.
 
 import {ScrollText} from 'lucide-react';
 import {useI18n} from '../i18n';
+import {OperatorNotice} from './OperatorNotice';
 
 const SECTIONS = ['s1', 's2', 's3', 's4', 's5', 's6', 's7'] as const;
 
@@ -22,6 +24,7 @@ export function TermsPage() {
                     <p className="text-boxwood/85">{t(`terms.${section}Body`)}</p>
                 </section>
             ))}
+            <OperatorNotice/>
         </article>
     );
 }

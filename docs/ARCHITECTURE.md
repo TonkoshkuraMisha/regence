@@ -362,7 +362,9 @@ For each section: what it does → files → where the data comes from → how i
   is playing (`engine_locked_correspondence`, task 48.37, owner decision of 26.12.2026): the route's position is read
   from its body by `src/services/engine_position_guard.py` (`POSITIONS_OF_ROUTE`, matched by the request path; the
   whole-game routes are listed in `WHOLE_GAME_ROUTES`), the player's positions by `correspondence.active_positions`;
-  positions compare by the placement of the pieces; other positions stay open. Accepted limits: a request without a
+  positions compare by the placement of the pieces; other positions stay open, and so does the opening book - the start
+  and every position of the openings table (`book_position_keys`, task 39.193, owner decision of 27.12.2026): a game
+  standing there locks nothing. Accepted limits: a request without a
   token is not checked by position (no address ties a guest to a correspondence game), and positions after a candidate
   move are open.
 - **Ladder and tournament games with bots** are not refused but noted: every endpoint the guard is on also notes the
@@ -803,7 +805,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Status dot** (44.1, `presence.py` + pure `presence_rules.py`; `GET /social/presence`): online / playing / offline
   for up to 100 names in two Redis round trips (`connection_manager.online_among`, `game_state.active_games_of`); a child
   is seen only by the players the child follows, `users.show_presence` off hides the dot from everyone else. Client -
-  `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`;
+  `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`
+  (`NameWithStatus` binds a dot to its name in running text: the lobby, the game chat, the Watch page, a match board);
   every signed-in tab opens the WebSocket in `App.tsx`, which is what makes a player online.
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending). A conversation with a child who
@@ -930,6 +933,11 @@ For each section: what it does → files → where the data comes from → how i
 - **Activity calendar** (`activity.py`, 01.12): a profile's year of days - finished games by UTC day for everyone, the
   days the player was on the site (`product_events`) only for the player; `GET /profile/{username}/activity`, client
   `components/profile/ActivityCalendar.tsx` with the pure layout of `activityGrid.ts`.
+- **The profile's new header** (task 44.2, variant A of the owner's choice): `components/profile/ProfileHero.tsx` - a
+  cover, a big avatar with the status dot, the club title (`title` of `GET /profile/{username}`, the rule of
+  `achievements.title`), the social actions, a line of totals and `RatingCards.tsx` (each time control's rating with its
+  change and line over the latest 20 games: `useRatingTrends`, the pure `ratingTrend.ts`). It stands next to the old
+  header behind `/profile/<name>?look=new` until the owner compares them (rule 9).
 - **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`,
   `sponsors`, `clubs`, `club_rules`.
 
@@ -1112,7 +1120,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 ## 6. The client
 
 - `frontend/src/App.tsx` — the header, the account menu and all routes (about 60 of them). Pages are lazy chunks
-  (`React.lazy`, task 36.6); the first load is budgeted in CI (`npm run size`, `frontend/scripts/check-bundle-size.mjs`).
+  (`React.lazy`, task 36.6), the board too (task 48.10): opened on `/` or an invitation link, its download starts on
+  the first render alongside the restore of sign-in; any other first page fetches it - and a guest's sign-in window -
+  once that page is shown (`PageShown` inside the routes' Suspense) and the browser is idle. The first load is budgeted
+  in CI (`npm run size`, `frontend/scripts/check-bundle-size.mjs`).
   The logo (emblem and wordmark) is `components/brand/Logo.tsx`; the favicon and app icons are the same emblem. The
   knight and the laurel are shared drawings (`components/brand/knightShape.ts`, `laurel.ts`) used by the emblem script,
   the glyphs and the name marks (`WreathBadge.tsx`), so all of them match. The header menu is

@@ -7,7 +7,7 @@ describe('TermsPage', () => {
     it('shows the title and seven sections', () => {
         render(<TermsPage/>);
         expect(screen.getByRole('heading', {level: 1})).toHaveTextContent('Terms of use');
-        expect(screen.getAllByRole('heading', {level: 2})).toHaveLength(7);
+        expect(screen.getAllByRole('heading', {level: 2})).toHaveLength(8); // seven sections and who runs the site (task 49.1)
         expect(screen.getByTestId('terms-page')).toHaveTextContent('16');
     });
 });

@@ -9,9 +9,9 @@
 
 ## 1. Who we are
 
-regence (the “Service”, at `regence.club`) is operated by **{{OPERATOR_NAME}}**, {{OPERATOR_ADDRESS}} (“we”, “us”).
+regence (the “Service”, at `regence.club`) is operated by **a private individual (regence is a non-commercial personal project)**, Ukraine (“we”, “us”).
 Contact for everything in these Terms, including legal notices and reports of illegal content:
-**{{CONTACT_EMAIL}}**. This is also our single point of contact for users and for the authorities (Regulation (EU)
+**support@regence.club**. This is also our single point of contact for users and for the authorities (Regulation (EU)
 2022/2065, Articles 11–12).
 
 ## 2. What the Service is
@@ -73,14 +73,14 @@ fair-play decision from within the Service or by writing to the contact address 
 We remove or limit content and accounts only for breaking these Terms or the law. Automation only **flags and holds**
 texts; **every decision to remove content, warn, disable chat or close an account is made by a person.**
 
-- **Reporting.** Use the “Report” button next to any text or player, or write to `{{CONTACT_EMAIL}}`. To report
+- **Reporting.** Use the “Report” button next to any text or player, or write to `support@regence.club`. To report
   illegal content, tell us where it is (a link or description), why you believe it is illegal and your name and
   e-mail, unless the report concerns child sexual abuse material, where no name is needed.
 - **What happens after a violation.** A warning; then a temporary ban on chat; for serious or repeated violations,
   closing the account. Illegal content is removed at once.
 - **Reasons.** When we remove content or restrict your account, we tell you what we did and why in a notification on
   the Service, with a link to disagree; a fair-play flag has its own appeal.
-- **Objecting.** Use "disagree" in the notification within six months, or write to `{{CONTACT_EMAIL}}`; a person other
+- **Objecting.** Use "disagree" in the notification within six months, or write to `support@regence.club`; a person other
   than the one who decided will review it; we aim to answer within 14 days.
 
 ## 9. Donations and the sponsor badge
@@ -121,14 +121,14 @@ analysis and training advice are informational and not a guarantee of results.
 The Service's software, design, lessons, courses and texts belong to us or our licensors; third-party components are
 listed in `ATTRIBUTION.md` (for example the Stockfish engine under GPL-3.0, whose source
 code is linked from the “About” page). If you believe something on the Service infringes your rights, write to
-`{{CONTACT_EMAIL}}` with the details; we will review it promptly.
+`support@regence.club` with the details; we will review it promptly.
 
 ## 14. Governing law and disputes
 
-These Terms are governed by the law of **{{GOVERNING_LAW_COUNTRY}}**, and disputes are for its courts, **except that
+These Terms are governed by the law of **Ukraine**, and disputes are for its courts, **except that
 if you are a consumer you keep the protection of the mandatory consumer law of the country where you live and may sue
 in the courts of that country.** Before going to court, please write to us: most problems can be settled.
 
 ## 15. Contact
 
-{{OPERATOR_NAME}} · {{OPERATOR_ADDRESS}} · {{CONTACT_EMAIL}}
+a private individual (regence is a non-commercial personal project) · Ukraine · support@regence.club

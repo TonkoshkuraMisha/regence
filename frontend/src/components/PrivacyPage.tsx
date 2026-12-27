@@ -3,10 +3,12 @@
 // of the i18n catalogs; the figures (move retention of 90 days in src/services/telemetry_retention.py, read notifications
 // after 90 days and e-mail links a day after expiry in src/services/data_retention.py, export and deletion in
 // src/services/account.py) must match the server. The page is open without sign-in; it is linked from the consent checkbox in the
-// registration window (AuthModal.tsx). Route is App.tsx.
+// registration window (AuthModal.tsx). Ends with the controller and the contact address for privacy requests (OperatorNotice.tsx,
+// task 49.1). Route is App.tsx.
 
 import {Lock} from 'lucide-react';
 import {useI18n} from '../i18n';
+import {OperatorNotice} from './OperatorNotice';
 
 // s6 - the data of the Google sign-in (task 23.4, src/services/google_oauth.py). s7-s10 (task 36.4, the edition of
 // 02.12.2026): social data and reports; network addresses (rate limits src/api/rate_limit.py, the 12-hour fair-play
@@ -26,6 +28,7 @@ export function PrivacyPage() {
                     <p className="text-boxwood/85">{t(`privacy.${section}Body`)}</p>
                 </section>
             ))}
+            <OperatorNotice/>
         </article>
     );
 }

@@ -528,6 +528,10 @@ export const en = {
         kidForgotSent: 'The letter went to {email}. The link works for an hour.',
         kidForgotFailed: 'Could not send the letter',
     },
+    operator: {
+        title: 'Who runs regence',
+        body: 'regence is a non-commercial personal project of a private individual in Ukraine. Questions, complaints, privacy requests and notices from the authorities go to one address:',
+    },
     help: {
         title: 'Help',
         intro: 'Answers to the questions players ask most often. Something else? Use “Report a problem” - it reaches the team.',
@@ -1489,6 +1493,14 @@ export const en = {
         loadFailed: 'Could not load the profile',
         loading: 'Loading the profile…',
         memberSince: 'Member since {date}',
+        hero: {
+            games: plural({one: '{count} game', other: '{count} games'}),
+            winShare: 'wins',
+            ratings: 'Ratings',
+            ratedGames: plural({one: '{count} rated game', other: '{count} rated games'}),
+            changeOver: plural({one: 'Change over the last {count} game', other: 'Change over the last {count} games'}),
+            noRatedGames: 'No rated games yet',
+        },
         activity: {
             label: 'Activity calendar',
             title: plural({one: '{count} game in the last year', other: '{count} games in the last year'}),
