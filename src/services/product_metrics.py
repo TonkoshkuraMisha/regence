@@ -13,7 +13,8 @@ the "owner role" of the plan is the moderator role, owner's default of 29.11) co
   came back on day FUNNEL_RETURN_DAY, so the owner sees whether the Lichess sign-in brings players who stay.
 
 Who writes events: registration (src/api/auth.py), the end of a game with a human (game_state.py) and with a bot (api/bots.py),
-a puzzle solution attempt (puzzles.py), a completed lesson (api/learn.py), tournament creation (tournaments.py); "was
+a puzzle solution attempt (puzzles.py), a completed lesson (api/learn.py), tournament creation (tournaments.py), the
+sign-up method with a provider (oauth_flow.link, task 55.4); "was
 seen today" - the request token check (src/api/deps.py). Redis: ``product:active:{date}:{user_id}`` -
 a "already recorded today" mark so as not to hit the database on every request. The content of actions (moves, texts,
 addresses) does not go into events.
@@ -28,6 +29,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.types import JsonObject
+from src.models.oauth import OAuthIdentity
 from src.models.product_event import ProductEvent
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,10 @@ EVENT_KINDS = (REGISTERED, ACTIVE, GAME_FINISHED, PUZZLE_ATTEMPT, LESSON_COMPLET
 _ARRIVAL_KINDS = frozenset({REGISTERED, SIGNED_UP_GOOGLE, SIGNED_UP_LICHESS})
 # The funnel's "returned" day (task 55.4): active exactly this many days after the registration.
 FUNNEL_RETURN_DAY = 7
+# A player registered before the sign-up events (task 55.4) has no such event: an identity of a provider made within
+# this many seconds of the registration says the account was made with that provider (review of 55.4 - otherwise the
+# first month of the funnel would count every Google sign-up as a password one).
+SIGN_UP_MATCH_S = 600
 
 ACTIVATION_FAST_S = 5 * 60  # "fast activation": the first finished game within the first 5 minutes after registration
 RETENTION_DAYS = (1, 7, 30)  # retention days D1, D7, D30
@@ -193,9 +199,14 @@ async def build_report(db: AsyncSession, since: date, until: date | None = None)
     Registration cohorts from since to until (inclusive) and how many players ever reached the sections.
 
     Reads the whole product_events table (the report is run by the owner with a script, not by a player's request). "First
-    game" is the earliest game_finished event of the player; a day with any event other than registration counts as active.
-    reached and total_users - over all time, not over the selected days. Players registered before accounting appeared
-    have no registration event and do not enter the cohorts.
+    game" is the earliest game_finished event of the player; a day with any event other than the arrival kinds
+    (registration and the sign-up method) counts as active. reached and total_users - over all time, not over the
+    selected days. Players registered before accounting appeared have no registration event and do not enter the cohorts.
+
+    The funnel by sign-up method (task 55.4): the method is the sign-up event, or for a player registered before those
+    events an identity made within SIGN_UP_MATCH_S of the registration (oauth_identities), otherwise password. "Engaged"
+    counts a game or a puzzle at any time; "returned" looks no later than until, so a past window reads as it stood
+    then (the cohorts' retention in summary looks up to today instead).
     """
     until = until or utc_today()
     rows = (await db.execute(
@@ -229,6 +240,15 @@ async def build_report(db: AsyncSession, since: date, until: date | None = None)
         day += timedelta(days=1)
     methods = {method: MethodFunnel() for method in SIGN_UP_METHODS}
     engaged = reached[GAME_FINISHED] | reached[PUZZLE_ATTEMPT]
+    for user_id, provider, made_at in (await db.execute(
+            select(OAuthIdentity.user_id, OAuthIdentity.provider, OAuthIdentity.created_at)
+            .order_by(OAuthIdentity.created_at))).all():
+        at = registered_at.get(user_id)
+        if at is None or user_id in method_of or provider not in SIGN_UP_KINDS:
+            continue
+        made_at = made_at.replace(tzinfo=UTC) if made_at.tzinfo is None else made_at
+        if abs((made_at - at).total_seconds()) <= SIGN_UP_MATCH_S:
+            method_of[user_id] = provider
     for user_id, at in registered_at.items():
         cohort = cohorts.get(at.date())
         if cohort is None:

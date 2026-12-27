@@ -9,6 +9,8 @@ without third-party trackers.
 Activation - the share of new players who played a first game within 5 minutes and within the first day after registration
 (the beta target is above 60 % within 5 min). Retention D1/D7/D30 - the share of the cohort active exactly 1, 7, 30 days later
 (the target is 35 % / 15 % / 7 %); for fresh cohorts whose day has not come yet, "…" is shown instead of a share.
+By sign-up method (task 55.4) - password, Google, Lichess: how many signed up, played a game or solved a puzzle, and
+came back on day 7 (of those whose day 7 has come) - the numbers the owner decides on whether Lichess sign-in stays.
 """
 
 import argparse
