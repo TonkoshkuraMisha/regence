@@ -1386,7 +1386,7 @@ class GameStateManager:
         a move made at the same moment either precedes berserk (then a refusal) or sees the new clocks already.
 
         Returns {"status": "ok", "color", "state"} with the fresh state or {"status": "error", "code"};
-        a repeated berserk -- {"status": "ignored"}.
+        a repeated berserk -- {"status": "ignored", "color", "state"} (the arena re-checks its own mark, task 39.207).
         """
         game_key = self._get_key(game_id)
         async with self.redis.pipeline(transaction=True) as pipe:
@@ -1404,7 +1404,7 @@ class GameStateManager:
                     color = "white" if user_id == state["white_id"] else "black"
                     if is_berserk(state, color):
                         await pipe.unwatch()
-                        return {"status": "ignored"}
+                        return {"status": "ignored", "color": color, "state": state}
                     now_ms = self.clock.now_ms()
                     half = int(state["base_time_ms"]) // 2
                     updates = {f"{color}_time_ms": str(half), f"{color}_berserk": "1"}
@@ -1994,7 +1994,11 @@ class GameStateManager:
         # half-moves are counted on the authoritative line, not the telemetry (task 39.12): after a Redis loss the
         # telemetry holds only the moves since the recovery, and a long draw would count as an early one - no points.
         from src.services import arena as arena_service
-        await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line))
+        # The berserk marks of the game state too (task 39.207): the state is their source of truth, and the arena row's
+        # copy may be missing when its commit failed after the clock was cut.
+        berserked = tuple(color for color in ("white", "black") if state and is_berserk(state, color))
+        await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line),
+                                             berserked=berserked)
         await db.commit()
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
         # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry

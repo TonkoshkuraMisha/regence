@@ -431,3 +431,71 @@ async def test_a_drain_that_begins_while_a_pair_starts_leaves_both_searching(
     assert len(starts) == 1
     # Both waiting ones keep their place; the presser's page repeats "Play" and joins the line again.
     assert await arena.waiting_ids(running.id) == {test_user_1.id, third.id}
+
+
+async def test_an_opponent_who_stops_waiting_during_a_failed_start_is_not_put_back(
+        client, db_session, running, test_user_1, token_user_1, monkeypatch):
+    """External review 27.12 (task 39.207): a failed pair start put the opponent back on the line with their old time,
+    although they pressed "stop waiting" while it ran (their removal found nothing) - a pair for someone who left."""
+    from src.api import arenas as arenas_api
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
+    (other,) = await _entrants(db_session, running, 1200)
+    await _waiting(running, other)
+
+    async def refused_while_the_opponent_leaves(white, black, *args, **kwargs):
+        await arenas_api.leave_waiting(running.id, user=other)          # their page's "stop waiting" lands now
+        raise MatchmakingError("players_busy")
+
+    async def engaged(user_id):
+        return False
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", refused_while_the_opponent_leaves)
+    monkeypatch.setattr(matchmaker, "is_engaged", engaged)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert other.id not in await arena.waiting_ids(running.id)
+
+
+
+async def test_a_game_finished_with_berserk_only_in_its_state_still_pays_the_bonus(
+        client, db_session, running, test_user_1, test_user_2, token_user_1, token_user_2):
+    """Review of 39.207: the finish passes the game state's berserk marks - a row whose own mark failed to commit still
+    pays the +1 for a win, through the real finish path."""
+    from src.services.game_state import state_manager
+
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1))
+    game_id = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()["game_id"]
+    record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()
+    assert record.white_berserk is False                   # the row never got the mark (its commit failed)
+    opening = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5", "b1c3", "d7d6"]
+    await state_manager.update_game_state(game_id, {"moves_uci": " ".join(opening), "white_berserk": "1"})
+    await state_manager.finish_game(db_session, game_id, "1-0", termination="resignation")
+    await db_session.refresh(record)
+    assert record.white_berserk is True
+    assert record.white_points == arena.points(1.0, 0) + arena.BERSERK_BONUS
+
+
+async def test_a_new_play_lifts_the_player_s_own_earlier_stop_waiting(client, db_session, running, test_user_1,
+                                                                      token_user_1, monkeypatch):
+    """Review of 39.207: a player who stopped waiting and pressed "Play" again is put back by a failed start like anyone -
+    the new "Play" lifts their cancel mark."""
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
+    (other,) = await _entrants(db_session, running, 1200)
+    await arena.cancel_waiting(running.id, other.id)        # they stopped waiting earlier...
+    await arena.ready(db_session, running, other)           # ...and pressed "Play" again: on the line, mark lifted
+
+    async def refused(white, black, *args, **kwargs):
+        raise MatchmakingError("players_busy")
+
+    async def engaged(user_id):
+        return False
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", refused)
+    monkeypatch.setattr(matchmaker, "is_engaged", engaged)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert other.id in await arena.waiting_ids(running.id)  # put back after the failed start
