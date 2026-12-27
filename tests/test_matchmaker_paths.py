@@ -591,3 +591,45 @@ async def test_waiting_for_another_start_holds_no_transaction(db_session, monkey
     assert await matchmaker.join_queue(player.id, player.username, 1500, 180000, 0, db=db_session) is None
     await start
     assert seen and not any(seen)
+
+
+async def test_a_taken_challenge_goes_back_only_for_an_open_unflagged_account(db_session):
+    """External review 27.12 (task 39.206): a failed start put the taken challenge back without reading the account
+    again - a deletion request or the fair-play flag that came meanwhile found nothing to take down, so the lobby showed
+    a challenge of a closing account, or a "rated" one of a flagged player for a moment."""
+    from datetime import UTC, datetime
+
+    from tests.test_casual_games import _users
+
+    flagged, closing, plain = await _users(db_session, 1500, 1500, 1500)
+    flagged.is_cheater = True
+    closing.deletion_requested_at = datetime.now(UTC)
+    await db_session.commit()
+
+    def prefs(uid: int, rated: str) -> dict[str, str]:
+        return {"user_id": str(uid), "username": "p", "rating": "1500", "min_rating": "1300", "max_rating": "1700",
+                "base_time_ms": "180000", "increment_ms": "0", "rated": rated, "published_at": "1000"}
+
+    await matchmaker._restore_challenge(flagged.id, prefs(flagged.id, "1"))
+    await matchmaker._restore_challenge(closing.id, prefs(closing.id, "0"))
+    await matchmaker._restore_challenge(plain.id, prefs(plain.id, "1"))
+    assert not await matchmaker.redis.hgetall(f"queue:prefs:{flagged.id}")     # rated, and the player is flagged
+    assert not await matchmaker.redis.hgetall(f"queue:prefs:{closing.id}")     # the account is closing
+    assert await matchmaker.redis.hgetall(f"queue:prefs:{plain.id}")           # an ordinary one goes back
+
+    await matchmaker._restore_challenge(flagged.id, prefs(flagged.id, "0"))
+    assert await matchmaker.redis.hgetall(f"queue:prefs:{flagged.id}")         # a casual one of a flagged player may
+
+
+async def test_a_queue_entry_left_without_its_challenge_is_dropped_on_the_second_pass():
+    """Task 39.206: a worker that died between join_queue's writes left a queue entry the lobby skips and nothing
+    removed. The prune drops one that two passes in a row found without a challenge row - never one being published."""
+    async def online(uid):
+        return True
+
+    await matchmaker.redis.zadd("queue:180000:0", {"901": 1500})
+    await matchmaker.redis.sadd("active_queues", "queue:180000:0")
+    await matchmaker.prune_absent_challengers(online)
+    assert await matchmaker.redis.zrange("queue:180000:0", 0, -1)          # first pass: maybe a publication in progress
+    await matchmaker.prune_absent_challengers(online)
+    assert not await matchmaker.redis.zrange("queue:180000:0", 0, -1)      # second pass: a zombie, dropped

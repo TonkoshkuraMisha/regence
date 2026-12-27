@@ -257,7 +257,11 @@ For each section: what it does → files → where the data comes from → how i
   at most +500); colours come from `Matchmaker.rng` (a seeded source in tests). A signed-in viewer's lobby rows carry
   the stakes of each rated challenge of another player - their change for a win, a draw and a loss
   (`rating.rating_stakes` over the same `calculate_new_ratings` the finished game applies, `matchmaker.add_lobby_stakes`,
-  after the kid-mode masking, task 53.13).
+  after the kid-mode masking, task 53.13). Lobby races (task 39.206): `join_queue` reads the lobby again after
+  publishing, so two players asking for the same control at once meet (one of two crossing acceptances gets both
+  reservations); a cancel landing mid-publication takes the new challenge down (the `queue:withdrawn` mark); a failed
+  start puts a taken challenge back only for an open account, and a rated one only for an unflagged player
+  (`_may_restore`); the leader's pass drops a queue entry two passes in a row found without its challenge row.
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),

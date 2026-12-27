@@ -24,6 +24,18 @@ ROUNDS = 20
 PLAYER = 5201
 
 
+@pytest.fixture(autouse=True)
+def an_open_account(monkeypatch):
+    """These tests prove the Redis side of the put-back on a real Redis without a database: the account check of task
+    39.206 (tests/test_matchmaker_paths.py proves it) answers "open, not flagged" here."""
+    from src.services.matchmaker import matchmaker
+
+    async def open_account(c_id, prefs):
+        return True
+
+    monkeypatch.setattr(matchmaker, "_may_restore", open_account)
+
+
 def _prefs() -> dict[str, str]:
     return {"user_id": str(PLAYER), "username": "challenger", "rating": "1500", "min_rating": "1300",
             "max_rating": "1700", "base_time_ms": "180000", "increment_ms": "2000", "rated": "0", "published_at": "0"}
