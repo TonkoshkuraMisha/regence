@@ -93,7 +93,7 @@ replaced like a refused one, so a handshake lost in a network switch never holds
 | Players | `users`, `email_tokens`, `user_achievements`, `product_events` | `user.py`, `email_token.py`, `achievement.py`, `product_event.py` |
 | Games | `games`, `moves`, `imported_games`, `import_subscriptions` | `game.py`, `move.py`, `imported_game.py` |
 | Openings and positions | `position_stats`, `position_games`, `repertoires`, `repertoire_moves`, `repertoire_cards` | `position.py`, `repertoire.py` |
-| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_attempts`, `puzzle_attempt_totals` (attempts older than a year as counts, `data_retention.py`), `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `endgame_reviews`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `endgame_review.py`, `trainer.py` |
+| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_theme_stats` (catalogue summary), `puzzle_attempts`, `puzzle_attempt_totals` (attempts older than a year as counts, `data_retention.py`), `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `endgame_reviews`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `endgame_review.py`, `trainer.py` |
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_rival_error_games`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
@@ -619,6 +619,10 @@ For each section: what it does → files → where the data comes from → how i
   23.7) solves by rating, the daily puzzle and theme training without an account: the browser sends a random id
   (`X-Guest-Id`, `frontend/src/services/guestId.ts`; `get_user_or_guest_id` in `src/api/deps.py`), the active puzzle
   lives in Redis under it, and nothing of a guest is written to the database (no rating, attempts or progress).
+  The catalogue's counts per theme and stage and every theme's showcase come from the summary table
+  `puzzle_theme_stats` (`src/services/puzzle_stats.py`, task 54.2), which an import or re-tagging that changed something
+  rebuilds; while it is empty the same values are computed live. The puzzle of the day is picked along the primary key
+  (a date checksum points into the id range of the suitable puzzles), so neither grows with a database of millions.
 - **The puzzle page's mode cards** (task 48.31, step 8): before the first puzzle the page lists its modes as cards
   (`components/puzzles/PuzzleModeCard.tsx`), and each mode that serves positions shows one it really serves, from the side
   that solves it: `GET /puzzles/previews` (`src/services/puzzle_previews.py`, a registry by mode code) gives the daily

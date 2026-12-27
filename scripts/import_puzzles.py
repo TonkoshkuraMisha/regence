@@ -3,7 +3,8 @@
 Loading the puzzle database (task 13.1) from data/puzzles/lichess_subset.csv.gz (with the lichess_themes_extra supplement and
 our own endgame technique endgame_generated) and the defence drills (task 13.6) from data/puzzles/defense_drills.csv.gz
 into the server database. Run after
-migrations at deployment (idempotent: puzzles already loaded are skipped).
+migrations at deployment (idempotent: puzzles already loaded are skipped). An empty catalogue summary
+(src/services/puzzle_stats.py) is filled at the end.
 
     python -m scripts.import_puzzles [--limit N]
 """
@@ -14,6 +15,7 @@ import itertools
 import time
 
 from src.db.session import AsyncSessionLocal
+from src.services import puzzle_stats
 from src.services.defense_drills import import_drills, read_drills
 from src.services.puzzle_import import ENDGAME, EXTRA, GENERATED_SOURCE, import_rows, read_subset, retag_outdated
 
@@ -35,6 +37,8 @@ async def main() -> None:
             own_added, own_skipped = await import_rows(db, read_subset(ENDGAME), GENERATED_SOURCE)
             added, skipped = added + own_added, skipped + own_skipped
         retagged = await retag_outdated(db)
+        if await puzzle_stats.is_empty(db):  # the first deploy after the summary's migration (task 54.2)
+            await puzzle_stats.refresh(db)
         drills = await import_drills(db, read_drills())
     print(f"Puzzles: added {added}, skipped {skipped}, retagged {retagged} in {time.monotonic() - started:.1f}s")
     print("Defense drills: " + ", ".join(f"{name} {count}" for name, count in drills.items()))

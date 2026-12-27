@@ -8,7 +8,8 @@ patterns, for which the database has no tags, are recognised from the final posi
 (src/services/mate_patterns.py).
 
 The tagging is versioned (TAG_VERSION): when the registry, the detector or the mate classifier changes, the version grows and
-the import re-tags the already loaded puzzles (``retag_outdated``) - without a repeated load.
+the import re-tags the already loaded puzzles (``retag_outdated``) - without a repeated load. A load or a re-tagging that
+changed something refreshes the catalogue summary (src/services/puzzle_stats.py, task 54.2).
 
 The load is run by scripts/import_puzzles.py (on deployment - the migrate service): the main sample SUBSET, then,
 if the file exists, the EXTRA supplement for themes without database tags and the own ENDGAME puzzles, then re-tagging. The
@@ -32,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
 from src.models.puzzle import Puzzle, PuzzleTheme
-from src.services import theme_detectors
+from src.services import puzzle_stats, theme_detectors
 from src.services.mate_patterns import patterns_for_solution
 from src.services.mentor_service import analyze_move
 from src.services.themes import THEMES_BY_CODE, themes_for_lichess_tags, themes_for_motif
@@ -163,6 +164,8 @@ async def retag_outdated(db: AsyncSession) -> int:
         await db.commit()
         db.expire_all()
         count += len(batch)
+    if count:
+        await puzzle_stats.refresh(db)
     reset_stage_counts()
     return count
 
@@ -195,6 +198,8 @@ async def import_rows(db: AsyncSession, rows: Iterable[JsonObject], source: str 
             await db.commit()
             pending = 0
     await db.commit()
+    if added:
+        await puzzle_stats.refresh(db)
     from src.services.puzzles import reset_stage_counts
 
     reset_stage_counts()
