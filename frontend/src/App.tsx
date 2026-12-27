@@ -152,6 +152,7 @@ const StudyRoomPage = lazy(() => import('./components/study/StudyPages').then((m
 const ModerationPage = lazy(() => import('./components/social/ModerationPage').then((m) => ({default: m.ModerationPage})));
 const MessagesPage = lazy(() => import('./components/social/MessagesPage').then((m) => ({default: m.MessagesPage})));
 const FeedPage = lazy(() => import('./components/social/FeedPage').then((m) => ({default: m.FeedPage})));
+const FriendsPage = lazy(() => import('./components/social/FriendsPage').then((m) => ({default: m.FriendsPage})));
 const PostPage = lazy(() => import('./components/social/FeedPage').then((m) => ({default: m.PostPage})));
 const CommunityRulesPage = lazy(() => import('./components/social/Civility').then((m) => ({default: m.CommunityRulesPage})));
 const DesignGallery = lazy(() => import('./components/DesignGallery').then((m) => ({default: m.DesignGallery})));
@@ -739,6 +740,7 @@ export default function App() {
                         <Route path="/messages" element={<MessagesPage/>}/>
                         <Route path="/messages/:username" element={<MessagesPage/>}/>
                         <Route path="/feed" element={<FeedPage/>}/>
+                        <Route path="/friends" element={<FriendsPage/>}/>
                         <Route path="/feed/post/:postId" element={<PostPage/>}/>
                         <Route path="/rules" element={<CommunityRulesPage/>}/>
                         <Route path="/privacy" element={<PrivacyPage/>}/>
