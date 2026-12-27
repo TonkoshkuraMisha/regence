@@ -63,3 +63,28 @@ async def test_a_reader_during_a_refresh_sees_a_whole_summary(pg):
 
     await asyncio.gather(read_many(), *(_refresh(pg) for _ in range(5)))
     assert seen and set(seen) == {expected}
+
+
+async def test_a_writer_beside_a_refresh_is_counted_or_leaves_the_stale_mark(pg):
+    # A load's chunk commits while a refresh runs: either the refresh read the chunk, or the chunk's mark outlives the
+    # refresh - never a summary that misses the chunk without a mark (the lock is taken before the refresh reads).
+    await _fill(pg, 20)
+    await _refresh(pg)
+
+    async def chunk(start: int) -> None:
+        async with pg() as db:
+            for i in range(start, start + 10):
+                puzzle = Puzzle(source="test", source_id=f"late{i}", fen=FEN, moves="g8h8 e5f7", rating=1500,
+                                popularity=1, plays=1, stage=1)
+                puzzle.themes = [PuzzleTheme(theme="fork")]
+                db.add(puzzle)
+            await puzzle_stats.mark_stale(db)
+            await db.commit()
+
+    for round_ in range(5):
+        await asyncio.gather(_refresh(pg), chunk(round_ * 10), _refresh(pg))
+        async with pg() as db:
+            counts = await puzzle_stats.stage_counts(db)
+            total = await db.scalar(select(func.count()).select_from(PuzzleTheme))
+            assert counts is not None
+            assert sum(counts.values()) == total or await puzzle_stats.needs_refresh(db)

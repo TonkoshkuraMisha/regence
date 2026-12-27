@@ -12,6 +12,7 @@ import itertools
 from sqlalchemy import delete, func, select, update
 
 from src.models.puzzle import Puzzle, PuzzleTheme, PuzzleThemeStat
+from src.services import puzzle_import as puzzle_import_module
 from src.services import puzzle_stats
 from src.services import puzzles as service
 from src.services.puzzle_import import import_rows, read_subset, retag_outdated
@@ -159,9 +160,10 @@ async def test_ties_and_a_short_easiest_stage_give_the_live_showcase(db_session)
     assert await puzzle_stats.stage_counts(db_session) == {("fork", 1): 1, ("fork", 2): 5, ("fork", 3): 1}
 
 
-async def test_an_interrupted_import_leaves_an_empty_summary_not_a_stale_one(db_session, monkeypatch):
+async def test_an_interrupted_import_keeps_serving_the_old_summary_marked_stale(db_session, monkeypatch):
     await import_rows(db_session, SAMPLE[:50])
-    assert not await puzzle_stats.is_empty(db_session)
+    assert not await puzzle_stats.needs_refresh(db_session)
+    before = await puzzle_stats.stage_counts(db_session)
 
     async def killed(db):  # the process dies after the last batch was committed, before the rebuild
         raise RuntimeError("killed")
@@ -171,11 +173,16 @@ async def test_an_interrupted_import_leaves_an_empty_summary_not_a_stale_one(db_
         await import_rows(db_session, SAMPLE[50:100])
     except RuntimeError:
         pass
-    assert await puzzle_stats.is_empty(db_session)  # the readers fall back to the live values
-    assert await puzzle_stats.stage_counts(db_session) is None
+    # The page keeps the previous summary (no slow live computation), and the next deploy sees the mark.
+    assert await puzzle_stats.stage_counts(db_session) == before
+    assert await puzzle_stats.needs_refresh(db_session)
+    monkeypatch.undo()
+    await puzzle_stats.refresh(db_session)
+    assert not await puzzle_stats.needs_refresh(db_session)
+    assert await puzzle_stats.stage_counts(db_session) == await _live_counts(db_session)
 
 
-async def test_an_interrupted_retagging_leaves_an_empty_summary(db_session, monkeypatch):
+async def test_an_interrupted_retagging_leaves_the_summary_marked_stale(db_session, monkeypatch):
     await import_rows(db_session, SAMPLE[:50])
     await db_session.execute(update(Puzzle).values(tag_version=0))
     await db_session.commit()
@@ -188,7 +195,31 @@ async def test_an_interrupted_retagging_leaves_an_empty_summary(db_session, monk
         await retag_outdated(db_session)
     except RuntimeError:
         pass
-    assert await puzzle_stats.is_empty(db_session)
+    assert await puzzle_stats.needs_refresh(db_session) and not await puzzle_stats.is_empty(db_session)
+
+
+async def test_a_rebuild_in_the_middle_of_a_long_load_does_not_end_it_short(db_session, monkeypatch):
+    # A deploy rebuilds the summary while a long load runs; the load's later chunks mark it again, so its own end (or
+    # the next deploy, if it dies) brings the summary up to the full table.
+    monkeypatch.setattr(puzzle_import_module, "BATCH", 10)
+    added, _ = await import_rows(db_session, SAMPLE[:20], refresh_summary=False)
+    await puzzle_stats.refresh(db_session)  # the deploy's rebuild in the middle
+    assert not await puzzle_stats.needs_refresh(db_session)
+    added += (await import_rows(db_session, SAMPLE[20:40], refresh_summary=False))[0]
+    assert added == 40
+    assert await puzzle_stats.needs_refresh(db_session)  # the rest of the load marked it again
+    await puzzle_stats.refresh(db_session)
+    assert await puzzle_stats.stage_counts(db_session) == await _live_counts(db_session)
+
+
+async def test_the_stale_mark_is_never_a_theme_to_the_readers(db_session):
+    await import_rows(db_session, SAMPLE[:30])
+    await puzzle_stats.mark_stale(db_session)
+    await puzzle_stats.mark_stale(db_session)  # idempotent
+    await db_session.commit()
+    counts = await puzzle_stats.stage_counts(db_session)
+    assert counts and all(theme and stage > 0 for theme, stage in counts)
+    assert await puzzle_stats.showcase_ids(db_session, puzzle_stats.STALE_THEME) == []
 
 
 async def test_the_deploy_script_rebuilds_the_summary_once_after_all_steps(db_session, monkeypatch):

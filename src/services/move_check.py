@@ -6,7 +6,9 @@ Game with the mentor (task 11.3): checking a player's move and the shared cache 
 centipawns and the classification - by the same rules as the full game review - and assembles the mentor's explanation
 (src/services/coach.py). Whether to warn the player is decided by the client by the player's level: the server provides facts.
 
-Engine economy: a position evaluation is cached in Redis by FEN (without move counters) for CACHE_TTL_S. Advice on a position,
+Engine economy: a position evaluation is cached in Redis by FEN (without move counters) for CACHE_TTL_S, and a position
+the open evaluation base holds at depth ENGINE_DEPTH or more (src/services/eval_store.py, task 54.3) is answered from it
+without the engine. Advice on a position,
 the move check and the repeated check after a take-back do not compute the same position twice. The bot's move does not
 belong here on purpose: the bot looks for a move with the engine at limited strength (UCI_Elo) and with its own style - a
 full-strength evaluation would change its play.
@@ -37,6 +39,7 @@ import chess.engine
 from src.core.errors import DomainValueError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.services import eval_store
 from src.services.bots.base import resolve_stockfish_path
 from src.services.coach import HINT_STEPS, advice_for_position, comment_for_move, hint_for_position
 from src.services.engine_pool import ENGINE_FAILURES, EngineFailedError, EngineUnavailableError, get_engine_pool
@@ -126,13 +129,32 @@ def engine_evaluate(board: chess.Board) -> PositionEval | None:
     )
 
 
-async def evaluate_cached(board: chess.Board) -> PositionEval | None:
+def stored_evaluate(board: chess.Board) -> PositionEval | None:
     """
-    Evaluation from the cache or from the engine (written to the cache unless it is shallow, TD-37). Redis unavailable -
-    just compute. None - no engine
-    (EngineUnavailableError); a refusal is not written to the cache. A pool that stays busy raises EngineBusyError to the
-    caller, an engine that dies or hangs on this position its kind EngineFailedError (task 39.98) - 503 engine_busy at
-    the API (src/main.py) either way. The calculation runs in a separate thread.
+    The position's evaluation from the open evaluation base (src/services/eval_store.py, task 54.3), when the base is on
+    and its search went at least ENGINE_DEPTH deep; None otherwise. Synchronous (the file is read through mmap, a lookup
+    may wait for the disk): evaluate_cached runs it in a thread.
+    """
+    if board.is_game_over():  # a finished game is engine_evaluate's to score (mate, or 0 for any draw)
+        return None
+    store = eval_store.get_store()
+    found = store.lookup(board) if store is not None else None
+    if found is None or found.depth < ENGINE_DEPTH:
+        return None
+    if found.mate is not None:
+        return PositionEval(MATE_CP if found.mate > 0 else -MATE_CP, found.mate, found.best_uci)
+    return PositionEval(found.cp_white, None, found.best_uci)
+
+
+async def evaluate_cached(board: chess.Board, *, use_base: bool = True) -> PositionEval | None:
+    """
+    Evaluation from the cache, from the open evaluation base (``stored_evaluate``, task 54.3: a position players already
+    had searched deeply costs no engine time) or from the engine (written to the cache unless it is shallow, TD-37).
+    Redis unavailable - just compute. None - no engine (EngineUnavailableError); a refusal is not written to the cache.
+    A pool that stays busy raises EngineBusyError to the caller, an engine that dies or hangs on this position its kind
+    EngineFailedError (task 39.98) - 503 engine_busy at the API (src/main.py) either way. The calculation runs in a
+    separate thread. use_base=False skips the base: check_move compares two evaluations and takes both from one
+    source (``evaluate_pair``).
     """
     version = engine_version()
     if version is not None:
@@ -142,6 +164,10 @@ async def evaluate_cached(board: chess.Board) -> PositionEval | None:
                 return PositionEval(**json.loads(raw))
         except Exception as exc:  # the cache is an optimisation, not a condition of operation
             logger.warning("Evaluation cache unavailable: %s", exc)
+    if use_base:
+        from_base = await asyncio.to_thread(stored_evaluate, board.copy(stack=False))
+        if from_base is not None:
+            return from_base
     try:
         result = await asyncio.to_thread(engine_evaluate, board.copy(stack=False))
     except EngineUnavailableError as exc:
@@ -155,6 +181,26 @@ async def evaluate_cached(board: chess.Board) -> PositionEval | None:
         except Exception as exc:
             logger.warning("Evaluation cache unavailable: %s", exc)
     return result
+
+
+async def evaluate_pair(
+        before: chess.Board, after: chess.Board,
+) -> tuple[PositionEval | None, PositionEval | None]:
+    """
+    Evaluations of the positions before and after a move from one source: both from the open evaluation base when it
+    holds both, otherwise both from the cache or the engine. A loss computed from two sources would include the gap
+    between a deep search of the base and the mentor's depth-ENGINE_DEPTH search, and flag a sound move.
+    """
+    from_base = await asyncio.to_thread(_stored_pair, before.copy(stack=False), after.copy(stack=False))
+    if from_base is not None:
+        return from_base
+    return await evaluate_cached(before, use_base=False), await evaluate_cached(after, use_base=False)
+
+
+def _stored_pair(before: chess.Board, after: chess.Board) -> tuple[PositionEval, PositionEval] | None:
+    first = stored_evaluate(before)
+    second = stored_evaluate(after) if first is not None else None
+    return (first, second) if first is not None and second is not None else None
 
 
 def _clamped(cp_white: int) -> int:
@@ -186,10 +232,9 @@ async def check_move(fen: str, move_uci: str) -> JsonObject:
     if move is None:
         raise DomainValueError("illegal_move", move=move_uci)
 
-    before = await evaluate_cached(board)
     after_board = board.copy(stack=False)
     after_board.push(move)
-    after = await evaluate_cached(after_board)
+    before, after = await evaluate_pair(board, after_board)
     if before is None or after is None:
         return {"available": False}
 

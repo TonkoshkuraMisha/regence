@@ -177,6 +177,8 @@ services:
     <<: *backend
     # Longer than uvicorn's timeout_graceful_shutdown (src/serve.py): SIGTERM first, SIGKILL only after this (35.10).
     stop_grace_period: 20s
+    # The open evaluation base (task 54.3, DEPLOY.md): read-only; used only when EVAL_STORE_PATH in .env names a file here.
+    volumes: [./data/evals:/srv/evals:ro]
     environment:
       <<: *app-db
       ENVIRONMENT: production

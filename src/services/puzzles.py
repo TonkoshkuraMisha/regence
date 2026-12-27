@@ -431,7 +431,10 @@ async def demo_puzzles(db: AsyncSession, theme: str, count: int = 2) -> list[Jso
             select(Puzzle).join(PuzzleTheme).where(PuzzleTheme.theme == theme).order_by(*showcase_order()).limit(count)
         )).scalars())
     else:
-        found = {p.id: p for p in (await db.execute(select(Puzzle).where(Puzzle.id.in_(ids[:count])))).scalars()}
+        # Joined with the theme: a re-tagging in progress may have taken the theme from a puzzle the summary still lists.
+        found = {p.id: p for p in (await db.execute(
+            select(Puzzle).join(PuzzleTheme).where(Puzzle.id.in_(ids[:count]), PuzzleTheme.theme == theme)
+        )).scalars()}
         shown = [found[i] for i in ids[:count] if i in found]
     return [{"fen": p.fen, "moves": p.moves.split(), "color": solver_color(p)} for p in shown]
 
