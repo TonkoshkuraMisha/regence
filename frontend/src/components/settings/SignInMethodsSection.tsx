@@ -2,8 +2,9 @@
 // with each, linking Lichess and unlinking either. Shown only where a provider is set up (the site config,
 // services/beta.ts) or already linked - elsewhere it asks the server nothing. Unlinking needs another way in: a confirmed
 // e-mail (for a password reset) or the other provider - the server answers oauth_last_method otherwise. Google links by
-// signing in with it (an account with the same confirmed e-mail is linked automatically); Lichess links from here: the
-// browser goes to Lichess and comes back to this page (?oauth_linked=lichess). Data: services/oauth.ts.
+// signing in with it (an account with the same confirmed e-mail is linked automatically); Lichess links from here, after
+// the account password (the guardian code on a child's account) - a session alone never adds a way in, review of 55.2 -
+// then the browser goes to Lichess and comes back to this page (?oauth_linked=lichess). Data: services/oauth.ts.
 
 import {useCallback, useEffect, useState} from 'react';
 import {KeyRound} from 'lucide-react';
@@ -11,9 +12,11 @@ import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {useLoadedSiteConfig} from '../../services/beta';
+import type {EmailSecret} from '../../services/account';
 import {oauthApi} from '../../services/oauth';
 import type {SignInProvider} from '../../services/oauth';
 import {buttonClasses} from '../ui/Button';
+import {AccountNameField} from './AccountNameField';
 
 interface ProviderState {
     /** Set up on this site. */
@@ -23,8 +26,20 @@ interface ProviderState {
 
 type Identities = Record<SignInProvider, ProviderState>;
 
-export function SignInMethodsSection({sectionClass, headingClass}: { sectionClass: string; headingClass: string }) {
+interface Props {
+    sectionClass: string;
+    headingClass: string;
+    inputClass: string;
+    /** A child's account: the guardian code, not the password, proves the owner. */
+    guardianCodeSet: boolean;
+    /** The account's name for the password manager next to the password field (task 41.21). */
+    username: string | null;
+}
+
+export function SignInMethodsSection({sectionClass, headingClass, inputClass, guardianCodeSet, username}: Props) {
     const {t} = useI18n();
+    const [proving, setProving] = useState(false);
+    const [secret, setSecret] = useState('');
     const {googleSignIn, lichessSignIn} = useLoadedSiteConfig();
     const [state, setState] = useState<Identities | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
@@ -56,11 +71,13 @@ export function SignInMethodsSection({sectionClass, headingClass}: { sectionClas
         }
     };
 
-    const linkLichess = async () => {
+    const linkLichess = async (event: React.FormEvent) => {
+        event.preventDefault();
         setError(null);
         setBusy(true);
+        const proof: EmailSecret = guardianCodeSet ? {guardian_code: secret} : {password: secret};
         try {
-            const {url} = await oauthApi.linkLichess(window.location.pathname);
+            const {url} = await oauthApi.linkLichess(window.location.pathname, proof);
             window.location.assign(url);
         } catch (err) {
             setError(errorMessage(err, 'common.networkError'));
@@ -96,12 +113,24 @@ export function SignInMethodsSection({sectionClass, headingClass}: { sectionClas
                                 className={buttonClasses('secondary', 'md')}>
                             {t('auth.lichess.unlink')}
                         </button>
-                    ) : state.lichess.enabled && (
-                        <button type="button" onClick={() => void linkLichess()} disabled={busy} data-testid="settings-lichess-link"
+                    ) : state.lichess.enabled && (proving ? (
+                        <form onSubmit={(e) => void linkLichess(e)} className="flex flex-col gap-2 max-w-sm">
+                            <AccountNameField username={username}/>
+                            <input type="password" autoComplete={guardianCodeSet ? 'off' : 'current-password'} value={secret}
+                                   onChange={(e) => setSecret(e.target.value)} className={inputClass} required
+                                   placeholder={t(guardianCodeSet ? 'settings.emailGuardianCode' : 'settings.currentPassword')}
+                                   data-testid="settings-lichess-secret"/>
+                            <button type="submit" disabled={busy || !secret} data-testid="settings-lichess-confirm"
+                                    className={buttonClasses('primary', 'md')}>
+                                {t('auth.lichess.link')}
+                            </button>
+                        </form>
+                    ) : (
+                        <button type="button" onClick={() => setProving(true)} data-testid="settings-lichess-link"
                                 className={buttonClasses('secondary', 'md')}>
                             {t('auth.lichess.link')}
                         </button>
-                    )}
+                    ))}
                 </div>
             )}
         </section>

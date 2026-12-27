@@ -176,6 +176,8 @@ async def _revoke(client: httpx.AsyncClient, token: str) -> None:
     """Revoke the access token: the sign-in is done with it. A failure is logged, not the player's problem."""
     try:
         response = await client.delete(f"{_base()}{TOKEN_PATH}", headers=_headers(token))
+        if response.status_code == TOO_MANY_REQUESTS:
+            await redis_module.redis_client.set(PAUSE_KEY, "1", ex=PAUSE_S)
         if response.status_code not in (200, 204):
             logger.warning("Lichess token revocation answered %s", response.status_code)
     except httpx.HTTPError as exc:

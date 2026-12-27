@@ -47,7 +47,9 @@ summary. During the beta, sign-up may need an invite code.
   link again through their address.
 - **Sign-in with Lichess** works when it is enabled on the site. The first time, you choose a name here and accept
   the terms like any registration; the account has no e-mail until you add one. Regence reads only who you are on
-  Lichess and forgets Lichess's key at once. An existing account links Lichess in Settings → Sign-in with Lichess.
+  Lichess and forgets Lichess's key at once. An existing account links Lichess in Settings → Sign-in with Lichess,
+  after typing its password (on a child's account, the guardian code); an account made with Google sets a password first
+  through "Forgot password".
   Unlinking is refused while it is your only way in (add an e-mail or Google first). Changing or resetting the password,
   or changing or unlinking the e-mail, unlinks Lichess too.
 - **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered. When a new address

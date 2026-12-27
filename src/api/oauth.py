@@ -13,6 +13,7 @@ link - to the page it started from with oauth_linked=<provider>; on a refusal - 
 /?oauth_error=<code>&oauth_provider=<provider>.
 """
 
+import logging
 from types import ModuleType
 from typing import Literal
 
@@ -21,6 +22,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.account import EmailRemoveRequest, check_account_owner
 from src.api.deps import get_current_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
 from src.api.signup import review_new_account
@@ -37,6 +39,8 @@ from src.services import auth_sessions, google_oauth, lichess_oauth, oauth_flow,
 router = APIRouter(prefix="/auth/oauth", tags=["Authentication"],
                    dependencies=[Depends(rate_limit("oauth", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
 
+logger = logging.getLogger(__name__)
+
 Provider = Literal["google", "lichess"]
 # The flow of each provider: enabled(), start(), callback(), its STATE_COOKIE and SIGNUP_COOKIE.
 FLOWS: dict[str, ModuleType] = {"google": google_oauth, "lichess": lichess_oauth}
@@ -44,6 +48,10 @@ FLOWS: dict[str, ModuleType] = {"google": google_oauth, "lichess": lichess_oauth
 _CODES = {"oauth_off": status.HTTP_404_NOT_FOUND, "oauth_expired": status.HTTP_410_GONE,
           "oauth_last_method": status.HTTP_409_CONFLICT, "oauth_already_registered": status.HTTP_409_CONFLICT,
           "oauth_identity_taken": status.HTTP_409_CONFLICT, "oauth_busy": status.HTTP_503_SERVICE_UNAVAILABLE}
+
+
+class LinkIn(EmailRemoveRequest):
+    """Linking Lichess proves the owner like binding an address: the password, or the guardian code on a child's account."""
 
 
 class SignupIn(AccountFields):
@@ -84,12 +92,16 @@ async def provider_start(provider: Provider, next: str | None = Query(None, max_
 
 
 @router.post("/lichess/link", response_model=None)
-async def lichess_link(response: Response, next: str | None = Query(None, max_length=300),
-                       user: User = Depends(get_current_user)) -> JsonObject:
+async def lichess_link(payload: LinkIn, response: Response, next: str | None = Query(None, max_length=300),
+                       user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Link Lichess to the signed-in player: the address of Lichess's consent page (the client goes there) and this
-    browser's state cookie. The callback links only while the player's token_version is unchanged.
+    browser's state cookie. A session alone does not add a way in (review of task 55.2): a stolen access token would
+    link the thief's Lichess, which "sign out everywhere" does not remove - so the owner proves it as for binding an
+    address (check_account_owner: the password, or the guardian code). The callback links only while the player's
+    token_version is unchanged.
     """
+    await check_account_owner(db, user, payload.password, payload.guardian_code)
     try:
         url, state = await lichess_oauth.start(next or "/settings", linking=user)
     except DomainError as exc:
@@ -114,8 +126,12 @@ async def provider_callback(provider: Provider, request: Request, code: str | No
             # The provider would skip the second step (task 35.13): such an account signs in by password and code.
             raise DomainError("two_factor_use_password")
     except DomainError as exc:
+        logger.info("oauth_sign_in provider=%s outcome=failed:%s", provider, exc.code)
         response = _refused(provider, exc)
     else:
+        # The owner's funnel and the logs (mini-spec 55.1): the outcome only, no name and no token.
+        logger.info("oauth_sign_in provider=%s outcome=%s", provider,
+                    "linked" if outcome.linked else "signed_in" if outcome.user is not None else "signup")
         if outcome.linked:
             response = RedirectResponse(oauth_flow.site_url(outcome.next_path, oauth_linked=provider),
                                         status_code=status.HTTP_303_SEE_OTHER)

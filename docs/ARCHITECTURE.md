@@ -857,8 +857,9 @@ For each section: what it does → files → where the data comes from → how i
   `AuthModal.tsx`; mini-spec - `docs/RESEARCH.md`, "Sign-in with Lichess: mini-spec"). OAuth2 code flow with PKCE and
   no scope: the token gives the Lichess `id` (the identity's subject) and is revoked at once, never stored. A known
   identity signs in; otherwise the same sign-up form (no e-mail). There is no link by e-mail: the signed-in owner links
-  Lichess from the settings (`POST /auth/oauth/lichess/link`), and the callback links under the player's row only while
-  `token_version` is unchanged. One Lichess account per player (unique keys); unlinking keeps another way in (a
+  Lichess from the settings (`POST /auth/oauth/lichess/link`, after the password or a child's guardian code -
+  `account.check_account_owner`, so a stolen session cannot add a way in), and the callback links under the player's
+  row only while `token_version` is unchanged. Unlinking counts the other ways in under the same row lock. One Lichess account per player (unique keys); unlinking keeps another way in (a
   confirmed address or another provider); a change of the sign-in secrets unlinks every provider. A 429 pauses the
   start for a minute (`oauth_busy`). Off until `LICHESS_OAUTH_ENABLED` (`/beta/config` says `lichess_sign_in`).
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,

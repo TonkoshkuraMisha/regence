@@ -97,9 +97,9 @@ describe('SignInMethodsSection', () => {
     it('unlinks Google and shows the server refusal', async () => {
         setToken('jwt');
         stub((_url, method) => (method === 'DELETE'
-            ? {status: 409, body: {detail: {code: 'oauth_last_method', params: {}, message: ''}}}
+            ? {status: 409, body: {detail: {code: 'oauth_last_method', params: {provider: 'Google'}, message: ''}}}
             : {body: {identities: [{provider: 'google', created_at: null}], google: true}}));
-        render(<SignInMethodsSection sectionClass="" headingClass=""/>);
+        render(<SignInMethodsSection sectionClass="" headingClass="" inputClass="" guardianCodeSet={false} username="player1"/>);
         expect(await screen.findByTestId('settings-signin-state')).toHaveTextContent('This account signs in with Google.');
         await act(async () => {
             fireEvent.click(screen.getByTestId('settings-signin-unlink'));
@@ -110,7 +110,7 @@ describe('SignInMethodsSection', () => {
     it('a broken identities answer hides the section, as any failure does (task 48.16)', async () => {
         setToken('jwt');
         const calls = stub(() => ({body: {identities: [{provider: 'google'}], google: 'yes'}}));
-        render(<SignInMethodsSection sectionClass="" headingClass=""/>);
+        render(<SignInMethodsSection sectionClass="" headingClass="" inputClass="" guardianCodeSet={false} username="player1"/>);
         await vi.waitFor(() => expect(calls).toHaveLength(1));
         await act(async () => undefined);
         expect(screen.queryByTestId('settings-signin-state')).not.toBeInTheDocument();

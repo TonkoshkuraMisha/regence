@@ -110,3 +110,35 @@ async def test_a_link_racing_a_password_change_never_survives_it(pg, change_firs
         await _change_password(pg, user_id, hold_s=0)
         assert await link == "linked"
     assert await _identities(pg) == []
+
+
+async def _unlink(pg, user_id: int, provider: str) -> str:
+    async with pg() as db:
+        user = await db.get(User, user_id)
+        try:
+            await oauth_flow.unlink(db, user, provider)
+        except DomainError as exc:
+            return exc.code
+        return "unlinked"
+
+
+async def test_two_unlinks_at_once_never_leave_an_account_without_a_way_in(pg):
+    """
+    Review of 55.2: an account with no address signs in with Google and Lichess; unlinking both at once must keep one.
+    Without the player's row lock each unlink counts the other provider and both delete.
+    """
+    for round_ in range(5):
+        async with pg() as db:
+            player = User(username=f"nomail{round_}", hashed_password="x", email=None)
+            db.add(player)
+            await db.flush()
+            db.add_all([OAuthIdentity(provider="google", subject=f"g-{round_}", user_id=player.id),
+                        OAuthIdentity(provider="lichess", subject=f"l-{round_}", user_id=player.id)])
+            await db.commit()
+            user_id = player.id
+        results = await asyncio.gather(_unlink(pg, user_id, "google"), _unlink(pg, user_id, "lichess"))
+        assert sorted(results) == ["oauth_last_method", "unlinked"]
+        async with pg() as db:
+            left = await db.scalar(select(func.count()).select_from(OAuthIdentity)
+                                   .where(OAuthIdentity.user_id == user_id))
+        assert left == 1

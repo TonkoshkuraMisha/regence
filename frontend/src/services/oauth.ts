@@ -9,6 +9,7 @@ import {API_BASE_URL} from '../config/api';
 import {apiChecked, apiRequest} from './http';
 import {arrayOf, isBoolean, isString, nullable, shape} from './responseShape';
 import type {Guard} from './responseShape';
+import type {EmailSecret} from './account';
 
 /** The query parameters the server's callback returns to the site with. */
 export const OAUTH_SIGNUP_PARAM = 'oauth_signup';
@@ -62,9 +63,10 @@ export const oauthApi = {
     unlink: (provider: SignInProvider) => apiRequest<void>(`/auth/oauth/identities/${provider}`, {method: 'DELETE'}),
     unlinkGoogle: () => apiRequest<void>('/auth/oauth/identities/google', {method: 'DELETE'}),
     /** Lichess's consent address for linking it to this account; credentials: the answer sets the state cookie. */
-    linkLichess: (next: string) =>
+    /** The password (or a child's guardian code) proves the owner: a session alone never adds a way in. */
+    linkLichess: (next: string, proof: EmailSecret) =>
         apiChecked(`/auth/oauth/lichess/link?next=${encodeURIComponent(next)}`, isLinkStart, {
-            method: 'POST', credentials: 'include',
+            method: 'POST', credentials: 'include', body: JSON.stringify(proof),
         }),
 };
 

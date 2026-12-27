@@ -54,22 +54,45 @@ describe('AuthModal and Lichess', () => {
 });
 
 describe('SignInMethodsSection and Lichess', () => {
-    it('links Lichess: asks the server for the consent address and goes there', async () => {
+    it('links Lichess: the password first, then the consent address, and goes there', async () => {
         setToken('jwt');
         const assign = vi.fn();
         vi.stubGlobal('location', {...window.location, pathname: '/settings', assign});
         const calls = stub((url) => (url.includes('/lichess/link')
             ? {body: {url: 'https://lichess.org/oauth?state=s'}}
             : {body: {identities: [], google: false, lichess: true}}));
-        render(<SignInMethodsSection sectionClass="" headingClass=""/>);
+        render(<SignInMethodsSection sectionClass="" headingClass="" inputClass="" guardianCodeSet={false} username="player1"/>);
         expect(await screen.findByTestId('settings-lichess-state')).toHaveTextContent('Link your Lichess account');
+        fireEvent.click(screen.getByTestId('settings-lichess-link'));
+        // A session alone does not link: nothing is asked before the password.
+        expect(calls.some((call) => call.url.includes('/auth/oauth/lichess/link'))).toBe(false);
+        expect(screen.getByTestId('settings-lichess-confirm')).toBeDisabled();
+        fireEvent.change(screen.getByTestId('settings-lichess-secret'), {target: {value: 'my-password'}});
         await act(async () => {
-            fireEvent.click(screen.getByTestId('settings-lichess-link'));
+            fireEvent.click(screen.getByTestId('settings-lichess-confirm'));
         });
         const link = calls.find((call) => call.url.includes('/auth/oauth/lichess/link'));
         expect(link?.method).toBe('POST');
+        expect(link?.body).toEqual({password: 'my-password'});
         expect(link?.url).toContain('next=%2Fsettings');
         expect(assign).toHaveBeenCalledWith('https://lichess.org/oauth?state=s');
+    });
+
+    it('on a child\'s account the guardian code proves the owner', async () => {
+        setToken('jwt');
+        vi.stubGlobal('location', {...window.location, pathname: '/settings', assign: vi.fn()});
+        const calls = stub((url) => (url.includes('/lichess/link')
+            ? {body: {url: 'https://lichess.org/oauth?state=s'}}
+            : {body: {identities: [], google: false, lichess: true}}));
+        render(<SignInMethodsSection sectionClass="" headingClass="" inputClass="" guardianCodeSet username="kid1"/>);
+        fireEvent.click(await screen.findByTestId('settings-lichess-link'));
+        const field = screen.getByTestId('settings-lichess-secret');
+        expect(field).toHaveAttribute('placeholder', 'Guardian code');
+        fireEvent.change(field, {target: {value: 'guardian-code-42'}});
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('settings-lichess-confirm'));
+        });
+        expect(calls.find((call) => call.url.includes('/lichess/link'))?.body).toEqual({guardian_code: 'guardian-code-42'});
     });
 
     it('unlinks Lichess and shows the refusal naming Lichess', async () => {
@@ -77,7 +100,7 @@ describe('SignInMethodsSection and Lichess', () => {
         const calls = stub((_url, method) => (method === 'DELETE'
             ? {status: 409, body: {detail: {code: 'oauth_last_method', params: {provider: 'Lichess'}, message: ''}}}
             : {body: {identities: [{provider: 'lichess', created_at: null}], google: false, lichess: true}}));
-        render(<SignInMethodsSection sectionClass="" headingClass=""/>);
+        render(<SignInMethodsSection sectionClass="" headingClass="" inputClass="" guardianCodeSet={false} username="player1"/>);
         expect(await screen.findByTestId('settings-lichess-state')).toHaveTextContent('This account signs in with Lichess.');
         await act(async () => {
             fireEvent.click(screen.getByTestId('settings-lichess-unlink'));
@@ -89,7 +112,7 @@ describe('SignInMethodsSection and Lichess', () => {
     it('an answer from a server before Lichess (no flag) keeps the section hidden', async () => {
         setToken('jwt');
         const calls = stub(() => ({body: {identities: [], google: false}}));
-        render(<SignInMethodsSection sectionClass="" headingClass=""/>);
+        render(<SignInMethodsSection sectionClass="" headingClass="" inputClass="" guardianCodeSet={false} username="player1"/>);
         await vi.waitFor(() => expect(calls).toHaveLength(1));
         await act(async () => undefined);
         expect(screen.queryByTestId('settings-lichess-state')).not.toBeInTheDocument();

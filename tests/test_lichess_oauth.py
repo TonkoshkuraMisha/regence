@@ -23,7 +23,7 @@ import pytest
 from sqlalchemy import select
 
 from src.core.config import settings
-from src.core.security import create_user_token
+from src.core.security import create_user_token, get_password_hash
 from src.db import redis as redis_module
 from src.models.oauth import OAuthIdentity
 from src.models.user import User
@@ -33,6 +33,8 @@ API = "/api/v1/auth/oauth"
 LICHESS = "https://lichess.fake"
 SITE = "https://regence.test"
 ACCESS_TOKEN = "fake-access-token-of-the-test"
+PASSWORD = "Correct-horse-battery-9"
+GUARDIAN_CODE = "guardian-code-42"
 
 
 class FakeLichess:
@@ -212,9 +214,19 @@ async def test_a_failed_revocation_does_not_fail_the_sign_in(client, lichess):
     assert "oauth_signup" in _query(_callback(client, _start(client)))
 
 
-async def test_a_429_pauses_the_sign_in_for_a_minute(client, lichess):
+async def test_a_429_pauses_the_sign_in_for_a_minute(client, lichess, monkeypatch):
+    pauses: list[int | None] = []
+    real_set = redis_module.redis_client.set
+
+    async def watched_set(name, value, ex=None, **kwargs):
+        if name == lichess_oauth.PAUSE_KEY:
+            pauses.append(ex)
+        return await real_set(name, value, ex=ex, **kwargs)
+
+    monkeypatch.setattr(redis_module.redis_client, "set", watched_set)
     lichess.token = (429, {"error": "rate limited"})
     assert _error(_callback(client, _start(client))) == "oauth_failed"
+    assert pauses == [60]  # Lichess's terms: a full minute
     assert await redis_module.redis_client.exists(lichess_oauth.PAUSE_KEY)
     paused = client.get(f"{API}/lichess/start", follow_redirects=False)
     assert _error(paused) == "oauth_busy"
@@ -233,8 +245,16 @@ async def test_a_closed_or_two_factor_account_does_not_sign_in(client, lichess, 
     assert _error(_callback(client, _start(client))) == "two_factor_use_password"
 
 
-def _link(client, user: User, next_path: str = "/settings") -> str:
+async def _owned(db, *users: User) -> None:
+    """The players know their password (the fixtures' hash is a placeholder)."""
+    for user in users:
+        user.hashed_password = get_password_hash(PASSWORD)
+    await db.commit()
+
+
+def _link(client, user: User, next_path: str = "/settings", proof: dict | None = None) -> str:
     response = client.post(f"{API}/lichess/link", params={"next": next_path},
+                           json={"password": PASSWORD} if proof is None else proof,
                            headers={"Authorization": f"Bearer {create_user_token(user)}"})
     assert response.status_code == 200, response.text
     query = parse_qs(urlparse(response.json()["url"]).query, keep_blank_values=True)
@@ -243,7 +263,8 @@ def _link(client, user: User, next_path: str = "/settings") -> str:
 
 
 async def test_linking_from_the_settings(client, lichess, db_session, test_user_1, test_user_2):
-    assert client.post(f"{API}/lichess/link").status_code == 401
+    await _owned(db_session, test_user_1, test_user_2)
+    assert client.post(f"{API}/lichess/link", json={"password": PASSWORD}).status_code == 401
     response = _callback(client, _link(client, test_user_1))
     assert response.headers["location"] == f"{SITE}/settings?oauth_linked=lichess"
     assert not response.cookies.get(auth_sessions.REFRESH_COOKIE)  # a link signs nobody in
@@ -257,10 +278,33 @@ async def test_linking_from_the_settings(client, lichess, db_session, test_user_
     assert len((await db_session.execute(select(OAuthIdentity))).scalars().all()) == 1
 
 
-async def test_a_password_change_between_start_and_callback_voids_the_link(client, lichess, db_session, test_user_1):
-    state = _link(client, test_user_1)
-    test_user_1.token_version = (test_user_1.token_version or 0) + 1  # a change, a reset or "sign out everywhere"
+async def test_a_session_alone_does_not_link(client, lichess, db_session, test_user_1):
+    """A stolen access token must not add a way in that "sign out everywhere" keeps: the password is asked."""
+    await _owned(db_session, test_user_1)
+    headers = {"Authorization": f"Bearer {create_user_token(test_user_1)}"}
+    for proof in ({}, {"password": "not-the-password"}):
+        refused = client.post(f"{API}/lichess/link", json=proof, headers=headers)
+        assert refused.status_code == 400 and refused.json()["detail"]["code"] == "wrong_current_password"
+    assert lichess.requests == [] and not refused.cookies.get(lichess_oauth.STATE_COOKIE)
+
+
+async def test_a_childs_account_links_only_with_the_guardian_code(client, lichess, db_session, test_user_1):
+    await _owned(db_session, test_user_1)
+    test_user_1.kid_guardian_hash = get_password_hash(GUARDIAN_CODE)
     await db_session.commit()
+    headers = {"Authorization": f"Bearer {create_user_token(test_user_1)}"}
+    refused = client.post(f"{API}/lichess/link", json={"password": PASSWORD}, headers=headers)
+    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "guardian_code_wrong"
+    assert "oauth_linked" in _query(_callback(client, _link(client, test_user_1, proof={"guardian_code": GUARDIAN_CODE})))
+
+
+async def test_a_password_change_between_start_and_callback_voids_the_link(client, lichess, db_session, test_user_1):
+    await _owned(db_session, test_user_1)
+    state = _link(client, test_user_1)
+    changed = client.post("/api/v1/auth/change-password",
+                          headers={"Authorization": f"Bearer {create_user_token(test_user_1)}"},
+                          json={"current_password": PASSWORD, "new_password": "Another-secret-77"})
+    assert changed.status_code == 200, changed.text
     assert _error(_callback(client, state)) == "oauth_expired"
     assert (await db_session.execute(select(OAuthIdentity))).scalars().all() == []
 
@@ -297,12 +341,17 @@ async def test_two_signups_of_one_lichess_account(client, lichess, db_session):
 
 
 async def test_export_erase_and_a_password_change_unlink_lichess(client, db_session, test_user_1, monkeypatch):
-    db_session.add(OAuthIdentity(provider="lichess", subject="knightrider", user_id=test_user_1.id))
+    await _owned(db_session, test_user_1)
+    db_session.add_all([OAuthIdentity(provider="lichess", subject="knightrider", user_id=test_user_1.id),
+                        OAuthIdentity(provider="google", subject="g-1", user_id=test_user_1.id)])
     await db_session.commit()
     exported = (await account.export_data(db_session, test_user_1))["sign_in_identities"]
-    assert [i["provider"] for i in exported] == ["lichess"]
-    await oauth_flow.forget_identities(db_session, test_user_1.id)  # what every change of the sign-in secrets calls
-    await db_session.commit()
+    assert [i["provider"] for i in exported] == ["lichess", "google"]
+    # The real route of a password change (rule 22.12): every provider is unlinked, Lichess too.
+    changed = client.post("/api/v1/auth/change-password",
+                          headers={"Authorization": f"Bearer {create_user_token(test_user_1)}"},
+                          json={"current_password": PASSWORD, "new_password": "Another-secret-77"})
+    assert changed.status_code == 200, changed.text
     assert (await db_session.execute(select(OAuthIdentity))).scalars().all() == []
 
     db_session.add(OAuthIdentity(provider="lichess", subject="knightrider", user_id=test_user_1.id))

@@ -189,11 +189,16 @@ async def unlink(db: AsyncSession, user: User, provider: str) -> None:
     """
     Remove one provider's identity; refused (oauth_last_method) when it would leave no way in: no confirmed e-mail to
     reset a password to and no other provider. A provider-made account knows no password, so without these it could
-    never sign in again.
+    never sign in again. Checked and written under the player's row, so parallel unlinks cannot both pass.
     """
+    # Under the player's row (review of task 55.2): two unlinks at once - Google and Lichess on an account without an
+    # address - would each see the other provider and both delete; the second now waits and counts again.
+    locked = await db.scalar(select(User).where(User.id == user.id).with_for_update(key_share=True)
+                             .execution_options(populate_existing=True))
     others = await db.scalar(select(func.count()).select_from(OAuthIdentity).where(
         OAuthIdentity.user_id == user.id, OAuthIdentity.provider != provider))
-    if not user.email and not others:
+    if locked is None or (not locked.email and not others):
+        await db.rollback()
         raise refusal("oauth_last_method", provider)
     await db.execute(delete(OAuthIdentity).where(OAuthIdentity.user_id == user.id, OAuthIdentity.provider == provider))
     await db.commit()
