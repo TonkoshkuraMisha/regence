@@ -17,9 +17,12 @@ solution, so the card gives away none of the course puzzles.
 
 Data: the puzzles and puzzle_themes tables (puzzles of the open lichess database, loaded by scripts/import_puzzles.py); the
 course has no
-tables of its own. Routes are in src/api/puzzles.py.
+tables of its own; the ten puzzles of each pattern are cached in Redis (mate_course:tasks:<theme>, TASK_CACHE_S). Routes
+are in src/api/puzzles.py.
 """
 
+import json
+import logging
 import random
 from collections.abc import Sequence
 
@@ -28,10 +31,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
+from src.db import redis as redis_module
 from src.models.puzzle import Puzzle, PuzzleTheme
 from src.models.user import User
 from src.services import puzzles as puzzles_service
 from src.services.themes import THEMES_BY_CODE
+
+logger = logging.getLogger(__name__)
 
 # Codes of section F themes of the registry src/services/themes.py in study order: from simple mates to named ones.
 COURSE: tuple[str, ...] = (
@@ -40,6 +46,7 @@ COURSE: tuple[str, ...] = (
     "legal_mate", "greco_mate", "damiano_mate", "lolli_mate", "pillsbury_mate", "morphy_mate", "blackburne_mate",
     "vukovic_mate",
 )
+TASK_CACHE_S = 3600  # how long a pattern's set stays in Redis (task_ids); new puzzles join it at most this late
 TASKS = 10  # puzzles in the set of one pattern (fewer if the database does not have that many for the theme)
 EXAM_SIZE = 10  # puzzles in the final check: one per pattern, no more than the number of patterns with puzzles
 EXAM_MINUTES = 10  # time for the check; the server only reports it to the client, the countdown is kept by the client
@@ -56,13 +63,37 @@ async def theme_counts(db: AsyncSession) -> dict[str, int]:
     return {theme: int(count) for theme, count in rows}
 
 
+def _tasks_key(theme: str) -> str:
+    return f"mate_course:tasks:{theme}"
+
+
 async def task_ids(db: AsyncSession, theme: str) -> list[int]:
     """
-    Pattern puzzles from easy to hard: TASKS of them, evenly by theme rating. The database ranks the theme and returns
-    only the TASKS chosen rows (cold audit 27.12, task 39.196): with the full open database a frequent theme holds tens
-    of thousands of puzzles, and reading all their ids into the API on every course page would not hold.
+    Pattern puzzles from easy to hard: TASKS of them, evenly by theme rating. Kept in Redis for TASK_CACHE_S, shared by
+    the API workers: ranking a theme of the full open database costs seconds (181 thousand puzzles of queen_kiss_mate:
+    2.1 s on the 27.12 dump), and every course puzzle opens through this list. A cache miss or an unreachable Redis
+    ranks again; puzzles imported meanwhile join the set when the entry expires.
     """
-    total = await theme_counts_of(db, theme)
+    try:
+        raw = await redis_module.redis_client.get(_tasks_key(theme))
+        if raw:
+            return [int(pid) for pid in json.loads(raw)]
+    except Exception as exc:  # the cache is an optimisation, not a condition of operation
+        logger.warning("Mate course cache unavailable: %s", exc)
+    ids = await _ranked_ids(db, theme)
+    try:
+        await redis_module.redis_client.set(_tasks_key(theme), json.dumps(ids), ex=TASK_CACHE_S)
+    except Exception as exc:
+        logger.warning("Mate course cache unavailable: %s", exc)
+    return ids
+
+
+async def _ranked_ids(db: AsyncSession, theme: str) -> list[int]:
+    """
+    The TASKS evenly spread puzzles, ranked by the database: only the chosen rows reach the API (cold audit 27.12, task
+    39.196) - a frequent theme of the full open database holds tens of thousands of puzzles.
+    """
+    total = await theme_count(db, theme)
     ordered = (Puzzle.rating, Puzzle.id)
     if total <= TASKS:
         rows = (await db.execute(
@@ -76,7 +107,7 @@ async def task_ids(db: AsyncSession, theme: str) -> list[int]:
     return list(rows)
 
 
-async def theme_counts_of(db: AsyncSession, theme: str) -> int:
+async def theme_count(db: AsyncSession, theme: str) -> int:
     """How many puzzles one pattern has (an index-only count)."""
     return int(await db.scalar(select(func.count()).select_from(PuzzleTheme).where(PuzzleTheme.theme == theme)) or 0)
 
@@ -117,7 +148,12 @@ async def start_task(db: AsyncSession, user: User, theme: str, index: int) -> Pu
     if not 0 <= index < len(ids):
         raise puzzles_service.PuzzleError("no_puzzles_available", 404)
     puzzle = await db.get(Puzzle, ids[index])
-    assert puzzle is not None
+    if puzzle is None:  # a cached set naming a puzzle that is gone: rank again
+        await redis_module.redis_client.delete(_tasks_key(theme))
+        ids = await task_ids(db, theme)
+        puzzle = await db.get(Puzzle, ids[index]) if index < len(ids) else None
+        if puzzle is None:
+            raise puzzles_service.PuzzleError("no_puzzles_available", 404)
     await puzzles_service.start(user, puzzle, course=theme)
     return puzzle
 
