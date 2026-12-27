@@ -1310,18 +1310,22 @@ class Matchmaker:
         Redis may be held by a start that will put it back (_put_back_invite), so the withdrawal is written first, as a
         member of the set ``invite_withdrawn:{code}`` for INVITE_TTL_S, and the delete comes second; the put-back writes
         first and reads the set second. Whatever the interleaving, a link its author withdrew does not come back. A set,
-        not a value: anyone else's withdrawal (the addressee knows the code) cannot overwrite the author's.
+        not a value: anyone else's withdrawal (the addressee knows the code) cannot overwrite the author's. The delete
+        only takes the link as read after the mark, and only when it is the caller's (task 39.210): a code missing for a
+        moment (a start holds it) skipped the author check, and anyone with the code erased the link put back meanwhile.
         """
         key = f"invite:{code}"
         raw = await self.redis.get(key)
-        if raw and int(json.loads(raw).get("creator_id", 0)) != int(user_id):
+        if raw and _invite_author(raw) != int(user_id):
             return False
         withdrawn = f"invite_withdrawn:{code}"
         async with self.redis.pipeline(transaction=True) as pipe:  # the mark never exists without its expiry (G-6)
             pipe.sadd(withdrawn, str(int(user_id)))
             pipe.expire(withdrawn, INVITE_TTL_S)
             await pipe.execute()
-        deleted = bool(await self.redis.delete(key))
+        current = await self.redis.get(key)
+        deleted = bool(current and _invite_author(current) == int(user_id)
+                       and await delete_if_equal(self.redis, key, current))
         await self.redis.zrem(f"invites_by:{int(user_id)}", code)  # a withdrawn link no longer counts (task 39.108)
         return deleted
 
@@ -1451,9 +1455,16 @@ class Matchmaker:
                 connection_manager=connection_manager, db=db, initiator_id=acceptor_id,
                 is_rated=accepted["rated"], odds=accepted["odds"],
             )
-        except MatchmakingError:
+        except BaseException:
+            # Any failure of the start, not only a refusal (task 39.210, external review 27.12): a database or Redis
+            # error after the acceptance burnt the link - no game, and no link either. As accept_challenge does.
             await self._put_back_invite(code, accepted["_raw"])
             raise
+
+
+def _invite_author(raw: str) -> int:
+    """The author of a stored invitation (its JSON's creator_id; 0 when missing)."""
+    return int(json.loads(raw).get("creator_id", 0))
 
 
 matchmaker = Matchmaker()
