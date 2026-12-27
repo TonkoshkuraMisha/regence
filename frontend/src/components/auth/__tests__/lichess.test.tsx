@@ -62,7 +62,7 @@ describe('SignInMethodsSection and Lichess', () => {
             ? {body: {url: 'https://lichess.org/oauth?state=s'}}
             : {body: {identities: [], google: false, lichess: true}}));
         render(<SignInMethodsSection sectionClass="" headingClass="" inputClass="" guardianCodeSet={false} username="player1"/>);
-        expect(await screen.findByTestId('settings-lichess-state')).toHaveTextContent('Link your Lichess account');
+        expect(await screen.findByTestId('settings-lichess-state')).toHaveTextContent('Link Lichess to sign in with it.');
         fireEvent.click(screen.getByTestId('settings-lichess-link'));
         // A session alone does not link: nothing is asked before the password.
         expect(calls.some((call) => call.url.includes('/auth/oauth/lichess/link'))).toBe(false);
@@ -101,7 +101,7 @@ describe('SignInMethodsSection and Lichess', () => {
             ? {status: 409, body: {detail: {code: 'oauth_last_method', params: {provider: 'Lichess'}, message: ''}}}
             : {body: {identities: [{provider: 'lichess', created_at: null}], google: false, lichess: true}}));
         render(<SignInMethodsSection sectionClass="" headingClass="" inputClass="" guardianCodeSet={false} username="player1"/>);
-        expect(await screen.findByTestId('settings-lichess-state')).toHaveTextContent('This account signs in with Lichess.');
+        expect(await screen.findByTestId('settings-lichess-state')).toHaveTextContent('Signs in with Lichess.');
         await act(async () => {
             fireEvent.click(screen.getByTestId('settings-lichess-unlink'));
         });
@@ -128,7 +128,7 @@ describe('the Lichess sign-up', () => {
         render(<GoogleSignupModal token={"t".repeat(20)} provider="lichess" inviteOnly={false} onDone={onDone} onClose={() => undefined}/>);
         expect(await screen.findByDisplayValue('knightrider')).toBeInTheDocument();
         expect(calls[0].url).toContain('/auth/oauth/lichess/signup/');
-        expect(screen.getByTestId('signup-import-note')).toHaveTextContent('Your recent Lichess games will come here');
+        expect(screen.getByTestId('signup-import-note')).toHaveTextContent('Your recent Lichess games will be imported');
         fireEvent.click(screen.getByTestId('auth-age-adult'));
         fireEvent.click(screen.getByTestId('auth-terms'));
         await act(async () => {
