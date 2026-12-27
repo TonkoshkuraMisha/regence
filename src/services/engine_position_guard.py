@@ -27,6 +27,7 @@ import json
 from collections.abc import Callable, Iterable
 
 import chess
+from pydantic import TypeAdapter, ValidationError
 from starlette.routing import compile_path
 
 from src.core.types import JsonObject
@@ -83,9 +84,15 @@ def _moves_from_start_fen(body: JsonObject) -> list[chess.Board]:
     return [board]
 
 
+# The setup number read as the routes' model reads it (pydantic's lax int: "518" and 518.0 are 518): reading only true
+# ints let {"number": "518", ...} - the standard setup - past the guard to the bot's engine (cold audit 27.12, 39.194).
+_SETUP_NUMBER = TypeAdapter(int)
+
+
 def _fischer(body: JsonObject) -> list[chess.Board]:
-    number = body.get("number")
-    if not isinstance(number, int):
+    try:
+        number = _SETUP_NUMBER.validate_python(body.get("number"))
+    except ValidationError:
         return []
     game = c960.replay(number, _strings(body.get("moves", [])))
     boards = [game.board.copy()]

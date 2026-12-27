@@ -235,3 +235,10 @@ async def test_the_pool_connection_is_free_before_the_replay_waits_for_a_thread(
     refused = client.post("/api/v1/analysis/advice", json={"fen": AFTER_E4_E5}, headers=auth(token_user_1))
     assert refused.json()["detail"]["code"] == LOCKED
     assert order[:2] == ["end_reads", "replay"]
+@pytest.mark.parametrize("number", ["518", 518.0, " 518"])
+async def test_a_setup_number_sent_another_way_is_still_guarded(client, corr_game, token_user_1, number):
+    """Cold audit 27.12 (task 39.194): the model reads "518" as 518, the standard setup; the guard reads it the same."""
+    body = {"number": number, "moves": LINE}
+    assert request_position_keys(f"{API}/chess960/bot-move", body) == {position_key(chess.Board(AFTER_E4_E5))}
+    refused = client.post("/api/v1/chess960/bot-move", json=body, headers=auth(token_user_1))
+    assert refused.json()["detail"]["code"] == LOCKED
