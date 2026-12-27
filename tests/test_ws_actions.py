@@ -156,6 +156,19 @@ async def test_accept_challenge_requires_target_and_reports_matchmaker_error(duo
     assert socket.codes() == ["invalid_message", "invalid_message", "own_challenge"]
 
 
+async def test_accept_challenge_by_ticket_is_one_handle_and_bounded(duo):
+    """Task 39.214a: the lobby accepts by ticket; exactly one of ticket and target_user_id, a bounded ticket, and an
+    unknown ticket is challenge_gone like a challenge taken meanwhile."""
+    white, black, _ = duo
+    socket = await _run(white, [
+        {"action": "accept_challenge", "ticket": "0" * 24, "target_user_id": black.id},   # two handles
+        {"action": "accept_challenge", "ticket": "0" * 65},                               # past TICKET_MAX_CHARS
+        {"action": "accept_challenge", "ticket": "\u0436" * 24},                         # not hex (compare_digest)
+        {"action": "accept_challenge", "ticket": "0" * 24},                               # no such challenge
+    ])
+    assert socket.codes() == ["invalid_message", "invalid_message", "invalid_message", "challenge_gone"]
+
+
 async def test_invite_creation_and_acceptance_errors(duo):
     watcher = duo[2]
     socket = await _run(watcher, [

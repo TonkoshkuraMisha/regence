@@ -110,9 +110,32 @@ async def test_a_childs_lobby_challenge_stays_open_but_anonymous(client, people)
         (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(viewer)).json()
         assert (row["username"], row["rating"], row["hidden"]) == (None, None, True)
         assert row["min_rating"] is None and row["max_rating"] is None
-        assert row["user_id"] == kid.id      # the challenge can still be accepted
+        # No number follows the child (task 39.214a): the user id is masked, the challenge is accepted by its ticket.
+        assert row["user_id"] is None and row["ticket"]
     (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(friend)).json()
     assert row["username"] == "kid_t"
+
+
+async def test_a_hidden_childs_challenge_is_accepted_by_a_ticket_new_with_every_challenge(client, people):
+    """Task 39.214a (external review of 27.12): the lobby kept a hidden child's user id, the same number in every
+    challenge, so a stranger could follow the anonymous child over time. The ticket changes with each challenge, a
+    stale one is refused, and the current one starts the game (the openness rule: the challenge stays open to all)."""
+    kid, _adult, stranger, _friend = people
+    join = {"base_time_ms": 180000, "increment_ms": 0}
+    client.post("/api/v1/profile/matchmaking/join", json=join, headers=auth(kid))
+    (first,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(stranger)).json()
+    client.post("/api/v1/profile/matchmaking/leave", headers=auth(kid))
+    client.post("/api/v1/profile/matchmaking/join", json=join, headers=auth(kid))
+    (second,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(stranger)).json()
+    assert first["ticket"] != second["ticket"]
+
+    odd = client.post("/api/v1/profile/matchmaking/accept-ticket/%C3%A9t%C3%A9", headers=auth(stranger))
+    assert odd.status_code == 422                       # not a ticket's alphabet: refused, never a 500 (compare_digest)
+    stale = client.post(f"/api/v1/profile/matchmaking/accept-ticket/{first['ticket']}", headers=auth(stranger))
+    assert (stale.status_code, stale.json()["detail"]["code"]) == (404, "challenge_gone")
+    started = client.post(f"/api/v1/profile/matchmaking/accept-ticket/{second['ticket']}", headers=auth(stranger))
+    assert started.status_code == 200, started.text
+    assert (started.json()["event"], started.json()["opponent_id"]) == ("match_found", kid.id)
 
 
 async def test_a_hidden_childs_challenge_gives_away_no_rating_through_the_stakes(client, people):
@@ -124,3 +147,45 @@ async def test_a_hidden_childs_challenge_gives_away_no_rating_through_the_stakes
     assert row["hidden"] is True and "stakes" not in row
     (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(friend)).json()
     assert row["rating"] is not None and set(row["stakes"]) == {"win", "draw", "loss"}
+
+
+async def test_a_challenge_replaced_after_its_ticket_was_found_is_not_taken(client, people, monkeypatch):
+    """Task 39.214a: the ticket is checked again under the reservations - a challenge the child replaced between the
+    lookup and the reservation (other terms) is challenge_gone, never a game the acceptor did not choose."""
+    from src.services.matchmaker import matchmaker
+
+    kid, _adult, stranger, _friend = people
+    join = {"base_time_ms": 180000, "increment_ms": 0}
+    client.post("/api/v1/profile/matchmaking/join", json=join, headers=auth(kid))
+    seen = await matchmaker.get_queue_players()                  # the lobby as the acceptor read it
+    client.post("/api/v1/profile/matchmaking/leave", headers=auth(kid))
+    client.post("/api/v1/profile/matchmaking/join", json={**join, "base_time_ms": 60000}, headers=auth(kid))
+
+    async def the_lobby_read_before():
+        return seen
+
+    monkeypatch.setattr(matchmaker, "get_queue_players", the_lobby_read_before)
+    taken = client.post(f"/api/v1/profile/matchmaking/accept-ticket/{seen[0]['ticket']}", headers=auth(stranger))
+    assert (taken.status_code, taken.json()["detail"]["code"]) == (404, "challenge_gone")
+
+
+async def test_the_old_accept_by_id_tells_a_stranger_nothing_about_a_hidden_child(client, people, db_session):
+    """Review of 39.214a: the user-id paths (kept for clients loaded before) were an oracle - any answer but 404 told a
+    stranger walking user ids that this id has an open challenge. A child hidden from the acceptor is challenge_gone on
+    them; the friend the child follows still accepts by id. Over the ticket, a rating refusal names no range."""
+    kid, _adult, stranger, friend = people
+    client.post("/api/v1/profile/matchmaking/join",
+                json={"base_time_ms": 180000, "increment_ms": 0, "min_rating": 1000, "max_rating": 1300},
+                headers=auth(kid))
+    by_id = client.post(f"/api/v1/profile/matchmaking/accept/{kid.id}", headers=auth(stranger))
+    assert (by_id.status_code, by_id.json()["detail"]["code"]) == (404, "challenge_gone")
+
+    stranger.blitz_rating = 2000
+    await db_session.commit()
+    (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(stranger)).json()
+    out = client.post(f"/api/v1/profile/matchmaking/accept-ticket/{row['ticket']}", headers=auth(stranger))
+    assert out.status_code == 409 and out.json()["detail"]["code"] == "rating_outside_challenge"
+    assert "min" not in str(out.json()["detail"].get("params", {}))
+
+    friend_try = client.post(f"/api/v1/profile/matchmaking/accept/{kid.id}", headers=auth(friend))
+    assert friend_try.status_code == 200, friend_try.text

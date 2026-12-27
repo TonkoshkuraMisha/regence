@@ -410,7 +410,7 @@ describe('hall polling (task 41.24)', () => {
     });
 
     it('while the player searches, one\'s own game is asked every tick: a lost match_found is caught fast (39.52)', async () => {
-        renderBoard({'/profile/matchmaking/queue': () => [{user_id: 1, username: 'TestPlayer', rating: 1500,
+        renderBoard({'/profile/matchmaking/queue': () => [{user_id: 1, ticket: 't1', username: 'TestPlayer', rating: 1500,
             base_time_ms: 300000, increment_ms: 0, rated: true, category: 'blitz'}]});
         expect(await screen.findByTestId('own-challenge')).toBeInTheDocument();   // the search the server holds
         const before = calls('/profile/games/my-active');
@@ -441,7 +441,7 @@ describe('opponent search', () => {
         // Owner's report of 06.12.2026 (41.26): the browser froze the tab and reloaded it; the challenge stayed in the
         // lobby, but the page forgot it was searching and showed "Lobby challenges 0".
         let listed = true;
-        renderBoard({'/profile/matchmaking/queue': () => (listed ? [{user_id: 1, username: 'TestPlayer', rating: 1500,
+        renderBoard({'/profile/matchmaking/queue': () => (listed ? [{user_id: 1, ticket: 't1', username: 'TestPlayer', rating: 1500,
             base_time_ms: 300000, increment_ms: 0, rated: true, category: 'blitz'}] : [])});
         expect(await screen.findByTestId('own-challenge')).toBeInTheDocument();
         expect(await screen.findByTestId('lobby-own-challenge')).toBeInTheDocument();
@@ -468,7 +468,7 @@ describe('opponent search', () => {
         // Owner's remark of 06.12.2026: while searching, the player must see the lobby and their own published challenge.
         // The server lists the challenge once it is published.
         const joined = () => sendMock.mock.calls.some(([action]) => action === 'join_queue');
-        renderBoard({'/profile/matchmaking/queue': () => (joined() ? [{user_id: 1, username: 'TestPlayer', rating: 1500,
+        renderBoard({'/profile/matchmaking/queue': () => (joined() ? [{user_id: 1, ticket: 't1', username: 'TestPlayer', rating: 1500,
             base_time_ms: 300000, increment_ms: 3000, rated: true, category: 'blitz'}] : [])});
         await openHuman();
         await act(async () => {
@@ -780,8 +780,8 @@ describe('casual games', () => {
     it('a casual challenge is marked in the lobby', async () => {
         renderBoard({
             '/profile/matchmaking/queue': () => [
-                {user_id: 7, username: 'Friendly', rating: 1500, base_time_ms: 180000, increment_ms: 0, rated: false},
-                {user_id: 8, username: 'Serious', rating: 1500, base_time_ms: 180000, increment_ms: 0, rated: true},
+                {user_id: 7, ticket: 't7', username: 'Friendly', rating: 1500, base_time_ms: 180000, increment_ms: 0, rated: false},
+                {user_id: 8, ticket: 't8', username: 'Serious', rating: 1500, base_time_ms: 180000, increment_ms: 0, rated: true},
             ],
         });
         // The lobby is always in the left column of the game hall (the "Bots / Lobby" tabs are gone: bots are in the "New game" window).

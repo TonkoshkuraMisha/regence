@@ -27,7 +27,8 @@
 // the lists, polled (useServerPoll.ts) every 1.5 s in a live game or a search, every 6 s otherwise, not at all in a hidden tab:
 // GET /profile/games/my-active (the player's game in progress), GET /profile/matchmaking/queue
 // (lobby challenges), GET /profile/games/live (games in progress), GET /profile/games/{id}/summary (the result of a missed
-// game); joining the lobby and accepting a challenge are duplicated by POST /profile/matchmaking/join, /leave and /accept/{id};
+// game); joining the lobby and accepting a challenge are duplicated by POST /profile/matchmaking/join, /leave and
+// /accept-ticket/{ticket} (task 39.214a);
 // an own invitation is withdrawn by POST /profile/matchmaking/invite/{code}/cancel (there is no socket action for it).
 // The source of truth for position, clocks and result is the server: the hook puts on the board what it sent.
 // The pure rules of reading a snapshot (the version step, clocks, player bars, a pending draw offer and the status after
@@ -248,7 +249,8 @@ export interface UseGameSocketResult {
      */
     resumeSearch: (params: SearchTerms) => void;
     /** Accepts someone else's lobby challenge; the game starts on match_found or on the HTTP response. */
-    acceptChallenge: (targetUserId: number) => Promise<void>;
+    /** Accepts a lobby challenge by its ticket (task 39.214a). */
+    acceptChallenge: (ticket: string) => Promise<void>;
     /** Asks the server to create an invitation link (create_invite); the code arrives in an invite_created event. */
     handleCreatePrivateInvite: () => void;
     handleCopyInviteLink: () => void;
@@ -1043,11 +1045,11 @@ export function useGameSocket({
     }, [gameIdRef, startSearching]);
 
     /** Accepting a challenge over HTTP (no socket, or the socket did not deliver); the answer's game is applied. */
-    const acceptOverHttp = useCallback(async (targetUserId: number) => {
+    const acceptOverHttp = useCallback(async (ticket: string) => {
         if (!getToken()) return;
 
         try {
-            const res = await apiResponse(`/profile/matchmaking/accept/${targetUserId}`, {
+            const res = await apiResponse(`/profile/matchmaking/accept-ticket/${encodeURIComponent(ticket)}`, {
                 method: 'POST',
                 headers: {'Accept': 'application/json'},
             });
@@ -1062,24 +1064,24 @@ export function useGameSocket({
         }
     }, [applyMatchFoundSnapshot]);
 
-    const acceptChallenge = useCallback(async (targetUserId: number) => {
+    const acceptChallenge = useCallback(async (ticket: string) => {
         exitBotGame();
         dropMoveInHand();
         lobbyActionRef.current += 1;
         const action = lobbyActionRef.current;
 
         if (gameSocket.isOnline()) {  // one channel at a time, with the same delayed HTTP fallback as startMatchmaking
-            gameSocket.send('accept_challenge', {target_user_id: targetUserId});
+            gameSocket.send('accept_challenge', {ticket});
             // "No game started yet": gameIdRef keeps a finished game's id, so a finished game counts as none (task 39.100,
             // as in the poll) - otherwise the fallback never ran after any game. And only while this accept is the
             // player's latest choice of what the board shows (task 39.128): another accept or an invitation, a search
             // of their own - over HTTP too, which sets no timer of its own - a watched game or a bot game since left it
             // behind.
             fallbackLater('accept_challenge', () => lobbyActionRef.current === action && !activeBotRef.current
-                && (!gameIdRef.current || !!gameOverResultRef.current), () => acceptOverHttp(targetUserId));
+                && (!gameIdRef.current || !!gameOverResultRef.current), () => acceptOverHttp(ticket));
             return;
         }
-        await acceptOverHttp(targetUserId);
+        await acceptOverHttp(ticket);
     }, [exitBotGame, dropMoveInHand, fallbackLater, acceptOverHttp, gameIdRef, gameOverResultRef]);
 
     const handleSpectateGame = useCallback((targetGameId: number) => {

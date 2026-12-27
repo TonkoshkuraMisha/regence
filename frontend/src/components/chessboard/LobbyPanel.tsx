@@ -77,7 +77,8 @@ export interface LobbyPanelProps {
     isSearching: boolean;
     gameId: number | null;
     gameOverResult: string | null;
-    onAcceptChallenge: (targetUserId: number) => void;
+    /** Accepts a challenge by its ticket (task 39.214a). */
+    onAcceptChallenge: (ticket: string) => void;
     onSpectateGame: (gameId: number) => void;
     /** The player's own open challenge as the server publishes it (the row others get); null - none. */
     ownEntry?: QueuePlayer | null;
@@ -195,7 +196,7 @@ export function LobbyPanel({
                     )) : (
                         shownPlayers.map((p) => (
                             <div
-                                key={p.user_id}
+                                key={p.ticket}
                                 className="px-2 py-1 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center gap-2 hover:border-amber-500/60 transition"
                             >
                                 <div className="min-w-0 flex flex-wrap items-baseline gap-x-2">
@@ -221,7 +222,7 @@ export function LobbyPanel({
                                 <button
                                     type="button"
                                     disabled={!!gameId && !gameOverResult}
-                                    onClick={() => onAcceptChallenge(p.user_id)}
+                                    onClick={() => onAcceptChallenge(p.ticket)}
                                     className="px-2.5 py-1 bg-emerald-800 hover:bg-emerald-700 disabled:opacity-40 text-emerald-100 rounded text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow cursor-pointer"
                                 >
                                     <Play size={13}/> {t('lobby.accept')}

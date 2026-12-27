@@ -14,7 +14,7 @@ import {
 const ME = 5;
 const TERMS = {baseMs: 300000, incrementMs: 3000, rated: true};
 const row = (user_id: number, extra: Partial<QueuePlayer> = {}): QueuePlayer =>
-    ({user_id, username: `p${user_id}`, rating: 1500, base_time_ms: 180000, increment_ms: 2000, ...extra});
+    ({user_id, ticket: `t${user_id}`, username: `p${user_id}`, rating: 1500, base_time_ms: 180000, increment_ms: 2000, ...extra});
 
 function setup(initial: Partial<OwnLobbyChallengeOptions> = {}) {
     const resumeSearch = vi.fn();
@@ -55,6 +55,14 @@ describe('useOwnLobbyChallenge', () => {
         vi.setSystemTime(1_060_000);
         rerender({...base, isSearching: true});
         expect(result.current.card.since).toBe(1_060_000);
+    });
+
+    it('with no viewer id a hidden child\'s row (no user id) is never taken for one\'s own (review of 39.214a)', () => {
+        const hiddenChild = row(9, {user_id: null, username: null, hidden: true, rating: null});
+        const {result, resumeSearch} = setup({userId: null, queuePlayers: [hiddenChild]});
+        expect(result.current.entry).toBeNull();
+        expect(result.current.others).toEqual([hiddenChild]);
+        expect(resumeSearch).not.toHaveBeenCalled();
     });
 
     it('a challenge the server still lists after a reload shows the search again', () => {
