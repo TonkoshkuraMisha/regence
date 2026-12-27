@@ -11,6 +11,7 @@ from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services import arena
 from src.services.game_state import state_manager
+from tests.state_setup import set_state_fields
 
 API = "/api/v1/arenas"
 
@@ -179,7 +180,7 @@ async def test_a_black_no_show_after_whites_move_is_a_black_no_show(db_session, 
     await arena.advance_swiss(db_session, item)
     await db_session.commit()
     first = await _games(db_session, item.id, 1)
-    await state_manager.update_game_state(first[0].game_id, {"turn": "black", "state_version": "1"})
+    await set_state_fields(first[0].game_id, {"turn": "black", "state_version": "1"})
     sent: list[dict] = []
 
     class Manager:

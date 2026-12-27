@@ -77,6 +77,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.instance import WORKER_ID
+from src.core.moments import as_utc
 from src.core.observability import (
     DB_SYNC_FAILURES,
     DB_SYNC_PENDING,
@@ -993,6 +994,11 @@ class GameStateManager:
                     "black_disconnect_started_at": "0",
                     "hourglass": "1" if db_game.hourglass else "0",
                 }
+                # A finished game keeps its end time (task 39.216): the post-game chat is open for a while after it
+                # (game_chat_log.chat_open), and the state of a finished game is usually this restored one - the
+                # regular finish clears the hash at once.
+                if status_str != "in_progress" and db_game.finished_at is not None:
+                    state["ended_at"] = str(int(as_utc(db_game.finished_at).timestamp() * 1000))
                 # The odds with a giver, so a rematch of a restored (finished) game gives them again (re-audit 12.12).
                 if db_game.odds_kind and db_game.odds_giver in ("white", "black"):
                     state["odds_kind"], state["odds_giver"] = db_game.odds_kind, db_game.odds_giver
@@ -1095,15 +1101,6 @@ class GameStateManager:
                 except WatchError:
                     continue
 
-    async def update_game_state(self, game_id: int, updates: JsonObject) -> None:
-        """
-        Writes fields into the game hash without checking the status - the tests' way to set up a state (the audit of
-        14.12 found no caller in src/). Production code writes through _update_if_in_progress or a claim: a plain HSET
-        after clear_game_state would recreate a stub of the hash without white_id.
-        """
-        str_updates = {k: str(v) for k, v in updates.items()}
-        await self.redis.hset(self._get_key(game_id), mapping=str_updates)
-
     async def clear_game_state(self, game_id: int) -> None:
         """
         Removes the game from Redis after the result is written: the state, the command and move logs, the "player in game"
@@ -1129,15 +1126,6 @@ class GameStateManager:
         if user_id in (None, ""):
             return
         await delete_if_equal(self.redis, f"user:{user_id}:current_game", str(game_id))
-
-    async def save_move_telemetry(self, game_id: int, move_data: JsonObject) -> None:
-        """
-        Appends a telemetry row to the game:{id}:moves log; it reaches the moves table in finish_game. A move applied by
-        process_atomic_move writes its row in its own transaction; this is for rows made outside a move (fixtures,
-        imports).
-        """
-        key = f"game:{game_id}:moves"
-        await self.redis.rpush(key, json.dumps(move_data))
 
     async def read_all_moves(self, game_id: int) -> list[JsonObject]:
         """
@@ -1944,6 +1932,12 @@ class GameStateManager:
         moves_telemetry = await self.read_all_moves(game_id)
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
         if not db_game:
+            # Nothing can ever record this result (task 39.216): the game's row was never committed. Its pending entry
+            # goes now - left, every reconciliation pass "finished" it again and re-sent game_over, forever - and its
+            # state lives on only FINISHED_STATE_TTL_S, like a finished game restored from the database.
+            logger.error("Game %s finished in Redis has no row in the database; its pending finish is dropped", game_id)
+            await self._mark_finished_in_db(game_id)
+            await self.redis.expire(self._get_key(game_id), FINISHED_STATE_TTL_S)
             return {}
 
         if db_game.status in (GameStatus.COMPLETED, GameStatus.ABORTED):

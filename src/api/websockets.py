@@ -578,7 +578,8 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
     checked against what the player really wrote (task 39.14). A player whose chat was disabled by a moderator gets the
     refusal writing_banned with the ban's end (moderation.ensure_may_write). In a game where either player is in kid
     mode only quick phrases pass; free text gets chat_kid_mode (src/services/kid_mode.py). Between players where either
-    blocked the other nothing passes: chat_closed (task 39.9).
+    blocked the other nothing passes: chat_closed (task 39.9). The chat is open while the game runs and for
+    game_chat_log.POST_GAME_CHAT_MS after its end; later: chat_game_over (task 39.216).
     """
     preset = data.get("preset")
     raw_text = data["text"].strip()
@@ -598,6 +599,10 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
         # Only players can write to the game chat: spectators (and anyone who knows the game id)
         # must not spam or suggest moves.
         await ctx.error("chat_forbidden")
+        return
+    if not game_chat_log.chat_open(game.state, state_manager.clock.now_ms()):
+        # Only a running or just finished game (task 39.216): old games must not bring their chat copies back.
+        await ctx.error("chat_game_over")
         return
     if await contact_rules.blocked_either_way(ctx.db, game.white_id, game.black_id):
         # A block closes everything between the two (task 39.9), quick phrases too; the code does not say who blocked.

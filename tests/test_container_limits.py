@@ -145,3 +145,69 @@ def test_the_observability_agent_reads_the_host_without_its_root_or_capabilities
     assert "no-new-privileges:true" in alloy["security_opt"] and alloy["read_only"] is True
     config = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
     assert 'rootfs_path    = "/var/lib/alloy"' in config and "alloy_data:/var/lib/alloy" in alloy["volumes"]
+
+
+# Task 39.204 (external review 27.12): what the services the site stands on may take together on the 8 GB host (7745
+# MiB seen by the kernel); the rest is the kernel's, Docker's and sshd's. Raise it only with a bigger server.
+HOST_MEMORY_BUDGET_MB = 7 * 1024
+# The services the host's OOM killer picks first, so their caps stay out of the budget: the one-off jobs, then the
+# engine workers (their caps cover ENGINE_POOL_SIZE Stockfish processes a child, more than the host could give them all).
+ONE_OFF_JOBS = ("migrate", "puzzles", "data-refresh")
+ENGINE_WORKERS = ("worker", "worker-simulation")
+# The profiles that are on in production (COMPOSE_PROFILES in the server's .env): their services count in the budget.
+PRODUCTION_PROFILES = {"observability"}
+# The services that may connect to the database as the schema owner: migrations and the backups (and the drill).
+OWNER_SERVICES = {"migrate", "backup", "backup-restore"}
+
+
+def _default(value: str) -> str:
+    """The default of a "${NAME:-default}" setting, or the value itself."""
+    return value.split(":-")[1].rstrip("}") if ":-" in value else value
+
+
+def _site_services() -> list[str]:
+    return [name for name in LONG_RUNNING if set(SERVICES[name].get("profiles", ())) <= PRODUCTION_PROFILES
+            and name not in ENGINE_WORKERS]
+
+
+def test_the_services_the_site_stands_on_fit_the_host_together():
+    """Review 27.12 (39.204): the caps added up to 9.5 GB on an 8 GB host and nothing ordered the kernel's choice, so a
+    burst reached the host's OOM killer and it picked the API. The caps of the services the site stands on now fit the
+    host together; whatever else runs short is taken from the workers and jobs, killed first."""
+    services = _site_services()
+    assert {"db", "redis", "api", "web", "beat", "backup", "alloy"} <= set(services)
+    total = sum(_bytes(_default(str(SERVICES[name]["mem_limit"]))) for name in services) // 1024 ** 2
+    assert total <= HOST_MEMORY_BUDGET_MB, f"the site's caps take {total} MiB, the host budget is {HOST_MEMORY_BUDGET_MB}"
+
+
+def test_the_kernel_takes_the_jobs_then_the_engine_workers_never_the_site_first():
+    for name in ONE_OFF_JOBS:
+        assert SERVICES[name].get("mem_limit"), f"{name} has no memory limit"
+    jobs = min(SERVICES[name]["oom_score_adj"] for name in ONE_OFF_JOBS)
+    workers = [SERVICES[name]["oom_score_adj"] for name in ENGINE_WORKERS]
+    assert jobs > max(workers) and min(workers) > 0
+    for name in _site_services():
+        assert SERVICES[name].get("oom_score_adj", 0) <= 0, f"{name} would be picked before the workers"
+    assert SERVICES["db"]["oom_score_adj"] < SERVICES["api"]["oom_score_adj"] < 0
+
+
+def test_the_example_settings_keep_the_compose_defaults():
+    """A server .env is made from .env.example (scripts/deploy/make_env.py): a cap written there overrides the compose
+    default, so the two must agree, or a new server would run with other caps than the test above proves."""
+    example = dict(line.split("=", 1) for line in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+                   if line and not line.startswith("#") and "=" in line)
+    compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    for name, value in example.items():
+        if name.endswith("_MEM_LIMIT") or name == "REDIS_MAXMEMORY":
+            assert f"${{{name}:-{value}}}" in compose, f"{name}={value} in .env.example differs from the compose default"
+
+
+def test_only_migrations_and_backups_connect_as_the_schema_owner():
+    """Review 27.12 (39.204): the puzzle import and the data refresh parse outside dumps; as the schema owner a flaw there
+    could alter or drop tables. Every backend service but the migrations takes the application role."""
+    for name, spec in SERVICES.items():
+        if name in OWNER_SERVICES or spec.get("image") != "regence-backend:latest":
+            continue
+        env = spec.get("environment") or {}
+        assert env.get("POSTGRES_USER") == "${POSTGRES_APP_USER:-${POSTGRES_USER}}", f"{name} connects as the owner"
+        assert env.get("POSTGRES_PASSWORD") == "${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}", name

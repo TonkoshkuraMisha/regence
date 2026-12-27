@@ -25,6 +25,7 @@ from src.services.game_state import (
     next_timeout_deadline_ms,
     state_manager,
 )
+from tests.state_setup import set_state_fields
 from tests.test_ws_rate_limit import _CLOSE, QueueSocket, _run, _user
 
 API = "/api/v1/arenas"
@@ -55,7 +56,7 @@ def frozen_clock(monkeypatch) -> int:
 
 async def _rewind(game_id: int, now_ms: int, ms: int) -> None:
     """Shifts the last move of the game into the past: "ms have passed since then"."""
-    await state_manager.update_game_state(game_id, {"last_move_at": now_ms - ms})
+    await set_state_fields(game_id, {"last_move_at": now_ms - ms})
 
 
 # A slow connection the server has measured (task 35.9a): the quota rules below are about the quota, not about the cap
@@ -64,7 +65,7 @@ SLOW_LINK = {"white_rtt_ms": "2000", "black_rtt_ms": "2000"}
 
 
 async def _measured(game_id: int) -> None:
-    await state_manager.update_game_state(game_id, SLOW_LINK)
+    await set_state_fields(game_id, SLOW_LINK)
 
 
 # --- Lag quota -----------------------------------------------------------------------------------------------
@@ -98,7 +99,7 @@ async def test_move_gets_lag_back_and_quota_runs_out(frozen_clock):
     assert (second["lag_credit_ms"], second["black_time_ms"]) == (0, 59_000)
 
     # The game quota runs out: only its remainder is returned.
-    await state_manager.update_game_state(3301, {"white_lag_ms": LAG_PER_GAME_MS - 50})
+    await set_state_fields(3301, {"white_lag_ms": LAG_PER_GAME_MS - 50})
     await _rewind(3301, frozen_clock, 1000)
     third = await state_manager.process_atomic_move(3301, 11, "c3", "g1f3", client_elapsed_ms=0)
     assert third["lag_credit_ms"] == 50
@@ -121,7 +122,7 @@ async def test_late_move_is_saved_by_lag_but_not_without_it(frozen_clock):
         await state_manager.initialize_game(game_id=game_id, white_id=11, black_id=12, base_time_ms=60_000,
                                             increment_ms=0)
         # Past the first two plies: a flag before the first move is an abort since task 42.4, not a loss on time.
-        await state_manager.update_game_state(game_id, {"white_time_ms": 1000, "state_version": 2, **SLOW_LINK})
+        await set_state_fields(game_id, {"white_time_ms": 1000, "state_version": 2, **SLOW_LINK})
         await _rewind(game_id, frozen_clock, 1150)                              # the move arrived 150 ms after the flag
         res = await state_manager.process_atomic_move(game_id, 11, "c1", "e2e4", client_elapsed_ms=client_ms)
         assert res["status"] == outcome
@@ -146,7 +147,7 @@ async def test_a_late_first_move_on_a_short_clock_is_refused_over_the_socket(fro
 async def test_a_first_move_within_the_lag_quota_on_a_short_clock_is_accepted(frozen_clock):
     # A first move sent in time but arriving just after a 15 s clock keeps its lag credit, as before 42.4.
     await state_manager.initialize_game(game_id=3311, white_id=11, black_id=12, base_time_ms=15_000, increment_ms=0)
-    await state_manager.update_game_state(3311, SLOW_LINK)
+    await set_state_fields(3311, SLOW_LINK)
     await _rewind(3311, frozen_clock, 15_150)
     res = await state_manager.process_atomic_move(3311, 11, "c-lag", "e2e4", client_elapsed_ms=14_900)
     assert res["status"] == "success"
@@ -242,7 +243,7 @@ async def test_berserk_through_the_real_client_path(client, db_session, test_use
     # Black resigns after a real game (MIN_DECISIVE_PLIES half-moves - a shorter one brings no points, P2-14): the
     # berserker's win — 2 points and one more.
     line = "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3 f8c5 b1c3 d7d6"
-    await state_manager.update_game_state(game_id, {"moves_uci": line})
+    await set_state_fields(game_id, {"moves_uci": line})
     await _ws(black, [{"action": "resign", "game_id": game_id}])
     await db_session.refresh(record)
     assert (record.result, record.white_points, record.black_points) == ("1-0", 3, 0)

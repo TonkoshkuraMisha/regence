@@ -57,6 +57,22 @@ def test_pool_accounts_held_time_and_refusals(monkeypatch):
     assert sample("regence_engine_busy_total", "coach") == busy_before + 1
 
 
+async def test_the_daily_player_mark_always_carries_its_lifetime(monkeypatch):
+    """Redis key audit 27.12 (39.216): the lifetime was set only when the count grew, so a key whose EXPIRE was lost
+    after the day's last new player lived forever. A repeat mark now sets it again."""
+    import fakeredis
+
+    from src.db import redis as redis_module
+
+    fake = fakeredis.aioredis.FakeRedis()
+    monkeypatch.setattr(redis_module, "redis_client", fake)
+    key = observability._active_players_key()
+    await fake.pfadd(key, 7)                                   # marked, its EXPIRE lost
+    await observability.note_active_player(7)                  # not a new player today
+    assert 0 < await fake.ttl(key) <= observability.ACTIVE_PLAYERS_TTL_S
+    await fake.aclose()
+
+
 async def test_active_players_are_counted_once_per_day(client, token_user_1, token_user_2):
     for token in (token_user_1, token_user_1, token_user_2):
         assert client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200

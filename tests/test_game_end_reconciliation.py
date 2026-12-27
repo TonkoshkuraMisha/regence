@@ -16,6 +16,7 @@ from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services import game_state as game_state_module
 from src.services.game_state import GAME_DEADLINES_KEY, PENDING_FINISH_KEY, RECONCILE_GRACE_MS, state_manager
+from tests.state_setup import add_move_row, set_state_fields
 
 # How long a test waits for the background analysis publish (it ends as soon as the publish happens).
 PUBLISH_WAIT_S = 10
@@ -111,7 +112,7 @@ async def test_move_ending_the_game_registers_pending_finish(real_redis, session
     """A flag on a move finishes the game in the move transaction; it must also reach the registry."""
     game, white, _ = await _make_game(db_session)
     # Past the first two plies: a flag before the first move is an abort since task 42.4.
-    await state_manager.update_game_state(game.id, {"last_move_at": int(time.time() * 1000) - 200_000,
+    await set_state_fields(game.id, {"last_move_at": int(time.time() * 1000) - 200_000,
                                                     "state_version": 2})
 
     res = await state_manager.process_atomic_move(game.id, white.id, "cmd-1", "e2e4")
@@ -224,7 +225,7 @@ async def test_in_progress_game_without_deadline_gets_one_backfilled(real_redis,
 async def test_move_telemetry_survives_until_result_is_committed(real_redis, session_factory, db_session):
     """Telemetry is not deleted before the commit: after a failure the retry will not be left without moves."""
     game, _, _ = await _make_game(db_session)
-    await state_manager.save_move_telemetry(game.id, {"notation": "e2e4"})
+    await add_move_row(game.id, {"notation": "e2e4"})
 
     assert await state_manager.read_all_moves(game.id) == [{"notation": "e2e4"}]
     assert await state_manager.read_all_moves(game.id) == [{"notation": "e2e4"}]
@@ -303,4 +304,33 @@ async def test_a_redis_failure_after_the_commit_keeps_the_follow_up(real_redis, 
     assert updates["white_delta"] > 0
     assert (await _db_game(session_factory, game.id)).status == GameStatus.COMPLETED
     # The leftover stays in the registry, so the reconciliation retries the cleanup (review of #1008).
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is not None
+
+
+async def test_a_pending_finish_without_a_database_row_is_dropped_at_once(real_redis, session_factory, db_session,
+                                                                        caplog):
+    """Redis key audit 27.12 (39.216): an entry whose game has no row was "finished" again on every reconciliation pass,
+    re-sending game_over to both players forever. The first pass drops the entry, with an error; the state expires."""
+    ghost = 990_001
+    await set_state_fields(ghost, {"status": "completed", "result": "1-0", "termination": "resignation",
+                                   "white_id": "1", "black_id": "2", "ended_at": "1"})
+    await real_redis.zadd(PENDING_FINISH_KEY, {str(ghost): 1})
+    await state_manager.reconcile_unfinished_games(now_ms=_after_grace())
+    assert await real_redis.zscore(PENDING_FINISH_KEY, str(ghost)) is None
+    assert 0 < await real_redis.ttl(state_manager._get_key(ghost)) <= game_state_module.FINISHED_STATE_TTL_S
+    assert any("has no row in the database" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_pending_finish_whose_game_has_its_row_keeps_being_retried(real_redis, session_factory, db_session,
+                                                                         monkeypatch):
+    """The drop is only for a game with nowhere to write: a game with its row keeps its entry through failures."""
+    game, _, _ = await _make_game(db_session)
+    await state_manager.claim_game_end(game.id, "0-1", "resignation")
+
+    async def db_fails(game_id, manager=None):
+        raise RuntimeError("database briefly gone")
+
+    monkeypatch.setattr(state_manager, "_finish_pending_game", db_fails)
+    for _ in range(5):
+        await state_manager.reconcile_unfinished_games(now_ms=_after_grace())
     assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is not None

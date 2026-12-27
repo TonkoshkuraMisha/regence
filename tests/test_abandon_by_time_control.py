@@ -16,6 +16,7 @@ from src.services.game_state import (
     next_timeout_deadline_ms,
     opponent_gone_fields,
 )
+from tests.state_setup import set_state_fields
 
 MINUTE = 60_000
 NOW = 10_000_000_000
@@ -89,7 +90,7 @@ async def test_a_classical_disconnect_tells_the_opponent_ten_minutes_and_schedul
     await state_manager.initialize_game(game_id=4133, white_id=31, black_id=32, base_time_ms=1_800_000, increment_ms=10_000)
     now = int(time.time() * 1000)
     # Moves were made (no first-move deadline) and it is Black's move, so White's own clock is stopped.
-    await state_manager.update_game_state(4133, {"state_version": 5, "turn": "black", "last_move_at": now})
+    await set_state_fields(4133, {"state_version": 5, "turn": "black", "last_move_at": now})
 
     recorder = Recorder()
     await state_manager.handle_player_disconnect(31, recorder)

@@ -5,6 +5,7 @@ import time
 import pytest
 
 from src.services.game_state import state_manager
+from tests.state_setup import set_state_fields
 
 
 class DummyManager:
@@ -40,13 +41,13 @@ async def test_disconnect_and_reconnect_keeps_clock_running():
     )
     now_ms = int(time.time() * 1000)
     # White's move has been running for 5 seconds, 3 of which White was offline.
-    await state_manager.update_game_state(2, {"last_move_at": now_ms - 5000})
+    await set_state_fields(2, {"last_move_at": now_ms - 5000})
 
     dummy_manager = DummyManager()
     await state_manager.handle_player_disconnect(10, dummy_manager)
     state_after_dc = await state_manager.get_game_state(2)
     assert state_after_dc["white_disconnected"] == "true"
-    await state_manager.update_game_state(2, {"white_disconnect_started_at": now_ms - 3000})
+    await set_state_fields(2, {"white_disconnect_started_at": now_ms - 3000})
 
     await state_manager.handle_player_reconnect(10, dummy_manager)
 
