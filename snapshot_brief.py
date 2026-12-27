@@ -163,7 +163,8 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "frontend/src/services/__tests__/push*"]),
     "accounts": ("Sign-up, sign-in, sessions, two-factor, OAuth, mail, profile, settings, kid mode, account deletion", [
         "src/core/security.py", "src/services/auth*.py", "src/services/account*.py", "src/services/kid_*.py",
-        "src/services/two_factor*.py", "src/services/google_oauth.py", "src/services/registration.py",
+        "src/services/two_factor*.py", "src/services/google_oauth.py", "src/services/lichess_oauth.py",
+        "src/services/oauth_flow.py", "src/services/registration.py",
         "src/services/password_policy.py", "src/services/username_policy.py", "src/services/known_device.py",
         "src/services/email_links.py", "src/services/turnstile.py", "src/services/legal.py",
         "src/services/onboarding.py", "src/services/mail*.py", "src/services/avatars.py",
@@ -178,6 +179,7 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "frontend/src/components/GuestNotice.tsx", "frontend/src/components/AvatarPicker.tsx",
         "frontend/src/components/Settings.tsx", "frontend/src/components/settings/*",
     ], ["tests/test_auth*", "tests/test_account*", "tests/test_kid*", "tests/test_two_factor*", "tests/test_google_oauth*",
+        "tests/test_lichess_oauth*",
         "tests/test_profile*", "tests/test_security*", "tests/test_password*", "tests/test_username*",
         "tests/test_signup*", "tests/test_email_links*", "tests/test_turnstile*", "tests/test_legal*",
         "tests/test_onboarding*", "tests/test_mail*", "tests/test_avatars*", "tests/test_player_kinds*",

@@ -852,6 +852,15 @@ For each section: what it does → files → where the data comes from → how i
   password), and a link by the address is made under the player's row; taking the address back is what closes an
   intruder's Google for good. Off while
   `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET` are empty (`/beta/config` says `google_sign_in`).
+- **Sign-in with Lichess** (task 55.2; `lichess_oauth.py`, the part shared with Google `oauth_flow.py`, the same routes
+  and table, `/auth/oauth/{provider}/...`; client the same files plus the "Continue with Lichess" button in
+  `AuthModal.tsx`; mini-spec - `docs/RESEARCH.md`, "Sign-in with Lichess: mini-spec"). OAuth2 code flow with PKCE and
+  no scope: the token gives the Lichess `id` (the identity's subject) and is revoked at once, never stored. A known
+  identity signs in; otherwise the same sign-up form (no e-mail). There is no link by e-mail: the signed-in owner links
+  Lichess from the settings (`POST /auth/oauth/lichess/link`), and the callback links under the player's row only while
+  `token_version` is unchanged. One Lichess account per player (unique keys); unlinking keeps another way in (a
+  confirmed address or another provider); a change of the sign-in secrets unlinks every provider. A 429 pauses the
+  start for a minute (`oauth_busy`). Off until `LICHESS_OAUTH_ENABLED` (`/beta/config` says `lichess_sign_in`).
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told

@@ -24,7 +24,7 @@ import {renderUiMessage, uiMessage} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {setToken} from '../services/authToken';
 import {betaApi} from '../services/beta';
-import {googleStartUrl} from '../services/oauth';
+import {googleStartUrl, providerStartUrl} from '../services/oauth';
 import {ConsentFields, EMPTY_CONSENT, consentBody} from './auth/ConsentFields';
 import type {ConsentState} from './auth/ConsentFields';
 import {pushFailure, quietFailure, showFailure} from '../services/failures';
@@ -54,6 +54,8 @@ interface AuthModalProps {
     notice?: UiMessage | null;
     /** The Google sign-in is set up on the site (task 23.4, the site config): show "Continue with Google". */
     googleSignIn?: boolean;
+    /** The Lichess sign-in is switched on (task 55.2, the site config): show "Continue with Lichess". */
+    lichessSignIn?: boolean;
     /** The Turnstile site key (task 41.2, the site config): registration shows the bot check and sends its token. */
     turnstileSiteKey?: string | null;
 }
@@ -63,7 +65,7 @@ interface AuthModalProps {
  * reset is POST /account/password-reset; after registration a welcome is shown, and sign-in is done at once.
  */
 export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode, notice, googleSignIn = false,
-                                      turnstileSiteKey = null}: AuthModalProps) {
+                                      lichessSignIn = false, turnstileSiteKey = null}: AuthModalProps) {
     const {t, tp, language} = useI18n();
     // Keyboard focus inside the dialog, back to the opener on close (task 48.8).
     const dialog = useRef<HTMLDivElement>(null);
@@ -442,6 +444,15 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                             <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.2-5.6c-2 1.4-4.7 2.3-8.7 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/>
                         </svg>
                         {t('auth.google.button')}
+                    </a>
+                )}
+
+                {!welcome && !forgot && lichessSignIn && (
+                    // A text button: no provider logo is drawn or copied here (task 55.1, content rules).
+                    <a href={providerStartUrl('lichess', window.location.pathname + window.location.search)}
+                       data-testid="auth-lichess"
+                       className="mt-3 flex items-center justify-center gap-2 py-2.5 rounded bg-neutral-800 text-white font-sans font-medium text-sm border border-neutral-500 hover:bg-neutral-700">
+                        {t('auth.lichess.button')}
                     </a>
                 )}
 

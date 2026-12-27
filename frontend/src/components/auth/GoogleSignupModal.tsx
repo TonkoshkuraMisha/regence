@@ -1,7 +1,7 @@
-// Finishing a sign-up with Google (task 23.4): the server's callback sent a new player to /?oauth_signup=<token>. The
-// window shows Google's e-mail, asks for a name (the Google name is suggested), the age and the consent (ConsentFields)
-// and an invite code while registration is closed - the same rules as a password registration - and signs the player in.
-// Data: services/oauth.ts.
+// Finishing a sign-up with a provider - Google (task 23.4) or Lichess (task 55.2): the server's callback sent a new
+// player to /?oauth_signup=<token>&oauth_provider=<provider>. The window shows Google's e-mail (Lichess gives none), asks
+// for a name (the provider's name is suggested), the age and the consent (ConsentFields) and an invite code while
+// registration is closed - the same rules as a password registration - and signs the player in. Data: services/oauth.ts.
 
 import {useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
@@ -11,11 +11,14 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {setToken} from '../../services/authToken';
 import {oauthApi} from '../../services/oauth';
+import type {SignInProvider} from '../../services/oauth';
 import {ConsentFields, EMPTY_CONSENT, consentBody} from './ConsentFields';
 import type {ConsentState} from './ConsentFields';
 
 interface Props {
     token: string;
+    /** Whose sign-up it is; Google when not given. */
+    provider?: SignInProvider;
     inviteOnly: boolean;
     onDone: (accessToken: string, next: string) => void;
     onClose: () => void;
@@ -23,7 +26,7 @@ interface Props {
 
 const FIELD = 'field w-full py-2';
 
-export function GoogleSignupModal({token, inviteOnly, onDone, onClose}: Props) {
+export function GoogleSignupModal({token, provider = 'google', inviteOnly, onDone, onClose}: Props) {
     const {t} = useI18n();
     const [email, setEmail] = useState<string | null>(null);
     const [username, setUsername] = useState('');
@@ -33,11 +36,11 @@ export function GoogleSignupModal({token, inviteOnly, onDone, onClose}: Props) {
     const [busy, setBusy] = useState(false);
 
     useEffect(() => {
-        oauthApi.signupInfo(token).then((info) => {
+        oauthApi.signupInfo(token, provider).then((info) => {
             setEmail(info.email);
             setUsername((current) => current || info.username);
         }, (err) => setError(errorMessage(err, 'common.networkError')));
-    }, [token]);
+    }, [token, provider]);
 
     const submit = async (event: FormEvent) => {
         event.preventDefault();
@@ -46,7 +49,7 @@ export function GoogleSignupModal({token, inviteOnly, onDone, onClose}: Props) {
         try {
             const result = await oauthApi.completeSignup({
                 token, username, ...consentBody(consent), ...(inviteOnly && invite.trim() ? {invite_code: invite.trim()} : {}),
-            });
+            }, provider);
             setToken(result.access_token);
             onDone(result.access_token, result.next);
         } catch (err) {

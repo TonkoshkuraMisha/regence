@@ -1084,6 +1084,19 @@ client. The secret stays in `.env` only. Rules: a known Google account signs in;
 player's confirmed e-mail is linked to that player; otherwise the player picks a name and accepts the terms like a
 password registration (an invite code too while registration is closed).
 
+### Sign-in with Lichess (task 55.2)
+
+Lichess needs no registered client and no secret. `LICHESS_OAUTH_ENABLED=true` in `.env` shows the "Continue with
+Lichess" button and the link in the settings after the next deploy (`LICHESS_OAUTH_CLIENT_ID` defaults to `regence`).
+The callback is `PUBLIC_BASE_URL/api/v1/auth/oauth/lichess/callback`; in development set `PUBLIC_BASE_URL` to the API's
+address or use the fake (`LICHESS_OAUTH_URL`). Switching it off again hides the button; the players whose only way in
+is Lichess (no address, no other provider) should first be asked to add an address:
+
+    docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
+      "SELECT u.username FROM users u JOIN oauth_identities i ON i.user_id = u.id AND i.provider = 'lichess'
+       WHERE u.email IS NULL AND NOT EXISTS (SELECT 1 FROM oauth_identities o WHERE o.user_id = u.id
+       AND o.provider <> 'lichess')"
+
 ## 9. Utility scripts
 
 The owner's account scripts - `make_moderator.py`, `reset_two_factor.py`, `reset_guardian_code.py`, `verify_coach.py` -
