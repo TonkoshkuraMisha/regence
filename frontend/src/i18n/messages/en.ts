@@ -528,6 +528,10 @@ export const en = {
         kidForgotSent: 'The letter went to {email}. The link works for an hour.',
         kidForgotFailed: 'Could not send the letter',
     },
+    operator: {
+        title: 'Who runs regence',
+        body: 'regence is a non-commercial personal project of a private individual in Ukraine. Questions, complaints, privacy requests and notices from the authorities go to one address:',
+    },
     help: {
         title: 'Help',
         intro: 'Answers to the questions players ask most often. Something else? Use “Report a problem” - it reaches the team.',

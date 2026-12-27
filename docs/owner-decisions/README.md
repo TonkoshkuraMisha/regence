@@ -63,9 +63,9 @@
 
 | Поле | Де використовується |
 |---|---|
-| `{{OPERATOR_NAME}}`, `{{OPERATOR_ADDRESS}}`, `{{CONTACT_EMAIL}}` | Умови, політика, лист до 64 Squares |
+| ~~`{{OPERATOR_NAME}}`, `{{OPERATOR_ADDRESS}}`, `{{CONTACT_EMAIL}}`~~ — заповнено 27.12 (розділ 28): приватна особа, Україна, `support@regence.club` | Умови, політика, лист до 64 Squares |
 | `{{COPYRIGHT_HOLDER}}` | `LICENSE` |
-| `{{GOVERNING_LAW_COUNTRY}}` | Умови, п. 14 |
+| ~~`{{GOVERNING_LAW_COUNTRY}}`~~ — заповнено 27.12: Україна | Умови, п. 14 |
 | `{{DONATION_CHANNELS}}`, `{{DONATION_PLATFORM}}`, `{{REFUND_RULE_FOR_DONATIONS}}`, `{{DONATION_RECORDS_RETENTION}}` | Умови, п. 9; політика (донати замість тарифів, 28.11) |
 | `{{LIABILITY_CAP}}`, `{{LOG_RETENTION}}`, `{{BACKUP_PROVIDER}}`, `{{BACKUP_COUNTRY}}` | Умови, політика — пропозиції в `legal/README.md` |
 | `{{HOSTING_PROVIDER}}`, `{{HOSTING_COUNTRY}}`, `{{EMAIL_PROVIDER}}`, `{{EMAIL_COUNTRY}}` | Політика, п. 4 |

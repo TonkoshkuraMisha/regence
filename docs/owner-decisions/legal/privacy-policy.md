@@ -8,8 +8,8 @@
 
 ## 1. Who is responsible
 
-The controller of your personal data is **{{OPERATOR_NAME}}**, {{OPERATOR_ADDRESS}} (“we”). Contact for privacy
-questions and for exercising your rights: **{{CONTACT_EMAIL}}**. {{EU_UK_REPRESENTATIVE_IF_REQUIRED}}
+The controller of your personal data is **a private individual (regence is a non-commercial personal project)**, Ukraine (“we”). Contact for privacy
+questions and for exercising your rights: **support@regence.club**. {{EU_UK_REPRESENTATIVE_IF_REQUIRED}}
 
 ## 2. What we collect and why
 
@@ -78,7 +78,7 @@ reviews it, and you can appeal. Automatic text filters only hold or mark message
 You may at any time: see and **download** your data and **delete** your account (Settings → My data); correct data in
 your profile; ask us to restrict or stop processing based on legitimate interest; withdraw consent you gave (for
 e-mail, country, daily import and the sponsor link, in Settings or by writing to us); ask for a copy in a
-machine-readable form (portability). Write to `{{CONTACT_EMAIL}}`; we answer within one month. You may complain to a
+machine-readable form (portability). Write to `support@regence.club`; we answer within one month. You may complain to a
 supervisory authority: in the EU, the authority of your country; in the UK, the ICO; in Ukraine, the Ukrainian
 Parliament Commissioner for Human Rights.
 
@@ -96,7 +96,7 @@ You must be **16 or older** to register on your own. A child under 16 may use th
 guardian registers the account and gives consent; such an account works in **kid mode** (no free-text chat, no private
 messages, no feed, no room chat), and only the guardian code turns it off. We collect from a child no more than from
 any player (no date of birth and no photo are asked). If we learn that a child registered without a guardian, we switch
-the account to kid mode or delete it. Guardians may ask for the child's data or its deletion at `{{CONTACT_EMAIL}}`.
+the account to kid mode or delete it. Guardians may ask for the child's data or its deletion at `support@regence.club`.
 
 ## 8. Security
 
@@ -112,4 +112,4 @@ When we change this Policy in substance we publish a new version date and tell r
 
 ## 10. Contact
 
-{{OPERATOR_NAME}} · {{OPERATOR_ADDRESS}} · {{CONTACT_EMAIL}}
+a private individual (regence is a non-commercial personal project) · Ukraine · support@regence.club
