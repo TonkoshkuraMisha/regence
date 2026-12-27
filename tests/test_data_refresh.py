@@ -148,7 +148,8 @@ async def test_a_damaged_download_is_never_imported_and_is_tried_again(lichess, 
     lichess.listed["lichess_db_puzzle.csv.zst"] = "0" * 64  # the list and the file disagree
     assert await data_refresh.refresh(table, now=MONTH_1, free_bytes=PLENTY) == {"puzzles": "checksum_mismatch"}
     assert seen == [] and lichess.alerts == [("puzzles", "checksum_mismatch")]
-    assert sorted(os.listdir(settings.DATA_REFRESH_DIR)) == sorted([data_refresh.STATE_NAME] + _lock_files())  # no partial file
+    # no partial file
+    assert sorted(os.listdir(settings.DATA_REFRESH_DIR)) == sorted([data_refresh.STATE_NAME] + _lock_files())
     state = data_refresh.read_state()["puzzles"]
     assert state["last_error"] == "checksum_mismatch" and "sha256" not in state
     # Fixed upstream: the next check imports it.
