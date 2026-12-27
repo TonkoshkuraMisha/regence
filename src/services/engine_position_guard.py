@@ -6,9 +6,15 @@ position open - the least ban that closes the obvious hole, a move of one's own 
 Pure rules, no database or network (src/api/fair_play.py reads the player's games and calls these):
 * position_key - the placement of the pieces. The side to move, the castling rights, the en passant square and the
   move counters do not count: a request that changes only one of them asks the engine about the same position (the
-  independent review of 48.37 found such a request passing a stricter key), and hardly any other position shares a
-  game's exact placement.
-* positions_match - whether a request's body asks about one of the player's positions (CPU work: run in a thread).
+  independent review of 48.37 found such a request passing a stricter key).
+* book_position_keys - the opening book: the start and every position along every line of the openings table
+  (src/services/openings.py). A game standing in one of them locks nothing (task 39.193, owner decision 27.12.2026):
+  a new correspondence game or simul board waits days at the start, and the ordinary openings are shared by countless
+  games, so locking them took the bot's first move, the opening explorer and every engine route from the player
+  everywhere - while what the engine says about them is in any opening reference. Off the book a game's exact
+  placement is hardly shared by another position.
+* positions_match - whether a request's body asks about one of the player's positions off the book (CPU work: run in a
+  thread).
 * POSITIONS_OF_ROUTE - for each engine route, keyed by its path template, how to read from the request's JSON body the
   position(s) the engine would work on: a FEN, moves from the standard start, moves from a start FEN, or a Fischer
   setup with moves (where the bot moves after the player's move too). A new engine route gets an entry here; a route
@@ -24,6 +30,7 @@ candidate move are open, as any other position is.
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable, Iterable
 
 import chess
@@ -32,6 +39,7 @@ from starlette.routing import compile_path
 
 from src.core.types import JsonObject
 from src.services import chess960 as c960
+from src.services import openings
 from src.services.analysis_service import _replay_moves
 from src.services.game_engine import board_from_fen, board_from_start_fen
 
@@ -46,6 +54,50 @@ MAX_GUARD_MOVES = 1000
 def position_key(board: chess.Board) -> str:
     """The position the guard compares: the placement of the pieces (see the module description)."""
     return board.board_fen()
+
+
+# The openings table's lines as a tree of their moves: each move leads to the lines that continue it.
+type _LineTree = dict[str, _LineTree]
+
+
+_book: frozenset[str] | None = None
+# One build per process: right after a deploy many players' first engine requests arrive together, and each building the
+# book in its own worker thread would hold the GIL that much longer (the independent review of 39.193).
+_book_lock = threading.Lock()
+
+
+def book_position_keys() -> frozenset[str]:
+    """The keys of the opening book: the start and every position along every line of the openings table (7,980
+    placements from 3,865 lines on 27.12.2026). Built once per process, under _book_lock; the first call is CPU work like
+    the rest of the guard and runs in its worker thread (positions_match)."""
+    global _book
+    if _book is None:
+        with _book_lock:
+            if _book is None:
+                _book = _build_book()
+    return _book
+
+
+def _build_book() -> frozenset[str]:
+    """The book from a tree of the table lines' shared beginnings, so each position is replayed once (about 8,000
+    moves, a few tenths of a second)."""
+    tree: _LineTree = {}
+    for line in openings.lines().values():
+        node = tree
+        for uci in line.moves:
+            node = node.setdefault(uci, {})
+    board = chess.Board()
+    keys = {position_key(board)}
+
+    def walk(node: _LineTree) -> None:
+        for uci, child in node.items():
+            board.push(chess.Move.from_uci(uci))   # the table's own lines: legal, checked by its build and its tests
+            keys.add(position_key(board))
+            walk(child)
+            board.pop()
+
+    walk(tree)
+    return frozenset(keys)
 
 
 def key_of_fen(fen: str) -> str | None:
@@ -155,11 +207,14 @@ def request_position_keys(route: str, body: object) -> set[str]:
 
 
 def positions_match(route: str, raw_body: bytes, playing_fens: Iterable[str]) -> bool:
-    """Whether the request body on `route` asks about one of the player's positions (their games' stored FENs). A body
-    that is not JSON matches nothing: the route's own validation answers it."""
+    """Whether the request body on `route` asks about one of the player's positions (their games' stored FENs) that is
+    off the book (book_position_keys: a game in a book position locks nothing). A body that is not JSON matches nothing:
+    the route's own validation answers it."""
     try:
         body = json.loads(raw_body or b"null")
     except ValueError:
         return False
-    playing = {key for key in (key_of_fen(fen) for fen in playing_fens) if key is not None}
+    playing = {key for key in (key_of_fen(fen) for fen in playing_fens) if key is not None} - book_position_keys()
+    if not playing:
+        return False
     return bool(playing & request_position_keys(route, body))

@@ -23,7 +23,9 @@ Ladder and tournament games with bots are noted separately - in their sessions (
 What is checked:
 * a request with the token of a player who has a game in progress - refusal (409);
 * a request with a token about the current position of a correspondence game or a simul board the player is playing -
-  refusal (409, engine_locked_correspondence; owner decision of 26.12.2026, task 48.37). Every other position stays open:
+  refusal (409, engine_locked_correspondence; owner decision of 26.12.2026, task 48.37), unless that position is in the
+  opening book (the start or a position of the openings table: task 39.193, owner decision of 27.12.2026). Every other
+  position stays open:
   the positions a route works on are read from its body by src/services/engine_position_guard.py, the player's
   positions from correspondence_games (services/correspondence.active_positions) - one indexed read, only for a
   request with a token, and the body is replayed only when the player has such a game. A request without a token is
@@ -255,7 +257,8 @@ async def _guard(request: Request, db: AsyncSession) -> None:
 async def _forbid_correspondence_position(request: Request, db: AsyncSession, requester_id: int) -> None:
     """
     409 engine_locked_correspondence when the request asks about the current position of a correspondence game or a
-    simul board the requester is playing (task 48.37). Only routes of POSITIONS_OF_ROUTE are checked; the player's
+    simul board the requester is playing (task 48.37), unless that position is in the opening book (task 39.193).
+    Only routes of POSITIONS_OF_ROUTE are checked; the player's
     positions are read then - most players have none, and the body is not even parsed; the body is parsed and replayed
     in a worker thread (CPU work, up to a few hundred moves). The body was already read by FastAPI for the route's
     model: request.body() returns its cached bytes. A database failure here refuses with engine_check_unavailable
