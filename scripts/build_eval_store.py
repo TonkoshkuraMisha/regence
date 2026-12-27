@@ -69,7 +69,7 @@ def record_of(line: str, min_depth: int) -> bytes | None:
         mate = None if line_.get("mate") is None else int(line_["mate"])
         cp = (CP_LIMIT if mate > 0 else -CP_LIMIT) if mate is not None else int(line_["cp"])
         depth = int(best["depth"])
-    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):  # Infinity parses as JSON
         return None
     return pack_record(position_key(board), cp, mate, depth, move)
 

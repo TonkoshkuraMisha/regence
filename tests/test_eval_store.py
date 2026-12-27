@@ -278,7 +278,7 @@ def test_a_rebuild_replaces_the_file_whole_and_a_mapped_reader_keeps_the_old_one
 
 
 @pytest.mark.parametrize("pv", [{"line": "e2e4"}, {"mate": "soon", "line": "e2e4"}, {"cp": None, "line": "e2e4"},
-                                {"cp": 10, "line": ""}])
+                                {"cp": float("inf"), "line": "e2e4"}])
 def test_a_line_with_a_broken_variation_is_skipped_not_fatal(tmp_path, pv):
     """Cold audit 27.12 (task 39.198): one such line used to end a build of hours with a KeyError."""
     good = _line(ITALIAN, (40, {"cp": 15, "line": "e1g1"}))
