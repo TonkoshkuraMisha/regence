@@ -74,3 +74,15 @@ async def test_the_next_run_takes_the_new_subscription_first(db_session, test_us
 async def test_a_name_lichess_would_not_give_is_not_subscribed(db_session, test_user_1):
     assert await game_import_schedule.subscribe_verified(db_session, test_user_1, "lichess", "not a name") is False
     assert await _subscriptions(db_session) == []
+
+
+async def test_a_lichess_sign_up_is_counted_for_the_owners_funnel(client, lichess, db_session):  # noqa: F811
+    """Task 55.4: the sign-up writes its method beside the registration, with the account."""
+    from src.models.product_event import ProductEvent
+    from src.services import product_metrics
+
+    token = _query(_callback(client, _start(client)))["oauth_signup"][0]
+    assert client.post(f"{API}/lichess/signup", json={"token": token, "username": "rider",
+                                                       "accept_terms": True}).status_code == 200
+    kinds = set((await db_session.execute(select(ProductEvent.kind))).scalars())
+    assert {product_metrics.REGISTERED, product_metrics.SIGNED_UP_LICHESS} <= kinds

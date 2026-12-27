@@ -55,6 +55,13 @@ def render(report: Report) -> str:
              "tournament_created": "tournament"}
     for kind, count in report.reached.items():
         lines.append(f"  {names.get(kind, kind):<8} {count:>6}  {_share(count, report.total_users)}")
+    # Task 55.4: does a sign-up method bring players who play and come back.
+    lines.append("")
+    lines.append(f"By sign-up method (played or solved; came back on day {data['return_day']}):")
+    for method, funnel in data["methods"].items():
+        returned, could = funnel["returned"]
+        lines.append(f"  {method:<9}{funnel['registered']:>6}  played/solved {_share(funnel['engaged'], funnel['registered'])}"
+                     f"  day {data['return_day']} {_share(returned, could)} of {could}")
     return "\n".join(lines)
 
 

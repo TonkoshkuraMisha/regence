@@ -33,6 +33,7 @@ from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.oauth import OAuthIdentity
 from src.models.user import User
+from src.services import product_metrics
 
 # The path the flow cookies (state, sign-up token) are sent to: the sign-in routes only.
 COOKIE_PATH = "/api/v1/auth/oauth"
@@ -164,6 +165,8 @@ async def link(db: AsyncSession, user: User, provider: str, subject: str) -> Non
     except IntegrityError:
         await db.rollback()
         raise refusal("oauth_already_registered", provider) from None
+    # How this player arrived, for the owner's funnel by sign-up method (task 55.4); saved with the account.
+    await product_metrics.record_event(db, user.id, product_metrics.SIGN_UP_KINDS[provider])
 
 
 async def forget_identities(db: AsyncSession, user_id: int) -> None:
