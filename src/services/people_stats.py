@@ -1,5 +1,6 @@
 """
-"What people play" statistics from the Lichess open database (task 54.6, stage 1: measure one month).
+"What people play" statistics from the Lichess open database (task 54.6, stage 1: measure one month; task 54.7: the
+same for Chess960 games).
 
 Raw games are never stored. Each game of a monthly dump of rated standard games (database.lichess.org, CC0 1.0) adds
 one count to every (position, move) it played in its first MAX_PLY plies, split by the players' rating band and the
@@ -10,6 +11,11 @@ This module holds the pure rules (no files, network or database): which games co
 counts, and how big the aggregate would be once rare moves are dropped. The stage-1 measurement reads a dump with
 scripts/measure_people_stats.py; its figures are in docs/RESEARCH.md ("What people play: one month measured"). Stage 2
 (all 8.4 billion games) waits for the owner's yes (decisions, section 27).
+
+Chess960 (task 54.7): a game of the Chess960 dump starts from its own position (its FEN header), so the same counts
+form one tree per start position, all in one table: a Zobrist key already tells start positions apart, and
+python-chess's Polyglot key reads a Chess960 board's castling rights by side (kingside, queenside), wherever its rooks
+stand.
 
 Sampling: a measurement of millions of games may keep only the positions whose key is divisible by `sample` (the
 Zobrist key's bits are uniform, so that is a uniform 1-in-`sample` choice of positions); every count of a kept
@@ -48,6 +54,8 @@ RESULTS = {"1-0": 0, "1/2-1/2": 1, "0-1": 2}
 RESULT_BITS = 24
 # Endings that say nothing about the moves: a game abandoned before it started or ended for a rules infraction.
 SKIPPED_ENDS = frozenset({"Abandoned", "Rules infraction"})
+# The variants the aggregate is built for (task 54.7): the dump's Variant header (no header means standard).
+VARIANTS = ("Standard", "Chess960")
 # A Lichess engine account playing through the bot API: its moves are not people's.
 BOT_TITLE = "BOT"
 # The depth caps and the smallest game counts per (position, move) the size report is given for: the owner's choice of
@@ -74,12 +82,13 @@ class GameCell:
     result: int
 
 
-def game_cell(headers: Mapping[str, str]) -> GameCell | None:
+def game_cell(headers: Mapping[str, str], variant: str = "Standard") -> GameCell | None:
     """
-    The band, speed and result of a dump game from its PGN headers, or None when the game does not count: a variant, a
-    game without both ratings, a clock or a result, an abandoned game or a rules infraction, or a BOT account's game.
+    The band, speed and result of a dump game from its PGN headers, or None when the game does not count: another
+    variant than `variant`, a game without both ratings, a clock or a result, an abandoned game or a rules infraction,
+    or a BOT account's game.
     """
-    if headers.get("Variant", "Standard") != "Standard" or headers.get("Termination") in SKIPPED_ENDS:
+    if headers.get("Variant", "Standard") != variant or headers.get("Termination") in SKIPPED_ENDS:
         return None
     if BOT_TITLE in (headers.get("WhiteTitle"), headers.get("BlackTitle")):
         return None
@@ -93,6 +102,20 @@ def game_cell(headers: Mapping[str, str]) -> GameCell | None:
         return None
     speed = SPEEDS.index(classify_time_control(base * 1000, increment * 1000))
     return GameCell(band=bisect.bisect_right(BAND_EDGES, mean), speed=speed, result=result)
+
+
+def start_board(headers: Mapping[str, str], variant: str = "Standard") -> chess.Board | None:
+    """
+    The board a game starts from: the standard start, or for Chess960 the position of its FEN header (None if the
+    header is missing or not a legal Chess960 start).
+    """
+    if variant != "Chess960":
+        return chess.Board()
+    try:
+        board = chess.Board(headers["FEN"], chess960=True)
+    except (KeyError, ValueError):
+        return None
+    return board if board.is_valid() and board.ply() == 0 and not board.move_stack else None
 
 
 def movetext_sans(movetext: str, limit: int = MAX_PLY) -> list[str]:
@@ -127,13 +150,14 @@ def unpack_results(value: int) -> tuple[int, int, int]:
 
 
 def count_game(sans: Iterable[str], cell: GameCell, counts: dict[int, int], plies: dict[int, int],
-               sample: int = 1) -> int:
+               sample: int = 1, board: chess.Board | None = None) -> int:
     """
     Adds one game to `counts` (packed cell key -> packed results) and records each position's ply in `plies` (the first
-    ply it was seen at), for the positions the sample keeps (module docstring). Stops at the first move that is not
-    legal (a damaged movetext). Returns the plies played.
+    ply it was seen at), for the positions the sample keeps (module docstring). The game starts from `board` (a Chess960
+    start, start_board) or the standard start; the board is played on. Stops at the first move that is not legal (a
+    damaged movetext). Returns the plies played.
     """
-    board = chess.Board()
+    board = board if board is not None else chess.Board()
     one = 1 << cell.result * RESULT_BITS
     ply = 0
     for san in sans:

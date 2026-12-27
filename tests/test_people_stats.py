@@ -97,3 +97,50 @@ def test_a_sample_keeps_whole_positions_and_scales_the_totals():
     assert kept == {key: value for key, value in full.items() if people_stats.unpack_key(key)[0] % 2 == 0}
     report = people_stats.size_report(kept, kept_plies, sample=2)
     assert report["positions"] == 2 * len(kept_plies) and report["cells"] == 2 * len(kept)
+
+
+CHESS960 = {**HEADERS, "Variant": "Chess960", "FEN": "qnrbbknr/pppppppp/8/8/8/8/PPPPPPPP/QNRBBKNR w KQkq - 0 1"}
+
+
+def test_a_chess960_game_counts_only_for_the_chess960_aggregate_and_starts_from_its_fen():
+    assert people_stats.game_cell(CHESS960) is None
+    assert people_stats.game_cell(CHESS960, "Chess960") == GameCell(band=1, speed=1, result=0)
+    assert people_stats.game_cell(HEADERS, "Chess960") is None
+    board = people_stats.start_board(CHESS960, "Chess960")
+    assert board is not None and board.chess960 and board.fen() == CHESS960["FEN"]
+    assert people_stats.start_board(HEADERS, "Standard") == chess.Board()
+
+
+@pytest.mark.parametrize("fen", [None, "not a fen", "8/8/8/8/8/8/8/8 w - - 0 1",
+                                 "qnrbbknr/pppppppp/8/8/4P3/8/PPPP1PPP/QNRBBKNR b KQkq - 0 1"])
+def test_a_chess960_game_without_a_legal_start_does_not_count(fen):
+    headers = {key: value for key, value in CHESS960.items() if key != "FEN"}
+    if fen is not None:
+        headers["FEN"] = fen
+    assert people_stats.start_board(headers, "Chess960") is None
+
+
+def test_chess960_castling_rights_away_from_the_corners_keep_positions_apart():
+    with_rights = chess.Board("1r2k1r1/8/8/8/8/8/8/1R2K1R1 w GBgb - 0 1", chess960=True)
+    without = chess.Board("1r2k1r1/8/8/8/8/8/8/1R2K1R1 w - - 0 1", chess960=True)
+    assert chess.polyglot.zobrist_hash(with_rights) != chess.polyglot.zobrist_hash(without)
+
+
+def test_a_chess960_game_is_played_from_its_start_with_its_own_castling():
+    board = people_stats.start_board({**CHESS960, "FEN": "rk2r3/pppppppp/8/8/8/8/PPPPPPPP/RK2R3 w EAea - 0 1"}, "Chess960")
+    assert board is not None
+    counts: dict[int, int] = {}
+    plies: dict[int, int] = {}
+    assert people_stats.count_game(["O-O", "O-O-O"], GameCell(0, 0, 1), counts, plies, board=board) == 2
+    assert len(counts) == 2 and min(plies.values()) == 0
+
+
+def test_the_reader_counts_a_chess960_batch_from_each_game_s_start():
+    game = ('[Event "Rated Chess960 game"]\n[Result "0-1"]\n[WhiteElo "1500"]\n[BlackElo "1500"]\n'
+            '[TimeControl "180+0"]\n[Termination "Normal"]\n'
+            '[FEN "qnrbbknr/pppppppp/8/8/8/8/PPPPPPPP/QNRBBKNR w KQkq - 0 1"]\n[SetUp "1"]\n[Variant "Chess960"]\n\n'
+            '1. c4 { [%clk 0:03:00] } 1... h5 2. b4 Nf6 0-1\n')
+    standard = game.replace('[Variant "Chess960"]', '[Variant "Standard"]')
+    counts, plies, counted, skipped = count_batch(("\n" + game + "\n" + standard).encode(), 1, "Chess960")
+    assert (counted, skipped) == (1, 1)
+    assert len(counts) == 4 and sorted(plies.values()) == [0, 1, 2, 3]
