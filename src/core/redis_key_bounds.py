@@ -18,15 +18,9 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/api/fair_play.py: remember_player_ip: zadd: key':
         ('TTL PLAYER_IP_TTL_S (12 h) in the same MULTI; members older than 12 h pruned on each write',
          'one per IP a player opened a game socket from; members = accounts seen at that IP in 12 h'),
-    'src/api/rate_limit.py: _count_in_window: incr: key':
-        ('TTL window+1 (SET NX EX before INCR)',
+    'src/api/rate_limit.py: _step_in_window: incrby: key':
+        ('TTL window+1 (EXPIRE NX in the same MULTI)',
          'one per (scope, identity, window); identities behind per-IP/per-user limits; IDENTITY_KEY_MAX caps key size'),
-    'src/api/rate_limit.py: _count_in_window: set: key':
-        ('TTL window+1 (SET NX EX)',
-         'one per (scope, identity, window); same key as the INCR'),
-    'src/api/rate_limit.py: _give_back: set: self._key':
-        ('TTL window+1 (SET NX EX before DECR)',
-         "the guard's own key (scope, identity, window); no new identity"),
     'src/core/observability.py: note_active_player: pfadd: key':
         ('TTL ACTIVE_PLAYERS_TTL_S (3 days), EXPIRE only when PFADD changed the HLL (separate call)',
          'one HLL per UTC day, <=12 KB'),
@@ -177,6 +171,9 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     "src/services/game_state.py: initialize_game: sadd: 'active_games'":
         ("fixed key; member srem'd by clear_game_state, abort_game, _check_game_timeout",
          'one member per in_progress game'),
+    "src/services/game_state.py: reconcile_unfinished_games: set: f'user:{uid}:current_game'":
+        ('no TTL; delete_if_equal at game end (forget_current_game); stale link dropped by get_active_game_id',
+         'one per player of a running game'),
     "src/services/game_state.py: initialize_game: set: f'user:{black_id}:current_game'":
         ('no TTL; delete_if_equal at game end (forget_current_game); stale link dropped by get_active_game_id',
          'one key per user, overwritten by the next game'),

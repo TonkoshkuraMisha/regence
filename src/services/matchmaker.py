@@ -90,6 +90,14 @@ RESERVATION_TTL_MS = 15_000
 # rematch) to finish, and how often it looks (audit 39.85): a start takes well under this; a reservation held longer is
 # treated as no start, as before.
 START_SETTLE_S = 2.0
+# How old the previous pass's sightings of queue entries without a challenge may be (task 39.217): two passes of the
+# leader's reconciliation (game_state.RECONCILE_INTERVAL_MS, 30 s; tests/test_matchmaker_paths.py keeps them in step).
+SIGHTING_MAX_AGE_S = 60.0
+# Refusals of an acceptance that stay true for the rest of a join (task 39.217): the second look skips such candidates.
+# players_busy and challenge_gone are left out on purpose - they pass when a start in progress settles (a failed start
+# puts its challenge back), and the second look exists to try those again after START_SETTLE_S.
+LASTING_REFUSALS = frozenset({"opponent_in_game", "player_not_found", "rating_out_of_range", "own_challenge",
+                              "self_play"})
 START_SETTLE_POLL_S = 0.05
 INVITE_TTL_S = 900  # an invitation by link is valid for 15 minutes
 # The most links one author keeps alive at once (task 39.108): past it the oldest is withdrawn, nothing is refused. It
@@ -97,6 +105,9 @@ INVITE_TTL_S = 900  # an invitation by link is valid for 15 minutes
 INVITE_MAX_LIVE = 20
 # How many times address_invite rereads a link another client wrote between its read and its write (WATCH/MULTI).
 INVITE_ADDRESS_ATTEMPTS = 3
+# How many times a withdrawal re-reads a link that changed under its compare-and-delete (task 39.210): an addressing by the
+# author's other tab rewrites the value; the delete then follows the newer one.
+INVITE_CANCEL_ATTEMPTS = 3
 UNBOUNDED_MAX_RATING = 10_000  # the upper bound of the "unlimited" range (above any rating)
 
 # The allowed time control of a game between humans: from 15 seconds to 3 hours per game, increment up to 3 minutes per move.
@@ -255,6 +266,7 @@ class Matchmaker:
         self.clock = clock
         # Queue entries the last prune pass found without a challenge row (task 39.206): dropped if the next sees them so.
         self._entries_without_settings: set[tuple[str, int]] = set()
+        self._sightings_at = 0.0   # self.clock() of the pass that made them (task 39.217)
 
     def _waiting_window(self, prefs: JsonObject) -> tuple[int, int]:
         """A published challenge's rating window, widened by how long it has waited (matchmaking_rules.widened)."""
@@ -356,6 +368,20 @@ class Matchmaker:
             reserved.append(uid)
         return token
 
+    @asynccontextmanager
+    async def holding(self, user_id: int) -> AsyncIterator[None]:
+        """
+        Holds the player's start reservation for a change no game may start during (task 39.214: closing the account).
+        A reserved start in progress refuses it with players_busy; while it is held, every start that reserves (the
+        lobby, invites, rematches, arena "Play") refuses with players_busy. Round starts (prepare_round_game) take no
+        reservation yet - task 39.218.
+        """
+        token = await self._reserve_players(user_id)
+        try:
+            yield
+        finally:
+            await self._release_players(token, user_id)
+
     async def _settled_game(self, user_id: int, db: AsyncSession | None = None) -> int | None:
         """
         The player's live game once a start holding their reservation has finished (it sets the game, then releases the
@@ -424,7 +450,8 @@ class Matchmaker:
 
         await self._ensure_not_in_game(uid, is_self=True)
 
-        matched = await self._accept_a_waiting_challenge(uid, rating, window, queue_name, db)
+        refused: set[int] = set()      # candidates the first look lost for good: the second look skips them (39.217)
+        matched = await self._accept_a_waiting_challenge(uid, rating, window, queue_name, db, refused=refused)
         if matched is not None:
             return matched
 
@@ -471,7 +498,8 @@ class Matchmaker:
             return bool(await self.redis.exists(_withdrawn_key(uid)))
 
         try:
-            started = await self._accept_a_waiting_challenge(uid, rating, window, queue_name, db, cancelled)
+            started = await self._accept_a_waiting_challenge(uid, rating, window, queue_name, db, cancelled,
+                                                             refused=refused)
         except MatchmakingError as err:
             if err.code != "self_in_game":
                 raise
@@ -489,16 +517,20 @@ class Matchmaker:
 
     async def _accept_a_waiting_challenge(self, uid: int, rating: int, window: tuple[int, int], queue_name: str,
                                           db: AsyncSession | None,
-                                          cancelled: Callable[[], Awaitable[bool]] | None = None) -> int | None:
+                                          cancelled: Callable[[], Awaitable[bool]] | None = None,
+                                          refused: set[int] | None = None) -> int | None:
         """
         Accepts the nearest suitable challenge waiting in the queue: same time control and type, ranges suiting both,
         nobody blocked either way; the next candidate when one was taken meanwhile or its player is busy. The game id, or
         None when none could be accepted or the player cancelled (cancelled, read before each acceptance). self_in_game
         (the player already has a live game) is raised; a start of theirs in progress refuses with players_busy.
+        refused - the candidates this join already lost for good (LASTING_REFUSALS): skipped, and each new such loss is
+        added (task 39.217); a candidate lost to a start in progress is tried again.
         """
         candidates: list[tuple[int, int]] = []
         waiting = [int(cand_raw) for cand_raw in await self.redis.zrange(queue_name, 0, -1)]
-        for cand_id, prefs in (await self._challenges_of(cand for cand in waiting if cand != uid)).items():
+        skip = {uid} | (refused or set())
+        for cand_id, prefs in (await self._challenges_of(cand for cand in waiting if cand not in skip)).items():
             if not prefs:
                 continue
             cand_rating = int(prefs.get("rating", 0))
@@ -518,6 +550,8 @@ class Matchmaker:
             except MatchmakingError as err:
                 if err.code == "self_in_game":
                     raise
+                if refused is not None and err.code in LASTING_REFUSALS:
+                    refused.add(cand_id)
                 continue  # the challenge was taken in the meantime, the opponent is busy and so on -- try the next one
             if matched_game_id is not None:
                 return matched_game_id
@@ -547,8 +581,14 @@ class Matchmaker:
         Queue entries with no challenge row (task 39.206): a worker that died between join_queue's writes left a queue
         entry that the lobby skips and nothing removed. join_queue writes the entry before the row, so an entry without
         one is only dropped when the previous pass saw it without one too - a publication in progress has finished by
-        then (passes are RECONCILE_INTERVAL_MS apart).
+        then (passes are RECONCILE_INTERVAL_MS apart). Sightings older than SIGHTING_MAX_AGE_S are forgotten (task
+        39.217): a process that lost the leader's pass and won it back hours later must not take its old sightings for
+        the previous pass, or an entry being published right now would be dropped.
         """
+        now = self.clock()
+        if now - self._sightings_at > SIGHTING_MAX_AGE_S:
+            self._entries_without_settings = set()
+        self._sightings_at = now
         seen_now: set[tuple[str, int]] = set()
         for queue_name in await self.redis.smembers("active_queues"):
             members = [int(raw) for raw in await self.redis.zrange(queue_name, 0, -1)]
@@ -901,7 +941,12 @@ class Matchmaker:
         session's transaction is over before the launch (task 51.4): match_found and the pings wait on the players'
         sockets, and a pool connection must not wait with them (the same order as arena._launch_round: commit, then
         launch). The game's first clock moment is the game clock's (state_manager.clock), as every later one is.
+        Both accounts are read open first, with the reservations already held (task 39.214): a deletion that committed
+        before the start reserved is seen here, and one still running holds the player's reservation (holding).
         """
+        for uid in players:
+            if not await self._account_open(session, uid):
+                raise MatchmakingError("player_not_found")
         from src.services.connection_manager import manager as ws_manager
         for uid in players:
             await self.leave_queue(uid)
@@ -1310,18 +1355,29 @@ class Matchmaker:
         Redis may be held by a start that will put it back (_put_back_invite), so the withdrawal is written first, as a
         member of the set ``invite_withdrawn:{code}`` for INVITE_TTL_S, and the delete comes second; the put-back writes
         first and reads the set second. Whatever the interleaving, a link its author withdrew does not come back. A set,
-        not a value: anyone else's withdrawal (the addressee knows the code) cannot overwrite the author's.
+        not a value: anyone else's withdrawal (the addressee knows the code) cannot overwrite the author's. The delete
+        only takes the link as read after the mark, and only when it is the caller's (task 39.210): a code missing for a
+        moment (a start holds it) skipped the author check, and anyone with the code erased the link put back meanwhile.
         """
         key = f"invite:{code}"
         raw = await self.redis.get(key)
-        if raw and int(json.loads(raw).get("creator_id", 0)) != int(user_id):
+        if raw and _invite_author(raw) != int(user_id):
             return False
         withdrawn = f"invite_withdrawn:{code}"
         async with self.redis.pipeline(transaction=True) as pipe:  # the mark never exists without its expiry (G-6)
             pipe.sadd(withdrawn, str(int(user_id)))
             pipe.expire(withdrawn, INVITE_TTL_S)
             await pipe.execute()
-        deleted = bool(await self.redis.delete(key))
+        deleted = False
+        for _ in range(INVITE_CANCEL_ATTEMPTS):
+            current = await self.redis.get(key)
+            if not current or _invite_author(current) != int(user_id):
+                break
+            if await delete_if_equal(self.redis, key, current):
+                deleted = True
+                break
+            # The value changed between the read and the delete - the author's other tab addressed the link (Opus review
+            # of 39.210): read again, while it is still the caller's.
         await self.redis.zrem(f"invites_by:{int(user_id)}", code)  # a withdrawn link no longer counts (task 39.108)
         return deleted
 
@@ -1398,6 +1454,19 @@ class Matchmaker:
                     pipe.expire(index, INVITE_TTL_S)
                     await pipe.execute()
 
+    async def _put_back_invite_unless_started(self, code: str, accepted: JsonObject) -> None:
+        """Puts back the link of a start that failed outside a refusal - unless a live game holds either player (the
+        start got as far as creating it: busy_ids reads the Redis link and the live slot, confirmed by the database). Its
+        own session, as the start's may be the one that failed; a failure is logged, never raised over the start's own
+        error."""
+        try:
+            async with self._session(None) as session:
+                if await self.busy_ids(session, int(accepted["white_id"]), int(accepted["black_id"])):
+                    return
+            await self._put_back_invite(code, accepted["_raw"])
+        except Exception as exc:
+            logger.warning("Could not put back the invitation %s after a failed start: %r", code, exc)
+
     async def start_game_from_invite(
             self,
             code: str,
@@ -1413,7 +1482,8 @@ class Matchmaker:
         contact_you_blocked to an acceptor who blocked the author, contact_rules.invite_refusal). An open link
         accepted by someone it was not sent to keeps the block check only. If the start failed (for example, one of the
         players is already in a game or busy with another start), the invitation is returned to Redis so that it can be
-        used later -- with the time it had left (_put_back_invite, task 42.18).
+        used later -- with the time it had left (_put_back_invite, task 42.18); after any other failure too, unless the
+        start got as far as creating the game (task 39.210).
         """
         await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         await self._ensure_not_in_game(acceptor_id, is_self=True)
@@ -1452,8 +1522,20 @@ class Matchmaker:
                 is_rated=accepted["rated"], odds=accepted["odds"],
             )
         except MatchmakingError:
-            await self._put_back_invite(code, accepted["_raw"])
+            await self._put_back_invite(code, accepted["_raw"])     # a refusal: nothing was created
             raise
+        except BaseException:
+            # Any other failure of the start (task 39.210, external review 27.12): a database or Redis error after the
+            # acceptance burnt the link - no game, and no link either. But the start commits the game before its last
+            # steps (the Redis state, the notices), so a failure there leaves a game: then the link stays used, or it
+            # would give the same two players - or anyone with the code - a second game (Opus review of 39.210).
+            await self._put_back_invite_unless_started(code, accepted)
+            raise
+
+
+def _invite_author(raw: str) -> int:
+    """The author of a stored invitation (its JSON's creator_id; 0 when missing)."""
+    return int(json.loads(raw).get("creator_id", 0))
 
 
 matchmaker = Matchmaker()

@@ -169,3 +169,26 @@ def test_every_image_a_dockerfile_pulls_is_pinned_by_digest():
         pulled = _pulled_images(dockerfile.read_text(encoding="utf-8"))
         assert pulled, dockerfile
         assert all(re.search(r"@sha256:[0-9a-f]{64}$", image) for image in pulled), (dockerfile, pulled)
+
+
+def test_the_image_refuses_a_stockfish_of_another_major():
+    """Task 39.213: the Debian package was unpinned - a rebuild after a point release could change the engine, and with
+    it every bot's calibrated strength, unnoticed. The build checks the engine's own banner against STOCKFISH_MAJOR."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+    assert "ARG STOCKFISH_MAJOR=17" in text
+    assert 'echo quit | /usr/games/stockfish | head -n 1 | grep -E "^Stockfish ${STOCKFISH_MAJOR}([. ]|$)"' in text
+
+
+def test_every_api_location_sets_the_client_address_itself():
+    """Task 39.213: the health location did not overwrite X-Forwarded-For, so a forged one reached the API. Every
+    location that proxies to the API either includes api_proxy.inc or sets both address headers."""
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "frontend" / "nginx_locations.inc").read_text(encoding="utf-8")
+    for block in re.findall(r"location [^{]+\{(.*?)\n\}", text, flags=re.S):
+        if "proxy_pass http://regence_api" in block:
+            assert "proxy_set_header X-Forwarded-For $remote_addr;" in block
+            assert "proxy_set_header X-Real-IP $remote_addr;" in block

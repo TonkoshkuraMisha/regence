@@ -163,6 +163,20 @@ def test_engine_returned_to_closed_pool_is_quit(pool):
     assert e.quit_called
 
 
+def test_an_engine_returned_while_close_drains_the_queue_is_quit(pool, monkeypatch):
+    """External review 27.12 (task 39.213): the return read "not closed", close() drained the queue, and only then the
+    engine went into it - a Stockfish process left behind until SIGKILL. The check and the put share close()'s lock."""
+    real_alive = pool._is_alive
+
+    def alive_while_the_pool_closes(engine):
+        pool.close()                      # close() lands between the return's check and its put
+        return real_alive(engine)
+
+    with pool.acquire() as e:
+        monkeypatch.setattr(pool, "_is_alive", alive_while_the_pool_closes)
+    assert e.quit_called and pool._idle.empty()
+
+
 def test_a_call_that_waited_through_close_spawns_no_engine_and_frees_its_slot(pool):
     """
     Task 51.10: _closed was checked only before the wait for a slot. A call that waited while the pool closed (a

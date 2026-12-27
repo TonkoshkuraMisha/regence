@@ -207,6 +207,99 @@ async def test_in_progress_game_missing_from_active_set_is_readded(real_redis, s
     assert str(game.id) in await real_redis.smembers("active_games")
 
 
+async def test_a_lost_player_link_is_restored_and_another_game_link_is_kept(real_redis, session_factory, db_session):
+    """External review 27.12 (task 39.209): the reconciliation repaired the deadline and active_games but not
+    user:{id}:current_game - the player looked free to the lobby and their reconnect found no game. A link naming
+    another game is never overwritten."""
+    game, white, black = await _make_game(db_session)
+    await real_redis.delete(f"user:{white.id}:current_game")
+    await real_redis.set(f"user:{black.id}:current_game", "999999")
+
+    await state_manager.reconcile_unfinished_games(_after_grace())
+
+    assert await real_redis.get(f"user:{white.id}:current_game") == str(game.id)
+    assert await real_redis.get(f"user:{black.id}:current_game") == "999999"
+
+
+async def test_a_game_start_writes_all_or_nothing(real_redis, monkeypatch):
+    """Task 39.209: initialize_game made five separate writes; a drop between them left a game with no deadline or no
+    player links. Now one MULTI: a failed one writes nothing."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    real_pipeline = real_redis.pipeline
+
+    def failing_pipeline(transaction=True):
+        pipe = real_pipeline(transaction)
+
+        async def execute(*args, **kwargs):
+            raise RedisConnectionError("dropped")
+
+        pipe.execute = execute
+        return pipe
+
+    monkeypatch.setattr(real_redis, "pipeline", failing_pipeline)
+    with pytest.raises(RedisConnectionError):
+        await state_manager.initialize_game(77001, 1, 2, 180000, 0)
+    assert not await real_redis.exists(state_manager._get_key(77001), "user:1:current_game", "user:2:current_game")
+    assert not await real_redis.sismember("active_games", "77001")
+    assert await real_redis.zscore(GAME_DEADLINES_KEY, "77001") is None
+
+
+async def test_two_parallel_returns_tell_the_opponent_once(real_redis, monkeypatch):
+    """Task 39.209: handle_player_reconnect wrote without a guard - two returns at once (two tabs) both cleared the mark
+    and the opponent got opponent_reconnected twice."""
+    await state_manager.initialize_game(77002, 31, 32, 180000, 0)
+    await set_state_fields(77002, {"white_disconnected": "true", "white_disconnect_started_at": "1000",
+                                   "white_departure": "d1"})
+    manager = DummyManager()
+    read = state_manager.get_game_state
+    both_read = asyncio.Barrier(2)
+    first_reads = [0]
+
+    async def read_together(game_id):
+        state = await read(game_id)
+        first_reads[0] += 1
+        if first_reads[0] <= 2:
+            await both_read.wait()      # both returns have read the mark before either writes
+        return state
+
+    monkeypatch.setattr(state_manager, "get_game_state", read_together)
+    await asyncio.gather(state_manager.handle_player_reconnect(31, manager),
+                         state_manager.handle_player_reconnect(31, manager))
+
+    assert [m["event"] for _, m in manager.sent] == ["opponent_reconnected"]
+    assert (await state_manager.get_game_state(77002))["white_disconnected"] == "false"
+
+
+@pytest.mark.parametrize("meanwhile, stays", [
+    ({"white_disconnect_started_at": "5000", "white_departure": "d2"}, True),    # cleared and left again: a new one
+    ({"white_disconnect_started_at": "4000"}, False),                            # an outage shift of the same one
+])
+async def test_a_return_clears_only_the_departure_it_read(real_redis, monkeypatch, meanwhile, stays):
+    """Task 39.209: a return read the old mark, the player left again meanwhile, and the return's write wiped the new
+    departure out - the player was gone but shown present. The departure is told by its own id: an outage
+    compensation shifts the start moment of the same departure (Opus review: comparing the moment left a connected
+    player marked gone, and the abandonment claim could fire against them)."""
+    await state_manager.initialize_game(77003, 41, 42, 180000, 0)
+    await set_state_fields(77003, {"white_disconnected": "true", "white_disconnect_started_at": "1000",
+                                   "white_departure": "d1"})
+    read = state_manager.get_game_state
+
+    async def read_then_change(game_id):
+        state = await read(game_id)
+        await set_state_fields(game_id, meanwhile)
+        return state
+
+    monkeypatch.setattr(state_manager, "get_game_state", read_then_change)
+    manager = DummyManager()
+    await state_manager.handle_player_reconnect(41, manager)
+    monkeypatch.setattr(state_manager, "get_game_state", read)
+
+    state = await state_manager.get_game_state(77003)
+    assert (state["white_disconnected"] == "true") is stays
+    assert bool(manager.sent) is not stays
+
+
 async def test_in_progress_game_without_deadline_gets_one_backfilled(real_redis, session_factory, db_session):
     """
     A game in_progress but without an entry in GAME_DEADLINES_KEY (this scheme deployed over games already

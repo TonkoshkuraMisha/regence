@@ -49,6 +49,10 @@ location ~ ^/health(/live|/ready)?$ {
     proxy_pass http://regence_api;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
+    # The client's address as nginx saw it, as api_proxy.inc sets it (task 39.213): without these lines a forged
+    # X-Forwarded-For of the request went through to the API unchanged.
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
     access_log off;
 }
 

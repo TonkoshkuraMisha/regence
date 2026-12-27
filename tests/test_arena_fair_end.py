@@ -121,6 +121,31 @@ async def test_only_a_repeated_short_game_of_a_pair_scores_nothing(db_session, t
     assert (winner.wins, winner.streak, winner.games) == (2, 1, 3)
 
 
+@pytest.mark.parametrize("earlier_ending, honest_win_counts", [
+    ("abandoned", True), ("fair_play", True), ("resignation", False), (None, False),
+])
+async def test_an_earlier_short_game_that_always_counts_does_not_void_the_next(
+        db_session, test_user_1, test_user_2, earlier_ending, honest_win_counts):
+    """Task 39.211: the pair's earlier short game ended by an abandoned game or a fair-play decision - its win stands
+    (SHORT_WIN_ALWAYS_COUNTS), and it no longer voids the pair's next honest short win as a "repeat". The ending is the
+    game row's termination, as finish_game writes it; an old row without one keeps the rule as it was."""
+    now = datetime.now(UTC)
+    item = blitz(now, started=timedelta(minutes=5), left=timedelta(minutes=50))
+    db_session.add(item)
+    await db_session.commit()
+    for user in (test_user_1, test_user_2):
+        await arena.join(db_session, item, user)
+    earlier = await _game(db_session, item, test_user_1, test_user_2)
+    (await db_session.get(Game, earlier)).termination = earlier_ending
+    await db_session.flush()
+    await arena.on_game_finished(db_session, earlier, "1-0", termination=earlier_ending, plies=4)
+    honest = await _game(db_session, item, test_user_2, test_user_1)
+    await arena.on_game_finished(db_session, honest, "1-0", termination="resignation", plies=6)
+    await db_session.commit()
+    row = await db_session.scalar(select(ArenaGame).where(ArenaGame.game_id == honest))
+    assert (row.white_points > 0) is honest_win_counts
+
+
 def test_the_short_game_rule():
     short = arena.MIN_DECISIVE_PLIES - 1
     assert not arena.short_game_voided("1-0", short, "resignation", None, pair_had_short_game=False)
@@ -179,6 +204,27 @@ async def test_no_show_loses_and_unknown_abort_closes_without_points(client, db_
     await db_session.commit()
     assert await arena.open_games(db_session, item.id) == 0
 
+
+
+async def test_a_no_show_keeps_the_berserk_marks_of_the_game_state(client, db_session, test_user_1, test_user_2,
+                                                                  token_user_1, token_user_2):
+    """Review of 39.207 (task 39.217): the no-show path closed the arena game without copying the state's berserk marks,
+    so a berserk lost from the row stayed lost. The mark is copied; the win by no-show still brings no bonus."""
+    now = datetime.now(UTC)
+    item = blitz(now, started=timedelta(minutes=5), left=timedelta(minutes=50))
+    db_session.add(item)
+    await db_session.commit()
+    for token in (token_user_1, token_user_2):
+        client.post(f"{API}/{item.id}/join", headers=auth(token))
+    client.post(f"{API}/{item.id}/ready", headers=auth(token_user_1))
+    game_id = client.post(f"{API}/{item.id}/ready", headers=auth(token_user_2)).json()["game_id"]
+    await state_manager.redis.hset(state_manager._get_key(game_id), mapping={"black_berserk": "1"})   # the state only
+
+    assert (await state_manager.abort_game(db_session, game_id))["status"] == "aborted"
+    record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()
+    await db_session.refresh(record)
+    assert record.black_berserk is True and not record.white_berserk
+    assert (record.result, record.black_points) == ("0-1", 2)
 
 
 async def test_the_no_show_is_the_side_to_move_even_when_black_starts(client, db_session, test_user_1, test_user_2,

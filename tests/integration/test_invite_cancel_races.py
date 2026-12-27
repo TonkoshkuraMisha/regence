@@ -45,3 +45,20 @@ async def test_withdraw_racing_a_put_back_leaves_no_link(real_redis):
         assert await matchmaker.get_private_invite(invite["code"]) is None
         # The withdrawal mark lives no longer than the link could have (standard G-6: every key expires).
         assert 0 < await real_redis.ttl(f"invite_withdrawn:{invite['code']}") <= INVITE_TTL_S
+
+
+async def test_someone_elses_withdrawal_racing_a_put_back_leaves_the_link(real_redis):
+    """Task 39.210: a stranger who knows the code withdraws while a refused start puts the link back - however the two
+    interleave, the author's link stays."""
+    from src.services.matchmaker import matchmaker
+
+    for _ in range(ROUNDS):
+        invite = await matchmaker.create_private_invite(5105, "author")
+        held = await matchmaker.accept_private_invite(invite["code"], 5106)
+        assert held is not None
+        cancelled, _ = await asyncio.gather(
+            matchmaker.cancel_private_invite(invite["code"], 5106),
+            matchmaker._put_back_invite(invite["code"], held["_raw"]),
+        )
+        assert cancelled is False
+        assert await matchmaker.get_private_invite(invite["code"]) is not None
