@@ -139,7 +139,7 @@ their sessions with the same factory; Celery tasks open their own with autoflush
 | Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels, `broadcast:all` (a message for every player) | `connection_manager.py` |
 | The drain around a restart (no new live games; an update holds it only while its old API stops; ends by itself after `DRAIN_MAX_S` — task 35.10) | `server:drain` | `drain.py`, `scripts/deploy/drain.py` |
 | Incident switches (paused heavy features) and the announced maintenance (task 41.10) | `switches:paused`, `site:maintenance_at` | `switches.py`, `scripts/site_switches.py` |
-| Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
+| Waiting for a pairing in an arena | `arena:{id}:waiting`, `arena:{id}:cancelled:{uid}` (20 s) | `arena.py` |
 | Long-lived sign-in | `refresh:<hash>` | `auth_sessions.py` |
 | Fair-play game sessions (ladder, tournament) and engine requests during a game | `fairplay:*` keys, ladder sessions | `fair_play.py`, `ladder.py` |
 | Position evaluation cache, endgame tablebase responses, the player's active puzzle, review rooms | — | `move_check.py`, `tablebase.py`, `puzzles.py`, `study_room.py` |
@@ -502,7 +502,11 @@ For each section: what it does → files → where the data comes from → how i
   (task 39.151).
 - **Pairing on "Play"** (`arena.ready`). The nearest waiting player is tried first; if that opponent cannot start (in
   another game, reserved by a parallel start), the next nearest is tried, up to `MAX_PAIRING_ATTEMPTS`. A player in a
-  live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6).
+  live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6). An opponent whose
+  start failed goes back with their own time unless they pressed "stop waiting" meanwhile (`arena.cancel_waiting`
+  leaves a short mark `arena:{id}:cancelled:{uid}`; the put-back is an HSETNX, task 39.207).
+- **Berserk** (`arena.berserk`): the game state in Redis is the source of truth. A repeat after a failed commit writes
+  the row's mark, and the finish copies the state's marks onto the row, so the +1 for a win is never lost (task 39.207).
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
   `house_bots.py` (the bots that play in conference arenas),
   `src/api/arenas.py`, `src/api/conferences.py`; client — `components/arena/`.
