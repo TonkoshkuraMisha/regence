@@ -406,6 +406,9 @@ await (await context.newCDPSession(page)).send('Emulation.setDeviceMetricsOverri
     {width: Number(opt.width), height: Number(opt.height), deviceScaleFactor: 0, mobile: false});
 await page.addInitScript((lang) => localStorage.setItem('regence_language', lang), opt.lang);
 if (opt.skin) await page.addInitScript((skin) => localStorage.setItem('regence_site_skin', skin), opt.skin);
+// A rated puzzle (--path /puzzles --click puzzle-next, task 48.40): an Italian game after the opponent's first move.
+const PUZZLE = {id: 7101, fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R b KQkq - 0 5', first_move: 'd7d6',
+    rating: 1460, themes: ['fork'], color: 'white', solution_length: 2};
 // The diagnostic exam (--path '/exam?test=F', task 48.40): the summary and one question of section F - the position of
 // the owner's screenshot of 27.12.2026.
 const EXAM_SUMMARY = {tests: ['F'], results: {}, overall: null, level: null, passed: 0, of: 1};
@@ -418,7 +421,7 @@ await page.route('**/api/v1/**', (route) => {
         '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
         '/profile/games/my-active': opt.idle ? {active: false} : GAME, '/profile/matchmaking/queue': [],
         '/profile/games/live': opt.hall ? LIVE : [], '/arenas/mine': {arena: opt['in-arena'] ? MY_ARENA : null},
-        '/puzzles/course/mates': MATE_COURSE, '/puzzles/me': PUZZLE_PROFILE, '/puzzles/previews': PUZZLE_PREVIEWS, '/themes': THEMES,
+        '/puzzles/course/mates': MATE_COURSE, '/puzzles/me': PUZZLE_PROFILE, '/puzzles/previews': PUZZLE_PREVIEWS, '/puzzles/next': PUZZLE, '/puzzles/daily': PUZZLE, '/themes': THEMES,
         '/clubs': MY_CLUBS, '/clubs/catalog': {clubs: []}, '/clubs/7': MY_CLUB, '/clubs/join/WAIT2345': WAITING_PREVIEW,
         '/clubs/7/progress': {club_id: 7, active_days: 30, students: []},
         '/teams/league': TEAM_LEAGUE, '/teams/mine': {team: null},
@@ -428,7 +431,6 @@ await page.route('**/api/v1/**', (route) => {
         '/learn/course-progress': {lessons: PROGRESS.filter((row) => row.completed).map((row) => row.lesson_id), themes: [],
             trainers: [], exams: {}},
         '/puzzles/training': {window: 10, pass: 8, themes: []},
-        '/exam': {tests: [], results: {}, overall: null, level: null},
         // Two personal records, so the trainers list shows its record line (task 48.31, step 7).
         '/analysis/opening-explorer': EXPLORER, '/repertoires': {repertoires: []},
         '/trainers/records': {records: {quiet_path: {best: 450, max_level: 3, attempts: 4}, calc_square: {best: 90, max_level: 1, attempts: 2}}},

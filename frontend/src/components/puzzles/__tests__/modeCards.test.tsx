@@ -148,7 +148,7 @@ describe('Puzzle mode cards', () => {
         expect(asked()).toBe(onTheBoard + 1);
     });
 
-    it('widen the column for the cards and narrow it back to the board with a puzzle', async () => {
+    it('widen the column for the cards and put a puzzle on the main board (task 48.40)', async () => {
         stub(async () => ({previews: PREVIEWS}));
         renderPage();
         const cards = await screen.findByTestId('puzzle-mode-cards');
@@ -159,8 +159,12 @@ describe('Puzzle mode cards', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(600);
         });
+        // The owner's decision of 27.12.2026 (task 48.40): a puzzle is solved on the main board of a game, not in a
+        // narrower column of its own.
         const board = document.querySelector('[data-square="e2"]') as HTMLElement;
-        expect(board.closest('[class*="lg:w-[min(70vh,640px)]"]')).not.toBeNull();
+        expect(board.closest('[data-testid="board-column"]')).not.toBeNull();
+        expect(board.closest('[data-main-board="true"]')).not.toBeNull();
+        expect(screen.queryByTestId('puzzle-mode-cards')).toBeNull();
     });
 
     it('show a guest the positions of the guest modes, asked with the guest id', async () => {

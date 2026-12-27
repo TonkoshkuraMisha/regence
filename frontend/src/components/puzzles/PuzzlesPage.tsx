@@ -37,6 +37,7 @@ import type {ThemeRegistry, ThemeSection} from '../../services/themes';
 import {DefenseTrainer} from './DefenseTrainer';
 import {GeneratedDrills} from './GeneratedDrills';
 import {PuzzleBoard} from './PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {sanMoves, solutionSan} from './puzzleNotation';
 import {TimedLeaders} from './TimedLeaders';
 import {TrainingPanel} from './TrainingPanel';
@@ -65,8 +66,6 @@ type Phase = 'idle' | 'loading' | 'opponent' | 'solving' | 'waiting' | 'done';
 
 /** Pause before the opponent's first move in a puzzle, ms. */
 const OPPONENT_DELAY_MS = 500;
-/** The left column with a puzzle: the board fits the window (70% of its height, at most 640 px). */
-const BOARD_COLUMN = 'lg:w-[min(70vh,640px)]';
 /**
  * The left column before the first puzzle: the mode cards two to a row, each with its diagram, so it takes up to 760 px
  * and leaves the side panel (rating, theme, recent puzzles) at least 22rem (task 48.31, step 8).
@@ -559,12 +558,344 @@ export default function PuzzlesPage() {
         );
     }
 
+    // The puzzle's controls: beside the board on the right of the main board shell, in the panel while the modes are cards.
+    const actions = (<>
+        {mode !== 'timed' && mode !== 'personal' && (mode !== 'themes' || target) && (
+            <div className="flex flex-wrap gap-2">
+                {puzzle && nextButton}
+                {phase === 'solving' && (
+                    <>
+                        <button type="button" onClick={() => void askHint()} data-testid="puzzle-hint"
+                                disabled={(hint?.hints_used ?? 0) >= 2}
+                                className={buttonClasses('secondary', 'md')}>
+                            <Lightbulb size={15}/> {t('puzzles.hint')}
+                        </button>
+                        <button type="button" onClick={() => void giveUp()} data-testid="puzzle-give-up"
+                                className={buttonClasses('secondary', 'md')}>
+                            <Flag size={15}/> {t('puzzles.giveUp')}
+                        </button>
+                    </>
+                )}
+                {phase === 'done' && startFen && (
+                    <button type="button" onClick={analyze} data-testid="puzzle-analyze"
+                            className="flex items-center gap-1 px-3 py-1.5 rounded bg-emerald-900/80 hover:bg-emerald-800 text-emerald-100 font-bold cursor-pointer">
+                        <GraduationCap size={15}/> {t('puzzles.analyze')}
+                    </button>
+                )}
+            </div>
+        )}
+        {hint && <p className="text-sky-300" data-testid="puzzle-hint-text">{t(hint.to ? 'puzzles.hintMove' : 'puzzles.hintPiece')}</p>}
+        {error && <p className="text-rose-300" role="alert">{renderUiMessage(error, t)}</p>}
+    </>);
+    // The section's own panels: the mode, its settings, the run, the training, the personal queue, the puzzle and the history.
+    const panels = (<>
+    <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-2">
+        {header}
+
+        {candidatesAllowed && (
+            <label className="flex items-center gap-1.5 cursor-pointer" title={t('puzzles.candidates.hint')}>
+                <input type="checkbox" className="accent-amber-600" checked={candidatesOn} data-testid="candidates-toggle"
+                       onChange={(e) => setCandidatesOn(e.target.checked)}/>
+                {t('puzzles.candidates.toggle')}
+            </label>
+        )}
+        {mode === 'rated' && (
+            <label className="flex flex-col gap-1">
+                <span>{t('puzzles.theme')}</span>
+                <select value={theme ?? ''} data-testid="puzzle-theme"
+                        onChange={(e) => setTheme(e.target.value || null)}
+                        className="field px-2 py-1">
+                    <option value="">{t('puzzles.allThemes')}</option>
+                    {registry?.sections.map((section) => (
+                        <optgroup key={section} label={t(`puzzles.sections.${section as ThemeSection}`)}>
+                            {registry.themes.filter((th) => th.section === section).map((th) => (
+                                <option key={th.code} value={th.code}>{themeText(th.code, 'name', t)}</option>
+                            ))}
+                        </optgroup>
+                    ))}
+                </select>
+            </label>
+        )}
+
+        {mode === 'timed' && !run && (
+            <div className="flex flex-col gap-1.5" data-testid="puzzle-timed-setup">
+                <p className="text-boxwood/80">{t('puzzles.timedRules')}</p>
+                <div className="flex gap-2">
+                    {([3, 5] as const).map((minutes) => (
+                        <button key={minutes} type="button" data-testid={`puzzle-timed-${minutes}`}
+                                onClick={() => void startTimed(minutes)}
+                                className={buttonClasses('primary', 'md', 'flex-1')}>
+                            {t('puzzles.timedStart', {minutes})}
+                            {profile && <span className="block text-[11px] font-normal">{t('puzzles.record', {score: profile.best[String(minutes) as '3' | '5']})}</span>}
+                        </button>
+                    ))}
+                </div>
+            </div>
+        )}
+        {mode === 'timed' && !run && <TimedLeaders refreshKey={timedResult}/>}
+        {run && (
+            <div className="flex items-center justify-between font-mono" data-testid="puzzle-run">
+                <span>{t('puzzles.timeLeft', {time: `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`})}</span>
+                <span>{t('puzzles.score', {score: run.solved})}</span>
+                <span aria-label={t('puzzles.mistakes', {count: run.mistakes})}>
+                    {'✗'.repeat(run.mistakes)}{'·'.repeat(Math.max(0, 3 - run.mistakes))}
+                </span>
+            </div>
+        )}
+        {timedResult && (
+            <p className="font-bold text-amber-200" data-testid="puzzle-timed-result">
+                {t('puzzles.timedOver', {score: timedResult.score, best: timedResult.best})}
+                {timedResult.new_record && ` ${t('puzzles.newRecord')}`}
+            </p>
+        )}
+
+        {mode === 'save' && (
+            <p className="text-amber-200 leading-snug" data-testid="save-intro">{t('puzzles.save.intro')}</p>
+        )}
+
+        {mode === 'themes' && target && (
+            <div className="flex flex-wrap items-center justify-between gap-2" data-testid="training-target">
+                <span className="font-bold text-amber-200">
+                    {target.theme
+                        ? themeText(target.theme, 'name', t)
+                        : t('puzzles.training.mixedOf', {section: t(`puzzles.sections.${target.section as ThemeSection}`)})}
+                    {target.blind && ` · ${t('puzzles.training.blind')}`}
+                </span>
+                <button type="button" onClick={() => {
+                    setTarget(null);
+                    setPhase('idle');
+                    setPuzzle(null);
+                }} data-testid="training-back"
+                        className={buttonClasses('secondary', 'sm')}>
+                    {t('puzzles.training.back')}
+                </button>
+            </div>
+        )}
+        {training && (
+            <p className="text-amber-200" data-testid="training-progress">
+                {training.mastered && training.advanced
+                    ? t('puzzles.training.justMastered')
+                    : training.advanced
+                        ? t('puzzles.training.advanced', {stage: training.stage})
+                        : t('puzzles.training.progress', {
+                            stage: training.stage,
+                            clean: training.recent.split('').filter((c) => c === '1').length,
+                            window: training.window, pass: training.pass,
+                        })}
+            </p>
+        )}
+
+        {mode === 'personal' && personalSummary && (
+            <div className="flex flex-col gap-1.5" data-testid="personal-panel">
+                <p data-testid="personal-summary">
+                    {t('puzzles.personal.summary', {
+                        due: personalSummary.due, active: personalSummary.active,
+                        mastered: personalSummary.mastered,
+                    })}
+                </p>
+                {!personal && phase === 'idle' && (
+                    <p className="text-amber-200" data-testid="personal-empty">
+                        {personalSummary.active === 0
+                            ? t('puzzles.personal.none')
+                            : t('puzzles.personal.allDone', {days: dueDays(personalSummary.next_due_at)})}
+                    </p>
+                )}
+                {!personal && phase === 'idle' && (
+                    <p className="text-sm text-boxwood/85" data-testid="personal-import-hint">
+                        {t('puzzles.personal.importHint')}{' '}
+                        <Link to="/import" className="underline text-amber-300 hover:text-amber-200">
+                            {t('puzzles.personal.importLink')}
+                        </Link>
+                    </p>
+                )}
+                {personalAnswer && (
+                    <p className={personalAnswer.correct ? 'text-emerald-300' : 'text-rose-300'}
+                       data-testid="personal-result">
+                        {t(personalAnswer.correct ? 'puzzles.personal.right' : 'puzzles.personal.wrong')}
+                        {' '}
+                        {personalAnswer.done
+                            ? t('puzzles.personal.mastered')
+                            : t('puzzles.personal.again', {days: dueDays(personalAnswer.next_due_at)})}
+                    </p>
+                )}
+                {personal?.opponent && (
+                    <p className="text-xs text-boxwood/80" data-testid="personal-from">
+                        {t('puzzles.personal.from', {
+                            opponent: personal.opponent_is_bot
+                                ? botShortName(personal.opponent, t) : personal.opponent,
+                            date: personal.played_at
+                                ? date(personal.played_at, 'date') : '',
+                        })}
+                    </p>
+                )}
+                {personalAnswer && personal && (
+                    <SolutionReplay key={personal.id} startFen={personal.fen} onShow={setPersonalReplay}
+                                    onAnalyze={analyzePosition} lines={[
+                        ...(personalAnswer.played !== personalAnswer.solution ? [{
+                            id: 'played', moves: [personalAnswer.played], color: 'red' as const,
+                            label: t('puzzles.review.refutation', {move: sanMoves(personal.fen, [personalAnswer.played])[0]}),
+                        }] : []),
+                        {
+                            id: 'best', moves: [personalAnswer.solution], color: 'green' as const,
+                            label: t('puzzles.review.good', {move: sanMoves(personal.fen, [personalAnswer.solution])[0]}),
+                        },
+                    ]}/>
+                )}
+                {personalAnswer && personal && (
+                    <p className="text-xs text-boxwood/80" data-testid="personal-played">
+                        {t('puzzles.personal.inGame', {
+                            move: solutionSan(personal.fen, [personalAnswer.played]),
+                            best: solution ?? '',
+                        })}
+                    </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                    {phase === 'done' && (
+                        <button type="button" onClick={() => void load('personal')} data-testid="personal-next"
+                                className={buttonClasses('primary', 'md', 'flex gap-1')}>
+                            <ArrowRight size={15}/> {t('puzzles.next')}
+                        </button>
+                    )}
+                    {personal && (
+                        <button type="button" onClick={() => navigate(personal.imported_game_id
+                            ? `/import/game/${personal.imported_game_id}` : `/game/${personal.game_id}`)}
+                                data-testid="personal-open-game"
+                                className={buttonClasses('secondary', 'md')}>
+                            {t('puzzles.personal.openGame')}
+                        </button>
+                    )}
+                </div>
+            </div>
+        )}
+
+        {hub && actions}
+    </section>
+
+    {mode === 'themes' && !target && (
+        <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40">
+            <TrainingPanel onTrain={startTraining} refreshKey={trainingKey}
+                           onDrill={(kind) => {
+                               if (!signedIn) {
+                                   requestSignIn();
+                                   return;
+                               }
+                               setDrillKind(kind);
+                               setMode('drills');
+                           }}/>
+        </section>
+    )}
+
+    {puzzle && (
+        <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-1.5"
+                 data-testid="puzzle-info">
+            <p>
+                {t('puzzles.puzzleRating', {rating: puzzle.rating})}
+                {puzzle.daily && ` · ${t('puzzles.dailyBadge')}`}
+                {puzzle.stage ? ` · ${t('puzzles.training.stageBadge', {stage: puzzle.stage})}` : ''}
+            </p>
+            {showThemes && puzzle.themes.length > 0 && (
+                <div className="flex flex-wrap gap-1" data-testid="puzzle-themes">
+                    {puzzle.themes.map((code) => (
+                        <span key={code} title={themeText(code, 'short', t)}
+                              className="px-1.5 py-0.5 rounded bg-black/40 border border-amber-900/50 text-xs">
+                            {themeText(code, 'name', t)}
+                        </span>
+                    ))}
+                </div>
+            )}
+            {solution && (
+                <p className="text-xs text-boxwood/80" data-testid="puzzle-solution">
+                    {t('puzzles.solution', {moves: solution})}
+                </p>
+            )}
+        </section>
+    )}
+
+    {profile && profile.history.length > 0 && (
+        <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-1.5"
+                 data-testid="puzzle-history">
+            <h2 className="font-bold text-amber-400">{t('puzzles.history')}</h2>
+            <RatingChart history={profile.history}/>
+            <ul className="grid grid-cols-2 sm:grid-cols-3 gap-1 text-xs font-mono">
+                {profile.history.slice(0, 12).map((h, i) => (
+                    <li key={`${h.puzzle_id}-${i}`} className={h.solved ? 'text-emerald-400' : 'text-rose-400'}>
+                        {VERDICT_GLYPH[h.solved ? 'right' : 'wrong']} {h.puzzle_rating} → {h.rating_after}
+                    </li>
+                ))}
+            </ul>
+        </section>
+    )}
+    </>);
+    // A puzzle is solved on the main board, as a game is played (task 48.40): the section on the left, the puzzle's state
+    // and controls on the right between the player bars.
+    if (!hub) {
+        const orientation = personal?.color ?? puzzle?.color ?? 'white';
+        return (
+            <MainBoardLayout
+                testId="puzzles-page"
+                orientation={orientation}
+                board={(sidePx) => (
+                    <PuzzleBoard sidePx={sidePx} fen={personalReplay?.fen ?? explorer.fen ?? fen} orientation={orientation}
+                                 interactive={phase === 'solving' || (phase === 'done' && !personalReplay && !run)}
+                                 lastMove={personalReplay ? personalReplay.lastMove : explorer.active ? explorer.lastMove : lastMove}
+                                 hint={personalReplay || explorer.active ? null : hint}
+                                 mark={personalReplay || explorer.active ? null : mark}
+                                 arrows={personalReplay?.arrows ?? (candidatesOn && candidatesAllowed
+                                     ? candidates.map((c) => ({...uciSquares(c), color: c === bestFirst ? 'green' as const : 'blue' as const}))
+                                     : undefined)}
+                                 highlights={marking && candidateFrom ? [candidateFrom] : undefined}
+                                 onSquare={marking ? markCandidate : undefined}
+                                 onMove={(uci) => void onMove(uci)}/>
+                )}
+                left={<div className="flex flex-col gap-3 text-sm">{panels}</div>}
+                right={(
+                    <div className="flex flex-col gap-2 text-sm">
+                        {candidatesOn && candidatesAllowed && puzzle && (
+                            <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="candidates-panel">
+                                {marking ? (
+                                    <>
+                                        <span>{t('puzzles.candidates.mark', {n: candidates.length})}</span>
+                                        <button type="button" disabled={candidates.length < 2} onClick={() => setCandidatesReady(true)}
+                                                data-testid="candidates-ready"
+                                                className={buttonClasses('primary', 'md')}>{t('puzzles.candidates.solve')}</button>
+                                    </>
+                                ) : phase === 'done' && bestFirst ? (
+                                    <span className={candidates.includes(bestFirst) ? 'text-emerald-300' : 'text-amber-300'} data-testid="candidates-verdict">
+                                        {t(candidates.includes(bestFirst) ? 'puzzles.candidates.found' : 'puzzles.candidates.missed')}
+                                    </span>
+                                ) : (
+                                    <span className="text-boxwood/80">{t('puzzles.candidates.marked', {n: candidates.length})}</span>
+                                )}
+                            </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 text-sm" role="status" data-testid="puzzle-status">
+                            {phase === 'opponent' && <span className="text-boxwood/80">{t('puzzles.opponentMoving')}</span>}
+                            {(phase === 'solving' || phase === 'waiting') && personal && (
+                                <span className="font-bold text-amber-300">{t('puzzles.personal.task')}</span>
+                            )}
+                            {(phase === 'solving' || phase === 'waiting') && !personal && <span className="font-bold text-amber-300">{turnText}</span>}
+                            {phase === 'done' && result && (
+                                <span className={`font-bold ${result.solved ? 'text-emerald-400' : 'text-rose-400'}`}
+                                      data-testid="puzzle-outcome">
+                                    {t(result.solved ? 'puzzles.solved' : 'puzzles.failed')}
+                                    {!result.run && !result.guest && ` ${t('puzzles.delta', {delta: result.delta > 0 ? `+${result.delta}` : String(result.delta)})}`}
+                                </span>
+                            )}
+                        </div>
+                        {phase === 'done' && result?.guest && <GuestNotice text="puzzles.guestResult"/>}
+                        <ExplorerControls explorer={explorer}/>
+                        <section className="flex flex-col gap-2">{actions}</section>
+                    </div>
+                )}
+            />
+        );
+    }
+
     return (
         <div className="w-full max-w-6xl mx-auto p-3 sm:p-4 flex flex-col lg:flex-row gap-4" data-testid="puzzles-page">
-            <div className={`w-full ${hub ? HUB_COLUMN : BOARD_COLUMN} shrink-0 flex flex-col gap-2`}>
-                {hub ? (
-                    // Before the first puzzle, all modes are cards by group, each with a position the mode serves or its emblem
-                    // (PuzzleModeCard); the chosen one is the hero and holds the "Start" button of the modes started with one.
+            <div className={`w-full ${HUB_COLUMN} shrink-0 flex flex-col gap-2`}>
+                {/* Before the first puzzle, all modes are cards by group, each with a position the mode serves or its emblem
+                    (PuzzleModeCard); the chosen one is the hero and holds the "Start" button of the modes started with one. */}
                     <div className="flex flex-col gap-4" data-testid="puzzle-mode-cards">
                         {modeGroupsFor(signedIn).map((group) => (
                             <Section key={group.id} title={t(`puzzles.modeGroups.${group.id}`)}>
@@ -578,317 +909,10 @@ export default function PuzzlesPage() {
                             </Section>
                         ))}
                     </div>
-                ) : <>
-                <PuzzleBoard fen={personalReplay?.fen ?? explorer.fen ?? fen} orientation={personal?.color ?? puzzle?.color ?? 'white'}
-                             interactive={phase === 'solving' || (phase === 'done' && !personalReplay && !run)}
-                             lastMove={personalReplay ? personalReplay.lastMove : explorer.active ? explorer.lastMove : lastMove}
-                             hint={personalReplay || explorer.active ? null : hint}
-                             mark={personalReplay || explorer.active ? null : mark}
-                             arrows={personalReplay?.arrows ?? (candidatesOn && candidatesAllowed
-                                 ? candidates.map((c) => ({...uciSquares(c), color: c === bestFirst ? 'green' as const : 'blue' as const}))
-                                 : undefined)}
-                             highlights={marking && candidateFrom ? [candidateFrom] : undefined}
-                             onSquare={marking ? markCandidate : undefined}
-                             onMove={(uci) => void onMove(uci)}/>
-                <ExplorerControls explorer={explorer}/>
-                </>}
-                {candidatesOn && candidatesAllowed && puzzle && (
-                    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="candidates-panel">
-                        {marking ? (
-                            <>
-                                <span>{t('puzzles.candidates.mark', {n: candidates.length})}</span>
-                                <button type="button" disabled={candidates.length < 2} onClick={() => setCandidatesReady(true)}
-                                        data-testid="candidates-ready"
-                                        className={buttonClasses('primary', 'md')}>{t('puzzles.candidates.solve')}</button>
-                            </>
-                        ) : phase === 'done' && bestFirst ? (
-                            <span className={candidates.includes(bestFirst) ? 'text-emerald-300' : 'text-amber-300'} data-testid="candidates-verdict">
-                                {t(candidates.includes(bestFirst) ? 'puzzles.candidates.found' : 'puzzles.candidates.missed')}
-                            </span>
-                        ) : (
-                            <span className="text-boxwood/80">{t('puzzles.candidates.marked', {n: candidates.length})}</span>
-                        )}
-                    </div>
-                )}
-                <div className="flex flex-wrap items-center gap-2 text-sm" role="status" data-testid="puzzle-status">
-                    {phase === 'opponent' && <span className="text-boxwood/80">{t('puzzles.opponentMoving')}</span>}
-                    {(phase === 'solving' || phase === 'waiting') && personal && (
-                        <span className="font-bold text-amber-300">{t('puzzles.personal.task')}</span>
-                    )}
-                    {(phase === 'solving' || phase === 'waiting') && !personal && <span className="font-bold text-amber-300">{turnText}</span>}
-                    {phase === 'done' && result && (
-                        <span className={`font-bold ${result.solved ? 'text-emerald-400' : 'text-rose-400'}`}
-                              data-testid="puzzle-outcome">
-                            {t(result.solved ? 'puzzles.solved' : 'puzzles.failed')}
-                            {!result.run && !result.guest && ` ${t('puzzles.delta', {delta: result.delta > 0 ? `+${result.delta}` : String(result.delta)})}`}
-                        </span>
-                    )}
-                </div>
-                {phase === 'done' && result?.guest && <GuestNotice text="puzzles.guestResult"/>}
             </div>
 
             <aside className="flex-1 min-w-0 flex flex-col gap-3 text-sm text-boxwood-light">
-                <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-2">
-                    {header}
-
-                    {candidatesAllowed && (
-                        <label className="flex items-center gap-1.5 cursor-pointer" title={t('puzzles.candidates.hint')}>
-                            <input type="checkbox" className="accent-amber-600" checked={candidatesOn} data-testid="candidates-toggle"
-                                   onChange={(e) => setCandidatesOn(e.target.checked)}/>
-                            {t('puzzles.candidates.toggle')}
-                        </label>
-                    )}
-                    {mode === 'rated' && (
-                        <label className="flex flex-col gap-1">
-                            <span>{t('puzzles.theme')}</span>
-                            <select value={theme ?? ''} data-testid="puzzle-theme"
-                                    onChange={(e) => setTheme(e.target.value || null)}
-                                    className="field px-2 py-1">
-                                <option value="">{t('puzzles.allThemes')}</option>
-                                {registry?.sections.map((section) => (
-                                    <optgroup key={section} label={t(`puzzles.sections.${section as ThemeSection}`)}>
-                                        {registry.themes.filter((th) => th.section === section).map((th) => (
-                                            <option key={th.code} value={th.code}>{themeText(th.code, 'name', t)}</option>
-                                        ))}
-                                    </optgroup>
-                                ))}
-                            </select>
-                        </label>
-                    )}
-
-                    {mode === 'timed' && !run && (
-                        <div className="flex flex-col gap-1.5" data-testid="puzzle-timed-setup">
-                            <p className="text-boxwood/80">{t('puzzles.timedRules')}</p>
-                            <div className="flex gap-2">
-                                {([3, 5] as const).map((minutes) => (
-                                    <button key={minutes} type="button" data-testid={`puzzle-timed-${minutes}`}
-                                            onClick={() => void startTimed(minutes)}
-                                            className={buttonClasses('primary', 'md', 'flex-1')}>
-                                        {t('puzzles.timedStart', {minutes})}
-                                        {profile && <span className="block text-[11px] font-normal">{t('puzzles.record', {score: profile.best[String(minutes) as '3' | '5']})}</span>}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-                    {mode === 'timed' && !run && <TimedLeaders refreshKey={timedResult}/>}
-                    {run && (
-                        <div className="flex items-center justify-between font-mono" data-testid="puzzle-run">
-                            <span>{t('puzzles.timeLeft', {time: `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`})}</span>
-                            <span>{t('puzzles.score', {score: run.solved})}</span>
-                            <span aria-label={t('puzzles.mistakes', {count: run.mistakes})}>
-                                {'✗'.repeat(run.mistakes)}{'·'.repeat(Math.max(0, 3 - run.mistakes))}
-                            </span>
-                        </div>
-                    )}
-                    {timedResult && (
-                        <p className="font-bold text-amber-200" data-testid="puzzle-timed-result">
-                            {t('puzzles.timedOver', {score: timedResult.score, best: timedResult.best})}
-                            {timedResult.new_record && ` ${t('puzzles.newRecord')}`}
-                        </p>
-                    )}
-
-                    {mode === 'save' && (
-                        <p className="text-amber-200 leading-snug" data-testid="save-intro">{t('puzzles.save.intro')}</p>
-                    )}
-
-                    {mode === 'themes' && target && (
-                        <div className="flex flex-wrap items-center justify-between gap-2" data-testid="training-target">
-                            <span className="font-bold text-amber-200">
-                                {target.theme
-                                    ? themeText(target.theme, 'name', t)
-                                    : t('puzzles.training.mixedOf', {section: t(`puzzles.sections.${target.section as ThemeSection}`)})}
-                                {target.blind && ` · ${t('puzzles.training.blind')}`}
-                            </span>
-                            <button type="button" onClick={() => {
-                                setTarget(null);
-                                setPhase('idle');
-                                setPuzzle(null);
-                            }} data-testid="training-back"
-                                    className={buttonClasses('secondary', 'sm')}>
-                                {t('puzzles.training.back')}
-                            </button>
-                        </div>
-                    )}
-                    {training && (
-                        <p className="text-amber-200" data-testid="training-progress">
-                            {training.mastered && training.advanced
-                                ? t('puzzles.training.justMastered')
-                                : training.advanced
-                                    ? t('puzzles.training.advanced', {stage: training.stage})
-                                    : t('puzzles.training.progress', {
-                                        stage: training.stage,
-                                        clean: training.recent.split('').filter((c) => c === '1').length,
-                                        window: training.window, pass: training.pass,
-                                    })}
-                        </p>
-                    )}
-
-                    {mode === 'personal' && personalSummary && (
-                        <div className="flex flex-col gap-1.5" data-testid="personal-panel">
-                            <p data-testid="personal-summary">
-                                {t('puzzles.personal.summary', {
-                                    due: personalSummary.due, active: personalSummary.active,
-                                    mastered: personalSummary.mastered,
-                                })}
-                            </p>
-                            {!personal && phase === 'idle' && (
-                                <p className="text-amber-200" data-testid="personal-empty">
-                                    {personalSummary.active === 0
-                                        ? t('puzzles.personal.none')
-                                        : t('puzzles.personal.allDone', {days: dueDays(personalSummary.next_due_at)})}
-                                </p>
-                            )}
-                            {!personal && phase === 'idle' && (
-                                <p className="text-sm text-boxwood/85" data-testid="personal-import-hint">
-                                    {t('puzzles.personal.importHint')}{' '}
-                                    <Link to="/import" className="underline text-amber-300 hover:text-amber-200">
-                                        {t('puzzles.personal.importLink')}
-                                    </Link>
-                                </p>
-                            )}
-                            {personalAnswer && (
-                                <p className={personalAnswer.correct ? 'text-emerald-300' : 'text-rose-300'}
-                                   data-testid="personal-result">
-                                    {t(personalAnswer.correct ? 'puzzles.personal.right' : 'puzzles.personal.wrong')}
-                                    {' '}
-                                    {personalAnswer.done
-                                        ? t('puzzles.personal.mastered')
-                                        : t('puzzles.personal.again', {days: dueDays(personalAnswer.next_due_at)})}
-                                </p>
-                            )}
-                            {personal?.opponent && (
-                                <p className="text-xs text-boxwood/80" data-testid="personal-from">
-                                    {t('puzzles.personal.from', {
-                                        opponent: personal.opponent_is_bot
-                                            ? botShortName(personal.opponent, t) : personal.opponent,
-                                        date: personal.played_at
-                                            ? date(personal.played_at, 'date') : '',
-                                    })}
-                                </p>
-                            )}
-                            {personalAnswer && personal && (
-                                <SolutionReplay key={personal.id} startFen={personal.fen} onShow={setPersonalReplay}
-                                                onAnalyze={analyzePosition} lines={[
-                                    ...(personalAnswer.played !== personalAnswer.solution ? [{
-                                        id: 'played', moves: [personalAnswer.played], color: 'red' as const,
-                                        label: t('puzzles.review.refutation', {move: sanMoves(personal.fen, [personalAnswer.played])[0]}),
-                                    }] : []),
-                                    {
-                                        id: 'best', moves: [personalAnswer.solution], color: 'green' as const,
-                                        label: t('puzzles.review.good', {move: sanMoves(personal.fen, [personalAnswer.solution])[0]}),
-                                    },
-                                ]}/>
-                            )}
-                            {personalAnswer && personal && (
-                                <p className="text-xs text-boxwood/80" data-testid="personal-played">
-                                    {t('puzzles.personal.inGame', {
-                                        move: solutionSan(personal.fen, [personalAnswer.played]),
-                                        best: solution ?? '',
-                                    })}
-                                </p>
-                            )}
-                            <div className="flex flex-wrap gap-2">
-                                {phase === 'done' && (
-                                    <button type="button" onClick={() => void load('personal')} data-testid="personal-next"
-                                            className={buttonClasses('primary', 'md', 'flex gap-1')}>
-                                        <ArrowRight size={15}/> {t('puzzles.next')}
-                                    </button>
-                                )}
-                                {personal && (
-                                    <button type="button" onClick={() => navigate(personal.imported_game_id
-                                        ? `/import/game/${personal.imported_game_id}` : `/game/${personal.game_id}`)}
-                                            data-testid="personal-open-game"
-                                            className={buttonClasses('secondary', 'md')}>
-                                        {t('puzzles.personal.openGame')}
-                                    </button>
-                                )}
-                            </div>
-                        </div>
-                    )}
-
-                    {mode !== 'timed' && mode !== 'personal' && (mode !== 'themes' || target) && (
-                        <div className="flex flex-wrap gap-2">
-                            {puzzle && nextButton}
-                            {phase === 'solving' && (
-                                <>
-                                    <button type="button" onClick={() => void askHint()} data-testid="puzzle-hint"
-                                            disabled={(hint?.hints_used ?? 0) >= 2}
-                                            className={buttonClasses('secondary', 'md')}>
-                                        <Lightbulb size={15}/> {t('puzzles.hint')}
-                                    </button>
-                                    <button type="button" onClick={() => void giveUp()} data-testid="puzzle-give-up"
-                                            className={buttonClasses('secondary', 'md')}>
-                                        <Flag size={15}/> {t('puzzles.giveUp')}
-                                    </button>
-                                </>
-                            )}
-                            {phase === 'done' && startFen && (
-                                <button type="button" onClick={analyze} data-testid="puzzle-analyze"
-                                        className="flex items-center gap-1 px-3 py-1.5 rounded bg-emerald-900/80 hover:bg-emerald-800 text-emerald-100 font-bold cursor-pointer">
-                                    <GraduationCap size={15}/> {t('puzzles.analyze')}
-                                </button>
-                            )}
-                        </div>
-                    )}
-                    {hint && <p className="text-sky-300" data-testid="puzzle-hint-text">{t(hint.to ? 'puzzles.hintMove' : 'puzzles.hintPiece')}</p>}
-                    {error && <p className="text-rose-300" role="alert">{renderUiMessage(error, t)}</p>}
-                </section>
-
-                {mode === 'themes' && !target && (
-                    <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40">
-                        <TrainingPanel onTrain={startTraining} refreshKey={trainingKey}
-                                       onDrill={(kind) => {
-                                           if (!signedIn) {
-                                               requestSignIn();
-                                               return;
-                                           }
-                                           setDrillKind(kind);
-                                           setMode('drills');
-                                       }}/>
-                    </section>
-                )}
-
-                {puzzle && (
-                    <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-1.5"
-                             data-testid="puzzle-info">
-                        <p>
-                            {t('puzzles.puzzleRating', {rating: puzzle.rating})}
-                            {puzzle.daily && ` · ${t('puzzles.dailyBadge')}`}
-                            {puzzle.stage ? ` · ${t('puzzles.training.stageBadge', {stage: puzzle.stage})}` : ''}
-                        </p>
-                        {showThemes && puzzle.themes.length > 0 && (
-                            <div className="flex flex-wrap gap-1" data-testid="puzzle-themes">
-                                {puzzle.themes.map((code) => (
-                                    <span key={code} title={themeText(code, 'short', t)}
-                                          className="px-1.5 py-0.5 rounded bg-black/40 border border-amber-900/50 text-xs">
-                                        {themeText(code, 'name', t)}
-                                    </span>
-                                ))}
-                            </div>
-                        )}
-                        {solution && (
-                            <p className="text-xs text-boxwood/80" data-testid="puzzle-solution">
-                                {t('puzzles.solution', {moves: solution})}
-                            </p>
-                        )}
-                    </section>
-                )}
-
-                {profile && profile.history.length > 0 && (
-                    <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-1.5"
-                             data-testid="puzzle-history">
-                        <h2 className="font-bold text-amber-400">{t('puzzles.history')}</h2>
-                        <RatingChart history={profile.history}/>
-                        <ul className="grid grid-cols-2 sm:grid-cols-3 gap-1 text-xs font-mono">
-                            {profile.history.slice(0, 12).map((h, i) => (
-                                <li key={`${h.puzzle_id}-${i}`} className={h.solved ? 'text-emerald-400' : 'text-rose-400'}>
-                                    {VERDICT_GLYPH[h.solved ? 'right' : 'wrong']} {h.puzzle_rating} → {h.rating_after}
-                                </li>
-                            ))}
-                        </ul>
-                    </section>
-                )}
+                {panels}
             </aside>
         </div>
     );

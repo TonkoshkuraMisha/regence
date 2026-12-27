@@ -18,6 +18,7 @@ import type {DrillKind, DrillPiece, DrillRun, DrillRunResult, DrillView} from '.
 import {useReleaseHold} from '../../services/releaseCheck';
 import {isStale, useRequestEpoch} from '../../services/staleGuard';
 import {PuzzleBoard} from './PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
 import {solutionSan} from './puzzleNotation';
 import {uciMove} from '../../services/uci';
@@ -225,27 +226,21 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
         return t(`puzzles.drills.tasks.${drill.kind}`);
     };
 
+    // A drill is played on the main board, as a game is (task 48.40): its kind, piece and level on the left, the drill's
+    // state, the run and the controls on the right between the player bars.
     return (
-        <div className="w-full max-w-6xl mx-auto p-3 sm:p-4 flex flex-col lg:flex-row gap-4" data-testid="generated-drills">
-            <div className="w-full lg:w-[min(70vh,640px)] shrink-0 flex flex-col gap-2">
-                <PuzzleBoard fen={replay?.fen ?? (exploring ? explorer.fen : null) ?? fen} orientation={drill?.color ?? 'white'}
-                             interactive={phase === 'solving' || (phase === 'done' && !run && !replay)}
-                             lastMove={replay ? replay.lastMove : exploring ? explorer.lastMove : lastMove}
-                             mark={replay || exploring ? null : mark}
-                             arrows={replay?.arrows} onMove={(uci) => void play(uci)}/>
-                <ExplorerControls explorer={explorer}/>
-                <div className="text-sm font-bold text-amber-300" role="status" data-testid="drill-status">
-                    {status()}
-                    {drill?.piece_type && phase === 'solving' && line.length === 0 && (
-                        <span className="block text-xs font-normal text-boxwood/80" data-testid="drill-piece-hint">
-                            {t('puzzles.drills.withPiece', {piece: `${FIGURINES[drill.piece_type]} ${t(`puzzles.drills.pieces.${drill.piece_type as DrillPiece}`)}`})}
-                        </span>
-                    )}
-                </div>
-            </div>
-
-            <aside className="flex-1 min-w-0 flex flex-col gap-3 text-sm text-boxwood-light">
-                <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-2">
+        <MainBoardLayout
+            testId="generated-drills"
+            orientation={drill?.color ?? 'white'}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={replay?.fen ?? (exploring ? explorer.fen : null) ?? fen} orientation={drill?.color ?? 'white'}
+                    interactive={phase === 'solving' || (phase === 'done' && !run && !replay)}
+                    lastMove={replay ? replay.lastMove : exploring ? explorer.lastMove : lastMove}
+                    mark={replay || exploring ? null : mark}
+                    arrows={replay?.arrows} onMove={(uci) => void play(uci)}/>
+            )}
+            left={(
+                <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-2 text-sm text-boxwood-light">
                     {header}
                     <p className="text-boxwood/80">{t('puzzles.drills.intro')}</p>
 
@@ -282,7 +277,19 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
                         ))}
                     </div>
                     {!supported && <p className="text-amber-200 text-xs" data-testid="drill-unsupported">{t('puzzles.drills.unsupported')}</p>}
-
+                </section>
+            )}
+            right={(
+                <div className="flex flex-col gap-2 text-sm text-boxwood-light">
+                <div className="text-sm font-bold text-amber-300" role="status" data-testid="drill-status">
+                    {status()}
+                    {drill?.piece_type && phase === 'solving' && line.length === 0 && (
+                        <span className="block text-xs font-normal text-boxwood/80" data-testid="drill-piece-hint">
+                            {t('puzzles.drills.withPiece', {piece: `${FIGURINES[drill.piece_type]} ${t(`puzzles.drills.pieces.${drill.piece_type as DrillPiece}`)}`})}
+                        </span>
+                    )}
+                </div>
+                    <ExplorerControls explorer={explorer}/>
                     {run ? (
                         <div className="flex items-center justify-between font-mono" data-testid="drill-run">
                             <span>{t('puzzles.timeLeft', {time: `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`})}</span>
@@ -320,8 +327,8 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
                                             : []}/>
                     )}
                     {error && <p className="text-rose-300" role="alert">{renderUiMessage(error, t)}</p>}
-                </section>
-            </aside>
-        </div>
+                </div>
+            )}
+        />
     );
 }
