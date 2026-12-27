@@ -154,11 +154,12 @@ describe('Profile', () => {
     it('a provisional rating carries "?" with its explanation; a settled one does not (task 46.6)', async () => {
         stubFetch({profile: {ok: true, body: {...PROFILE, provisional: ['bullet']}}});
         renderProfile();
-        const bullet = await screen.findByTestId('profile-rating-bullet');
+        const bullet = within(await screen.findByTestId('rating-card-bullet'))
+            .getByTitle('Provisional rating: it settles after the first 30 games.');
         expect(bullet.textContent).toBe('1401?');
-        expect(bullet).toHaveAttribute('title', 'Provisional rating: it settles after the first 30 games.');
-        expect(screen.getByTestId('profile-rating-blitz').textContent).toBe('1502');
-        expect(screen.getByTestId('profile-rating-blitz')).not.toHaveAttribute('title');
+        const blitz = screen.getByTestId('rating-card-blitz');
+        expect(blitz).toHaveTextContent('1502');
+        expect(within(blitz).queryByTitle(/Provisional rating/)).toBeNull();
     });
 
     it('the club ladder is visible when games have been played in it', async () => {
@@ -173,15 +174,15 @@ describe('Profile', () => {
     it('arena trophies (33.5) — by places; without awards there is no row', async () => {
         stubFetch({profile: {ok: true, body: {...PROFILE, arena_trophies: {gold: 2, silver: 0, bronze: 1}}}});
         const {unmount} = renderProfile();
-        const row = await screen.findByTestId('profile-arena-trophies');
-        expect(row).toHaveTextContent('Arena trophies');
-        expect(screen.getByTestId('profile-trophy-gold')).toHaveTextContent('2');
-        expect(screen.getByTestId('profile-trophy-bronze')).toHaveTextContent('1');
+        const row = await screen.findByTestId('profile-hero-trophies');
+        expect(row).toHaveAttribute('title', 'Arena trophies');
+        expect(within(row).getByTitle('First places')).toHaveTextContent('2');
+        expect(within(row).getByTitle('Third places')).toHaveTextContent('1');
         unmount();
         stubFetch({profile: {ok: true, body: {...PROFILE, arena_trophies: {gold: 0, silver: 0, bronze: 0}}}});
         renderProfile();
         await screen.findByText(PROFILE.username);
-        expect(screen.queryByTestId('profile-arena-trophies')).toBeNull();
+        expect(screen.queryByTestId('profile-hero-trophies')).toBeNull();
     });
 
     it('without ladder games there is no card', async () => {
@@ -392,7 +393,7 @@ describe('Profile: totals and rating history', () => {
     });
 });
 
-describe('Profile: the new header next to the old one (task 44.2)', () => {
+describe('Profile: the header (task 44.2, the only one since the owner\'s yes of 27.12.2026)', () => {
     // Each category's history: blitz climbed over two games, rapid lost one, bullet and classical have no rated game.
     const trendHistory = (url: string): Reply => {
         if (url.includes('category=blitz')) return {ok: true, body: {points: [point(1, 1490, 10), point(2, 1502, 12)]}};
@@ -400,33 +401,19 @@ describe('Profile: the new header next to the old one (task 44.2)', () => {
         return {ok: true, body: {points: []}};
     };
 
-    it('by default the old header stays and the new one is not drawn', async () => {
-        const fetchMock = stubFetch({profile: {ok: true, body: PROFILE}});
-        renderProfile();
-
-        expect(await screen.findByTestId('profile-rating-blitz')).toHaveTextContent('1502');
-        expect(screen.queryByTestId('profile-hero')).not.toBeInTheDocument();
-        // Nor its requests: the cards' short histories go out only with the new header.
-        await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => input.toString().includes('/rating-history'))).toBe(true));
-        const histories = fetchMock.mock.calls.map(([input]) => input.toString()).filter((url) => url.includes('/rating-history'));
-        expect(histories.some((url) => url.includes('limit='))).toBe(false);
-    });
-
-    it('?look=new draws the cover, the club title and a card per rating with its change and line', async () => {
+    it('draws the cover, the club title and a card per rating with its change and line', async () => {
         const fetchMock = stubFetch({
             profile: {ok: true, body: {...PROFILE, title: 'candidate', provisional: ['classical']}},
             stats: {ok: true, body: stats({total: 12, wins: 7, draws: 2, losses: 3,
                 rated_games: {bullet: 0, blitz: 2, rapid: 1, classical: 0}})},
             history: trendHistory,
         });
-        renderProfile('/profile/Alice?look=new');
+        renderProfile('/profile/Alice');
 
         const hero = await screen.findByTestId('profile-hero');
         expect(within(hero).getByTestId('profile-cover')).toBeInTheDocument();
         expect(within(hero).getByTestId('profile-title')).toHaveTextContent('Candidate master');
         expect(within(hero).getByText(/Member since March 15th, 2026/)).toBeInTheDocument();
-        // The old header is not there: one header at a time.
-        expect(screen.queryByTestId('profile-rating-blitz')).not.toBeInTheDocument();
 
         const totals = within(hero).getByTestId('profile-totals');
         expect(totals).toHaveTextContent('12 games');
@@ -455,11 +442,10 @@ describe('Profile: the new header next to the old one (task 44.2)', () => {
 
     it('arena trophies stand in the line of totals of the new header', async () => {
         stubFetch({profile: {ok: true, body: {...PROFILE, arena_trophies: {gold: 2, silver: 0, bronze: 1}}}});
-        renderProfile('/profile/Alice?look=new');
+        renderProfile('/profile/Alice');
 
         const trophies = await screen.findByTestId('profile-hero-trophies');
         expect(trophies).toHaveTextContent('2');
-        expect(screen.queryByTestId('profile-arena-trophies')).not.toBeInTheDocument();
     });
 });
 
