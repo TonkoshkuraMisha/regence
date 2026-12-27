@@ -11,6 +11,8 @@
 // the games), its rules (from a tablet up, as every position card), the personal record and the "Start" label; a drill
 // without a position shows its emblem. The workout card's title is a second-level heading, as the sections' titles.
 // Wired up in App.tsx.
+// Layout: a running game of MAIN_BOARD_TRAINERS is played on the main board, the page's way back, title, rules and
+// history heading its left column (MainBoardColumn, task 48.40).
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';

@@ -11,6 +11,7 @@
 // the end. A solved class is the lesson "endgame-mating-<class>" (progressId), like the Learn trainer's exercises; each
 // section's bar counts its solved classes. The list is a menu page (Trainers, navGroups.ts); a class page goes back to
 // it through the shared back bar (BackBar).
+// Layout: the exercise is played on the main board (EndgamePlay, board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useState} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router-dom';

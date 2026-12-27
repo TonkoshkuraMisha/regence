@@ -5,6 +5,8 @@
 // * RecallGame - "Remember the game": the game moves are played back, then they must be repeated; three misses on a move - the move
 //   is shown itself. Score - 10 for each move on the first try.
 // Data: classic games (content/classics) and endgame positions (content/endgames.json); rules - trainers/memory.ts. Launched from TrainersPage.tsx.
+// Layout: both play on one main board (board/MainBoardLayout.tsx, task 48.40); the review shows the placement there and
+// the original as a diagram beside it.
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Chess} from 'chess.js';

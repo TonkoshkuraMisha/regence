@@ -9,7 +9,9 @@
 // Layout (owner's plan 18.11): the modes are three groups of tabs with an explanation (PuzzleModePicker, puzzleModes.ts);
 // until a puzzle is loaded, instead of a board with the starting setup there are cards of all modes by group, the selected one
 // large and with a "Start" button; each card shows a position its mode serves, or its emblem (PuzzleModeCard, task 48.31, step 8),
-// and for them the left column widens from the board's width to up to 760 px, two cards to a row with the side panel kept;
+// and for them the left column is up to 760 px, two cards to a row with the side panel kept; a loaded puzzle is solved on
+// the main board, as a game is played (board/MainBoardLayout.tsx, task 48.40): the section's panels on the left, the
+// puzzle's state and controls on the right between the player bars, and so are the defence and the exercises;
 // the rating graph has labelled axes (the rating on the left, the dates of the first and last puzzle at the bottom).
 // Data is services/puzzles.ts (/api/v1/puzzles/*; puzzles, rating and the run are computed by the server,
 // src/services/puzzles.py). A guest (task 23.7) sees only the guest modes (puzzleModes.ts GUEST_MODES): no profile, a

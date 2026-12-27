@@ -12,6 +12,8 @@
 // Data: services/puzzles.ts (puzzlesApi: mateCourse is GET /course/mates, mateTask is /course/mates/{theme}/{number}, mateExam is /course/mates/exam,
 // demo, move, giveUp); the server is src/api/puzzles.py and src/services/mate_course.py (also TASKS, EXAM_SIZE and EXAM_MINUTES).
 // For signed-in users only (NeedLogin). The pages are wired in App.tsx.
+// Layout: a task and the final check are played on the main board (board/MainBoardLayout.tsx, task 48.40,
+// CoursePuzzle).
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import type {ReactNode} from 'react';

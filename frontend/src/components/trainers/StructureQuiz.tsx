@@ -5,6 +5,7 @@
 // then the board simply remains a display).
 // Data: GET /library/structure-quiz (services/library.ts -> src/api/library.py, src/services/structure_quiz.py); names - the structures.* catalogue,
 // plans - structurePlans.*. Launched from TrainersPage.tsx (trainers structure_quiz and plan_quiz); 10 points for a correct answer.
+// Layout: the quiz is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';

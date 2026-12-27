@@ -7,6 +7,7 @@
 // After the answer the board is free (owner's decision 18.11): the position can be played out for both sides (usePositionExplorer).
 // Data is services/puzzles.ts (puzzlesApi.defense*, /api/v1/puzzles/defense/*; rules are src/services/defense_drills.py).
 // Connected from PuzzlesPage in the "defense" mode; the page header and the jump to a theme are passed by the parent.
+// Layout: a drill is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useCallback, useState} from 'react';
 import type {ReactNode} from 'react';

@@ -261,6 +261,9 @@ any bot game; a game with a person is rated like an ordinary one.
 
 ## 6. Puzzles
 
+Every puzzle, lesson, trainer and test with a board is played on the same big board as a game: the section and the
+task on the left, the board in the middle, the answers and buttons on the right between the player bars.
+
 **Puzzles** (`/puzzles`) has these modes:
 
 - **Rated** - your puzzle rating rises and falls with each puzzle.

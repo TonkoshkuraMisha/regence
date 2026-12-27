@@ -5,6 +5,8 @@
 // Data: levels and rules are content/basics/levels.ts and rules.ts (pure rules, no network); progress is services/lessonProgress.ts
 // (lesson "basics-<section>"; step = number of completed levels, the server keeps the largest), ratings are localStorage (RATINGS_KEY).
 // The pages are wired in App.tsx.
+// Layout: a level is played on the main board (board/MainBoardLayout.tsx, task 48.40): the section on the left, the
+// task on the right.
 
 import {useEffect, useMemo, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';

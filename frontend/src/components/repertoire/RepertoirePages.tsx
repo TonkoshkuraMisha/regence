@@ -3,6 +3,7 @@
 // position (one's own first), new moves on the board and from the openings reference are added with a button, PGN import,
 // a move comment and deleting a move together with the branches after it. Data is services/repertoire.ts
 // (/api/v1/repertoires, src/api/repertoire.py); routes and sign-in are App.tsx; the starter set list is visible without sign-in.
+// Layout: the tree is built on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useMemo, useState} from 'react';
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom';

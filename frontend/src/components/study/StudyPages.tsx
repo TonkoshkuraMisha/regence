@@ -8,6 +8,7 @@
 // StudyLobby - entry (create a room, enter a code, own materials); StudyRoomPage - the host's and student's room;
 // lessonProblems - lesson format errors (empty - the lesson can be downloaded or saved).
 // A room that is gone or closed by a block with the host (task 39.92) stops the polling and shows the refusal.
+// Layout: the room's board is the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate, useParams} from 'react-router-dom';

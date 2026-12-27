@@ -4,6 +4,7 @@
 // the client sends the position and a move by clicks "from" - "to", the server checks the move and sums up the result. The first win over
 // the bot is recorded in lesson progress (miniProgressId) - the course step is counted by it.
 // Data: server - src/api/mini_games.py (/api/v1/mini-games/{game}/move and /bot-first), rules - src/services/mini_games.py. Wired in App.tsx.
+// Layout: a game is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useState} from 'react';
 import {Link, useNavigate, useParams} from 'react-router-dom';

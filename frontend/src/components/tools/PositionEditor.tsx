@@ -3,6 +3,7 @@
 // castling rights (those unavailable for the placement are disabled), validity check by the rules (chess.js).
 // No network: the result is a FEN which the parent receives via onUse. Used in ToolsPage.tsx (the editor tab)
 // and in the memory trainer (trainers/MemoryGames.tsx takes fenOf to show the player's placement).
+// Layout: the editor is the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useMemo, useState} from 'react';
 import {Chess} from 'chess.js';

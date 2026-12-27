@@ -10,6 +10,8 @@
 // Routes /guess and /guess/:positionId (App.tsx); the jump from a position comes from the game viewer.
 // Result of an answer: points (100 means the same as the master, 80 and up is close), the master's move, engine lines (|cp| from 90000 is mate) and
 // the coach's explanation; the session score is the average points (services/guess.ts, understanding).
+// Layout: a position is guessed on the main board with the game's players on the bars (board/MainBoardLayout.tsx, task
+// 48.40).
 
 import {useCallback, useEffect, useState} from 'react';
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom';

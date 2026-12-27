@@ -5,6 +5,8 @@
 // stay in their own lines. Data is services/repertoire.ts: GET /repertoires/{id}/drill, POST .../drill/answer,
 // POST .../opponent (src/services/repertoire_drill.py); the tree for playing against the repertoire is taken from the loaded
 // Repertoire (followLine/edgesFrom).
+// Layout: every mode plays on the main board (board/MainBoardLayout.tsx, task 48.40); an idle session shows the
+// starting position.
 
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import type {ReactNode} from 'react';

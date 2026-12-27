@@ -4,6 +4,7 @@
 // * ForkGame - "Double Strike": within FORK_SECONDS find as many knight-fork squares as possible (by clicking a square).
 // * TailGame - "Tail": the piece collects pawns and a tail grows behind it; score is 10 per pawn eaten, rules are in trainers/tail.ts.
 // Rules and tasks are in trainers/vision.ts; a move is validated the same way as in the primer (starsMove from content/basics/rules.ts). Launched from TrainersPage.tsx.
+// Layout: each game is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useI18n} from '../../i18n';

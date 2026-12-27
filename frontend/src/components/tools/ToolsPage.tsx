@@ -4,6 +4,8 @@
 // this position on the main board (task 9.6: the free board accepts a position via location.state.analyzeFen).
 // Data: mate search - services/tools.ts (POST /analysis/find-mate), reference - OpeningExplorer, "To repertoire" -
 // repertoire/AddToRepertoire.tsx; line rules are computed by chess.js on the client. Route - App.tsx.
+// Layout: the board and the editor are the main board (board/MainBoardLayout.tsx, task 48.40); the text import is a
+// page.
 
 import {useMemo, useState} from 'react';
 import {useNavigate} from 'react-router-dom';

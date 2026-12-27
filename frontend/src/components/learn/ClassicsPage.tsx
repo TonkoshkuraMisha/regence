@@ -10,6 +10,7 @@
 // Data: games and reviews are content/classics (loadAllClassics, loadClassic, scoreStop); comment text and arrows are services/coach.ts
 // (coachText, coachArrows); progress is lessonProgress: the lesson "classics-<id>" is marked when the player reaches the end of the game.
 // The pages are wired in App.tsx.
+// Layout: a game is replayed on the main board with its players on the bars (board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router-dom';

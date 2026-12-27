@@ -4,6 +4,7 @@
 // the board, for a wrong one the game move arrow is visible; the position can be played on (usePositionExplorer). And a link to the game.
 // Data: GET /library/miniatures (services/library.ts -> src/api/library.py, src/services/miniatures.py): library games that ended in mate
 // within MAX_PLIES plies. Launched from TrainersPage.tsx (the miniatures trainer); 10 points for each mate found.
+// Layout: the quiz is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';

@@ -4,6 +4,8 @@
 // The player does not go to the network: the lesson (Lesson, content/lessons/format.ts) comes from LearnPage.tsx, progress is reported by onStep and onFinish.
 // Under a step stand the glossary terms the lesson teaches (LessonTerms.tsx, content/glossary.ts), each opening in place; not in
 // the exam.
+// Layout: the lesson is played on the main board (board/MainBoardLayout.tsx, task 48.40): its text on the left, the
+// task and buttons on the right.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Chess} from 'chess.js';

@@ -5,6 +5,7 @@
 // After the answer (except a timed run) the board is free: the position can be played out for both sides (usePositionExplorer).
 // Data is services/puzzles.ts (puzzlesApi.drills*, /api/v1/puzzles/drills/*; generation and records are the server,
 // src/services/generated_drills.py). Connected from PuzzlesPage in the "drills" mode; the header is passed by the parent.
+// Layout: a drill is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';

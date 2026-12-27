@@ -4,6 +4,8 @@
 // move by polling the room every POLL_MS; after the end - "Again" (a new room, colours swap), and the
 // opponent's page goes there by itself (next). Rules and state - on the server (services/miniGameRooms.ts).
 // Wired in App.tsx.
+// Layout: the room's game is played on the main board with its players on the bars (board/MainBoardLayout.tsx, task
+// 48.40).
 
 import {useCallback, useEffect, useState} from 'react';
 import {Link, useNavigate, useParams} from 'react-router-dom';

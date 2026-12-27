@@ -4,6 +4,7 @@
 // is free - the position can be played out (usePositionExplorer). ChecksGame - "Checks and
 // captures": mark on the board all checks and captures for both sides (the "from" square, the "to" square), then "Done".
 // Data: classic games (content/classics) and pure rules trainers/calculation.ts (no network). Launched from TrainersPage.tsx; these trainers have no levels.
+// Layout: each quiz is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useMemo, useState} from 'react';
 import {useI18n} from '../../i18n';

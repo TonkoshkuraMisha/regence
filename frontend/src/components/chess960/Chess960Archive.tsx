@@ -7,6 +7,7 @@
 // The same page shows a player's imported Fischer game (task 24.1, /import/game/:gameId/960, the `imported` prop): the
 // positions come from GET /imports/games/{id}/chess960, the evaluation from the game's review (made in the background after
 // the import, or started by the button) - services/gameImport.ts and services/analysis.ts.
+// Layout: the game is replayed on the main board once its record is loaded (board/MainBoardLayout.tsx, task 48.40).
 
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';

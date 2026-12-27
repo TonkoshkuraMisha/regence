@@ -5,6 +5,7 @@
 // or the position played out (usePositionExplorer).
 // Data: frontend/src/trainers/positionPlans.ts over content/positionPlans.json (scripts/dev/build_position_plans.py);
 // category names - positionPlans.* in the catalogues. Launched from TrainersPage.tsx (trainer position_plan); 10 points per answer.
+// Layout: the quiz is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useMemo, useState} from 'react';
 import {useI18n} from '../../i18n';

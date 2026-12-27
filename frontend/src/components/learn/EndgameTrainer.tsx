@@ -17,6 +17,7 @@
 // services/endgameReviews.ts): the exercise page then says when the position comes back, and the catalogue's Review
 // subsection lists the exercises due now. The must-know minimum (MINIMUM in content/mustKnow.ts) is marked "Essential".
 // A solved exercise with a pair (content/endgamePairs.ts) offers the same ending from the other side.
+// Layout: an exercise is played on the main board (board/MainBoardLayout.tsx, task 48.40, EndgamePlay).
 
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
