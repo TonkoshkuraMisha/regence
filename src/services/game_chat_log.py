@@ -17,6 +17,9 @@ Redis down a message is relayed without its copy, a report is marked unverified 
 never an error. Account erasure: a closed account writes nothing more (its sockets are closed), and the copy is gone
 TTL_S after its last message, before the deletion grace period ends (the setting cannot be shorter: config.py,
 ACCOUNT_DELETION_MIN_GRACE_DAYS) - so the anonymisation finds nothing of the player here.
+
+Bounded (task 39.216, Redis key audit 27.12): a game's chat is open while it runs and for POST_GAME_CHAT_MS after its end
+(chat_open) - a player could otherwise write into any of their old games, each bringing back a copy for TTL_S.
 """
 
 from __future__ import annotations
@@ -33,6 +36,19 @@ logger = logging.getLogger(__name__)
 KEEP = 100
 # How long the copy lives after the game's last message: two days to file a report.
 TTL_S = 2 * 24 * 60 * 60
+# How long after its end a game's chat stays open (the "good game" and the rematch talk), task 39.216.
+POST_GAME_CHAT_MS = 30 * 60 * 1000
+
+
+def chat_open(state: JsonObject, now_ms: int) -> bool:
+    """
+    Whether the game's chat takes messages (task 39.216): while the game runs, and for POST_GAME_CHAT_MS after its end
+    (the state's ended_at). A finished game without ended_at was brought back from the database long after it ended.
+    """
+    if state.get("status") == "in_progress":
+        return True
+    ended_at = int(state.get("ended_at") or 0)
+    return ended_at > 0 and now_ms - ended_at <= POST_GAME_CHAT_MS
 
 
 def _key(game_id: int | str) -> str:

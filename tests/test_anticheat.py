@@ -9,6 +9,7 @@ from src.models.move import Move
 from src.models.user import User
 from src.services.anticheat import evaluate_game_telemetry
 from src.services.game_state import state_manager
+from tests.state_setup import add_move_row
 
 
 @pytest.mark.asyncio
@@ -157,7 +158,7 @@ async def test_finish_game_triggers_telemetry_anticheat(db_session):
     # Use a valid sequence of short moves to build the PGN
     valid_uci_moves = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "g8f6", "b1c3", "d7d6"]
     for idx, uci in enumerate(valid_uci_moves, start=1):
-        await state_manager.save_move_telemetry(game.id, {
+        await add_move_row(game.id, {
             "player_id": cheater.id if idx % 2 == 1 else other.id,
             "move_number": idx,
             "notation": uci,

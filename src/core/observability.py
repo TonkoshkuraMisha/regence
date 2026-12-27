@@ -193,13 +193,19 @@ def _active_players_key(now: datetime | None = None) -> str:
 
 
 async def note_active_player(user_id: int) -> None:
-    """Marks the player as active today (HyperLogLog: ~12 KB per day for any number of players)."""
+    """
+    Marks the player as active today (HyperLogLog: ~12 KB per day for any number of players). The mark and the key's
+    lifetime go in one MULTI (task 39.216): the lifetime used to be a second call made only when the count grew, so one
+    lost after the day's last new player left the key forever.
+    """
     from src.db import redis as redis_module
 
     key = _active_players_key()
     try:
-        if await redis_module.redis_client.pfadd(key, user_id):
-            await redis_module.redis_client.expire(key, ACTIVE_PLAYERS_TTL_S)
+        async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+            pipe.pfadd(key, user_id)
+            pipe.expire(key, ACTIVE_PLAYERS_TTL_S)
+            await pipe.execute()
     except Exception as exc:  # a metric must not bring down a request
         logger.debug("Active player mark failed: %s", exc)
 

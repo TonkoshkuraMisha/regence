@@ -16,6 +16,7 @@ from src.services import odds
 from src.services.game_engine import restore_board
 from src.services.game_state import state_manager
 from src.services.matchmaker import matchmaker
+from tests.state_setup import set_state_fields
 from tests.test_casual_games import TC, _users
 from tests.test_chess960_pvp import _Recorder
 
@@ -169,7 +170,7 @@ async def test_invite_with_hourglass(db_session):
 
     # White thought for 10 seconds: black got the same amount added.
     now_ms = int(time.time() * 1000)
-    await state_manager.update_game_state(started["game_id"], {"last_move_at": now_ms - 10000})
+    await set_state_fields(started["game_id"], {"last_move_at": now_ms - 10000})
     res = await state_manager.process_atomic_move(started["game_id"], a.id, "c1", "e2e4")
     assert res["status"] == "success", res
     white, black = res["white_time_ms"], res["black_time_ms"]
@@ -250,7 +251,7 @@ async def test_my_active_gives_an_hourglass_waiting_clock_as_it_is_now(client, d
                                                     odds_kind="hourglass")
     started = await matchmaker.start_game_from_invite(invite["code"], b.id, db=db_session)
     now_ms = state_manager.clock.now_ms()
-    await state_manager.update_game_state(started["game_id"], {"last_move_at": now_ms - 10_000})   # white thinks 10 s
+    await set_state_fields(started["game_id"], {"last_move_at": now_ms - 10_000})   # white thinks 10 s
 
     polled = client.get("/api/v1/profile/games/my-active",
                         headers={"Authorization": f"Bearer {create_user_token(b)}"}).json()

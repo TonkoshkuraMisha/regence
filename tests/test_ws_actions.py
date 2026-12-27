@@ -21,6 +21,7 @@ from src.main import app
 from src.models.user import User
 from src.services import arena as arena_service
 from src.services.game_state import state_manager
+from tests.state_setup import set_state_fields
 
 _CLOSE = object()
 
@@ -86,7 +87,7 @@ GID = 7001
 
 async def test_reconnect_sends_snapshot_with_arena_and_draw_offer(duo):
     white, black, _ = duo
-    await state_manager.update_game_state(GID, {"draw_offer": str(black.id), "arena_id": 5})
+    await set_state_fields(GID, {"draw_offer": str(black.id), "arena_id": 5})
     socket = await _run(white, [])
     snap = socket.events("match_found")[0]
     assert snap["game_id"] == GID and snap["color"] == "white" and snap["arena_id"] == 5
@@ -96,7 +97,7 @@ async def test_reconnect_sends_snapshot_with_arena_and_draw_offer(duo):
 
 async def test_no_snapshot_for_finished_game(duo):
     white, _, _ = duo
-    await state_manager.update_game_state(GID, {"status": "completed"})
+    await set_state_fields(GID, {"status": "completed"})
     socket = await _run(white, [])
     assert not socket.events("match_found")
 
@@ -181,12 +182,40 @@ async def test_spectate_lifecycle(duo):
     assert len(socket.events("spectate_started")) == 2
     assert len(socket.events("spectate_left")) == 2
 
-    await state_manager.update_game_state(GID, {"status": "completed"})
+    await set_state_fields(GID, {"status": "completed"})
     socket = await _run(watcher, [{"action": "spectate_game", "game_id": GID}])
     assert socket.codes() == ["spectate_unavailable"]
 
 
 # --- Chat ----------------------------------------------------------------------------------
+
+async def test_the_chat_of_a_game_closes_some_time_after_its_end(duo):
+    """Redis key audit 27.12 (39.216): a player wrote into any of their old games, each bringing back a chat copy for
+    two days. The chat stays open for game_chat_log.POST_GAME_CHAT_MS after the end, then refuses."""
+    from src.services import game_chat_log
+
+    white, _, _ = duo
+    now = state_manager.clock.now_ms()
+    await set_state_fields(GID, {"status": "completed", "ended_at": str(now - 60_000)})
+    socket = await _run(white, [{"action": "chat_message", "game_id": GID, "text": "gg"}])
+    assert len(socket.events("chat_message")) == 1 and socket.codes() == []
+
+    await set_state_fields(GID, {"ended_at": str(now - game_chat_log.POST_GAME_CHAT_MS - 1)})
+    socket = await _run(white, [{"action": "chat_message", "game_id": GID, "text": "hello again"},
+                                {"action": "chat_message", "game_id": GID,
+                                 "preset": next(iter(ws_module.CHAT_PRESETS))}])
+    assert socket.codes() == ["chat_game_over", "chat_game_over"] and not socket.events("chat_message")
+    assert [r["text"] for r in await game_chat_log._records(GID)] == ["gg"]
+
+
+def test_a_finished_game_without_its_end_time_takes_no_chat():
+    from src.services.game_chat_log import POST_GAME_CHAT_MS, chat_open
+
+    assert chat_open({"status": "in_progress"}, 10**13)
+    assert chat_open({"status": "completed", "ended_at": "1000"}, 1000 + POST_GAME_CHAT_MS)
+    assert not chat_open({"status": "completed", "ended_at": "1000"}, 1001 + POST_GAME_CHAT_MS)
+    assert not chat_open({"status": "completed"}, 1000)          # restored from the database long after its end
+
 
 async def test_chat_rules(duo, db_session):
     white, _, watcher = duo
@@ -252,7 +281,7 @@ async def test_abort_branches(duo, monkeypatch):
         return False
 
     monkeypatch.setattr(arena_service, "is_arena_game", regular)
-    await state_manager.update_game_state(GID, {"state_version": 3})
+    await set_state_fields(GID, {"state_version": 3})
     socket = await _run(white, [{"action": "abort_game", "game_id": GID}])
     assert socket.codes() == ["abort_too_late"]
 
@@ -305,7 +334,7 @@ async def test_draw_offer_flow_and_refusals(duo, monkeypatch):
     # Before both players have moved no offer is taken (task 46.6, K-5: the board's button is disabled there too).
     socket = await _run(white, [{"action": "offer_draw", "game_id": GID}])
     assert socket.codes() == ["draw_offer_before_moves"]
-    await state_manager.update_game_state(GID, {"state_version": "2"})
+    await set_state_fields(GID, {"state_version": "2"})
 
     # one's own offer cannot be accepted; the opponent declines it
     await _run(white, [{"action": "offer_draw", "game_id": GID}])
@@ -316,7 +345,7 @@ async def test_draw_offer_flow_and_refusals(duo, monkeypatch):
     assert not (await state_manager.get_game_state(GID)).get("draw_offer")
 
     # draw accepted, but the offer vanished before the claim - the game continues
-    await state_manager.update_game_state(GID, {"draw_offer": str(black.id)})
+    await set_state_fields(GID, {"draw_offer": str(black.id)})
 
     async def lost(*args, **kwargs):
         return False
@@ -329,7 +358,7 @@ async def test_draw_offer_flow_and_refusals(duo, monkeypatch):
 async def _flag_white(state_version: int = 2) -> None:
     """White to move with their flag down well past any lag allowance (the timeout loop has not ticked yet)."""
     long_ago = state_manager.clock.now_ms() - 600_000
-    await state_manager.update_game_state(GID, {"state_version": str(state_version), "turn": "white",
+    await set_state_fields(GID, {"state_version": str(state_version), "turn": "white",
                                                 "white_time_ms": "1000", "last_move_at": str(long_ago)})
 
 
@@ -340,7 +369,7 @@ async def test_a_fallen_flag_is_not_turned_into_a_draw_by_accepting_an_offer(duo
     """
     white, black, _ = duo
     await _flag_white()
-    await state_manager.update_game_state(GID, {"draw_offer": str(black.id)})
+    await set_state_fields(GID, {"draw_offer": str(black.id)})
 
     socket = await _run(white, [{"action": "accept_draw", "game_id": GID}])
 
@@ -384,7 +413,7 @@ async def test_a_flag_still_up_inside_the_lag_allowance_lets_a_draw_through(duo)
     """The review of #1004: the guard is the flag rule itself - with time left (lag quota included) the agreement ends
     the game as before."""
     white, black, _ = duo
-    await state_manager.update_game_state(GID, {"state_version": "2", "turn": "white", "white_time_ms": "1000",
+    await set_state_fields(GID, {"state_version": "2", "turn": "white", "white_time_ms": "1000",
                                                 "last_move_at": str(state_manager.clock.now_ms() - 900),
                                                 "draw_offer": str(black.id)})
 
@@ -411,7 +440,7 @@ async def test_draw_offer_after_game_ended_is_ignored(duo, monkeypatch):
         return None
 
     monkeypatch.setattr(state_manager, "update_if_in_progress", ended)
-    await state_manager.update_game_state(GID, {"state_version": "2"})   # both have moved: the offer gets that far
+    await set_state_fields(GID, {"state_version": "2"})   # both have moved: the offer gets that far
     socket = await _run(white, [{"action": "offer_draw", "game_id": GID}, {"action": "decline_draw", "game_id": GID}])
     assert not socket.events("draw_offered") and not socket.codes()
 
@@ -443,7 +472,7 @@ async def test_a_resent_game_action_after_the_end_gets_no_answer_and_changes_not
 
 async def test_rematch_flow(duo):
     white, black, _ = duo
-    await state_manager.update_game_state(GID, {"status": "completed"})
+    await set_state_fields(GID, {"status": "completed"})
     socket = await _run(black, [{"action": "accept_rematch", "game_id": GID}])
     assert socket.codes() == ["no_rematch_offer"]
 
@@ -466,7 +495,7 @@ async def test_rematch_flow(duo):
 async def test_an_arena_game_has_no_rematch(duo, monkeypatch):
     """Task 48.23: a rematch of an arena game would be a game outside the tournament - the player goes back to it."""
     white, black, _ = duo
-    await state_manager.update_game_state(GID, {"status": "completed"})
+    await set_state_fields(GID, {"status": "completed"})
 
     async def arena_game(db, gid):
         return True
@@ -506,7 +535,7 @@ async def test_a_decline_needs_a_rematch_offer_and_is_taken_once(duo, monkeypatc
     decline = {"action": "decline_rematch", "game_id": GID}
 
     await _run(black, [decline])                       # a game in progress: no rematch to decline
-    await state_manager.update_game_state(GID, {"status": "completed"})
+    await set_state_fields(GID, {"status": "completed"})
     await _run(black, [decline])                       # finished, but nothing was offered
     assert sent == []
 
@@ -528,7 +557,7 @@ async def test_a_decline_never_crosses_a_block(duo, db_session, monkeypatch):
 
     white, black, _ = duo
     sent = _record_rematch_declined(monkeypatch)
-    await state_manager.update_game_state(GID, {"status": "completed"})
+    await set_state_fields(GID, {"status": "completed"})
     await _run(white, [{"action": "offer_rematch", "game_id": GID}])
     db_session.add(Block(blocker_id=white.id, blocked_id=black.id))
     await db_session.commit()
@@ -549,7 +578,8 @@ async def test_a_block_closes_rematch_and_chat_between_the_players(duo, db_sessi
     from src.models.social import Block, Notification
 
     white, black, _ = duo
-    await state_manager.update_game_state(GID, {"status": "completed"})
+    # A just finished game, as claim_game_end leaves it (its end time keeps the chat open, task 39.216).
+    await set_state_fields(GID, {"status": "completed", "ended_at": str(state_manager.clock.now_ms())})
     await _run(white, [{"action": "offer_rematch", "game_id": GID}])  # offered while they still get on
     db_session.add(Block(blocker_id=black.id, blocked_id=white.id))
     await db_session.commit()
@@ -575,7 +605,7 @@ async def test_a_child_gets_a_rematch_offer_only_from_a_followed_player(duo, db_
     kid = await db_session.get(User, black.id)
     kid.kid_mode = True
     await db_session.commit()
-    await state_manager.update_game_state(GID, {"status": "completed"})
+    await set_state_fields(GID, {"status": "completed"})
     assert (await _run(white, [{"action": "offer_rematch", "game_id": GID}])).codes() == ["challenge_closed"]
     db_session.add(Follow(follower_id=black.id, followee_id=white.id))
     await db_session.commit()
@@ -761,7 +791,7 @@ async def test_checkmate_finishes_game_and_failed_finish_still_shows_last_move(d
 
 async def test_a_rematch_offer_is_taken_once_and_restored_when_the_game_cannot_start(duo, monkeypatch):
     white, black, _watcher = duo
-    await state_manager.update_game_state(GID, {"status": "completed", "rematch_offer": str(white.id)})
+    await set_state_fields(GID, {"status": "completed", "rematch_offer": str(white.id)})
     # Two accepts: the first takes the offer, the second finds none (review 03.12.2026, F-08).
     assert await state_manager.take_rematch_offer(GID, black.id) == white.id
     assert await state_manager.take_rematch_offer(GID, black.id) is None

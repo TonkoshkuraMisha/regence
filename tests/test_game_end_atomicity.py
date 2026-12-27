@@ -14,6 +14,7 @@ from src.db.session import make_session_factory
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services.game_state import ABANDON_TIMEOUT_MS, evaluate_clock_expiry, state_manager
+from tests.state_setup import set_state_fields
 
 
 @pytest.fixture
@@ -77,7 +78,7 @@ async def test_flag_inside_move_blocks_second_finisher(real_redis, db_session):
     """A flag on a move attempt is recorded in Redis at once: the timeout loop and resignation can no longer end the game."""
     game, white, _ = await _make_game(db_session)
     # Past the first two plies: a flag before the first move is an abort since task 42.4.
-    await state_manager.update_game_state(game.id, {"last_move_at": int(time.time() * 1000) - 200_000,
+    await set_state_fields(game.id, {"last_move_at": int(time.time() * 1000) - 200_000,
                                                     "state_version": 2})
 
     res = await state_manager.process_atomic_move(game.id, white.id, "cmd-1", "e2e4")

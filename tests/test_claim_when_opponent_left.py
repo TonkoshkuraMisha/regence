@@ -16,6 +16,7 @@ from src.services.game_state import (
     claim_after_ms,
     state_manager,
 )
+from tests.state_setup import set_state_fields
 from tests.test_ws_actions import GID, _run, duo  # noqa: F401 - the shared WebSocket harness and its fixture
 
 START = 1_000_000_000_000
@@ -108,7 +109,7 @@ def finished(monkeypatch):
 
 
 async def _black_left(seconds_ago: float) -> None:
-    await state_manager.update_game_state(GID, {
+    await set_state_fields(GID, {
         "black_disconnected": "true", "black_disconnect_started_at": START - int(seconds_ago * 1000)})
 
 
@@ -139,7 +140,7 @@ async def test_an_opponent_back_at_the_same_moment_keeps_the_game(duo, clock, fi
     real_claim = state_manager.claim_game_end
 
     async def reconnect_first(game_id, result, termination, **kwargs):
-        await state_manager.update_game_state(GID, {"black_disconnected": "false"})
+        await set_state_fields(GID, {"black_disconnected": "false"})
         return await real_claim(game_id, result, termination, **kwargs)
 
     monkeypatch.setattr(state_manager, "claim_game_end", reconnect_first)

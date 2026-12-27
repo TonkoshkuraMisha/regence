@@ -843,3 +843,24 @@ async def test_after_a_resync_a_new_tab_gets_fresh_messages_not_the_stale_backlo
     for task in list(mgr._remote_tails.values()):
         task.cancel()
     await mgr.settle_remote_deliveries()
+
+
+async def test_a_spectator_set_never_exists_without_its_lifetime(monkeypatch):
+    """Redis key audit 27.12 (39.216): add_spectator wrote the set with a plain SADD and its EXPIRE came later, so a
+    Redis drop in between left the set forever. The member and the lifetime now go in one MULTI."""
+    import fakeredis
+
+    from src.services import connection_manager as cm
+
+    fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    manager_ = cm.ConnectionManager()
+    monkeypatch.setattr(manager_, "redis", fake)
+
+    async def redis_gone(*args, **kwargs):
+        raise ConnectionError("redis gone")
+
+    monkeypatch.setattr(fake, "scard", redis_gone)               # the drop right after the member is written
+    with pytest.raises(ConnectionError):
+        await manager_.add_spectator(77, 5)
+    assert 0 < await fake.ttl(cm._spectators_key(77)) <= cm.SPECTATING_TTL_S
+    await fake.aclose()

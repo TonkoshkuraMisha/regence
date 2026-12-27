@@ -159,6 +159,9 @@ class MockPipeline:
     def expire(self, name, time):
         self.commands.append(("expire", name, time))
 
+    def pfadd(self, name, *values):
+        self.commands.append(("pfadd", name, values))
+
     def zadd(self, name, mapping):
         self.commands.append(("zadd", name, mapping))
 
@@ -214,6 +217,8 @@ class MockPipeline:
                 await self.redis.hset(cmd[1], mapping=mapping)
             elif cmd[0] == "sadd":
                 await self.redis.sadd(cmd[1], *cmd[2])
+            elif cmd[0] == "pfadd":
+                await self.redis.pfadd(cmd[1], *cmd[2])
             elif cmd[0] == "srem":
                 await self.redis.srem(cmd[1], *cmd[2])
             elif cmd[0] == "zadd":

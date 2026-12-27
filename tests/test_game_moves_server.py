@@ -9,6 +9,7 @@ import chess
 import pytest
 
 from src.services.game_state import state_manager
+from tests.state_setup import set_state_fields
 
 WHITE, BLACK, STRANGER = 101, 202, 303
 
@@ -42,12 +43,12 @@ async def _play_line(game_id: int, line: list[str]) -> dict:
 
 async def _end(game_id: int) -> None:
     """Mark the game finished in Redis, as finish_game leaves it (the hash with its players stays)."""
-    await state_manager.update_game_state(game_id, {"status": "completed"})
+    await set_state_fields(game_id, {"status": "completed"})
 
 
 async def _set_position(game_id: int, fen: str) -> None:
     turn = "white" if fen.split()[1] == "w" else "black"
-    await state_manager.update_game_state(game_id, {"board_fen": fen, "pgn": "", "turn": turn, "state_version": 4})
+    await set_state_fields(game_id, {"board_fen": fen, "pgn": "", "turn": turn, "state_version": 4})
 
 
 async def _state(game_id: int) -> dict:

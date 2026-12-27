@@ -10,6 +10,7 @@ from src.models.arena import Arena, ArenaGame
 from src.models.game import Game, GameStatus
 from src.services import arena
 from src.services.game_state import state_manager
+from tests.state_setup import set_state_fields
 
 API = "/api/v1/arenas"
 
@@ -191,7 +192,7 @@ async def test_the_no_show_is_the_side_to_move_even_when_black_starts(client, db
         client.post(f"{API}/{item.id}/join", headers=auth(token))
     client.post(f"{API}/{item.id}/ready", headers=auth(token_user_1))
     game_id = client.post(f"{API}/{item.id}/ready", headers=auth(token_user_2)).json()["game_id"]
-    await state_manager.update_game_state(game_id, {"turn": "black"})
+    await set_state_fields(game_id, {"turn": "black"})
 
     assert (await state_manager.abort_game(db_session, game_id))["status"] == "aborted"
     record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()

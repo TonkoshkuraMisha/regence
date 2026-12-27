@@ -12,6 +12,7 @@ from src.models.social import Notification
 from src.models.user import User
 from src.services import moderation
 from tests.moderators import ACTING_MODERATOR
+from tests.state_setup import add_move_row
 
 API = "/api/v1/moderation"
 
@@ -174,7 +175,7 @@ async def test_anticheat_files_review_but_never_flags(db_session):
     await db_session.commit()
     await state_manager.initialize_game(game.id, cheater.id, other.id, 180000, 0)
     for idx, uci in enumerate(["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "g8f6", "b1c3", "d7d6"], start=1):
-        await state_manager.save_move_telemetry(game.id, {
+        await add_move_row(game.id, {
             "player_id": cheater.id if idx % 2 == 1 else other.id, "move_number": idx, "notation": uci,
             "san": uci[:2] + "-" + uci[2:], "fen_after": "", "time_taken_ms": 4500,
             "window_blurred_before_move": True, "is_premove": False, "network_lag_ms": 5,
