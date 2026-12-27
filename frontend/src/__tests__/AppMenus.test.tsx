@@ -132,7 +132,8 @@ describe('App: profile menu', () => {
         await act(async () => {
             fireEvent.click(logout);
         });
-        expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/);
+        // The board is a lazy chunk (task 48.10): the router keeps the old page until it has loaded, then goes home.
+        await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/));
         await waitFor(() => expect(within(screen.getByRole('banner')).queryByText('alice')).not.toBeInTheDocument());
     });
 
