@@ -25,7 +25,8 @@ positions may share a key (a 64-bit hash over 419 million positions: one false h
 whose best move is not legal in the asked position is treated as a miss.
 
 A rebuilt file replaces the old one atomically (scripts/build_eval_store.py writes a temporary file and renames it): a
-process keeps reading the file it mapped until it restarts, never a half-written one.
+process keeps reading the file it mapped, never a half-written one, and get_store opens the new one within
+EVAL_STORE_RECHECK_S (the monthly refresh, task 54.8); a new file that cannot be opened leaves the old one serving.
 
 Used by src/services/move_check.evaluate_cached before the engine (engine budget, CLAUDE.md rule 2.3); an evaluation is
 engine help, and every route that reaches it is covered by the fair-play guard (rule 2.2). Only positions searched at
@@ -34,9 +35,11 @@ least as deep as the mentor's own search (move_check.ENGINE_DEPTH) are served fr
 
 import logging
 import mmap
+import os
 import pathlib
 import struct
 import threading
+import time
 from dataclasses import dataclass
 
 import chess
@@ -149,32 +152,72 @@ class EvalStore:
         return StoredEval(cp_white=cp, mate=None if mate == NO_MATE else mate, depth=depth, best_uci=move.uci())
 
 
+# How often a process looks whether the file was replaced (a monthly rebuild, task 54.8, renames a new file over it):
+# at most this many seconds after the rename the new file answers, without a restart.
+EVAL_STORE_RECHECK_S = 60.0
+
+
+@dataclass
+class _Opened:
+    """A path's store in this process (None - could not be opened), the file it was opened from, and when last checked."""
+
+    store: EvalStore | None
+    identity: tuple[int, int, int] | None
+    checked_at: float
+
+
 _lock = threading.Lock()
-_opened: dict[str, EvalStore | None] = {}
+_opened: dict[str, _Opened] = {}
+_clock = time.monotonic  # tests move it past EVAL_STORE_RECHECK_S
+
+
+def _identity(path: str) -> tuple[int, int, int] | None:
+    """Which file the path names now (inode, change time, size); None when there is none."""
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_ino, found.st_mtime_ns, found.st_size
 
 
 def get_store() -> EvalStore | None:
     """
-    The store EVAL_STORE_PATH names, opened once per process; None when the setting is empty or the file cannot be
-    opened (logged once - the mentor then asks the engine, as without the base).
+    The store EVAL_STORE_PATH names; None when the setting is empty or the file cannot be opened (logged - the mentor
+    then asks the engine, as without the base). Opened once per process and looked at again every EVAL_STORE_RECHECK_S:
+    a file renamed over it (the monthly rebuild) or one that appeared since is opened then. The old store is not closed
+    here - a lookup in another thread may still hold it; its mapping is released with the last reference.
     """
     path = settings.EVAL_STORE_PATH
     if not path:
         return None
     with _lock:
-        if path not in _opened:
-            try:
-                _opened[path] = EvalStore(pathlib.Path(path))
-            except (OSError, ValueError) as exc:
-                logger.error("Evaluation store %s unavailable, the engine answers instead: %s", path, exc)
-                _opened[path] = None
-        return _opened[path]
+        now = _clock()
+        current = _opened.get(path)
+        if current is not None and now - current.checked_at < EVAL_STORE_RECHECK_S:
+            return current.store
+        identity = _identity(path)
+        if current is not None and identity == current.identity:
+            current.checked_at = now
+            return current.store
+        store: EvalStore | None
+        try:
+            store = EvalStore(pathlib.Path(path))
+        except (OSError, ValueError) as exc:
+            # A broken new file never replaces a working one: the old mapping still holds the previous month's base.
+            store = current.store if current is not None else None
+            logger.error("Evaluation store %s unavailable (%s); %s", path, exc,
+                         "the previous file keeps answering" if store is not None else "the engine answers instead")
+        else:
+            if current is not None:
+                logger.info("Evaluation store %s reopened: %s positions", path, store.count)
+        _opened[path] = _Opened(store, identity, now)
+        return store
 
 
 def reset_store() -> None:
     """Closes the opened store (tests and a changed setting)."""
     with _lock:
-        for store in _opened.values():
-            if store is not None:
-                store.close()
+        for opened in _opened.values():
+            if opened.store is not None:
+                opened.store.close()
         _opened.clear()

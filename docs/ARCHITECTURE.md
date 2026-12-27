@@ -410,7 +410,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Files.** `src/api/analysis.py`, `src/services/analysis_service.py` (engine evaluation of every move),
   `mentor_service.py` (rule-based motif detector, no engine), `positional.py` (positional features), `coach.py`
   (assembly of the explanation), `move_check.py` (move check and evaluation cache), `eval_store.py` (the open evaluation base read before the engine,
-  task 54.3: a 14-byte-per-position file built by `scripts/build_eval_store.py`, on when `EVAL_STORE_PATH` names it),
+  task 54.3: a 14-byte-per-position file built by `scripts/build_eval_store.py`, on when `EVAL_STORE_PATH` names it;
+  a rebuilt file renamed over it is opened within `EVAL_STORE_RECHECK_S`, task 54.8),
   `game_summary.py`; client —
   `components/GameViewer.tsx`, `chessboard/CoachPanel.tsx`, the hook `useCoachMode.ts`. Game links (task 35.14b,
   decision 7.7): every new game gets a random short `games.public_id` (`src/core/public_ids.py`); the route
@@ -625,7 +626,9 @@ For each section: what it does → files → where the data comes from → how i
   `puzzle_theme_stats` (`src/services/puzzle_stats.py`, task 54.2), which an import or re-tagging marks stale as it
   writes and rebuilds at the end (the deploy rebuilds a summary still marked); while it is empty the same values are
   computed live. The full open database (≈4 million puzzles past the quality floor) is loaded by hand at the lowest
-  priority (`scripts/import_lichess_puzzles.py`, DEPLOY.md), never at deploy. The puzzle of the day is picked along the primary key
+  priority (`scripts/import_lichess_puzzles.py`, DEPLOY.md), never at deploy; the monthly refresh (task 54.8,
+  `src/services/data_refresh.py`, the `data-refresh` service, off until the owner turns its profile on) loads each new
+  puzzle dump and rebuilds the evaluation base after checking Lichess's published SHA-256. The puzzle of the day is picked along the primary key
   (a date checksum points into the id range of the suitable puzzles), so neither grows with a database of millions.
 - **The puzzle page's mode cards** (task 48.31, step 8): before the first puzzle the page lists its modes as cards
   (`components/puzzles/PuzzleModeCard.tsx`), and each mode that serves positions shows one it really serves, from the side

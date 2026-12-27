@@ -1777,3 +1777,46 @@ the project is funded. So a stage that does not fit runs on bought capacity only
    2026 price change - ≈€11 a month for 200 GB). Prices are approximate and are checked on Hetzner's own page before
    ordering.
 3. **Monthly refresh** (54.8) of every imported dump: a scheduled low-priority job with checksum checks.
+
+## Monthly refresh of the Lichess dumps: mini-spec (task 54.8)
+
+**What.** `src/services/data_refresh.py` and `scripts/refresh_lichess_data.py`, run by the `data-refresh` service, which
+is off until the owner turns its compose profile on. Once a day the service reads Lichess's `sha256sums.txt` (it lists
+the puzzle and evaluation dumps; checked on 27.12.2026). A dump whose checksum differs from the last imported one is
+refreshed in four steps:
+1. check the disk;
+2. stream the download, hashing it on the way;
+3. verify the hash;
+4. import the dump.
+
+**Invariants.**
+1. Nothing is imported from a file whose SHA-256 differs from the published list.
+2. A failed or interrupted refresh leaves no dump or partial file. The state keeps the last good checksum, so the next
+   check retries.
+3. The evaluation base is replaced atomically. An API process serves the old file or the new one, never a half-written
+   file. A new file that cannot be opened never replaces a working one.
+4. The work never takes the live games' share of the machine: it runs at the lowest CPU priority, on at most one core,
+   with one database connection.
+5. The download never starts without room: free space must cover the dump plus what its import writes, plus a 5 GB
+   margin.
+6. Every outcome is a log line, and a failure is also sent to the alert webhook.
+
+**Failure scenarios and the tests that prove them** (`tests/test_data_refresh.py`):
+
+| Scenario | Handling | Test |
+|---|---|---|
+| The same list on the next day | Nothing is downloaded | `test_a_new_dump_is_imported_once_and_remembered` |
+| A new month, one dump changed | Only that dump is downloaded and imported | same |
+| The published checksum and the file disagree | `checksum_mismatch`: no import, no file left, alert, retried | `test_a_damaged_download_is_never_imported_and_is_tried_again` |
+| Disk too full | `no_room`: nothing is downloaded, alert | `test_a_full_disk_downloads_nothing` |
+| The download fails (HTTP 503) | `download_failed`: no file left, alert, retried | `test_a_failed_download_or_import_leaves_nothing_and_alerts` |
+| The importer fails | `import_failed`: the dump is deleted, alert, retried | same |
+| The checksum list is unreachable | `sums_unavailable`: nothing is done | `test_no_checksum_list_no_refresh` |
+| The API has the old base mapped while the new one is renamed over it | The old mapping keeps reading; the new file answers after `EVAL_STORE_RECHECK_S` | `test_a_rebuilt_file_answers_within_the_recheck_without_a_restart` (Linux; verified in the backend image) |
+| A broken new file | The old store keeps answering | `test_a_broken_new_file_never_replaces_a_working_one` |
+| The base is built after the API started | Opened at the next recheck | `test_a_file_built_after_start_is_opened_without_a_restart` |
+| The service limits | Profile, at most one core, a memory cap, one connection | `test_the_service_runs_at_low_priority_with_its_own_limits_and_only_when_enabled` |
+
+**Not proved here.** Two things are left for after the owner's switch-on:
+- a measurement of the live-game move latency while a rebuild runs on the server;
+- the first real refresh on the server.

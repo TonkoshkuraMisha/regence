@@ -242,8 +242,9 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "Dockerfile*", "docker-compose*.yml", "frontend/Dockerfile*", "frontend/nginx*.conf",
         "frontend/nginx_locations.inc", "scripts/deploy/*", "scripts/backup/*", "scripts/ci/*", ".github/workflows/*",
         "migrations/env.py", "alembic.ini", "DEPLOY.md", ".env.example",
+        "src/services/data_refresh.py", "scripts/refresh_lichess_data.py",
     ], ["tests/test_deploy*", "tests/test_nginx*", "tests/test_backup*", "tests/test_ci_*",
-        "tests/test_db_budget*", "tests/test_migrations*"]),
+        "tests/test_db_budget*", "tests/test_migrations*", "tests/test_data_refresh*"]),
 }
 # The areas that collect every source file no named area claims: name -> (title, path prefix).
 OTHER_AREAS: dict[str, tuple[str, str]] = {
