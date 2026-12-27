@@ -868,7 +868,9 @@ For each section: what it does → files → where the data comes from → how i
   start for a minute (`oauth_busy`). Off until `LICHESS_OAUTH_ENABLED` (`/beta/config` says `lichess_sign_in`).
   A new Lichess account turns on the daily import of the player's Lichess games with the confirmed user name (task 55.3,
   `game_import_schedule.subscribe_verified`, in a savepoint); a link does not (an existing account's own choice, and a
-  link returns after every password change).
+  link returns after every password change). The owner's funnel by sign-up method (task 55.4): `oauth_flow.link`
+  writes `signed_up_google` / `signed_up_lichess` into `product_events`; `product_metrics.build_report` and
+  `scripts/product_metrics.py` count per method the sign-ups, those who played or solved, and the day-7 returns.
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
