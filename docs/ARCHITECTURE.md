@@ -75,8 +75,10 @@ on any worker - not closing the last tab - is the disconnect the opponent and th
 sockets and a board is never refused. A `make_move` is kept by the client until the server answers it (its `move_made`
 or `move_ack` by `command_id`, a refusal naming the game, a newer position, `game_over`) and goes out again on every new
 socket - the server applies a `command_id` once - so a move written into a half-open socket is not lost (task 39.67). The
-game actions of `gameSocket.KEPT_GAME_ACTIONS` are kept the same way until a frame the server did not send on its own (not
-a ping, nor the greeting, snapshot or drain warning of a connection) arrives on the socket they went out on (task 39.188):
+game actions of `gameSocket.KEPT_GAME_ACTIONS` are kept the same way (task 39.188): each goes out with a `command_id`
+and waits for the server's `action_ack` or refusal naming it, `game_over` of its game or (a draw action) a newer
+position - never a frame that merely crossed it, like the opponent's move or a chat line (task 39.195; the server's
+`ws_protocol.KEPT_ACTIONS` acknowledge a command whatever the outcome, since some have no reply of their own):
 a resignation, an abort or a claim goes out again at once on the next socket (the server re-checks it and ignores one
 for a finished game), a draw offer or answer only after that socket's snapshot shows the same position with the offer
 still fitting - otherwise it is dropped and the snapshot shows the game; a `draw_offer_too_soon` for an offer sent again

@@ -319,11 +319,13 @@ export function useGameSocket({
         spectatingRef.current = spectatingGameId;
     }, [spectatingGameId]);
     // This page is a board (task 45.13): while it is shown the server counts the player at the game; leaving it for
-    // another page tells the opponent the player left and takes a lobby challenge down.
+    // another page tells the opponent the player left and takes a lobby challenge down. A correspondence game or a simul
+    // board holding it is not the live game's board (cold audit 27.12, task 39.199): the live opponent may claim then.
     useEffect(() => {
+        if (boardHeld) return undefined;
         gameSocket.setBoard(true);
         return () => gameSocket.setBoard(false);
-    }, []);
+    }, [boardHeld]);
     // A live game of this player is on the board (not a bot game, not spectating, not over): the server pings, and the
     // socket's watchdog replaces a silent, half-open connection (task 43.13, P2-09).
     const liveGame = Boolean(gameId) && !gameOverResult && !spectatingGameId && !activeBot;

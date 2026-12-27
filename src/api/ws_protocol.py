@@ -147,7 +147,21 @@ class MakeMove(_GameAction):
         return self
 
 
-class ClaimAbandoned(_GameAction):
+class _KeptAction(_GameAction):
+    """
+    A game action the client keeps until answered and resends on the next socket (task 39.188). ``command_id`` names it:
+    the server echoes it in a refusal and acknowledges the action with action_ack whatever the outcome (cold audit 27.12,
+    task 39.195) - some of these actions have no reply of their own, so a frame that merely crossed one is no answer.
+    Optional: a client from before 39.195 sends none and gets no acknowledgement.
+    """
+    command_id: Annotated[str, Field(min_length=1, max_length=MAX_CODE_CHARS)] | None = None
+
+
+# The kept game actions (the client's KEPT_GAME_ACTIONS, frontend/src/services/gameSocket.ts).
+KEPT_ACTIONS = frozenset({"resign", "abort_game", "claim_abandoned", "offer_draw", "accept_draw", "decline_draw"})
+
+
+class ClaimAbandoned(_KeptAction):
     """The opponent left: claim a win or a draw (task 41.4; when it is allowed - game_state.abandon_claim)."""
     claim: Literal["win", "draw"]
 
@@ -166,11 +180,8 @@ ACTION_SCHEMAS: dict[str, type[_Message]] = {
     "pong": Pong,
     "board": Board,
     "claim_abandoned": ClaimAbandoned,
-    **{name: _GameAction for name in (
-        "abort_game", "berserk", "resign",
-        "offer_draw", "accept_draw", "decline_draw",
-        "offer_rematch", "accept_rematch", "decline_rematch",
-    )},
+    **{name: _KeptAction for name in KEPT_ACTIONS - {"claim_abandoned"}},
+    **{name: _GameAction for name in ("berserk", "offer_rematch", "accept_rematch", "decline_rematch")},
 }
 
 

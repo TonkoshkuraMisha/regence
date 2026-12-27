@@ -5,10 +5,11 @@
 // those this viewer may watch), polled every BOARDS_POLL_MS while the page is visible; between two polls the clock of the
 // side to move counts down from the moment the answer came. The WebSocket watches one game per player, so the small
 // boards are read over HTTP and a click opens the game on the main board, where it is watched live (the Watch page does
-// the same). Nothing is shown while no game of the arena is in progress, nor after the arena is over. Only the answer to
-// the latest read is shown (a slow answer that lands after a newer one, or one for the arena the page showed before, is
-// dropped), and after BOARDS_FAILURES_TO_HIDE failed reads in a row the boards are hidden rather than left with clocks
-// running down on stale positions. A long name wraps under itself (NAME_WRAP), never cut.
+// the same). Nothing is shown while no game of the arena is in progress, nor after the arena is over. An answer newer
+// than the one shown is shown, even if a later read was asked meanwhile (cold audit 27.12, task 39.200: requiring the
+// latest read froze the boards whenever the server took longer than the poll); an older one, or one for the arena the
+// page showed before, is dropped. After BOARDS_FAILURES_TO_HIDE failed reads in a row the boards are hidden rather than
+// left with clocks running down on stale positions. The clocks run on the monotonic performance.now(). A long name wraps under itself (NAME_WRAP), never cut.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {useI18n} from '../../i18n';
@@ -41,34 +42,39 @@ export function ArenaTopBoards({arenaId, live}: ArenaTopBoardsProps) {
     const {t} = useI18n();
     const navigate = useNavigate();
     const [boards, setBoards] = useState<ArenaBoard[]>([]);
-    // When the latest answer came (Date.now): the clock of the side to move runs from it.
+    // When the shown answer came (performance.now): the clock of the side to move runs from it.
     const readAt = useRef(0);
     const [now, setNow] = useState(0);
-    // The number of the latest read: an answer to an older one (or for another arena) is not shown.
+    // Reads are numbered: `shown` - the read whose answer is on screen, `since` - the first read of this arena. An answer
+    // to a read not newer than the shown one, or before `since`, is not shown.
     const latest = useRef(0);
+    const shown = useRef(0);
+    const since = useRef(0);
     const failures = useRef(0);
 
     const load = useCallback(() => {
         const read = ++latest.current;
+        const fresh = () => read > shown.current && read >= since.current;
         arenasApi.boards(arenaId).then((answer) => {
-            if (read !== latest.current) return;
+            if (!fresh()) return;
+            shown.current = read;
             failures.current = 0;
-            readAt.current = Date.now();
+            readAt.current = performance.now();
             setNow(readAt.current);
             setBoards(answer.boards);
         }).catch((err: unknown) => {
             quietFailure('arena top boards')(err);
-            if (read === latest.current && ++failures.current >= BOARDS_FAILURES_TO_HIDE) setBoards([]);
+            if (fresh() && ++failures.current >= BOARDS_FAILURES_TO_HIDE) setBoards([]);
         });
     }, [arenaId]);
     useEffect(() => {
         failures.current = 0;
+        since.current = latest.current + 1;
         setBoards([]);          // another arena or the end of this one: the old boards go at once
         if (live) load();
-        else latest.current += 1;
     }, [live, load]);
     useTick(load, BOARDS_POLL_MS, live);
-    useTick(() => setNow(Date.now()), CLOCK_TICK_MS, live && boards.length > 0);
+    useTick(() => setNow(performance.now()), CLOCK_TICK_MS, live && boards.length > 0);
 
     if (!live || boards.length === 0) return null;
     const elapsed = Math.max(0, now - readAt.current);

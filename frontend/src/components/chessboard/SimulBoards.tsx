@@ -3,8 +3,11 @@
 // simul is on the main board, every board of the simul shows here as a small live diagram with the opponent and whose
 // move it is (the board on screen marked); a click puts that board on the main board. The host gets "next board where
 // it is my move". The list is read every SIMUL_BOARDS_POLL_MS while the simul runs (paused in a hidden tab), and when it
-// shows the board on screen in a newer position, onCurrentMoved asks the main board to read its game at once. A stale
-// answer (an earlier request answered later) is dropped. Data: GET /simuls/{id} (services/simuls.ts).
+// shows the board on screen in a newer position, onCurrentMoved asks the main board to read its game at once. An answer
+// newer than the one shown is shown even if a later read was asked meanwhile, an older one is dropped, and until a first
+// answer arrives the list is read again on the same beat (cold audit 27.12, task 39.200: requiring the latest read froze
+// the list behind a slow server, and a failed first read left the panel away for good). Data: GET /simuls/{id}
+// (services/simuls.ts).
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
@@ -32,24 +35,32 @@ export function SimulBoards({simulId, currentGameId, shownFen, onCurrentMoved}: 
     const {t} = useI18n();
     const navigate = useNavigate();
     const [simul, setSimul] = useState<SimulView | null>(null);
+    // Reads are numbered: `shown` - the read whose answer is on screen, `since` - the first read of this simul.
     const asked = useRef(0);
+    const shown = useRef(0);
+    const since = useRef(0);
 
     const load = useCallback(() => {
         const ticket = ++asked.current;
         simulsApi.get(simulId).then((next) => {
-            if (ticket === asked.current) setSimul(next);
+            if (ticket <= shown.current || ticket < since.current) return;
+            shown.current = ticket;
+            setSimul(next);
         }, () => undefined);   // a missed read leaves the last list; the next tick reads again
     }, [simulId]);
 
     useEffect(() => {
+        since.current = asked.current + 1;
         load();
     }, [load]);
 
+    // Read on the beat while the simul runs, and until a first answer came.
+    const polling = simul === null || simul.status === 'running';
     const running = simul?.status === 'running';
     useEffect(() => {
-        if (!running) return;
+        if (!polling) return;
         return everyWhileVisible(load, SIMUL_BOARDS_POLL_MS);
-    }, [running, load]);
+    }, [polling, load]);
 
     const moved = simul !== null && currentBoardMoved(simul.boards, currentGameId, shownFen);
     useEffect(() => {

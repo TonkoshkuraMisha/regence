@@ -686,6 +686,9 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Players:** pages and actions fail with "server error".
 - **Check:** Sentry; `python scripts/trace_logs.py --level ERROR`; was there a deploy in the last hour?
 - **Mitigate:** a fresh deploy — roll back; the database or Redis — see `/health/ready` and their containers.
+  A rollback to a release older than task 39.195 is safe for open tabs: such an API refuses the `command_id` of a
+  resignation, abort, claim or draw action, and the newer page sends that action again without it and then sends
+  actions plainly (`gameSocket.ts`, `acks`), so no player is stuck with a refused resignation.
 - **Follow-up:** a test that reproduces the error before the fix.
 
 #### RegenceDbCopyLagging
