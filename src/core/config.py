@@ -181,6 +181,13 @@ class Settings(BaseSettings):
     GOOGLE_OAUTH_CLIENT_ID: str = ""
     GOOGLE_OAUTH_CLIENT_SECRET: str = ""
     GOOGLE_OAUTH_REDIRECT_URI: str = ""
+    # Sign-in with Lichess (task 55.2, src/services/lichess_oauth.py): off by default - the routes answer oauth_off and
+    # the button is hidden. Lichess needs no registered client and no secret: the client id is any stable name of ours.
+    # LICHESS_OAUTH_URL is lichess.org; tests and development may point it at a fake. The redirect address is
+    # PUBLIC_BASE_URL + /api/v1/auth/oauth/lichess/callback.
+    LICHESS_OAUTH_ENABLED: bool = False
+    LICHESS_OAUTH_CLIENT_ID: str = "regence"
+    LICHESS_OAUTH_URL: str = "https://lichess.org"
     # Bot protection of the sign-up (task 41.2, src/services/turnstile.py): the Cloudflare Turnstile widget's site key
     # (public, sent to the page) and secret key. Both empty - off.
     TURNSTILE_SITE_KEY: str = ""

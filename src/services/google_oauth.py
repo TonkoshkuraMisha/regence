@@ -21,35 +21,32 @@ Flow.
      except a player under 16: a child's Google address is not the guardian's and is not kept (task 39.2).
    A closed account (waiting for deletion or deleted) does not sign in this way.
 
-Unlinking (unlink) is allowed only when the player can still sign in: they have a confirmed e-mail (for a password reset).
-A change of the sign-in secrets - the password (a change, a reset) or the confirmed address (replaced, unlinked) -
-unlinks Google (forget_identities; task 39.117, owner decision 22.12.2026), and a link by the address is made under the
+Unlinking (unlink) is allowed only when the player can still sign in: they have a confirmed e-mail (for a password reset)
+or another provider (Lichess). A change of the sign-in secrets - the password (a change, a reset) or the confirmed
+address (replaced, unlinked) - unlinks Google and every other provider (forget_identities; task 39.117, owner decision
+22.12.2026), and a link by the address is made under the
 player's row, so it cannot outlive such a change racing it. While the account's address is Google's, signing in with
 Google links again - the owner's way back, and an intruder's while their address is on the account: taking the address
 back is what closes it for good (the replaced address unlinks, and Google's address matches nobody then).
 
 Settings: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET (both empty - the sign-in is off and the button is hidden),
 GOOGLE_OAUTH_REDIRECT_URI (empty - PUBLIC_BASE_URL + CALLBACK_PATH), PUBLIC_BASE_URL (where the player returns). Table
-oauth_identities (src/models/oauth.py); routes src/api/oauth.py.
+oauth_identities (src/models/oauth.py); routes src/api/oauth.py; the parts shared with the Lichess sign-in (state and
+sign-up entries, linking, listing, unlinking) - src/services/oauth_flow.py.
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import json
 import logging
 import re
 import secrets
-from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
 import jwt
-from sqlalchemy import delete, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core import constant_time
@@ -57,11 +54,20 @@ from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.executors import run_network
 from src.core.types import JsonObject
-from src.db import redis as redis_module
 from src.models.oauth import OAuthIdentity
 from src.models.user import User
 from src.schemas.user import USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH
-from src.services import account_state
+from src.services import account_state, oauth_flow
+from src.services.oauth_flow import (
+    COOKIE_PATH,
+    NEXT_PATH,
+    PENDING_TTL_S,
+    SIGNUP_TTL_S,
+    Outcome,
+    safe_next,
+    site_url,
+    unusable_password,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -72,25 +78,20 @@ JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 SCOPES = "openid email profile"
 CALLBACK_PATH = "/api/v1/auth/oauth/google/callback"
-# The state cookie of step 1 and how long a started sign-in and an unfinished sign-up wait.
+# The state cookie of step 1 (the shared parts of the flow - src/services/oauth_flow.py).
 STATE_COOKIE = "regence_oauth_state"
 # The sign-up token is bound to the browser the same way: a link with someone else's token (whose Google account would
 # own the new player) cannot be completed in another browser.
 SIGNUP_COOKIE = "regence_oauth_signup"
-COOKIE_PATH = "/api/v1/auth/oauth"
-PENDING_TTL_S = 10 * 60
-SIGNUP_TTL_S = 15 * 60
 # How long the token endpoint may answer.
 HTTP_TIMEOUT_S = 10.0
-_PENDING = "oauth:google:pending:"
 _SIGNUP = "oauth:google:signup:"
-# Where the player may be sent back to after the sign-in: a path of this site only (no "//host", no scheme).
-NEXT_PATH = re.compile(r"^/(?!/)[A-Za-z0-9/_\-.~%?=&]*$")
+__all__ = ["COOKIE_PATH", "NEXT_PATH", "PENDING_TTL_S", "SIGNUP_TTL_S", "Outcome", "safe_next", "site_url",
+           "unusable_password"]
 
 
-def unusable_password() -> str:
-    """A random secret hashed as the password of a Google-made account: nobody knows it, so it never signs in."""
-    return secrets.token_urlsafe(32)
+def _refusal(code: str) -> DomainError:
+    return oauth_flow.refusal(code, PROVIDER)
 
 
 def enabled() -> bool:
@@ -102,39 +103,16 @@ def redirect_uri() -> str:
     return settings.GOOGLE_OAUTH_REDIRECT_URI or settings.PUBLIC_BASE_URL.rstrip("/") + CALLBACK_PATH
 
 
-def safe_next(path: str | None) -> str:
-    """The return path if it is a path of this site, otherwise the home page (no open redirect)."""
-    return path if path and NEXT_PATH.match(path) else "/"
-
-
-def site_url(path: str, **query: str) -> str:
-    """An address on the site the player is sent to after the callback."""
-    base = settings.PUBLIC_BASE_URL.rstrip("/") + path
-    return f"{base}{'&' if '?' in path else '?'}{urlencode(query)}" if query else base
-
-
-def _challenge(verifier: str) -> str:
-    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-
-
 async def start(next_path: str | None) -> tuple[str, str]:
     """Step 1: (Google's consent address, the state for the cookie)."""
     if not enabled():
-        raise DomainError("oauth_off")
-    state, nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(48)
-    await redis_module.redis_client.set(
-        _PENDING + state, json.dumps({"nonce": nonce, "verifier": verifier, "next": safe_next(next_path)}),
-        ex=PENDING_TTL_S)
+        raise _refusal("oauth_off")
+    state, nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), oauth_flow.new_verifier()
+    await oauth_flow.save_pending(PROVIDER, state, {"nonce": nonce, "verifier": verifier, "next": safe_next(next_path)})
     query = {"client_id": settings.GOOGLE_OAUTH_CLIENT_ID, "redirect_uri": redirect_uri(), "response_type": "code",
-             "scope": SCOPES, "state": state, "nonce": nonce, "code_challenge": _challenge(verifier),
+             "scope": SCOPES, "state": state, "nonce": nonce, "code_challenge": oauth_flow.challenge(verifier),
              "code_challenge_method": "S256", "prompt": "select_account"}
     return f"{AUTHORIZE_URL}?{urlencode(query)}", state
-
-
-async def _take(key: str) -> JsonObject | None:
-    """Read and delete a one-time Redis entry."""
-    raw = await redis_module.redis_client.getdel(key)
-    return json.loads(raw) if raw else None
 
 
 async def _exchange(code: str, verifier: str) -> JsonObject:
@@ -152,14 +130,14 @@ async def _exchange(code: str, verifier: str) -> JsonObject:
         if response.status_code != 200:
             # invalid_grant, a wrong client secret, Google down: visible in the logs, not only to the player.
             logger.warning("Google token endpoint answered %s", response.status_code)
-            raise DomainError("oauth_failed")
+            raise _refusal("oauth_failed")
         tokens = response.json()
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Google token endpoint failed: %s", type(exc).__name__)
-        raise DomainError("oauth_failed") from exc
+        raise _refusal("oauth_failed") from exc
     if not isinstance(tokens, dict):
         logger.warning("Google token endpoint answered no JSON object")
-        raise DomainError("oauth_failed")
+        raise _refusal("oauth_failed")
     return tokens
 
 
@@ -184,18 +162,10 @@ def verify_id_token(token: str, nonce: str) -> JsonObject:
         claims = jwt.decode(token, _signing_key(token), algorithms=["RS256"], audience=settings.GOOGLE_OAUTH_CLIENT_ID,
                             options={"require": ["exp", "iat", "iss", "sub", "aud"]})
     except (jwt.PyJWTError, httpx.HTTPError) as exc:
-        raise DomainError("oauth_failed") from exc
+        raise _refusal("oauth_failed") from exc
     if claims.get("iss") not in ISSUERS or not constant_time.same(str(claims.get("nonce", "")), nonce):
-        raise DomainError("oauth_failed")
+        raise _refusal("oauth_failed")
     return claims
-
-
-@dataclass
-class Outcome:
-    """What the callback ends with: a player to sign in, or a sign-up token, and where to return."""
-    next_path: str
-    user: User | None = None
-    signup_token: str | None = None
 
 
 def suggest_username(claims: JsonObject) -> str:
@@ -208,10 +178,10 @@ def suggest_username(claims: JsonObject) -> str:
 async def callback(db: AsyncSession, *, code: str, state: str, cookie_state: str | None) -> Outcome:
     """Steps 2 and 3 of the module docstring."""
     if not enabled():
-        raise DomainError("oauth_off")
+        raise _refusal("oauth_off")
     if not cookie_state or not constant_time.same(cookie_state, state):
-        raise DomainError("oauth_failed")
-    pending = await _take(_PENDING + state)
+        raise _refusal("oauth_failed")
+    pending = await oauth_flow.take_pending(PROVIDER, state)
     if pending is None:
         raise DomainError("oauth_expired")
     id_token = str((await _exchange(code, pending["verifier"])).get("id_token", ""))
@@ -237,10 +207,9 @@ async def resolve(db: AsyncSession, claims: JsonObject, next_path: str) -> Outco
         if account_state.is_closed(user):
             raise DomainError("oauth_account_closed")
         return Outcome(next_path=next_path, user=user)
-    token = secrets.token_urlsafe(32)
-    await redis_module.redis_client.set(_SIGNUP + token, json.dumps({
+    token = await oauth_flow.save_signup(PROVIDER, {
         "sub": subject, "email": email if verified else "", "username": suggest_username(claims), "next": next_path,
-    }), ex=SIGNUP_TTL_S)
+    })
     return Outcome(next_path=next_path, signup_token=token)
 
 
@@ -264,61 +233,28 @@ async def _link_by_address(db: AsyncSession, user_id: int, subject: str, email: 
 
 
 async def forget_identities(db: AsyncSession, user_id: int) -> None:
-    """
-    Unlink Google from the player when the sign-in secrets change (cold audit 22.12, task 39.117; owner decision
-    22.12.2026): the password (a change, a reset) or the confirmed address (replaced, unlinked). A Google account an
-    intruder linked through their address while they held the account stops signing in; the owner's own links back by
-    signing in with Google, through the address the account has then (_link_by_address). The caller holds the player's
-    row and commits, so a link racing this one either is removed here or sees the new address.
-    """
-    await db.execute(delete(OAuthIdentity).where(OAuthIdentity.user_id == user_id, OAuthIdentity.provider == PROVIDER))
+    """Every provider is unlinked when the sign-in secrets change (oauth_flow.forget_identities, task 39.117)."""
+    await oauth_flow.forget_identities(db, user_id)
 
 
 async def signup_info(token: str) -> JsonObject:
     """What the sign-up form shows: the suggested name and Google's e-mail (the token stays valid)."""
-    raw = await redis_module.redis_client.get(_SIGNUP + token)
-    if not raw:
-        raise DomainError("oauth_expired")
-    data = json.loads(raw)
-    return {"username": data["username"], "email": data["email"] or None}
+    return await oauth_flow.signup_info(PROVIDER, token)
 
 
 async def already_registered(db: AsyncSession, token: str) -> bool:
-    """
-    Whether the Google account of a pending sign-up already has its player (review of task 39.121): two tabs of one Google
-    account signing up at once carry the same address, so the second meets the first's address - Google's own - at its
-    write, before the Google key; its refusal must still say "sign in with Google". The token stays valid.
-    """
-    raw = await redis_module.redis_client.get(_SIGNUP + token)
-    if not raw:
-        return False
-    subject = json.loads(raw)["sub"]
-    return await db.scalar(select(OAuthIdentity.id).where(
-        OAuthIdentity.provider == PROVIDER, OAuthIdentity.subject == subject)) is not None
+    """Whether the Google account of a pending sign-up already has its player (oauth_flow.already_registered)."""
+    return await oauth_flow.already_registered(db, PROVIDER, token)
 
 
 async def take_signup(token: str) -> JsonObject:
     """The sign-up of the token, used once (the caller creates the account with it)."""
-    data = await _take(_SIGNUP + token)
-    if data is None:
-        raise DomainError("oauth_expired")
-    return data
+    return await oauth_flow.take_signup(PROVIDER, token)
 
 
 async def link(db: AsyncSession, user: User, signup: JsonObject) -> None:
-    """
-    Attach the Google identity of a completed sign-up to the new player (the caller commits). Written at once: another
-    sign-up of the same Google account (a second tab past Google's callback before either finished, task 39.121) meets
-    the one-account-one-player key here - it waits for the first to commit - and is refused oauth_already_registered
-    (the Google account has its player: sign in with Google) instead of username_taken at the commit. The new player is
-    already written (registration.create_account), so the key met here can only be the Google account's.
-    """
-    db.add(OAuthIdentity(provider=PROVIDER, subject=signup["sub"], user_id=user.id))
-    try:
-        await db.flush()
-    except IntegrityError:
-        await db.rollback()
-        raise DomainError("oauth_already_registered") from None
+    """Attach the Google identity of a completed sign-up to the new player (oauth_flow.link; the caller commits)."""
+    await oauth_flow.link(db, user, PROVIDER, str(signup["sub"]))
 
 
 async def free_email(db: AsyncSession, email: str) -> str | None:
@@ -329,16 +265,10 @@ async def free_email(db: AsyncSession, email: str) -> str | None:
 
 
 async def identities(db: AsyncSession, user: User) -> list[JsonObject]:
-    """The player's sign-in identities (settings and the account export): the provider and since when."""
-    rows = (await db.execute(select(OAuthIdentity).where(OAuthIdentity.user_id == user.id)
-                             .order_by(OAuthIdentity.id))).scalars().all()
-    return [{"provider": row.provider, "created_at": row.created_at.isoformat() if row.created_at else None}
-            for row in rows]
+    """The player's sign-in identities of every provider (settings and the account export)."""
+    return await oauth_flow.identities(db, user)
 
 
 async def unlink(db: AsyncSession, user: User) -> None:
-    """Remove the Google identity; refused (oauth_last_method) while the player has no confirmed e-mail to reset to."""
-    if not user.email:
-        raise DomainError("oauth_last_method")
-    await db.execute(delete(OAuthIdentity).where(OAuthIdentity.user_id == user.id, OAuthIdentity.provider == PROVIDER))
-    await db.commit()
+    """Remove the Google identity while another way in remains (oauth_flow.unlink)."""
+    await oauth_flow.unlink(db, user, PROVIDER)

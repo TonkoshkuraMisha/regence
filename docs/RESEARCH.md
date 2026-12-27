@@ -1899,8 +1899,10 @@ registration (`username_taken`, reserved names, the look-alike check).
 **Error handling.**
 - Codes: `oauth_off`, `oauth_cancelled`, `oauth_failed`, `oauth_expired`, `oauth_busy` (new), `oauth_account_closed`,
   `oauth_last_method`, `oauth_already_registered`, `oauth_identity_taken` (new). Each takes `provider`.
-- The callback never shows a bare error page. It redirects to `/login?oauth_error=<code>&provider=lichess`, as
-  Google's does.
+- The callback never shows a bare error page. It redirects to `/?oauth_error=<code>&oauth_provider=lichess`, as
+  Google's does (the client opens the sign-in window with the text).
+- Linking from the settings proves the owner like binding an address: the password, or the guardian code on a child's
+  account (independent review of 55.2: a stolen session alone must not add a way in that "sign out everywhere" keeps).
 - en and uk texts in `frontend/src/i18n/messages/{en,uk}.ts`.
 
 **Accessibility and layout.**

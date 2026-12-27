@@ -21,7 +21,7 @@ from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
-from src.services import beta, google_oauth, turnstile
+from src.services import beta, google_oauth, lichess_oauth, turnstile
 
 router = APIRouter(dependencies=[Depends(section_limit("beta"))])
 
@@ -56,11 +56,13 @@ class FeedbackStatusIn(BaseModel):
 async def site_config() -> JsonObject:
     """
     What the client needs to know before login: whether registration is closed, the community link, the app version,
-    whether the Google sign-in is set up (task 23.4), the Turnstile site key of the sign-up (task 41.2) and whether
-    custom tournaments are switched on (CUSTOM_EVENTS_ENABLED, sprint 47 - the menu shows their page only then).
+    whether the Google sign-in is set up (task 23.4) and the Lichess one switched on (task 55.2), the Turnstile site key
+    of the sign-up (task 41.2) and whether custom tournaments are switched on (CUSTOM_EVENTS_ENABLED, sprint 47 - the menu
+    shows their page only then).
     """
     return {"invite_only": settings.REGISTRATION_INVITE_ONLY, "community_url": beta.community_url(),
             "version": settings.VERSION, "google_sign_in": google_oauth.enabled(),
+            "lichess_sign_in": lichess_oauth.enabled(),
             # The sign-up's bot check (task 41.2): the widget's public site key, or null when it is off.
             "turnstile_site_key": settings.TURNSTILE_SITE_KEY if turnstile.enabled() else None,
             "custom_events": settings.CUSTOM_EVENTS_ENABLED}

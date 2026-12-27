@@ -10,8 +10,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
 
-# The providers a player can sign in with (owner decision 28.11.2026: Google yes, Apple not now).
-OAUTH_PROVIDERS = ("google",)
+# The providers a player can sign in with (owner decision 28.11.2026: Google yes, Apple not now; 27.12.2026: Lichess,
+# task 55.2 - src/services/lichess_oauth.py).
+OAUTH_PROVIDERS = ("google", "lichess")
 
 
 class OAuthIdentity(Base):
@@ -25,7 +26,8 @@ class OAuthIdentity(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     provider: Mapped[str] = mapped_column(String(20))
-    # The provider's stable account id (Google's "sub"); not the e-mail, which a person can change.
+    # The provider's stable account id (Google's "sub", Lichess's lower-case user id); not the e-mail, which a person
+    # can change.
     subject: Mapped[str] = mapped_column(String(255))
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
