@@ -118,12 +118,13 @@ You must change in `.env`:
 ## 2. Launch
 
 **Limits and self-healing (task 43.8).** Every long-running service has a memory cap (`*_MEM_LIMIT` in `.env`; a
-container over it is restarted) and a process cap. The caps of the always-on services (with the observability profile)
-add up to at most 7 GiB of the 8 GB server (task 39.204, sized from the production peaks of 27.12), so no mix of peaks
-reaches the host's OOM killer: raise one cap only by lowering another, or with a bigger server. The one-off jobs
-(`migrate`, `puzzles`, `data-refresh`) have caps too and run above that budget, so they are the first the host's OOM
-killer picks (`oom_score_adj: 500`; re-running them is safe), then the workers, then the API (`-200`); PostgreSQL and
-Redis are the last (`-500`). The puzzle import and the data refresh connect as the application role, like the API and
+container over it is restarted) and a process cap. All the caps add up to more than the 8 GB server - the services
+carrying Stockfish need room for their worst case - so the host's OOM killer has an order (task 39.204): the one-off
+jobs (`migrate`, `puzzles`, `data-refresh`, `oom_score_adj: 500`; re-running them is safe) first, then the engine
+workers (`300`; a running analysis is lost), then the API (`-200`), PostgreSQL and Redis last (`-500`). The caps of the
+services the site stands on - all but the engine workers and the jobs - add up to at most 7 GiB, so killing the
+workers and jobs always makes room for their peaks: raise one of those caps only by lowering another, or with a bigger
+server. A deploy runs a second API beside the first for its handover, briefly above that sum. The puzzle import and the data refresh connect as the application role, like the API and
 the workers - only `migrate` and the backups are the schema owner, and an API that runs as the owner logs an error at
 start (`The API connects to PostgreSQL as the owner of the tables`); every container drops all Linux capabilities and cannot gain new privileges (`cap_drop: ALL`,
 `no-new-privileges`) - the backend keeps none, the postgres, Redis and nginx images only the few their entrypoints use
@@ -282,12 +283,14 @@ one worker plus the merging process. An interrupted run is not resumed: start it
 
     cd /opt/regence
     mkdir -p data/people && chown 10001:10001 data/people    # the image's user writes the runs and the result
-    docker compose run --no-deps -d --name people-stats -v "$PWD/data/people:/out" puzzles \
+    # the cap of the puzzles service (PUZZLES_MEM_LIMIT, 2g) is raised for this run: ≈0.5 GB a worker plus the merge
+    PUZZLES_MEM_LIMIT=3g docker compose run --no-deps -d --name people-stats -v "$PWD/data/people:/out" puzzles \
         nice -n 19 python -m scripts.measure_people_stats --month 2026-11 --games 200000000 --workers 1 \
         --build /out/people-2026-11.bin --min-games 5 --run-cells 4000000
     docker logs -f people-stats    # the final JSON names the counts and sizes; then docker rm people-stats
 
-`--variant chess960` does the same for a Chess960 month (≈2 minutes on 6 cores, task 54.7).
+`--variant chess960` does the same for a Chess960 month (≈2 minutes on 6 cores, task 54.7); with `--workers 6` raise
+the cap to match (`PUZZLES_MEM_LIMIT=5g`).
 
 ### The open evaluation base (task 54.3)
 
@@ -456,7 +459,7 @@ snapshot stops it at once; one that lands in the middle of a restore may kill th
 files before it starts. A restore into the live `db` server would write WAL as large as the whole database (archived into `BACKUP_DIR/wal` and shipped off the server),
 double its disk for the duration and take the disk I/O of live games. The only query the live server sees is the
 drill's read-only count of users and games. What it costs instead: free space on the Docker disk about the size of the
-database while a check runs, within the `backup` container's own limits (1 CPU, 1 GB of memory). CI's production stack
+database while a check runs, within the `backup` container's own limits (1 CPU, 512 MB of memory). CI's production stack
 job proves it: a database named like the old check's (`<POSTGRES_DB>_restore_check`) comes through `verify` and `drill`
 on the live server with the same oid.
 
@@ -535,7 +538,7 @@ startup and logs an error if Redis runs otherwise (`game_state.check_redis_durab
 in `games:db_sync_pending` and the timeout-loop leader catches it up within a tick; the alert `RegenceDbCopyLagging`
 fires if a copy stays behind for a minute.
 
-**Redis memory cap (owner decision of 11.12.2026).** Redis has its own cap `--maxmemory ${REDIS_MAXMEMORY:-400mb}`
+**Redis memory cap (owner decision of 11.12.2026).** Redis has its own cap `--maxmemory ${REDIS_MAXMEMORY:-600mb}`
 (~60% of the container's `REDIS_MEM_LIMIT`; the rest covers fragmentation - RSS runs 10-30% above `used_memory` - and
 the AOF rewrite fork) with `--maxmemory-policy
 noeviction`: at the cap new writes are refused, no key is ever evicted, and the kernel does not kill the container. The
@@ -543,7 +546,7 @@ API checks it at startup (`game_state.check_redis_memory_cap`); `RegenceRedisMem
 `RegenceRedisNoMemoryCap` when there is no cap at all. The
 first deploy with this setting recreates the `redis` container (its command changed): live games pause for the few
 seconds of the restart and continue from the AOF. To apply it without waiting for that deploy:
-`docker compose exec redis redis-cli CONFIG SET maxmemory 400mb` and `... CONFIG SET maxmemory-policy noeviction`.
+`docker compose exec redis redis-cli CONFIG SET maxmemory 600mb` and `... CONFIG SET maxmemory-policy noeviction`.
 
 **No time lost to an outage (task 35.2).** Every API process writes a heartbeat to Redis every 0.5 s, on a task of its
 own (a slow timeout pass is not an outage, task 39.39). A process that starts after a gap of 5 s or more (a crash, a
@@ -789,9 +792,9 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Players:** everything slows down; next the kernel kills a container and its players see errors.
 - **Check:** `docker stats --no-stream` - which container; `free -m`.
 - **Mitigate:** fewer engine processes or workers; restart the container that grows.
-- **Follow-up:** the always-on caps add up below the host's memory (task 39.204, `tests/test_container_limits.py`), so
-  a low host means a one-off job (`docker ps` - `puzzles`, `data-refresh`, a hand-run load) or something outside Docker;
-  the jobs are the first the kernel kills.
+- **Follow-up:** the caps of the services the site stands on add up below the host's memory (task 39.204,
+  `tests/test_container_limits.py`), so a low host means an engine worker at its peak, a one-off job (`docker ps` -
+  `puzzles`, `data-refresh`, a hand-run load) or something outside Docker; the kernel kills the jobs, then the workers.
 
 #### RegenceNginxConnectionsHigh
 - **Players:** nothing yet; at the ceiling (4 workers x 16 384 connections, two per proxied player) nginx refuses every
@@ -840,7 +843,7 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
   measures against the cap, stays silent.
 - **Check:** `docker compose exec redis redis-cli CONFIG GET maxmemory*`; was the container recreated after the command
   changed (`docker compose ps redis`, its start time)?
-- **Mitigate:** `redis-cli CONFIG SET maxmemory 400mb` and `CONFIG SET maxmemory-policy noeviction` at once; then
+- **Mitigate:** `redis-cli CONFIG SET maxmemory 600mb` and `CONFIG SET maxmemory-policy noeviction` at once; then
   `docker compose up -d redis` at a quiet moment so the command line holds it.
 - **Follow-up:** who or what removed the flag (an override file, a manual `CONFIG SET`).
 

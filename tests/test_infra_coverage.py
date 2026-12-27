@@ -370,6 +370,22 @@ async def test_a_production_api_running_as_the_schema_owner_says_so_at_start(mon
     assert any("owner of the tables" in r.getMessage() for r in caplog.records) is warned
 
 
+async def test_the_role_check_does_not_hold_the_start_when_the_database_hangs(monkeypatch):
+    """Review of 39.204: a database that takes the connection but never answers held the start for asyncpg's minute."""
+    import contextlib
+
+    from src.db import session as session_module
+
+    class Hanging:
+        @contextlib.asynccontextmanager
+        async def connect(self):
+            await asyncio.sleep(3600)
+            yield None
+
+    monkeypatch.setattr(session_module, "OWNER_CHECK_TIMEOUT_S", 0.05)
+    assert await asyncio.wait_for(session_module.connects_as_schema_owner(Hanging()), 2) is None
+
+
 async def test_the_role_check_answers_none_when_the_database_cannot_tell():
     from sqlalchemy.ext.asyncio import create_async_engine
 

@@ -105,13 +105,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    # Task 43.8 - limits on every long-running service; task 39.204 (external review 27.12) - together they fit the host:
-    # the caps of every always-on service and the observability profile add up to at most HOST_MEMORY_BUDGET_MB of
-    # tests/test_container_limits.py (7 GiB of the 8 GB CPX32, the rest for the kernel, Docker and sshd), so no mix of
-    # peaks reaches the host's OOM killer - each service can only hit its own cap. Sized from the production peaks of
-    # 27.12 (cgroup memory.peak; the host never had less than 2.2 GB free in 14 days). The one-off jobs (migrate, puzzles,
-    # data-refresh) run above the budget and are the first the host's OOM killer picks (oom_score_adj 500, re-running
-    # them is safe); the data stores are the last.
+    # Task 43.8 - limits on every long-running service. Task 39.204 (external review 27.12): all the caps add up to more
+    # than the 8 GB CPX32, because the services carrying Stockfish (api, worker, worker-simulation: ENGINE_POOL_SIZE
+    # engines of ~150 MB per process) need room for their worst case. So the host's OOM killer has an order instead: the
+    # one-off jobs first (oom_score_adj 500, safe to re-run), then the engine workers (300: a running analysis is lost),
+    # never the services the site stands on - their caps (db, redis, api, notify, beat, backup, web, observability) add
+    # up to at most HOST_MEMORY_BUDGET_MB of tests/test_container_limits.py (7 GiB, the rest for the kernel, Docker and
+    # sshd), so killing the workers and jobs always makes room for their peaks. The data stores go last (-500), the API
+    # just before them (-200).
     mem_limit: ${DB_MEM_LIMIT:-2g}
     pids_limit: 512
     oom_score_adj: -500
@@ -133,7 +134,7 @@ services:
     # used_memory), the AOF rewrite fork and the client buffers. RegenceRedisMemoryHigh warns at 85% of the cap,
     # RegenceRedisNoMemoryCap when the cap is missing.
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always",
-              "--maxmemory", "${REDIS_MAXMEMORY:-400mb}", "--maxmemory-policy", "noeviction"]
+              "--maxmemory", "${REDIS_MAXMEMORY:-600mb}", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -141,7 +142,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    mem_limit: ${REDIS_MEM_LIMIT:-640m}
+    mem_limit: ${REDIS_MEM_LIMIT:-1g}
     pids_limit: 128
     oom_score_adj: -500
     # The image's entrypoint walks /data as root (DAC_READ_SEARCH: the AOF folder is the redis user's, mode 700), gives
@@ -174,11 +175,12 @@ services:
     <<: *backend
     command: ["python", "-m", "scripts.import_puzzles"]
     # The application role (task 39.204): the import only adds and updates rows, so a flaw in parsing an outside dump
-    # cannot change the schema. The import streams the file in chunks (peak about 200 MB on the full database, 27.12).
+    # cannot change the schema. The cap only stops a runaway from taking the host: the import streams the dump (peak
+    # about 200 MB on the full database, 27.12); the hand-run measurements of DEPLOY.md that need more raise it.
     environment:
       <<: [*backend-env, *app-db, *job-db]
     restart: "no"
-    mem_limit: ${PUZZLES_MEM_LIMIT:-1g}
+    mem_limit: ${PUZZLES_MEM_LIMIT:-2g}
     oom_score_adj: 500
     # A low CPU weight against the other containers (cold audit 27.12, task 39.198): the hand-run loads of DEPLOY.md
     # run in this service, and `nice` orders work only inside one container - between containers the weight decides.
@@ -246,9 +248,9 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
-    mem_limit: ${API_MEM_LIMIT:-1408m}
-    # After the data stores and before the workers (task 39.204): should the host still run short (a one-off job, the
-    # host itself), a worker's task is retried, while a killed API drops every player's socket.
+    mem_limit: ${API_MEM_LIMIT:-2g}
+    # Just before the data stores (task 39.204): when the host runs short, a job or an engine worker goes first - a
+    # killed worker loses its running analysis, a killed API drops every player's socket.
     oom_score_adj: -200
 
   # Background analysis of finished games (Stockfish).
@@ -277,7 +279,8 @@ services:
     # Stockfish takes all available cores; without a limit, game analysis takes CPU from the API, and on
     # mass game completion the move-latency p95 grew from ~70 to ~230 ms (scripts/loadtest).
     cpus: ${WORKER_CPUS:-1.0}
-    mem_limit: ${WORKER_MEM_LIMIT:-1024m}
+    mem_limit: ${WORKER_MEM_LIMIT:-1536m}
+    oom_score_adj: 300     # picked before the services the site stands on (task 39.204)
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -295,7 +298,8 @@ services:
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${SIMULATION_CPUS:-0.5}
-    mem_limit: ${SIMULATION_MEM_LIMIT:-320m}
+    mem_limit: ${SIMULATION_MEM_LIMIT:-1g}
+    oom_score_adj: 300     # picked before the services the site stands on (task 39.204)
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -313,7 +317,7 @@ services:
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${NOTIFY_CPUS:-0.25}
-    mem_limit: 448m
+    mem_limit: 512m
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -457,7 +461,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    mem_limit: 192m
+    mem_limit: 256m
     pids_limit: 128
     # nginx's master binds port 80 (NET_BIND_SERVICE), owns its cache folders (CHOWN) and starts workers as the nginx
     # user (SETUID, SETGID); nothing else (task 39.104).

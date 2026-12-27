@@ -15,6 +15,7 @@ sessions with it, and a listener logs every re-read that drops an unflushed chan
 tells the API at start whether it runs as the owner of the tables instead of the application role (task 39.204).
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 
@@ -29,8 +30,13 @@ from src.models.base import Base
 
 logger = logging.getLogger(__name__)
 
-# Whether the connection's role owns the tables of the public schema - the role the migrations run as (task 39.204).
-OWNER_CHECK_SQL = "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user)"
+# Whether the connection's role may alter the tables (task 39.204): it owns them - the role the migrations run as - or
+# it is a superuser.
+OWNER_CHECK_SQL = ("SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user)"
+                   " OR (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)")
+# How long the start waits for that answer: a database that does not answer yet must not hold the start (the health
+# check reports it).
+OWNER_CHECK_TIMEOUT_S = 5.0
 
 
 def server_settings() -> dict[str, str]:
@@ -138,13 +144,17 @@ async def end_reads(db: AsyncSession) -> None:
 
 async def connects_as_schema_owner(bind: AsyncEngine | None = None) -> bool | None:
     """
-    True when the engine's role owns the schema's tables (task 39.204, external review 27.12): the API then runs with
-    the right to alter and drop every table, which the application role (POSTGRES_APP_USER, src/db/roles.py) exists to
-    take away. None when the database cannot be asked - the start goes on and the health check reports the database.
+    True when the engine's role owns the schema's tables or is a superuser (task 39.204, external review 27.12): the API
+    then runs with the right to alter and drop every table, which the application role (POSTGRES_APP_USER,
+    src/db/roles.py) exists to take away. None when the database cannot be asked within OWNER_CHECK_TIMEOUT_S - the
+    start goes on and the health check reports the database.
     """
-    try:
+    async def ask() -> bool:
         async with (bind or engine).connect() as conn:
             return bool((await conn.execute(text(OWNER_CHECK_SQL))).scalar())
-    except (SQLAlchemyError, OSError) as exc:
+
+    try:
+        return await asyncio.wait_for(ask(), OWNER_CHECK_TIMEOUT_S)
+    except (SQLAlchemyError, OSError) as exc:     # TimeoutError is an OSError
         logger.warning("Could not check the database role at start: %s", exc)
         return None

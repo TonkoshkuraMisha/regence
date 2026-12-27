@@ -241,10 +241,14 @@ jobs:
       - name: Prepare production .env
         run: |
           cp .env.example .env
-          sed -i '/^SECRET_KEY=/d; /^ENVIRONMENT=/d; /^HTTP_PORT=/d; /^POSTGRES_PASSWORD=/d' .env
+          sed -i '/^SECRET_KEY=/d; /^ENVIRONMENT=/d; /^HTTP_PORT=/d; /^POSTGRES_PASSWORD=/d; /^POSTGRES_APP_USER=/d; /^POSTGRES_APP_PASSWORD=/d' .env
           echo "SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env
           # Production refuses the example database password (task 45.20).
           echo "POSTGRES_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" >> .env
+          # The application role, as on the server (task 39.204): the API, the workers and the puzzle import run without
+          # the right to alter tables here too, so a step that needs more fails in CI first.
+          echo "POSTGRES_APP_USER=ci_app" >> .env
+          echo "POSTGRES_APP_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" >> .env
           echo "HTTP_PORT=8080" >> .env
           # E2E registers three players, and when a failed scenario is retried, as many again:
           # the "5 registrations per hour per IP" limit only gets in the way on a throwaway stand.

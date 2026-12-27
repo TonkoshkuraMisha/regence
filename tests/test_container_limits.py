@@ -147,11 +147,13 @@ def test_the_observability_agent_reads_the_host_without_its_root_or_capabilities
     assert 'rootfs_path    = "/var/lib/alloy"' in config and "alloy_data:/var/lib/alloy" in alloy["volumes"]
 
 
-# Task 39.204 (external review 27.12): what the always-on containers may take together on the 8 GB host (7745 MiB seen
-# by the kernel); the rest is the kernel's, Docker's and sshd's. Raise it only with a bigger server (DEPLOY.md section 1).
+# Task 39.204 (external review 27.12): what the services the site stands on may take together on the 8 GB host (7745
+# MiB seen by the kernel); the rest is the kernel's, Docker's and sshd's. Raise it only with a bigger server.
 HOST_MEMORY_BUDGET_MB = 7 * 1024
-# The one-off jobs: they run above the budget, so they must be the first the host's OOM killer picks.
+# The services the host's OOM killer picks first, so their caps stay out of the budget: the one-off jobs, then the
+# engine workers (their caps cover ENGINE_POOL_SIZE Stockfish processes a child, more than the host could give them all).
 ONE_OFF_JOBS = ("migrate", "puzzles", "data-refresh")
+ENGINE_WORKERS = ("worker", "worker-simulation")
 # The profiles that are on in production (COMPOSE_PROFILES in the server's .env): their services count in the budget.
 PRODUCTION_PROFILES = {"observability"}
 # The services that may connect to the database as the schema owner: migrations and the backups (and the drill).
@@ -163,28 +165,41 @@ def _default(value: str) -> str:
     return value.split(":-")[1].rstrip("}") if ":-" in value else value
 
 
-def _always_on() -> list[str]:
-    return [name for name in LONG_RUNNING if set(SERVICES[name].get("profiles", ())) <= PRODUCTION_PROFILES]
+def _site_services() -> list[str]:
+    return [name for name in LONG_RUNNING if set(SERVICES[name].get("profiles", ())) <= PRODUCTION_PROFILES
+            and name not in ENGINE_WORKERS]
 
 
-def test_the_always_on_caps_fit_the_host_together():
-    """Review 27.12 (39.204): the caps added up to 9.5 GB on an 8 GB host, so a backup, a data refresh and an analysis
-    burst together reached the host's OOM killer, which picked the API. Together they now fit: a peak can only hit its
-    own service's cap."""
-    services = _always_on()
-    assert {"db", "redis", "api", "worker", "backup", "web", "alloy"} <= set(services)
+def test_the_services_the_site_stands_on_fit_the_host_together():
+    """Review 27.12 (39.204): the caps added up to 9.5 GB on an 8 GB host and nothing ordered the kernel's choice, so a
+    burst reached the host's OOM killer and it picked the API. The caps of the services the site stands on now fit the
+    host together; whatever else runs short is taken from the workers and jobs, killed first."""
+    services = _site_services()
+    assert {"db", "redis", "api", "web", "beat", "backup", "alloy"} <= set(services)
     total = sum(_bytes(_default(str(SERVICES[name]["mem_limit"]))) for name in services) // 1024 ** 2
-    assert total <= HOST_MEMORY_BUDGET_MB, f"the always-on caps take {total} MiB, the host budget is {HOST_MEMORY_BUDGET_MB}"
+    assert total <= HOST_MEMORY_BUDGET_MB, f"the site's caps take {total} MiB, the host budget is {HOST_MEMORY_BUDGET_MB}"
 
 
-def test_the_one_off_jobs_are_capped_and_the_first_to_be_killed():
+def test_the_kernel_takes_the_jobs_then_the_engine_workers_never_the_site_first():
     for name in ONE_OFF_JOBS:
-        spec = SERVICES[name]
-        assert spec.get("mem_limit"), f"{name} has no memory limit"
-        assert spec.get("oom_score_adj", 0) > 0, f"{name} is not the first the OOM killer picks"
+        assert SERVICES[name].get("mem_limit"), f"{name} has no memory limit"
+    jobs = min(SERVICES[name]["oom_score_adj"] for name in ONE_OFF_JOBS)
+    workers = [SERVICES[name]["oom_score_adj"] for name in ENGINE_WORKERS]
+    assert jobs > max(workers) and min(workers) > 0
+    for name in _site_services():
+        assert SERVICES[name].get("oom_score_adj", 0) <= 0, f"{name} would be picked before the workers"
     assert SERVICES["db"]["oom_score_adj"] < SERVICES["api"]["oom_score_adj"] < 0
-    for name in ("worker", "worker-simulation", "worker-notify", "beat"):
-        assert SERVICES[name].get("oom_score_adj", 0) > SERVICES["api"]["oom_score_adj"], name
+
+
+def test_the_example_settings_keep_the_compose_defaults():
+    """A server .env is made from .env.example (scripts/deploy/make_env.py): a cap written there overrides the compose
+    default, so the two must agree, or a new server would run with other caps than the test above proves."""
+    example = dict(line.split("=", 1) for line in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+                   if line and not line.startswith("#") and "=" in line)
+    compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    for name, value in example.items():
+        if name.endswith("_MEM_LIMIT") or name == "REDIS_MAXMEMORY":
+            assert f"${{{name}:-{value}}}" in compose, f"{name}={value} in .env.example differs from the compose default"
 
 
 def test_only_migrations_and_backups_connect_as_the_schema_owner():

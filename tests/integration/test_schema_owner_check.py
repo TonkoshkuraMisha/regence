@@ -31,6 +31,9 @@ async def test_the_owner_is_told_apart_from_the_application_role(pg):
     try:
         assert await connects_as_schema_owner(owner) is True
         assert await connects_as_schema_owner(app) is False
+        async with owner.begin() as conn:                      # a superuser that owns nothing may still alter tables
+            await conn.execute(text(f"ALTER ROLE {APP_ROLE} SUPERUSER"))
+        assert await connects_as_schema_owner(app) is True
     finally:
         await app.dispose()
         async with owner.begin() as conn:
