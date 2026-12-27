@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from project_status import build_status, next_tasks, parse_plan
+from project_status import build_status, next_tasks, parse_plan, section_rows
 
 PLAN = """
 **Новий порядок (13.11.2026, стратегія запуску — Частина III):** спочатку блокери.
@@ -43,3 +43,29 @@ def test_priority_expands_ranges_and_sprints_and_skips_done():
 def test_real_status_builds():
     status = build_status(Path(__file__).resolve().parent.parent)
     assert "# Project status" in status and "Migration head" in status and "Next in work order" in status
+
+
+QUEUE_PLAN = """
+**Новий порядок (27.12.2026) — короткий список черги:**
+
+1. 54.1 — план імпорту (П1)
+2. 53.3 — мат слоном і конем (П2)
+
+## ЧЕРГА П1. Ключове
+### - [ ] Таск 54.1. План імпорту
+## ЧЕРГА П2. Важливе
+### - [ ] Таск 53.3. Мат слоном і конем
+## СПРИНТ 53. Ідеї
+### - [x] Таск 53.2. Зроблене
+## СПРИНТ 54. Бази
+"""
+
+
+def test_sprint_counts_its_queued_tasks_by_id():
+    """Open tasks stand in the priority queue; a sprint still counts them, and a sprint with no task under it is listed."""
+    plan = parse_plan(QUEUE_PLAN)
+    rows = {section: (done, total) for section, done, total in section_rows(plan)}
+    assert rows["СПРИНТ 53. Ідеї"] == (1, 2)
+    assert rows["СПРИНТ 54. Бази"] == (0, 1)
+    assert rows["ЧЕРГА П1. Ключове"] == (0, 1)
+    assert [t.id for t in next_tasks(plan)] == ["54.1", "53.3"]
