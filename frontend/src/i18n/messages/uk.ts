@@ -669,6 +669,11 @@ export const uk: Messages = {
             'classical-manual': 'Власний час і додавання в межах класики',
         },
     },
+    challengeDialog: {
+        title: 'Виклик: {name}',
+        color: 'Ваш колір',
+        send: 'Надіслати виклик',
+    },
     matchmaking: {
         variant: 'Варіант',
         variants: {standard: 'Звичайні шахи', chess960: 'Шахи Фішера (960)', chess960Note: 'Випадкова розстановка, однакова для обох; без фори й без рейтингу.'},

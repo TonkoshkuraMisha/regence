@@ -94,6 +94,7 @@ import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
 import {useTournamentGameStart} from './chessboard/hooks/useTournamentGameStart';
 import {useDirectChallenge} from './chessboard/hooks/useDirectChallenge';
+import {ChallengeDialog} from './chessboard/ChallengeDialog';
 import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
@@ -1199,6 +1200,18 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
         onFailure: showFailure(),
     });
     const challengeSent = directChallenge.sent;
+    // The time control picker of the game hall: the "New game" window and the challenge window (44.14) share it and its state.
+    const timeControlPicker = (
+        <TimeControlPicker
+            selectedTimeControl={timeChoice.selected}
+            manualBaseMinutes={timeChoice.manualBaseMinutes}
+            manualIncSeconds={timeChoice.manualIncSeconds}
+            onManualBaseMinutesChange={timeChoice.setManualBaseMinutes}
+            onManualIncSecondsChange={timeChoice.setManualIncSeconds}
+            onSelect={timeChoice.pick}
+            disabled={isSearching || gameRunning || ladderStarting}
+        />
+    );
 
     // "Your challenge" in the lobby: the player's own row of the lobby list (what the others see), from the moment the
     // search began; a challenge the server still lists after a reload shows the search again (useOwnLobbyChallenge).
@@ -1426,22 +1439,25 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
                     />
                 </div>}
 
+                <ChallengeDialog
+                    opponent={directChallenge.asking}
+                    timeControl={timeControlPicker}
+                    rated={ratedChoice}
+                    onRatedChange={setRatedChoice}
+                    color={inviteColorPref}
+                    onColorChange={setInviteColorPref}
+                    onSend={() => {
+                        leaveFinishedGame();
+                        directChallenge.confirmAsk();
+                    }}
+                    onCancel={directChallenge.dismissAsk}
+                />
                 <NewGameDialog
                     open={newGameShown}
                     onClose={newGameWindow.close}
                     onOpponent={(opponent) => setShowInvitePanel(opponent === 'friend')}
                     options={<BlindfoldLevelPicker/>}
-                    timeControl={(
-                        <TimeControlPicker
-                            selectedTimeControl={timeChoice.selected}
-                            manualBaseMinutes={timeChoice.manualBaseMinutes}
-                            manualIncSeconds={timeChoice.manualIncSeconds}
-                            onManualBaseMinutesChange={timeChoice.setManualBaseMinutes}
-                            onManualIncSecondsChange={timeChoice.setManualIncSeconds}
-                            onSelect={timeChoice.pick}
-                            disabled={isSearching || gameRunning || ladderStarting}
-                        />
-                    )}
+                    timeControl={timeControlPicker}
                     human={guest ? <GuestNotice text="hall.guestHuman"/> : (
                         <MatchmakingPanel
                             ratedChoice={ratedChoice}

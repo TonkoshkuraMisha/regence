@@ -665,6 +665,11 @@ export const en = {
             'classical-manual': 'Your own time and increment within the classical range',
         },
     },
+    challengeDialog: {
+        title: 'Challenge {name}',
+        color: 'Your colour',
+        send: 'Send the challenge',
+    },
     matchmaking: {
         variant: 'Variant',
         variants: {standard: 'Standard chess', chess960: 'Chess960 (Fischer random)', chess960Note: 'A random start position for both players; no odds, no rating.'},
