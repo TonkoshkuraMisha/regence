@@ -405,8 +405,9 @@ async def test_a_compensation_cut_short_by_a_redis_drop_never_moves_a_game_twice
     for gid in (first, second):
         state = await state_manager.get_game_state(gid)
         # The first game was moved once, at the cut-short pass, and has run the half-second since; the second is moved
-        # now by the whole gap. Moved twice, the first would show a negative time spent.
-        assert clock.now_ms() - int(state["last_move_at"]) == (500 if gid == first else 0), gid
+        # now by the same outage (task 39.208: the outage the pass recorded, not the time since - the half-second after
+        # Redis came back was served, and both games pay it alike). Moved twice, the first would show 0 or less.
+        assert clock.now_ms() - int(state["last_move_at"]) == 500, gid
 
 
 async def test_a_mark_left_ahead_by_a_clock_stepped_back_does_not_hide_an_outage(clock, real_redis):
@@ -421,3 +422,74 @@ async def test_a_mark_left_ahead_by_a_clock_stepped_back_does_not_hide_an_outage
     assert await state_manager.compensate_outage() == 5 * 60_000
     state = await state_manager.get_game_state(gid)
     assert clock.now_ms() - int(state["last_move_at"]) == 0
+
+
+async def test_a_holder_killed_mid_pass_leaves_the_rest_of_the_outage_to_the_next_one(clock, real_redis, monkeypatch):
+    """
+    External review 27.12 (task 39.208): the lock holder moved only some games, then died. The other processes kept
+    beating while its lock lived (30 s), their heartbeat hid the gap, and the games left behind paid the outage from their
+    own time. The holder records the outage with the lock; the next holder moves those games by that outage alone - not
+    the ones already moved, and not a clock a move restarted after the outage.
+    """
+    first, second, third = await _running_game(801), await _running_game(802), await _running_game(803)
+    await state_manager.compensate_outage()
+    before = {gid: int((await state_manager.get_game_state(gid))["last_move_at"]) for gid in (first, second, third)}
+    clock.advance(5 * 60_000)                                  # every process down for 5 minutes
+    real_shift = state_manager._shift_game_clock
+    moved: list[int] = []
+
+    async def killed_after_one(game_id, *args):
+        if moved:
+            raise asyncio.CancelledError                       # the process dies here
+        moved.append(game_id)
+        return await real_shift(game_id, *args)
+
+    async def nothing_released(*args):                         # a dead process releases nothing
+        return False
+
+    monkeypatch.setattr(state_manager, "_shift_game_clock", killed_after_one)
+    monkeypatch.setattr(game_state_module, "delete_if_equal", nothing_released)
+    with pytest.raises(asyncio.CancelledError):
+        await state_manager.compensate_outage()
+    monkeypatch.undo()
+    monkeypatch.setattr(state_manager, "clock", clock)
+    monkeypatch.setattr(state_manager, "redis", real_redis)
+    done_first = moved[0]
+
+    restarted = third if done_first != third else second       # a game left behind whose clock a move restarts
+    for step in range(60):                                     # 30 s of the others' beats under the dead holder's lock
+        clock.advance(500)
+        assert await state_manager.compensate_outage(wait=False) == 0
+        if step == 20:
+            await real_redis.hset(state_manager._get_key(restarted), "last_move_at", str(clock.now_ms()))
+    move_at = int((await state_manager.get_game_state(restarted))["last_move_at"])
+    await real_redis.delete(OUTAGE_LOCK_KEY)                   # its lock expires
+    assert await state_manager.compensate_outage(wait=False) == 5 * 60_000
+
+    for gid in (first, second, third):
+        now_at = int((await state_manager.get_game_state(gid))["last_move_at"])
+        if gid == restarted:
+            assert now_at == move_at, gid                      # restarted after the outage: nothing to move
+        else:
+            assert now_at == before[gid] + 5 * 60_000, gid     # moved exactly once, by the outage
+
+
+async def test_a_slow_compensation_pass_does_not_read_as_the_next_outage(clock, real_redis, monkeypatch):
+    """Task 39.208: the holder wrote the heartbeat with the time its pass began; a pass slower than OUTAGE_MIN_MS then
+    looked like a new outage to the next beat, and every game was given the pass's time."""
+    gid = await _running_game(811)
+    await state_manager.compensate_outage()
+    clock.advance(5 * 60_000)
+    real_shift = state_manager._shift_game_clock
+
+    async def slow(game_id, *args):
+        clock.advance(OUTAGE_MIN_MS + 1_000)                  # the pass itself takes longer than an outage threshold
+        return await real_shift(game_id, *args)
+
+    monkeypatch.setattr(state_manager, "_shift_game_clock", slow)
+    assert await state_manager.compensate_outage() == 5 * 60_000
+    monkeypatch.setattr(state_manager, "_shift_game_clock", real_shift)
+    moved_at = int((await state_manager.get_game_state(gid))["last_move_at"])
+    clock.advance(500)
+    assert await state_manager.compensate_outage(wait=False) == 0
+    assert int((await state_manager.get_game_state(gid))["last_move_at"]) == moved_at
