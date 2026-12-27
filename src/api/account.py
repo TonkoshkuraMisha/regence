@@ -180,6 +180,9 @@ async def export_my_data(user: User = Depends(get_current_user), db: AsyncSessio
     encoding it on the event loop held every other request of this process meanwhile. Its own limit - RATE_LIMIT_EXPORT
     per RATE_LIMIT_EXPORT_WINDOW_S - and at most EXPORTS_AT_ONCE built at once per process (task 39.203).
     """
+    # The user's read (get_current_user) is ended first: a request waiting for a slot holds no pool connection (review
+    # of 39.203 - N waiting exports would hold N idle-in-transaction connections and starve the process's pool).
+    await end_reads(db)
     async with _EXPORT_SLOTS:
         data = await service.export_data(db, user)
         await end_reads(db)                            # no pool connection held while the file is encoded

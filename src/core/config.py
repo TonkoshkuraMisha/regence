@@ -336,7 +336,7 @@ class Settings(BaseSettings):
     # one API process builds at once - each loads every game with its PGN into memory.
     RATE_LIMIT_EXPORT: int = 3
     RATE_LIMIT_EXPORT_WINDOW_S: int = 3600
-    EXPORTS_AT_ONCE: int = 2
+    EXPORTS_AT_ONCE: int = Field(default=2, ge=1)
     RATE_LIMIT_INVITE_CHECK: int = 20
     # E-mails with links (e-mail confirmation, password reset): no more than N requests per address and per IP per window.
     RATE_LIMIT_EMAIL_PER_ADDRESS: int = 3
