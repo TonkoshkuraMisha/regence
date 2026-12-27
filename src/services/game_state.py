@@ -77,6 +77,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.instance import WORKER_ID
+from src.core.moments import as_utc
 from src.core.observability import (
     DB_SYNC_FAILURES,
     DB_SYNC_PENDING,
@@ -993,6 +994,11 @@ class GameStateManager:
                     "black_disconnect_started_at": "0",
                     "hourglass": "1" if db_game.hourglass else "0",
                 }
+                # A finished game keeps its end time (task 39.216): the post-game chat is open for a while after it
+                # (game_chat_log.chat_open), and the state of a finished game is usually this restored one - the
+                # regular finish clears the hash at once.
+                if status_str != "in_progress" and db_game.finished_at is not None:
+                    state["ended_at"] = str(int(as_utc(db_game.finished_at).timestamp() * 1000))
                 # The odds with a giver, so a rematch of a restored (finished) game gives them again (re-audit 12.12).
                 if db_game.odds_kind and db_game.odds_giver in ("white", "black"):
                     state["odds_kind"], state["odds_giver"] = db_game.odds_kind, db_game.odds_giver

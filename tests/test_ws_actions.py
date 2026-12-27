@@ -208,13 +208,39 @@ async def test_the_chat_of_a_game_closes_some_time_after_its_end(duo):
     assert [r["text"] for r in await game_chat_log._records(GID)] == ["gg"]
 
 
+async def test_the_post_game_chat_stays_open_after_a_real_finish(duo, db_session):
+    """Review of 39.216 (P1): the regular finish clears the game's hash at once, and the state restored from the
+    database for the next chat line had no end time - "gg" two seconds after a resignation was refused. The restored
+    state takes it from the game's finished_at."""
+    from src.models.game import Game, GameStatus
+
+    white, black, _ = duo
+    game = Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=0, is_rated=False)
+    db_session.add(game)
+    await db_session.commit()
+    await state_manager.initialize_game(game.id, white.id, black.id, 180000, 0)
+    assert (await _run(white, [{"action": "resign", "game_id": game.id}])).events("game_over")
+    assert not await state_manager.redis.exists(state_manager._get_key(game.id))     # the finish cleared the hash
+
+    socket = await _run(black, [{"action": "chat_message", "game_id": game.id, "text": "gg"}])
+    assert socket.codes() == [] and len(socket.events("chat_message")) == 1
+
+    await db_session.refresh(game)
+    game.finished_at = datetime.now(UTC) - timedelta(hours=1)        # long over now
+    await db_session.commit()
+    await state_manager.clear_game_state(game.id)
+    socket = await _run(black, [{"action": "chat_message", "game_id": game.id, "text": "hello again"}])
+    assert socket.codes() == ["chat_game_over"]
+
+
 def test_a_finished_game_without_its_end_time_takes_no_chat():
     from src.services.game_chat_log import POST_GAME_CHAT_MS, chat_open
 
     assert chat_open({"status": "in_progress"}, 10**13)
     assert chat_open({"status": "completed", "ended_at": "1000"}, 1000 + POST_GAME_CHAT_MS)
     assert not chat_open({"status": "completed", "ended_at": "1000"}, 1001 + POST_GAME_CHAT_MS)
-    assert not chat_open({"status": "completed"}, 1000)          # restored from the database long after its end
+    assert not chat_open({"status": "completed"}, 1000)          # no end time known (a game without finished_at)
 
 
 async def test_chat_rules(duo, db_session):

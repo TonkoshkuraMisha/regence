@@ -43,7 +43,7 @@ POST_GAME_CHAT_MS = 30 * 60 * 1000
 def chat_open(state: JsonObject, now_ms: int) -> bool:
     """
     Whether the game's chat takes messages (task 39.216): while the game runs, and for POST_GAME_CHAT_MS after its end
-    (the state's ended_at). A finished game without ended_at was brought back from the database long after it ended.
+    (the state's ended_at; a state restored from the database takes it from finished_at). Without an end time it is closed.
     """
     if state.get("status") == "in_progress":
         return True
