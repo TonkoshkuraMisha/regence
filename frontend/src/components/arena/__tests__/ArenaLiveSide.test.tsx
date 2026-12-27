@@ -125,6 +125,33 @@ describe('the top boards beside the table (task 48.34)', () => {
         expect(screen.queryByRole('button', {name: 'Watch leader against rival'})).toBeNull();
     });
 
+    it('every answer slower than the poll still shows, the newest so far (cold audit 27.12, task 39.200)', async () => {
+        const pending: Array<(boards: object[]) => void> = [];
+        vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+            const url = String(input);
+            const body = url.includes('/boards')
+                ? await new Promise<object[]>((resolve) => pending.push(resolve)).then((boards) => ({boards}))
+                : url.includes('/chat') ? {lines: [], can_write: false, kid_mode: false} : ARENA;
+            return {ok: true, status: 200, json: async () => body} as Response;
+        }));
+        open();
+        await screen.findByTestId('arena-chat');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(BOARDS_POLL_MS * 2);   // three reads asked, none answered yet
+        });
+        expect(pending.length).toBeGreaterThanOrEqual(3);
+        await act(async () => {
+            pending[0]([BOARD]);                            // each answer lands after the next read was asked
+            await vi.advanceTimersByTimeAsync(10);
+        });
+        expect(screen.getByRole('button', {name: 'Watch leader against rival'})).toBeInTheDocument();
+        await act(async () => {
+            pending[1]([{...BOARD, game_id: 78, white: side('second', 60_000), black: side('third', 61_000)}]);
+            await vi.advanceTimersByTimeAsync(10);
+        });
+        expect(screen.getByRole('button', {name: 'Watch second against third'})).toBeInTheDocument();
+    });
+
     it('failed reads in a row hide the boards instead of leaving their clocks to run down (review of 48.34)', async () => {
         let failing = false;
         vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
