@@ -1,0 +1,158 @@
+"""
+The "what people play" aggregate on disk (tasks 54.6 and 54.7): an exact count of a whole monthly dump, or of many, in
+bounded memory. The counts of src/services/people_stats.py are flushed as sorted runs (files of fixed-size records)
+whenever they reach a size, and the runs are merged at the end: equal cells are summed, and a (position, move) seen in
+fewer than `min_games` games is dropped only then. Dropping rare moves earlier (per month or per run) would lose moves
+that are rare in each part and frequent in all (docs/RESEARCH.md, "What people play: one month measured").
+
+The merged file is the aggregate itself: records sorted by position, so a later reader can find a position's moves by
+binary search, as src/services/eval_store.py does for evaluations. Nothing here touches the database or the network;
+the caller (scripts/measure_people_stats.py --build) chooses the files and runs it at the lowest priority.
+
+Disk: a merge of more than MAX_FAN_IN runs holds the intermediate runs beside the given ones, about twice the run bytes
+plus the output at its peak; an interrupted build leaves its run-*.run and merge-*.run files in the scratch directory.
+
+A record (RECORD, little-endian): the position key (8 bytes), the move, band and speed of people_stats' packed cell key
+(4 bytes), and the White wins, draws and Black wins (4 bytes each).
+"""
+
+from __future__ import annotations
+
+import heapq
+import struct
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from src.services import people_stats
+
+RECORD = struct.Struct("<QI3I")
+# Records read from a run at a time: 64 thousand records are 1.5 MB per open run.
+READ_RECORDS = 1 << 16
+# The most runs merged at once: more are merged in groups into intermediate runs first (open files and read buffers).
+MAX_FAN_IN = 128
+# The low part of a packed cell key: the move (15 bits), band (2) and speed (2) - people_stats.cell_key.
+_LOW_BITS = 19
+_LOW_MASK = (1 << _LOW_BITS) - 1
+
+
+@dataclass(frozen=True, slots=True)
+class MergeStats:
+    """What a merge kept: positions, (position, move) edges, (band, speed) cells, and the file's bytes."""
+
+    positions: int
+    edges: int
+    cells: int
+    bytes: int
+
+
+_FIELD_LIMIT = (1 << people_stats.RESULT_BITS) - 1
+
+
+def write_run(counts: Mapping[int, int], path: Path) -> int:
+    """
+    Writes counts (people_stats' packed cell key -> packed results) to `path` sorted by key; returns the records. A
+    result field at its limit may have carried into the next one, so it is refused (OverflowError: flush runs sooner).
+    """
+    with path.open("wb") as out:
+        buffer = bytearray()
+        for key in sorted(counts):
+            white, draws, black = people_stats.unpack_results(counts[key])
+            if max(white, draws) >= _FIELD_LIMIT or counts[key] >> 3 * people_stats.RESULT_BITS:
+                raise OverflowError(f"a packed result of cell {key:#x} reached its {people_stats.RESULT_BITS}-bit limit")
+            buffer += RECORD.pack(key >> _LOW_BITS, key & _LOW_MASK, white, draws, black)
+            if len(buffer) >= READ_RECORDS * RECORD.size:
+                out.write(buffer)
+                buffer.clear()
+        out.write(buffer)
+    return len(counts)
+
+
+def read_run(path: Path) -> Iterator[tuple[int, int, int, int]]:
+    """The records of a run or a merged file as (packed cell key, White wins, draws, Black wins), in key order."""
+    with path.open("rb") as source:
+        while chunk := source.read(READ_RECORDS * RECORD.size):
+            for position, low, white, draws, black in RECORD.iter_unpack(chunk):
+                yield position << _LOW_BITS | low, white, draws, black
+
+
+def _summed(paths: Iterable[Path]) -> Iterator[tuple[int, int, int, int]]:
+    """The runs merged in key order with equal keys summed."""
+    current: list[int] | None = None
+    for key, white, draws, black in heapq.merge(*(read_run(path) for path in paths)):
+        if current is not None and current[0] == key:
+            current[1] += white
+            current[2] += draws
+            current[3] += black
+            continue
+        if current is not None:
+            yield current[0], current[1], current[2], current[3]
+        current = [key, white, draws, black]
+    if current is not None:
+        yield current[0], current[1], current[2], current[3]
+
+
+def _write_records(records: Iterable[tuple[int, int, int, int]], path: Path) -> None:
+    with path.open("wb") as out:
+        buffer = bytearray()
+        for key, white, draws, black in records:
+            buffer += RECORD.pack(key >> _LOW_BITS, key & _LOW_MASK, white, draws, black)
+            if len(buffer) >= READ_RECORDS * RECORD.size:
+                out.write(buffer)
+                buffer.clear()
+        out.write(buffer)
+
+
+def merge_runs(paths: list[Path], out: Path, min_games: int = 1, scratch: Path | None = None) -> MergeStats:
+    """
+    Merges sorted runs into `out`, summing equal cells and keeping only the (position, move) edges played in at least
+    `min_games` games (all their band and speed cells together). Over MAX_FAN_IN runs are first merged in groups into
+    intermediate runs in `scratch` (default: next to `out`), unpruned; the runs given are left in place.
+    """
+    scratch = scratch if scratch is not None else out.parent
+    level = 0
+    while len(paths) > MAX_FAN_IN:
+        grouped: list[Path] = []
+        for start in range(0, len(paths), MAX_FAN_IN):
+            group_path = scratch / f"merge-{level}-{start // MAX_FAN_IN}.run"
+            _write_records(_summed(paths[start:start + MAX_FAN_IN]), group_path)
+            grouped.append(group_path)
+        if level > 0:
+            for path in paths:
+                path.unlink()
+        paths, level = grouped, level + 1
+    positions = edges = cells = 0
+    last_position = -1
+    with out.open("wb") as sink:
+        buffer = bytearray()
+        edge_key = -1
+        edge_cells: list[tuple[int, int, int, int]] = []
+
+        def flush_edge() -> None:
+            nonlocal positions, edges, cells, last_position
+            if not edge_cells or sum(w + d + b for _, w, d, b in edge_cells) < min_games:
+                return
+            position = edge_key >> 15
+            if position != last_position:
+                positions += 1
+                last_position = position
+            edges += 1
+            cells += len(edge_cells)
+            for key, white, draws, black in edge_cells:
+                buffer.extend(RECORD.pack(key >> _LOW_BITS, key & _LOW_MASK, white, draws, black))
+
+        for record in _summed(paths):
+            if record[0] >> 4 != edge_key:
+                flush_edge()
+                edge_key = record[0] >> 4
+                edge_cells = []
+                if len(buffer) >= READ_RECORDS * RECORD.size:
+                    sink.write(buffer)
+                    buffer.clear()
+            edge_cells.append(record)
+        flush_edge()
+        sink.write(buffer)
+    if level > 0:
+        for path in paths:
+            path.unlink()
+    return MergeStats(positions=positions, edges=edges, cells=cells, bytes=out.stat().st_size)
