@@ -65,6 +65,8 @@ from typing import Any, Protocol
 
 import chess
 import chess.pgn
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from redis.exceptions import WatchError
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -183,8 +185,9 @@ RECONCILE_GRACE_MS = 30_000
 RECONCILE_INTERVAL_MS = 30_000
 
 # Task 35.2: a server outage must not cost players time. Every API process beats a heartbeat every HEARTBEAT_EVERY_S
-# (heartbeat_loop); a process that starts (or beats) after a gap of OUTAGE_MIN_MS or more shifts the clock fields of every
-# running game by the gap, as if the clocks had been frozen (compensate_outage). So a gap means no process could reach
+# (heartbeat_loop); a process that starts (or beats) after a gap of OUTAGE_MIN_MS or more records the gap as owed and
+# shifts the clock fields of every running game by it, as if the clocks had been frozen (compensate_outage; each moment
+# only by the part of the outage after it, task 39.208). So a gap means no process could reach
 # Redis - every process down, or Redis gone - and shorter gaps are covered by the lag quota.
 HEARTBEAT_KEY = "server:heartbeat_ms"
 # How often each process beats, s: well under OUTAGE_MIN_MS. The beat has its own task (task 39.39): when it was the first
@@ -214,6 +217,10 @@ OUTAGE_COMPENSATED_TO_FIELD = "outage_compensated_to"
 # the other processes kept beating through (their heartbeat no longer hides the rest). Bounded: one entry per outage, each
 # removed when paid.
 OUTAGE_PENDING_KEY = "server:outage_pending"
+# Failures that mean Redis itself is gone mid-pass (task 39.208): the pass stops, keeps what is owed and writes no heartbeat
+# - written after a drop, it would hide the drop's own outage. Any other failure is one game's (a corrupt hash): logged and
+# skipped, so it can never hold back every later compensation.
+REDIS_GONE_ERRORS = (ConnectionError, TimeoutError, RedisConnectionError, RedisTimeoutError)
 
 
 type GameState = dict[str, Any]
@@ -409,6 +416,12 @@ def move_telemetry_row(player_id: int, move_data: JsonObject, move_str: str, ela
         "network_lag_ms": max(0, elapsed_ms - client_time_ms),
         "clock_after_ms": clock_after_ms,
     }
+
+
+def _owed_outage(entry: object) -> tuple[int, int]:
+    """An OUTAGE_PENDING_KEY entry "since:until" as (since_ms, until_ms)."""
+    since, until = str(entry).split(":")
+    return int(since), int(until)
 
 
 def is_berserk(state: GameState, color: str) -> bool:
@@ -704,6 +717,10 @@ class GameStateManager:
         # run the post-game follow-ups in the caller instead (the test default). The timeout pass's game_over sends and
         # the follow-ups after them run there too (task 39.105).
         self._followups: set[asyncio.Task[None]] = set()
+        # Whether an outage is still owed to some games, as this process last saw it (every beat reads it, task 39.208):
+        # then a move pays its own game's share first - a holder that died mid-pass must not leave the games it never
+        # reached to pay the outage from the mover's clock while its lock lives.
+        self._outage_owed = False
         self.followups_inline = False
         # The Redis/DB reconciliation the timeout loop runs as its own task (task 39.105): at most one at a time.
         self._reconcile_task: asyncio.Task[None] | None = None
@@ -1188,6 +1205,7 @@ class GameStateManager:
         game_key = self._get_key(game_id)
         cmd_key = f"game:{game_id}:commands"
         moves_key = f"game:{game_id}:moves"
+        await self._pay_owed_outage(game_id)
 
         async with self.redis.pipeline(transaction=True) as pipe:
             while True:
@@ -1580,34 +1598,38 @@ class GameStateManager:
         if not acquired:
             if not wait:
                 await self.redis.set(HEARTBEAT_KEY, now_ms)
+                self._outage_owed = bool(await self.redis.llen(OUTAGE_PENDING_KEY))
                 return 0
             for _ in range(int(OUTAGE_LOCK_TTL_MS / 1000 / OUTAGE_LOCK_POLL_S)):
                 if not await self.redis.exists(OUTAGE_LOCK_KEY):
                     break
                 await asyncio.sleep(OUTAGE_LOCK_POLL_S)
-            return 0
+            # Once more after the wait (task 39.208): a holder that died left what it owed, and a start must not serve
+            # moves before it is paid.
+            return await self.compensate_outage(wait=False, notifier=notifier)
         compensated = 0
         shifted: dict[int, GameState] = {}
         try:
             for entry in await self.redis.lrange(OUTAGE_PENDING_KEY, 0, -1):
-                since_ms, until_ms = (int(part) for part in str(entry).split(":"))
+                since_ms, until_ms = _owed_outage(entry)
                 game_ids = await self.redis.smembers("active_games")
-                failed = 0
+                moved = 0
                 for game_id_str in game_ids:
                     try:
                         state = await self._shift_game_clock(int(game_id_str), since_ms, until_ms)
+                    except REDIS_GONE_ERRORS:
+                        raise                # owed still, no heartbeat: the next beat moves the games left behind
                     except Exception:
-                        logger.exception("Could not compensate the outage for game %s", game_id_str)
-                        failed += 1
+                        logger.exception("Could not compensate the outage for game %s; skipped", game_id_str)
                         continue
                     if state is not None:
                         shifted[int(game_id_str)] = state
-                if failed:
-                    break                    # owed still: the next beat moves the games left behind
+                        moved += 1
                 await self.redis.lrem(OUTAGE_PENDING_KEY, 1, entry)
                 compensated += until_ms - since_ms
-                logger.warning("Server outage of %s ms: clocks of running games moved forward (%s games)",
-                               until_ms - since_ms, len(game_ids))
+                logger.warning("Server outage of %s ms: clocks of %s of %s running games moved forward",
+                               until_ms - since_ms, moved, len(game_ids))
+            self._outage_owed = bool(await self.redis.llen(OUTAGE_PENDING_KEY))
             # The time now, not at the start: the pass itself was served time, and a stale beat would read as an outage.
             await self.redis.set(HEARTBEAT_KEY, self.clock.now_ms())
         finally:
@@ -1621,6 +1643,20 @@ class GameStateManager:
             self._followups.add(task)
             task.add_done_callback(self._followups.discard)
         return compensated
+
+    async def _pay_owed_outage(self, game_id: int, *, check: bool = False) -> None:
+        """
+        Moves one game's clocks for every outage still owed (task 39.208), before a move or a timeout judges them: a
+        holder that died mid-pass leaves the games it never reached to the next holder, and until then a move would
+        charge the outage to the mover and the timeout pass would flag them. Idempotent - each game's mark says how far it
+        was moved. Skipped when this process saw nothing owed at its last beat, unless check (the timeout pass reads the
+        list itself: flagging a game is final).
+        """
+        if not (check or self._outage_owed):
+            return
+        for entry in await self.redis.lrange(OUTAGE_PENDING_KEY, 0, -1):
+            since_ms, until_ms = _owed_outage(entry)
+            await self._shift_game_clock(game_id, since_ms, until_ms)
 
     async def _take_outage_lock(self, token: str, now_ms: int) -> bool:
         """
@@ -1638,8 +1674,11 @@ class GameStateManager:
                     last = await pipe.get(HEARTBEAT_KEY)
                     owed = await pipe.lindex(OUTAGE_PENDING_KEY, -1)
                     # A gap starts no earlier than the end of the last outage still owed: a pass cut short before it wrote
-                    # the heartbeat left the heartbeat at that outage's start, and the time is owed once.
-                    since = max(int(last), int(str(owed).split(":")[1]) if owed else 0) if last is not None else None
+                    # the heartbeat left the heartbeat at that outage's start, and the time is owed once. An end ahead of
+                    # now is left by a wall clock stepped back: it says nothing about this gap.
+                    owed_until = _owed_outage(owed)[1] if owed else 0
+                    since = (max(int(last), owed_until if owed_until <= now_ms else 0)
+                             if last is not None else None)
                     pipe.multi()
                     pipe.set(OUTAGE_LOCK_KEY, token, px=OUTAGE_LOCK_TTL_MS)
                     if since is not None and now_ms - since >= OUTAGE_MIN_MS:
@@ -1679,8 +1718,9 @@ class GameStateManager:
                     if not raw or raw.get("status") != "in_progress":
                         return None
                     done = int(raw.get(OUTAGE_COMPENSATED_TO_FIELD) or 0)
-                    # A mark ahead of the outage's end is left by a wall clock stepped back (NTP): it says nothing here.
-                    start_ms = max(since_ms, done) if done <= until_ms else since_ms
+                    # A mark ahead of now is left by a wall clock stepped back (NTP): it says nothing about this outage.
+                    # One between this outage's end and now is a later outage already paid: nothing is left of this one.
+                    start_ms = max(since_ms, done) if done <= self.clock.now_ms() else since_ms
                     shifted = {
                         name: str(int(raw[name]) + until_ms - max(start_ms, int(raw[name])))
                         for name in CLOCK_TIMESTAMP_FIELDS
@@ -2338,6 +2378,7 @@ class GameStateManager:
         an abandoned game by evaluate_clock_expiry -- capture, writing the result and broadcasting game_over to players and
         spectators.
         """
+        await self._pay_owed_outage(game_id, check=True)     # an outage still owed to it is no flag (task 39.208)
         state = await self.get_game_state(game_id)
         if not state or state["status"] != "in_progress":
             await self.redis.srem("active_games", game_id_str)

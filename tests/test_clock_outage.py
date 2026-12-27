@@ -493,3 +493,112 @@ async def test_a_slow_compensation_pass_does_not_read_as_the_next_outage(clock, 
     clock.advance(500)
     assert await state_manager.compensate_outage(wait=False) == 0
     assert int((await state_manager.get_game_state(gid))["last_move_at"]) == moved_at
+
+
+async def _a_holder_dies_after_one_game(clock, real_redis, monkeypatch) -> int:
+    """The compensation's holder moves one game, then dies without releasing its lock; returns the game it moved."""
+    real_shift, real_release = state_manager._shift_game_clock, game_state_module.delete_if_equal
+    moved: list[int] = []
+
+    async def killed_after_one(game_id, *args):
+        if moved:
+            raise asyncio.CancelledError
+        moved.append(game_id)
+        return await real_shift(game_id, *args)
+
+    async def nothing_released(*args):
+        return False
+
+    monkeypatch.setattr(state_manager, "_shift_game_clock", killed_after_one)
+    monkeypatch.setattr(game_state_module, "delete_if_equal", nothing_released)
+    with pytest.raises(asyncio.CancelledError):
+        await state_manager.compensate_outage()
+    monkeypatch.setattr(state_manager, "_shift_game_clock", real_shift)
+    monkeypatch.setattr(game_state_module, "delete_if_equal", real_release)
+    return moved[0]
+
+
+async def test_the_timeout_pass_under_a_dead_holder_s_lock_flags_no_game_owed_the_outage(clock, real_redis, monkeypatch):
+    """Review of 39.208 (P1): while the dead holder's lock lives, the games it never reached kept their old deadlines - the
+    first tick flagged them. The timeout pass pays a game's owed outage before it judges the game."""
+    games = [await _running_game(gid) for gid in (821, 822, 823)]
+    await state_manager.compensate_outage()
+    clock.advance(5 * 60_000)
+    await _a_holder_dies_after_one_game(clock, real_redis, monkeypatch)
+    clock.advance(500)
+    await state_manager.compensate_outage(wait=False)          # another process beats under the lock
+    await state_manager.check_timeouts_once(_Recorder(), clock.now_ms())
+    for gid in games:
+        state = await state_manager.get_game_state(gid)
+        assert state["status"] == "in_progress", gid
+        assert clock.now_ms() - int(state["last_move_at"]) == 500, gid   # the outage is paid, the half-second is not
+
+
+async def test_a_move_under_a_dead_holder_s_lock_does_not_pay_the_outage(clock, real_redis, monkeypatch):
+    """Review of 39.208 (P1): a move in a game the dead holder never reached charged the outage to the mover."""
+    games = [await _running_game(gid) for gid in (831, 832)]
+    for gid in games:
+        for ply, (user, move) in enumerate(((51, "e2e4"), (52, "e7e5"))):
+            res = await state_manager.process_atomic_move(gid, user, f"c{gid}-{ply}", move)
+            assert res["status"] == "success", res
+    await state_manager.compensate_outage()
+    for _ in range(4):                                         # White thinks 2 s while the processes beat
+        clock.advance(500)
+        await state_manager.compensate_outage(wait=False)
+    clock.advance(5 * 60_000)                                  # then everything is down for 5 minutes
+    paid = await _a_holder_dies_after_one_game(clock, real_redis, monkeypatch)
+    behind = next(gid for gid in games if gid != paid)
+    clock.advance(500)
+    await state_manager.compensate_outage(wait=False)          # this process sees the outage still owed
+    white_before = int((await state_manager.get_game_state(behind))["white_time_ms"])
+    res = await state_manager.process_atomic_move(behind, 51, f"c{behind}-2", "g1f3")
+    assert res["status"] == "success", res                     # not a flag
+    assert white_before - int((await state_manager.get_game_state(behind))["white_time_ms"]) == 2_500
+
+
+async def test_a_game_that_cannot_be_moved_holds_back_no_one_else(clock, real_redis):
+    """Review of 39.208 (P2): one game failing for good (a corrupt hash) kept its outage owed for ever - replayed on every
+    beat, and every later outage unpaid. It is logged and skipped; the others are paid and the outage is settled."""
+    broken, fine = await _running_game(841), await _running_game(842)
+    await state_manager.compensate_outage()
+    before = int((await state_manager.get_game_state(fine))["last_move_at"])
+    await real_redis.hset(state_manager._get_key(broken), "last_move_at", "not-a-number")
+    clock.advance(5 * 60_000)
+    assert await state_manager.compensate_outage() == 5 * 60_000
+    assert int((await state_manager.get_game_state(fine))["last_move_at"]) == before + 5 * 60_000
+    assert await real_redis.llen(game_state_module.OUTAGE_PENDING_KEY) == 0
+
+
+async def test_two_outages_owed_are_paid_each_once(clock, real_redis, monkeypatch):
+    """Review of 39.208: a holder dies mid-pass, then everything goes down again before anyone pays - the game the holder
+    moved pays only the second outage, the others both."""
+    games = [await _running_game(gid) for gid in (851, 852)]
+    await state_manager.compensate_outage()
+    before = {gid: int((await state_manager.get_game_state(gid))["last_move_at"]) for gid in games}
+    clock.advance(5 * 60_000)
+    paid = await _a_holder_dies_after_one_game(clock, real_redis, monkeypatch)
+    clock.advance(500)
+    await state_manager.compensate_outage(wait=False)          # one beat under the lock, then everything is down again
+    clock.advance(2 * 60_000)
+    await real_redis.delete(OUTAGE_LOCK_KEY)                   # the dead holder's lock has long expired
+    assert await state_manager.compensate_outage() == 5 * 60_000 + 2 * 60_000
+    for gid in games:
+        state = await state_manager.get_game_state(gid)
+        assert int(state["last_move_at"]) == before[gid] + 7 * 60_000, gid
+        assert clock.now_ms() - int(state["last_move_at"]) == 500, gid    # only the served half-second counts
+    assert paid in games
+
+
+async def test_an_older_outage_replayed_after_a_later_one_was_paid_moves_nothing(clock, real_redis):
+    """Review of 39.208 (P3): a second holder (the first's lock expired in a long pass) replays an older outage after the
+    first paid it and a later one; a mark past that outage's end but not ahead of now means "already paid"."""
+    from src.services.game_state import OUTAGE_COMPENSATED_TO_FIELD
+
+    gid = await _running_game(861)
+    start = clock.now_ms()
+    await real_redis.hset(state_manager._get_key(gid), mapping={
+        OUTAGE_COMPENSATED_TO_FIELD: str(start + 9 * 60_000),      # paid up to the later outage's end
+        "last_move_at": str(start - 6 * 60_000),                   # a long think from before the older outage
+    })
+    clock.advance(10 * 60_000)
+    assert await state_manager._shift_game_clock(gid, start - 5 * 60_000, start) is None
