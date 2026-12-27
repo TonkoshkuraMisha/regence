@@ -445,6 +445,29 @@ async def test_finished_game_pgn_has_round_standard_termination_and_clocks(db_se
     assert game.pgn.count("%clk") == 2  # the move without a recorded clock has no comment
 
 
+@pytest.mark.parametrize("initial_fen, eco", [
+    (None, "C60"),
+    ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", None),    # queen odds: no "Ruy Lopez" without a queen
+])
+async def test_an_opening_code_is_only_for_a_game_from_the_standard_start(db_session, monkeypatch, initial_fen, eco):
+    """External review 27.12 (task 39.209): the code was read from the moves alone, so a game with odds (or Chess960)
+    got the name of a line from the standard start in its PGN and games.eco."""
+    white, black = await _db_users(db_session)
+    game = Game(id=8043, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=0, is_rated=False, initial_fen=initial_fen)
+    db_session.add(game)
+    await db_session.commit()
+    await state_manager.initialize_game(8043, white.id, black.id, 180000, 0)
+    await set_state_fields(8043, {"moves_uci": "e2e4 e7e5 g1f3 b8c6 f1b5"})
+    monkeypatch.setattr(gs, "schedule_game_analysis_in_background", lambda game_id: None)
+
+    await state_manager.finish_game(db_session, 8043, "1-0", termination="resignation")
+    await db_session.refresh(game)
+
+    assert game.eco == eco
+    assert f'[ECO "{eco or ""}"]' in game.pgn
+
+
 def test_every_termination_has_a_standard_pgn_word():
     from src.models.game_outcome import PGN_TERMINATION, Termination
 

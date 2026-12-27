@@ -177,6 +177,9 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     "src/services/game_state.py: initialize_game: sadd: 'active_games'":
         ("fixed key; member srem'd by clear_game_state, abort_game, _check_game_timeout",
          'one member per in_progress game'),
+    "src/services/game_state.py: reconcile_unfinished_games: set: f'user:{uid}:current_game'":
+        ('no TTL; delete_if_equal at game end (forget_current_game); stale link dropped by get_active_game_id',
+         'one per player of a running game'),
     "src/services/game_state.py: initialize_game: set: f'user:{black_id}:current_game'":
         ('no TTL; delete_if_equal at game end (forget_current_game); stale link dropped by get_active_game_id',
          'one key per user, overwritten by the next game'),
