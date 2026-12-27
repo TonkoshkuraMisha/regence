@@ -105,6 +105,9 @@ INVITE_TTL_S = 900  # an invitation by link is valid for 15 minutes
 INVITE_MAX_LIVE = 20
 # How many times address_invite rereads a link another client wrote between its read and its write (WATCH/MULTI).
 INVITE_ADDRESS_ATTEMPTS = 3
+# How many times a withdrawal re-reads a link that changed under its compare-and-delete (task 39.210): an addressing by the
+# author's other tab rewrites the value; the delete then follows the newer one.
+INVITE_CANCEL_ATTEMPTS = 3
 UNBOUNDED_MAX_RATING = 10_000  # the upper bound of the "unlimited" range (above any rating)
 
 # The allowed time control of a game between humans: from 15 seconds to 3 hours per game, increment up to 3 minutes per move.
@@ -1333,18 +1336,29 @@ class Matchmaker:
         Redis may be held by a start that will put it back (_put_back_invite), so the withdrawal is written first, as a
         member of the set ``invite_withdrawn:{code}`` for INVITE_TTL_S, and the delete comes second; the put-back writes
         first and reads the set second. Whatever the interleaving, a link its author withdrew does not come back. A set,
-        not a value: anyone else's withdrawal (the addressee knows the code) cannot overwrite the author's.
+        not a value: anyone else's withdrawal (the addressee knows the code) cannot overwrite the author's. The delete
+        only takes the link as read after the mark, and only when it is the caller's (task 39.210): a code missing for a
+        moment (a start holds it) skipped the author check, and anyone with the code erased the link put back meanwhile.
         """
         key = f"invite:{code}"
         raw = await self.redis.get(key)
-        if raw and int(json.loads(raw).get("creator_id", 0)) != int(user_id):
+        if raw and _invite_author(raw) != int(user_id):
             return False
         withdrawn = f"invite_withdrawn:{code}"
         async with self.redis.pipeline(transaction=True) as pipe:  # the mark never exists without its expiry (G-6)
             pipe.sadd(withdrawn, str(int(user_id)))
             pipe.expire(withdrawn, INVITE_TTL_S)
             await pipe.execute()
-        deleted = bool(await self.redis.delete(key))
+        deleted = False
+        for _ in range(INVITE_CANCEL_ATTEMPTS):
+            current = await self.redis.get(key)
+            if not current or _invite_author(current) != int(user_id):
+                break
+            if await delete_if_equal(self.redis, key, current):
+                deleted = True
+                break
+            # The value changed between the read and the delete - the author's other tab addressed the link (Opus review
+            # of 39.210): read again, while it is still the caller's.
         await self.redis.zrem(f"invites_by:{int(user_id)}", code)  # a withdrawn link no longer counts (task 39.108)
         return deleted
 
@@ -1421,6 +1435,19 @@ class Matchmaker:
                     pipe.expire(index, INVITE_TTL_S)
                     await pipe.execute()
 
+    async def _put_back_invite_unless_started(self, code: str, accepted: JsonObject) -> None:
+        """Puts back the link of a start that failed outside a refusal - unless a live game holds either player (the
+        start got as far as creating it: busy_ids reads the Redis link and the live slot, confirmed by the database). Its
+        own session, as the start's may be the one that failed; a failure is logged, never raised over the start's own
+        error."""
+        try:
+            async with self._session(None) as session:
+                if await self.busy_ids(session, int(accepted["white_id"]), int(accepted["black_id"])):
+                    return
+            await self._put_back_invite(code, accepted["_raw"])
+        except Exception as exc:
+            logger.warning("Could not put back the invitation %s after a failed start: %r", code, exc)
+
     async def start_game_from_invite(
             self,
             code: str,
@@ -1436,7 +1463,8 @@ class Matchmaker:
         contact_you_blocked to an acceptor who blocked the author, contact_rules.invite_refusal). An open link
         accepted by someone it was not sent to keeps the block check only. If the start failed (for example, one of the
         players is already in a game or busy with another start), the invitation is returned to Redis so that it can be
-        used later -- with the time it had left (_put_back_invite, task 42.18).
+        used later -- with the time it had left (_put_back_invite, task 42.18); after any other failure too, unless the
+        start got as far as creating the game (task 39.210).
         """
         await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         await self._ensure_not_in_game(acceptor_id, is_self=True)
@@ -1475,8 +1503,20 @@ class Matchmaker:
                 is_rated=accepted["rated"], odds=accepted["odds"],
             )
         except MatchmakingError:
-            await self._put_back_invite(code, accepted["_raw"])
+            await self._put_back_invite(code, accepted["_raw"])     # a refusal: nothing was created
             raise
+        except BaseException:
+            # Any other failure of the start (task 39.210, external review 27.12): a database or Redis error after the
+            # acceptance burnt the link - no game, and no link either. But the start commits the game before its last
+            # steps (the Redis state, the notices), so a failure there leaves a game: then the link stays used, or it
+            # would give the same two players - or anyone with the code - a second game (Opus review of 39.210).
+            await self._put_back_invite_unless_started(code, accepted)
+            raise
+
+
+def _invite_author(raw: str) -> int:
+    """The author of a stored invitation (its JSON's creator_id; 0 when missing)."""
+    return int(json.loads(raw).get("creator_id", 0))
 
 
 matchmaker = Matchmaker()

@@ -75,6 +75,91 @@ async def test_only_the_authors_withdrawal_stops_a_put_back(test_user_1, test_us
     assert await matchmaker.get_private_invite(invite["code"]) is not None
 
 
+async def test_someone_elses_withdrawal_during_a_start_does_not_erase_the_link_put_back(test_user_1, test_user_2,
+                                                                                         monkeypatch):
+    """External review 27.12 (task 39.210): with the code missing for a moment (a start holds it) the author check was
+    skipped, and the DELETE of anyone with the code erased the link the refused start had just put back."""
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+    held = await matchmaker.accept_private_invite(invite["code"], test_user_2.id)
+    assert held is not None
+    real_get = matchmaker.redis.get
+    reads = [0]
+
+    async def get_then_put_back(name):
+        value = await real_get(name)
+        reads[0] += 1
+        if reads[0] == 1:                                   # the code read as missing; the start puts it back now
+            await matchmaker._put_back_invite(invite["code"], held["_raw"])
+        return value
+
+    monkeypatch.setattr(matchmaker.redis, "get", get_then_put_back)
+    assert await matchmaker.cancel_private_invite(invite["code"], test_user_2.id) is False
+    monkeypatch.setattr(matchmaker.redis, "get", real_get)
+
+    assert await matchmaker.get_private_invite(invite["code"]) is not None
+
+
+async def test_a_start_failing_for_any_reason_puts_the_link_back(test_user_1, test_user_2, monkeypatch):
+    """Task 39.210: only a refusal (MatchmakingError) put the link back; a database or Redis error after the acceptance
+    burnt it - no game, and no link either."""
+    import pytest
+
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+
+    async def database_down(*args, **kwargs):
+        raise ConnectionRefusedError("database down")
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", database_down)
+    with pytest.raises(ConnectionRefusedError):
+        await matchmaker.start_game_from_invite(invite["code"], test_user_2.id)
+
+    assert await matchmaker.get_private_invite(invite["code"]) is not None
+
+
+async def test_a_start_failing_after_its_game_exists_leaves_the_link_used(test_user_1, test_user_2, monkeypatch):
+    """Opus review of 39.210: the start commits the game before its last steps (the Redis state, the notices); a failure
+    there put the link back, and once the game ended anyone with the code got a second game from a used link."""
+    import pytest
+
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+
+    async def created_then_failed(*args, **kwargs):
+        raise ConnectionResetError("the notices could not be sent")
+
+    async def both_playing(session, *user_ids):
+        return set(user_ids)                      # the game the start created holds them
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", created_then_failed)
+    monkeypatch.setattr(matchmaker, "busy_ids", both_playing)
+    with pytest.raises(ConnectionResetError):
+        await matchmaker.start_game_from_invite(invite["code"], test_user_2.id)
+
+    assert await matchmaker.get_private_invite(invite["code"]) is None
+
+
+async def test_a_withdrawal_follows_a_link_the_authors_other_tab_rewrote(test_user_1, monkeypatch):
+    """Opus review of 39.210: the compare-and-delete missed a link rewritten between its read and its delete (the
+    author's other tab addressed it), and the link lived on despite the withdrawal. It reads again and deletes."""
+    import json
+
+    from src.services import matchmaker as matchmaker_module
+
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, *TC)
+    key = f"invite:{invite['code']}"
+    real_delete = matchmaker_module.delete_if_equal
+    calls = [0]
+
+    async def rewritten_first(client, name, value):
+        calls[0] += 1
+        if calls[0] == 1:                         # the other tab addresses the link right now
+            await client.set(name, json.dumps({**json.loads(value), "target_id": 7}))
+        return await real_delete(client, name, value)
+
+    monkeypatch.setattr(matchmaker_module, "delete_if_equal", rewritten_first)
+    assert await matchmaker.cancel_private_invite(invite["code"], test_user_1.id) is True
+    assert not await matchmaker.redis.exists(key) and calls[0] == 2
+
+
 async def test_a_withdrawn_challenge_leaves_the_addressees_bell(client, db_session, test_user_1, test_user_2,
                                                                 token_user_1, token_user_2):
     """48.6: the challenge notification goes with the link; another notification of the addressee stays."""

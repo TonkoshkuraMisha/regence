@@ -20,8 +20,6 @@ EXEMPT = {
         "the key is one token's own record; a refresh writes the rotated token under a new key, never into this one",
     "src/services/matchmaker.py: accept_private_invite: key":
         "the DELETE's count is the single winner of the invite; a put-back writes the same record that was read",
-    "src/services/matchmaker.py: cancel_private_invite: key":
-        "the DELETE's count decides against a parallel accept, after the withdrawal mark the put-back reads",
     "src/services/two_factor.py: confirm_setup: _pending_key(user.id)":
         "the confirmed secret becomes the account's; a newer pending setup it removes is simply started again",
 }
