@@ -526,8 +526,8 @@ class Matchmaker:
     async def prune_absent_challengers(self, is_online: Callable[[int], Awaitable[bool]]) -> list[int]:
         """
         Takes down the lobby challenges of players with no live connection anywhere (task 43.13, P2-02), and queue
-        entries left without a challenge row (_drop_entries_without_settings, task 39.206; not in the returned list): a challenge is
-        removed when its player's last socket closes, but a worker that crashed ran no cleanup, and its players' challenges
+        entries left without a challenge row (_drop_entries_without_settings, task 39.206; not in the returned list): a
+        challenge is removed when its player's last socket closes, but a worker that crashed ran no cleanup, and its players' challenges
         stayed in the lobby for good - an acceptor got a game against nobody. Run by the leader's periodic pass
         (game_state._maybe_reconcile); presence goes stale PRESENCE_STALE_MS after a crash. Returns the removed players.
         """
