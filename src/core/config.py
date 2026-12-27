@@ -152,6 +152,9 @@ class Settings(BaseSettings):
     # same
     # API (owner's decision: we keep the tables in-house, DEPLOY).
     TABLEBASE_URL: str = "https://tablebase.lichess.ovh/standard"
+    # The open evaluation base (task 54.3, src/services/eval_store.py): the path of the file scripts/build_eval_store.py
+    # builds from the open lichess evaluation dump. Empty - off: the mentor asks the engine for every position.
+    EVAL_STORE_PATH: str = ""
     # Continuation of the Celery settings: the broker connection timeout and the pause during which, after a broker failure,
     # we do not even try to queue new tasks.
     CELERY_BROKER_CONNECT_TIMEOUT_S: float = 1.0

@@ -264,6 +264,25 @@ indexes, plus the same again in the WAL archive until the next base backup, and 
 check `df -h` before the load (76 GB were free on 27.12.2026). After a `TAG_VERSION` bump, every deploy re-tags its
 share; to re-tag all at once instead, run `nice -n 19 python -m scripts.import_lichess_puzzles --retag` the same way.
 
+### The open evaluation base (task 54.3)
+
+The mentor (move check, advice, hints) and the bots' draw offers answer a position from the open lichess evaluation
+dump (CC0) without the engine when the dump holds it searched at least as deep as the mentor's own search. Off until a
+file is built and named. The build reads the 22.6 GB dump in one pass (≈110 µs a line, ≈13 hours of one core for 419
+million lines) and writes ≈5.9 GB, with the same again of temporary space beside the output:
+
+    cd /opt/regence
+    mkdir -p data/lichess data/evals && chown 10001:10001 data/evals    # the image's user writes the output
+    curl -o data/lichess/lichess_db_eval.jsonl.zst https://database.lichess.org/lichess_db_eval.jsonl.zst
+    docker compose run --no-deps -d --name eval-build \
+        -v "$PWD/data/lichess:/dump:ro" -v "$PWD/data/evals:/out" puzzles \
+        nice -n 19 python -m scripts.build_eval_store /dump/lichess_db_eval.jsonl.zst /out/evals.bin
+    docker logs -f eval-build    # when it has ended: docker rm eval-build
+
+Then set `EVAL_STORE_PATH=/srv/evals/evals.bin` in `.env` (`api` and `worker` mount `data/evals` read-only there) and
+recreate both with the next deploy. A missing or foreign file is logged once and the engine answers as before. The
+dump itself (`data/lichess/lichess_db_eval.jsonl.zst`) can be deleted after the build.
+
 > The release from sprint 7 changes the token format: all users will log in again once.
 
 > **Rename michess → regence (2026-11-19).** In `.env.example` the database and its user are now `regence_db` /

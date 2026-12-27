@@ -409,7 +409,9 @@ For each section: what it does → files → where the data comes from → how i
   evaluation.
 - **Files.** `src/api/analysis.py`, `src/services/analysis_service.py` (engine evaluation of every move),
   `mentor_service.py` (rule-based motif detector, no engine), `positional.py` (positional features), `coach.py`
-  (assembly of the explanation), `move_check.py` (move check and evaluation cache), `game_summary.py`; client —
+  (assembly of the explanation), `move_check.py` (move check and evaluation cache), `eval_store.py` (the open evaluation base read before the engine,
+  task 54.3: a 14-byte-per-position file built by `scripts/build_eval_store.py`, on when `EVAL_STORE_PATH` names it),
+  `game_summary.py`; client —
   `components/GameViewer.tsx`, `chessboard/CoachPanel.tsx`, the hook `useCoachMode.ts`. Game links (task 35.14b,
   decision 7.7): every new game gets a random short `games.public_id` (`src/core/public_ids.py`); the route
   `/game/:ref` (`SiteGameRoute.tsx`) resolves an old numeric or a new public id (`GET /profile/games/ref/{ref}`), shows
