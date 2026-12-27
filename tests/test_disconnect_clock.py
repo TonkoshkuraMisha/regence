@@ -8,6 +8,7 @@ import time
 
 from src.services.connection_manager import ConnectionManager
 from src.services.game_state import ABANDON_TIMEOUT_MS, evaluate_clock_expiry, state_manager
+from tests.state_setup import set_state_fields
 
 
 class DummyManager:
@@ -42,7 +43,7 @@ async def test_reconnect_during_opponent_turn_does_not_give_opponent_time():
     await state_manager.initialize_game(game_id=31, white_id=10, black_id=20, base_time_ms=60000, increment_ms=0)
     now = int(time.time() * 1000)
     # White to move; black disconnected 20 seconds ago.
-    await state_manager.update_game_state(31, {
+    await set_state_fields(31, {
         "last_move_at": now - 30000,
         "black_disconnected": "true",
         "black_disconnect_started_at": now - 20000,
@@ -83,7 +84,7 @@ def test_abandon_timer_ignores_stopped_clock_on_opponent_turn():
 async def test_opponent_gets_wait_limited_by_live_clock():
     await state_manager.initialize_game(game_id=32, white_id=10, black_id=20, base_time_ms=60000, increment_ms=0)
     now = int(time.time() * 1000)
-    await state_manager.update_game_state(32, {"last_move_at": now - 50000})
+    await set_state_fields(32, {"last_move_at": now - 50000})
 
     manager = DummyManager()
     await state_manager.handle_player_disconnect(10, manager)
@@ -96,7 +97,7 @@ async def test_opponent_gets_wait_limited_by_live_clock():
 async def test_disconnect_flag_not_written_after_game_finished():
     """The disconnect flag is not written to a game that is no longer in progress."""
     await state_manager.initialize_game(game_id=33, white_id=10, black_id=20, base_time_ms=60000, increment_ms=0)
-    await state_manager.update_game_state(33, {"status": "completed"})
+    await set_state_fields(33, {"status": "completed"})
 
     await state_manager.handle_player_disconnect(10, DummyManager())
 

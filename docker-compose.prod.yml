@@ -105,8 +105,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    # Task 43.8 - limits on every long-running service: memory caps against a runaway, not reservations (the services
-    # never peak together; CPX32 has 8 GB, DEPLOY.md section 1). The data stores are the last the host's OOM killer picks.
+    # Task 43.8 - limits on every long-running service. Task 39.204 (external review 27.12): all the caps add up to more
+    # than the 8 GB CPX32, because the services carrying Stockfish (api, worker, worker-simulation: ENGINE_POOL_SIZE
+    # engines of ~150 MB per process) need room for their worst case. So the host's OOM killer has an order instead: the
+    # one-off jobs first (oom_score_adj 500, safe to re-run), then the engine workers (300: a running analysis is lost),
+    # never the services the site stands on - their caps (db, redis, api, notify, beat, backup, web, observability) add
+    # up to at most HOST_MEMORY_BUDGET_MB of tests/test_container_limits.py (7 GiB, the rest for the kernel, Docker and
+    # sshd), so killing the workers and jobs always makes room for their peaks. The data stores go last (-500), the API
+    # just before them (-200).
     mem_limit: ${DB_MEM_LIMIT:-2g}
     pids_limit: 512
     oom_score_adj: -500
@@ -155,6 +161,8 @@ services:
     # queueing every player's query behind it; refused, it is tried again a few times while the old version serves.
     command: ["sh", "-c", "for attempt in 1 2 3 4 5; do alembic upgrade head && break; [ \"$$attempt\" = 5 ] && exit 1; sleep 10; done && python -m scripts.db_roles"]
     restart: "no"
+    mem_limit: ${MIGRATE_MEM_LIMIT:-512m}
+    oom_score_adj: 500
     depends_on:
       db:
         condition: service_healthy
@@ -166,9 +174,14 @@ services:
   puzzles:
     <<: *backend
     command: ["python", "-m", "scripts.import_puzzles"]
+    # The application role (task 39.204): the import only adds and updates rows, so a flaw in parsing an outside dump
+    # cannot change the schema. The cap only stops a runaway from taking the host: the import streams the dump (peak
+    # about 200 MB on the full database, 27.12); the hand-run measurements of DEPLOY.md that need more raise it.
     environment:
-      <<: [*backend-env, *job-db]
+      <<: [*backend-env, *app-db, *job-db]
     restart: "no"
+    mem_limit: ${PUZZLES_MEM_LIMIT:-2g}
+    oom_score_adj: 500
     # A low CPU weight against the other containers (cold audit 27.12, task 39.198): the hand-run loads of DEPLOY.md
     # run in this service, and `nice` orders work only inside one container - between containers the weight decides.
     cpu_shares: ${JOB_CPU_SHARES:-128}
@@ -188,7 +201,7 @@ services:
     command: ["python", "-m", "scripts.refresh_lichess_data", "loop"]
     profiles: ["data-refresh"]
     environment:
-      <<: [*backend-env, *job-db]
+      <<: [*backend-env, *app-db, *job-db]
       DB_POOL_SIZE: "1"
       DB_MAX_OVERFLOW: "0"
     volumes:
@@ -197,6 +210,7 @@ services:
     cpus: ${DATA_REFRESH_CPUS:-1.0}
     cpu_shares: ${JOB_CPU_SHARES:-128}
     mem_limit: ${DATA_REFRESH_MEM_LIMIT:-1536m}
+    oom_score_adj: 500
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -235,6 +249,9 @@ services:
       retries: 6
       start_period: 20s
     mem_limit: ${API_MEM_LIMIT:-2g}
+    # Just before the data stores (task 39.204): when the host runs short, a job or an engine worker goes first - a
+    # killed worker loses its running analysis, a killed API drops every player's socket.
+    oom_score_adj: -200
 
   # Background analysis of finished games (Stockfish).
   worker:
@@ -263,6 +280,7 @@ services:
     # mass game completion the move-latency p95 grew from ~70 to ~230 ms (scripts/loadtest).
     cpus: ${WORKER_CPUS:-1.0}
     mem_limit: ${WORKER_MEM_LIMIT:-1536m}
+    oom_score_adj: 300     # picked before the services the site stands on (task 39.204)
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -281,6 +299,7 @@ services:
       - /tmp/prometheus:mode=1777
     cpus: ${SIMULATION_CPUS:-0.5}
     mem_limit: ${SIMULATION_MEM_LIMIT:-1g}
+    oom_score_adj: 300     # picked before the services the site stands on (task 39.204)
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -359,7 +378,7 @@ services:
     # Its monthly drill restores a base backup into a temporary server in this container: bounded, so it never takes the
     # memory or the CPU the API and the database need (review 2, C-20).
     cpus: "1.0"
-    mem_limit: 1g
+    mem_limit: 512m
     pids_limit: 256
     <<: *postgres_privileges
     restart: unless-stopped

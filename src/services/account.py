@@ -172,7 +172,9 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "direct_messages": (DirectMessage, lambda user_id: or_(
         DirectMessage.sender_id == user_id,
         and_(DirectMessage.recipient_id == user_id, DirectMessage.held.is_(False)))),
-    "blocks": (Block, _owned(Block.blocker_id, Block.blocked_id)),
+    # Only the blocks the player made: who blocked them is never told (contact_rules, task 39.203 - the export carried
+    # the other side's rows with blocker_id).
+    "blocks": (Block, _owned(Block.blocker_id)),
     "hidden_conversations": (HiddenConversation, _owned(HiddenConversation.user_id)),
     "posts": (Post, _owned(Post.author_id)),
     "post_comments": (PostComment, _owned(PostComment.author_id)),

@@ -816,3 +816,51 @@ async def test_a_broadcast_reaches_everyone_else_while_one_player_is_stuck(mgr, 
     await asyncio.sleep(0.05)
     assert [ws.sent for ws in others] == [["drain"]] * 3
     task.cancel()
+
+
+async def test_after_a_resync_a_new_tab_gets_fresh_messages_not_the_stale_backlog(mgr, monkeypatch):
+    """
+    External review 27.12 (task 39.205): past REMOTE_BACKLOG_MAX the player's tabs were closed, but the old chain kept
+    running and every new message was dropped until it drained - a tab that reconnected at once (and loaded a fresh
+    snapshot) then received the stale messages and lost the fresh ones. A resync now drops the stale chain: the new tab
+    gets what comes after it, in order, and none of what came before.
+    """
+    monkeypatch.setattr(cm, "REMOTE_BACKLOG_MAX", 2)
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 5)
+    stuck = _StuckSocket()
+    mgr._user_sockets[1] = {stuck}
+    for n in range(3):
+        mgr._queue_remote(1, f"stale-{n}")                 # the third overflows: the tabs are closed
+    await asyncio.sleep(0.05)
+    assert stuck.closed_with == 1013
+
+    fresh = FakeSocket()
+    mgr._user_sockets[1] = {fresh}                         # the tab reconnected and took a snapshot
+    for n in range(2):
+        mgr._queue_remote(1, f"fresh-{n}")
+    await asyncio.sleep(0.05)
+    assert fresh.sent == ["fresh-0", "fresh-1"]
+    for task in list(mgr._remote_tails.values()):
+        task.cancel()
+    await mgr.settle_remote_deliveries()
+
+
+async def test_a_spectator_set_never_exists_without_its_lifetime(monkeypatch):
+    """Redis key audit 27.12 (39.216): add_spectator wrote the set with a plain SADD and its EXPIRE came later, so a
+    Redis drop in between left the set forever. The member and the lifetime now go in one MULTI."""
+    import fakeredis
+
+    from src.services import connection_manager as cm
+
+    fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    manager_ = cm.ConnectionManager()
+    monkeypatch.setattr(manager_, "redis", fake)
+
+    async def redis_gone(*args, **kwargs):
+        raise ConnectionError("redis gone")
+
+    monkeypatch.setattr(fake, "scard", redis_gone)               # the drop right after the member is written
+    with pytest.raises(ConnectionError):
+        await manager_.add_spectator(77, 5)
+    assert 0 < await fake.ttl(cm._spectators_key(77)) <= cm.SPECTATING_TTL_S
+    await fake.aclose()

@@ -22,6 +22,7 @@ from src.services.game_state import (
     evaluate_clock_expiry,
     state_manager,
 )
+from tests.state_setup import add_move_row, set_state_fields
 
 KVK = "8/8/8/8/8/8/8/K1k5 w - - 0 1"  # bare kings: nobody can deliver mate
 
@@ -98,7 +99,7 @@ async def test_update_if_in_progress_retries_and_refuses_finished(monkeypatch):
     assert seen["failed"] and before is not None
     assert (await state_manager.get_game_state(8002))["draw_offer"] == "1"
 
-    await state_manager.update_game_state(8002, {"status": "completed"})
+    await set_state_fields(8002, {"status": "completed"})
     assert await state_manager.update_if_in_progress(8002, {"draw_offer": ""}) is None
     assert await state_manager.update_if_in_progress(424242, {"draw_offer": ""}) is None
 
@@ -122,7 +123,7 @@ async def test_apply_berserk_error_codes_and_retry(monkeypatch):
     await state_manager.initialize_game(8005, 1, 2, 600000, 0)
     assert (await state_manager.apply_berserk(8005, 1))["code"] == "berserk_unavailable"  # not an arena game
 
-    await state_manager.update_game_state(8005, {"berserk_allowed": "1"})
+    await set_state_fields(8005, {"berserk_allowed": "1"})
     assert (await state_manager.apply_berserk(8005, 99))["code"] == "berserk_unavailable"  # not a player of the game
 
     seen = _watch_error_once(monkeypatch)
@@ -131,7 +132,7 @@ async def test_apply_berserk_error_codes_and_retry(monkeypatch):
     assert (await state_manager.apply_berserk(8005, 1))["status"] == "ignored"
 
     # Black is already too late after two plies
-    await state_manager.update_game_state(8005, {"state_version": "2"})
+    await set_state_fields(8005, {"state_version": "2"})
     assert (await state_manager.apply_berserk(8005, 2))["code"] == "berserk_too_late"
 
 
@@ -142,13 +143,13 @@ async def test_disconnect_reconnect_ignore_players_without_live_game():
     await state_manager.handle_player_disconnect(1, manager)  # no game
     await state_manager.handle_player_reconnect(1, manager)
     await state_manager.initialize_game(8006, 1, 2, 600000, 0)
-    await state_manager.update_game_state(8006, {"status": "completed"})
+    await set_state_fields(8006, {"status": "completed"})
     await state_manager.handle_player_disconnect(1, manager)
     await state_manager.handle_player_reconnect(1, manager)
     assert manager.sent == []
 
     # the game exists but finished between read and write: the opponent is not notified
-    await state_manager.update_game_state(8006, {"status": "in_progress"})
+    await set_state_fields(8006, {"status": "in_progress"})
     real = state_manager._update_if_in_progress
 
     async def gone(*args, **kwargs):
@@ -157,7 +158,7 @@ async def test_disconnect_reconnect_ignore_players_without_live_game():
     state_manager._update_if_in_progress = gone  # type: ignore[method-assign]
     try:
         await state_manager.handle_player_disconnect(1, manager)
-        await state_manager.update_game_state(8006, {"white_disconnected": "true"})
+        await set_state_fields(8006, {"white_disconnected": "true"})
         await state_manager.handle_player_reconnect(1, manager)
     finally:
         state_manager._update_if_in_progress = real  # type: ignore[method-assign]
@@ -250,7 +251,7 @@ async def test_stale_failure_counters_are_dropped(monkeypatch):
 
 async def test_due_game_with_time_left_gets_new_deadline():
     await state_manager.initialize_game(8010, 1, 2, 600000, 0)
-    await state_manager.update_game_state(8010, {"state_version": "4"})
+    await set_state_fields(8010, {"state_version": "4"})
     await state_manager.redis.zadd(GAME_DEADLINES_KEY, {"8010": 1})  # the deadline is "due" while plenty of time remains
     await state_manager.check_timeouts_once(Recorder(), now_ms=int(time.time() * 1000))
     assert await state_manager.redis.zscore(GAME_DEADLINES_KEY, "8010") > 1
@@ -259,7 +260,7 @@ async def test_due_game_with_time_left_gets_new_deadline():
 async def test_flag_claim_lost_to_a_move_changes_nothing(monkeypatch):
     await state_manager.initialize_game(8011, 1, 2, 60000, 0)
     now = int(time.time() * 1000)
-    await state_manager.update_game_state(8011, {"state_version": "4", "white_time_ms": "1000",
+    await set_state_fields(8011, {"state_version": "4", "white_time_ms": "1000",
                                                  "last_move_at": str(now - 60000)})
     await state_manager.redis.zadd(GAME_DEADLINES_KEY, {"8011": 1})
 
@@ -280,7 +281,7 @@ async def test_first_move_timeout_aborts_and_notifies(db_session):
     await db_session.commit()
     await state_manager.initialize_game(8012, white.id, black.id, 180000, 0)
     now = int(time.time() * 1000)
-    await state_manager.update_game_state(8012, {"last_move_at": str(now - 31_000)})
+    await set_state_fields(8012, {"last_move_at": str(now - 31_000)})
     await state_manager.redis.zadd(GAME_DEADLINES_KEY, {"8012": 1})
 
     manager = Recorder()
@@ -299,9 +300,9 @@ async def test_check_first_move_abort_guards(db_session):
 
     await state_manager.initialize_game(8013, white.id, black.id, 180000, 0)
     assert await state_manager.check_first_move_abort_timeout(db_session, 8013, manager) is False  # too early
-    await state_manager.update_game_state(8013, {"state_version": "2", "last_move_at": "0"})
+    await set_state_fields(8013, {"state_version": "2", "last_move_at": "0"})
     assert await state_manager.check_first_move_abort_timeout(db_session, 8013, manager) is False  # moves already made
-    await state_manager.update_game_state(8013, {"state_version": "0"})
+    await set_state_fields(8013, {"state_version": "0"})
     # abort without a manager: same result, no broadcast
     assert await state_manager.check_first_move_abort_timeout(db_session, 8013, None) is True
 
@@ -311,10 +312,10 @@ async def test_abort_game_error_codes(db_session):
     assert (await state_manager.abort_game(db_session, 404))["code"] == "game_not_in_progress"
 
     await state_manager.initialize_game(8014, white.id, black.id, 180000, 0)
-    await state_manager.update_game_state(8014, {"state_version": "2"})
+    await set_state_fields(8014, {"state_version": "2"})
     assert (await state_manager.abort_game(db_session, 8014))["code"] == "abort_too_late"
 
-    await state_manager.update_game_state(8014, {"state_version": "0"})
+    await set_state_fields(8014, {"state_version": "0"})
     refused = await state_manager.abort_game(db_session, 8014, guard=lambda fresh: False)
     assert refused["code"] == "game_not_in_progress"
 
@@ -322,7 +323,7 @@ async def test_abort_game_error_codes(db_session):
     real = state_manager.claim_game_end
 
     async def claim_after_move(game_id, *args, **kwargs):
-        await state_manager.update_game_state(game_id, {"state_version": "2"})
+        await set_state_fields(game_id, {"state_version": "2"})
         return await real(game_id, *args, **kwargs)
 
     state_manager.claim_game_end = claim_after_move  # type: ignore[method-assign]
@@ -386,7 +387,7 @@ async def test_finish_game_missing_game_and_bad_moves_and_failures(db_session, m
 
     # telemetry with an illegal and a garbage move: the PGN stops at the first one
     for notation in ("e2e4", "e2e4", "zzzz"):
-        await state_manager.save_move_telemetry(8040, {
+        await add_move_row(8040, {
             "player_id": white.id, "move_number": 1, "notation": notation, "san": notation, "fen_after": "",
             "time_taken_ms": 500, "window_blurred_before_move": False, "is_premove": False, "network_lag_ms": 0,
         })
@@ -428,7 +429,7 @@ async def test_finished_game_pgn_has_round_standard_termination_and_clocks(db_se
     await db_session.commit()
     await state_manager.initialize_game(8042, white.id, black.id, 180000, 2000)
     for player, notation, clock in ((white, "e2e4", 179_500), (black, "e7e5", 181_250), (white, "g1f3", None)):
-        await state_manager.save_move_telemetry(8042, {
+        await add_move_row(8042, {
             "player_id": player.id, "move_number": 1, "notation": notation, "san": notation, "fen_after": "",
             "time_taken_ms": 500, "window_blurred_before_move": False, "is_premove": False, "network_lag_ms": 0,
             "clock_after_ms": clock,
@@ -476,9 +477,9 @@ async def test_a_partial_telemetry_list_never_truncates_the_record(db_session, m
     await db_session.commit()
     await state_manager.initialize_game(8043, white.id, black.id, 180000, 0)
     line = "f2f3 e7e5 g2g4 d8h4"  # the fool's mate, seven... four plies, all in the state
-    await state_manager.update_game_state(8043, {"moves_uci": line})
+    await set_state_fields(8043, {"moves_uci": line})
     for notation in ("g2g4", "d8h4"):  # only the last two survived in the telemetry
-        await state_manager.save_move_telemetry(8043, {
+        await add_move_row(8043, {
             "player_id": white.id, "move_number": 2, "notation": notation, "san": notation, "fen_after": "",
             "time_taken_ms": 500, "window_blurred_before_move": False, "is_premove": False, "network_lag_ms": 0,
             "clock_after_ms": 170_000,
@@ -514,7 +515,7 @@ async def test_a_15_second_game_without_a_first_move_is_aborted_not_lost(db_sess
     # fell first - a rated loss at ply 0.
     game, white, black = await _short_game(db_session, 8101)
     now = int(time.time() * 1000)
-    await state_manager.update_game_state(8101, {"last_move_at": str(now - 15_400)})
+    await set_state_fields(8101, {"last_move_at": str(now - 15_400)})
     await state_manager.redis.zadd(GAME_DEADLINES_KEY, {"8101": 1})
 
     manager = Recorder()
@@ -539,7 +540,7 @@ async def test_the_first_move_deadline_is_never_later_than_the_clock():
 async def test_a_first_move_after_its_window_is_refused_and_the_game_aborted(db_session):
     game, white, black = await _short_game(db_session, 8102)
     now = int(time.time() * 1000)
-    await state_manager.update_game_state(8102, {"last_move_at": str(now - 15_400)})
+    await set_state_fields(8102, {"last_move_at": str(now - 15_400)})
 
     late = await state_manager.process_atomic_move(8102, white.id, "c-late", "e2e4")
     assert late["status"] == "error" and late["reason"] == "game_inactive"

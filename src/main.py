@@ -101,7 +101,7 @@ from src.core.observability import (
 from src.core.security import PasswordHasherBusyError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
-from src.db.session import AsyncSessionLocal, db_busy
+from src.db.session import AsyncSessionLocal, connects_as_schema_owner, db_busy
 from src.services import drain, password_policy
 from src.services.bots.base import resolve_stockfish_path
 from src.services.connection_manager import manager
@@ -138,6 +138,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     password_policy.common_passwords()
     await state_manager.check_redis_durability()
     await state_manager.check_redis_memory_cap()
+    # The API must not hold the right to alter or drop tables (task 39.204): the application role, not the owner.
+    if settings.is_production and await connects_as_schema_owner():
+        logger.error("The API connects to PostgreSQL as the owner of the tables: set POSTGRES_APP_USER and "
+                     "POSTGRES_APP_PASSWORD in .env (DEPLOY.md, database roles)")
     if problem := settings.public_base_url_problem:
         logger.error("PUBLIC_BASE_URL %r is wrong for production (%s): set the public https address of the site in .env",
                      settings.PUBLIC_BASE_URL, problem)

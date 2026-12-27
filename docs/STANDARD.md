@@ -1449,6 +1449,18 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 27.12.2026 - A fix that is green alone can still lose to the next failure on the same path. The external review's
+  six P2s of 27.12 (tasks 39.203-39.208) were all "check, then write" or "one step done, the next one lost": two
+  joins that each read the lobby before the other wrote, a cancel landing between a delete and a write, a berserk
+  whose clock moved before its row committed, a compensation holder dying after moving some games. Each fix then got an
+  independent Opus review, and on the clock fix (39.208) the first review still found a P1 (the dead holder's lock
+  window let the timeout pass flag the games it never reached) and the second a P2 (the holder's own moves). The rule
+  that should have caught them: section 5.2 - every failure scenario of a risk area named in a mini-spec with its test;
+  "the process dies here" and "a second caller arrives here" were not on the list. Guard: each of these fixes carries a
+  test that injects the second caller or the death at the exact step (real PostgreSQL and Redis where a lock or
+  WATCH matters) and was mutation-checked - the test fails with the fix removed: `tests/integration/test_join_queue_races.py`,
+  `tests/integration/test_outage_holder_killed.py`, `tests/test_clock_outage.py`, `tests/test_arena_edges.py`,
+  `tests/test_board_sockets.py`, `tests/test_account.py`.
 - 27.12.2026 - A TTL bounds how long a key lives, not how many there are. Every refresh of a sign-in left the replaced
   token's Redis key for a day so a late replay could be caught as theft; nothing capped how many, so one script
   refreshing in a loop (600 a minute per address, the API's only limit there) wrote close to a million keys a day and

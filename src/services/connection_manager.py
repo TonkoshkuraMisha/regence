@@ -28,8 +28,9 @@ user's local sockets - all of them at once, each send bounded by WS_SEND_TIMEOUT
 stuck tab added a timeout, and the publish waited for them). The other workers deliver it to their tabs of this user, the
 sender skips its own message (no duplicates). The listener does not wait for those deliveries: each user's messages from
 other workers go through that user's own chain (_queue_remote), in order, so a stuck tab of one player holds only that
-player's messages; past REMOTE_BACKLOG_MAX waiting ones their tabs are closed to resync. A message for everybody (the
-drain warning before a restart, task 35.10) goes through the channel BROADCAST_CHANNEL.
+player's messages; past REMOTE_BACKLOG_MAX waiting ones their tabs are closed to resync and the stale chain is dropped
+(a new generation, task 39.205): a tab that reconnects at once gets the messages after its snapshot, not the old ones.
+A message for everybody (the drain warning before a restart, task 35.10) goes through the channel BROADCAST_CHANNEL.
 
 Spectators (task 39.40): a game takes at most MAX_SPECTATORS_PER_GAME; its events reach them in the background, in
 order, SPECTATOR_SEND_CONCURRENCY at a time - the mover and the timeout leader never wait for a slow spectator.
@@ -150,10 +151,14 @@ class ConnectionManager:
         # chain's messages are still undelivered (_queue_remote, audit 39.81).
         self._remote_tails: dict[int, asyncio.Task[None]] = {}
         self._remote_backlog: dict[int, int] = {}
-        # Fire-and-forget closes of a player too far behind and broadcasts, kept referenced until they end (_track); the
-        # players whose tabs are being closed for falling behind - closed once per backlog, not on every later message.
+        # Fire-and-forget closes of a player too far behind and broadcasts, kept referenced until they end (_track). The
+        # tabs being closed leave the player's sockets at once, so later messages never close them a second time.
         self._side_tasks: set[asyncio.Task[None]] = set()
-        self._resyncing: set[int] = set()
+        # The current generation of each player's chain (task 39.205): a resync starts a new one, and links of an older
+        # generation deliver nothing - their messages predate the snapshot the reconnected tabs load.
+        self._remote_generation: dict[int, int] = {}
+        # Every live link of each player's chain, so a resync cancels the stale ones at once (a stuck send included).
+        self._remote_links: dict[int, set[asyncio.Task[None]]] = {}
         self.redis = redis_client
         self.pubsub = self.redis.pubsub()
         self._listener_task: asyncio.Task[None] | None = None
@@ -254,39 +259,69 @@ class ConnectionManager:
         Hands a message from another worker to the player's own delivery chain (audit 39.81): the listener no longer
         awaits the delivery, so a stuck tab of one player (up to WS_SEND_TIMEOUT_S per message) holds only that player's
         later messages, which keep their order. Past REMOTE_BACKLOG_MAX undelivered ones the player's tabs are closed and
-        the message dropped: they resync from the snapshot on reconnect, as after a timed-out send.
+        the message dropped: they resync from the snapshot on reconnect, as after a timed-out send. The stale chain goes
+        with them (task 39.205, external review 27.12): a new generation starts with an empty backlog, the old links
+        deliver nothing, so a tab that reconnects at once gets the messages after its snapshot - before, the old chain
+        kept delivering stale messages to it while every fresh one was dropped until the chain drained.
         """
         backlog = self._remote_backlog.get(uid, 0)
         if backlog >= REMOTE_BACKLOG_MAX:
-            if uid not in self._resyncing:
-                self._resyncing.add(uid)
-                logger.warning("User %s has %s undelivered messages from other workers; closing their tabs to resync",
-                               uid, backlog)
-                for ws in list(self._user_sockets.get(uid, set())):
-                    self._track(asyncio.create_task(self._close_quietly(ws)))
+            logger.warning("User %s has %s undelivered messages from other workers; closing their tabs to resync",
+                           uid, backlog)
+            self._remote_generation[uid] = self._remote_generation.get(uid, 0) + 1
+            self._remote_backlog.pop(uid, None)
+            self._remote_tails.pop(uid, None)
+            for stale in self._remote_links.pop(uid, set()):
+                stale.cancel()                  # their messages predate the snapshot the reconnected tabs load
+            behind = self._user_sockets.get(uid, set())
+            for ws in list(behind):
+                # Off the player's sockets at once, before any await: later messages go to the tabs that reconnect,
+                # never to the ones being closed (which would pile up and close them again); the rest of the leave -
+                # boards, presence, the handler's disconnect - goes as for a failed send (_drop_dead_socket, task 51.6).
+                behind.discard(ws)
+                self._track(asyncio.create_task(self._drop_behind_socket(uid, ws)))
             return
+        generation = self._remote_generation.get(uid, 0)
         self._remote_backlog[uid] = backlog + 1
-        task = asyncio.create_task(self._deliver_remote_after(self._remote_tails.get(uid), uid, raw))
+        task = asyncio.create_task(self._deliver_remote_after(self._remote_tails.get(uid), uid, raw, generation))
         self._remote_tails[uid] = task
-        task.add_done_callback(functools.partial(self._remote_delivered, uid))
+        self._remote_links.setdefault(uid, set()).add(task)
+        task.add_done_callback(functools.partial(self._remote_delivered, uid, generation))
 
-    async def _deliver_remote_after(self, previous: asyncio.Task[None] | None, uid: int, raw: str) -> None:
-        """One link of a player's chain: waits for the previous message (whatever became of it), then delivers this one."""
+    async def _drop_behind_socket(self, uid: int, ws: WebSocket) -> None:
+        """A tab too far behind (task 39.205): forgotten like a socket that failed a send, then closed with 1013 so the
+        client reconnects and loads a fresh snapshot."""
+        await self._drop_dead_socket(uid, ws)
+        await self._close_quietly(ws)
+
+    async def _deliver_remote_after(self, previous: asyncio.Task[None] | None, uid: int, raw: str,
+                                    generation: int) -> None:
+        """One link of a player's chain: waits for the previous message (whatever became of it), then delivers this one -
+        unless a resync started a newer generation meanwhile (the message predates the reconnected tabs' snapshot)."""
         if previous is not None:
             await asyncio.wait([previous])
+        if self._remote_generation.get(uid, 0) != generation:
+            return
         try:
             await self._on_remote_message(uid, raw)
         except Exception:
             logger.exception("Delivering a message from another worker to user %s failed", uid)
 
-    def _remote_delivered(self, uid: int, task: asyncio.Task[None]) -> None:
-        """A link finished: count it off the backlog and forget the chain once its last link is done."""
+    def _remote_delivered(self, uid: int, generation: int, task: asyncio.Task[None]) -> None:
+        """A link finished: count it off its generation's backlog and forget the chain once its last link is done. A link
+        of a generation a resync dropped counts nothing: the new generation's backlog started from zero."""
+        links = self._remote_links.get(uid)
+        if links is not None:
+            links.discard(task)
+            if not links:
+                del self._remote_links[uid]
+        if self._remote_generation.get(uid, 0) != generation:
+            return
         left = self._remote_backlog.get(uid, 1) - 1
         if left > 0:
             self._remote_backlog[uid] = left
         else:
             self._remote_backlog.pop(uid, None)
-            self._resyncing.discard(uid)
         if self._remote_tails.get(uid) is task:
             del self._remote_tails[uid]
 
@@ -414,8 +449,10 @@ class ConnectionManager:
         """
         The player left their last board on this worker: unless one is shown on another worker, they stop spectating,
         their lobby challenge goes and the game hears they left. Re-checked between awaits: a board may come back meanwhile.
-        any_socket_is_back - the player's last socket closed: then any new socket counts as back, as before task 45.13 (a
-        client that never says "board", and connect() tells the game the player is back on every connection).
+        any_socket_is_back - the player's last socket closed and no board closed with it: then any new socket counts as
+        back, as before task 45.13 (a client that never says "board", and connect() tells the game the player is back on
+        every connection). When a board closed with the last socket only a board is back (task 39.205): the player who
+        closed the board tab and opened another page within the grace has left it.
         """
         async def back() -> bool:
             return await self.is_at_board(uid) or (any_socket_is_back and await self.is_user_online(uid))
@@ -615,8 +652,11 @@ class ConnectionManager:
                 await self._left_boards(uid)  # a tab is open on another worker, but maybe no board (task 45.13)
             return
 
-        # No socket anywhere: the same as leaving the last board (also for a client that never says "board").
-        await self._left_boards(uid, any_socket_is_back=True)
+        # No socket anywhere: the same as leaving the last board (also for a client that never says "board"). When a
+        # board closed with it, only a board is back (task 39.205, external review 27.12: the board tab closed and the
+        # profile opened within BOARD_GRACE_S counted as back, so the opponent never heard the player had gone); with
+        # no board closing (a lobby tab reloaded, a client that never says "board") any new socket is back, as before.
+        await self._left_boards(uid, any_socket_is_back=not closed_board)
         logger.info("User %s disconnected.", uid)
 
     async def _forget_socket(self, uid: int, ws: WebSocket, *, dead: bool = False) -> bool:
@@ -791,16 +831,25 @@ class ConnectionManager:
         gid, uid = int(game_id), int(user_id)
         if str(gid) == await self.redis.get(_spectating_key(uid)):
             return True                                  # already watching this game
-        await self.redis.sadd(_spectators_key(gid), str(uid))
+        await self._join_spectators(gid, uid)
         if int(await self.redis.scard(_spectators_key(gid))) > MAX_SPECTATORS_PER_GAME:
             # Refused before leaving the game the player watches now: that one keeps its events.
             await self.redis.srem(_spectators_key(gid), str(uid))
             return False
         await self.remove_user_from_all_spectating(uid)
-        await self.redis.sadd(_spectators_key(gid), str(uid))     # the old game may have been this one's set too
-        await self.redis.expire(_spectators_key(gid), SPECTATING_TTL_S)
+        await self._join_spectators(gid, uid)     # the old game may have been this one's set too
         await self.redis.set(_spectating_key(uid), str(gid), ex=SPECTATING_TTL_S)
         return True
+
+    async def _join_spectators(self, gid: int, uid: int) -> None:
+        """
+        Adds the player to the game's spectator set with the set's lifetime in one MULTI (task 39.216): a process gone
+        between a plain SADD and its EXPIRE left the set without one.
+        """
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.sadd(_spectators_key(gid), str(uid))
+            pipe.expire(_spectators_key(gid), SPECTATING_TTL_S)
+            await pipe.execute()
 
     async def remove_spectator(self, game_id: int, user_id: int) -> None:
         gid, uid = int(game_id), int(user_id)

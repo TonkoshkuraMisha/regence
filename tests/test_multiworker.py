@@ -15,6 +15,7 @@ import pytest
 from src.services import game_state as game_state_module
 from src.services.connection_manager import ConnectionManager
 from src.services.game_state import FLAG_DRAW_TERMINATION, evaluate_clock_expiry, flag_outcome, state_manager
+from tests.state_setup import set_state_fields
 
 
 class RecordingSocket:
@@ -61,7 +62,7 @@ def test_clock_expiry_draw_has_no_winner():
 
 async def test_flag_during_move_attempt_is_draw_vs_insufficient_material():
     await state_manager.initialize_game(game_id=41, white_id=10, black_id=20, base_time_ms=60000, increment_ms=0)
-    await state_manager.update_game_state(41, {
+    await set_state_fields(41, {
         "board_fen": "8/8/8/4k3/8/8/2n5/K7 w - - 0 60",
         "last_move_at": int(time.time() * 1000) - 70000,
         "state_version": 118,          # a game in progress: before the first moves a flag is an abort (task 42.4)

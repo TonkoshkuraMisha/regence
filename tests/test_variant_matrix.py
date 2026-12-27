@@ -19,6 +19,7 @@ from src.services import odds
 from src.services.game_engine import board_from_start_fen
 from src.services.game_state import GAME_DEADLINES_KEY, first_move_abort_ms, state_manager
 from src.services.matchmaker import MAX_BASE_TIME_MS, MIN_BASE_TIME_MS, matchmaker
+from tests.state_setup import set_state_fields
 from tests.test_casual_games import TC, _users
 
 COLOURS = ("white", "black")
@@ -107,7 +108,7 @@ async def _rated_game(db_session, base_ms: int) -> tuple[Game, int, int]:
 
 async def _expire(game_id: int, idle_ms: int) -> None:
     now = int(time.time() * 1000)
-    await state_manager.update_game_state(game_id, {"last_move_at": str(now - idle_ms)})
+    await set_state_fields(game_id, {"last_move_at": str(now - idle_ms)})
     await state_manager.redis.zadd(GAME_DEADLINES_KEY, {str(game_id): 1})
     await state_manager.check_timeouts_once(_Recorder(), now_ms=now)
 

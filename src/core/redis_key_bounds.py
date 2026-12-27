@@ -42,6 +42,12 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/services/arena.py: _mark_waiting: hset: key':
         ('TTL WAIT_KEY_TTL_S (240 s) set in the same MULTI, renewed per write; leave_waiting/waiting_ids HDEL fields',
          'one hash per running arena; one field per joined participant (route checks running+joined)'),
+    'src/services/arena.py: _restore_waiting: hsetnx: key':
+        ('TTL WAIT_KEY_TTL_S (240 s) renewed right after; the same hash as _mark_waiting (task 39.207)',
+         'one hash per running arena; one field per participant a failed start took off the line'),
+    'src/services/arena.py: cancel_waiting: set: _wait_cancel_key(arena_id, user_id)':
+        ('TTL WAIT_CANCEL_TTL_S (20 s) set with the write (task 39.207)',
+         'per user at most the arenas section rate limit x 20 s (the route checks no membership)'),
     'src/services/arena_chat.py: post: xadd: _key(root_id)':
         ('TTL_S (2 days) after last line, EXPIRE in the same MULTI as XADD',
          'one stream per root arena (DB rows; custom events CREATED_PER_DAY=10); XADD maxlen=KEEP (100) exact'),
@@ -66,8 +72,8 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/services/connection_manager.py: _presence_add: zadd: _presence_key(uid)':
         ('EXPIRE PRESENCE_STALE_MS*2 (70 s) right after ZADD; _presence_remove ZREM; stale pruned on reads',
          'one zset per connected user; members bounded by WS_MAX_SOCKETS_PER_USER/IP socket caps'),
-    'src/services/connection_manager.py: add_spectator: sadd: _spectators_key(gid)':
-        ('EXPIRE SPECTATING_TTL_S (6 h) later in add_spectator; SREM on leave (empty set vanishes)',
+    'src/services/connection_manager.py: _join_spectators: sadd: _spectators_key(gid)':
+        ('EXPIRE SPECTATING_TTL_S (6 h) in the same MULTI (task 39.216); SREM on leave (empty set vanishes)',
          'one set per game watched (validated game); MAX_SPECTATORS_PER_GAME 500 members; one game per spectator'),
     'src/services/connection_manager.py: add_spectator: set: _spectating_key(uid)':
         ('ex=SPECTATING_TTL_S (6 h); delete_if_equal on remove_spectator / switch',
@@ -159,9 +165,12 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/services/game_state.py: compensate_outage: set: HEARTBEAT_KEY':
         ('no TTL, overwritten every HEARTBEAT_EVERY_S',
          'fixed single key'),
-    'src/services/game_state.py: compensate_outage: set: OUTAGE_LOCK_KEY':
+    'src/services/game_state.py: _take_outage_lock: rpush: OUTAGE_PENDING_KEY':
+        ('LREM of each entry once a pass went over every game (task 39.208)',
+         'fixed single list; one entry per outage of OUTAGE_MIN_MS or more, each starting after the last owed one'),
+    'src/services/game_state.py: _take_outage_lock: set: OUTAGE_LOCK_KEY':
         ('PX OUTAGE_LOCK_TTL_MS (30 s); delete_if_equal in finally',
-         'fixed single key (NX)'),
+         'fixed single key (taken under WATCH only when absent)'),
     'src/services/game_state.py: initialize_game: hset: self._get_key(game_id)':
         ('no TTL while in_progress; deleted by clear_game_state after the record (PENDING_FINISH_KEY + reconcile retry)',
          'one per live game; one live game per player (active_game_players PK)'),
@@ -192,18 +201,12 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/services/game_state.py: record_rtt: hset: key':
         ('no TTL while in_progress; deleted by clear_game_state after the record (PENDING_FINISH_KEY + reconcile retry)',
          'one field per side in an existing hash; WATCH: existing in_progress hash only'),
-    'src/services/game_state.py: save_move_telemetry: rpush: key':
-        ('no TTL; deleted by clear_game_state',
-         'one list per game; no caller in src (tests/fixtures only)'),
     'src/services/game_state.py: set_rematch_offer: hset: key':
         ('existing hash only; HSET keeps the FINISHED_STATE_TTL_S of a restored hash',
          'one field per game hash; WATCH: existing in_progress hash only'),
     'src/services/game_state.py: take_rematch_offer: hset: key':
         ('existing hash only; HSET keeps the FINISHED_STATE_TTL_S of a restored hash',
          'one field per game hash (WATCH, only after reading an offer)'),
-    'src/services/game_state.py: update_game_state: hset: self._get_key(game_id)':
-        ('no TTL, no status check; deleted by clear_game_state',
-         'one hash per game; no caller in src (test setup only)'),
     'src/services/generated_drills.py: _save_run: set: _run_key(user_id)':
         ('TTL RUN_SECONDS + RUN_KEEP_S',
          'one drills:run:{user_id} per signed-in player'),

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, optional_user
-from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit, section_limit
+from src.api.rate_limit import enforce_rate_limit, limit_address, rate_limit, section_limit
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -57,7 +57,7 @@ async def patreon_webhook(request: Request, db: AsyncSession = Depends(get_db)) 
     """
     if not patreon.enabled():
         raise DomainError("patreon_off").to_http(status.HTTP_404_NOT_FOUND)
-    await enforce_rate_limit("patreon", f"ip:{client_ip(request)}", patreon.WEBHOOKS_PER_WINDOW,
+    await enforce_rate_limit("patreon", f"ip:{limit_address(request)}", patreon.WEBHOOKS_PER_WINDOW,
                              patreon.WEBHOOK_WINDOW_S, "too_many_webhooks")
     body = await request.body()
     if not patreon.signature_ok(body, request.headers.get(patreon.SIGNATURE_HEADER)):

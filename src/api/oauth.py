@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.account import EmailRemoveRequest, check_account_owner
 from src.api.deps import get_current_user
-from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
+from src.api.rate_limit import enforce_rate_limit, limit_address, rate_limit
 from src.api.signup import review_new_account
 from src.core import constant_time
 from src.core.config import settings
@@ -164,7 +164,7 @@ async def provider_signup(provider: Provider, payload: SignupIn, request: Reques
     Lichess gives none. Signs in like /auth/login.
     """
     await enforce_rate_limit(
-        "register", f"ip:{client_ip(request)}",
+        "register", f"ip:{limit_address(request)}",
         settings.RATE_LIMIT_REGISTER_PER_IP, settings.RATE_LIMIT_REGISTER_WINDOW_S,
         "too_many_registrations",
     )

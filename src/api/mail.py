@@ -14,7 +14,7 @@ import json
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.rate_limit import client_ip, enforce_rate_limit
+from src.api.rate_limit import enforce_rate_limit, limit_address
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -28,7 +28,7 @@ async def brevo_webhook(request: Request, db: AsyncSession = Depends(get_db)) ->
     """Brevo delivery events: hard bounces, invalid or blocked addresses and spam complaints stop mail to the address."""
     if not mail_suppression.enabled():
         raise DomainError("mail_webhook_off").to_http(status.HTTP_404_NOT_FOUND)
-    await enforce_rate_limit("mail_webhook", f"ip:{client_ip(request)}", mail_suppression.WEBHOOKS_PER_WINDOW,
+    await enforce_rate_limit("mail_webhook", f"ip:{limit_address(request)}", mail_suppression.WEBHOOKS_PER_WINDOW,
                              mail_suppression.WEBHOOK_WINDOW_S, "too_many_webhooks")
     if not mail_suppression.token_ok(request.headers.get("Authorization")):
         raise DomainError("mail_webhook_unauthorized").to_http(status.HTTP_403_FORBIDDEN)

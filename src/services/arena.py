@@ -134,6 +134,9 @@ WAIT_KEY_TTL_S = 2 * WAIT_TTL_S
 # hidden tab to one timer a minute only after five minutes); then it pauses until the tab is back. The page also leaves
 # the line on its own when it is closed (pagehide, a keepalive leave-waiting).
 PAGE_PRESENT_S = 10
+# A player's own "stop waiting" is remembered this long (task 39.207): a pair start that failed after taking them off the
+# line does not put them back. Past it the entry such a start would restore is older than PAGE_PRESENT_S - never paired.
+WAIT_CANCEL_TTL_S = 2 * PAGE_PRESENT_S
 # Refusals of a pair's start that are about the moment, not the arena (task 42.7): the presser keeps waiting, and the
 # opponent too unless they are the busy one (OPPONENT_BUSY). Any other refusal goes to the presser as before. The drain
 # is one of them (owner decision of 22.12.2026): an update refuses new games for the few seconds its old API stops
@@ -512,6 +515,10 @@ def _wait_key(arena_id: int) -> str:
     return f"arena:{arena_id}:waiting"
 
 
+def _wait_cancel_key(arena_id: int, user_id: int) -> str:
+    return f"arena:{arena_id}:cancelled:{user_id}"
+
+
 async def pairable_ids(db: AsyncSession, user_ids: Iterable[int]) -> set[int]:
     """
     The players among user_ids who may get a new game in an arena: the table rule player_kinds.standing_players (an
@@ -588,6 +595,33 @@ def come_back(player: ArenaPlayer) -> bool:
 
 async def leave_waiting(arena_id: int, user_id: int) -> None:
     await redis_module.redis_client.hdel(_wait_key(arena_id), str(user_id))
+
+
+async def cancel_waiting(arena_id: int, user_id: int) -> None:
+    """
+    The player's own "stop waiting" (the page's button or its close): the mark first, then the removal, so a pair start
+    that took them off the line a moment ago and failed sees the mark when it would put them back (_restore_waiting).
+    """
+    await redis_module.redis_client.set(_wait_cancel_key(arena_id, user_id), "1", ex=WAIT_CANCEL_TTL_S)
+    await leave_waiting(arena_id, user_id)
+
+
+async def _restore_waiting(arena_id: int, user_id: int, since: str) -> None:
+    """
+    Puts an opponent a failed pair start took off the line back with their own time (task 42.7) - unless they stopped
+    waiting meanwhile (task 39.207): the cancel mark is read before the write and again after it (a cancel landing in
+    between found nothing to remove, but its mark is set before its removal). Never over a newer entry: a fresh "Play"
+    of theirs since keeps its own time (HSETNX).
+    """
+    client = redis_module.redis_client
+    cancel_key = _wait_cancel_key(arena_id, user_id)
+    if await client.exists(cancel_key):
+        return
+    key = _wait_key(arena_id)
+    await client.hsetnx(key, str(user_id), since)
+    await client.expire(key, WAIT_KEY_TTL_S)
+    if await client.exists(cancel_key):
+        await leave_waiting(arena_id, user_id)
 
 
 async def waiting_ids(arena_id: int, within_s: float = WAIT_TTL_S) -> set[int]:
@@ -673,6 +707,8 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
         if await current_game(db, arena.id, user.id) == live:   # this arena's game, started since the read above
             return {"game_id": live}
         raise MatchmakingError(SELF_BUSY)
+    # A new "Play" lifts the player's own earlier "stop waiting" (task 39.207), then puts them on the line.
+    await redis_module.redis_client.delete(_wait_cancel_key(arena.id, user.id))
     await _mark_waiting(arena.id, user.id, str(_now().timestamp()))
     # During a drain no pair can start: the presser stays on the line and their page repeats "Play", so the first repeat
     # after it pairs them - nobody is taken off the line for a start bound to fail.
@@ -735,7 +771,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
             # and the next repeat either finds the game a parallel press started for them or puts them on the list
             # again. On a refusal about the moment the presser gets "waiting" instead of an error.
             if exc.code != OPPONENT_BUSY and opponent_since is not None and not await matchmaker.is_engaged(opponent_id):
-                await _mark_waiting(arena_id, opponent_id, opponent_since)
+                await _restore_waiting(arena_id, opponent_id, opponent_since)
             if exc.code not in RETRY_PAIRING_CODES:
                 raise
             # A reservation clash is the presser's own when they still hold someone else's reservation (a parallel
@@ -789,6 +825,8 @@ async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | 
     arena record (committed on its own), then the clock copy in the games row (task 42.17: locked and version-checked;
     a failed copy is queued for the catch-up like a failed move copy, so the berserk still reaches both players).
     Returns {"color", "state"} (the fresh game state) or None if berserk was already used; a refusal is DomainError.
+    A repeat after a failed commit (the clock was cut in Redis, the row's mark never written) writes the mark and is
+    announced like the first (task 39.207): the bonus for a win must not be lost to a failed write.
     """
     from src.services.game_state import state_manager
 
@@ -798,7 +836,7 @@ async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | 
     res = await state_manager.apply_berserk(game_id, user_id)
     if res["status"] == "error":
         raise DomainError(res["code"])
-    if res["status"] != "ok":
+    if res["status"] != "ok" and (res["status"] != "ignored" or getattr(record, f"{res['color']}_berserk")):
         return None
     color = res["color"]
     setattr(record, f"{color}_berserk", True)
@@ -873,17 +911,17 @@ async def _pair_had_short_game(db: AsyncSession, game: ArenaGame) -> bool:
 
 
 async def on_game_finished(db: AsyncSession, game_id: int, result: str, termination: str | None = None,
-                           plies: int | None = None, berserk_bonus: bool = True, no_show: str | None = None) -> bool:
+                           plies: int | None = None, berserk_bonus: bool = True, no_show: str | None = None,
+                           berserked: Iterable[str] = ()) -> bool:
     """
-    An arena game has finished: points, streaks, counters (without commit). False — this is not an arena game or it is already
-    counted.
+    An arena game has finished: points, streaks, counters (without commit). False - this is not an arena game or it is
+    already counted.
     result is "1-0", "0-1" or a draw; termination and plies are needed for the early-draw-by-agreement rule and the
-    short-game rule (short_game_voided: a repeated short game of the same pair);
-    berserk_bonus=False — a win without the berserk bonus (opponent's no-show). The game and the rows of both participants are
-    taken under
-    a lock (ordered by user_id so that crossing transactions do not wait for each other in a circle): points are not lost and
-    are not
-    awarded twice when games finish simultaneously.
+    short-game rule (short_game_voided: a repeated short game of the same pair); berserk_bonus=False - a win without the
+    berserk bonus (opponent's no-show); berserked - the sides the game state marks as berserk (task 39.207): copied onto
+    the row, whose own mark may be missing after a failed commit. The game and the rows of both participants are taken
+    under a lock (ordered by user_id so that crossing transactions do not wait for each other in a circle): points are
+    not lost and are not awarded twice when games finish simultaneously.
     """
     game = await _locked_game(db, game_id)
     if game is None or game.result is not None:
@@ -904,6 +942,8 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     void = early_draw or too_short
     game.result = result
     game.plies = plies
+    for color in berserked:
+        setattr(game, f"{color}_berserk", True)
     sides = ((game.white_id, white_score, "white"), (game.black_id, 1.0 - white_score, "black"))
     arena = await db.get(Arena, game.arena_id)
     swiss = arena is not None and arena.format in ROUND_FORMATS

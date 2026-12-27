@@ -6,6 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from tests.state_setup import add_move_row
+
 
 @pytest.mark.parametrize("query", ["ticket=invalid_ticket", "token=some.jwt.token"])
 def test_websocket_unauthorized_access(client: TestClient, query: str):
@@ -29,7 +31,7 @@ async def test_premove_telemetry_saved_and_bot_thinking_time():
     game_id = 999123
     await state_manager.redis.delete(f"game:{game_id}:moves")
 
-    await state_manager.save_move_telemetry(game_id, {
+    await add_move_row(game_id, {
         "player_id": 1,
         "move_number": 1,
         "notation": "g1f3",

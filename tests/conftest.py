@@ -159,6 +159,9 @@ class MockPipeline:
     def expire(self, name, time):
         self.commands.append(("expire", name, time))
 
+    def pfadd(self, name, *values):
+        self.commands.append(("pfadd", name, values))
+
     def zadd(self, name, mapping):
         self.commands.append(("zadd", name, mapping))
 
@@ -214,6 +217,8 @@ class MockPipeline:
                 await self.redis.hset(cmd[1], mapping=mapping)
             elif cmd[0] == "sadd":
                 await self.redis.sadd(cmd[1], *cmd[2])
+            elif cmd[0] == "pfadd":
+                await self.redis.pfadd(cmd[1], *cmd[2])
             elif cmd[0] == "srem":
                 await self.redis.srem(cmd[1], *cmd[2])
             elif cmd[0] == "zadd":
@@ -598,6 +603,9 @@ def override_redis(monkeypatch):
     from src.services.game_state import state_manager
 
     monkeypatch.setattr(state_manager, "redis", mock_redis)
+    monkeypatch.setattr(state_manager, "_outage_owed", False)   # what this process saw owed starts clean per test
+    from src.services.matchmaker import matchmaker as _matchmaker
+    monkeypatch.setattr(_matchmaker, "_entries_without_settings", set())   # the prune's sightings start empty per test
     monkeypatch.setattr(manager, "redis", mock_redis)
     monkeypatch.setattr(manager, "pubsub", mock_redis.pubsub())
     # The tablebase answers are cached in the process (task 39.202): each test starts with an empty cache, as it did

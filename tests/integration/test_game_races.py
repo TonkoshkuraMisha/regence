@@ -15,6 +15,7 @@ import pytest
 
 from src.models.game_outcome import Termination
 from src.services.game_state import state_manager
+from tests.state_setup import set_state_fields
 
 pytestmark = [
     pytest.mark.integration,
@@ -130,7 +131,7 @@ async def test_a_move_against_the_flag_one_end_and_no_move_after_it(real_redis):
         game_id = 7500 + round_
         await _game(game_id)
         now = state_manager.clock.now_ms()
-        await state_manager.update_game_state(game_id, {
+        await set_state_fields(game_id, {
             "white_time_ms": 1000, "last_move_at": now - 1000 - LAG_PER_MOVE_MS - 500})
         state = await state_manager.get_game_state(game_id)
         decision = evaluate_clock_expiry(state, now)

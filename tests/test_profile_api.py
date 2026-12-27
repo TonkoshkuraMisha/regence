@@ -12,6 +12,7 @@ from src.models.arena import Arena, ArenaGame
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services.game_state import state_manager
+from tests.state_setup import set_state_fields
 
 API = "/api/v1/profile"
 
@@ -251,7 +252,7 @@ async def test_my_active_game_tells_that_the_opponent_is_gone(client, test_user_
     )
     await state_manager.redis.set(f"user:{test_user_1.id}:current_game", "503")
     gone_since = state_manager.clock.now_ms() - 40_000
-    await state_manager.update_game_state(503, {"black_disconnected": "true", "black_disconnect_started_at": gone_since})
+    await set_state_fields(503, {"black_disconnected": "true", "black_disconnect_started_at": gone_since})
 
     white = client.get(f"{API}/games/my-active", headers=_auth(token_user_1)).json()
     assert white["opponent_gone_ms"] >= 40_000

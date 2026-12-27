@@ -27,7 +27,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import WS_TICKET_PREFIX, get_current_user
-from src.api.rate_limit import FailedAttemptGuard, account_attempt_guard, client_ip, enforce_rate_limit, section_limit
+from src.api.rate_limit import (
+    FailedAttemptGuard,
+    account_attempt_guard,
+    client_ip,
+    enforce_rate_limit,
+    limit_address,
+    section_limit,
+)
 from src.api.signup import review_new_account
 from src.core.config import settings
 from src.core.errors import ApiError, error_payload
@@ -81,7 +88,7 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
     password_too_common (400: a common password or the name itself, task 41.30 - checked before the hash).
     """
     await enforce_rate_limit(
-        "register", f"ip:{client_ip(request)}",
+        "register", f"ip:{limit_address(request)}",
         settings.RATE_LIMIT_REGISTER_PER_IP, settings.RATE_LIMIT_REGISTER_WINDOW_S,
         "too_many_registrations",
     )
@@ -145,7 +152,7 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     so a stranger's wrong passwords for the name do not lock the owner out on their own device.
     """
     await enforce_rate_limit(
-        "login", f"ip:{client_ip(request)}",
+        "login", f"ip:{limit_address(request)}",
         settings.RATE_LIMIT_LOGIN_PER_IP, settings.RATE_LIMIT_LOGIN_WINDOW_S,
         "too_many_login_attempts",
     )
