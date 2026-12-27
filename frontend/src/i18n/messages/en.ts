@@ -673,6 +673,9 @@ export const en = {
         search: 'Find by name',
         noMatch: 'No one by that name among the players you follow.',
         mutual: 'friends',
+        score: 'Score {mine}–{theirs}',
+        scoreDetail: 'Won {wins}, drawn {draws}, lost {losses}',
+        neverPlayed: 'no games yet',
     },
     matchmaking: {
         variant: 'Variant',

@@ -809,7 +809,9 @@ For each section: what it does → files → where the data comes from → how i
   (`NameWithStatus` binds a dot to its name in running text: the lobby, the game chat, the Watch page, a match board);
   every signed-in tab opens the WebSocket in `App.tsx`, which is what makes a player online.
 - **Friends** (44.13, `/friends`, `components/social/FriendsPage.tsx`): the follow list `GET /social/following` with the
-  status dot, a name filter in the browser and "Challenge" - the profile's route intent, so the hall asks the terms (44.14).
+  avatar and its status dot, one's personal score against each player (`head_to_head.py`: wins, draws and losses over the
+  finished games between the two, one grouped query over `games`), a name filter in the browser and "Challenge" - the
+  profile's route intent, so the hall asks the terms (44.14).
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending). A conversation with a child who
   turned kid mode on later and does not follow the viewer leaves the viewer's list and unread count (task 39.163).

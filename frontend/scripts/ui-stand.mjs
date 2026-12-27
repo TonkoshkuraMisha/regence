@@ -168,9 +168,11 @@ const GAME_ARENA_DETAIL = {...HALL_ARENA_DETAIL, id: 3, me: {username: 'KarpovMi
 const PRESENCE = {players: Object.fromEntries(ARENA_NAMES.map((username, i) => [username.toLowerCase(),
     {status: ['online', 'playing', 'offline'][i % 3], game_id: i % 3 === 1 ? 900 + i : null}]))};
 /** --hall: the players one follows (GET /social/following, the Friends page /friends of task 44.13) - six of the hall's
- *  players (not the viewer), every second one following back (a friend), with the status dots of PRESENCE. */
+ *  players (not the viewer), every second one following back (a friend), with the status dots of PRESENCE and one's
+ *  score against each (one never met). */
 const FOLLOWING = {players: ARENA_NAMES.filter((name) => name !== 'KarpovMisha356').slice(0, 6).map((username, i) => ({username, online: i % 3 !== 2,
-    blitz_rating: 1720 - i * 37, rapid_rating: 1680 - i * 29, friend: i % 2 === 0, podium: i === 0 ? 1 : null}))};
+    blitz_rating: 1720 - i * 37, rapid_rating: 1680 - i * 29, friend: i % 2 === 0, podium: i === 0 ? 1 : null,
+    score: {wins: [3, 0, 5, 1, 0, 2][i], draws: [1, 0, 2, 1, 0, 0][i], losses: [2, 0, 1, 3, 0, 2][i]}}))};
 /** --hall: a club's page (GET /clubs/7, open --path /clubs/7) seen by a student: classmates and one hidden child. */
 const HALL_CLUB = {id: 7, name: 'Kyiv juniors', about: '', coach: 'Capa_endgame', students: 9, is_coach: false, listed: false,
     public: false, members: [...ARENA_NAMES.slice(0, 8), null], assignments: [], max_students: 60, max_items: 12};

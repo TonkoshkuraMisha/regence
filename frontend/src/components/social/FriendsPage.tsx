@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/components/social/FriendsPage.tsx ---
-// "Friends" (task 44.13, owner request of 09.12.2026): the players one follows, at hand, each with the status dot (task
-// 44.1), the marks after the name, the blitz and rapid ratings, "friends" when the follow is mutual, a link to the
+// "Friends" (task 44.13, owner request of 09.12.2026): the players one follows, at hand, each with the avatar and its
+// status dot (task 44.1), the marks after the name, the blitz and rapid ratings, "friends" when the follow is mutual, one's
+// personal score against the player (wins and half the draws each way; owner's look 27.12.2026), a link to the
 // profile and "Challenge" - the same route intent as the profile's button, so the game hall asks the terms first
 // (ChallengeDialog, task 44.14). A search box filters the list by name in the browser. Data: GET /api/v1/social/following
 // (socialApi.following, services/social.ts) - the server orders it, those online first; nothing is written here. Route /friends (App.tsx),
@@ -12,11 +13,12 @@ import {Search, Swords, Users} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {socialApi, type PlayerCard} from '../../services/social';
 import {displayPlayerName} from '../../config/players';
-import {NameWithStatus} from '../PresenceDot';
+import {PlayerAvatar} from '../PlayerAvatar';
 import {PlayerMarks} from '../PlayerMarks';
 import {Button, Page, PageHeader} from '../ui';
 import {LoadFailed, useRetry} from '../ui/LoadFailed';
 import {errorMessage} from '../../services/apiErrors';
+import {formatPoints} from '../../services/tournamentResults';
 import type {UiMessage} from '../../i18n';
 
 /** The list, a failure to load it, or still loading. */
@@ -62,12 +64,14 @@ export function FriendsPage() {
                         {shown.map((player) => (
                             <li key={player.username} data-testid={`friend-${player.username}`}
                                 className="flex flex-wrap items-center gap-3 px-4 py-3 rounded-lg bg-room-dark border border-acacia-dark">
+                                <Link to={`/profile/${encodeURIComponent(player.username)}`} tabIndex={-1} aria-hidden="true">
+                                    <PlayerAvatar username={player.username} avatar={player.avatar} sponsor={player.sponsor}
+                                                  presence className="w-11 h-11 rounded-full"/>
+                                </Link>
                                 <div className="flex-1 min-w-0">
                                     <Link to={`/profile/${encodeURIComponent(player.username)}`}
                                           className="font-bold text-amber-200 hover:underline break-all">
-                                        <NameWithStatus username={player.username}>
-                                            {displayPlayerName(player.username, t)}
-                                        </NameWithStatus>
+                                        {displayPlayerName(player.username, t)}
                                     </Link>{' '}
                                     <PlayerMarks sponsor={player.sponsor} podium={player.podium} size={16}/>
                                     <div className="text-xs text-boxwood/70 flex flex-wrap gap-x-3">
@@ -75,6 +79,7 @@ export function FriendsPage() {
                                         <span>{t('ratingCategory.rapid')} {player.rapid_rating}</span>
                                         {player.friend && <span className="text-emerald-300">{t('friends.mutual')}</span>}
                                     </div>
+                                    <Score score={player.score}/>
                                 </div>
                                 <Button variant="primary" size="sm" icon={<Swords size={14}/>} data-testid={`friend-challenge-${player.username}`}
                                         onClick={() => navigate('/', {state: {challenge: player.username}})}>
@@ -87,5 +92,20 @@ export function FriendsPage() {
                 </>
             )}
         </Page>
+    );
+}
+
+/** One's personal score against the player: points each way (a draw is half), the counts on hover; none before a game. */
+function Score({score}: {score?: PlayerCard['score']}) {
+    const {t} = useI18n();
+    if (!score) return null;
+    const {wins, draws, losses} = score;
+    if (wins + draws + losses === 0) {
+        return <div className="text-xs text-boxwood/60" data-testid="friend-score">{t('friends.neverPlayed')}</div>;
+    }
+    return (
+        <div className="text-sm text-boxwood-light" data-testid="friend-score" title={t('friends.scoreDetail', {wins, draws, losses})}>
+            {t('friends.score', {mine: formatPoints(wins + draws / 2), theirs: formatPoints(losses + draws / 2)})}
+        </div>
     );
 }

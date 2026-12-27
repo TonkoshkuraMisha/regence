@@ -1,5 +1,5 @@
 // "Friends" (task 44.13): the players one follows from GET /social/following, a name filter, "friends" on a mutual
-// follow, a profile link, and "Challenge" that goes to the game hall with the challenge intent (the hall then asks the
+// follow, the avatar, one's personal score against each player (owner's look 27.12), a profile link, and "Challenge" that goes to the game hall with the challenge intent (the hall then asks the
 // terms, 44.14); an empty list and a failed load say so.
 
 import {fireEvent, render, screen, within} from '@testing-library/react';
@@ -58,6 +58,20 @@ describe('FriendsPage', () => {
 
         fireEvent.click(screen.getByTestId('friend-challenge-boris'));
         expect(screen.getByTestId('hall')).toHaveTextContent('{"challenge":"boris"}');
+    });
+
+    it('each player has the avatar and one\'s personal score: points each way, the counts on hover, none before a game', async () => {
+        stubFetch(() => ({ok: true, body: {players: [
+            {...card('anna', true), avatar: null, score: {wins: 3, draws: 1, losses: 1}},
+            {...card('boris', false), score: {wins: 0, draws: 0, losses: 0}},
+        ]}}));
+        renderPage();
+        const anna = await screen.findByTestId('friend-anna');
+        expect(anna.querySelector('img')).not.toBeNull();
+        const score = within(anna).getByTestId('friend-score');
+        expect(score).toHaveTextContent('Score 3,5–1,5');
+        expect(score).toHaveAttribute('title', 'Won 3, drawn 1, lost 1');
+        expect(within(screen.getByTestId('friend-boris')).getByTestId('friend-score')).toHaveTextContent('no games yet');
     });
 
     it('the search filters by name, and says when no one matches', async () => {

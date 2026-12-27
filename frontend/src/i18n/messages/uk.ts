@@ -677,6 +677,9 @@ export const uk: Messages = {
         search: 'Знайти за ім\'ям',
         noMatch: 'Серед ваших підписок нікого з таким іменем.',
         mutual: 'друзі',
+        score: 'Рахунок {mine}–{theirs}',
+        scoreDetail: 'Перемоги: {wins}, нічиї: {draws}, поразки: {losses}',
+        neverPlayed: 'ще не грали',
     },
     matchmaking: {
         variant: 'Варіант',
