@@ -1458,7 +1458,9 @@ FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
   that should have caught them: section 5.2 - every failure scenario of a risk area named in a mini-spec with its test;
   "the process dies here" and "a second caller arrives here" were not on the list. Guard: each of these fixes carries a
   test that injects the second caller or the death at the exact step (real PostgreSQL and Redis where a lock or
-  WATCH matters) and was mutation-checked - the test fails with the fix removed.
+  WATCH matters) and was mutation-checked - the test fails with the fix removed: `tests/integration/test_join_queue_races.py`,
+  `tests/integration/test_outage_holder_killed.py`, `tests/test_clock_outage.py`, `tests/test_arena_edges.py`,
+  `tests/test_board_sockets.py`, `tests/test_account.py`.
 - 27.12.2026 - A TTL bounds how long a key lives, not how many there are. Every refresh of a sign-in left the replaced
   token's Redis key for a day so a late replay could be caught as theft; nothing capped how many, so one script
   refreshing in a loop (600 a minute per address, the API's only limit there) wrote close to a million keys a day and
