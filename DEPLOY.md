@@ -239,6 +239,52 @@ Migrations are applied automatically by the `migrate` service before `api` and `
 import (`puzzles`) runs after it, beside the started site: `docker compose ps -a puzzles` shows `Exited (0)` when it
 succeeded; on another code read `docker compose logs puzzles`, fix the cause and rerun `docker compose up -d puzzles`.
 
+### The full open puzzle database (task 54.2)
+
+The deploy loads only the shipped subset (27 thousand puzzles) and re-tags at most `RETAG_AT_DEPLOY` puzzles
+(`scripts/import_puzzles.py`). The full open database (≈6.2 million puzzles, CC0) is loaded by hand, once, at the
+lowest priority: tagging costs ≈4.3 ms of one core per puzzle, so the whole dump takes hours. The load is idempotent and
+resumable, so an interrupted run is simply started again.
+
+    cd /opt/regence
+    mkdir -p data/lichess && curl -o data/lichess/lichess_db_puzzle.csv.zst https://database.lichess.org/lichess_db_puzzle.csv.zst
+    # how many rows pass the quality floor (no database):
+    docker compose run --rm --no-deps -v "$PWD/data/lichess:/dump:ro" puzzles \
+        python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst --count
+    # the load, in the background (nice keeps it behind the API and the engines); the container is kept after it ends
+    # (no --rm), so its output - the final counts or a traceback - stays readable:
+    docker compose run --no-deps -d --name puzzle-load -v "$PWD/data/lichess:/dump:ro" puzzles \
+        nice -n 19 python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst
+    docker logs -f puzzle-load    # when it has ended: docker rm puzzle-load
+
+While the load runs the puzzle page keeps the previous catalogue summary (marked stale); it is rebuilt at the end
+(≈1 minute at 6 million), and a deploy in the middle rebuilds it too. The API processes pick up the new counts at
+their next restart, which is the next deploy. Disk: ≈2 GB in PostgreSQL for ≈4 million puzzles with their themes and
+indexes, plus the same again in the WAL archive until the next base backup, and every later dump is larger by it -
+check `df -h` before the load (76 GB were free on 27.12.2026). After a `TAG_VERSION` bump, every deploy re-tags its
+share; to re-tag all at once instead, run `nice -n 19 python -m scripts.import_lichess_puzzles --retag` the same way.
+
+### The open evaluation base (task 54.3)
+
+The mentor (move check, advice, hints) and the bots' draw offers answer a position from the open lichess evaluation
+dump (CC0) without the engine when the dump holds it searched at least as deep as the mentor's own search. Off until a
+file is built and named. The build reads the 22.6 GB dump in one pass (≈110 µs a line, ≈13 hours of one core for 419
+million lines) and writes ≈5.9 GB, with the same again of temporary space beside the output:
+
+    cd /opt/regence
+    mkdir -p data/lichess data/evals && chown 10001:10001 data/evals    # the image's user writes the output
+    curl -o data/lichess/lichess_db_eval.jsonl.zst https://database.lichess.org/lichess_db_eval.jsonl.zst
+    docker compose run --no-deps -d --name eval-build \
+        -v "$PWD/data/lichess:/dump:ro" -v "$PWD/data/evals:/out" puzzles \
+        nice -n 19 python -m scripts.build_eval_store /dump/lichess_db_eval.jsonl.zst /out/evals.bin
+    docker logs -f eval-build    # when it has ended: docker rm eval-build
+
+Then set `EVAL_STORE_PATH=/srv/evals/evals.bin` in `.env` (`api` mounts `data/evals` read-only there; the mentor and
+the bots' draw offers run in it) and recreate it with the next deploy. A rebuild (a newer dump) runs the same command
+beside the running site: the new file replaces the old one only when complete, and `api` reads it after its next
+restart. A missing or foreign file is logged once and the engine answers as before. The
+dump itself (`data/lichess/lichess_db_eval.jsonl.zst`) can be deleted after the build.
+
 > The release from sprint 7 changes the token format: all users will log in again once.
 
 > **Rename michess → regence (2026-11-19).** In `.env.example` the database and its user are now `regence_db` /

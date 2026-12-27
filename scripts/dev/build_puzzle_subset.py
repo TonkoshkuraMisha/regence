@@ -10,7 +10,8 @@ and selects good-quality puzzles (stable rating, high popularity, many plays) so
   drowned among the frequent ones.
 
 Where there are not enough good-quality puzzles (a rare tag at an easy stage), the quota is topped up from puzzles with a soft
-filter (``acceptable``): popularity >= 70, >= 100 plays, rating deviation <= 90.
+filter (``acceptable``): the import's quality floor (``puzzle_import.meets_quality``: popularity >= 70, >= 100 plays,
+rating deviation <= 90).
 
 The selection is deterministic (``--seed``): a re-run on the same database gives the same selection. The zstandard package
 is needed (only for this script; the server does not use it). Not run in CI.
@@ -26,7 +27,7 @@ import pathlib
 import random
 import sys
 
-from src.services.puzzle_import import stage_for
+from src.services.puzzle_import import meets_quality, stage_for
 from src.services.themes import LICHESS_TAG_TO_THEMES
 
 OUTPUT = pathlib.Path(__file__).resolve().parents[2] / "data" / "puzzles" / "lichess_subset.csv.gz"
@@ -35,9 +36,8 @@ RATING_MIN, RATING_MAX, BUCKET = 600, 2600, 100
 
 
 def acceptable(row: dict) -> bool:
-    """Soft filter - only to top up rare themes and stages."""
-    return (int(row["RatingDeviation"]) <= 90 and int(row["Popularity"]) >= 70 and int(row["NbPlays"]) >= 100
-            and RATING_MIN <= int(row["Rating"]) < RATING_MAX)
+    """Soft filter - only to top up rare themes and stages: the import's quality floor within the rating range."""
+    return meets_quality(row) and RATING_MIN <= int(row["Rating"]) < RATING_MAX
 
 
 def good(row: dict) -> bool:

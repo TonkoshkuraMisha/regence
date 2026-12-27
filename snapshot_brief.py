@@ -90,7 +90,8 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "frontend/src/services/__tests__/personalities*", "frontend/src/services/__tests__/pendingBotSave*"]),
     "mentor": ("Mentor, coach, analysis, move check, positional features, themes, skill map, x-ray", [
         "src/services/mentor_service.py", "src/services/positional.py", "src/services/coach*.py",
-        "src/services/move_check.py", "src/services/themes.py", "src/services/theme_detectors.py",
+        "src/services/move_check.py", "src/services/eval_store.py", "src/services/themes.py",
+        "src/services/theme_detectors.py",
         "src/services/analysis_service.py", "src/services/tablebase.py", "src/services/beauty.py",
         "src/services/skills.py", "src/api/analysis.py", "src/api/themes.py", "src/api/skills.py",
         "frontend/src/components/chessboard/hooks/useCoachMode.ts", "frontend/src/services/coach*.ts",
