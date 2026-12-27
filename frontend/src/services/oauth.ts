@@ -11,20 +11,12 @@ import {arrayOf, isBoolean, isString, nullable, shape} from './responseShape';
 import type {Guard} from './responseShape';
 import type {EmailSecret} from './account';
 
-/** The query parameters the server's callback returns to the site with. */
-export const OAUTH_SIGNUP_PARAM = 'oauth_signup';
-export const OAUTH_ERROR_PARAM = 'oauth_error';
-export const OAUTH_PROVIDER_PARAM = 'oauth_provider';
-export const OAUTH_LINKED_PARAM = 'oauth_linked';
+import type {SignInProvider} from './oauthParams';
 
-export type SignInProvider = 'google' | 'lichess';
-/** The providers' names in texts ({provider}): brand names, the same in every language. */
-export const PROVIDER_NAMES: Record<SignInProvider, string> = {google: 'Google', lichess: 'Lichess'};
-
-/** The provider of a callback's return; an address from before task 55.2 carries none and was Google's. */
-export function parseProvider(raw: string | null): SignInProvider {
-    return raw === 'lichess' ? 'lichess' : 'google';
-}
+// The callback's parameters and the providers live in services/oauthParams.ts (App.tsx reads them on the first load).
+export {OAUTH_ERROR_PARAM, OAUTH_LINKED_PARAM, OAUTH_PROVIDER_PARAM, OAUTH_SIGNUP_PARAM, PROVIDER_NAMES, parseProvider}
+    from './oauthParams';
+export type {SignInProvider} from './oauthParams';
 
 export interface ProviderSignupInfo {
     /** A name suggested from the provider's profile; empty - none fits the name rules. */
