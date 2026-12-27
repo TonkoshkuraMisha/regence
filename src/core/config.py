@@ -332,6 +332,11 @@ class Settings(BaseSettings):
     # The tournament chat (src/services/arena_chat.py): lines a player may write per RATE_LIMIT_WINDOW_S.
     RATE_LIMIT_ARENA_CHAT: int = 12
     RATE_LIMIT_FEEDBACK_WINDOW_S: int = 3600
+    # The full data export (GET /account/export, task 39.203): exports one player may ask for per window, and how many
+    # one API process builds at once - each loads every game with its PGN into memory.
+    RATE_LIMIT_EXPORT: int = 3
+    RATE_LIMIT_EXPORT_WINDOW_S: int = 3600
+    EXPORTS_AT_ONCE: int = 2
     RATE_LIMIT_INVITE_CHECK: int = 20
     # E-mails with links (e-mail confirmation, password reset): no more than N requests per address and per IP per window.
     RATE_LIMIT_EMAIL_PER_ADDRESS: int = 3

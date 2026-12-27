@@ -30,6 +30,7 @@ from src.api.rate_limit import (
     account_attempt_guard,
     client_ip,
     enforce_rate_limit,
+    rate_limit,
     section_limit,
 )
 from src.core.config import settings
@@ -164,18 +165,27 @@ async def _limit_mail(request: Request, email: str) -> None:
                              window, "too_many_emails")
 
 
-@router.get("/export", response_model=None)
+# Exports one process builds at once (task 39.203): each holds every game of a player with its PGN in memory, so
+# parallel exports of players with tens of thousands of games could exhaust the container; the rest wait their turn.
+_EXPORT_SLOTS = asyncio.Semaphore(settings.EXPORTS_AT_ONCE)
+
+
+@router.get("/export", response_model=None,
+            dependencies=[Depends(rate_limit("export", "RATE_LIMIT_EXPORT", code="rate_limited",
+                                             window_setting="RATE_LIMIT_EXPORT_WINDOW_S"))])
 async def export_my_data(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JSONResponse:
     """
     All of the player's data as one JSON file (GDPR, right to portability); only one's own, login required. The whole
     export is encoded in a worker thread (task 39.88): for a player with years of games it is megabytes of JSON, and
-    encoding it on the event loop held every other request of this process meanwhile.
+    encoding it on the event loop held every other request of this process meanwhile. Its own limit - RATE_LIMIT_EXPORT
+    per RATE_LIMIT_EXPORT_WINDOW_S - and at most EXPORTS_AT_ONCE built at once per process (task 39.203).
     """
-    data = await service.export_data(db, user)
-    await end_reads(db)                                # no pool connection held while the file is encoded
-    return await asyncio.to_thread(
-        JSONResponse, data, headers={"Content-Disposition": f'attachment; filename="regence-{user.id}.json"'},
-    )
+    async with _EXPORT_SLOTS:
+        data = await service.export_data(db, user)
+        await end_reads(db)                            # no pool connection held while the file is encoded
+        return await asyncio.to_thread(
+            JSONResponse, data, headers={"Content-Disposition": f'attachment; filename="regence-{user.id}.json"'},
+        )
 
 
 @router.get("/games.pgn", response_model=None, response_class=PlainTextResponse)
