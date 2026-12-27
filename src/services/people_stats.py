@@ -15,7 +15,8 @@ scripts/measure_people_stats.py; its figures are in docs/RESEARCH.md ("What peop
 Chess960 (task 54.7): a game of the Chess960 dump starts from its own position (its FEN header), so the same counts
 form one tree per start position, all in one table: a Zobrist key already tells start positions apart, and
 python-chess's Polyglot key reads a Chess960 board's castling rights by side (kingside, queenside), wherever its rooks
-stand.
+stand. A standard and a Chess960 aggregate are never merged: start position 518 has the standard start's key, and
+Chess960 castling moves are written as the king taking its rook.
 
 Sampling: a measurement of millions of games may keep only the positions whose key is divisible by `sample` (the
 Zobrist key's bits are uniform, so that is a uniform 1-in-`sample` choice of positions); every count of a kept
@@ -50,8 +51,9 @@ BAND_EDGES = (1600, 2000, 2400)
 SPEEDS = ("bullet", "blitz", "rapid", "classical")
 # Results as White's score: index 0 a White win, 1 a draw, 2 a Black win.
 RESULTS = {"1-0": 0, "1/2-1/2": 1, "0-1": 2}
-# Bits per result count in a packed cell value: up to 2**24 - 1 games of one result per cell, far above one month.
-RESULT_BITS = 24
+# Bits per result count in a packed cell value: up to 2**30 - 1 games of one result per cell, far above any run (a
+# month is ≈95 million games); people_stats_store.write_run refuses a field at the limit rather than carry silently.
+RESULT_BITS = 30
 # Endings that say nothing about the moves: a game abandoned before it started or ended for a rules infraction.
 SKIPPED_ENDS = frozenset({"Abandoned", "Rules infraction"})
 # The variants the aggregate is built for (task 54.7): the dump's Variant header (no header means standard).
@@ -115,7 +117,7 @@ def start_board(headers: Mapping[str, str], variant: str = "Standard") -> chess.
         board = chess.Board(headers["FEN"], chess960=True)
     except (KeyError, ValueError):
         return None
-    return board if board.is_valid() and board.ply() == 0 and not board.move_stack else None
+    return board if board.is_valid() and board.chess960_pos() is not None else None
 
 
 def movetext_sans(movetext: str, limit: int = MAX_PLY) -> list[str]:

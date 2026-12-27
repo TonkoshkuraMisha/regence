@@ -79,8 +79,9 @@ def test_the_reader_counts_a_batch_of_dump_text():
     game = ('[Event "Rated Blitz game"]\n[Result "1-0"]\n[WhiteElo "1500"]\n[BlackElo "1500"]\n'
             '[TimeControl "300+0"]\n[Termination "Normal"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0\n')
     bot = game.replace('[Result "1-0"]', '[Result "1-0"]\n[WhiteTitle "BOT"]')
-    counts, plies, counted, skipped = count_batch(("\n" + game + "\n" + bot).encode())
-    assert (counted, skipped) == (1, 1)
+    broken = game.replace("1. e4 e5", "1. e5 e4")
+    counts, plies, counted, skipped = count_batch(("\n\n" + game + "\n" + bot + "\n" + broken).encode())
+    assert (counted, skipped) == (1, 2)                   # the BOT game and the one whose first move is illegal
     assert len(counts) == 7 and len(plies) == 7
 
 
@@ -127,7 +128,7 @@ def test_chess960_castling_rights_away_from_the_corners_keep_positions_apart():
 
 
 def test_a_chess960_game_is_played_from_its_start_with_its_own_castling():
-    board = people_stats.start_board({**CHESS960, "FEN": "rk2r3/pppppppp/8/8/8/8/PPPPPPPP/RK2R3 w EAea - 0 1"}, "Chess960")
+    board = chess.Board("rk2r3/pppppppp/8/8/8/8/PPPPPPPP/RK2R3 w EAea - 0 1", chess960=True)   # a middlegame, not a start
     assert board is not None
     counts: dict[int, int] = {}
     plies: dict[int, int] = {}

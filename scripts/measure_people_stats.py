@@ -48,6 +48,8 @@ def count_batch(blob: bytes, sample: int = 1, variant: str = "Standard") -> tupl
     plies: dict[int, int] = {}
     counted = skipped = 0
     for game in blob.split(GAME_START):
+        if not game.strip():
+            continue                     # the empty piece before a batch that starts at a game's first header
         text = game.decode("utf-8", "replace")
         head, _, movetext = text.partition("\n\n")
         headers = dict(_HEADER.findall(head))
@@ -56,8 +58,10 @@ def count_batch(blob: bytes, sample: int = 1, variant: str = "Standard") -> tupl
         if cell is None or board is None or not movetext.strip():
             skipped += 1
             continue
-        people_stats.count_game(people_stats.movetext_sans(movetext), cell, counts, plies, sample, board)
-        counted += 1
+        if people_stats.count_game(people_stats.movetext_sans(movetext), cell, counts, plies, sample, board):
+            counted += 1
+        else:
+            skipped += 1                 # its first move does not parse: nothing was counted
     return counts, plies, counted, skipped
 
 
