@@ -450,7 +450,7 @@ async def _accept_challenge(ctx: ActionContext, data: JsonObject) -> None:
     if data.get("ticket") is not None:
         await matchmaker.accept_ticket(data["ticket"], ctx.user.id, manager, state_manager, db=ctx.db)
     else:
-        await matchmaker.accept_challenge(data["target_user_id"], ctx.user.id, manager, state_manager, db=ctx.db)
+        await matchmaker.accept_by_id(data["target_user_id"], ctx.user.id, manager, state_manager, db=ctx.db)
 
 
 @action("create_invite")

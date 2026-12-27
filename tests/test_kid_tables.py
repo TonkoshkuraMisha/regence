@@ -167,3 +167,25 @@ async def test_a_challenge_replaced_after_its_ticket_was_found_is_not_taken(clie
     monkeypatch.setattr(matchmaker, "get_queue_players", the_lobby_read_before)
     taken = client.post(f"/api/v1/profile/matchmaking/accept-ticket/{seen[0]['ticket']}", headers=auth(stranger))
     assert (taken.status_code, taken.json()["detail"]["code"]) == (404, "challenge_gone")
+
+
+async def test_the_old_accept_by_id_tells_a_stranger_nothing_about_a_hidden_child(client, people, db_session):
+    """Review of 39.214a: the user-id paths (kept for clients loaded before) were an oracle - any answer but 404 told a
+    stranger walking user ids that this id has an open challenge. A child hidden from the acceptor is challenge_gone on
+    them; the friend the child follows still accepts by id. Over the ticket, a rating refusal names no range."""
+    kid, _adult, stranger, friend = people
+    client.post("/api/v1/profile/matchmaking/join",
+                json={"base_time_ms": 180000, "increment_ms": 0, "min_rating": 1000, "max_rating": 1300},
+                headers=auth(kid))
+    by_id = client.post(f"/api/v1/profile/matchmaking/accept/{kid.id}", headers=auth(stranger))
+    assert (by_id.status_code, by_id.json()["detail"]["code"]) == (404, "challenge_gone")
+
+    stranger.blitz_rating = 2000
+    await db_session.commit()
+    (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(stranger)).json()
+    out = client.post(f"/api/v1/profile/matchmaking/accept-ticket/{row['ticket']}", headers=auth(stranger))
+    assert out.status_code == 409 and out.json()["detail"]["code"] == "rating_outside_challenge"
+    assert "min" not in str(out.json()["detail"].get("params", {}))
+
+    friend_try = client.post(f"/api/v1/profile/matchmaking/accept/{kid.id}", headers=auth(friend))
+    assert friend_try.status_code == 200, friend_try.text

@@ -465,9 +465,8 @@ async def accept_challenge_http(
     user_id = current_user.id
     if int(target_user_id) == user_id:
         raise ApiError(400, "own_challenge")
-    return await _accept_and_reply(db, user_id, matchmaker.accept_challenge(
-        challenger_id=int(target_user_id), acceptor_id=user_id, connection_manager=manager,
-        state_manager=state_manager, db=db))
+    return await _accept_and_reply(db, user_id, matchmaker.accept_by_id(
+        int(target_user_id), user_id, connection_manager=manager, state_manager=state_manager, db=db))
 
 
 @router.post("/matchmaking/accept-ticket/{ticket}", response_model=None)

@@ -70,7 +70,7 @@ from src.db.session import AsyncSessionLocal, end_reads
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
-from src.services import account_state, contact_rules, drain, lag_probe, player_marks
+from src.services import account_state, contact_rules, drain, kid_mode, lag_probe, player_marks
 from src.services.game_engine import game_variant, starting_side
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
@@ -781,9 +781,31 @@ class Matchmaker:
         """
         for row in await self.get_queue_players():
             if hmac.compare_digest(str(row["ticket"]), ticket):
-                return await self.accept_challenge(row["user_id"], acceptor_id, connection_manager, state_manager,
-                                                   db=db, ticket=ticket)
+                challenger = int(row["user_id"])
+                async with self._session(db) as session:
+                    hidden = challenger in await kid_mode.hidden_kids(session, int(acceptor_id), [challenger])
+                return await self.accept_challenge(challenger, acceptor_id, connection_manager, state_manager,
+                                                   db=db, ticket=ticket, conceal_window=hidden)
         raise MatchmakingError("challenge_gone")
+
+    async def accept_by_id(
+            self,
+            challenger_id: int,
+            acceptor_id: int,
+            connection_manager: ConnectionManager | None,
+            state_manager: GameStateManager | None = None,
+            db: AsyncSession | None = None,
+    ) -> int:
+        """
+        The lobby's old way to accept, by the challenger's user id (clients loaded before task 39.214a). A child hidden
+        from the acceptor is challenge_gone before anything else is read (review of 39.214a): every other answer - a
+        range refusal, a busy player, a started game - would tell a stranger walking user ids that this id has an open
+        challenge, and link the anonymous lobby row to a stable number again. Such a challenge is accepted by its ticket.
+        """
+        async with self._session(db) as session:
+            if int(challenger_id) in await kid_mode.hidden_kids(session, int(acceptor_id), [int(challenger_id)]):
+                raise MatchmakingError("challenge_gone")
+        return await self.accept_challenge(challenger_id, acceptor_id, connection_manager, state_manager, db=db)
 
     # ------------------------------------------------------------------ game start
 
@@ -1135,12 +1157,15 @@ class Matchmaker:
             state_manager: GameStateManager | None = None,
             db: AsyncSession | None = None,
             ticket: str | None = None,
+            conceal_window: bool = False,
     ) -> int:
         """
         Atomic acceptance of a challenge from the lobby: busy and rating range checks, capture of the
         challenge, creating the game and notifying both players. Returns game_id or raises
         MatchmakingError. ticket - the challenge the acceptor saw (task 39.214a): read under the reservations, a
         challenge the player has replaced since then is challenge_gone, never a game on terms the acceptor did not see.
+        conceal_window - the challenger is a child hidden from the acceptor: a rating refusal names no range (the range
+        would give the child's rating away; the lobby masks min_rating and max_rating for the same reason).
 
         The challenge range is checked against the accepting player's fresh rating from the DB -- in the challenge's time
         control category.
@@ -1188,6 +1213,8 @@ class Matchmaker:
                     raise MatchmakingError("challenge_gone")
                 lo, hi = self._waiting_window(prefs)
                 if not lo <= acceptor_rating <= hi:
+                    if conceal_window:
+                        raise MatchmakingError("rating_outside_challenge")
                     raise MatchmakingError("rating_out_of_range", rating=acceptor_rating, min=lo, max=hi)
 
                 # Capturing the challenge: only one of the competing accepters can delete the key.

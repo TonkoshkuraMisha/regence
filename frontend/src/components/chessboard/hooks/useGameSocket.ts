@@ -27,7 +27,8 @@
 // the lists, polled (useServerPoll.ts) every 1.5 s in a live game or a search, every 6 s otherwise, not at all in a hidden tab:
 // GET /profile/games/my-active (the player's game in progress), GET /profile/matchmaking/queue
 // (lobby challenges), GET /profile/games/live (games in progress), GET /profile/games/{id}/summary (the result of a missed
-// game); joining the lobby and accepting a challenge are duplicated by POST /profile/matchmaking/join, /leave and /accept/{id};
+// game); joining the lobby and accepting a challenge are duplicated by POST /profile/matchmaking/join, /leave and
+// /accept-ticket/{ticket} (task 39.214a);
 // an own invitation is withdrawn by POST /profile/matchmaking/invite/{code}/cancel (there is no socket action for it).
 // The source of truth for position, clocks and result is the server: the hook puts on the board what it sent.
 // The pure rules of reading a snapshot (the version step, clocks, player bars, a pending draw offer and the status after

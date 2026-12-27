@@ -1872,6 +1872,7 @@ export const en = {
         own_challenge: 'You cannot accept your own challenge',
         challenge_gone: 'The challenge is no longer active or was accepted by another player',
         rating_out_of_range: 'Your rating {rating} is outside the challenge range ({min}–{max})',
+        rating_outside_challenge: 'Your rating is outside the challenge range',
         invite_invalid: 'The invitation is invalid or has expired',
         sponsor_claim_invalid: 'Choose one of the listed ways and give the transaction id or the platform name',
         patreon_off: 'The Patreon webhook is not set up on this site',
