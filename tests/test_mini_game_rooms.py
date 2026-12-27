@@ -84,3 +84,15 @@ async def _refused(call) -> str:
     except rooms.DomainError as exc:
         return exc.code
     raise AssertionError("expected a refusal")
+
+
+def test_a_player_keeps_at_most_rooms_per_user_rooms(client, token_user_1):
+    """Task 39.202: a room per request with no cap let one account fill Redis; past ROOMS_PER_USER the oldest closes."""
+    from src.db import redis as redis_module
+
+    codes = [client.post(API, headers=auth(token_user_1), json={"game_id": "pawn_war", "color": "white"}).json()["code"]
+             for _ in range(rooms.ROOMS_PER_USER + 3)]
+    assert client.get(f"{API}/{codes[0]}").json()["detail"]["code"] == "mini_room_not_found"
+    assert client.get(f"{API}/{codes[-1]}").status_code == 200
+    live = [key for key in redis_module.redis_client.kv if key.startswith("minigame:room:") and key.count(":") == 2]
+    assert len(live) == rooms.ROOMS_PER_USER

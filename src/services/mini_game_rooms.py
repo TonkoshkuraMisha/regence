@@ -8,8 +8,10 @@ it will not accept a position without kings, and the end of a mini-game (got a p
 the king over) is different. So there is a separate "room" here: the move and result rules are the same as in the game
 against a bot (src/services/mini_games.py), the state is a short record in Redis.
 
-* The room is the key minigame:room:{code} (JSON, lives ROOM_TTL_S since the last action). The code is like the challenge link
-  (matchmaker.INVITE_CODE_*). The creator chooses a colour (white, black, random), the second player joins by the link.
+* The room is the key minigame:room:{code} (JSON, lives ROOM_TTL_S since the last action); a player keeps at most
+  ROOMS_PER_USER rooms they created (list minigame:rooms:<user_id>, task 39.202) - one past it closes their oldest. The
+  code is like the challenge link (matchmaker.INVITE_CODE_*). The creator chooses a colour (white, black, random), the
+  second player joins by the link.
 * The server checks the move by the game rules; only the side whose turn it is moves, and only against the current version
 (version):
     a resubmitted move will not be applied twice. Concurrent requests to one room are separated by a short lock
@@ -37,6 +39,8 @@ from src.services.matchmaker import INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH
 
 # How long a room lives after the last action (seconds): a forgotten game disappears by itself.
 ROOM_TTL_S = 2 * 3600
+# Most rooms one player keeps open (task 39.202): a room per request with no cap let one account fill Redis.
+ROOMS_PER_USER = 5
 # How long the room lock is held for the duration of one action (seconds).
 LOCK_TTL_S = 5
 COLORS = ("white", "black")
@@ -103,6 +107,8 @@ async def create(user: User, game_id: str, color: str) -> JsonObject:
     room = _new_room(game)
     _seat(room, random.choice(COLORS) if color not in COLORS else color, user)
     await _save(room)
+    await redis_module.keep_latest_owned(redis_module.redis_client, f"minigame:rooms:{user.id}", _key(room["code"]),
+                                         ROOMS_PER_USER, ROOM_TTL_S, companions=(":lock",))
     return view(room, user.id)
 
 

@@ -1449,6 +1449,15 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 27.12.2026 - A TTL bounds how long a key lives, not how many there are. Every refresh of a sign-in left the replaced
+  token's Redis key for a day so a late replay could be caught as theft; nothing capped how many, so one script
+  refreshing in a loop (600 a minute per address, the API's only limit there) wrote close to a million keys a day and
+  could fill Redis, which runs with noeviction and then refuses every move and sign-in (external review 27.12, task
+  39.202). The rule that should have caught it: "limit volume, not capability" (owner, 10.12) was applied to device
+  lists (39.88) but not to the keys each device leaves behind; no check asked of a Redis write "what bounds how many".
+  A device now remembers at most 48 replaced tokens, erased in the rotation's own transaction, and rotates at most
+  twice an hour. Guard: `tests/test_redis_key_bounds.py` - every Redis write in `src/` has an entry in
+  `src/core/redis_key_bounds.py` naming what ends the key and what bounds their number; a new write without one fails.
 - 26.12.2026 - A green train is not a green project: what runs only on a schedule needs its own look. The weekly
   full-history secret scan of `security.yml` was red from 07.12 to 26.12 (665 findings, none a secret), while every
   train was green because on a train gitleaks scans only that train's commits. Nobody noticed for three weeks, and

@@ -3,7 +3,9 @@
 Endgame tablebases (task 14.4): the tablebase API at settings.TABLEBASE_URL - in development the open lichess server
 (tablebase.lichess.ovh, up to 7 pieces), in production our own tablebase server with the same API (DEPLOY). Only the
 position (FEN) goes to the third-party server - no player data; the client introduces itself with a generic name
-(ATTRIBUTION, "External services"). The answer is cached in Redis: tablebases do not change.
+(ATTRIBUTION, "External services"). The answer is cached in the process's memory (tablebases do not change), at most
+CACHE_MAX_ENTRIES positions, the least recently used dropped first (task 39.202: the Redis cache kept every position a
+player sent for 30 days, so a script sending new endgame positions could fill Redis; it held only the fields probe reads).
 
 The result is from the point of view of the side to move: category (win / draw / loss and their "cursed" variants by the
 50 move rule), dtm and dtz in plies (lichess returns them that way), the best move is the first in the response list
@@ -25,13 +27,13 @@ The level holds on the fallback path too (task 39.103): the engine then evaluate
 tablebase-style category and distance to mate from its evaluation (fallback_moves), and the same choose picks the reply -
 a weak level never turns into the engine's best play because the tablebase server is down.
 
-Called by probe from POST /analysis/tablebase (src/api/analysis.py). The Redis key is "tablebase:<FEN>".
+Called by probe from POST /analysis/tablebase (src/api/analysis.py). The cache key is the FEN without the move number.
 """
 
 import asyncio
-import json
 import logging
 import random
+from collections import OrderedDict
 
 import chess
 import chess.engine
@@ -40,7 +42,6 @@ import httpx
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db import redis as redis_module
 from src.services import endgame_opponent
 from src.services.bots.base import resolve_stockfish_path
 from src.services.engine_pool import EngineUnavailableError, engine_failure_is_busy, get_engine_pool
@@ -52,8 +53,35 @@ logger = logging.getLogger(__name__)
 TIMEOUT_S = 1.5
 # The tablebases do not cover more pieces on the board - refusal tablebase_too_many_pieces.
 MAX_PIECES = 7
-# Lifetime of a tablebase answer in Redis (30 days): tablebases do not change, the lifetime only keeps keys from piling up.
-CACHE_TTL_S = 30 * 24 * 3600
+# Most positions the answer cache of one process keeps (task 39.202); a few KB each, the least recently used goes first.
+CACHE_MAX_ENTRIES = 2048
+# The fields of a tablebase answer (and of each of its moves) that probe and endgame_opponent read; the rest is dropped.
+ANSWER_FIELDS = ("category", "dtm", "dtz")
+MOVE_FIELDS = ("uci", "category", "dtm", "dtz")
+_CACHE: OrderedDict[str, JsonObject] = OrderedDict()
+
+
+def _compact(data: JsonObject) -> JsonObject:
+    """Only the fields probe uses of a tablebase answer: its result and its moves' uci, result and distances."""
+    moves = [{field: move.get(field) for field in MOVE_FIELDS} for move in data.get("moves") or []
+             if isinstance(move, dict)]
+    return {**{field: data.get(field) for field in ANSWER_FIELDS}, "moves": moves}
+
+
+def _cached(key: str) -> JsonObject | None:
+    data = _CACHE.get(key)
+    if data is not None:
+        _CACHE.move_to_end(key)
+    return data
+
+
+def _remember(key: str, data: JsonObject) -> JsonObject:
+    """Keeps a compact answer, dropping the least recently used past CACHE_MAX_ENTRIES; returns the compact one."""
+    _CACHE[key] = compact = _compact(data)
+    _CACHE.move_to_end(key)
+    while len(_CACHE) > CACHE_MAX_ENTRIES:
+        _CACHE.popitem(last=False)
+    return compact
 # Generic client name for the third-party server (without player data).
 USER_AGENT = "regence-endgame-trainer"
 # Depth of the fallback calculation: in an endgame of up to seven pieces it is enough to find mate and tell a win from a draw.
@@ -158,11 +186,9 @@ async def probe(board: chess.Board, level: str | None = None, ignore_fifty: bool
     # The full-move number does not change a tablebase answer; the half-move clock does (the 50-move rule decides
     # "cursed" and "maybe" wins), so only the number is left out of the key (task 45.18: every move number was its own
     # cache entry).
-    key = "tablebase:" + " ".join(fen.split()[:5])
-    cached = await redis_module.redis_client.get(key)
-    if cached:
-        data = json.loads(cached)
-    else:
+    key = " ".join(fen.split()[:5])
+    data = _cached(key)
+    if data is None:
         try:
             data = await _fetch(fen)
         except (httpx.HTTPError, ValueError) as exc:
@@ -171,7 +197,7 @@ async def probe(board: chess.Board, level: str | None = None, ignore_fifty: bool
                 return await asyncio.to_thread(_engine_probe, board.copy(stack=False), level, rng or random.Random())
             except EngineUnavailableError as engine_exc:
                 raise DomainError("tablebase_unavailable") from engine_exc
-        await redis_module.redis_client.set(key, json.dumps(data), ex=CACHE_TTL_S)
+        data = _remember(key, data)
     moves = data.get("moves") or []
     if level is None:
         chosen = moves[0] if moves else None

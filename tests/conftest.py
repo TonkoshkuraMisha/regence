@@ -189,6 +189,9 @@ class MockPipeline:
     def ltrim(self, name, start, end):
         self.commands.append(("ltrim", name, start, end))
 
+    def lrange(self, name, start, end):
+        self.commands.append(("lrange", name, start, end))
+
     async def execute(self):
         if self.watching:
             self.watching = False
@@ -199,6 +202,9 @@ class MockPipeline:
                 raise WatchError("Watched variable changed (MockAsyncRedis.conflict_next_watched)")
         replies = []          # one per queued command: XADD's entry id, None for the rest (no caller reads them)
         for cmd in self.commands:
+            if cmd[0] == "lrange":            # a read inside the transaction (redis.keep_latest_owned, task 39.202)
+                replies.append(await self.redis.lrange(cmd[1], cmd[2], cmd[3]))
+                continue
             replies.append(await self.redis.xadd(cmd[1], cmd[2], maxlen=cmd[3], approximate=cmd[4])
                            if cmd[0] == "xadd" else None)
             if cmd[0] == "hset":
@@ -594,6 +600,10 @@ def override_redis(monkeypatch):
     monkeypatch.setattr(state_manager, "redis", mock_redis)
     monkeypatch.setattr(manager, "redis", mock_redis)
     monkeypatch.setattr(manager, "pubsub", mock_redis.pubsub())
+    # The tablebase answers are cached in the process (task 39.202): each test starts with an empty cache, as it did
+    # with the per-test mock Redis.
+    from src.services import tablebase
+    tablebase._CACHE.clear()
 
 
 @pytest.fixture(autouse=True)
