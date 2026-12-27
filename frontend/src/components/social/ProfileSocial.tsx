@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/components/social/ProfileSocial.tsx ---
 // Another player's profile (task 17.1): whether they are online (the status dot, PresenceDot.tsx, task 44.1), follow (mutual - "friends"), direct challenge and direct message (30.1).
-// The challenge is created on the main board (the socket is open there and the time control is chosen): the page passes the name via
+// The challenge is created on the main board (the socket is open there; a window asks the control, rated or casual and the colour -
+// chessboard/ChallengeDialog.tsx, task 44.14): the page passes the name via
 // location.state.challenge. Data: socialApi.relation, follow and unfollow (services/social.ts, /api/v1/social); the block is
 // hidden for a guest and on one's own profile. Rendered in Profile.tsx. Any player can be challenged - no strength thresholds.
 // "Message" is hidden when either side is in kid mode (task 23.1): the server refuses such messages anyway.

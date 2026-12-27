@@ -1,5 +1,5 @@
-// The direct challenge from a profile (task 48.13, step 21): a free board creates the invitation and sends it to the
-// opponent once its code exists, the card shows the terms of that moment, a busy board ignores the intent, and a withdrawn
+// The direct challenge from a profile (task 48.13, step 21; task 44.14): a free board first asks the terms (`asking`), creates
+// the invitation on "Send" and sends it to the opponent once its code exists, the card shows the terms of that moment, a busy board ignores the intent, and a withdrawn
 // invitation - from the card or from the invitation panel, also while the challenge is still on its way - leaves no card.
 
 import {act, renderHook} from '@testing-library/react';
@@ -23,8 +23,12 @@ describe('useDirectChallenge', () => {
     it('creates the invitation, sends it once its code exists and shows the card with the terms of that moment', async () => {
         const {result, rerender, calls, base, delivered} = setup();
         rerender({...base, target: 'anna'});
-        expect(calls.createInvite).toHaveBeenCalledTimes(1);
+        expect(result.current.asking).toBe('anna');              // the window asks the terms first (44.14)
+        expect(calls.createInvite).not.toHaveBeenCalled();
         expect(calls.takeIntent).toHaveBeenCalledTimes(1);
+        act(() => result.current.confirmAsk());
+        expect(result.current.asking).toBeNull();
+        expect(calls.createInvite).toHaveBeenCalledTimes(1);
         expect(calls.send).not.toHaveBeenCalled();
 
         rerender({...base, target: 'anna', inviteCode: 'C0DE'});
@@ -48,6 +52,7 @@ describe('useDirectChallenge', () => {
     it('cancel on the card withdraws exactly the sent invitation', async () => {
         const {result, rerender, calls, base, delivered} = setup();
         rerender({...base, target: 'anna'});
+        act(() => result.current.confirmAsk());
         rerender({...base, target: 'anna', inviteCode: 'C0DE'});
         await delivered();
         act(() => result.current.withdrawSent());
@@ -58,6 +63,7 @@ describe('useDirectChallenge', () => {
     it('an invitation withdrawn while its challenge is on the way brings no card back', async () => {
         const {result, rerender, calls, base, delivered} = setup();
         rerender({...base, target: 'anna'});
+        act(() => result.current.confirmAsk());
         rerender({...base, target: 'anna', inviteCode: 'C0DE'});
         act(() => result.current.withdrawInvite());               // "Cancel" in the panel before the server answered
         expect(calls.cancelInvite).toHaveBeenCalledWith();
@@ -69,8 +75,28 @@ describe('useDirectChallenge', () => {
         const failure = new Error('offline');
         const {result, rerender, calls, base} = setup({send: vi.fn(() => Promise.reject(failure))});
         rerender({...base, target: 'anna'});
+        act(() => result.current.confirmAsk());
         await act(async () => rerender({...base, target: 'anna', inviteCode: 'C0DE'}));
         expect(calls.onFailure).toHaveBeenCalledWith(failure);
         expect(result.current.sent).toBeNull();
+    });
+
+    it('"Cancel" in the window sends nothing, and a later invitation is not sent to her', () => {
+        const {result, rerender, calls, base} = setup();
+        rerender({...base, target: 'anna'});
+        act(() => result.current.dismissAsk());
+        expect(result.current.asking).toBeNull();
+        rerender({...base, target: 'anna', inviteCode: 'C0DE'});
+        expect(calls.createInvite).not.toHaveBeenCalled();
+        expect(calls.send).not.toHaveBeenCalled();
+    });
+
+    it('a game that begins while the window is open closes it, and a late "Send" creates nothing', () => {
+        const {result, rerender, calls, base} = setup();
+        rerender({...base, target: 'anna'});
+        rerender({...base, target: 'anna', boardFree: false});
+        expect(result.current.asking).toBeNull();
+        act(() => result.current.confirmAsk());
+        expect(calls.createInvite).not.toHaveBeenCalled();
     });
 });

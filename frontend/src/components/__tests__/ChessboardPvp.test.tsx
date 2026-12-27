@@ -4,11 +4,12 @@
 // after the game ended sends nothing (task 39.68).
 
 import {Profiler} from 'react';
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi, type Mock} from 'vitest';
 import Chessboard from '../Chessboard';
 import {gameSocket} from '../../services/gameSocket';
+import {soundEngine} from '../../services/soundEngine';
 import {emitSocketEvent, mockFetchRouter} from '../../test/mocks';
 import {setLanguage} from '../../i18n';
 import {setToken} from '../../services/authToken';
@@ -809,8 +810,8 @@ describe('spectator mode from the "View" page (16.3)', () => {
     });
 });
 
-describe('a direct challenge from the profile (17.1)', () => {
-    it('the board creates an invitation and sends it to the opponent by a notification', async () => {
+describe('a direct challenge from the profile (17.1, 44.14)', () => {
+    it('the window asks the terms first, then the board creates the invitation with them and sends it', async () => {
         const fetchMock = mockFetchRouter({
             '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
             '/profile/matchmaking/queue': () => [],
@@ -826,13 +827,24 @@ describe('a direct challenge from the profile (17.1)', () => {
             </MemoryRouter>,
         );
         await act(async () => undefined);
-        expect(sendMock).toHaveBeenCalledWith('create_invite', expect.objectContaining({color_pref: expect.any(String)}));
+        // Task 44.14: nothing goes out before the player chose the terms in the window.
+        const dialog = await screen.findByTestId('challenge-dialog');
+        expect(dialog).toHaveTextContent('Challenge magnus');
+        expect(sendMock).not.toHaveBeenCalledWith('create_invite', expect.anything());
+        fireEvent.click(within(dialog).getByTestId('time-control-rapid-10+0'));
+        fireEvent.click(within(within(dialog).getByTestId('challenge-rated')).getByRole('radio', {name: 'Casual'}));
+        fireEvent.click(within(within(dialog).getByTestId('challenge-color')).getByRole('radio', {name: /Black/}));
+        await act(async () => { fireEvent.click(within(dialog).getByTestId('challenge-send')); });
+        expect(screen.queryByTestId('challenge-dialog')).toBeNull();
+        expect(sendMock).toHaveBeenCalledWith('create_invite', expect.objectContaining({
+            base_time_ms: 600_000, increment_ms: 0, color_pref: 'black', rated: false,
+        }));
         await emitAct('invite_created', {code: 'abc12345'});
-        // "Your challenge": who challenges whom and on what terms (the default control, rated).
+        // "Your challenge": who challenges whom and on the terms chosen in the window.
         const card = await screen.findByTestId('own-challenge');
         expect(card).toHaveTextContent('TestPlayer');
         expect(card).toHaveTextContent('magnus');
-        expect(screen.getByTestId('own-challenge-terms')).toHaveTextContent('3 min + 2 sec/move · Blitz · Rated');
+        expect(screen.getByTestId('own-challenge-terms')).toHaveTextContent(/10 min.*Rapid.*Casual/);
         const calls = () => (fetchMock as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls;
         const call = calls().find(([url]) => String(url).includes('/social/challenge/magnus'))!;
         expect(JSON.parse(String(call[1].body))).toEqual({code: 'abc12345'});
@@ -843,6 +855,54 @@ describe('a direct challenge from the profile (17.1)', () => {
         const cancel = calls().find(([url]) => String(url).includes('/profile/matchmaking/invite/abc12345/cancel'));
         expect(cancel?.[1].method).toBe('POST');
         expect(screen.queryByTestId('own-challenge')).toBeNull();
+    });
+
+    it('"Cancel" in the window sends no invitation and no challenge', async () => {
+        const fetchMock = mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        render(
+            <MemoryRouter initialEntries={[{pathname: '/', state: {challenge: 'magnus'}}]}>
+                <Chessboard/>
+            </MemoryRouter>,
+        );
+        const dialog = await screen.findByTestId('challenge-dialog');
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', {name: 'Cancel'})); });
+        expect(screen.queryByTestId('challenge-dialog')).toBeNull();
+        expect(sendMock).not.toHaveBeenCalledWith('create_invite', expect.anything());
+        const calls = (fetchMock as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls;
+        expect(calls.some(([url]) => String(url).includes('/social/challenge/'))).toBe(false);
+    });
+});
+
+describe('"your game has started" in a hidden tab (task 44.15)', () => {
+    afterEach(() => {
+        Reflect.deleteProperty(document, 'hidden');
+        document.dispatchEvent(new Event('visibilitychange'));   // the tab is shown: the title stops blinking
+    });
+
+    it('a game that starts while the tab is hidden plays the louder signal and blinks the title, not the quiet chime', async () => {
+        Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        const play = soundEngine.play as unknown as Mock;
+        play.mockClear();
+        await emitAct('match_found', MATCH);
+        expect(play).toHaveBeenCalledWith('your_game');
+        expect(play).not.toHaveBeenCalledWith('start');
+        expect(document.title).toBe('Your game has started');
+    });
+
+    it('a visible tab keeps the ordinary start sound', async () => {
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        const play = soundEngine.play as unknown as Mock;
+        play.mockClear();
+        await emitAct('match_found', MATCH);
+        expect(play).toHaveBeenCalledWith('start');
+        expect(play).not.toHaveBeenCalledWith('your_game');
     });
 });
 
