@@ -121,6 +121,31 @@ async def test_only_a_repeated_short_game_of_a_pair_scores_nothing(db_session, t
     assert (winner.wins, winner.streak, winner.games) == (2, 1, 3)
 
 
+@pytest.mark.parametrize("earlier_ending, honest_win_counts", [
+    ("abandoned", True), ("fair_play", True), ("resignation", False), (None, False),
+])
+async def test_an_earlier_short_game_that_always_counts_does_not_void_the_next(
+        db_session, test_user_1, test_user_2, earlier_ending, honest_win_counts):
+    """Task 39.211: the pair's earlier short game ended by an abandoned game or a fair-play decision - its win stands
+    (SHORT_WIN_ALWAYS_COUNTS), and it no longer voids the pair's next honest short win as a "repeat". The ending is the
+    game row's termination, as finish_game writes it; an old row without one keeps the rule as it was."""
+    now = datetime.now(UTC)
+    item = blitz(now, started=timedelta(minutes=5), left=timedelta(minutes=50))
+    db_session.add(item)
+    await db_session.commit()
+    for user in (test_user_1, test_user_2):
+        await arena.join(db_session, item, user)
+    earlier = await _game(db_session, item, test_user_1, test_user_2)
+    (await db_session.get(Game, earlier)).termination = earlier_ending
+    await db_session.flush()
+    await arena.on_game_finished(db_session, earlier, "1-0", termination=earlier_ending, plies=4)
+    honest = await _game(db_session, item, test_user_2, test_user_1)
+    await arena.on_game_finished(db_session, honest, "1-0", termination="resignation", plies=6)
+    await db_session.commit()
+    row = await db_session.scalar(select(ArenaGame).where(ArenaGame.game_id == honest))
+    assert (row.white_points > 0) is honest_win_counts
+
+
 def test_the_short_game_rule():
     short = arena.MIN_DECISIVE_PLIES - 1
     assert not arena.short_game_voided("1-0", short, "resignation", None, pair_had_short_game=False)
