@@ -9,6 +9,7 @@ import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi, type Mock} from 'vitest';
 import Chessboard from '../Chessboard';
 import {gameSocket} from '../../services/gameSocket';
+import {soundEngine} from '../../services/soundEngine';
 import {emitSocketEvent, mockFetchRouter} from '../../test/mocks';
 import {setLanguage} from '../../i18n';
 import {setToken} from '../../services/authToken';
@@ -843,6 +844,33 @@ describe('a direct challenge from the profile (17.1)', () => {
         const cancel = calls().find(([url]) => String(url).includes('/profile/matchmaking/invite/abc12345/cancel'));
         expect(cancel?.[1].method).toBe('POST');
         expect(screen.queryByTestId('own-challenge')).toBeNull();
+    });
+});
+
+describe('"your game has started" in a hidden tab (task 44.15)', () => {
+    afterEach(() => {
+        Reflect.deleteProperty(document, 'hidden');
+        document.dispatchEvent(new Event('visibilitychange'));   // the tab is shown: the title stops blinking
+    });
+
+    it('a game that starts while the tab is hidden plays the louder signal and blinks the title, not the quiet chime', async () => {
+        Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        const play = soundEngine.play as unknown as Mock;
+        play.mockClear();
+        await emitAct('match_found', MATCH);
+        expect(play).toHaveBeenCalledWith('your_game');
+        expect(play).not.toHaveBeenCalledWith('start');
+        expect(document.title).toBe('Your game has started');
+    });
+
+    it('a visible tab keeps the ordinary start sound', async () => {
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        const play = soundEngine.play as unknown as Mock;
+        play.mockClear();
+        await emitAct('match_found', MATCH);
+        expect(play).toHaveBeenCalledWith('start');
+        expect(play).not.toHaveBeenCalledWith('your_game');
     });
 });
 

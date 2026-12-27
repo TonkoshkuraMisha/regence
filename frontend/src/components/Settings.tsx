@@ -36,6 +36,7 @@ import {gameSocket, withSessionsRevoked} from '../services/gameSocket';
 import {useBoardLook} from '../hooks/useBoardLook';
 import {useSoundToggle} from '../hooks/useSoundToggle';
 import {soundEngine} from '../services/soundEngine';
+import {gameStartAlertEnabled, setGameStartAlert} from '../services/gameStartAlert';
 import {useI18n} from '../i18n';
 import {MIN_PASSWORD_LENGTH} from '../config/passwordRules';
 import {renderUiMessage} from '../i18n';
@@ -108,6 +109,12 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
         setAnalysisAppearance(preset?.board ?? null, preset?.pieces ?? null);
     };
     const {muted: isMuted, toggle: toggleSound} = useSoundToggle();
+    // "Your game has started" in a hidden tab (44.15): on by default, kept in this browser.
+    const [startAlert, setStartAlertState] = useState(gameStartAlertEnabled);
+    const toggleStartAlert = () => {
+        setGameStartAlert(!startAlert);
+        setStartAlertState(!startAlert);
+    };
     // Board settings (task 18.4).
     const boardPrefs = useBoardPrefs();
     // Unlockable appearance (task 18.4): a locked one is shown with a lock and a condition, it cannot be chosen.
@@ -573,6 +580,14 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         </button>
                     ))}
                 </div>
+                <label className="flex items-start gap-2 mt-3 text-sm text-boxwood-light cursor-pointer" title={t('gameStartAlert.settingHint')}>
+                    <input type="checkbox" checked={startAlert} onChange={toggleStartAlert} data-testid="game-start-alert"
+                           className="mt-0.5 accent-amber-600"/>
+                    <span>
+                        {t('gameStartAlert.setting')}
+                        <span className="block text-xs text-boxwood/70">{t('gameStartAlert.settingHint')}</span>
+                    </span>
+                </label>
             </section>
 
             {token ? (

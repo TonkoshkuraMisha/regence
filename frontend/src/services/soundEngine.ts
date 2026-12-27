@@ -18,6 +18,7 @@ export type SoundEventType =
     | 'premove'
     | 'illegal'
     | 'start'
+    | 'your_game'
     | 'victory'
     | 'defeat'
     | 'draw'
@@ -324,6 +325,16 @@ class SoundEngine {
                 this.playTone(440.0, 0.12, 0, 'triangle', 0.12);
                 this.playTone(554.37, 0.14, 0.09, 'triangle', 0.13);
                 this.playTone(659.25, 0.26, 0.18, 'sine', 0.15);
+                break;
+
+            case 'your_game':
+                // "Your game has started" in a hidden tab (task 44.15): louder and longer than 'start', a rising call
+                // played twice, so it is heard from another program.
+                [0, 0.5].forEach((at) => {
+                    this.playTone(659.25, 0.14, at, 'triangle', 0.3);
+                    this.playTone(880.0, 0.14, at + 0.12, 'triangle', 0.32);
+                    this.playTone(1318.5, 0.26, at + 0.24, 'sine', 0.3);
+                });
                 break;
 
             case 'chat':
