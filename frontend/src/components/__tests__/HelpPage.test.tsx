@@ -11,8 +11,8 @@ describe('help page', () => {
     it('shows the eight questions and the rule links', () => {
         render(<MemoryRouter><HelpPage/></MemoryRouter>);
         const page = screen.getByTestId('help-page');
-        expect(page.querySelectorAll('section')).toHaveLength(8);
-        expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/rules', '/terms', '/privacy', '/accessibility']);
+        expect(page.querySelectorAll('section')).toHaveLength(9); // eight answers and who runs the site (task 49.1)
+        expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['mailto:support@regence.club', '/rules', '/terms', '/privacy', '/accessibility']);
         expect(page.textContent).toContain('Forgot your password?');
         expect(page.textContent).not.toMatch(/help\.q\d/);
     });

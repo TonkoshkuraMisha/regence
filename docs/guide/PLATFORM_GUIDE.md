@@ -604,5 +604,7 @@ support. The link sets a new code; kid mode stays on.
 - **Report a problem** - from the menu, on any page.
 - **Rules** (`/rules`), **Terms of use** (`/terms`), **Privacy** (`/privacy`), **Moderation transparency**
   (`/transparency`), **About and licences** (`/about`).
+- **Who runs regence** - the terms, the privacy summary and the help page end with it: a non-commercial personal project
+  of a private individual in Ukraine; questions, complaints, privacy requests and notices go to `support@regence.club`.
 - **Open data** - the transparency page lists the read-only open API and links to its OpenAPI 3 description
   (`/api/v1/public/openapi.json`), which code generators and API tools read as is.
