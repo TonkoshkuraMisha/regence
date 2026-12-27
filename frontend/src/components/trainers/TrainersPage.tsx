@@ -47,12 +47,14 @@ import type {ClassicGame} from '../../content/classics';
 /** Number of levels in the picker (1-10); placement, knight-tour and coordinates trainers have their own list. */
 const LEVELS = 10;
 /**
- * Trainers whose game is played on the main board, as a game is (task 48.40): one PuzzleBoard a game (the memory
- * trainers show the original beside it as a diagram). The coordinate, placement and blind trainers draw boards of
- * their own (other sizes, an empty board of coordinates to click), so they keep the page for now.
+ * Trainers whose game is played on the main board, as a game is (task 48.40): one board a game (the memory trainers show
+ * the original beside it as a diagram; the coordinate and placement trainers put their own board of buttons at the main
+ * board's side; the blind trainers keep the board in place, empty while the moves are read). "Light or dark" has no
+ * board, so it keeps the page.
  */
 const MAIN_BOARD_TRAINERS: ReadonlySet<string> = new Set(['double_strike', 'tail', 'structure_quiz', 'plan_quiz', 'miniatures',
-    'position_plan', 'quiet_path', 'knight_route', 'memory_position', 'memory_game']);
+    'position_plan', 'quiet_path', 'knight_route', 'memory_position', 'memory_game', 'coord_find', 'coord_name',
+    'coord_diagonal', 'board_placement', 'knight_tour', 'blind_move', 'blind_where']);
 
 /** Whether the trainer's running game plays on the main board: the set above and every calculation trainer. */
 function playsOnMainBoard(id: string): boolean {

@@ -1205,10 +1205,11 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   names its players, `players`) and the page's panels - the diagnostic exam, every puzzle mode with defence and drills,
   the lessons, basics, the mating course and its check, master games, endgames and mating technique, "guess the move",
   the trainers of `MAIN_BOARD_TRAINERS` in `trainers/TrainersPage.tsx` (one board a game; the memory trainers show the
-  original as a diagram), the mini-games and their rooms, the repertoire's tree and drills, the tools' board and
-  editor, the study room and the Chess960 archive. A page hosting several games gives the top of the left column once
-  (`MainBoardColumn`). Still on their own layout: the game viewer (own board with the evaluation bar), the coordinate,
-  placement and blind trainers (boards of their own). While mounted the shell takes the window's height
+  original as a diagram; the coordinate, placement and blind trainers put their own board of buttons, `CoordBoard` or
+  the N×N grid, at the main board's side), the mini-games and their rooms, the repertoire's tree and drills, the tools'
+  board and editor, the study room and the Chess960 archive. A page hosting several games gives the top of the left
+  column once (`MainBoardColumn`). Still on its own layout: the game viewer (own board with the evaluation bar); "light
+  or dark" has no board. While mounted the shell takes the window's height
   (`nav/singleScreen.ts`, also the fixed board routes), and the
   bot catalog with the bots' memory of the player is `chessboard/hooks/useBotDirectory.ts` (task 48.13); the
   layout e2e checks it (`board-cut`). Within that room every board, the position diagrams too, lays out the largest grid

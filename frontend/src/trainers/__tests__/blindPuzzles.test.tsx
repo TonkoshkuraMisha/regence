@@ -1,6 +1,6 @@
 // Blindfold puzzles and "Where is the piece?" (task 19.6): on real classic games — the tasks are correct; a whole game.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {Chess} from 'chess.js';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {loadAllClassics} from '../../content/classics';
@@ -49,7 +49,10 @@ describe('game', () => {
         for (let i = 0; i < 5; i++) await act(async () => Promise.resolve());
         for (let round = 0; round < 5; round++) {
             const task = blindTask(games, 2, 4, round)!;
+            // One main board through every phase (task 48.40): the position, then the empty board of coordinates.
+            expect(within(screen.getByTestId('board-column')).getByTestId('puzzle-board')).toBeInTheDocument();
             fireEvent.click(screen.getByTestId('blind-ready'));
+            expect(within(screen.getByTestId('board-column')).getByTestId('coord-board')).toBeInTheDocument();
             for (let step = 0; step < 3; step++) {
                 await act(async () => {
                     vi.advanceTimersByTime(1400);

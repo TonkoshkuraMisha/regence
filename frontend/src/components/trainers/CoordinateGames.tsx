@@ -3,6 +3,8 @@
 // by touch, no pieces; for Black the board is flipped; the edge coordinates can be hidden. A click flashes its square green
 // or red with a tick or a cross on it (task 49.6: not by colour alone; VERDICT_GLYPH of ui/AnswerMark).
 // Data: questions and rules - trainers/coordinates.ts (pure functions by seed); colours - the board theme from config/boardAppearance.ts.
+// Layout: the trainers with a board are played on the main board (board/MainBoardLayout.tsx, task 48.40): the board at the
+// game's side, the question, the clock, the score and the answers on the right; "light or dark" has no board and keeps the page.
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useI18n} from '../../i18n';
@@ -16,6 +18,7 @@ import {SQUARE_DOT_CLASS} from '../ui/squareMarks';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 import {VERDICT_GLYPH} from '../ui/AnswerMark';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 
 /** The board's border (border-2), CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
 const COORD_BOARD_BORDER_PX = 2;
@@ -28,9 +31,13 @@ interface Props {
     onFinish: (score: number, mistakes: number) => void;
 }
 
-/** A simple 8×8 board of buttons: the bottom side and labels - by options, highlight - the highlighted square, marks - correct/wrong marks. BlindGames uses it too. */
-export function CoordBoard({options, highlight, marks, onSquare}: {
+/**
+ * A simple 8×8 board of buttons: the bottom side and labels - by options, highlight - the highlighted square, marks - correct/wrong
+ * marks. BlindGames uses it too. With sidePx it is the main board (task 48.40): that side, not its column's width up to 420 px.
+ */
+export function CoordBoard({options, highlight, marks, onSquare, sidePx}: {
     options: CoordOptions; highlight?: string | null; marks?: Record<string, 'good' | 'bad'>; onSquare?: (square: string) => void;
+    sidePx?: number;
 }) {
     const theme = boardThemeOf(getSavedBoardThemeKey());
     const ranks = options.side === 'white' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
@@ -40,11 +47,13 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
     const [heightFit, boardRef] = useBoardHeightFit();
     const devicePixelRatio = useDevicePixelRatio();
     const [roomRef, roomPx] = useBoardRoom();
-    const squares = roomPx === null ? null : squareGridIn(roomPx, devicePixelRatio, COORD_BOARD_BORDER_PX);
+    const room = sidePx ?? roomPx;
+    const squares = room === null ? null : squareGridIn(room, devicePixelRatio, COORD_BOARD_BORDER_PX);
     return (
         <div ref={roomRef}
-             style={heightFit === null ? BOARD_ROOM_STYLE : {...BOARD_ROOM_STYLE, maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
-             className="w-full max-w-[420px]">
+             style={heightFit === null || sidePx !== undefined ? BOARD_ROOM_STYLE
+                 : {...BOARD_ROOM_STYLE, maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
+             className={sidePx === undefined ? 'w-full max-w-[420px]' : 'w-full'}>
         <div ref={boardRef}
              style={squares ? framedSquaresStyle(squares) : undefined}
              className={`grid grid-cols-8 grid-rows-8 rounded overflow-hidden border-2 border-black/60 select-none ${squares ? '' : 'w-full aspect-square'}`}
@@ -123,14 +132,18 @@ export function CoordinateGame({trainer, level, seed, onFinish}: Props) {
             : trainer === 'coord_color' ? t('trainers.coord.colorPrompt', {square: question.square})
                 : t('trainers.coord.diagonalPrompt', {square: question.square});
 
-    return (
-        <div className="flex flex-col gap-3 items-start" data-testid="coord-game">
-            <ReservedSlot lines={2.5} className="flex flex-wrap items-baseline gap-4">
-                <span className="text-3xl font-bold text-amber-200" data-testid="coord-prompt">{prompt}</span>
-                <span className="font-mono text-lg" data-testid="coord-left">{t('trainers.coord.left', {seconds: left})}</span>
-                <span className="text-emerald-300" data-testid="coord-score">{t('trainers.coord.score', {score, mistakes})}</span>
-            </ReservedSlot>
-            {trainer === 'coord_color' ? (
+    const status = (
+        <ReservedSlot lines={2.5} className="flex flex-wrap items-baseline gap-4">
+            <span className="text-3xl font-bold text-amber-200" data-testid="coord-prompt">{prompt}</span>
+            <span className="font-mono text-lg" data-testid="coord-left">{t('trainers.coord.left', {seconds: left})}</span>
+            <span className="text-emerald-300" data-testid="coord-score">{t('trainers.coord.score', {score, mistakes})}</span>
+        </ReservedSlot>
+    );
+
+    if (trainer === 'coord_color') {
+        return (
+            <div className="flex flex-col gap-3 items-start" data-testid="coord-game">
+                {status}
                 <div className="flex gap-3">
                     {(['light', 'dark'] as const).map((color) => (
                         <button key={color} type="button" data-testid={`coord-${color}`} onClick={() => answer(color)}
@@ -139,12 +152,24 @@ export function CoordinateGame({trainer, level, seed, onFinish}: Props) {
                         </button>
                     ))}
                 </div>
-            ) : (
-                <div className="flex flex-col sm:flex-row gap-4 items-start w-full">
-                    <CoordBoard options={options}
-                                highlight={trainer === 'coord_name' || trainer === 'coord_diagonal' ? question.square : null}
-                                marks={flash ? {[flash.square]: flash.good ? 'good' : 'bad'} : undefined}
-                                onSquare={trainer === 'coord_find' ? (square) => answer(square) : undefined}/>
+            </div>
+        );
+    }
+
+    return (
+        <MainBoardLayout
+            testId="coord-game"
+            orientation={options.side}
+            board={(sidePx) => (
+                <CoordBoard options={options} sidePx={sidePx}
+                            highlight={trainer === 'coord_name' || trainer === 'coord_diagonal' ? question.square : null}
+                            marks={flash ? {[flash.square]: flash.good ? 'good' : 'bad'} : undefined}
+                            onSquare={trainer === 'coord_find' ? (square) => answer(square) : undefined}/>
+            )}
+            left={null}
+            right={(
+                <div className="flex flex-col gap-3">
+                    {status}
                     {question.options.length > 0 && (
                         <div className="grid grid-cols-2 gap-2">
                             {question.options.map((option) => (
@@ -157,7 +182,7 @@ export function CoordinateGame({trainer, level, seed, onFinish}: Props) {
                     )}
                 </div>
             )}
-        </div>
+        />
     );
 }
 

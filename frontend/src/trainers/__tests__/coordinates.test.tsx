@@ -1,6 +1,6 @@
 // Coordinate trainers (task 19.2): square colour, diagonals, seeded questions, settings encoding, a timed game.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {
     ALL_SQUARES, COORD_TRAINERS, coordQuestion, isCorrect, levelToOptions, optionsToLevel, sameDiagonal, squareColor,
@@ -87,6 +87,16 @@ describe('coordinates: game', () => {
         expect(screen.getByTestId('coord-board').textContent).toBe('');   // level 3: without coordinates
         fireEvent.click(screen.getByTestId(`coord-option-${name.answer}`));
         expect(screen.getByTestId('coord-score')).toHaveTextContent('Right: 1');
+    });
+
+    it('a trainer with a board plays on the main board; "light or dark" has no board and keeps the page (task 48.40)', () => {
+        const {unmount} = render(<CoordinateGame trainer="coord_find" level={1} seed={7} onFinish={vi.fn()}/>);
+        expect(within(screen.getByTestId('board-column')).getByTestId('coord-board')).toBeInTheDocument();
+        expect(within(screen.getByTestId('main-board-right')).getByTestId('coord-prompt')).toBeInTheDocument();
+        unmount();
+        render(<CoordinateGame trainer="coord_color" level={1} seed={3} onFinish={vi.fn()}/>);
+        expect(screen.queryByTestId('board-column')).toBeNull();
+        expect(screen.getByTestId('coord-prompt')).toBeInTheDocument();
     });
 
     it('for Black the board is flipped', () => {
