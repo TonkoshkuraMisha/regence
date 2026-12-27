@@ -192,6 +192,7 @@ AREAS: dict[str, tuple[str, list[str], list[str]]] = {
         "src/services/cbh_reader.py", "src/services/structure_quiz.py", "src/services/miniatures.py",
         "src/services/repertoire*.py", "src/services/course_progress.py", "src/services/mate_course.py",
         "src/services/level_exam.py", "src/services/opening*.py", "src/services/position_index.py",
+        "src/services/people_stats*.py",
         "src/services/collections.py", "src/services/guess*.py", "src/services/game_import*.py",
         "src/services/pgn_normalize.py", "src/services/endgame_review*.py", "src/api/learn.py", "src/api/library.py",
         "src/api/repertoire.py",
