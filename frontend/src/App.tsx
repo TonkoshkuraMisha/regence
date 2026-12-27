@@ -12,8 +12,8 @@ import {Routes, Route, useNavigate, Link, useLocation, Navigate, useParams} from
 import Chessboard from './components/Chessboard';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {MaintenanceBanner} from './components/MaintenanceBanner';
-import {OAUTH_ERROR_PARAM, OAUTH_LINKED_PARAM, OAUTH_PROVIDER_PARAM, OAUTH_SIGNUP_PARAM, PROVIDER_NAMES, parseProvider} from './services/oauth';
-import type {SignInProvider} from './services/oauth';
+import {OAUTH_ERROR_PARAM, OAUTH_LINKED_PARAM, OAUTH_PROVIDER_PARAM, OAUTH_SIGNUP_PARAM, PROVIDER_NAMES, parseProvider} from './services/oauthParams';
+import type {SignInProvider} from './services/oauthParams';
 import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
 import {PageErrorBoundary} from './components/PageErrorBoundary';
