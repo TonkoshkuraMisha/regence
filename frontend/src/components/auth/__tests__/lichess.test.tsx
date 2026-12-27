@@ -128,7 +128,7 @@ describe('the Lichess sign-up', () => {
         render(<GoogleSignupModal token={"t".repeat(20)} provider="lichess" inviteOnly={false} onDone={onDone} onClose={() => undefined}/>);
         expect(await screen.findByDisplayValue('knightrider')).toBeInTheDocument();
         expect(calls[0].url).toContain('/auth/oauth/lichess/signup/');
-        expect(screen.getByTestId('signup-import-note')).toHaveTextContent('Your recent Lichess games will come here');
+        expect(screen.getByTestId('signup-import-note')).toHaveTextContent('Your recent Lichess games will be imported');
         fireEvent.click(screen.getByTestId('auth-age-adult'));
         fireEvent.click(screen.getByTestId('auth-terms'));
         await act(async () => {

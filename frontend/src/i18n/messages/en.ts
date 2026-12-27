@@ -275,7 +275,7 @@ export const en = {
             notLinked: 'Link your Lichess account to sign in with it here.',
             link: 'Link Lichess',
             unlink: 'Unlink Lichess',
-            importNote: 'Your recent Lichess games will come here for the mentor’s review and your own puzzles; turn it off on the import page.',
+            importNote: 'Your recent Lichess games will be imported for review; turn it off on the import page.',
         },
         acceptTermsLead: 'I accept the',
         ageLabel: 'Age',
