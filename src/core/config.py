@@ -155,6 +155,16 @@ class Settings(BaseSettings):
     # The open evaluation base (task 54.3, src/services/eval_store.py): the path of the file scripts/build_eval_store.py
     # builds from the open lichess evaluation dump. Empty - off: the mentor asks the engine for every position.
     EVAL_STORE_PATH: str = ""
+    # The monthly refresh of the Lichess dumps (task 54.8, src/services/data_refresh.py, the data-refresh service): where
+    # the dumps come from, where they are downloaded (and the state file kept), where the evaluation base is rebuilt
+    # (the file EVAL_STORE_PATH names, seen from that service), which sources are refreshed, how often the checksum list
+    # is read, and where a failure is posted (empty - only the log).
+    LICHESS_DATA_URL: str = "https://database.lichess.org"
+    DATA_REFRESH_DIR: str = "/srv/lichess"
+    DATA_REFRESH_EVAL_OUTPUT: str = "/srv/evals/evals.bin"
+    DATA_REFRESH_SOURCES: str = "puzzles,evals"
+    DATA_REFRESH_CHECK_HOURS: int = 24
+    DATA_REFRESH_ALERT_WEBHOOK_URL: str = ""
     # Continuation of the Celery settings: the broker connection timeout and the pause during which, after a broker failure,
     # we do not even try to queue new tasks.
     CELERY_BROKER_CONNECT_TIMEOUT_S: float = 1.0
@@ -181,6 +191,13 @@ class Settings(BaseSettings):
     GOOGLE_OAUTH_CLIENT_ID: str = ""
     GOOGLE_OAUTH_CLIENT_SECRET: str = ""
     GOOGLE_OAUTH_REDIRECT_URI: str = ""
+    # Sign-in with Lichess (task 55.2, src/services/lichess_oauth.py): off by default - the routes answer oauth_off and
+    # the button is hidden. Lichess needs no registered client and no secret: the client id is any stable name of ours.
+    # LICHESS_OAUTH_URL is lichess.org; tests and development may point it at a fake. The redirect address is
+    # PUBLIC_BASE_URL + /api/v1/auth/oauth/lichess/callback.
+    LICHESS_OAUTH_ENABLED: bool = False
+    LICHESS_OAUTH_CLIENT_ID: str = "regence"
+    LICHESS_OAUTH_URL: str = "https://lichess.org"
     # Bot protection of the sign-up (task 41.2, src/services/turnstile.py): the Cloudflare Turnstile widget's site key
     # (public, sent to the page) and secret key. Both empty - off.
     TURNSTILE_SITE_KEY: str = ""

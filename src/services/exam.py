@@ -24,10 +24,11 @@ row, the totals take the latest per section). The engine is not used. Routes are
 
 import math
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import chess
-from sqlalchemy import func, select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainValueError
@@ -91,11 +92,7 @@ async def build(db: AsyncSession, section: str, rng: random.Random | None = None
     codes = themes_of(section)
     chosen: list[Puzzle] = []
     for target in targets(ENDGAME_QUESTIONS if section == ENDGAME else QUESTIONS):
-        near = (await db.execute(
-            select(Puzzle).join(PuzzleTheme, PuzzleTheme.puzzle_id == Puzzle.id)
-            .where(PuzzleTheme.theme.in_(codes), Puzzle.id.not_in([p.id for p in chosen] or [0]))
-            .order_by(func.abs(Puzzle.rating - target), Puzzle.id).limit(NEAREST)
-        )).scalars().unique().all()
+        near = await _nearest(db, codes, target, [p.id for p in chosen])
         if near:
             chosen.append(rng.choice(near))
     if not chosen:
@@ -103,6 +100,25 @@ async def build(db: AsyncSession, section: str, rng: random.Random | None = None
     chosen.sort(key=lambda p: p.rating)
     return [{"id": p.id, "fen": question_position(p).fen(), "color": "white" if question_position(p).turn else "black",
              "previous_move": p.moves.split()[0]} for p in chosen]
+
+
+async def _nearest(db: AsyncSession, codes: Sequence[str], target: int, taken: list[int]) -> list[Puzzle]:
+    """
+    The NEAREST section puzzles by rating to ``target``. Two walks of the rating index - up from the target and down from
+    it - then the closest of the two short lists (cold audit 27.12, task 39.196): ordering a whole section by
+    abs(rating - target) sorted every puzzle of its themes on every question, which the full open database would not
+    hold.
+    """
+    def walk(above: bool) -> Select[tuple[Puzzle]]:
+        side = Puzzle.rating >= target if above else Puzzle.rating < target
+        order = (Puzzle.rating.asc() if above else Puzzle.rating.desc(), Puzzle.id)
+        return (select(Puzzle).where(side, Puzzle.id.not_in(taken or [0]),
+                                     Puzzle.id.in_(select(PuzzleTheme.puzzle_id).where(PuzzleTheme.theme.in_(codes))))
+                .order_by(*order).limit(NEAREST))
+
+    candidates = [*(await db.execute(walk(True))).scalars().all(), *(await db.execute(walk(False))).scalars().all()]
+    candidates.sort(key=lambda p: (abs(p.rating - target), p.id))
+    return candidates[:NEAREST]
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,8 @@ position matches by the placement of its pieces, whatever its side, castling, en
 guarded route reads its position or is a whole-game route.
 """
 
+import typing
+
 import chess
 import pytest
 
@@ -19,6 +21,8 @@ from src.models.correspondence import CorrespondenceGame, Simul
 from src.models.user import User
 from src.services import correspondence
 from src.services.engine_position_guard import (
+    API,
+    MAX_GUARD_MOVES,
     POSITIONS_OF_ROUTE,
     WHOLE_GAME_ROUTES,
     key_of_fen,
@@ -182,3 +186,59 @@ async def test_a_simul_board_counts_like_a_correspondence_game(db_session, test_
                                       moves=" ".join(LINE), fen=AFTER_E4_E5, simul_id=simul.id))
     await db_session.commit()
     assert await correspondence.active_positions(db_session, test_user_1.id) == [AFTER_E4_E5]
+
+
+# --- cold audit 27.12, task 39.201 ------------------------------------------------------------------------------------
+
+def test_a_move_list_longer_than_any_route_accepts_is_not_replayed(monkeypatch):
+    pushed: list[str] = []
+    real_push = chess.Board.push_uci
+    monkeypatch.setattr(chess.Board, "push_uci", lambda board, uci: pushed.append(uci) or real_push(board, uci))
+    too_long = ["e2e4", "e7e5"] + ["g1f3", "b8c6", "f3g1", "c6b8"] * (MAX_GUARD_MOVES // 4)
+    assert request_position_keys(f"{API}/analysis/opening-explorer", {"moves": too_long}) == set()
+    assert pushed == []
+
+
+def test_the_guards_bound_covers_every_guarded_routes_move_list():
+    """A route accepting more moves than the guard replays would let a long list past the guard (task 39.201)."""
+    from annotated_types import MaxLen
+
+    checked = 0
+    for path, route, _outer in _routes(app.routes):
+        if path not in POSITIONS_OF_ROUTE:
+            continue
+        for param in route.dependant.body_params:
+            field = getattr(param.field_info.annotation, "model_fields", {}).get("moves")
+            if field is None or typing.get_origin(field.annotation) is not list:  # find-mate's moves is a depth
+                continue
+            bound = next((meta.max_length for meta in field.metadata if isinstance(meta, MaxLen)), None)
+            assert bound is not None and bound <= MAX_GUARD_MOVES, path
+            checked += 1
+    assert checked >= 4  # analysis position, opening explorer, two Fischer routes, the repertoire opponent
+
+
+async def test_the_pool_connection_is_free_before_the_replay_waits_for_a_thread(client, corr_game, token_user_1,
+                                                                                 monkeypatch):
+    order: list[str] = []
+    real_end, real_match = fair_play.end_reads, fair_play.positions_match
+
+    async def end(db):
+        order.append("end_reads")
+        await real_end(db)
+
+    def match(*args):
+        order.append("replay")
+        return real_match(*args)
+
+    monkeypatch.setattr(fair_play, "end_reads", end)
+    monkeypatch.setattr(fair_play, "positions_match", match)
+    refused = client.post("/api/v1/analysis/advice", json={"fen": AFTER_E4_E5}, headers=auth(token_user_1))
+    assert refused.json()["detail"]["code"] == LOCKED
+    assert order[:2] == ["end_reads", "replay"]
+@pytest.mark.parametrize("number", ["518", 518.0, " 518"])
+async def test_a_setup_number_sent_another_way_is_still_guarded(client, corr_game, token_user_1, number):
+    """Cold audit 27.12 (task 39.194): the model reads "518" as 518, the standard setup; the guard reads it the same."""
+    body = {"number": number, "moves": LINE}
+    assert request_position_keys(f"{API}/chess960/bot-move", body) == {position_key(chess.Board(AFTER_E4_E5))}
+    refused = client.post("/api/v1/chess960/bot-move", json=body, headers=auth(token_user_1))
+    assert refused.json()["detail"]["code"] == LOCKED

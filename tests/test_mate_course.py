@@ -4,8 +4,9 @@
 import random
 
 import pytest
+from sqlalchemy import delete, select
 
-from src.models.puzzle import Puzzle
+from src.models.puzzle import Puzzle, PuzzleTheme
 from src.services import mate_course
 from src.services.puzzle_import import import_rows
 from src.services.themes import THEMES_BY_CODE
@@ -94,3 +95,54 @@ async def test_exam_mixes_constructions_from_the_harder_half(db_session, back_ra
 
 def test_course_requires_login(client):
     assert client.get(API).status_code == 401
+
+
+def _count_rows(session, monkeypatch) -> list[int]:
+    """Records how many rows each statement of ``session`` returned (each result is frozen, counted and replayed)."""
+    seen: list[int] = []
+    original = session.execute
+
+    async def counting(*args, **kwargs):
+        frozen = (await original(*args, **kwargs)).freeze()
+        seen.append(len(frozen.data))
+        return frozen()
+
+    monkeypatch.setattr(session, "execute", counting)
+    return seen
+
+
+async def test_a_large_theme_is_never_read_whole(db_session, monkeypatch):
+    """
+    Cold audit 27.12 (task 39.196): the full open database puts tens of thousands of puzzles in one pattern. The set is
+    the same as reading the whole theme and picking evenly, yet no statement returns more than the set.
+    """
+    rng = random.Random(7)
+    rows = [_row(f"BIG{i}", rng.randrange(600, 2900)) for i in range(237)]  # repeated ratings included
+    await import_rows(db_session, rows)
+    every = sorted([(p.rating, p.id) for p in (await db_session.execute(
+        select(Puzzle))).scalars()])
+    expected = [every[round(i * (len(every) - 1) / (mate_course.TASKS - 1))][1] for i in range(mate_course.TASKS)]
+    seen = _count_rows(db_session, monkeypatch)
+    assert await mate_course.task_ids(db_session, "back_rank_mate") == expected
+    assert max(seen) <= mate_course.TASKS
+    seen.clear()
+    overview = await mate_course.overview(db_session)
+    assert {c["code"]: c["available"] for c in overview["constructions"]}["back_rank_mate"] == mate_course.TASKS
+    assert max(seen) <= len(mate_course.COURSE)
+
+
+async def test_the_set_is_ranked_once_and_served_from_the_cache(db_session, back_rank, monkeypatch):
+    """Ranking a theme of the full database costs seconds; every course puzzle opens through the set (task 39.196)."""
+    first = await mate_course.task_ids(db_session, "back_rank_mate")
+    seen = _count_rows(db_session, monkeypatch)
+    assert await mate_course.task_ids(db_session, "back_rank_mate") == first
+    assert seen == []  # no statement at all
+
+
+async def test_a_cached_puzzle_that_is_gone_is_ranked_again(db_session, test_user_1, back_rank):
+    ids = await mate_course.task_ids(db_session, "back_rank_mate")
+    await db_session.execute(delete(PuzzleTheme).where(PuzzleTheme.puzzle_id == ids[0]))
+    await db_session.execute(delete(Puzzle).where(Puzzle.id == ids[0]))
+    await db_session.commit()
+    puzzle = await mate_course.start_task(db_session, test_user_1, "back_rank_mate", 0)
+    assert puzzle.id != ids[0] and puzzle.rating == 1100  # the next easiest

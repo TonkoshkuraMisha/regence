@@ -12,7 +12,8 @@ import {Routes, Route, useNavigate, Link, useLocation, Navigate, useParams} from
 import Chessboard from './components/Chessboard';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {MaintenanceBanner} from './components/MaintenanceBanner';
-import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
+import {OAUTH_ERROR_PARAM, OAUTH_LINKED_PARAM, OAUTH_PROVIDER_PARAM, OAUTH_SIGNUP_PARAM, PROVIDER_NAMES, parseProvider} from './services/oauthParams';
+import type {SignInProvider} from './services/oauthParams';
 import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
 import {PageErrorBoundary} from './components/PageErrorBoundary';
@@ -275,7 +276,7 @@ export default function App() {
 
     const [showAuthModal, setShowAuthModal] = useState(false);
     // The return of the Google sign-in (task 23.4): a new player's sign-up token, or the code of a refusal.
-    const [googleSignup, setGoogleSignup] = useState<string | null>(null);
+    const [googleSignup, setGoogleSignup] = useState<{ token: string; provider: SignInProvider } | null>(null);
     const [authNotice, setAuthNotice] = useState<UiMessage | null>(null);
     // Beta programme (task 24.4): "Report a problem" from any page; whether registration is closed comes from the server.
     const [showReport, setShowReport] = useState(false);
@@ -328,20 +329,26 @@ export default function App() {
         };
     }, [inviteCode]);
 
-    // The Google callback returns with ?oauth_signup=<token> (finish the sign-up) or ?oauth_error=<code> (show it in the
-    // sign-in window); the parameter is removed from the address at once.
+    // A provider's callback (Google, Lichess - task 55.2) returns with ?oauth_signup=<token> (finish the sign-up) or
+    // ?oauth_error=<code> (show it in the sign-in window), with ?oauth_provider=<provider> naming it; a link from the
+    // settings returns with ?oauth_linked=<provider> (the settings read the identities again). The parameters are removed
+    // from the address at once.
     useEffect(() => {
         const query = new URLSearchParams(location.search);
         const signup = query.get(OAUTH_SIGNUP_PARAM);
         const failed = query.get(OAUTH_ERROR_PARAM);
-        if (!signup && !failed) return;
-        if (signup) setGoogleSignup(signup);
+        const linked = query.get(OAUTH_LINKED_PARAM);
+        if (!signup && !failed && !linked) return;
+        const provider = parseProvider(query.get(OAUTH_PROVIDER_PARAM));
+        if (signup) setGoogleSignup({token: signup, provider});
         if (failed) {
-            setAuthNotice(serverErrorMessage(failed) ?? uiMessage('common.networkError'));
+            setAuthNotice(serverErrorMessage(failed, {provider: PROVIDER_NAMES[provider]}) ?? uiMessage('common.networkError'));
             setShowAuthModal(true);
         }
         query.delete(OAUTH_SIGNUP_PARAM);
         query.delete(OAUTH_ERROR_PARAM);
+        query.delete(OAUTH_PROVIDER_PARAM);
+        query.delete(OAUTH_LINKED_PARAM);
         const rest = query.toString();
         navigate(location.pathname + (rest ? `?${rest}` : ''), {replace: true});
     }, [location.pathname, location.search, navigate]);
@@ -781,6 +788,7 @@ export default function App() {
                     }}
                     notice={authNotice}
                     googleSignIn={siteConfig.googleSignIn}
+                    lichessSignIn={siteConfig.lichessSignIn}
                     turnstileSiteKey={siteConfig.turnstileSiteKey}
                     onFirstGame={(rating) => navigate('/', {state: {firstGame: {rating}}})}
                     onBasics={() => navigate('/learn/basics')}
@@ -795,7 +803,7 @@ export default function App() {
                                   onAccepted={() => setUserProfile({...userProfile, consent_outdated: false})}/>
             )}
             {googleSignup && (
-                <GoogleSignupModal token={googleSignup} inviteOnly={siteConfig.inviteOnly}
+                <GoogleSignupModal token={googleSignup.token} provider={googleSignup.provider} inviteOnly={siteConfig.inviteOnly}
                                    onDone={(newToken, next) => {
                                        setToken(newToken);
                                        setGoogleSignup(null);

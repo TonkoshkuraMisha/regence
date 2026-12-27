@@ -1777,3 +1777,210 @@ the project is funded. So a stage that does not fit runs on bought capacity only
    2026 price change - ≈€11 a month for 200 GB). Prices are approximate and are checked on Hetzner's own page before
    ordering.
 3. **Monthly refresh** (54.8) of every imported dump: a scheduled low-priority job with checksum checks.
+
+## Sign-in with Lichess: mini-spec (task 55.1)
+
+The owner's condition (27.12.2026): add it if it brings players; task 55.4 measures that. This mini-spec (STANDARD.md,
+Appendix C.2) comes before the code of task 55.2. It reuses the Google sign-in (`src/services/google_oauth.py`, task
+23.4) wherever the two flows are the same, so both follow one set of rules.
+
+**Task / goal.** A person with a lichess.org account gets a Regence account, or signs in to theirs, without a new
+password. One Lichess account maps to at most one Regence account.
+
+**Out of scope.**
+- Reading anything from Lichess beyond who the person is. Importing their games after the first sign-in is task 55.3.
+  It uses the public games API by user name, so it needs no token.
+- Lichess's own marks: their kid mode, closed accounts and fair-play flags. Regence's own rules (the `is_cheater`
+  flag, ban evasion review) apply as for any account.
+- Linking an existing account automatically by e-mail address. Lichess gives no address without the `email:read`
+  scope, and we ask for no scope.
+
+**Contracts.**
+- Lichess side (documented at lichess.org/api, "OAuth"):
+  - Authorization code flow with PKCE (S256) at `https://lichess.org/oauth`. `client_id` is any stable string of
+    ours; nothing has to be registered. The scope is empty, which means identity only.
+  - Token: `POST /api/token` with `grant_type`, `code`, `code_verifier`, `redirect_uri` and `client_id`. The answer
+    is `{token_type, access_token, expires_in}` (a token lasts about a year).
+  - Identity: `GET /api/account` with the token, which gives `{id, username, ...}`. The `id` is the user name in
+    lower case and never changes.
+  - The token is revoked at once with `DELETE /api/token`: nothing is kept. The access token is never written to
+    the database, Redis or the logs.
+  - Every request sends `User-Agent: Regence (+<PUBLIC_BASE_URL>)`. Lichess's terms ask for one request at a time
+    and a full minute's pause after a 429: a 429 sets a Redis pause key `oauth:lichess:pause` for 60 s. While it
+    is set, `start` refuses with `oauth_busy` and the button tells the player to try again in a minute.
+- Regence routes (`src/api/oauth.py`, the same shapes as Google's):
+  - `GET /auth/oauth/lichess/start?next=` redirects to Lichess.
+  - `GET /auth/oauth/lichess/callback` signs the player in, or sends them to the sign-up form.
+  - `GET /auth/oauth/lichess/signup/{token}` and `POST /auth/oauth/lichess/signup` complete a new account.
+  - `POST /auth/oauth/lichess/link` (signed in) returns the Lichess address for linking an existing account.
+  - `DELETE /auth/oauth/identities/lichess` unlinks it.
+  - `GET /auth/oauth/identities` already lists every provider.
+- Settings:
+  - `LICHESS_OAUTH_ENABLED`: off by default. While it is off, the routes answer `oauth_off` and the button is
+    hidden.
+  - `LICHESS_OAUTH_CLIENT_ID`: default `regence`.
+  - `LICHESS_OAUTH_URL`: default `https://lichess.org`. Tests and development point it at a fake.
+  - The redirect address is `PUBLIC_BASE_URL` + the callback path.
+
+**Data model and migrations.**
+- `oauth_identities` already has everything needed: provider and subject are unique together, and user and
+  provider are unique together.
+- The provider CHECK (`OAUTH_PROVIDERS`) gains `lichess`. This is one expand-only migration (drop and recreate the
+  CHECK). Its downgrade deletes the `lichess` rows before narrowing the CHECK.
+- The subject is the Lichess `id`.
+
+**Invariants.**
+1. One Lichess account, one Regence account. The unique key enforces it, and a second sign-up or link of the same
+   Lichess account is refused (`oauth_already_registered` or `oauth_identity_taken`). It is never re-pointed.
+2. A Lichess account is linked to an existing Regence account only by its owner, while signed in:
+   - The link is started by an authenticated request.
+   - The pending entry carries the player's id and `token_version`.
+   - The callback links under the player's row (FOR NO KEY UPDATE) only if that version is unchanged. A password
+     change, a reset or "sign out everywhere" in between voids the link.
+3. The callback belongs to the browser that started it. The state lives in an HttpOnly SameSite=Lax cookie and is
+   compared in constant time. The pending entry is taken from Redis once (GETDEL), so a repeated callback finds
+   nothing.
+4. A change of the sign-in secrets unlinks every external sign-in, Lichess included (owner decision 22.12.2026, task
+   39.117):
+   - This covers a password change, a reset, and the confirmed address being replaced or unlinked.
+   - `forget_identities` deletes all providers.
+   - The existing exception stays: unbinding the address on a guardian-coded account keeps the identities, because
+     the child's account would otherwise have no way in.
+   - Adding a first address to an account that had none is not a change of secrets, so nothing is unlinked.
+5. Unlinking is allowed only while another way in remains: a confirmed address (for a reset) or another linked
+   provider. Otherwise it is refused with `oauth_last_method`. A Lichess-made account has no address and no known
+   password, so its only way in is Lichess until the player adds an address.
+6. A closed account (waiting for deletion or deleted) does not sign in this way (`oauth_account_closed`).
+   Deleting an account erases its identities: rows cascade, and `account.py` already lists `OAuthIdentity`.
+7. Kids: a new account made through Lichess fills in the same sign-up form as a password or Google registration.
+   - The form asks for the age and the consent to the terms. A player under 16 needs the guardian's consent and a
+     guardian code, and kid mode is on (task 39.2).
+   - Only the guardian code turns kid mode off, whatever the sign-in method. Linking Lichess changes no protection
+     of the account.
+8. Nothing player-facing comes from the server. The codes carry a `provider` parameter, and the client names the
+   provider in both catalogs.
+
+**Name conflict.** The sign-up form suggests the Lichess user name when the name rules allow it and it is free.
+Otherwise the field is empty. The player may change it, and `registration.create_account` decides as for any
+registration (`username_taken`, reserved names, the look-alike check).
+
+**State machine.**
+- Sign-in or sign-up:
+  - `start` writes a pending entry (state, verifier, next).
+  - The callback either signs the player in or writes a sign-up token (15 min).
+  - Posting the sign-up form creates the account, links it and signs it in.
+- Linking: `link start` writes a pending entry (user id, token_version), then the callback links it.
+- Forbidden transitions:
+  - A callback without its pending entry.
+  - A sign-up token used twice, or used from another browser (the sign-up cookie).
+  - A link whose `token_version` has moved.
+  - A link to a Lichess account that is already someone's.
+
+**Edge cases and failure scenarios. Each has a test in task 55.2.**
+
+| Scenario | Expected |
+|---|---|
+| Lichess down, slow (timeout 10 s), 5xx, or a non-JSON answer at the token or account endpoint | `oauth_failed`; the player is sent back to the sign-in page with the code; logged with the status |
+| 429 from Lichess | `oauth_failed` now; pause key 60 s; `start` answers `oauth_busy` meanwhile |
+| The player cancels on Lichess (`error=access_denied`) | `oauth_cancelled` |
+| Forged or missing `state`, or a state cookie from another browser | `oauth_failed`, nothing called at Lichess |
+| The callback repeated (back button, double click) | `oauth_expired`: the pending entry was taken |
+| Code replayed or already used | Lichess refuses, so `oauth_failed` |
+| Token revoked before the account read (401) | `oauth_failed` |
+| Account answer without `id` | `oauth_failed` |
+| Redis lost between `start` and the callback | `oauth_expired`; start again |
+| Two tabs signing up with the same Lichess account | The second gets `oauth_already_registered` at the unique key |
+| Two players linking the same Lichess account at once | One wins; the other gets `oauth_identity_taken` |
+| Password changed between link start and callback | The link is void (`oauth_expired`) |
+| Revoking the token fails | The sign-in still succeeds (the token is a year-long credential we never store); logged as a warning |
+| Unlinking the last way in | `oauth_last_method` |
+| A closed account | `oauth_account_closed` |
+
+**Error handling.**
+- Codes: `oauth_off`, `oauth_cancelled`, `oauth_failed`, `oauth_expired`, `oauth_busy` (new), `oauth_account_closed`,
+  `oauth_last_method`, `oauth_already_registered`, `oauth_identity_taken` (new). Each takes `provider`.
+- The callback never shows a bare error page. It redirects to `/?oauth_error=<code>&oauth_provider=lichess`, as
+  Google's does (the client opens the sign-in window with the text).
+- Linking from the settings proves the owner like binding an address: the password, or the guardian code on a child's
+  account (independent review of 55.2: a stolen session alone must not add a way in that "sign out everywhere" keeps).
+- en and uk texts in `frontend/src/i18n/messages/{en,uk}.ts`.
+
+**Accessibility and layout.**
+- The Lichess button sits beside the Google one on the sign-in and sign-up pages, and in the settings' sign-in
+  methods.
+- It is a link with a text label, the provider name: no logo is drawn by us, and none is copied.
+- It works by keyboard and fits a 360 px wide phone without wrapping the label.
+
+**Test plan.**
+- Unit tests of the pure pieces: next-path safety, challenge, user-name suggestion, the unlink rule over the four
+  cases of address and other provider.
+- HTTP tests of the client's real path against a fake Lichess (`httpx.MockTransport`): start, then callback, then a
+  new account through the sign-up form, then sign-in again. They also cover every row of the scenario table.
+- An integration test on real PostgreSQL and Redis (`tests/integration`):
+  - two parallel sign-ups of one Lichess account;
+  - two parallel links;
+  - a link racing a password change.
+- A guard test: the access token appears in no log record and in no Redis value written by the flow.
+
+**Metrics, logs, alerts.**
+- A log line `oauth_sign_in provider=lichess outcome=signed_in|signup|linked|failed:<code>`, without the user name
+  or token.
+- The `auth_events` counter (if present) gains the provider label. Task 55.4 builds the funnel from these.
+
+**Rollout plan.**
+- The migration ships with the code. The feature is off until `LICHESS_OAUTH_ENABLED=true` (the owner's yes with a
+  deploy).
+- Rollback: switch it off. The button disappears and linked identities stay unused. Players whose only way in is
+  Lichess are listed by a query in DEPLOY.md, so they can be told to add an address before the switch-off.
+- No effect on live games: the flow touches only the sign-in routes.
+## Monthly refresh of the Lichess dumps: mini-spec (task 54.8)
+
+**What.** `src/services/data_refresh.py` and `scripts/refresh_lichess_data.py`, run by the `data-refresh` service, which
+is off until the owner turns its compose profile on. Once a day the service reads Lichess's `sha256sums.txt` (it lists
+the puzzle and evaluation dumps; checked on 27.12.2026). A dump whose checksum differs from the last imported one is
+refreshed in four steps:
+1. check the disk;
+2. stream the download, hashing it on the way;
+3. verify the hash;
+4. import the dump.
+
+**Invariants.**
+1. Nothing is imported from a file whose SHA-256 differs from the published list.
+2. A failed or interrupted refresh leaves no dump or partial file. The state keeps the last good checksum, so the next
+   check retries.
+3. The evaluation base is replaced atomically. An API process serves the old file or the new one, never a half-written
+   file. A new file that cannot be opened never replaces a working one.
+4. The work never takes the live games' share of the machine: it runs at the lowest CPU priority, on at most one core,
+   with one database connection.
+5. The download never starts without room: free space must cover the dump plus what its import writes, plus a 5 GB
+   margin.
+6. Every outcome is a log line, and a failure is also sent to the alert webhook.
+
+**Failure scenarios and the tests that prove them** (`tests/test_data_refresh.py`):
+
+| Scenario | Handling | Test |
+|---|---|---|
+| The same list on the next day | Nothing is downloaded | `test_a_new_dump_is_imported_once_and_remembered` |
+| A new month, one dump changed | Only that dump is downloaded and imported | same |
+| The published checksum and the file disagree | `checksum_mismatch`: no import, no file left, alert, retried | `test_a_damaged_download_is_never_imported_and_is_tried_again` |
+| Disk too full | `no_room`: nothing is downloaded, alert | `test_a_full_disk_downloads_nothing` |
+| The download fails (HTTP 503) | `download_failed`: no file left, alert, retried | `test_a_failed_download_or_import_leaves_nothing_and_alerts` |
+| The importer fails | `import_failed`: the dump is deleted, alert, retried | same |
+| The checksum list is unreachable | `sums_unavailable`: nothing is done | `test_no_checksum_list_no_refresh` |
+| The API has the old base mapped while the new one is renamed over it | The old mapping keeps reading; the new file answers after `EVAL_STORE_RECHECK_S` | `test_a_rebuilt_file_answers_within_the_recheck_without_a_restart` (Linux; verified in the backend image) |
+| A broken new file | The old store keeps answering | `test_a_broken_new_file_never_replaces_a_working_one` |
+| The base is built after the API started | Opened at the next recheck | `test_a_file_built_after_start_is_opened_without_a_restart` |
+| The service limits | Profile, at most one core, a memory cap, one connection | `test_the_service_runs_at_low_priority_with_its_own_limits_and_only_when_enabled` |
+| A deploy while a rebuild runs | `update.sh` leaves a busy service (`refresh.busy`) on its old image | `test_an_update_never_kills_a_running_refresh` |
+| A killed refresh left a dump, partial files and build buckets | Removed under the lock before the disk check | `test_leftovers_of_a_killed_refresh_are_removed_first` |
+| The disk fills during the download | `disk_error`: an outcome and an alert, not a crash loop | `test_a_full_disk_while_downloading_is_an_outcome_not_a_crash` |
+| The server gives no size | `size_unknown`: no blind download | `test_no_size_means_no_download` |
+| A dump whose format changed keeps no record | `import_failed`: the working base stays, the checksum is not recorded | `test_an_empty_rebuild_never_replaces_a_working_base` |
+| Two runs at once (the loop and a manual `once`) | flock: the second answers `busy` | `test_a_second_run_waits_for_the_first` (Linux) |
+| An unexpected failure in a check | Logged and alerted; the loop waits for the next check | `test_the_loop_survives_an_unexpected_failure` |
+| The priority | `os.nice(19)` before any work | `test_the_work_runs_at_the_lowest_priority_before_anything_starts` |
+| A move check across a reopen | One base read for both positions | `move_check._stored_pair` reads one store |
+
+**Not proved here.** Two things are left for after the owner's switch-on:
+- a measurement of the live-game move latency while a rebuild runs on the server;
+- the first real refresh on the server.

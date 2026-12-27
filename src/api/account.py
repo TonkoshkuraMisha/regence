@@ -141,11 +141,12 @@ async def _check_password(db: AsyncSession, user: User, password: str) -> None:
     await _check_secret(db, user, password, user.hashed_password, "wrong_current_password")
 
 
-async def _check_address_owner(db: AsyncSession, user: User, password: str | None, guardian_code: str | None) -> None:
+async def check_account_owner(db: AsyncSession, user: User, password: str | None, guardian_code: str | None) -> None:
     """
-    Who may bind or unbind the account's e-mail: on an account with a guardian code only the guardian, by that code
-    (400 guardian_code_wrong) - the child's password is not enough, since the address receives the guardian's consent
-    letters (cold audit 03.12.2026, task 39.2); on any other account the password (400 wrong_current_password).
+    Who may bind or unbind the account's e-mail, or link a sign-in provider to it (src/api/oauth.py, task 55.2): on an
+    account with a guardian code only the guardian, by that code (400 guardian_code_wrong) - the child's password is not
+    enough, since the address receives the guardian's consent letters (cold audit 03.12.2026, task 39.2); on any other
+    account the password (400 wrong_current_password). A session alone never adds a way in.
     """
     if user.kid_guardian_hash is not None:
         await _check_secret(db, user, guardian_code or "", user.kid_guardian_hash, "guardian_code_wrong")
@@ -298,8 +299,8 @@ async def request_email(
         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ) -> None:
     """Bind an e-mail: an e-mail with a confirmation link; the address reaches the profile only via the link. The password
-    or, on a child's account, the guardian code (_check_address_owner)."""
-    await _check_address_owner(db, user, payload.password, payload.guardian_code)
+    or, on a child's account, the guardian code (check_account_owner)."""
+    await check_account_owner(db, user, payload.password, payload.guardian_code)
     await _limit_mail(request, payload.email)
     await email_links.request_verification(db, user, payload.email, payload.language)
 
@@ -310,7 +311,7 @@ async def remove_email(
 ) -> None:
     """Unbind the e-mail (the password, or the guardian code on a child's account): afterwards the password cannot be
     reset by e-mail - the reset and confirmation letters already sent are spent too (task 39.88)."""
-    await _check_address_owner(db, user, payload.password, payload.guardian_code)
+    await check_account_owner(db, user, payload.password, payload.guardian_code)
     await email_links.remove_address(db, user)
 
 

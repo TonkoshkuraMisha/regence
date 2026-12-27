@@ -13,7 +13,9 @@ Two passes, so memory stays small whatever the dump's size: the records go to BU
 of their key; then each bucket is sorted, the deepest of equal keys kept, and the buckets are appended in order - the
 output is sorted by key, which the lookup's search needs. Temporary space: the output's size again (each bucket is
 deleted once it is written). The output is written as "<output>.partial" and renamed over the output at the end, so a
-rebuild beside a running site never touches the file the processes have mapped; they read the new one after a restart.
+rebuild beside a running site never touches the file the processes have mapped; they open the new one within
+eval_store.EVAL_STORE_RECHECK_S. A build that keeps fewer than min_kept records (a dump whose format changed would keep
+none) is not renamed over the output: the working base stays (the monthly refresh, task 54.8).
 The whole dump (419 million positions) takes hours of one core; run it off the live site's hours or with nice:
 
     nice -n 19 python -m scripts.build_eval_store lichess_db_eval.jsonl.zst evals.bin [--limit N] [--tmp DIR]
@@ -62,16 +64,26 @@ def record_of(line: str, min_depth: int) -> bytes | None:
         board = chess.Board(entry["fen"])
         line_ = best["pvs"][0]
         move = board.parse_uci(line_["line"].split()[0])  # also reads castling written as king-takes-rook
-    except (ValueError, KeyError, IndexError, TypeError):
+        # Inside the try too (cold audit 27.12, task 39.198): a line with neither cp nor mate, or a mate that is not a
+        # number, is counted and skipped like any unreadable line instead of ending a build of hours.
+        mate = None if line_.get("mate") is None else int(line_["mate"])
+        cp = (CP_LIMIT if mate > 0 else -CP_LIMIT) if mate is not None else int(line_["cp"])
+        depth = int(best["depth"])
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):  # Infinity parses as JSON
         return None
-    mate = line_.get("mate")
-    cp = (CP_LIMIT if mate > 0 else -CP_LIMIT) if mate is not None else int(line_["cp"])
-    return pack_record(position_key(board), cp, mate, int(best["depth"]), move)
+    return pack_record(position_key(board), cp, mate, depth, move)
+
+
+class TooFewRecords(ValueError):
+    """The build kept fewer records than its floor: the output was left as it was."""
 
 
 def build(dump: pathlib.Path, output: pathlib.Path, *, tmp: pathlib.Path, limit: int | None = None,
-          min_depth: int = ENGINE_DEPTH) -> dict[str, int]:
-    """Builds the file; returns the counts (lines read, records kept, skipped lines, duplicate keys dropped)."""
+          min_depth: int = ENGINE_DEPTH, min_kept: int = 0) -> dict[str, int]:
+    """
+    Builds the file; returns the counts (lines read, records kept, skipped lines, duplicate keys dropped). Raises
+    TooFewRecords, leaving the output untouched, when fewer than min_kept records were kept.
+    """
     counts = {"read": 0, "kept": 0, "skipped": 0, "duplicates": 0}
     started = time.monotonic()
     with tempfile.TemporaryDirectory(dir=tmp) as work:
@@ -114,6 +126,9 @@ def build(dump: pathlib.Path, output: pathlib.Path, *, tmp: pathlib.Path, limit:
             target.write(HEADER.pack(MAGIC, counts["kept"]))
             target.flush()
             os.fsync(target.fileno())
+        if counts["kept"] < min_kept:
+            partial.unlink(missing_ok=True)
+            raise TooFewRecords(f"kept {counts['kept']} records, fewer than {min_kept}")
         os.replace(partial, output)
     return counts
 

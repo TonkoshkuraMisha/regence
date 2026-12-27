@@ -8,10 +8,13 @@ the "owner role" of the plan is the moderator role, owner's default of 29.11) co
 * registrations by day;
 * activation - the share of new players who played a first game within ACTIVATION_FAST_S of registration and on the first day;
 * retention D1/D7/D30 - the share of the registration cohort active exactly 1, 7 and 30 days later;
-* how many players reached puzzles, lessons and tournaments.
+* how many players reached puzzles, lessons and tournaments;
+* the funnel by sign-up method (task 55.4) - password, Google, Lichess: signed up -> played a game or solved a puzzle ->
+  came back on day FUNNEL_RETURN_DAY, so the owner sees whether the Lichess sign-in brings players who stay.
 
 Who writes events: registration (src/api/auth.py), the end of a game with a human (game_state.py) and with a bot (api/bots.py),
-a puzzle solution attempt (puzzles.py), a completed lesson (api/learn.py), tournament creation (tournaments.py); "was
+a puzzle solution attempt (puzzles.py), a completed lesson (api/learn.py), tournament creation (tournaments.py), the
+sign-up method with a provider (oauth_flow.link, task 55.4); "was
 seen today" - the request token check (src/api/deps.py). Redis: ``product:active:{date}:{user_id}`` -
 a "already recorded today" mark so as not to hit the database on every request. The content of actions (moves, texts,
 addresses) does not go into events.
@@ -26,6 +29,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.types import JsonObject
+from src.models.oauth import OAuthIdentity
 from src.models.product_event import ProductEvent
 
 logger = logging.getLogger(__name__)
@@ -36,7 +40,23 @@ GAME_FINISHED = "game_finished"
 PUZZLE_ATTEMPT = "puzzle_attempt"
 LESSON_COMPLETED = "lesson_completed"
 TOURNAMENT_CREATED = "tournament_created"
-EVENT_KINDS = (REGISTERED, ACTIVE, GAME_FINISHED, PUZZLE_ATTEMPT, LESSON_COMPLETED, TOURNAMENT_CREATED)
+# How a new player signed up, beside REGISTERED (task 55.4): with a provider - written by oauth_flow.link; a registration
+# without one of these was by password. The owner decides from these whether the Lichess sign-in stays (27.12.2026).
+SIGNED_UP_GOOGLE = "signed_up_google"
+SIGNED_UP_LICHESS = "signed_up_lichess"
+SIGN_UP_KINDS = {"google": SIGNED_UP_GOOGLE, "lichess": SIGNED_UP_LICHESS}
+PASSWORD = "password"
+SIGN_UP_METHODS = (PASSWORD, *SIGN_UP_KINDS)
+EVENT_KINDS = (REGISTERED, ACTIVE, GAME_FINISHED, PUZZLE_ATTEMPT, LESSON_COMPLETED, TOURNAMENT_CREATED,
+               SIGNED_UP_GOOGLE, SIGNED_UP_LICHESS)
+# The kinds that say how the player arrived, not that they did anything: no active day.
+_ARRIVAL_KINDS = frozenset({REGISTERED, SIGNED_UP_GOOGLE, SIGNED_UP_LICHESS})
+# The funnel's "returned" day (task 55.4): active exactly this many days after the registration.
+FUNNEL_RETURN_DAY = 7
+# A player registered before the sign-up events (task 55.4) has no such event: an identity of a provider made within
+# this many seconds of the registration says the account was made with that provider (review of 55.4 - otherwise the
+# first month of the funnel would count every Google sign-up as a password one).
+SIGN_UP_MATCH_S = 600
 
 ACTIVATION_FAST_S = 5 * 60  # "fast activation": the first finished game within the first 5 minutes after registration
 RETENTION_DAYS = (1, 7, 30)  # retention days D1, D7, D30
@@ -118,12 +138,26 @@ class Cohort:
 
 
 @dataclass
+class MethodFunnel:
+    """
+    The players of the selected days who signed up one way: how many, how many played a game or solved a puzzle at any
+    time, and how many came back on day FUNNEL_RETURN_DAY out of those whose day has come.
+    """
+
+    registered: int = 0
+    engaged: int = 0
+    returned: int = 0
+    could_return: int = 0
+
+
+@dataclass
 class Report:
     """Report: cohorts by day, players who reached each section, and the total of players with a registration event."""
 
     cohorts: list[Cohort]
     reached: dict[str, int]
     total_users: int
+    methods: dict[str, MethodFunnel] = field(default_factory=dict)
 
 
 def summary(report: Report, today: date | None = None) -> JsonObject:
@@ -152,9 +186,12 @@ def summary(report: Report, today: date | None = None) -> JsonObject:
         cohorts.append({"day": cohort.day.isoformat(), "registered": cohort.registered,
                         "activated_fast": cohort.activated_fast, "activated_day": cohort.activated_day,
                         "retained": retained})
+    methods = {method: {"registered": funnel.registered, "engaged": funnel.engaged,
+                        "returned": [funnel.returned, funnel.could_return]}
+               for method, funnel in report.methods.items()}
     return {"retention_days": list(RETENTION_DAYS), "cohorts": cohorts,
             "totals": {**totals, "retained": retained_totals}, "reached": report.reached,
-            "total_users": report.total_users}
+            "total_users": report.total_users, "return_day": FUNNEL_RETURN_DAY, "methods": methods}
 
 
 async def build_report(db: AsyncSession, since: date, until: date | None = None) -> Report:
@@ -162,15 +199,22 @@ async def build_report(db: AsyncSession, since: date, until: date | None = None)
     Registration cohorts from since to until (inclusive) and how many players ever reached the sections.
 
     Reads the whole product_events table (the report is run by the owner with a script, not by a player's request). "First
-    game" is the earliest game_finished event of the player; a day with any event other than registration counts as active.
-    reached and total_users - over all time, not over the selected days. Players registered before accounting appeared
-    have no registration event and do not enter the cohorts.
+    game" is the earliest game_finished event of the player; a day with any event other than the arrival kinds
+    (registration and the sign-up method) counts as active. reached and total_users - over all time, not over the
+    selected days. Players registered before accounting appeared have no registration event and do not enter the cohorts.
+
+    The funnel by sign-up method (task 55.4): the method is the sign-up event, or for a player registered before those
+    events an identity made within SIGN_UP_MATCH_S of the registration (oauth_identities), otherwise password. "Engaged"
+    counts a game or a puzzle at any time; "returned" looks no later than until, so a past window reads as it stood
+    then (the cohorts' retention in summary looks up to today instead).
     """
     until = until or utc_today()
     rows = (await db.execute(
         select(ProductEvent.user_id, ProductEvent.kind, ProductEvent.day, ProductEvent.created_at)
     )).all()
     registered_at: dict[int, datetime] = {}
+    method_of: dict[int, str] = {}
+    provider_of_kind = {kind: provider for provider, kind in SIGN_UP_KINDS.items()}
     first_game: dict[int, datetime] = {}
     active_days: dict[int, set[date]] = {}
     reached: dict[str, set[int]] = {k: set() for k in (GAME_FINISHED, PUZZLE_ATTEMPT, LESSON_COMPLETED, TOURNAMENT_CREATED)}
@@ -178,13 +222,15 @@ async def build_report(db: AsyncSession, since: date, until: date | None = None)
         created_at = created_at.replace(tzinfo=UTC) if created_at.tzinfo is None else created_at
         if kind == REGISTERED:
             registered_at[user_id] = created_at
+        elif kind in provider_of_kind:
+            method_of[user_id] = provider_of_kind[kind]
         elif kind == ACTIVE:
             active_days.setdefault(user_id, set()).add(day)
         if kind in reached:
             reached[kind].add(user_id)
         if kind == GAME_FINISHED and (user_id not in first_game or created_at < first_game[user_id]):
             first_game[user_id] = created_at
-        if kind != REGISTERED:
+        if kind not in _ARRIVAL_KINDS:
             active_days.setdefault(user_id, set()).add(day)  # any action - an active day
 
     cohorts: dict[date, Cohort] = {}
@@ -192,10 +238,28 @@ async def build_report(db: AsyncSession, since: date, until: date | None = None)
     while day <= until:
         cohorts[day] = Cohort(day, retained={n: 0 for n in RETENTION_DAYS})
         day += timedelta(days=1)
+    methods = {method: MethodFunnel() for method in SIGN_UP_METHODS}
+    engaged = reached[GAME_FINISHED] | reached[PUZZLE_ATTEMPT]
+    for user_id, provider, made_at in (await db.execute(
+            select(OAuthIdentity.user_id, OAuthIdentity.provider, OAuthIdentity.created_at)
+            .order_by(OAuthIdentity.created_at))).all():
+        at = registered_at.get(user_id)
+        if at is None or user_id in method_of or provider not in SIGN_UP_KINDS:
+            continue
+        made_at = made_at.replace(tzinfo=UTC) if made_at.tzinfo is None else made_at
+        if abs((made_at - at).total_seconds()) <= SIGN_UP_MATCH_S:
+            method_of[user_id] = provider
     for user_id, at in registered_at.items():
         cohort = cohorts.get(at.date())
         if cohort is None:
             continue
+        funnel = methods[method_of.get(user_id, PASSWORD)]
+        funnel.registered += 1
+        funnel.engaged += user_id in engaged
+        return_day = at.date() + timedelta(days=FUNNEL_RETURN_DAY)
+        if return_day <= until:
+            funnel.could_return += 1
+            funnel.returned += return_day in active_days.get(user_id, set())
         cohort.registered += 1
         game = first_game.get(user_id)
         if game is not None:
@@ -209,4 +273,5 @@ async def build_report(db: AsyncSession, since: date, until: date | None = None)
         cohorts=list(cohorts.values()),
         reached={kind: len(users) for kind, users in reached.items()},
         total_users=len(registered_at),
+        methods=methods,
     )

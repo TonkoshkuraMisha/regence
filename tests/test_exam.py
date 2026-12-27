@@ -4,6 +4,7 @@ import random
 
 import chess
 import pytest
+from sqlalchemy import select
 
 from src.core.errors import DomainValueError
 from src.models.puzzle import Puzzle, PuzzleTheme
@@ -153,3 +154,35 @@ async def test_submit_scores_every_correct_move(client, mate_in_two, token_user_
     assert (legacy["correct"], legacy["points"]) == (0, 1)
     skipped = client.post(f"{API}/F/submit", headers=headers, json={"answers": [{"id": mate_in_two.id, "moves": []}]}).json()
     assert (skipped["correct"], skipped["points"]) == (0, 0)
+
+
+async def test_the_nearest_puzzles_come_from_two_index_walks_not_a_sort_of_the_section(db_session, monkeypatch):
+    """
+    Cold audit 27.12 (task 39.196): the same nearest puzzles as ordering the whole section by abs(rating - target), read
+    as two short walks of the rating index (each at most NEAREST rows).
+    """
+    rng = random.Random(3)
+    for index in range(300):
+        puzzle = Puzzle(source="lichess", source_id=f"n{index}", fen=MATE_FEN, moves="a7a6 d1d8",
+                        rating=rng.randrange(500, 2800, 25))  # many repeated ratings
+        db_session.add(puzzle)
+        await db_session.flush()
+        db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme="back_rank_mate" if index % 3 else "fork"))
+    await db_session.commit()
+    pool = [p for p in (await db_session.execute(select(Puzzle).join(PuzzleTheme).where(
+        PuzzleTheme.theme == "back_rank_mate"))).scalars()]
+    taken = [pool[0].id, pool[1].id]
+    seen: list[int] = []
+    original = db_session.execute
+
+    async def counting(*args, **kwargs):
+        frozen = (await original(*args, **kwargs)).freeze()
+        seen.append(len(frozen.data))
+        return frozen()
+
+    monkeypatch.setattr(db_session, "execute", counting)
+    for target in (400, 1210, 1500, 3000):
+        expected = [p.id for p in sorted((p for p in pool if p.id not in taken),
+                                         key=lambda p: (abs(p.rating - target), p.id))[:exam.NEAREST]]
+        assert [p.id for p in await exam._nearest(db_session, ["back_rank_mate"], target, taken)] == expected
+    assert max(seen) <= exam.NEAREST

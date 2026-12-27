@@ -27,6 +27,7 @@ import json
 from collections.abc import Callable, Iterable
 
 import chess
+from pydantic import TypeAdapter, ValidationError
 from starlette.routing import compile_path
 
 from src.core.types import JsonObject
@@ -35,6 +36,11 @@ from src.services.analysis_service import _replay_moves
 from src.services.game_engine import board_from_fen, board_from_start_fen
 
 API = "/api/v1"
+# The longest move list the guard replays: the largest a guarded route accepts (the analysis position's moves, 1000). The
+# guard runs before FastAPI reports body errors, so the routes' own limits do not protect its replay; a longer list
+# reads as no position, and the route then refuses the body itself (cold audit 27.12, task 39.201; the bound is kept
+# against every guarded route's model by tests/test_engine_position_guard.py).
+MAX_GUARD_MOVES = 1000
 
 
 def position_key(board: chess.Board) -> str:
@@ -51,8 +57,8 @@ def key_of_fen(fen: str) -> str | None:
 
 
 def _strings(value: object) -> list[str]:
-    """A list of strings from the body, or nothing: anything else does not read."""
-    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+    """A list of strings from the body, or nothing: anything else - or a list longer than MAX_GUARD_MOVES - does not read."""
+    if isinstance(value, list) and len(value) <= MAX_GUARD_MOVES and all(isinstance(item, str) for item in value):
         return value
     raise ValueError("not a list of moves")
 
@@ -78,9 +84,15 @@ def _moves_from_start_fen(body: JsonObject) -> list[chess.Board]:
     return [board]
 
 
+# The setup number read as the routes' model reads it (pydantic's lax int: "518" and 518.0 are 518): reading only true
+# ints let {"number": "518", ...} - the standard setup - past the guard to the bot's engine (cold audit 27.12, 39.194).
+_SETUP_NUMBER = TypeAdapter(int)
+
+
 def _fischer(body: JsonObject) -> list[chess.Board]:
-    number = body.get("number")
-    if not isinstance(number, int):
+    try:
+        number = _SETUP_NUMBER.validate_python(body.get("number"))
+    except ValidationError:
         return []
     game = c960.replay(number, _strings(body.get("moves", [])))
     boards = [game.board.copy()]
@@ -131,7 +143,7 @@ def route_of(path: str) -> str | None:
 
 def request_position_keys(route: str, body: object) -> set[str]:
     """The keys of the positions an engine request on `route` works on; empty when the route has none or the body
-    does not read (CPU work - up to a few hundred moves replayed: the caller runs it in a worker thread)."""
+    does not read (CPU work - up to MAX_GUARD_MOVES moves replayed: the caller runs it in a worker thread)."""
     read = POSITIONS_OF_ROUTE.get(route)
     if read is None or not isinstance(body, dict):
         return set()

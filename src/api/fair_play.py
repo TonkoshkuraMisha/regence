@@ -271,6 +271,9 @@ async def _forbid_correspondence_position(request: Request, db: AsyncSession, re
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_check_unavailable") from exc
     if not games:
         return
+    # The reads are done: free the pool connection before waiting for a worker thread, which the bot engine shares
+    # (cold audit 27.12, task 39.201).
+    await end_reads(db)
     matched: bool = await asyncio.to_thread(positions_match, path, await request.body(), games)
     if matched:
         raise ApiError(status.HTTP_409_CONFLICT, "engine_locked_correspondence")

@@ -45,6 +45,15 @@ summary. During the beta, sign-up may need an invite code.
   signing in with Google again links it back when Google's address is the account's. If someone else changed your
   e-mail, put yours back: their Google is unlinked and cannot link again, while a password change alone would let it
   link again through their address.
+- **Sign-in with Lichess** works when it is enabled on the site. The first time, you choose a name here and accept
+  the terms like any registration; the account has no e-mail until you add one. Regence reads only who you are on
+  Lichess and forgets Lichess's key at once. An existing account links Lichess in Settings → Sign-in with Lichess,
+  after typing its password (on a child's account, the guardian code); an account made with Google sets a password first
+  through "Forgot password".
+  Unlinking is refused while it is your only way in (add an e-mail or Google first). Changing or resetting the password,
+  or changing or unlinking the e-mail, unlinks Lichess too. Signing up with Lichess also turns on the daily import of
+  your Lichess games (for the mentor's review and your own puzzles); turn it off on the import page. Linking Lichess to
+  an existing account leaves your imports as they are.
 - **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered. When a new address
   replaces a confirmed one or is unlinked, the old address gets a letter saying so (no link; a new address is partly
   hidden).
@@ -489,7 +498,7 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   figurines.
 - **Language:** English or Ukrainian.
 - **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.
-- **Sign-in methods:** password, Google; log out on all devices.
+- **Sign-in methods:** password, Google, Lichess (link or unlink); log out on all devices.
 - **Two-step sign-in:** after the password, sign-in also asks for a code from an authenticator app on your phone; you
   get 8 one-time recovery codes for a lost phone. Turning it on (and off) asks for your password; an account made with
   Google sets a password first (Sign in → Forgot password). Required for moderators: after you turn it on, the site owner

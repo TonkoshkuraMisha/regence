@@ -34,6 +34,7 @@ from typing import IO
 import chess
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from src.core.types import JsonObject
 from src.models.puzzle import Puzzle, PuzzleTheme
@@ -177,18 +178,31 @@ async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True, limi
     (whole batches) and leave the rest to the next run: the deploy caps its share (scripts/import_puzzles.py,
     RETAG_AT_DEPLOY), since re-tagging the full database costs hours of CPU (task 54.2). At the end the cache of puzzle
     counts by stage is reset (puzzles.reset_stage_counts).
+
+    Each batch starts after the last id of the previous one (a cursor on the primary key), so a pass over millions of
+    puzzles never walks again past what it already re-tagged; and it locks its rows FOR NO KEY UPDATE SKIP LOCKED, so two
+    passes at once - the deploy's job beside a hand-run --retag - take different batches instead of the same one, where
+    the second broke the (puzzle_id, theme) key (cold audit 27.12, task 39.197;
+    tests/integration/test_puzzle_retag_races_pg.py).
+    The NO KEY strength leaves a player's answer free: its attempt row's foreign key takes FOR KEY SHARE on the puzzle,
+    which a FOR UPDATE would block for the whole batch (re-tagging never changes the key). A row the other pass holds is
+    its to finish; if that pass fails, the row stays outdated for the next run. The batch's old themes are deleted in bulk,
+    so they are not loaded (noload).
     """
     from sqlalchemy import delete
 
     from src.services.puzzles import reset_stage_counts
 
     count = 0
+    last_id = 0
     while limit is None or count < limit:
         batch = (await db.execute(
-            select(Puzzle).where(Puzzle.tag_version < TAG_VERSION).order_by(Puzzle.id).limit(BATCH)
+            select(Puzzle).where(Puzzle.id > last_id, Puzzle.tag_version < TAG_VERSION).order_by(Puzzle.id)
+            .limit(BATCH).with_for_update(skip_locked=True, key_share=True).options(noload(Puzzle.themes))
         )).scalars().all()
         if not batch:
             break
+        last_id = batch[-1].id
         await puzzle_stats.mark_stale(db)
         ids = [p.id for p in batch]
         await db.execute(delete(PuzzleTheme).where(PuzzleTheme.puzzle_id.in_(ids)))

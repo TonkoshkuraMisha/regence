@@ -251,7 +251,8 @@ resumable, so an interrupted run is simply started again.
     # how many rows pass the quality floor (no database):
     docker compose run --rm --no-deps -v "$PWD/data/lichess:/dump:ro" puzzles \
         python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst --count
-    # the load, in the background (nice keeps it behind the API and the engines); the container is kept after it ends
+    # the load, in the background (the service's low CPU weight, cpu_shares, keeps it behind the API and the engines;
+    # nice only orders work inside its own container); the container is kept after it ends
     # (no --rm), so its output - the final counts or a traceback - stays readable:
     docker compose run --no-deps -d --name puzzle-load -v "$PWD/data/lichess:/dump:ro" puzzles \
         nice -n 19 python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst
@@ -284,6 +285,33 @@ the bots' draw offers run in it) and recreate it with the next deploy. A rebuild
 beside the running site: the new file replaces the old one only when complete, and `api` reads it after its next
 restart. A missing or foreign file is logged once and the engine answers as before. The
 dump itself (`data/lichess/lichess_db_eval.jsonl.zst`) can be deleted after the build.
+
+### The monthly refresh of the Lichess dumps (task 54.8)
+
+The `data-refresh` service (`scripts/refresh_lichess_data.py`, rules - `src/services/data_refresh.py`) reads
+`https://database.lichess.org/sha256sums.txt` once a day. When the puzzle or evaluation dump there has a checksum it has
+not imported, it checks the free disk, downloads the dump into `data/lichess`, verifies the SHA-256, loads the puzzles
+(new ones added) or rebuilds `data/evals/evals.bin` (the API opens the new file within a minute, no restart), deletes
+the dump and records the result in `data/lichess/refresh-state.json`. It runs at the lowest CPU priority on at most one
+core with a low CPU weight against the other containers (`cpu_shares`, `JOB_CPU_SHARES`). An evaluation rebuild takes ≈13 hours and ≈35 GB of disk while it runs (the 22.6 GB dump, the output and the same
+again of temporary space); a puzzle refresh takes ≈7 hours of one core for a full dump, less when most puzzles are
+already loaded.
+
+It starts only with its profile - the owner's switch:
+
+    cd /opt/regence
+    mkdir -p data/lichess data/evals && chown 10001:10001 data/lichess data/evals   # the image's user writes there
+    echo 'COMPOSE_PROFILES=data-refresh' >> .env          # optional: DATA_REFRESH_SOURCES=puzzles (no evaluation base)
+    docker compose up -d data-refresh
+    docker compose logs --follow data-refresh            # refresh_lichess source=... outcome=...
+    docker compose run --rm --no-deps data-refresh python -m scripts.refresh_lichess_data status
+
+Set `EVAL_STORE_PATH=/srv/evals/evals.bin` so the API reads the base it builds. Outcomes other than `imported` or
+`current` (`no_room`, `checksum_mismatch`, `download_failed`, `import_failed`, `sums_unavailable`) are tried again at the
+next daily check (`size_unknown` and `disk_error` too; leftovers of an interrupted refresh are removed first). An update
+(`scripts/deploy/update.sh`) leaves a refresh that is running on its old image, so the hours of a rebuild are not
+lost, and moves the service to the new image at the next update that finds it idle. Set `DATA_REFRESH_ALERT_WEBHOOK_URL` (it can be the same as `BACKUP_ALERT_WEBHOOK_URL`) to be told
+of a failure. To stop it, run `docker compose stop data-refresh` and remove the profile from `.env`.
 
 > The release from sprint 7 changes the token format: all users will log in again once.
 
@@ -1129,6 +1157,19 @@ In development the API runs on its own port, so set
 client. The secret stays in `.env` only. Rules: a known Google account signs in; one whose verified e-mail matches a
 player's confirmed e-mail is linked to that player; otherwise the player picks a name and accepts the terms like a
 password registration (an invite code too while registration is closed).
+
+### Sign-in with Lichess (task 55.2)
+
+Lichess needs no registered client and no secret. `LICHESS_OAUTH_ENABLED=true` in `.env` shows the "Continue with
+Lichess" button and the link in the settings after the next deploy (`LICHESS_OAUTH_CLIENT_ID` defaults to `regence`).
+The callback is `PUBLIC_BASE_URL/api/v1/auth/oauth/lichess/callback`; in development set `PUBLIC_BASE_URL` to the API's
+address or use the fake (`LICHESS_OAUTH_URL`). Switching it off again hides the button; the players whose only way in
+is Lichess (no address, no other provider) should first be asked to add an address:
+
+    docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
+      "SELECT u.username FROM users u JOIN oauth_identities i ON i.user_id = u.id AND i.provider = 'lichess'
+       WHERE u.email IS NULL AND NOT EXISTS (SELECT 1 FROM oauth_identities o WHERE o.user_id = u.id
+       AND o.provider <> 'lichess')"
 
 ## 9. Utility scripts
 

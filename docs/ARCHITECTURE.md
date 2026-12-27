@@ -410,7 +410,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Files.** `src/api/analysis.py`, `src/services/analysis_service.py` (engine evaluation of every move),
   `mentor_service.py` (rule-based motif detector, no engine), `positional.py` (positional features), `coach.py`
   (assembly of the explanation), `move_check.py` (move check and evaluation cache), `eval_store.py` (the open evaluation base read before the engine,
-  task 54.3: a 14-byte-per-position file built by `scripts/build_eval_store.py`, on when `EVAL_STORE_PATH` names it),
+  task 54.3: a 14-byte-per-position file built by `scripts/build_eval_store.py`, on when `EVAL_STORE_PATH` names it;
+  a rebuilt file renamed over it is opened within `EVAL_STORE_RECHECK_S`, task 54.8),
   `game_summary.py`; client —
   `components/GameViewer.tsx`, `chessboard/CoachPanel.tsx`, the hook `useCoachMode.ts`. Game links (task 35.14b,
   decision 7.7): every new game gets a random short `games.public_id` (`src/core/public_ids.py`); the route
@@ -625,7 +626,9 @@ For each section: what it does → files → where the data comes from → how i
   `puzzle_theme_stats` (`src/services/puzzle_stats.py`, task 54.2), which an import or re-tagging marks stale as it
   writes and rebuilds at the end (the deploy rebuilds a summary still marked); while it is empty the same values are
   computed live. The full open database (≈4 million puzzles past the quality floor) is loaded by hand at the lowest
-  priority (`scripts/import_lichess_puzzles.py`, DEPLOY.md), never at deploy. The puzzle of the day is picked along the primary key
+  priority (`scripts/import_lichess_puzzles.py`, DEPLOY.md), never at deploy; the monthly refresh (task 54.8,
+  `src/services/data_refresh.py`, the `data-refresh` service, off until the owner turns its profile on) loads each new
+  puzzle dump and rebuilds the evaluation base after checking Lichess's published SHA-256. The puzzle of the day is picked along the primary key
   (a date checksum points into the id range of the suitable puzzles), so neither grows with a database of millions.
 - **The puzzle page's mode cards** (task 48.31, step 8): before the first puzzle the page lists its modes as cards
   (`components/puzzles/PuzzleModeCard.tsx`), and each mode that serves positions shows one it really serves, from the side
@@ -856,6 +859,21 @@ For each section: what it does → files → where the data comes from → how i
   password), and a link by the address is made under the player's row; taking the address back is what closes an
   intruder's Google for good. Off while
   `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET` are empty (`/beta/config` says `google_sign_in`).
+- **Sign-in with Lichess** (task 55.2; `lichess_oauth.py`, the part shared with Google `oauth_flow.py`, the same routes
+  and table, `/auth/oauth/{provider}/...`; client the same files plus the "Continue with Lichess" button in
+  `AuthModal.tsx`; mini-spec - `docs/RESEARCH.md`, "Sign-in with Lichess: mini-spec"). OAuth2 code flow with PKCE and
+  no scope: the token gives the Lichess `id` (the identity's subject) and is revoked at once, never stored. A known
+  identity signs in; otherwise the same sign-up form (no e-mail). There is no link by e-mail: the signed-in owner links
+  Lichess from the settings (`POST /auth/oauth/lichess/link`, after the password or a child's guardian code -
+  `account.check_account_owner`, so a stolen session cannot add a way in), and the callback links under the player's
+  row only while `token_version` is unchanged. Unlinking counts the other ways in under the same row lock. One Lichess account per player (unique keys); unlinking keeps another way in (a
+  confirmed address or another provider); a change of the sign-in secrets unlinks every provider. A 429 pauses the
+  start for a minute (`oauth_busy`). Off until `LICHESS_OAUTH_ENABLED` (`/beta/config` says `lichess_sign_in`).
+  A new Lichess account turns on the daily import of the player's Lichess games with the confirmed user name (task 55.3,
+  `game_import_schedule.subscribe_verified`, in a savepoint); a link does not (an existing account's own choice, and a
+  link returns after every password change). The owner's funnel by sign-up method (task 55.4): `oauth_flow.link`
+  writes `signed_up_google` / `signed_up_lichess` into `product_events`; `product_metrics.build_report` and
+  `scripts/product_metrics.py` count per method the sign-ups, those who played or solved, and the day-7 returns.
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
