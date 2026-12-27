@@ -459,11 +459,13 @@ async def test_a_third_export_waits_for_a_slot_without_holding_a_connection(db_s
 
     monkeypatch.setattr(account_api, "_EXPORT_SLOTS", asyncio.Semaphore(1))
     release = asyncio.Event()
+    first_started = asyncio.Event()
     started: list[int] = []
     real = account.export_data
 
     async def gated(db, user):
         started.append(user.id)
+        first_started.set()
         if len(started) == 1:
             await release.wait()                   # the first export holds the only slot
         return await real(db, user)
@@ -479,8 +481,7 @@ async def test_a_third_export_waits_for_a_slot_without_holding_a_connection(db_s
     monkeypatch.setattr(account_api, "end_reads", watching_end_reads)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         first = asyncio.ensure_future(ac.get(f"{API}/export", headers=auth(create_user_token(test_user_1))))
-        while not started:
-            await asyncio.sleep(0.01)
+        await asyncio.wait_for(first_started.wait(), 5)
         second = asyncio.ensure_future(ac.get(f"{API}/export", headers=auth(create_user_token(test_user_2))))
         await asyncio.sleep(0.2)
         assert started == [test_user_1.id]          # the second waits for the slot
