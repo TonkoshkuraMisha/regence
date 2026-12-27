@@ -289,6 +289,25 @@ async def _waiting(item: Arena, *users) -> None:
         await arena._mark_waiting(item.id, user.id, str(datetime.now(UTC).timestamp()))
 
 
+async def test_an_opponent_closing_the_account_during_the_start_is_skipped_not_put_back(
+        client, db_session, running, test_user_1, token_user_1, monkeypatch):
+    """Opus review of 39.214: the start now refuses a closing account with player_not_found - the presser got an error,
+    and the closing opponent went back on the line. The presser waits for the next one; the opponent stays off."""
+    from src.services.matchmaker import matchmaker
+
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
+    (closing,) = await _entrants(db_session, running, 1200)
+    await _waiting(running, closing)
+    real_open = matchmaker._account_open
+
+    async def closed_meanwhile(session, user_id):
+        return False if int(user_id) == closing.id else await real_open(session, user_id)
+
+    monkeypatch.setattr(matchmaker, "_account_open", closed_meanwhile)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert closing.id not in await arena.waiting_ids(running.id)
+
+
 async def test_a_player_in_a_lobby_game_is_refused_and_does_not_wait(client, db_session, running, test_user_1,
                                                                     token_user_1):
     """

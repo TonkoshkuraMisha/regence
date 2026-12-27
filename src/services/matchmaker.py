@@ -360,7 +360,9 @@ class Matchmaker:
     async def holding(self, user_id: int) -> AsyncIterator[None]:
         """
         Holds the player's start reservation for a change no game may start during (task 39.214: closing the account).
-        A start in progress refuses it with players_busy; while it is held, every start refuses with players_busy.
+        A reserved start in progress refuses it with players_busy; while it is held, every start that reserves (the
+        lobby, invites, rematches, arena "Play") refuses with players_busy. Round starts (prepare_round_game) take no
+        reservation yet - task 39.218.
         """
         token = await self._reserve_players(user_id)
         try:

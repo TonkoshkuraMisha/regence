@@ -481,9 +481,10 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
 
     requested = now or datetime.now(UTC)
     try:
-        # The player's start reservation is held from the game check to the commit (task 39.214): a game start in
-        # progress refuses the closing (it would leave a game against a closed account), and none starts meanwhile -
-        # every start reads both accounts open with its reservations held (matchmaker._start_reserved_game).
+        # The player's start reservation is held from the game check to the commit (task 39.214): a reserved start in
+        # progress refuses the closing (it would leave a game against a closed account), and no reserved start begins
+        # meanwhile - each reads both accounts open with its reservations held (matchmaker._start_reserved_game). The
+        # starts without a reservation (Swiss and match rounds, correspondence, simuls) are task 39.218.
         async with matchmaker.holding(user.id):
             await _ensure_not_in_game(db, user)
             user.deletion_requested_at = requested

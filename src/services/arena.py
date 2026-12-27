@@ -145,6 +145,9 @@ RETRY_PAIRING_CODES = frozenset({"players_busy", "opponent_in_game", drain.DRAIN
 OPPONENT_BUSY = "opponent_in_game"
 # A reservation clash (task 42.7): either player may be the one being started into another game right now.
 PLAYERS_BUSY = "players_busy"
+# The start found an account closing (task 39.214, matchmaker._start_reserved_game): that opponent is skipped and not put
+# back on the line; the next candidate is tried.
+ACCOUNT_CLOSING = "player_not_found"
 # The refusal a player gets for pressing "Play" while in a live game outside this arena (task 51.6): the code the start
 # itself gives the presser in that case (matchmaker._ensure_not_in_game).
 SELF_BUSY = "self_in_game"
@@ -765,6 +768,8 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
                                                       db=db, initiator_id=user_id, is_rated=True, arena=marker,
                                                       record=_arena_row(arena_id, white, black))
         except MatchmakingError as exc:
+            if exc.code == ACCOUNT_CLOSING:
+                continue
             # The pair did not start (task 42.7): the opponent goes back to the list with their own time - unless they
             # are the one in another game or being started into one right now (a parallel "Play" won them, task 42.23:
             # put back, they were playing and waiting at once). The presser is not put back: their page repeats "Play"
