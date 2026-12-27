@@ -914,17 +914,14 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
                            plies: int | None = None, berserk_bonus: bool = True, no_show: str | None = None,
                            berserked: Iterable[str] = ()) -> bool:
     """
-    An arena game has finished: points, streaks, counters (without commit). False — this is not an arena game or it is already
-    counted.
+    An arena game has finished: points, streaks, counters (without commit). False - this is not an arena game or it is
+    already counted.
     result is "1-0", "0-1" or a draw; termination and plies are needed for the early-draw-by-agreement rule and the
-    short-game rule (short_game_voided: a repeated short game of the same pair);
-    berserk_bonus=False — a win without the berserk bonus (opponent's no-show). berserked - the sides the game state marks
-    as berserk (task 39.207): copied onto the row, whose own mark may be missing after a failed commit. The game and the
-    rows of both participants are
-    taken under
-    a lock (ordered by user_id so that crossing transactions do not wait for each other in a circle): points are not lost and
-    are not
-    awarded twice when games finish simultaneously.
+    short-game rule (short_game_voided: a repeated short game of the same pair); berserk_bonus=False - a win without the
+    berserk bonus (opponent's no-show); berserked - the sides the game state marks as berserk (task 39.207): copied onto
+    the row, whose own mark may be missing after a failed commit. The game and the rows of both participants are taken
+    under a lock (ordered by user_id so that crossing transactions do not wait for each other in a circle): points are
+    not lost and are not awarded twice when games finish simultaneously.
     """
     game = await _locked_game(db, game_id)
     if game is None or game.result is not None:
