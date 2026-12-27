@@ -180,6 +180,9 @@ class EnginePool:
         self._slots = threading.BoundedSemaphore(self.size)
         self._idle: queue.LifoQueue[chess.engine.SimpleEngine] = queue.LifoQueue()
         self._closed = False
+        # One lock for "closed?" and the idle queue (task 39.213): a thread returning an engine after close() drained the
+        # queue left a Stockfish process behind until SIGKILL.
+        self._return_lock = threading.Lock()
 
     def _spawn(self) -> chess.engine.SimpleEngine:
         if not os.path.exists(self.engine_path):
@@ -317,24 +320,35 @@ class EnginePool:
             if engine is not None:
                 if not healthy:
                     self._kill(engine)
-                elif not self._closed and self._is_alive(engine):
-                    self._idle.put(engine)
-                else:
+                elif not (self._is_alive(engine) and self._return_to_idle(engine)):
                     self._quit(engine)
             self._slots.release()
             ENGINE_SECONDS.labels(kind).inc(time.perf_counter() - held_since)
 
+    def _return_to_idle(self, engine: chess.engine.SimpleEngine) -> bool:
+        """Puts a returned engine back into the idle queue unless the pool is closed (then False: the caller quits it),
+        under the same lock close() drains the queue with."""
+        with self._return_lock:
+            if self._closed:
+                return False
+            self._idle.put(engine)
+            return True
+
     def close(self) -> None:
         """
         Closes the pool: terminates idle engines and forbids new hand-outs. An engine handed out at this moment
-        terminates when it is returned; a call still waiting for a slot gets EngineUnavailableError, not a new process.
+        terminates when it is returned (_return_to_idle sees the pool closed); a call still waiting for a slot gets
+        EngineUnavailableError, not a new process.
         """
-        self._closed = True
-        while True:
-            try:
-                engine = self._idle.get_nowait()
-            except queue.Empty:
-                break
+        with self._return_lock:
+            self._closed = True
+            idle = []
+            while True:
+                try:
+                    idle.append(self._idle.get_nowait())
+                except queue.Empty:
+                    break
+        for engine in idle:      # quitting waits for the process: outside the lock
             self._quit(engine)
 
 

@@ -270,6 +270,19 @@ async def test_leaving_the_page_leaves_the_line(client, db_session, running, tes
     assert await arena.waiting_ids(running.id) == set()
 
 
+async def test_stopping_to_wait_in_an_arena_one_never_joined_writes_nothing(client, running, test_user_2,
+                                                                            token_user_2):
+    """Review of 39.207 (task 39.217): the route wrote a cancel mark for any user and any arena id. Only a player of the
+    arena leaves one."""
+    from src.db import redis as redis_module
+
+    assert client.post(f"{API}/{running.id}/leave-waiting", headers=auth(token_user_2)).json() == {"waiting": False}
+    assert not await redis_module.redis_client.exists(arena._wait_cancel_key(running.id, test_user_2.id))
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_2)).status_code == 200
+    client.post(f"{API}/{running.id}/leave-waiting", headers=auth(token_user_2))
+    assert await redis_module.redis_client.exists(arena._wait_cancel_key(running.id, test_user_2.id))
+
+
 async def _entrants(db_session, item: Arena, *ratings: int) -> list:
     """Players with these blitz ratings, joined to the arena."""
     from src.models.user import User
@@ -287,6 +300,25 @@ async def _waiting(item: Arena, *users) -> None:
     """Puts these players on the arena's line as if their page had just pressed "Play"."""
     for user in users:
         await arena._mark_waiting(item.id, user.id, str(datetime.now(UTC).timestamp()))
+
+
+async def test_an_opponent_closing_the_account_during_the_start_is_skipped_not_put_back(
+        client, db_session, running, test_user_1, token_user_1, monkeypatch):
+    """Opus review of 39.214: the start now refuses a closing account with player_not_found - the presser got an error,
+    and the closing opponent went back on the line. The presser waits for the next one; the opponent stays off."""
+    from src.services.matchmaker import matchmaker
+
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
+    (closing,) = await _entrants(db_session, running, 1200)
+    await _waiting(running, closing)
+    real_open = matchmaker._account_open
+
+    async def closed_meanwhile(session, user_id):
+        return False if int(user_id) == closing.id else await real_open(session, user_id)
+
+    monkeypatch.setattr(matchmaker, "_account_open", closed_meanwhile)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert closing.id not in await arena.waiting_ids(running.id)
 
 
 async def test_a_player_in_a_lobby_game_is_refused_and_does_not_wait(client, db_session, running, test_user_1,
@@ -445,8 +477,11 @@ async def test_an_opponent_who_stops_waiting_during_a_failed_start_is_not_put_ba
     (other,) = await _entrants(db_session, running, 1200)
     await _waiting(running, other)
 
+    from src.db.session import make_session_factory
+
     async def refused_while_the_opponent_leaves(white, black, *args, **kwargs):
-        await arenas_api.leave_waiting(running.id, user=other)          # their page's "stop waiting" lands now
+        async with make_session_factory(db_session.bind)() as their_request:    # their page's "stop waiting" lands now
+            await arenas_api.leave_waiting(running.id, db=their_request, user=other)
         raise MatchmakingError("players_busy")
 
     async def engaged(user_id):

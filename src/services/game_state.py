@@ -61,6 +61,7 @@ import datetime
 import json
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from datetime import UTC
 from functools import partial
@@ -103,9 +104,11 @@ from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-export
     FLAG_DRAW_TERMINATION,
     STARTING_FEN,
     board_from_fen,
+    board_from_start_fen,
     engine,
     fen_ply,
     flag_outcome,
+    is_standard_start,
     restore_board,
     side_has_mating_material,
     starting_side,
@@ -432,6 +435,15 @@ def _owed_outage(entry: object) -> tuple[int, int]:
 def is_berserk(state: GameState, color: str) -> bool:
     """The side played "berserk" (33.3): half the base time, no increment."""
     return str(state.get(f"{color}_berserk") or "") == "1"
+
+
+def berserked_sides(state: GameState | None) -> tuple[str, ...]:
+    """
+    The sides the game state marks as berserk (task 39.217, review of 39.207): the state is their source of truth, and
+    the arena row's copy may be missing when its commit failed after the clock was cut. Passed to the arena on every way
+    a game closes.
+    """
+    return tuple(color for color in ("white", "black") if state and is_berserk(state, color))
 
 
 def berserk_fields(state: GameState) -> JsonObject:
@@ -779,11 +791,16 @@ class GameStateManager:
             state["arena_id"] = str(arena["arena_id"])
             state["berserk_allowed"] = "1" if arena.get("berserk_allowed") else "0"
             state["early_draw_plies"] = str(int(arena.get("early_draw_plies") or 0))
-        await self.redis.hset(self._get_key(game_id), mapping=state)
-        await self.redis.sadd("active_games", str(game_id))
-        await self.redis.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms(state)})
-        await self.redis.set(f"user:{white_id}:current_game", str(game_id))
-        await self.redis.set(f"user:{black_id}:current_game", str(game_id))
+        # One MULTI (task 39.209): a process dying between separate writes left a game without its deadline or its
+        # players' links; the reconciliation repairs links of games that were created before this.
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.multi()
+            pipe.hset(self._get_key(game_id), mapping=state)
+            pipe.sadd("active_games", str(game_id))
+            pipe.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms(state)})
+            pipe.set(f"user:{white_id}:current_game", str(game_id))
+            pipe.set(f"user:{black_id}:current_game", str(game_id))
+            await pipe.execute()
 
     async def get_active_game_id(self, user_id: int) -> int | None:
         """
@@ -2040,7 +2057,13 @@ class GameStateManager:
         line = str((state or {}).get("moves_uci") or "").split() or [
             str(m.get("notation")) for m in moves_telemetry if m.get("notation")]
         recorded = None
-        eco = openings.eco_code(line) if line else None
+        # An opening code names a line from the standard start (task 39.209): a game with odds, Chess960 or from a set
+        # position has none - "Ruy Lopez" without a queen, or B00 for a 960 start, used to reach the PGN and games.eco.
+        try:
+            standard = not db_game.initial_fen or is_standard_start(board_from_start_fen(db_game.initial_fen))
+        except ValueError:   # a stored start that no longer validates: no opening code, never a failed finish
+            standard = False
+        eco = openings.eco_code(line) if line and standard else None
         if line:
             headers = {
                 "Event": "Regence Rated Game" if db_game.is_rated else "Regence Casual Game",
@@ -2076,11 +2099,9 @@ class GameStateManager:
         # half-moves are counted on the authoritative line, not the telemetry (task 39.12): after a Redis loss the
         # telemetry holds only the moves since the recovery, and a long draw would count as an early one - no points.
         from src.services import arena as arena_service
-        # The berserk marks of the game state too (task 39.207): the state is their source of truth, and the arena row's
-        # copy may be missing when its commit failed after the clock was cut.
-        berserked = tuple(color for color in ("white", "black") if state and is_berserk(state, color))
+        # The berserk marks of the game state too (task 39.207, berserked_sides).
         await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line),
-                                             berserked=berserked)
+                                             berserked=berserked_sides(state))
         await db.commit()
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
         # The result is committed: from here a failure must not report "the record failed" (audit 39.84) - the retry
@@ -2127,6 +2148,9 @@ class GameStateManager:
         fresh = await self._update_if_in_progress(game_id, {
             f"{color}_disconnected": "true",
             f"{color}_disconnect_started_at": str(now_ms),
+            # The departure's own id (task 39.209): a return clears only the departure it read. Not the start moment -
+            # an outage compensation shifts that one (CLOCK_TIMESTAMP_FIELDS), and the return would then skip.
+            f"{color}_departure": uuid.uuid4().hex,
         }, unless=lambda current: current.get(f"{color}_disconnected") == "true")
         if fresh is None:
             return
@@ -2145,8 +2169,8 @@ class GameStateManager:
     async def handle_player_reconnect(self, user_id: int, manager: GameNotifier) -> None:
         """
         A player returned to the game: the disconnect mark is cleared, the opponent gets a notification. The clocks are not
-        touched -- they
-        ran all this time.
+        touched -- they ran all this time. The mark is cleared only while it is the one read (an `unless` guard, task
+        39.209): two parallel returns tell the opponent once, and a departure landing in between is not wiped out.
         """
         game_id_str = await self.redis.get(f"user:{user_id}:current_game")
         if not game_id_str:
@@ -2164,10 +2188,20 @@ class GameStateManager:
             # We do not touch the clocks: they have run from last_move_at anyway while the player was offline.
             # Previously last_move_at was shifted here, and if it was the opponent's move, their clock
             # effectively stood still for the whole time of the disconnect.
+            seen = state.get(f"{color}_departure", "")
+
+            def not_the_mark_we_read(current: GameState) -> bool:
+                # Only the departure this return read is cleared (task 39.209): a parallel return cleared it already
+                # (the opponent is told once), or the player left again meanwhile - a newer departure stays. Compared by
+                # the departure's id, never by its start moment: an outage compensation shifts that (Opus review).
+                return (current.get(f"{color}_disconnected") != "true"
+                        or current.get(f"{color}_departure", "") != seen)
+
             fresh = await self._update_if_in_progress(game_id, {
                 f"{color}_disconnected": "false",
                 f"{color}_disconnect_started_at": "0",
-            })
+                f"{color}_departure": "",
+            }, unless=not_the_mark_we_read)
             if fresh is not None:
                 await manager.send_personal_message(
                     {"event": "opponent_reconnected", "game_id": game_id}, opponent_id,
@@ -2481,7 +2515,8 @@ class GameStateManager:
         # a game from a position may start with Black (task 42.1).
         no_show = side_to_move(state)
         w_rating, b_rating, counted_no_show = await self._finalize_abort_in_db(db, game_id, white_id, black_id,
-                                                                                no_show=no_show)
+                                                                                no_show=no_show,
+                                                                                berserked=berserked_sides(state))
         # The record is in the database: the state, the command and move logs go (task 43.3 - an abort used to leave them
         # in Redis for ever). Not before the record: a failure in between is finished by reconciliation from that state.
         await self.clear_game_state(game_id)
@@ -2503,7 +2538,8 @@ class GameStateManager:
         }
 
     async def _finalize_abort_in_db(self, db: AsyncSession, game_id: int, white_id: int, black_id: int,
-                                    no_show: str | None = None) -> tuple[int, int, str | None]:
+                                    no_show: str | None = None,
+                                    berserked: tuple[str, ...] = ()) -> tuple[int, int, str | None]:
         """
         Writes a game abort to the DB (idempotently). Called after a successful capture of
         completion with the status aborted -- from abort_game or from reconciliation after a failure.
@@ -2531,7 +2567,8 @@ class GameStateManager:
             # Arena: a no-show -- a loss for the one who did not make the first move (abort_game and reconciliation both
             # pass the side to move); no side given -- a game without points.
             from src.services import arena as arena_service
-            if await arena_service.on_game_aborted(db, game_id, no_show) and no_show in ("white", "black"):
+            # The berserk marks too (task 39.217): a no-show closed the game, but the berserk counts in the statistics.
+            if await arena_service.on_game_aborted(db, game_id, no_show, berserked) and no_show in ("white", "black"):
                 counted_no_show = no_show
         await db.commit()  # and releases the lock if the game was already finished
         await self._mark_finished_in_db(game_id)
@@ -2592,6 +2629,12 @@ class GameStateManager:
                 # never fire for it until the next move/disconnect.
                 if await self.redis.zscore(GAME_DEADLINES_KEY, str(game_id)) is None:
                     await self.redis.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms(raw)})
+                # A player's link to the running game (task 39.209): lost, the player looked free to the lobby and their
+                # reconnect found no game. NX: a link to another game is never overwritten (a stale one is dropped by
+                # get_active_game_id, and a player holds one live game at a time).
+                for uid in (raw.get("white_id"), raw.get("black_id")):
+                    if uid:
+                        await self.redis.set(f"user:{uid}:current_game", str(game_id), nx=True)
             elif raw.get("status") in ("completed", "aborted"):
                 # Finished in Redis but absent from the registry of unfinished ones (for example, captured
                 # before the registry appeared) -- we put it into the reconciliation queue.
@@ -2629,7 +2672,7 @@ class GameStateManager:
             # first-move no-show finished here closed without the winner's points and without counting the no-show.
             async with AsyncSessionLocal() as db:
                 w_rating, b_rating, counted_no_show = await self._finalize_abort_in_db(
-                    db, game_id, white_id, black_id, no_show=side_to_move(raw))
+                    db, game_id, white_id, black_id, no_show=side_to_move(raw), berserked=berserked_sides(raw))
             await self.clear_game_state(game_id)
             # game_over, then the next round - in the background, like the timeout pass (task 39.105).
             await self._in_background(self._deliver_game_over(manager, game_id, (white_id, black_id), {

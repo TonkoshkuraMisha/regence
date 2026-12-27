@@ -75,7 +75,9 @@ services:
     # gzipped as <segment>.gz (16.12.2026): archive_timeout closes a 16 MB segment every minute while anything is written,
     # mostly empty, and the plain archive grew by about 23 GB a day for 0.15 GB of real WAL; compressed, a segment is tens
     # of KB. A plain segment archived before is still compared, and restored (pg_backup.sh, restore_command_for). The
-    # wrapper gives the archive folder to the postgres user first.
+    # wrapper gives the archive folder to the postgres user first. The copy is synced before the rename and the folder
+    # after it (task 39.213, external review 27.12): PostgreSQL drops the segment once the command succeeds, and a host
+    # crash right after an unsynced rename left an empty .gz - point-in-time recovery broke from that segment on.
     entrypoint: ["sh", "-c", "mkdir -p /wal && chown postgres:postgres /wal && exec docker-entrypoint.sh \"$$@\"", "--"]
     command:
       - postgres
@@ -86,7 +88,7 @@ services:
       - -c
       - archive_timeout=${WAL_ARCHIVE_TIMEOUT_S:-60}
       - -c
-      - archive_command=if test -f /wal/%f.gz; then gzip -dc /wal/%f.gz | cmp -s %p -; elif test -f /wal/%f; then cmp -s %p /wal/%f; else gzip -c %p > /wal/%f.gz.tmp && mv /wal/%f.gz.tmp /wal/%f.gz; fi
+      - archive_command=if test -f /wal/%f.gz; then gzip -dc /wal/%f.gz | cmp -s %p -; elif test -f /wal/%f; then cmp -s %p /wal/%f; else gzip -c %p > /wal/%f.gz.tmp && sync /wal/%f.gz.tmp && mv /wal/%f.gz.tmp /wal/%f.gz && sync /wal; fi
       - -c
       - hba_file=/etc/postgresql/pg_hba.conf
       - -c

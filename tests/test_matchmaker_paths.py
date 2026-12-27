@@ -635,6 +635,59 @@ async def test_a_queue_entry_left_without_its_challenge_is_dropped_on_the_second
     assert not await matchmaker.redis.zrange("queue:180000:0", 0, -1)      # second pass: a zombie, dropped
 
 
+async def test_old_sightings_are_not_taken_for_the_previous_pass(monkeypatch):
+    """Review of 39.206 (task 39.217): a process that lost the leader's pass kept its sightings, and winning the pass
+    back hours later it took them for the previous pass - an entry being published right then was dropped."""
+    from src.services import game_state
+    from src.services import matchmaker as matchmaker_module
+
+    assert matchmaker_module.SIGHTING_MAX_AGE_S == 2 * game_state.RECONCILE_INTERVAL_MS / 1000
+
+    async def online(uid):
+        return True
+
+    now = [1000.0]
+    monkeypatch.setattr(matchmaker, "clock", lambda: now[0])
+    await matchmaker.redis.zadd("queue:180000:0", {"902": 1500})
+    await matchmaker.redis.sadd("active_queues", "queue:180000:0")
+    await matchmaker.prune_absent_challengers(online)                     # seen once, then the pass moves elsewhere
+    now[0] += 3 * 3600
+    await matchmaker.prune_absent_challengers(online)
+    assert await matchmaker.redis.zrange("queue:180000:0", 0, -1)          # an old sighting is not a second one
+    now[0] += 30
+    await matchmaker.prune_absent_challengers(online)
+    assert not await matchmaker.redis.zrange("queue:180000:0", 0, -1)      # two recent passes: a zombie
+
+
+@pytest.mark.parametrize("code, skipped", [
+    ("opponent_in_game", True),        # stays true for the rest of the join: not tried again
+    ("players_busy", False),           # a start in progress: the second look, after it settles, tries again
+    ("challenge_gone", False),         # a failed start puts the challenge back
+])
+async def test_the_second_look_skips_only_the_candidates_lost_for_good(monkeypatch, code, skipped):
+    """Review of 39.206 (task 39.217): the second look of a join tried again every candidate the first look had just
+    lost for good - work for nothing on a crowded lobby; one lost to a start in progress must be tried again (Opus
+    review of 39.217: skipping it brought back two waiting challenges that never meet)."""
+    tried: list[int] = []
+    refused: set[int] = set()
+
+    async def challenges_of(members):
+        return {cand: {"rating": "1500", "min_rating": "1300", "max_rating": "1700"} for cand in members}
+
+    async def taken(cand_id, *args, **kwargs):
+        tried.append(cand_id)
+        raise MatchmakingError(code)
+
+    monkeypatch.setattr(matchmaker, "_challenges_of", challenges_of)
+    monkeypatch.setattr(matchmaker, "accept_challenge", taken)
+    await matchmaker.redis.zadd("queue:180000:0", {"903": 1500, "904": 1500})
+    for _ in range(2):
+        assert await matchmaker._accept_a_waiting_challenge(1, 1500, (1300, 1700), "queue:180000:0", None,
+                                                            refused=refused) is None
+    assert sorted(tried) == ([903, 904] if skipped else [903, 903, 904, 904])
+    assert refused == ({903, 904} if skipped else set())
+
+
 async def test_a_flagged_player_whose_rated_challenge_is_not_put_back_is_told(db_session, monkeypatch):
     """Review of 39.206: the flag's withdrawal found no row while the challenge was taken, and the put-back now refuses
     it - the tabs get challenge_withdrawn, or their page searches for ever."""
