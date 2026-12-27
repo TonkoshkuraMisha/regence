@@ -271,8 +271,8 @@ export const en = {
         lichess: {
             button: 'Continue with Lichess',
             settingsTitle: 'Sign-in with Lichess',
-            linked: 'This account signs in with Lichess.',
-            notLinked: 'Link your Lichess account to sign in with it here.',
+            linked: 'Signs in with Lichess.',
+            notLinked: 'Link Lichess to sign in with it.',
             link: 'Link Lichess',
             unlink: 'Unlink Lichess',
         },
