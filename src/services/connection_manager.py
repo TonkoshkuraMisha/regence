@@ -151,8 +151,8 @@ class ConnectionManager:
         # chain's messages are still undelivered (_queue_remote, audit 39.81).
         self._remote_tails: dict[int, asyncio.Task[None]] = {}
         self._remote_backlog: dict[int, int] = {}
-        # Fire-and-forget closes of a player too far behind and broadcasts, kept referenced until they end (_track); the
-        # players whose tabs are being closed for falling behind - closed once per backlog, not on every later message.
+        # Fire-and-forget closes of a player too far behind and broadcasts, kept referenced until they end (_track). The
+        # tabs being closed leave the player's sockets at once, so later messages never close them a second time.
         self._side_tasks: set[asyncio.Task[None]] = set()
         # The current generation of each player's chain (task 39.205): a resync starts a new one, and links of an older
         # generation deliver nothing - their messages predate the snapshot the reconnected tabs load.
@@ -449,8 +449,10 @@ class ConnectionManager:
         """
         The player left their last board on this worker: unless one is shown on another worker, they stop spectating,
         their lobby challenge goes and the game hears they left. Re-checked between awaits: a board may come back meanwhile.
-        any_socket_is_back - the player's last socket closed: then any new socket counts as back, as before task 45.13 (a
-        client that never says "board", and connect() tells the game the player is back on every connection).
+        any_socket_is_back - the player's last socket closed and no board closed with it: then any new socket counts as
+        back, as before task 45.13 (a client that never says "board", and connect() tells the game the player is back on
+        every connection). When a board closed with the last socket only a board is back (task 39.205): the player who
+        closed the board tab and opened another page within the grace has left it.
         """
         async def back() -> bool:
             return await self.is_at_board(uid) or (any_socket_is_back and await self.is_user_online(uid))
