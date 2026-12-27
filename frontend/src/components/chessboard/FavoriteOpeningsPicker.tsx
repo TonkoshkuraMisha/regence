@@ -2,8 +2,8 @@
 // Favourite openings of a workshop opponent (task 21.2): up to three for White and for Black from the open openings table. The bot
 // plays their moves while the position is in the line; once the opponent deviates, the engine with character takes over. An opening is stored in
 // the opponent config not by name but by position (EPD); names and search by name or ECO code come from GET /bots/openings
-// (the server openings table, src/services/data/openings.tsv). The names are English proper nouns from the table,
-// they are not translated.
+// (the server openings table, src/services/data/openings.tsv). The server sends the table's English names; they show in the
+// reader's language through i18n/openingNames.ts (task 54.4). Search by name goes by the English name or the ECO code.
 
 import {useEffect, useState} from 'react';
 import {X} from 'lucide-react';
@@ -13,6 +13,7 @@ import type {OpeningEntry} from '../../services/personalities';
 import {quietFailure} from '../../services/failures';
 import {LoadFailed, loadFailure, useRetry} from '../ui/LoadFailed';
 import type {UiMessage} from '../../i18n';
+import {useOpeningName} from '../../i18n/openingNames';
 
 type Side = 'white' | 'black';
 
@@ -56,6 +57,7 @@ function SidePicker({side, value, onChange}: { side: Side; value: string[]; onCh
     const [searchError, setSearchError] = useState<UiMessage | null>(null);
     const [attempt, retry] = useRetry();
     const known = useOpeningNames(value);
+    const openingName = useOpeningName();
     const full = value.length >= MAX_FAVORITE_OPENINGS;
 
     // Search by name: from two characters, with a 250 ms pause after typing (not a request per letter), up to 8 rows.
@@ -96,11 +98,11 @@ function SidePicker({side, value, onChange}: { side: Side; value: string[]; onCh
             <div className="flex flex-wrap gap-1">
                 {value.map((epd) => (
                     <span key={epd} className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-900/50 border border-amber-700/50 max-w-full">
-                        <span className="truncate" title={known.get(epd)?.name}>
-                            {known.get(epd) ? `${known.get(epd)!.eco} ${known.get(epd)!.name}` : '…'}
+                        <span className="truncate" title={openingName(known.get(epd)?.name ?? '')}>
+                            {known.get(epd) ? `${known.get(epd)!.eco} ${openingName(known.get(epd)!.name)}` : '…'}
                         </span>
                         <button type="button" onClick={() => onChange(value.filter((v) => v !== epd))}
-                                aria-label={t('workshop.openings.remove', {name: known.get(epd)?.name ?? ''})}
+                                aria-label={t('workshop.openings.remove', {name: openingName(known.get(epd)?.name ?? '')})}
                                 className="shrink-0 hover:text-red-300 cursor-pointer"><X size={11}/></button>
                     </span>
                 ))}
@@ -120,7 +122,7 @@ function SidePicker({side, value, onChange}: { side: Side; value: string[]; onCh
                             <button type="button" onClick={() => add(entry)} data-testid={`opening-option-${side}`}
                                     disabled={value.includes(entry.epd)}
                                     className="w-full text-left px-2 py-0.5 hover:bg-amber-900/40 disabled:opacity-40 cursor-pointer">
-                                <span className="font-mono text-amber-300/80">{entry.eco}</span> {entry.name}
+                                <span className="font-mono text-amber-300/80">{entry.eco}</span> {openingName(entry.name)}
                             </button>
                         </li>
                     ))}
@@ -145,8 +147,9 @@ export function FavoriteOpeningsPicker({white, black, onChange}: Props) {
 /** Line with the opponent's openings for the card: "♔ Ruy Lopez · ♚ Sicilian Defense" (without the ECO code; that is in the picker). */
 export function OpeningsLine({white = [], black = []}: { white?: string[]; black?: string[] }) {
     const known = useOpeningNames([...white, ...black]);
+    const openingName = useOpeningName();
     if (white.length + black.length === 0) return null;
-    const label = (epd: string) => known.get(epd)?.name ?? '…';
+    const label = (epd: string) => (known.has(epd) ? openingName(known.get(epd)!.name) : '…');
     const parts = [...white.map((epd) => `♔ ${label(epd)}`), ...black.map((epd) => `♚ ${label(epd)}`)];
     return <span className="block text-[11px] text-boxwood/70 truncate" data-testid="openings-line">{parts.join(' · ')}</span>;
 }
