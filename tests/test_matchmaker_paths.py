@@ -633,3 +633,39 @@ async def test_a_queue_entry_left_without_its_challenge_is_dropped_on_the_second
     assert await matchmaker.redis.zrange("queue:180000:0", 0, -1)          # first pass: maybe a publication in progress
     await matchmaker.prune_absent_challengers(online)
     assert not await matchmaker.redis.zrange("queue:180000:0", 0, -1)      # second pass: a zombie, dropped
+
+
+async def test_a_flagged_player_whose_rated_challenge_is_not_put_back_is_told(db_session, monkeypatch):
+    """Review of 39.206: the flag's withdrawal found no row while the challenge was taken, and the put-back now refuses
+    it - the tabs get challenge_withdrawn, or their page searches for ever."""
+    from src.services.connection_manager import manager
+    from tests.test_casual_games import _users
+
+    (flagged,) = await _users(db_session, 1500)
+    flagged.is_cheater = True
+    await db_session.commit()
+    told: list[tuple[int, dict]] = []
+
+    async def record(message, user_id):
+        told.append((int(user_id), message))
+
+    monkeypatch.setattr(manager, "send_personal_message", record)
+    prefs = {"user_id": str(flagged.id), "username": "p", "rating": "1500", "min_rating": "1300", "max_rating": "1700",
+             "base_time_ms": "180000", "increment_ms": "0", "rated": "1", "published_at": "1000"}
+    await matchmaker._restore_challenge(flagged.id, prefs)
+    assert [(uid, m["event"]) for uid, m in told] == [(flagged.id, "challenge_withdrawn")]
+
+
+async def test_a_queue_entry_whose_row_appears_between_passes_is_kept():
+    """Task 39.206, the safe side: an entry seen without its row once (a publication in progress) stays once the row
+    is there by the next pass."""
+    async def online(uid):
+        return True
+
+    await matchmaker.redis.zadd("queue:180000:0", {"902": 1500})
+    await matchmaker.redis.sadd("active_queues", "queue:180000:0")
+    await matchmaker.prune_absent_challengers(online)
+    await matchmaker.redis.hset("queue:prefs:902", mapping={"user_id": "902", "rating": "1500", "rated": "0"})
+    await matchmaker.prune_absent_challengers(online)
+    await matchmaker.prune_absent_challengers(online)
+    assert await matchmaker.redis.zrange("queue:180000:0", 0, -1) == ["902"]
