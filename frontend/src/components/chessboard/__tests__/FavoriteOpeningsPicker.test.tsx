@@ -1,9 +1,11 @@
-// The opponent's favourite openings (task 21.2): a table search, adding up to three, removal, names of the chosen ones by positions.
+// The opponent's favourite openings (task 21.2): a table search, adding up to three, removal, names of the chosen ones by positions;
+// a Ukrainian reader sees the names translated (task 54.4).
 
 import {act, fireEvent, render, screen} from '@testing-library/react';
 import {useState} from 'react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {FavoriteOpeningsPicker, OpeningsLine} from '../FavoriteOpeningsPicker';
+import {loadCatalog, setLanguage} from '../../../i18n';
 
 const RUY = {eco: 'C60', name: 'Ruy Lopez', epd: 'ruy', moves: ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5']};
 const ITALIAN = {eco: 'C50', name: 'Italian Game', epd: 'ita', moves: ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4']};
@@ -40,6 +42,7 @@ const search = async (side: 'white' | 'black', text: string) => {
 };
 
 afterEach(() => {
+    setLanguage('en', {persist: false});
     vi.unstubAllGlobals();
     vi.useRealTimers();
 });
@@ -111,5 +114,14 @@ describe('a failed opening search (task 48.12)', () => {
         render(<Harness/>);
         await search('white', 'ruy');
         expect(screen.getByTestId('openings-search-failed-white')).toBeInTheDocument();
+    });
+
+    it('shows the chosen ones and the card line in Ukrainian to a Ukrainian reader', async () => {
+        stub();
+        await loadCatalog('uk');
+        setLanguage('uk', {persist: false});
+        render(<Harness/>);
+        expect(await screen.findByText('B20 Сицилійський захист')).toBeInTheDocument();
+        expect(screen.getByTestId('openings-line')).toHaveTextContent('♚ Сицилійський захист');
     });
 });

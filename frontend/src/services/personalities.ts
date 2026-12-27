@@ -73,7 +73,7 @@ export const MAX_FAVORITE_OPENINGS = 3;
 /** Entry of the open openings table: position (EPD) — what is stored in openings_white / openings_black. */
 export interface OpeningEntry {
     eco: string;
-    /** English proper noun from the open openings table — not translated. */
+    /** English name from the open openings table; shown in the reader's language through i18n/openingNames.ts. */
     name: string;
     epd: string;
     moves: string[];
