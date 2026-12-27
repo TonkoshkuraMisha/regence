@@ -61,6 +61,7 @@ import datetime
 import json
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from datetime import UTC
 from functools import partial
@@ -2049,7 +2050,10 @@ class GameStateManager:
         recorded = None
         # An opening code names a line from the standard start (task 39.209): a game with odds, Chess960 or from a set
         # position has none - "Ruy Lopez" without a queen, or B00 for a 960 start, used to reach the PGN and games.eco.
-        standard = not db_game.initial_fen or is_standard_start(board_from_start_fen(db_game.initial_fen))
+        try:
+            standard = not db_game.initial_fen or is_standard_start(board_from_start_fen(db_game.initial_fen))
+        except ValueError:   # a stored start that no longer validates: no opening code, never a failed finish
+            standard = False
         eco = openings.eco_code(line) if line and standard else None
         if line:
             headers = {
@@ -2137,6 +2141,9 @@ class GameStateManager:
         fresh = await self._update_if_in_progress(game_id, {
             f"{color}_disconnected": "true",
             f"{color}_disconnect_started_at": str(now_ms),
+            # The departure's own id (task 39.209): a return clears only the departure it read. Not the start moment -
+            # an outage compensation shifts that one (CLOCK_TIMESTAMP_FIELDS), and the return would then skip.
+            f"{color}_departure": uuid.uuid4().hex,
         }, unless=lambda current: current.get(f"{color}_disconnected") == "true")
         if fresh is None:
             return
@@ -2174,17 +2181,19 @@ class GameStateManager:
             # We do not touch the clocks: they have run from last_move_at anyway while the player was offline.
             # Previously last_move_at was shifted here, and if it was the opponent's move, their clock
             # effectively stood still for the whole time of the disconnect.
-            seen = int(state.get(f"{color}_disconnect_started_at") or 0)
+            seen = state.get(f"{color}_departure", "")
 
             def not_the_mark_we_read(current: GameState) -> bool:
                 # Only the departure this return read is cleared (task 39.209): a parallel return cleared it already
-                # (the opponent is told once), or the player left again meanwhile - a newer mark stays.
+                # (the opponent is told once), or the player left again meanwhile - a newer departure stays. Compared by
+                # the departure's id, never by its start moment: an outage compensation shifts that (Opus review).
                 return (current.get(f"{color}_disconnected") != "true"
-                        or int(current.get(f"{color}_disconnect_started_at") or 0) != seen)
+                        or current.get(f"{color}_departure", "") != seen)
 
             fresh = await self._update_if_in_progress(game_id, {
                 f"{color}_disconnected": "false",
                 f"{color}_disconnect_started_at": "0",
+                f"{color}_departure": "",
             }, unless=not_the_mark_we_read)
             if fresh is not None:
                 await manager.send_personal_message(

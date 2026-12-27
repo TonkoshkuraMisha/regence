@@ -468,6 +468,24 @@ async def test_an_opening_code_is_only_for_a_game_from_the_standard_start(db_ses
     assert f'[ECO "{eco or ""}"]' in game.pgn
 
 
+async def test_a_stored_start_that_no_longer_validates_never_breaks_the_finish(db_session, monkeypatch):
+    """Opus review of 39.209: the opening-code check rebuilt the start board, which refuses an impossible position - the
+    finish failed inside the row lock and the reconciliation retried it for ever. Such a start just gets no code."""
+    white, black = await _db_users(db_session)
+    kings_only = "8/8/8/8/8/8/8/Kk6 w - - 0 1"       # adjacent kings: parses, but is not a valid position
+    game = Game(id=8044, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=0, is_rated=False, initial_fen=kings_only)
+    db_session.add(game)
+    await db_session.commit()
+    await state_manager.initialize_game(8044, white.id, black.id, 180000, 0)
+    monkeypatch.setattr(gs, "schedule_game_analysis_in_background", lambda game_id: None)
+
+    await state_manager.finish_game(db_session, 8044, "1/2-1/2", termination="agreement")
+    await db_session.refresh(game)
+
+    assert game.status == GameStatus.COMPLETED and game.eco is None
+
+
 def test_every_termination_has_a_standard_pgn_word():
     from src.models.game_outcome import PGN_TERMINATION, Termination
 

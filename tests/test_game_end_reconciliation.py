@@ -249,7 +249,8 @@ async def test_two_parallel_returns_tell_the_opponent_once(real_redis, monkeypat
     """Task 39.209: handle_player_reconnect wrote without a guard - two returns at once (two tabs) both cleared the mark
     and the opponent got opponent_reconnected twice."""
     await state_manager.initialize_game(77002, 31, 32, 180000, 0)
-    await set_state_fields(77002, {"white_disconnected": "true", "white_disconnect_started_at": "1000"})
+    await set_state_fields(77002, {"white_disconnected": "true", "white_disconnect_started_at": "1000",
+                                   "white_departure": "d1"})
     manager = DummyManager()
     read = state_manager.get_game_state
     both_read = asyncio.Barrier(2)
@@ -270,26 +271,33 @@ async def test_two_parallel_returns_tell_the_opponent_once(real_redis, monkeypat
     assert (await state_manager.get_game_state(77002))["white_disconnected"] == "false"
 
 
-async def test_a_departure_between_the_read_and_the_write_of_a_return_stays(real_redis, monkeypatch):
-    """Task 39.209: a return read the old mark, the player left again meanwhile (a newer mark), and the return's write
-    wiped the new mark out - the player was gone but shown present."""
+@pytest.mark.parametrize("meanwhile, stays", [
+    ({"white_disconnect_started_at": "5000", "white_departure": "d2"}, True),    # cleared and left again: a new one
+    ({"white_disconnect_started_at": "4000"}, False),                            # an outage shift of the same one
+])
+async def test_a_return_clears_only_the_departure_it_read(real_redis, monkeypatch, meanwhile, stays):
+    """Task 39.209: a return read the old mark, the player left again meanwhile, and the return's write wiped the new
+    departure out - the player was gone but shown present. The departure is told by its own id: an outage
+    compensation shifts the start moment of the same departure (Opus review: comparing the moment left a connected
+    player marked gone, and the abandonment claim could fire against them)."""
     await state_manager.initialize_game(77003, 41, 42, 180000, 0)
-    await set_state_fields(77003, {"white_disconnected": "true", "white_disconnect_started_at": "1000"})
+    await set_state_fields(77003, {"white_disconnected": "true", "white_disconnect_started_at": "1000",
+                                   "white_departure": "d1"})
     read = state_manager.get_game_state
 
-    async def read_then_leave_again(game_id):
+    async def read_then_change(game_id):
         state = await read(game_id)
-        await set_state_fields(game_id, {"white_disconnect_started_at": "5000"})   # cleared and set again meanwhile
+        await set_state_fields(game_id, meanwhile)
         return state
 
-    monkeypatch.setattr(state_manager, "get_game_state", read_then_leave_again)
+    monkeypatch.setattr(state_manager, "get_game_state", read_then_change)
     manager = DummyManager()
     await state_manager.handle_player_reconnect(41, manager)
     monkeypatch.setattr(state_manager, "get_game_state", read)
 
     state = await state_manager.get_game_state(77003)
-    assert (state["white_disconnected"], int(state["white_disconnect_started_at"])) == ("true", 5000)
-    assert manager.sent == []
+    assert (state["white_disconnected"] == "true") is stays
+    assert bool(manager.sent) is not stays
 
 
 async def test_in_progress_game_without_deadline_gets_one_backfilled(real_redis, session_factory, db_session):
