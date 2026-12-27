@@ -13,12 +13,15 @@
 // of the list), so as many challenges and games as possible are in view without scrolling.
 // A rated challenge of another player shows what accepting would change the viewer's rating by - win / draw / loss, the
 // server's numbers (task 53.13) - compact, so the row stays one line; the words are its title and screen-reader text.
+// Every person's name - a challenger, a player of a live game, never a bot - carries the status dot (PresenceDot, task 44.1): a stale challenge
+// of a player who has left shows a grey ring.
 
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Radio, Play, Eye, Swords} from 'lucide-react';
 import {ArenaBanner} from '../arena/ArenaNow';
 import {BotMark} from '../PlayerMarks';
+import {NameWithStatus} from '../PresenceDot';
 import type {LiveGameItem, QueuePlayer, RatingStakes} from './types';
 import {formatRatingDelta} from '../../services/profile';
 import {useI18n} from '../../i18n';
@@ -196,7 +199,10 @@ export function LobbyPanel({
                                 className="px-2 py-1 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center gap-2 hover:border-amber-500/60 transition"
                             >
                                 <div className="min-w-0 flex flex-wrap items-baseline gap-x-2">
-                                    <span className="text-amber-300 font-bold text-sm wrap-anywhere">{p.hidden ? t('common.hiddenPlayer') : (p.username || t('lobby.unknownPlayer'))}</span>
+                                    <span className="text-amber-300 font-bold text-sm wrap-anywhere">
+                                        {p.hidden ? t('common.hiddenPlayer')
+                                            : <NameWithStatus username={p.username}>{p.username || t('lobby.unknownPlayer')}</NameWithStatus>}
+                                    </span>
                                     <div className="text-xs text-boxwood/75 font-mono">
                                         {t('lobby.challengeLine', {
                                             // A hidden child's rating is "?" alone; a provisional one is the number and "?" (46.6).
@@ -237,8 +243,8 @@ export function LobbyPanel({
                                 <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 leading-snug">
                                     <div className="text-boxwood/50 font-bold wrap-anywhere text-sm">
                                         {rich('board.versus', {
-                                            white: <span key="white" className="text-amber-200">{lg.white_username || t('common.white')}{lg.white_bot && <> <BotMark size={13} label={t('common.botMark')}/></>}</span>,
-                                            black: <span key="black" className="text-amber-200">{lg.black_username || t('common.black')}{lg.black_bot && <> <BotMark size={13} label={t('common.botMark')}/></>}</span>,
+                                            white: <span key="white" className="text-amber-200"><NameWithStatus username={lg.white_bot ? null : lg.white_username}>{lg.white_username || t('common.white')}</NameWithStatus>{lg.white_bot && <> <BotMark size={13} label={t('common.botMark')}/></>}</span>,
+                                            black: <span key="black" className="text-amber-200"><NameWithStatus username={lg.black_bot ? null : lg.black_username}>{lg.black_username || t('common.black')}</NameWithStatus>{lg.black_bot && <> <BotMark size={13} label={t('common.botMark')}/></>}</span>,
                                         })}
                                     </div>
                                     <div className="text-xs text-boxwood/75 font-mono">

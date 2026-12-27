@@ -28,7 +28,8 @@
 // calendar with a quarter of games, open challenges, games in progress with bots, three bot tournaments waiting and a
 // running arena, whose page is --path /arenas/42 with house bots among the players, its top boards and the card of
 // a player's games for any name (task 48.34), the data of /arenas, /conferences,
-// /teams, /leaderboard and /watch, and the players' status dots), --tournament (a tournament with bots where the player's game waits, at
+// /teams, /leaderboard and /watch, a club page at --path /clubs/7 and a conference match at --path /arenas/43, and the
+// players' status dots - the two players of the live game are playing), --tournament (a tournament with bots where the player's game waits, at
 // --path /tournaments/7; task 46.6), --skin (the site skin saved in the browser,
 // config/siteSkin.ts: classic, calm, forest, ...; task 48.21), --profile (another player's profile with a year of games,
 // rating histories, achievements and trophies at --path /profile/Kosh_from_Vorlon, ?look=new for its new header, task
@@ -166,6 +167,16 @@ const GAME_ARENA_DETAIL = {...HALL_ARENA_DETAIL, id: 3, me: {username: 'KarpovMi
  *  lower-case names the client asks. */
 const PRESENCE = {players: Object.fromEntries(ARENA_NAMES.map((username, i) => [username.toLowerCase(),
     {status: ['online', 'playing', 'offline'][i % 3], game_id: i % 3 === 1 ? 900 + i : null}]))};
+/** --hall: a club's page (GET /clubs/7, open --path /clubs/7) seen by a student: classmates and one hidden child. */
+const HALL_CLUB = {id: 7, name: 'Kyiv juniors', about: '', coach: 'Capa_endgame', students: 9, is_coach: false, listed: false,
+    public: false, members: [...ARENA_NAMES.slice(0, 8), null], assignments: [], max_students: 60, max_items: 12};
+/** --hall: a conference match's page (GET /arenas/43, open --path /arenas/43): the score and four boards. */
+const HALL_MATCH_SEAT = (i, score) => ({username: ARENA_NAMES[i], rating: 1700 - i * 15, score});
+const HALL_MATCH = {...HALL_ARENA, id: 43, format: 'match', conference: 'central', opponent_conference: 'western', rounds: 2,
+    current_round: 2, standings: [], conferences: [], me: {joined: false, waiting: false, current_game_id: null},
+    match: {home: 'central', guest: 'western', home_score: 2.5, guest_score: 1.5, home_players: 4, guest_players: 4,
+        entry_open: false, boards: [0, 1, 2, 3].map((board) => ({board: board + 1, home: HALL_MATCH_SEAT(board * 2, [1, 0.5, 1, 0][board]),
+            guest: HALL_MATCH_SEAT(board * 2 + 1, [0, 0.5, 0, 1][board])}))}};
 /** --hall: games of players against bots for the Watch page (GET /watch/bot-games, open --path /watch). */
 const BOT_GAMES = ARENA_NAMES.slice(0, 9).map((username, i) => ({username, bot_id: ['morphy', 'tal', 'capablanca'][i % 3],
     player_color: i % 2 ? 'black' : 'white', fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
@@ -399,7 +410,11 @@ await page.route('**/api/v1/**', (route) => {
             '/arenas': {arenas: [HALL_ARENA, ...ARENA_LIST]}, '/arenas/league': ARENA_LEAGUE, '/conferences': CONFERENCES,
             '/teams/league': TEAM_LEAGUE, '/teams/mine': MY_TEAM, '/profile/leaderboard': LEADERS, '/arenas/42/chat': HALL_ARENA_CHAT,
             '/arenas/42/boards': HALL_ARENA_BOARDS,
-            '/social/presence': PRESENCE} : {}),
+            '/clubs/7': HALL_CLUB, '/arenas/43': HALL_MATCH,
+            // The two players of the live game on the board are playing it.
+            '/social/presence': opt.idle ? PRESENCE : {players: {...PRESENCE.players,
+                ...Object.fromEntries([GAME.white_username, GAME.black_username].map((name) => [name.toLowerCase(),
+                    {status: 'playing', game_id: GAME.game_id}]))}}} : {}),
         ...(opt.tournament ? {'/tournaments/7': TOURNAMENT} : {}),
         ...(opt.tablebase ? {'/analysis/tablebase': {category: opt.tablebase, dtm: 0, dtz: 0, best: null}} : {}),
         ...(opt.profile ? {[`/profile/${PROFILE_NAME}`]: PROFILE, [`/profile/${PROFILE_NAME}/stats`]: PROFILE_STATS,

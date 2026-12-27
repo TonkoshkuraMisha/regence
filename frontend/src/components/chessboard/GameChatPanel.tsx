@@ -13,6 +13,7 @@
 // A player can block the opponent right here (task 46.8): the block icon (social/BlockButton.tsx, the rule the profile and
 // the feed share) next to the opponent's messages; the server then closes the chat both ways (chat_closed), so the panel
 // says so and stops offering the input. Spectators see no block icon - the chat they read is not between them and a player.
+// Each message's author carries the status dot (PresenceDot, task 44.1): after the game it tells whether the opponent is still here.
 
 import {useLayoutEffect, useRef, useState} from 'react';
 import {Flag, MessageSquare, Send} from 'lucide-react';
@@ -22,6 +23,7 @@ import {QUICK_CHAT_PRESETS} from './types';
 import {useKidMode} from '../../services/kidMode';
 import {CHAT_EMOJI, CHAT_TEXT_MAX, withEmoji} from './gameChat';
 import {BlockButton} from '../social/BlockButton';
+import {NameWithStatus} from '../PresenceDot';
 import type {ChatMessageItem, ChatPresetId} from './types';
 import {showFailure} from '../../services/failures';
 
@@ -118,7 +120,9 @@ export function GameChatPanel({
                 ) : (
                     shown.map((msg, i) => (
                         <div key={i} className="leading-snug wrap-break-word">
-                            <span className="font-bold text-amber-300 mr-1.5">{msg.sender}:</span>
+                            <NameWithStatus username={msg.sender} className="mr-1.5">
+                                <span className="font-bold text-amber-300">{msg.sender}:</span>
+                            </NameWithStatus>
                             <span className="text-boxwood-light">{msg.preset ? t(`chat.presets.${msg.preset}`) : msg.text}</span>
                             {!msg.preset && msg.text && myName && msg.sender !== myName && (
                                 reported.has(i)
