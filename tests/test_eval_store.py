@@ -9,6 +9,7 @@ engine - yet the base is engine help like the engine itself: closed during one's
 import json
 import random
 import struct
+import sys
 
 import chess
 import pytest
@@ -160,11 +161,11 @@ async def test_the_mentor_answers_from_the_base_without_the_engine(base_on):
     assert base_on == [_key(chess.STARTING_FEN)]
 
 
-def test_the_check_move_route_reads_the_base(client, base_on):
-    response = client.post(URL, json={"fen": ITALIAN, "move": "d2d3"})
+def test_the_advice_route_reads_the_base(client, base_on):
+    response = client.post("/api/v1/analysis/advice", json={"fen": ITALIAN})
     assert response.status_code == 200, response.text
     assert response.json()["best_move_uci"] == "d2d3"
-    assert _key(ITALIAN) not in base_on
+    assert base_on == []
 
 
 async def test_the_base_is_closed_during_ones_own_game_with_a_person(
@@ -191,3 +192,86 @@ def test_a_missing_file_turns_the_base_off_and_the_engine_answers(tmp_path, monk
 def test_the_base_is_off_by_default():
     assert settings.EVAL_STORE_PATH == ""
     assert eval_store.get_store() is None
+
+
+# Real lines of the dump (the first 18 thousand of lichess_db_eval.jsonl.zst, 27.12.2026), Black to move: its
+# evaluations are White's point of view - Black mating is -1, and Black's worse moves score higher for White.
+BLACK_MATES = ('{"fen":"2k1rb1r/ppp3pp/2n5/3B1b2/5P2/2P1BQ2/P2N1P1P/2KR3R b - -","evals":[{"pvs":[{"mate":-1,'
+               '"line":"f8a3"}],"knodes":306,"depth":245}]}')
+BLACK_CP = ('{"fen":"7r/1p3k2/p1bPR3/5p2/2B2P1p/8/PP4P1/3K4 b - -","evals":[{"pvs":[{"cp":69,'
+            '"line":"f7g7 e6e2 h8d8"}],"knodes":4189972,"depth":46}]}')
+
+
+async def test_the_dump_speaks_from_whites_side_also_when_black_is_to_move(tmp_path, monkeypatch):
+    dump = tmp_path / "evals.jsonl"
+    dump.write_text(BLACK_MATES + "\n" + BLACK_CP + "\n", encoding="utf-8")
+    build(dump, tmp_path / "evals.bin", tmp=tmp_path)
+    monkeypatch.setattr(settings, "EVAL_STORE_PATH", str(tmp_path / "evals.bin"))
+    eval_store.reset_store()
+    try:
+        mates = move_check.stored_evaluate(chess.Board("2k1rb1r/ppp3pp/2n5/3B1b2/5P2/2P1BQ2/P2N1P1P/2KR3R b - -"))
+        assert mates == PositionEval(-MATE_CP, -1, "f8a3")
+        board = chess.Board("2k1rb1r/ppp3pp/2n5/3B1b2/5P2/2P1BQ2/P2N1P1P/2KR3R b - -")
+        board.push_uci("f8a3")
+        assert board.is_checkmate() and board.turn == chess.WHITE  # Black did mate: -1 is "Black mates in one"
+        cp = move_check.stored_evaluate(chess.Board("7r/1p3k2/p1bPR3/5p2/2B2P1p/8/PP4P1/3K4 b - -"))
+        assert cp == PositionEval(69, None, "f7g7")
+    finally:
+        eval_store.reset_store()
+
+
+async def test_a_move_check_takes_both_evaluations_from_one_source(base_on):
+    # The Italian is in the base; the position after 4.d3 is not: both come from the engine, none from the base.
+    result = await move_check.check_move(ITALIAN, "d2d3")
+    after = chess.Board(ITALIAN)
+    after.push_uci("d2d3")
+    assert sorted(base_on) == sorted([_key(ITALIAN), _key(after.fen())])
+    assert result["available"] is True
+
+
+async def test_a_move_check_with_both_positions_in_the_base_asks_no_engine(tmp_path, monkeypatch, base_on):
+    after = chess.Board(ITALIAN)
+    after.push_uci("d2d3")
+    dump = tmp_path / "pair.jsonl"
+    dump.write_text(_line(ITALIAN, (31, {"cp": 40, "line": "d2d3 f8c5"})) + "\n"
+                    + _line(after.fen(), (30, {"cp": 35, "line": "f8c5"})) + "\n", encoding="utf-8")
+    build(dump, tmp_path / "pair.bin", tmp=tmp_path)
+    monkeypatch.setattr(settings, "EVAL_STORE_PATH", str(tmp_path / "pair.bin"))
+    eval_store.reset_store()
+    result = await move_check.check_move(ITALIAN, "d2d3")
+    assert base_on == []
+    assert result["best_move_uci"] == "d2d3" and result["cp_loss"] == 0
+
+
+def test_a_finished_game_is_never_read_from_the_base(tmp_path, monkeypatch):
+    drawn = "8/8/8/8/8/5B2/8/K6k w - - 0 1"  # king and bishop against king: insufficient material, the game is over
+    dump = tmp_path / "drawn.jsonl"
+    dump.write_text(_line(drawn, (40, {"cp": 500, "line": "f3e4"})) + "\n", encoding="utf-8")
+    build(dump, tmp_path / "drawn.bin", tmp=tmp_path)
+    monkeypatch.setattr(settings, "EVAL_STORE_PATH", str(tmp_path / "drawn.bin"))
+    eval_store.reset_store()
+    try:
+        assert eval_store.get_store().lookup(chess.Board(drawn)) is not None  # stored...
+        assert move_check.stored_evaluate(chess.Board(drawn)) is None  # ...but a finished game is scored as before
+    finally:
+        eval_store.reset_store()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot rename over a mapped file; production is Linux")
+def test_a_rebuild_replaces_the_file_whole_and_a_mapped_reader_keeps_the_old_one(tmp_path):
+    first = tmp_path / "one.jsonl"
+    first.write_text(_line(ITALIAN, (31, {"cp": 40, "line": "d2d3"})) + "\n", encoding="utf-8")
+    output = tmp_path / "evals.bin"
+    build(first, output, tmp=tmp_path)
+    old = EvalStore(output)
+    second = tmp_path / "two.jsonl"
+    second.write_text(_line(CASTLE, (25, {"cp": 0, "line": "e1g1"})) + "\n", encoding="utf-8")
+    build(second, output, tmp=tmp_path)
+    try:
+        assert old.lookup(chess.Board(ITALIAN)).cp_white == 40  # the mapped old file is untouched
+        new = EvalStore(output)
+        assert new.lookup(chess.Board(ITALIAN)) is None and new.lookup(chess.Board(CASTLE)) is not None
+        new.close()
+        assert not (tmp_path / "evals.bin.partial").exists()
+    finally:
+        old.close()

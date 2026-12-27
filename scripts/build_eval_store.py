@@ -11,7 +11,9 @@ parse, or whose best move is not legal in its position, is counted and skipped.
 
 Two passes, so memory stays small whatever the dump's size: the records go to BUCKETS temporary files by the top bits
 of their key; then each bucket is sorted, the deepest of equal keys kept, and the buckets are appended in order - the
-output is sorted by key, which the lookup's search needs. Temporary space: the output's size again.
+output is sorted by key, which the lookup's search needs. Temporary space: the output's size again (each bucket is
+deleted once it is written). The output is written as "<output>.partial" and renamed over the output at the end, so a
+rebuild beside a running site never touches the file the processes have mapped; they read the new one after a restart.
 The whole dump (419 million positions) takes hours of one core; run it off the live site's hours or with nice:
 
     nice -n 19 python -m scripts.build_eval_store lichess_db_eval.jsonl.zst evals.bin [--limit N] [--tmp DIR]
@@ -19,6 +21,7 @@ The whole dump (419 million positions) takes hours of one core; run it off the l
 
 import argparse
 import json
+import os
 import pathlib
 import struct
 import sys
@@ -90,10 +93,14 @@ def build(dump: pathlib.Path, output: pathlib.Path, *, tmp: pathlib.Path, limit:
                 with paths[bucket].open("ab") as target:
                     target.write(buffers[bucket])
                 buffers[bucket].clear()
-        with output.open("wb") as target:
+        # Written beside the output and renamed over it at the end: the api processes may have the old file mapped, and
+        # truncating it under them would crash a lookup (SIGBUS) or serve wrong records.
+        partial = output.with_name(output.name + ".partial")
+        with partial.open("wb") as target:
             target.write(HEADER.pack(MAGIC, 0))
             for path, buffer in zip(paths, buffers, strict=True):
                 data = (path.read_bytes() if path.exists() else b"") + bytes(buffer)
+                path.unlink(missing_ok=True)  # the temporary space shrinks as the output grows
                 records = sorted(RECORD.iter_unpack(data), key=lambda r: (r[0], -r[3]))  # by key, deepest first
                 last = None
                 for record in records:
@@ -105,6 +112,9 @@ def build(dump: pathlib.Path, output: pathlib.Path, *, tmp: pathlib.Path, limit:
                     counts["kept"] += 1
             target.seek(0)
             target.write(HEADER.pack(MAGIC, counts["kept"]))
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(partial, output)
     return counts
 
 

@@ -279,8 +279,10 @@ million lines) and writes ≈5.9 GB, with the same again of temporary space besi
         nice -n 19 python -m scripts.build_eval_store /dump/lichess_db_eval.jsonl.zst /out/evals.bin
     docker logs -f eval-build    # when it has ended: docker rm eval-build
 
-Then set `EVAL_STORE_PATH=/srv/evals/evals.bin` in `.env` (`api` and `worker` mount `data/evals` read-only there) and
-recreate both with the next deploy. A missing or foreign file is logged once and the engine answers as before. The
+Then set `EVAL_STORE_PATH=/srv/evals/evals.bin` in `.env` (`api` mounts `data/evals` read-only there; the mentor and
+the bots' draw offers run in it) and recreate it with the next deploy. A rebuild (a newer dump) runs the same command
+beside the running site: the new file replaces the old one only when complete, and `api` reads it after its next
+restart. A missing or foreign file is logged once and the engine answers as before. The
 dump itself (`data/lichess/lichess_db_eval.jsonl.zst`) can be deleted after the build.
 
 > The release from sprint 7 changes the token format: all users will log in again once.

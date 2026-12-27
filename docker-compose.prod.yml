@@ -211,8 +211,6 @@ services:
   # Background analysis of finished games (Stockfish).
   worker:
     <<: *backend
-    # The open evaluation base (task 54.3, DEPLOY.md): read-only; used only when EVAL_STORE_PATH in .env names a file here.
-    volumes: [./data/evals:/srv/evals:ro]
     command: ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=INFO",
               "--concurrency=${CELERY_CONCURRENCY:-2}", "-Q", "analysis", "-n", "analysis@%h"]
     # Background analysis metrics (engine time) - on worker:9101/metrics; its own tmpfs, not shared with api: process

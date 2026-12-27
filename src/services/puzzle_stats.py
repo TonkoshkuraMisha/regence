@@ -17,7 +17,8 @@ waited for, so its rows are either counted or leave the mark behind.
 Freshness: the puzzle database changes only by import and re-tagging (src/services/puzzle_import.py). Every chunk they
 commit also marks the summary stale (``mark_stale``: the marker row STALE_THEME, in the same transaction), and a run
 that changed something rebuilds the summary at the end, which drops the mark. Meanwhile the readers keep serving the
-previous summary - its showcase ids stay valid (puzzles are never deleted), its counts only lag - so a load of hours
+previous summary - its counts only lag, and its showcase ids name puzzles that still exist (puzzles are never deleted;
+puzzles.demo_puzzles reads them joined with the theme, which a re-tagging may have taken away) - so a load of hours
 never sends the puzzle page to the slow live computation. A run that is interrupted, or a deploy that rebuilt the
 summary in the middle of a long load, leaves the mark: scripts/import_puzzles.py (every deploy) and
 scripts/import_lichess_puzzles.py rebuild a summary that ``needs_refresh`` - marked, or empty (the first deploy after

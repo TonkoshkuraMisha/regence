@@ -8,9 +8,12 @@ setting EVAL_STORE_PATH names it (empty - the base is off).
 
 The file: a header (MAGIC, then the record count as an unsigned 64-bit number), then fixed records of RECORD (14 bytes)
 sorted by key:
-- key - the position's Zobrist hash (python-chess polyglot hashing: pieces, side to move, castling rights, an en-passant
-  capture that is possible), so move counters do not matter;
-- cp - the evaluation from White's side in centipawns, clamped to the 16-bit range;
+- key - the position's Zobrist hash (python-chess polyglot hashing: pieces, side to move, castling rights, and the
+  en-passant file when an enemy pawn stands beside the pawn that just moved, legal capture or not), so move counters do
+  not matter. The dump writes the en-passant square only when the capture is legal, so a position whose capturing pawn
+  is pinned misses the base - a miss, never a false hit;
+- cp - the evaluation from White's side in centipawns, clamped to the 16-bit range (the dump's own convention: of 520
+  mates in one in its first 18 thousand lines, every mate by White is +1 and every mate by Black -1);
 - mate - mate in N from White's side (negative - Black mates), NO_MATE when the evaluation is not a mate;
 - depth - the depth of the search (the dump goes up to 245);
 - move - the best move packed into 16 bits (``pack_move``).
@@ -20,6 +23,9 @@ A lookup is an interpolation search: Zobrist keys are spread evenly over the 64-
 estimated from its value and found in a few probes; a binary search finishes what the estimate leaves. Two different
 positions may share a key (a 64-bit hash over 419 million positions: one false hit in about 40 billion lookups); a hit
 whose best move is not legal in the asked position is treated as a miss.
+
+A rebuilt file replaces the old one atomically (scripts/build_eval_store.py writes a temporary file and renames it): a
+process keeps reading the file it mapped until it restarts, never a half-written one.
 
 Used by src/services/move_check.evaluate_cached before the engine (engine budget, CLAUDE.md rule 2.3); an evaluation is
 engine help, and every route that reaches it is covered by the fair-play guard (rule 2.2). Only positions searched at
@@ -109,6 +115,8 @@ class EvalStore:
         if high < 0:
             return None
         low_key, high_key = self._key_at(low), self._key_at(high)
+        if not low_key <= key <= high_key:
+            return None
         while high - low > BINARY_BELOW and low_key < key < high_key:
             guess = low + (key - low_key) * (high - low) // (high_key - low_key)
             guess_key = self._key_at(guess)
