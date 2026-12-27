@@ -12,7 +12,7 @@ import itertools
 from compression import zstd
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 
 from scripts import import_lichess_puzzles, import_puzzles
 from src.models.puzzle import Puzzle, PuzzleTheme
@@ -172,3 +172,27 @@ async def test_the_dump_script_rebuilds_after_a_load_even_when_a_deploy_rebuilt_
     assert not await puzzle_stats.needs_refresh(db_session)
     assert sum((await puzzle_stats.stage_counts(db_session)).values()) == await db_session.scalar(
         select(func.count()).select_from(PuzzleTheme))
+
+
+async def test_each_retag_batch_starts_after_the_last_one(db_session, monkeypatch):
+    """
+    Cold audit 27.12 (task 39.197): without a cursor every batch walked again past every puzzle already re-tagged - a
+    full --retag of millions read billions of rows. Each batch's query now starts after the previous batch's last id.
+    """
+    monkeypatch.setattr(puzzle_import, "BATCH", 5)
+    await import_rows(db_session, ROWS[:12])
+    await db_session.execute(update(Puzzle).values(tag_version=0))
+    await db_session.commit()
+    ids = list((await db_session.execute(select(Puzzle.id).order_by(Puzzle.id))).scalars())
+    bounds: list[str] = []
+    original = db_session.execute
+
+    async def recording(statement, *args, **kwargs):
+        text = str(statement.compile(compile_kwargs={"literal_binds": True})) if isinstance(statement, Select) else ""
+        if "puzzles.tag_version <" in text:
+            bounds.append(text.split("puzzles.id >")[1].split()[0])
+        return await original(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", recording)
+    assert await retag_outdated(db_session) == 12
+    assert bounds == ["0", str(ids[4]), str(ids[9]), str(ids[11])]
