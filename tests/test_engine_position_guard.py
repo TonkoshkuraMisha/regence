@@ -8,6 +8,7 @@ position matches by the placement of its pieces, whatever its side, castling, en
 guarded route reads its position or is a whole-game route.
 """
 
+import json
 import typing
 
 import chess
@@ -19,12 +20,13 @@ from src.core.security import create_user_token
 from src.main import app
 from src.models.correspondence import CorrespondenceGame, Simul
 from src.models.user import User
-from src.services import correspondence
+from src.services import correspondence, openings
 from src.services.engine_position_guard import (
     API,
     MAX_GUARD_MOVES,
     POSITIONS_OF_ROUTE,
     WHOLE_GAME_ROUTES,
+    book_position_keys,
     key_of_fen,
     position_key,
     positions_match,
@@ -36,6 +38,10 @@ from tests.test_route_limits import _calls, _routes
 AFTER_E4_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2"
 LINE = ["e2e4", "e7e5"]
 OTHER_FEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+# The correspondence game of the route tests stands outside the opening book (1.e4 e5 2.Qh5 Ke7): since task 39.193 a book
+# position - the start, 1.e4 e5 and every other position of the openings table - locks nothing (owner decision 27.12).
+GAME_LINE = ["e2e4", "e7e5", "d1h5", "e8e7"]
+GAME_FEN = "rnbq1bnr/ppppkppp/8/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQ - 2 3"
 LOCKED = "engine_locked_correspondence"
 
 
@@ -45,9 +51,9 @@ def auth(token: str) -> dict:
 
 @pytest.fixture
 async def corr_game(db_session, test_user_1, test_user_2):
-    """test_user_1 plays White in a correspondence game after 1.e4 e5, White to move."""
+    """test_user_1 plays White in a correspondence game after 1.e4 e5 2.Qh5 Ke7 (off the book), White to move."""
     game = CorrespondenceGame(white_id=test_user_1.id, black_id=test_user_2.id, days_per_move=3,
-                              moves=" ".join(LINE), fen=AFTER_E4_E5)
+                              moves=" ".join(GAME_LINE), fen=GAME_FEN)
     db_session.add(game)
     await db_session.commit()
     return game
@@ -66,7 +72,7 @@ def test_a_position_is_the_placement_of_its_pieces():
     assert key_of_fen(chess.STARTING_FEN.replace("KQkq", "HAha")) == position_key(chess.Board())
     assert key_of_fen("not a fen") is None
     assert not positions_match("/api/v1/analysis/advice", b"not json", [AFTER_E4_E5])
-    assert positions_match("/api/v1/analysis/advice", b'{"fen": "%s"}' % AFTER_E4_E5.encode(), [OTHER_FEN, AFTER_E4_E5])
+    assert positions_match("/api/v1/analysis/advice", b'{"fen": "%s"}' % GAME_FEN.encode(), [OTHER_FEN, GAME_FEN])
 
 
 @pytest.mark.parametrize(("route", "body"), [
@@ -117,21 +123,21 @@ def test_every_guarded_route_reads_its_position_or_takes_whole_games():
 
 async def test_the_engine_refuses_the_position_of_ones_own_correspondence_game(client, corr_game, token_user_1, token_user_2):
     for token in (token_user_1, token_user_2):   # both players: White to move now, Black to answer it
-        refused = client.post("/api/v1/analysis/advice", json={"fen": AFTER_E4_E5}, headers=auth(token))
+        refused = client.post("/api/v1/analysis/advice", json={"fen": GAME_FEN}, headers=auth(token))
         assert refused.status_code == 409
         assert refused.json()["detail"]["code"] == LOCKED
-    by_moves = client.post("/api/v1/analysis/opening-explorer", json={"moves": LINE}, headers=auth(token_user_1))
+    by_moves = client.post("/api/v1/analysis/opening-explorer", json={"moves": GAME_LINE}, headers=auth(token_user_1))
     assert by_moves.status_code == 409
-    bot = client.post("/api/v1/bots/move", json={"bot_id": "philidor", "fen": AFTER_E4_E5}, headers=auth(token_user_1))
+    bot = client.post("/api/v1/bots/move", json={"bot_id": "philidor", "fen": GAME_FEN}, headers=auth(token_user_1))
     assert bot.json()["detail"]["code"] == LOCKED
 
 
 async def test_each_way_of_sending_the_position_is_refused(client, corr_game, token_user_1):
     """Moves from a start FEN (SAN or UCI), a Fischer setup 518 with moves, and the same pieces with the side flipped."""
     for url, body in [
-        ("/api/v1/analysis/position", {"moves": ["e4", "e5"]}),
-        ("/api/v1/chess960/bot-move", {"number": 518, "moves": LINE}),
-        ("/api/v1/analysis/advice", {"fen": AFTER_E4_E5.replace(" w KQkq e6", " b - -")}),
+        ("/api/v1/analysis/position", {"moves": ["e4", "e5", "Qh5", "Ke7"]}),
+        ("/api/v1/chess960/bot-move", {"number": 518, "moves": GAME_LINE}),
+        ("/api/v1/analysis/advice", {"fen": GAME_FEN.replace(" w KQ -", " b - -")}),
     ]:
         answer = client.post(url, json=body, headers=auth(token_user_1))
         assert answer.status_code == 409, url
@@ -143,7 +149,7 @@ async def test_with_redis_down_the_position_is_still_refused(client, corr_game, 
         raise ConnectionError("redis is down")
 
     monkeypatch.setattr(fair_play, "active_rated_game_id", broken)
-    answer = client.post("/api/v1/analysis/advice", json={"fen": AFTER_E4_E5}, headers=auth(token_user_1))
+    answer = client.post("/api/v1/analysis/advice", json={"fen": GAME_FEN}, headers=auth(token_user_1))
     assert answer.json()["detail"]["code"] == LOCKED
 
 
@@ -168,13 +174,13 @@ async def test_a_finished_game_a_guest_and_a_stranger_are_not_refused(client, db
     stranger = User(username="stranger", hashed_password="fakehash")
     db_session.add(stranger)
     await db_session.commit()
-    assert client.post("/api/v1/analysis/opening-explorer", json={"moves": LINE}).status_code == 200
-    assert client.post("/api/v1/analysis/opening-explorer", json={"moves": LINE},
+    assert client.post("/api/v1/analysis/opening-explorer", json={"moves": GAME_LINE}).status_code == 200
+    assert client.post("/api/v1/analysis/opening-explorer", json={"moves": GAME_LINE},
                        headers=auth(create_user_token(stranger))).status_code == 200
     corr_game.status = "finished"
     await db_session.commit()
     assert await correspondence.active_positions(db_session, corr_game.white_id) == []
-    assert client.post("/api/v1/analysis/opening-explorer", json={"moves": LINE},
+    assert client.post("/api/v1/analysis/opening-explorer", json={"moves": GAME_LINE},
                        headers=auth(token_user_1)).status_code == 200
 
 
@@ -183,9 +189,9 @@ async def test_a_simul_board_counts_like_a_correspondence_game(db_session, test_
     db_session.add(simul)
     await db_session.flush()
     db_session.add(CorrespondenceGame(white_id=test_user_2.id, black_id=test_user_1.id, days_per_move=None,
-                                      moves=" ".join(LINE), fen=AFTER_E4_E5, simul_id=simul.id))
+                                      moves=" ".join(GAME_LINE), fen=GAME_FEN, simul_id=simul.id))
     await db_session.commit()
-    assert await correspondence.active_positions(db_session, test_user_1.id) == [AFTER_E4_E5]
+    assert await correspondence.active_positions(db_session, test_user_1.id) == [GAME_FEN]
 
 
 # --- cold audit 27.12, task 39.201 ------------------------------------------------------------------------------------
@@ -232,13 +238,68 @@ async def test_the_pool_connection_is_free_before_the_replay_waits_for_a_thread(
 
     monkeypatch.setattr(fair_play, "end_reads", end)
     monkeypatch.setattr(fair_play, "positions_match", match)
-    refused = client.post("/api/v1/analysis/advice", json={"fen": AFTER_E4_E5}, headers=auth(token_user_1))
+    refused = client.post("/api/v1/analysis/advice", json={"fen": GAME_FEN}, headers=auth(token_user_1))
     assert refused.json()["detail"]["code"] == LOCKED
     assert order[:2] == ["end_reads", "replay"]
 @pytest.mark.parametrize("number", ["518", 518.0, " 518"])
 async def test_a_setup_number_sent_another_way_is_still_guarded(client, corr_game, token_user_1, number):
     """Cold audit 27.12 (task 39.194): the model reads "518" as 518, the standard setup; the guard reads it the same."""
-    body = {"number": number, "moves": LINE}
-    assert request_position_keys(f"{API}/chess960/bot-move", body) == {position_key(chess.Board(AFTER_E4_E5))}
+    body = {"number": number, "moves": GAME_LINE}
+    assert request_position_keys(f"{API}/chess960/bot-move", body) == {position_key(chess.Board(GAME_FEN))}
     refused = client.post("/api/v1/chess960/bot-move", json=body, headers=auth(token_user_1))
     assert refused.json()["detail"]["code"] == LOCKED
+
+
+# --- cold audit 27.12, task 39.193: a book position locks nothing (owner decision 27.12, option A) ---------------------
+
+BOOK_LINE = ["e2e4", "e7e5", "g1f3", "b8c6"]
+
+
+def _after(moves: list[str]) -> chess.Board:
+    board = chess.Board()
+    for uci in moves:
+        board.push_uci(uci)
+    return board
+
+
+def test_the_book_is_the_start_and_every_position_of_the_openings_table():
+    """Every position along every line of the openings table (src/services/data/openings.tsv) - its named end and the
+    positions on the way to it - and the start; nothing off the table."""
+    book = book_position_keys()
+    assert position_key(chess.Board()) in book
+    for line in openings.lines().values():
+        board = chess.Board()
+        for uci in line.moves:
+            board.push_uci(uci)
+            assert position_key(board) in book, line.name
+    assert position_key(_after(GAME_LINE)) not in book
+
+
+def test_a_correspondence_game_in_a_book_position_locks_nothing():
+    """The start and 1.e4 e5 2.Nf3 Nc6 are what every opening reference shows; a game standing there for days must not
+    take the engine from its player everywhere (cold audit 27.12)."""
+    start = chess.Board().fen()
+    book = _after(BOOK_LINE).fen()
+    assert not positions_match(f"{API}/bots/move", json.dumps({"bot_id": "philidor", "fen": start}).encode(), [start])
+    assert not positions_match(f"{API}/analysis/opening-explorer", json.dumps({"moves": []}).encode(), [start])
+    assert not positions_match(f"{API}/analysis/opening-explorer", json.dumps({"moves": BOOK_LINE}).encode(),
+                               [book, start])
+    # The same request still meets the player's other game once that game leaves the book.
+    assert positions_match(f"{API}/analysis/opening-explorer", json.dumps({"moves": GAME_LINE}).encode(),
+                           [start, GAME_FEN])
+
+
+async def test_a_new_correspondence_game_leaves_the_bot_and_the_explorer_open(client, db_session, test_user_1,
+                                                                             test_user_2, token_user_1):
+    """The reported case: test_user_1 has a new correspondence game still at the start. A bot game where the player is
+    Black (the bot moves first from the start) and the opening explorer at the start and after 1.e4 e5 2.Nf3 Nc6 answer."""
+    db_session.add(CorrespondenceGame(white_id=test_user_2.id, black_id=test_user_1.id, days_per_move=3, moves="",
+                                      fen=chess.STARTING_FEN))
+    await db_session.commit()
+    assert await correspondence.active_positions(db_session, test_user_1.id) == [chess.STARTING_FEN]
+    bot = client.post("/api/v1/bots/move", json={"bot_id": "philidor", "fen": chess.STARTING_FEN},
+                      headers=auth(token_user_1))
+    assert bot.status_code != 409, bot.json()
+    for moves in ([], BOOK_LINE):
+        explorer = client.post("/api/v1/analysis/opening-explorer", json={"moves": moves}, headers=auth(token_user_1))
+        assert explorer.status_code == 200, moves

@@ -362,7 +362,9 @@ For each section: what it does → files → where the data comes from → how i
   is playing (`engine_locked_correspondence`, task 48.37, owner decision of 26.12.2026): the route's position is read
   from its body by `src/services/engine_position_guard.py` (`POSITIONS_OF_ROUTE`, matched by the request path; the
   whole-game routes are listed in `WHOLE_GAME_ROUTES`), the player's positions by `correspondence.active_positions`;
-  positions compare by the placement of the pieces; other positions stay open. Accepted limits: a request without a
+  positions compare by the placement of the pieces; other positions stay open, and so does the opening book - the start
+  and every position of the openings table (`book_position_keys`, task 39.193, owner decision of 27.12.2026): a game
+  standing there locks nothing. Accepted limits: a request without a
   token is not checked by position (no address ties a guest to a correspondence game), and positions after a candidate
   move are open.
 - **Ladder and tournament games with bots** are not refused but noted: every endpoint the guard is on also notes the

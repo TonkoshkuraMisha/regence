@@ -23,7 +23,9 @@ Ladder and tournament games with bots are noted separately - in their sessions (
 What is checked:
 * a request with the token of a player who has a game in progress - refusal (409);
 * a request with a token about the current position of a correspondence game or a simul board the player is playing -
-  refusal (409, engine_locked_correspondence; owner decision of 26.12.2026, task 48.37). Every other position stays open:
+  refusal (409, engine_locked_correspondence; owner decision of 26.12.2026, task 48.37), unless that position is in the
+  opening book (the start or a position of the openings table: task 39.193, owner decision of 27.12.2026). Every other
+  position stays open:
   the positions a route works on are read from its body by src/services/engine_position_guard.py, the player's
   positions from correspondence_games (services/correspondence.active_positions) - one indexed read, only for a
   request with a token, and the body is replayed only when the player has such a game. A request without a token is
