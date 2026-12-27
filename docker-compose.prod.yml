@@ -105,8 +105,13 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    # Task 43.8 - limits on every long-running service: memory caps against a runaway, not reservations (the services
-    # never peak together; CPX32 has 8 GB, DEPLOY.md section 1). The data stores are the last the host's OOM killer picks.
+    # Task 43.8 - limits on every long-running service; task 39.204 (external review 27.12) - together they fit the host:
+    # the caps of every always-on service and the observability profile add up to at most HOST_MEMORY_BUDGET_MB of
+    # tests/test_container_limits.py (7 GiB of the 8 GB CPX32, the rest for the kernel, Docker and sshd), so no mix of
+    # peaks reaches the host's OOM killer - each service can only hit its own cap. Sized from the production peaks of
+    # 27.12 (cgroup memory.peak; the host never had less than 2.2 GB free in 14 days). The one-off jobs (migrate, puzzles,
+    # data-refresh) run above the budget and are the first the host's OOM killer picks (oom_score_adj 500, re-running
+    # them is safe); the data stores are the last.
     mem_limit: ${DB_MEM_LIMIT:-2g}
     pids_limit: 512
     oom_score_adj: -500
@@ -128,7 +133,7 @@ services:
     # used_memory), the AOF rewrite fork and the client buffers. RegenceRedisMemoryHigh warns at 85% of the cap,
     # RegenceRedisNoMemoryCap when the cap is missing.
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always",
-              "--maxmemory", "${REDIS_MAXMEMORY:-600mb}", "--maxmemory-policy", "noeviction"]
+              "--maxmemory", "${REDIS_MAXMEMORY:-400mb}", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -136,7 +141,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    mem_limit: ${REDIS_MEM_LIMIT:-1g}
+    mem_limit: ${REDIS_MEM_LIMIT:-640m}
     pids_limit: 128
     oom_score_adj: -500
     # The image's entrypoint walks /data as root (DAC_READ_SEARCH: the AOF folder is the redis user's, mode 700), gives
@@ -155,6 +160,8 @@ services:
     # queueing every player's query behind it; refused, it is tried again a few times while the old version serves.
     command: ["sh", "-c", "for attempt in 1 2 3 4 5; do alembic upgrade head && break; [ \"$$attempt\" = 5 ] && exit 1; sleep 10; done && python -m scripts.db_roles"]
     restart: "no"
+    mem_limit: ${MIGRATE_MEM_LIMIT:-512m}
+    oom_score_adj: 500
     depends_on:
       db:
         condition: service_healthy
@@ -166,9 +173,13 @@ services:
   puzzles:
     <<: *backend
     command: ["python", "-m", "scripts.import_puzzles"]
+    # The application role (task 39.204): the import only adds and updates rows, so a flaw in parsing an outside dump
+    # cannot change the schema. The import streams the file in chunks (peak about 200 MB on the full database, 27.12).
     environment:
-      <<: [*backend-env, *job-db]
+      <<: [*backend-env, *app-db, *job-db]
     restart: "no"
+    mem_limit: ${PUZZLES_MEM_LIMIT:-1g}
+    oom_score_adj: 500
     # A low CPU weight against the other containers (cold audit 27.12, task 39.198): the hand-run loads of DEPLOY.md
     # run in this service, and `nice` orders work only inside one container - between containers the weight decides.
     cpu_shares: ${JOB_CPU_SHARES:-128}
@@ -188,7 +199,7 @@ services:
     command: ["python", "-m", "scripts.refresh_lichess_data", "loop"]
     profiles: ["data-refresh"]
     environment:
-      <<: [*backend-env, *job-db]
+      <<: [*backend-env, *app-db, *job-db]
       DB_POOL_SIZE: "1"
       DB_MAX_OVERFLOW: "0"
     volumes:
@@ -197,6 +208,7 @@ services:
     cpus: ${DATA_REFRESH_CPUS:-1.0}
     cpu_shares: ${JOB_CPU_SHARES:-128}
     mem_limit: ${DATA_REFRESH_MEM_LIMIT:-1536m}
+    oom_score_adj: 500
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -234,7 +246,10 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
-    mem_limit: ${API_MEM_LIMIT:-2g}
+    mem_limit: ${API_MEM_LIMIT:-1408m}
+    # After the data stores and before the workers (task 39.204): should the host still run short (a one-off job, the
+    # host itself), a worker's task is retried, while a killed API drops every player's socket.
+    oom_score_adj: -200
 
   # Background analysis of finished games (Stockfish).
   worker:
@@ -262,7 +277,7 @@ services:
     # Stockfish takes all available cores; without a limit, game analysis takes CPU from the API, and on
     # mass game completion the move-latency p95 grew from ~70 to ~230 ms (scripts/loadtest).
     cpus: ${WORKER_CPUS:-1.0}
-    mem_limit: ${WORKER_MEM_LIMIT:-1536m}
+    mem_limit: ${WORKER_MEM_LIMIT:-1024m}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -280,7 +295,7 @@ services:
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${SIMULATION_CPUS:-0.5}
-    mem_limit: ${SIMULATION_MEM_LIMIT:-1g}
+    mem_limit: ${SIMULATION_MEM_LIMIT:-320m}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -298,7 +313,7 @@ services:
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${NOTIFY_CPUS:-0.25}
-    mem_limit: 512m
+    mem_limit: 448m
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -359,7 +374,7 @@ services:
     # Its monthly drill restores a base backup into a temporary server in this container: bounded, so it never takes the
     # memory or the CPU the API and the database need (review 2, C-20).
     cpus: "1.0"
-    mem_limit: 1g
+    mem_limit: 512m
     pids_limit: 256
     <<: *postgres_privileges
     restart: unless-stopped
@@ -442,7 +457,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    mem_limit: 256m
+    mem_limit: 192m
     pids_limit: 128
     # nginx's master binds port 80 (NET_BIND_SERVICE), owns its cache folders (CHOWN) and starts workers as the nginx
     # user (SETUID, SETGID); nothing else (task 39.104).

@@ -218,7 +218,7 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "Redis has no memory cap (maxmemory 0)"
-          description: "Set it at once: redis-cli CONFIG SET maxmemory 600mb; CONFIG SET maxmemory-policy noeviction."
+          description: "Set it at once: redis-cli CONFIG SET maxmemory 400mb; CONFIG SET maxmemory-policy noeviction."
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regenceredisnomemorycap"
 
       - alert: RegenceRedisMemoryHigh

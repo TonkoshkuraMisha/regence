@@ -145,3 +145,54 @@ def test_the_observability_agent_reads_the_host_without_its_root_or_capabilities
     assert "no-new-privileges:true" in alloy["security_opt"] and alloy["read_only"] is True
     config = (ROOT / "ops/alloy/config.alloy").read_text(encoding="utf-8")
     assert 'rootfs_path    = "/var/lib/alloy"' in config and "alloy_data:/var/lib/alloy" in alloy["volumes"]
+
+
+# Task 39.204 (external review 27.12): what the always-on containers may take together on the 8 GB host (7745 MiB seen
+# by the kernel); the rest is the kernel's, Docker's and sshd's. Raise it only with a bigger server (DEPLOY.md section 1).
+HOST_MEMORY_BUDGET_MB = 7 * 1024
+# The one-off jobs: they run above the budget, so they must be the first the host's OOM killer picks.
+ONE_OFF_JOBS = ("migrate", "puzzles", "data-refresh")
+# The profiles that are on in production (COMPOSE_PROFILES in the server's .env): their services count in the budget.
+PRODUCTION_PROFILES = {"observability"}
+# The services that may connect to the database as the schema owner: migrations and the backups (and the drill).
+OWNER_SERVICES = {"migrate", "backup", "backup-restore"}
+
+
+def _default(value: str) -> str:
+    """The default of a "${NAME:-default}" setting, or the value itself."""
+    return value.split(":-")[1].rstrip("}") if ":-" in value else value
+
+
+def _always_on() -> list[str]:
+    return [name for name in LONG_RUNNING if set(SERVICES[name].get("profiles", ())) <= PRODUCTION_PROFILES]
+
+
+def test_the_always_on_caps_fit_the_host_together():
+    """Review 27.12 (39.204): the caps added up to 9.5 GB on an 8 GB host, so a backup, a data refresh and an analysis
+    burst together reached the host's OOM killer, which picked the API. Together they now fit: a peak can only hit its
+    own service's cap."""
+    services = _always_on()
+    assert {"db", "redis", "api", "worker", "backup", "web", "alloy"} <= set(services)
+    total = sum(_bytes(_default(str(SERVICES[name]["mem_limit"]))) for name in services) // 1024 ** 2
+    assert total <= HOST_MEMORY_BUDGET_MB, f"the always-on caps take {total} MiB, the host budget is {HOST_MEMORY_BUDGET_MB}"
+
+
+def test_the_one_off_jobs_are_capped_and_the_first_to_be_killed():
+    for name in ONE_OFF_JOBS:
+        spec = SERVICES[name]
+        assert spec.get("mem_limit"), f"{name} has no memory limit"
+        assert spec.get("oom_score_adj", 0) > 0, f"{name} is not the first the OOM killer picks"
+    assert SERVICES["db"]["oom_score_adj"] < SERVICES["api"]["oom_score_adj"] < 0
+    for name in ("worker", "worker-simulation", "worker-notify", "beat"):
+        assert SERVICES[name].get("oom_score_adj", 0) > SERVICES["api"]["oom_score_adj"], name
+
+
+def test_only_migrations_and_backups_connect_as_the_schema_owner():
+    """Review 27.12 (39.204): the puzzle import and the data refresh parse outside dumps; as the schema owner a flaw there
+    could alter or drop tables. Every backend service but the migrations takes the application role."""
+    for name, spec in SERVICES.items():
+        if name in OWNER_SERVICES or spec.get("image") != "regence-backend:latest":
+            continue
+        env = spec.get("environment") or {}
+        assert env.get("POSTGRES_USER") == "${POSTGRES_APP_USER:-${POSTGRES_USER}}", f"{name} connects as the owner"
+        assert env.get("POSTGRES_PASSWORD") == "${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}", name

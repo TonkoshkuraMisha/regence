@@ -118,8 +118,14 @@ You must change in `.env`:
 ## 2. Launch
 
 **Limits and self-healing (task 43.8).** Every long-running service has a memory cap (`*_MEM_LIMIT` in `.env`; a
-container over it is restarted) and a process cap; PostgreSQL and Redis are the last the host's OOM killer picks
-(`oom_score_adj`); every container drops all Linux capabilities and cannot gain new privileges (`cap_drop: ALL`,
+container over it is restarted) and a process cap. The caps of the always-on services (with the observability profile)
+add up to at most 7 GiB of the 8 GB server (task 39.204, sized from the production peaks of 27.12), so no mix of peaks
+reaches the host's OOM killer: raise one cap only by lowering another, or with a bigger server. The one-off jobs
+(`migrate`, `puzzles`, `data-refresh`) have caps too and run above that budget, so they are the first the host's OOM
+killer picks (`oom_score_adj: 500`; re-running them is safe), then the workers, then the API (`-200`); PostgreSQL and
+Redis are the last (`-500`). The puzzle import and the data refresh connect as the application role, like the API and
+the workers - only `migrate` and the backups are the schema owner, and an API that runs as the owner logs an error at
+start (`The API connects to PostgreSQL as the owner of the tables`); every container drops all Linux capabilities and cannot gain new privileges (`cap_drop: ALL`,
 `no-new-privileges`) - the backend keeps none, the postgres, Redis and nginx images only the few their entrypoints use
 as root before they drop to their own user (task 39.104, `tests/test_container_limits.py`). The
 API's health check (`scripts/api_healthcheck.py`) restarts an API that has not answered `/health/live` for a minute -
@@ -529,7 +535,7 @@ startup and logs an error if Redis runs otherwise (`game_state.check_redis_durab
 in `games:db_sync_pending` and the timeout-loop leader catches it up within a tick; the alert `RegenceDbCopyLagging`
 fires if a copy stays behind for a minute.
 
-**Redis memory cap (owner decision of 11.12.2026).** Redis has its own cap `--maxmemory ${REDIS_MAXMEMORY:-600mb}`
+**Redis memory cap (owner decision of 11.12.2026).** Redis has its own cap `--maxmemory ${REDIS_MAXMEMORY:-400mb}`
 (~60% of the container's `REDIS_MEM_LIMIT`; the rest covers fragmentation - RSS runs 10-30% above `used_memory` - and
 the AOF rewrite fork) with `--maxmemory-policy
 noeviction`: at the cap new writes are refused, no key is ever evicted, and the kernel does not kill the container. The
@@ -537,7 +543,7 @@ API checks it at startup (`game_state.check_redis_memory_cap`); `RegenceRedisMem
 `RegenceRedisNoMemoryCap` when there is no cap at all. The
 first deploy with this setting recreates the `redis` container (its command changed): live games pause for the few
 seconds of the restart and continue from the AOF. To apply it without waiting for that deploy:
-`docker compose exec redis redis-cli CONFIG SET maxmemory 600mb` and `... CONFIG SET maxmemory-policy noeviction`.
+`docker compose exec redis redis-cli CONFIG SET maxmemory 400mb` and `... CONFIG SET maxmemory-policy noeviction`.
 
 **No time lost to an outage (task 35.2).** Every API process writes a heartbeat to Redis every 0.5 s, on a task of its
 own (a slow timeout pass is not an outage, task 39.39). A process that starts after a gap of 5 s or more (a crash, a
@@ -783,7 +789,9 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Players:** everything slows down; next the kernel kills a container and its players see errors.
 - **Check:** `docker stats --no-stream` - which container; `free -m`.
 - **Mitigate:** fewer engine processes or workers; restart the container that grows.
-- **Follow-up:** memory limits per container (`mem_limit`, task 43.8) that add up below the host's memory.
+- **Follow-up:** the always-on caps add up below the host's memory (task 39.204, `tests/test_container_limits.py`), so
+  a low host means a one-off job (`docker ps` - `puzzles`, `data-refresh`, a hand-run load) or something outside Docker;
+  the jobs are the first the kernel kills.
 
 #### RegenceNginxConnectionsHigh
 - **Players:** nothing yet; at the ceiling (4 workers x 16 384 connections, two per proxied player) nginx refuses every
@@ -832,7 +840,7 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
   measures against the cap, stays silent.
 - **Check:** `docker compose exec redis redis-cli CONFIG GET maxmemory*`; was the container recreated after the command
   changed (`docker compose ps redis`, its start time)?
-- **Mitigate:** `redis-cli CONFIG SET maxmemory 600mb` and `CONFIG SET maxmemory-policy noeviction` at once; then
+- **Mitigate:** `redis-cli CONFIG SET maxmemory 400mb` and `CONFIG SET maxmemory-policy noeviction` at once; then
   `docker compose up -d redis` at a quiet moment so the command line holds it.
 - **Follow-up:** who or what removed the flag (an override file, a manual `CONFIG SET`).
 

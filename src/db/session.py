@@ -11,12 +11,14 @@ get a session:
 
 Celery background tasks create their own engine for each task (src/worker/tasks.py). end_reads frees a request's
 connection before slow work that needs no database. make_session_factory holds the session options; the tests build their
-sessions with it, and a listener logs every re-read that drops an unflushed change (task 39.150).
+sessions with it, and a listener logs every re-read that drops an unflushed change (task 39.150). connects_as_schema_owner
+tells the API at start whether it runs as the owner of the tables instead of the application role (task 39.204).
 """
 
+import logging
 from collections.abc import AsyncIterator
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
@@ -24,6 +26,11 @@ from src.core.config import settings
 from src.core.observability import instrument_engine
 from src.db.reread_guard import GuardedSession, log_dropped_changes
 from src.models.base import Base
+
+logger = logging.getLogger(__name__)
+
+# Whether the connection's role owns the tables of the public schema - the role the migrations run as (task 39.204).
+OWNER_CHECK_SQL = "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user)"
 
 
 def server_settings() -> dict[str, str]:
@@ -128,3 +135,16 @@ async def end_reads(db: AsyncSession) -> None:
             # Only reads were expected; a transaction that already failed is undone instead of hiding the real error.
             await db.rollback()
 
+
+async def connects_as_schema_owner(bind: AsyncEngine | None = None) -> bool | None:
+    """
+    True when the engine's role owns the schema's tables (task 39.204, external review 27.12): the API then runs with
+    the right to alter and drop every table, which the application role (POSTGRES_APP_USER, src/db/roles.py) exists to
+    take away. None when the database cannot be asked - the start goes on and the health check reports the database.
+    """
+    try:
+        async with (bind or engine).connect() as conn:
+            return bool((await conn.execute(text(OWNER_CHECK_SQL))).scalar())
+    except (SQLAlchemyError, OSError) as exc:
+        logger.warning("Could not check the database role at start: %s", exc)
+        return None

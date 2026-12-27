@@ -347,6 +347,39 @@ async def test_lifespan_starts_loop_and_closes_resources(monkeypatch):
     assert closed == ["engines", "redis"]
 
 
+@pytest.mark.parametrize(("environment", "owner", "warned"), [("production", True, True), ("production", False, False),
+                                                              ("development", True, False)])
+async def test_a_production_api_running_as_the_schema_owner_says_so_at_start(monkeypatch, caplog, environment, owner,
+                                                                             warned):
+    """Review 27.12 (39.204): nothing told the owner that the API ran with the right to alter and drop tables."""
+    class FakeRedis:
+        async def aclose(self):
+            return None
+
+    async def as_owner(bind=None):
+        return owner
+
+    monkeypatch.setattr(main_module.settings, "ENVIRONMENT", environment)
+    monkeypatch.setattr(main_module, "connects_as_schema_owner", as_owner)
+    monkeypatch.setattr(main_module.state_manager, "check_timeouts_loop", lambda _manager: asyncio.sleep(3600))
+    monkeypatch.setattr(main_module.state_manager, "heartbeat_loop", lambda notifier=None: asyncio.sleep(3600))
+    monkeypatch.setattr(main_module, "close_all_engine_pools", lambda: None)
+    monkeypatch.setattr(main_module.redis_module, "redis_client", FakeRedis())
+    async with main_module.lifespan(main_module.app):
+        pass
+    assert any("owner of the tables" in r.getMessage() for r in caplog.records) is warned
+
+
+async def test_the_role_check_answers_none_when_the_database_cannot_tell():
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from src.db.session import connects_as_schema_owner
+
+    sqlite = create_async_engine("sqlite+aiosqlite://")       # no pg_tables: the start goes on without an answer
+    assert await connects_as_schema_owner(sqlite) is None
+    await sqlite.dispose()
+
+
 async def test_lifespan_stops_the_timeout_loop_before_it_settles_the_follow_ups(monkeypatch):
     """
     Review of 39.105: the timeout pass starts game_over sends and rounds in the background, so it must stop before the
