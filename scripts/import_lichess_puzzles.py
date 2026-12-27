@@ -9,8 +9,9 @@ present are skipped, and every chunk of BATCH puzzles is committed. The catalogu
 is marked stale as the load writes - the puzzle page keeps serving the previous one - and rebuilt once at the end; the
 API processes read the new counts after their next restart (puzzles.stage_counts keeps them per process).
 
-Not run at deploy: tagging costs ~4.3 ms of CPU a puzzle, hours for the whole dump. Run it by hand at the lowest
-priority, one core (DEPLOY.md, "The full open puzzle database"):
+Not run at deploy: tagging costs ~4.3 ms of CPU a puzzle, hours for the whole dump. The monthly refresh (task 54.8,
+scripts/refresh_lichess_data.py) runs it on each new dump; by hand, run it at the lowest priority, one core (DEPLOY.md,
+"The full open puzzle database"):
 
     nice -n 19 python -m scripts.import_lichess_puzzles /path/to/lichess_db_puzzle.csv.zst [--limit N]
     python -m scripts.import_lichess_puzzles DUMP --count     # how many rows pass the floor; no database

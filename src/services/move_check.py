@@ -129,15 +129,16 @@ def engine_evaluate(board: chess.Board) -> PositionEval | None:
     )
 
 
-def stored_evaluate(board: chess.Board) -> PositionEval | None:
+def stored_evaluate(board: chess.Board, store: eval_store.EvalStore | None = None) -> PositionEval | None:
     """
     The position's evaluation from the open evaluation base (src/services/eval_store.py, task 54.3), when the base is on
     and its search went at least ENGINE_DEPTH deep; None otherwise. Synchronous (the file is read through mmap, a lookup
-    may wait for the disk): evaluate_cached runs it in a thread.
+    may wait for the disk): evaluate_cached runs it in a thread. store - the base to read (a pair reads one base for both
+    positions: a monthly rebuild may be opened between two get_store calls, task 54.8); None - the current one.
     """
     if board.is_game_over():  # a finished game is engine_evaluate's to score (mate, or 0 for any draw)
         return None
-    store = eval_store.get_store()
+    store = store or eval_store.get_store()
     found = store.lookup(board) if store is not None else None
     if found is None or found.depth < ENGINE_DEPTH:
         return None
@@ -198,8 +199,11 @@ async def evaluate_pair(
 
 
 def _stored_pair(before: chess.Board, after: chess.Board) -> tuple[PositionEval, PositionEval] | None:
-    first = stored_evaluate(before)
-    second = stored_evaluate(after) if first is not None else None
+    store = eval_store.get_store()  # one base for both: never one month's evaluation against the next one's
+    if store is None:
+        return None
+    first = stored_evaluate(before, store)
+    second = stored_evaluate(after, store) if first is not None else None
     return (first, second) if first is not None and second is not None else None
 
 
