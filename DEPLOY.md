@@ -266,7 +266,8 @@ resumable, so an interrupted run is simply started again.
     docker logs -f puzzle-load    # when it has ended: docker rm puzzle-load
 
 While the load runs the puzzle page keeps the previous catalogue summary (marked stale); it is rebuilt at the end
-(≈1 minute at 6 million), and a deploy in the middle rebuilds it too. The API processes pick up the new counts at
+(≈1 minute at 6 million), and a deploy in the middle rebuilds it too - the load waits that rebuild out (up to about
+five minutes, task 39.219) instead of dying on its table lock. The API processes pick up the new counts at
 their next restart, which is the next deploy. Disk: ≈2 GB in PostgreSQL for ≈4 million puzzles with their themes and
 indexes, plus the same again in the WAL archive until the next base backup, and every later dump is larger by it -
 check `df -h` before the load (76 GB were free on 27.12.2026). After a `TAG_VERSION` bump, every deploy re-tags its
