@@ -42,6 +42,12 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/services/arena.py: _mark_waiting: hset: key':
         ('TTL WAIT_KEY_TTL_S (240 s) set in the same MULTI, renewed per write; leave_waiting/waiting_ids HDEL fields',
          'one hash per running arena; one field per joined participant (route checks running+joined)'),
+    'src/services/arena.py: _restore_waiting: hsetnx: key':
+        ('TTL WAIT_KEY_TTL_S (240 s) renewed right after; the same hash as _mark_waiting (task 39.207)',
+         'one hash per running arena; one field per participant a failed start took off the line'),
+    'src/services/arena.py: cancel_waiting: set: _wait_cancel_key(arena_id, user_id)':
+        ('TTL WAIT_CANCEL_TTL_S (20 s) set with the write (task 39.207)',
+         'per user at most the arenas section rate limit x 20 s (the route checks no membership)'),
     'src/services/arena_chat.py: post: xadd: _key(root_id)':
         ('TTL_S (2 days) after last line, EXPIRE in the same MULTI as XADD',
          'one stream per root arena (DB rows; custom events CREATED_PER_DAY=10); XADD maxlen=KEEP (100) exact'),
