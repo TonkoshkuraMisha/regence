@@ -101,6 +101,7 @@ NAME_COPIES: dict[str, tuple[Handling, str]] = {
     "club_assignments.items": (Handling.NO_ACCOUNT_NAME, "homework references {kind, id} (club_rules.items)"),
     "guess_positions.lines": (Handling.NO_ACCOUNT_NAME, "engine lines [uci, cp] of a position"),
     "guess_positions.themes": (Handling.NO_ACCOUNT_NAME, "theme codes of a position"),
+    "puzzle_theme_stats.showcase": (Handling.NO_ACCOUNT_NAME, "puzzle ids of a theme's showcase (puzzle_stats.py)"),
 }
 
 # A PGN tag pair, e.g. [White "anna"]: any spacing and a value with escaped quotes or backslashes (an imported or
