@@ -66,6 +66,38 @@ async def test_the_load_goes_in_chunks_and_skips_repeats_and_present_puzzles(db_
     assert await puzzle_stats.stage_counts(db_session)  # rebuilt after the load
 
 
+class _LockTimeout(Exception):
+    """A driver error as asyncpg raises it for lock_timeout (SQLSTATE 55P03)."""
+
+    sqlstate = "55P03"
+
+
+@pytest.mark.parametrize("refusals, loads", [(3, True), (puzzle_import.MARK_STALE_ATTEMPTS, False)])
+async def test_a_load_waits_out_a_summary_rebuild(db_session, monkeypatch, refusals, loads):
+    """27.12 (task 39.219): a deploy rebuilt the summary under its table lock, a chunk's stale mark gave up at
+    lock_timeout, and the whole load died at 5.8 of 6.2 million rows. The mark is retried, with nothing of the chunk
+    lost; past MARK_STALE_ATTEMPTS the refusal is raised."""
+    from sqlalchemy.exc import DBAPIError
+
+    real_mark = puzzle_stats.mark_stale
+    calls = [0]
+
+    async def rebuild_in_progress(db):
+        calls[0] += 1
+        if calls[0] <= refusals:
+            raise DBAPIError("INSERT INTO puzzle_theme_stats", {}, _LockTimeout())
+        await real_mark(db)
+
+    monkeypatch.setattr(puzzle_stats, "mark_stale", rebuild_in_progress)
+    monkeypatch.setattr(puzzle_import, "MARK_STALE_RETRY_S", 0)
+    if loads:
+        assert await import_rows(db_session, ROWS[:5], refresh_summary=False) == (5, 0)
+        assert await db_session.scalar(select(func.count(Puzzle.id))) == 5
+    else:
+        with pytest.raises(DBAPIError):
+            await import_rows(db_session, ROWS[:5], refresh_summary=False)
+
+
 async def test_a_load_does_not_keep_the_added_puzzles_in_the_session(db_session):
     await import_rows(db_session, ROWS[:20])
     assert not any(isinstance(obj, Puzzle) for obj in db_session.identity_map.values())

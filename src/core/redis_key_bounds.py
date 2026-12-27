@@ -18,15 +18,9 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/api/fair_play.py: remember_player_ip: zadd: key':
         ('TTL PLAYER_IP_TTL_S (12 h) in the same MULTI; members older than 12 h pruned on each write',
          'one per IP a player opened a game socket from; members = accounts seen at that IP in 12 h'),
-    'src/api/rate_limit.py: _count_in_window: incr: key':
-        ('TTL window+1 (SET NX EX before INCR)',
+    'src/api/rate_limit.py: _step_in_window: incrby: key':
+        ('TTL window+1 (EXPIRE NX in the same MULTI)',
          'one per (scope, identity, window); identities behind per-IP/per-user limits; IDENTITY_KEY_MAX caps key size'),
-    'src/api/rate_limit.py: _count_in_window: set: key':
-        ('TTL window+1 (SET NX EX)',
-         'one per (scope, identity, window); same key as the INCR'),
-    'src/api/rate_limit.py: _give_back: set: self._key':
-        ('TTL window+1 (SET NX EX before DECR)',
-         "the guard's own key (scope, identity, window); no new identity"),
     'src/core/observability.py: note_active_player: pfadd: key':
         ('TTL ACTIVE_PLAYERS_TTL_S (3 days), EXPIRE only when PFADD changed the HLL (separate call)',
          'one HLL per UTC day, <=12 KB'),

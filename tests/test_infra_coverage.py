@@ -254,6 +254,11 @@ def test_identity_by_token_or_ip():
 
 
 class _BrokenRedis:
+    def pipeline(self, transaction=True):
+        from tests.test_password_argon2_and_guards import _DownPipeline
+
+        return _DownPipeline()
+
     async def incr(self, *a, **k):
         raise ConnectionError("down")
 
@@ -262,6 +267,40 @@ class _BrokenRedis:
 
     async def expire(self, *a, **k):
         raise ConnectionError("down")
+
+
+async def test_a_window_counter_always_carries_its_expiry():
+    """Task 39.212: SET NX EX then INCR - a key expiring between the two calls was made again by the INCR with no
+    expiry, a counter left in Redis for good. INCR and EXPIRE NX go in one MULTI: a counter without an expiry gets
+    one, and later attempts never push the window's expiry out. On fakeredis, which runs the real commands."""
+    import fakeredis.aioredis
+
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    await client.set("ratelimit:s:ip:9:1", 3)                         # a counter that lost its expiry
+    assert await rate_limit._count_in_window(client, "ratelimit:s:ip:9:1", 60) == 4
+    assert 0 < await client.ttl("ratelimit:s:ip:9:1") <= 61
+    await client.expire("ratelimit:s:ip:9:1", 30)
+    await rate_limit._count_in_window(client, "ratelimit:s:ip:9:1", 60)
+    assert await client.ttl("ratelimit:s:ip:9:1") <= 30                 # NX: the window's first expiry stays
+
+
+async def test_a_give_back_after_the_window_expired_leaves_a_key_with_an_expiry(monkeypatch, freeze_rate_limit_window):
+    """Review of task 39.212: _give_back did SET NX EX then DECR - the same race; a key expiring between the two was
+    made again by the DECR at -1 with no expiry. It now steps the counter in the same MULTI as _count_in_window."""
+    import fakeredis.aioredis
+
+    class ExpiresRightAfterASet(fakeredis.aioredis.FakeRedis):
+        async def set(self, name, *args, **kwargs):
+            done = await super().set(name, *args, **kwargs)
+            await self.delete(name)                                     # the window ends between two calls
+            return done
+
+    client = ExpiresRightAfterASet(decode_responses=True)
+    monkeypatch.setattr(rate_limit.redis_module, "redis_client", client)
+    async with rate_limit.FailedAttemptGuard("login_failures", "account:gb", 5, 900, "account_login_locked"):
+        await client.flushall()                                         # the window's key expires meanwhile
+    (key,) = await client.keys("ratelimit:*")
+    assert await client.get(key) == "-1" and 0 < await client.ttl(key) <= 901
 
 
 async def test_try_consume_counts_and_unlimited(freeze_rate_limit_window):
@@ -436,23 +475,18 @@ async def test_game_analysis_background_task_is_tracked(cooldown_reset):
 
 
 async def test_a_rate_limit_key_is_created_with_its_expiry_before_it_is_counted(monkeypatch, freeze_rate_limit_window):
-    """Review 2, C-12: INCR then a separate EXPIRE left an eternal key when the connection dropped in between."""
-    calls: list[tuple] = []
-    real = rate_limit.redis_module.redis_client
+    """Review 2, C-12: INCR then a separate EXPIRE left an eternal key when the connection dropped in between. Since
+    task 39.212 both go in one MULTI: every key try_consume and record_attempt count carries the window's expiry (on
+    fakeredis, which runs the real commands)."""
+    import fakeredis.aioredis
 
-    class Recorder:
-        async def set(self, key, value, **kwargs):
-            calls.append(("set", kwargs.get("ex"), kwargs.get("nx")))
-            return await real.set(key, value, **kwargs)
-
-        async def incr(self, key):
-            calls.append(("incr",))
-            return await real.incr(key)
-
-    monkeypatch.setattr(rate_limit.redis_module, "redis_client", Recorder())
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(rate_limit.redis_module, "redis_client", client)
     assert await rate_limit.try_consume("s", "ip:9", 5, 60) is True
     await rate_limit.record_attempt("s", "ip:9", 60)
-    assert calls == [("set", 61, True), ("incr",), ("set", 61, True), ("incr",)]
+    keys = await client.keys("ratelimit:*")
+    ttls = [await client.ttl(key) for key in keys]
+    assert ttls and all(0 < ttl <= 61 for ttl in ttls)
 
 
 def test_the_local_fallback_keeps_its_memory_bounded_and_never_evicts_a_live_counter(monkeypatch):

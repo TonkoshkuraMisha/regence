@@ -111,3 +111,22 @@ def test_the_delta_at_the_rating_floor_is_the_change_actually_applied():
     new_white, delta_white, new_black, delta_black = elo_calculator.calculate_new_ratings(105, 100, "0-1")
     assert new_white == RATING_FLOOR and delta_white == RATING_FLOOR - 105  # -5, not the formula's larger loss
     assert new_black == 100 + delta_black
+
+
+async def test_the_refund_reads_and_locks_in_chunks_and_still_pays_each_game_once(db_session, monkeypatch,
+                                                                                    no_celery_publish):
+    """Task 39.212: one IN list of every game and opponent passes asyncpg's 32767 bind parameters for a cheater with
+    that many rated games. In chunks of IN_CHUNK (here 1), every victim is still found and paid once."""
+    monkeypatch.setattr(rating_ledger, "IN_CHUNK", 1)
+    cheater = await _user(db_session, "chunk_cheat")
+    victims = [await _user(db_session, f"chunk_victim{i}") for i in range(3)]
+    for victim in victims:
+        await state_manager.finish_game(db_session, (await _game(db_session, cheater, victim)).id, "1-0", "checkmate")
+    lost = {v.id: 1500 - (await db_session.get(User, v.id, populate_existing=True)).blitz_rating for v in victims}
+    assert all(points > 0 for points in lost.values())
+
+    refunds = await rating_ledger.compensate_cheater_victims(db_session, cheater.id)
+    await db_session.commit()
+
+    assert sorted((r.user_id, r.points) for r in refunds) == sorted(lost.items())
+    assert await rating_ledger.compensate_cheater_victims(db_session, cheater.id) == []

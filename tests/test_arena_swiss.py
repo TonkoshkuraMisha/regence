@@ -276,8 +276,9 @@ async def test_a_player_busy_at_the_round_boundary_forfeits_and_the_opponent_sco
         select(ArenaPlayer).where(ArenaPlayer.arena_id == item.id))).scalars()}
     for row in rows.values():
         await db_session.refresh(row)
-    assert (rows[busy_id].score, rows[busy_id].games) == (0, 1)
+    assert (rows[busy_id].score, rows[busy_id].games, rows[busy_id].wins) == (0, 1, 0)
     assert (rows[free_id].score, rows[free_id].games, rows[free_id].byes) == (2, 1, 0)   # a point, not a bye
+    assert rows[free_id].wins == 1      # recorded as a win, counted as one (task 39.211)
     assert (await db_session.get(Game, pair.game_id)).status == GameStatus.ABORTED
 
 

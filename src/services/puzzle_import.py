@@ -23,9 +23,11 @@ theme is given by the tag "regence:<registry code>" (own_themes). Until 19.11.20
 "michess" - the migration d3a8f1c6e2b7 renamed them.
 """
 
+import asyncio
 import csv
 import gzip
 import itertools
+import logging
 import pathlib
 from collections.abc import Iterable, Iterator
 from compression import zstd
@@ -33,10 +35,12 @@ from typing import IO
 
 import chess
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
 from src.core.types import JsonObject
+from src.db.session import db_busy
 from src.models.puzzle import Puzzle, PuzzleTheme
 from src.services import puzzle_stats, theme_detectors
 from src.services.mate_patterns import patterns_for_solution
@@ -51,6 +55,14 @@ SUBSET = pathlib.Path(__file__).resolve().parents[2] / "data" / "puzzles" / "lic
 EXTRA = SUBSET.with_name("lichess_themes_extra.csv.gz")  # built by scripts/dev/build_theme_extra.py
 ENDGAME = SUBSET.with_name("endgame_generated.csv.gz")  # built by scripts/dev/build_endgame_puzzles.py
 BATCH = 500  # puzzles per transaction during loading and re-tagging
+# A chunk's stale mark waits out a summary rebuild (task 39.219): a deploy rebuilds the summary under LOCK TABLE ... IN
+# EXCLUSIVE MODE (about a minute at 6 million puzzles), and the mark's insert gave up at lock_timeout (10 s) - the whole
+# load died on 27.12 at 5.8 of 6.2 million rows. Up to MARK_STALE_ATTEMPTS tries, MARK_STALE_RETRY_S apart: with the
+# lock timeout that is about five minutes, several rebuilds' worth.
+MARK_STALE_ATTEMPTS = 20
+MARK_STALE_RETRY_S = 5.0
+
+logger = logging.getLogger(__name__)
 # The quality floor of a puzzle taken from the open database (``meets_quality``): a settled rating (its deviation at most
 # this), players who liked it (Popularity is the share of up-votes minus down-votes, -100..100) and enough plays for
 # both to mean something. The same floor tops up the shipped subset (scripts/dev/build_puzzle_subset.py) and filters
@@ -220,6 +232,25 @@ async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True, limi
     return count
 
 
+async def _mark_stale_waiting(db: AsyncSession) -> None:
+    """
+    puzzle_stats.mark_stale, retried while a summary rebuild holds the table (db_busy: the lock or statement timeout
+    refused it): the transaction is rolled back - the caller has added nothing yet - and the mark is tried again after
+    MARK_STALE_RETRY_S, at most MARK_STALE_ATTEMPTS times; any other error, or the last refusal, is raised.
+    """
+    for attempt in range(1, MARK_STALE_ATTEMPTS + 1):
+        try:
+            await puzzle_stats.mark_stale(db)
+            return
+        except DBAPIError as exc:
+            if not db_busy(exc) or attempt == MARK_STALE_ATTEMPTS:
+                raise
+            await db.rollback()
+            logger.warning("The puzzle summary is being rebuilt; the load waits (attempt %s of %s)", attempt,
+                           MARK_STALE_ATTEMPTS)
+            await asyncio.sleep(MARK_STALE_RETRY_S)
+
+
 async def import_rows(
         db: AsyncSession, rows: Iterable[JsonObject], source: str = SOURCE, *, refresh_summary: bool = True,
 ) -> tuple[int, int]:
@@ -230,7 +261,8 @@ async def import_rows(
     are committed together, so memory does not grow with the database (the full open database has 6.2 million
     puzzles, task 54.2) and an interrupted run resumes where it stopped; a chunk without new puzzles ends its read
     transaction too, so a rerun over millions of present rows holds no snapshot for minutes. A chunk with new puzzles
-    marks the catalogue summary stale in its transaction, and a run that added something rebuilds it at the end
+    marks the catalogue summary stale in its transaction - waiting out a rebuild that holds the summary table, such as a
+    deploy's (_mark_stale_waiting, task 39.219) - and a run that added something rebuilds it at the end
     (refresh_summary=False leaves that to the caller), as in ``retag_outdated``.
     """
     added = skipped = 0
@@ -251,12 +283,12 @@ async def import_rows(
                 stage=stage_for(int(row["Rating"]), row["Moves"].split()), tag_version=TAG_VERSION,
             )
             puzzle.themes = [PuzzleTheme(theme=code) for code in themes_for_row(row)]
-            db.add(puzzle)
             present.add(row["PuzzleId"])
             added += 1
             new.append(puzzle)
         if new:
-            await puzzle_stats.mark_stale(db)
+            await _mark_stale_waiting(db)   # first, with nothing pending: a retry's rollback loses no puzzle
+            db.add_all(new)
         await db.commit()
         for puzzle in new:  # the session does not keep millions of loaded puzzles (the caller's objects stay)
             db.expunge(puzzle)
