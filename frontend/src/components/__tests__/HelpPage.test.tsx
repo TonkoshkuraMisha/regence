@@ -12,7 +12,7 @@ describe('help page', () => {
         render(<MemoryRouter><HelpPage/></MemoryRouter>);
         const page = screen.getByTestId('help-page');
         expect(page.querySelectorAll('section')).toHaveLength(8);
-        expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/rules', '/terms', '/privacy']);
+        expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/rules', '/terms', '/privacy', '/accessibility']);
         expect(page.textContent).toContain('Forgot your password?');
         expect(page.textContent).not.toMatch(/help\.q\d/);
     });

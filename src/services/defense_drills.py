@@ -26,7 +26,8 @@ Progress is by the themes find_the_threat / blunder_check, the exercise stage by
 Where it is stored: exercises -- the defense_drills table (loaded from the sample file, import_drills); progress --
 theme_progress; the exercise the player is solving now -- Redis defense:session:{user_id} (lives SESSION_TTL_S),
 recently served ones -- the list defense:recent:{user_id} (RECENT_KEPT entries, RECENT_TTL_S). The correct moves, the
-threat and the refutations are not sent to the client before the answer (public_view).
+threat and the refutations are not sent to the client before the answer (public_view). The puzzle page's card shows a
+drill at the player's stage without starting it (preview: no session, the recent list untouched; task 48.31, step 8).
 """
 
 import csv
@@ -375,6 +376,23 @@ async def _current_stage(db: AsyncSession, user_id: int, kind: str) -> int:
     """
     progress = await db.get(ThemeProgress, (user_id, KIND_THEMES[kind]))
     return min(progress.stage, 4) if progress else 1
+
+
+async def preview(db: AsyncSession, user: User, kind: str) -> DefenseDrill | None:
+    """
+    A drill of this kind at the player's stage for the puzzle page's card (task 48.31, step 8), or any drill of the kind
+    when their stage has none; None when the kind has no drills at all. Read only, unlike pick: no session starts and the
+    recent list stays as it was, so showing the card never changes what pick serves next.
+    """
+    if kind not in KINDS:
+        raise PuzzleError("unknown_drill_kind", 400, kind=kind)
+    query = select(DefenseDrill).where(DefenseDrill.kind == kind)
+    stage = await _current_stage(db, user.id, kind)
+    at_stage = await pick_random(db, query.where(DefenseDrill.stage == stage), DefenseDrill.id)
+    if at_stage is not None:
+        return at_stage
+    any_stage = await pick_random(db, query, DefenseDrill.id)  # (named: in a return mypy reads the row type as optional)
+    return any_stage
 
 
 async def pick(db: AsyncSession, user: User, kind: str) -> DefenseDrill:

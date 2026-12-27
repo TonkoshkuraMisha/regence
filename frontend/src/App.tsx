@@ -6,13 +6,14 @@
 // language, the theme set and the avatar. Section pages are in components/<section>/; a new page is added here
 // as a route and, if it has no parameters, to the ROUTES list of the layout check (e2e/layout.e2e.ts).
 
-import {lazy, Suspense, useState, useRef, useEffect} from 'react';
+import {lazy, Suspense, useState, useRef, useEffect, useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
-import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
+import {Routes, Route, useNavigate, Link, useLocation, Navigate, useParams} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {MaintenanceBanner} from './components/MaintenanceBanner';
-import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
+import {OAUTH_ERROR_PARAM, OAUTH_LINKED_PARAM, OAUTH_PROVIDER_PARAM, OAUTH_SIGNUP_PARAM, PROVIDER_NAMES, parseProvider} from './services/oauthParams';
+import type {SignInProvider} from './services/oauthParams';
 import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
 import {PageErrorBoundary} from './components/PageErrorBoundary';
@@ -28,10 +29,9 @@ import {isLearningPath, setCheckSounds} from './services/soundEngine';
 import {Bug, Gavel, LogIn, LogOut, MessageSquare, Scale, Settings as SettingsIcon, User} from 'lucide-react';
 import {isLanguage, uiMessage, useI18n} from './i18n';
 import type {UiMessage} from './i18n';
-import {saveProfileSettings, setTranslationHelper} from './services/profileSettings';
+import {isTranslationHelperOn, saveProfileSettings, setTranslationHelper, subscribeTranslationHelper} from './services/profileSettings';
 import {setKidModeOn, useKidMode} from './services/kidMode';
 import {applyPreset, findPreset, getSavedPresetId} from './config/themePresets';
-import {TranslationHelper} from './components/social/TranslationHelper';
 import {PlayerAvatar} from './components/PlayerAvatar';
 import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
@@ -75,6 +75,9 @@ function whenIdle(work: () => void): () => void {
     return () => window.clearTimeout(id);
 }
 
+// The translation helper loads only once a player turns it on (task 39.195 made room in the first load this way).
+const TranslationHelper = lazyWindow(() => import('./components/social/TranslationHelper')
+    .then((m) => ({default: m.TranslationHelper})));
 const Profile = lazy(() => import('./components/Profile'));
 const GameViewer = lazy(() => import('./components/GameViewer'));
 const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
@@ -91,11 +94,13 @@ const LessonPage = lazy(() => import('./components/learn/LearnPage').then((m) =>
 const GuessPage = lazy(() => import('./components/guess/GuessPage').then((m) => ({default: m.GuessPage})));
 const BasicsPage = lazy(() => import('./components/learn/BasicsPage').then((m) => ({default: m.BasicsPage})));
 const BasicsSectionPage = lazy(() => import('./components/learn/BasicsPage').then((m) => ({default: m.BasicsSectionPage})));
+const BasicsCertificatePage = lazy(() => import('./components/learn/BasicsCertificate').then((m) => ({default: m.BasicsCertificatePage})));
 const MateConstructionPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateConstructionPage})));
 const MateCoursePage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateCoursePage})));
 const MateExamPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateExamPage})));
 const ClassicGamePage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicGamePage})));
 const ClassicsPage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicsPage})));
+const GlossaryPage = lazy(() => import('./components/learn/GlossaryPage').then((m) => ({default: m.GlossaryPage})));
 const EndgamesPage = lazy(() => import('./components/learn/EndgameTrainer').then((m) => ({default: m.EndgamesPage})));
 const EndgameTrainerPage = lazy(() => import('./components/learn/EndgameTrainer').then((m) => ({default: m.EndgameTrainerPage})));
 const ToolsPage = lazy(() => import('./components/tools/ToolsPage').then((m) => ({default: m.ToolsPage})));
@@ -103,7 +108,6 @@ const LegendsPage = lazy(() => import('./components/learn/LegendsPage').then((m)
 const WatchPage = lazy(() => import('./components/watch/WatchPage').then((m) => ({default: m.WatchPage})));
 const CorrespondencePage = lazy(() => import('./components/correspondence/CorrespondencePage').then((m) => ({default: m.CorrespondencePage})));
 const SupportPage = lazy(() => import('./components/SupportPage').then((m) => ({default: m.SupportPage})));
-const CorrespondenceGamePage = lazy(() => import('./components/correspondence/CorrespondenceGamePage').then((m) => ({default: m.CorrespondenceGamePage})));
 const SimulPage = lazy(() => import('./components/simuls/SimulPage').then((m) => ({default: m.SimulPage})));
 const SimulsPage = lazy(() => import('./components/simuls/SimulsPage').then((m) => ({default: m.SimulsPage})));
 const ClubJoinPage = lazy(() => import('./components/clubs/ClubJoinPage').then((m) => ({default: m.ClubJoinPage})));
@@ -115,6 +119,7 @@ const ImportPage = lazy(() => import('./components/gameImport/ImportPage').then(
 const TransparencyPage = lazy(() => import('./components/TransparencyPage').then((m) => ({default: m.TransparencyPage})));
 const PrivacyPage = lazy(() => import('./components/PrivacyPage').then((m) => ({default: m.PrivacyPage})));
 const HelpPage = lazy(() => import('./components/HelpPage').then((m) => ({default: m.HelpPage})));
+const AccessibilityPage = lazy(() => import('./components/AccessibilityPage').then((m) => ({default: m.AccessibilityPage})));
 const TermsPage = lazy(() => import('./components/TermsPage').then((m) => ({default: m.TermsPage})));
 const ArenaPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenaPage})));
 const ArenasPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenasPage})));
@@ -135,8 +140,6 @@ const DesignGallery = lazy(() => import('./components/DesignGallery').then((m) =
 const MiniGamePage = lazy(() => import('./components/trainers/MiniGames').then((m) => ({default: m.MiniGamePage})));
 const MiniGamesPage = lazy(() => import('./components/trainers/MiniGames').then((m) => ({default: m.MiniGamesPage})));
 const MiniGameRoomPage = lazy(() => import('./components/trainers/MiniGameRoom').then((m) => ({default: m.MiniGameRoomPage})));
-const Chess960Page = lazy(() => import('./components/chess960/Chess960Page').then((m) => ({default: m.Chess960Page})));
-const Chess960LiveGame = lazy(() => import('./components/chess960/Chess960LiveGame').then((m) => ({default: m.Chess960LiveGame})));
 const Chess960Archive = lazy(() => import('./components/chess960/Chess960Archive').then((m) => ({default: m.Chess960Archive})));
 const WorkoutPage = lazy(() => import('./components/WorkoutPage').then((m) => ({default: m.WorkoutPage})));
 const ExamPage = lazy(() => import('./components/ExamPage').then((m) => ({default: m.ExamPage})));
@@ -191,6 +194,14 @@ export const SESSION_RESTORE_WAIT_MS = 3000;
  * sign-out and a change of player; a refreshed token of the same player (every ~14 minutes and on waking up) used to
  * remount it mid-game, losing a premove, the selection, the chat draft and the analysis.
  */
+/** A correspondence game or a simul board on the main board (task 48.36): a board of its own per game. */
+function CorrespondenceBoard({token}: {token: string | null}) {
+    const {id} = useParams();
+    const gameId = Number(id);
+    if (!Number.isInteger(gameId) || gameId <= 0) return <Navigate to="/correspondence" replace/>;
+    return <Chessboard key={`${boardKey(token)}-${gameId}`} correspondenceId={gameId}/>;
+}
+
 export function boardKey(token: string | null): string {
     return auth.tokenSubject(token) ?? (token ? 'signed-in' : 'guest');
 }
@@ -199,13 +210,15 @@ export default function App() {
     const {t, language, setLanguage} = useI18n();
     // The token is in memory (services/authToken): on load sign-in is restored by the httpOnly cookie (task 17.5).
     const [token, setToken] = useState<string | null>(() => auth.getToken());
+    const translationHelperOn = useSyncExternalStore(subscribeTranslationHelper, isTranslationHelperOn, isTranslationHelperOn);
     // Pages are rendered after the first attempt to restore sign-in (cookie -> token). Otherwise, on a direct visit and on
     // a page refresh, they requested data before the token appeared and got 401: "Time Machine"
     // showed "Failed to load tournaments", the tournament page showed an error, the tournament list stayed empty.
     const [sessionChecked, setSessionChecked] = useState<boolean>(() => auth.getToken() !== null);
     // A guest will likely sign in: the sign-in window is fetched while the browser is idle (task 48.10). A failed fetch is
     // harmless here - opening the window loads it again - so it is only logged: as an unhandled rejection it would make
-    // installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69).
+    // installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69), and since task
+    // 39.176 nothing else reloads for a failure that is handled (services/staleBundle.ts).
     useEffect(() => (token ? undefined : whenIdle(() => {
         loadAuthModal().catch(quietFailure('sign-in window preload'));
     })), [token]);
@@ -266,7 +279,7 @@ export default function App() {
 
     const [showAuthModal, setShowAuthModal] = useState(false);
     // The return of the Google sign-in (task 23.4): a new player's sign-up token, or the code of a refusal.
-    const [googleSignup, setGoogleSignup] = useState<string | null>(null);
+    const [googleSignup, setGoogleSignup] = useState<{ token: string; provider: SignInProvider } | null>(null);
     const [authNotice, setAuthNotice] = useState<UiMessage | null>(null);
     // Beta programme (task 24.4): "Report a problem" from any page; whether registration is closed comes from the server.
     const [showReport, setShowReport] = useState(false);
@@ -288,6 +301,8 @@ export default function App() {
     const isSingleScreenRoute =
         location.pathname === '/' ||
         location.pathname.startsWith('/challenge/') ||
+        // A correspondence game and a simul board are played on the main board (task 48.36).
+        location.pathname.startsWith('/correspondence/') ||
         // The game viewer is the same screen with a board for the library and for games from other sites: otherwise the move
         // panel stretches over the whole game, and the page moves along with the current move.
         /^\/(game|library\/game|import\/game)\//.test(location.pathname);
@@ -317,20 +332,26 @@ export default function App() {
         };
     }, [inviteCode]);
 
-    // The Google callback returns with ?oauth_signup=<token> (finish the sign-up) or ?oauth_error=<code> (show it in the
-    // sign-in window); the parameter is removed from the address at once.
+    // A provider's callback (Google, Lichess - task 55.2) returns with ?oauth_signup=<token> (finish the sign-up) or
+    // ?oauth_error=<code> (show it in the sign-in window), with ?oauth_provider=<provider> naming it; a link from the
+    // settings returns with ?oauth_linked=<provider> (the settings read the identities again). The parameters are removed
+    // from the address at once.
     useEffect(() => {
         const query = new URLSearchParams(location.search);
         const signup = query.get(OAUTH_SIGNUP_PARAM);
         const failed = query.get(OAUTH_ERROR_PARAM);
-        if (!signup && !failed) return;
-        if (signup) setGoogleSignup(signup);
+        const linked = query.get(OAUTH_LINKED_PARAM);
+        if (!signup && !failed && !linked) return;
+        const provider = parseProvider(query.get(OAUTH_PROVIDER_PARAM));
+        if (signup) setGoogleSignup({token: signup, provider});
         if (failed) {
-            setAuthNotice(serverErrorMessage(failed) ?? uiMessage('common.networkError'));
+            setAuthNotice(serverErrorMessage(failed, {provider: PROVIDER_NAMES[provider]}) ?? uiMessage('common.networkError'));
             setShowAuthModal(true);
         }
         query.delete(OAUTH_SIGNUP_PARAM);
         query.delete(OAUTH_ERROR_PARAM);
+        query.delete(OAUTH_PROVIDER_PARAM);
+        query.delete(OAUTH_LINKED_PARAM);
         const rest = query.toString();
         navigate(location.pathname + (rest ? `?${rest}` : ''), {replace: true});
     }, [location.pathname, location.search, navigate]);
@@ -649,12 +670,14 @@ export default function App() {
                     <Route path="/learn" element={<LearnPage/>}/>
                         <Route path="/learn/course" element={<SupercoursePage/>}/>
                         <Route path="/learn/basics" element={<BasicsPage/>}/>
+                        <Route path="/learn/basics/certificate" element={<BasicsCertificatePage/>}/>
                         <Route path="/learn/basics/:sectionId" element={<BasicsSectionPage/>}/>
                         <Route path="/learn/mates" element={<MateCoursePage/>}/>
                         <Route path="/learn/mates/exam" element={<MateExamPage/>}/>
                         <Route path="/learn/mates/:theme" element={<MateConstructionPage/>}/>
                         <Route path="/learn/classics" element={<ClassicsPage/>}/>
                         <Route path="/learn/classics/:gameId" element={<ClassicGamePage/>}/>
+                        <Route path="/learn/glossary" element={<GlossaryPage/>}/>
                         <Route path="/learn/endgames" element={<EndgamesPage/>}/>
                         <Route path="/learn/endgames/:exerciseId" element={<EndgameTrainerPage/>}/>
                         <Route path="/tools" element={<ToolsPage/>}/>
@@ -662,7 +685,7 @@ export default function App() {
                         <Route path="/arenas" element={<ArenasPage/>}/>
                         <Route path="/correspondence" element={<CorrespondencePage/>}/>
                         <Route path="/support" element={<SupportPage/>}/>
-                        <Route path="/correspondence/:id" element={<CorrespondenceGamePage/>}/>
+                        <Route path="/correspondence/:id" element={<CorrespondenceBoard token={token}/>}/>
                         <Route path="/simuls" element={<SimulsPage/>}/>
                         <Route path="/simuls/:id" element={<SimulPage/>}/>
                         <Route path="/arenas/:arenaId" element={<ArenaPage/>}/>
@@ -686,6 +709,7 @@ export default function App() {
                         <Route path="/rules" element={<CommunityRulesPage/>}/>
                         <Route path="/privacy" element={<PrivacyPage/>}/>
                         <Route path="/help" element={<HelpPage/>}/>
+                        <Route path="/accessibility" element={<AccessibilityPage/>}/>
                         <Route path="/terms" element={<TermsPage/>}/>
                         {/* Showcase of shared design components: not in the menu (docs/ARCHITECTURE.md#regence-shared-design-components). */}
                         <Route path="/design" element={<DesignGallery/>}/>
@@ -693,8 +717,10 @@ export default function App() {
                         <Route path="/train/games" element={<MiniGamesPage/>}/>
                         <Route path="/train/mating" element={<MatingTechniquePage/>}/>
                         <Route path="/train/mating/:classId" element={<MatingTrainerPage/>}/>
-                        <Route path="/play/960" element={<Chess960Page/>}/>
-                        <Route path="/play/960/live" element={<Chess960LiveGame/>}/>
+                        {/* Chess960 against a bot is played on the main board too (task 48.35): the address opens its New game window there. */}
+                        <Route path="/play/960" element={<Navigate to="/" replace state={{chess960: true}}/>}/>
+                        {/* A Fischer game against a person is played on the main board (task 48.35): the old address leads there. */}
+                        <Route path="/play/960/live" element={<Navigate to="/" replace/>}/>
                         <Route path="/play/960/game/:gameId" element={<Chess960Archive/>}/>
                         <Route path="/workout" element={<WorkoutPage/>}/>
                         <Route path="/exam" element={<ExamPage/>}/>
@@ -746,7 +772,7 @@ export default function App() {
                 )}
                 </PageErrorBoundary>
             </main>
-            <TranslationHelper/>
+            {translationHelperOn && <TranslationHelper/>}
             <FailureToasts/>
             <ConfirmHost/>
             {/* Each window loads on demand (task 48.10) under its own Suspense and error boundary (lazyWindow, task 39.69):
@@ -765,6 +791,7 @@ export default function App() {
                     }}
                     notice={authNotice}
                     googleSignIn={siteConfig.googleSignIn}
+                    lichessSignIn={siteConfig.lichessSignIn}
                     turnstileSiteKey={siteConfig.turnstileSiteKey}
                     onFirstGame={(rating) => navigate('/', {state: {firstGame: {rating}}})}
                     onBasics={() => navigate('/learn/basics')}
@@ -779,7 +806,7 @@ export default function App() {
                                   onAccepted={() => setUserProfile({...userProfile, consent_outdated: false})}/>
             )}
             {googleSignup && (
-                <GoogleSignupModal token={googleSignup} inviteOnly={siteConfig.inviteOnly}
+                <GoogleSignupModal token={googleSignup.token} provider={googleSignup.provider} inviteOnly={siteConfig.inviteOnly}
                                    onDone={(newToken, next) => {
                                        setToken(newToken);
                                        setGoogleSignup(null);

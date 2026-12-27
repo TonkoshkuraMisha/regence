@@ -3,7 +3,7 @@
 // fair play, kid mode, one's data, a problem - with links to the rules, the terms and the privacy summary. The text is
 // the `help.*` keys of the i18n catalogs; what it describes lives in AuthModal.tsx (password reset), Settings (kid mode,
 // data, deletion), the report flags (components/social/Civility.tsx) and ReportProblem. Open without sign-in; linked
-// from "About" (About.tsx). Route is App.tsx.
+// from "About" (About.tsx); links to the accessibility statement (AccessibilityPage.tsx). Route is App.tsx.
 
 import {Link} from 'react-router-dom';
 import {LifeBuoy} from 'lucide-react';
@@ -27,6 +27,7 @@ export function HelpPage() {
                 <Link to="/rules" className="text-amber-400 hover:underline">{t('help.rules')}</Link>
                 <Link to="/terms" className="text-amber-400 hover:underline">{t('help.terms')}</Link>
                 <Link to="/privacy" className="text-amber-400 hover:underline">{t('help.privacy')}</Link>
+                <Link to="/accessibility" className="text-amber-400 hover:underline">{t('help.accessibility')}</Link>
             </nav>
         </article>
     );

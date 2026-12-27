@@ -22,6 +22,22 @@ export function searchOf(entry: QueuePlayer): SearchTerms {
     return {base_time_ms: entry.base_time_ms, increment_ms: entry.increment_ms, rated: entry.rated !== false};
 }
 
+/** A challenge the server took down on its own (challenge_withdrawn, task 39.189: the fair-play flag). */
+export interface WithdrawnChallenge {
+    rated?: boolean;
+    base_time_ms?: number | string;
+    increment_ms?: number | string;
+}
+
+/**
+ * Whether the server's withdrawal is this tab's search: a rated search on the same time control. A casual search, or
+ * one on other terms, is another challenge (the flag leaves casual ones in the lobby) and goes on.
+ */
+export function isWithdrawnSearch(search: SearchTerms, withdrawn: WithdrawnChallenge): boolean {
+    return search.rated && withdrawn.rated === true && search.base_time_ms === Number(withdrawn.base_time_ms)
+        && search.increment_ms === Number(withdrawn.increment_ms);
+}
+
 /** The card of the player's open challenge: the terms of the lobby row, or the board's terms until the row arrives. */
 export function ownChallengeCard(entry: QueuePlayer | null, terms: ChallengeTerms, since: number): OwnChallenge {
     return {

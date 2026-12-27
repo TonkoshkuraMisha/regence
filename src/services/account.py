@@ -66,6 +66,7 @@ from src.models.correspondence import (
     SimulEntry,
 )
 from src.models.email_token import EmailToken
+from src.models.endgame_review import EndgameReview
 from src.models.game import Game, GameStatus
 from src.models.imported_game import ImportedGame, ImportSubscription
 from src.models.ladder import LadderBeaten
@@ -189,6 +190,8 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "teams_owned": (Team, _owned(Team.owner_id)),
     # Puzzle attempts older than a year, as the counts they were folded into (data_retention).
     "puzzle_attempt_totals": (PuzzleAttemptTotal, _owned(PuzzleAttemptTotal.user_id)),
+    # The review schedule of the endgame trainer (task 53.2).
+    "endgame_reviews": (EndgameReview, _owned(EndgameReview.user_id)),
 }
 # Personal tables exported by sections built by hand in export_data (or by the service that owns them).
 HAND_EXPORTED = frozenset({BotPersonality, LessonProgress, ThemeProgress, PuzzleAttempt, PersonalPuzzle, ImportedGame,
@@ -375,6 +378,8 @@ PERSONAL_TABLES = (
     # Task 45.14: these were left behind - free-text feedback, correspondence vacations, passed ladder rungs.
     (Feedback, Feedback.user_id), (CorrespondenceVacation, CorrespondenceVacation.user_id),
     (LadderBeaten, LadderBeaten.user_id),
+    # Task 53.2: the review schedule of the endgame trainer.
+    (EndgameReview, EndgameReview.user_id),
 )
 # Rows of a PERSONAL_TABLES model that anonymise keeps, by model: a condition on the row (task 39.96). A tournament whose
 # game a forfeit row of the rating ledger refers to (rating_history.tournament_game_id, RESTRICT) stays with the

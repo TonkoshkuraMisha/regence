@@ -2,6 +2,7 @@
 // moving over from the motif training and "Only defence".
 
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {clickCard} from '../../../test/cards';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import PuzzlesPage from '../PuzzlesPage';
@@ -48,7 +49,7 @@ function square(name: string) {
 async function openDefense() {
     render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
     await act(async () => {
-        fireEvent.click(await screen.findByTestId('puzzle-mode-defense'));
+        clickCard(await screen.findByTestId('puzzle-mode-defense'));
     });
     return screen.findByTestId('defense-trainer');
 }
@@ -153,6 +154,9 @@ describe('"Don\'t blunder"', () => {
         expect(screen.getByTestId('defense-outcome').textContent).toBe('This move loses.');
         expect(screen.getByTestId('defense-choice-f1c4').className).toContain('emerald');
         expect(screen.getByTestId('defense-choice-f3e5').className).toContain('rose');
+        // Besides the colour, a tick on the move that holds and a cross on the losing pick (task 49.6).
+        expect(screen.getByTestId('defense-choice-f1c4').querySelector('[data-testid="answer-mark-right"]')).not.toBeNull();
+        expect(screen.getByTestId('defense-choice-f3e5').querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
         expect(screen.getByTestId('defense-refutation-f3e5').textContent).toBe('After ♘xe5 your opponent replies ♞xe5.');
 
         // Review on the board (task B.3): the refutation step by step with an arrow for the next move.
@@ -179,7 +183,7 @@ describe('transitions', () => {
         const calls = stub({'/defense/next': THREAT});
         render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
         await act(async () => {
-            fireEvent.click(await screen.findByTestId('puzzle-mode-themes'));
+            clickCard(await screen.findByTestId('puzzle-mode-themes'));
         });
         fireEvent.click(await screen.findByTestId('training-theme-find_the_threat'));
         expect(screen.queryByTestId('theme-demo')).toBeNull();

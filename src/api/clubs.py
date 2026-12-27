@@ -3,7 +3,8 @@ Coaching clubs (task 25.3): the player's clubs, opening a club, the club page, t
 removing a student, the invite code, homework and the coach's progress table; the table for the club's own site - its
 key, its status and the guardians' consents (task 41.34, src/services/club_table.py). Club pages (task 26.2): the public
 catalogue of listed clubs and the public page of a listed club are open to guests, joining a listed club needs no code.
-A child's membership waits for the guardian's e-mailed consent (task 36.2b, /clubs/guardian-confirm, no sign-in).
+A child's membership waits for the guardian's e-mailed consent (task 36.2b, /clubs/guardian-confirm, no sign-in); the
+player acts on a membership still waiting from the list of their clubs (/clubs/{id}/rejoin, task 39.173).
 The other routes need sign-in; the rules are src/services/clubs.py and src/services/club_rules.py.
 """
 
@@ -144,6 +145,18 @@ async def join_listed(club_id: RowId, user: User = Depends(get_current_user),
                       db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.join_listed(db, user, club_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{club_id}/rejoin", response_model=None)
+async def rejoin(club_id: RowId, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """
+    The player's own membership that waits for the guardian (task 39.173): in kid mode a new letter to the guardian (the
+    answer of a child's join), with kid mode off the club page of the membership made real; no membership - 404.
+    """
+    try:
+        return await service.rejoin(db, user, club_id)
     except DomainError as exc:
         raise _http(exc) from exc
 

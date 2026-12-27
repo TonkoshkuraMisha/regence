@@ -2,6 +2,7 @@
 
 import {act, fireEvent, render, renderHook, screen, waitFor, within} from '@testing-library/react';
 import {Chess} from 'chess.js';
+import type {BoardRules} from '../rules';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
     canAskCoach, COACH_ENABLED_KEY, COACH_LEVEL_KEY, levelForRating, MAX_WARNINGS_PER_GAME, MIN_MOVES_BETWEEN_WARNINGS, shouldWarn,
@@ -9,7 +10,7 @@ import {
 } from '../hooks/useCoachMode';
 import type {MoveCheck, UseCoachModeResult} from '../hooks/useCoachMode';
 import {CoachPanel} from '../CoachPanel';
-import {CoachArrowsOverlay, squareCenter} from '../CoachArrowsOverlay';
+import {COACH_ARROW_DASHES, CoachArrowsOverlay, squareCenter} from '../CoachArrowsOverlay';
 import {AuxBoard} from '../AuxBoard';
 import {setToken} from '../../../services/authToken';
 
@@ -98,7 +99,7 @@ describe('useCoachMode', () => {
         act(() => result.current.showWhy());
         expect(result.current.explanation?.arrows).toHaveLength(2);
 
-        let restored: Chess | null = null;
+        let restored: BoardRules | null = null;
         act(() => {
             restored = result.current.takeBack();
         });
@@ -311,6 +312,9 @@ describe('CoachArrowsOverlay', () => {
         const {container, rerender} = render(<CoachArrowsOverlay arrows={BLUNDER.coach!.arrows} flipped={false}/>);
         expect(screen.getByTestId('coach-arrow-threat')).toBeTruthy();
         expect(screen.getByTestId('coach-arrow-best')).toBeTruthy();
+        // The kinds differ by line as well as by colour (task 49.6): the threat dashed, the best move solid.
+        expect(screen.getByTestId('coach-arrow-threat').getAttribute('stroke-dasharray')).toBe(COACH_ARROW_DASHES.threat);
+        expect(screen.getByTestId('coach-arrow-best').getAttribute('stroke-dasharray')).toBeNull();
         rerender(<CoachArrowsOverlay arrows={[]} flipped={false}/>);
         expect(container.querySelector('svg')).toBeNull();
     });

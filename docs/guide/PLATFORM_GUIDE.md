@@ -45,6 +45,15 @@ summary. During the beta, sign-up may need an invite code.
   signing in with Google again links it back when Google's address is the account's. If someone else changed your
   e-mail, put yours back: their Google is unlinked and cannot link again, while a password change alone would let it
   link again through their address.
+- **Sign-in with Lichess** works when it is enabled on the site. The first time, you choose a name here and accept
+  the terms like any registration; the account has no e-mail until you add one. Regence reads only who you are on
+  Lichess and forgets Lichess's key at once. An existing account links Lichess in Settings → Sign-in with Lichess,
+  after typing its password (on a child's account, the guardian code); an account made with Google sets a password first
+  through "Forgot password".
+  Unlinking is refused while it is your only way in (add an e-mail or Google first). Changing or resetting the password,
+  or changing or unlinking the e-mail, unlinks Lichess too. Signing up with Lichess also turns on the daily import of
+  your Lichess games (for the mentor's review and your own puzzles); turn it off on the import page. Linking Lichess to
+  an existing account leaves your imports as they are.
 - **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered. When a new address
   replaces a confirmed one or is unlinked, the old address gets a letter saying so (no link; a new address is partly
   hidden).
@@ -75,7 +84,8 @@ summary. During the beta, sign-up may need an invite code.
 - **The connection indicator** shows the delay to the server. During a game a badge over the board tells you when the
   connection is lost or restored. Moves and game answers made without a connection are sent when it is back; a seek,
   a challenge, an invitation, a rematch or a request to watch waits at most two minutes - after a longer break it is not sent, and the
-  board says so.
+  board says so. If the server fails to take a move (a short failure on its side), the board takes the move back with a
+  note, and it is your turn again.
 
 Board pages never need scrolling: the board always fits the window.
 
@@ -97,7 +107,7 @@ line: **All lessons**, **All trainers**, **Support the project**. **Watch** and 
 | Tournaments, with people | Tournaments by players | `/events` | Tournaments any player organises: lists, the wizard, the organiser's tools (once the site turns them on) |
 | Tournaments, with bots | Tournaments with bots | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
 | Tournaments, with bots | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
-| Other modes | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
+| Other modes | Chess960 | `/play/960` | Fischer random chess against a bot or a person, on the main board |
 | Other modes | Correspondence | `/correspondence` | Games with days per move (signed in) |
 | Other modes | Simultaneous exhibitions | `/simuls` | Host or join a simul (signed in) |
 | Other modes | Masters of the past | `/masters` | Play individual historical masters |
@@ -115,6 +125,7 @@ line: **All lessons**, **All trainers**, **Support the project**. **Watch** and 
 | Community | Clubs and coaches | `/clubs` | Coaching clubs with homework |
 | Community | Feed, messages | `/feed`, `/messages` | Posts and private messages (not in kid mode) |
 | Help | Help | `/help` | Answers to common questions (a forgotten password or guardian code, reports, kid mode, your data); linked from "About" |
+| Help | Accessibility | `/accessibility` | The accessibility statement: what works (keyboard, screen readers, blindfold, contrast, not by colour alone, less motion), what does not yet, how to report a barrier; linked from "About" and "Help" |
 | Community | Support the project | `/support` | Voluntary support and the supporter's badge |
 | Tools | Analysis board | `/tools` | Analyse any position with the engine |
 | Tools | Games from other sites | `/import` | Import your lichess and chess.com games |
@@ -140,7 +151,9 @@ On **Play → New game** (`/`):
   strip or the quarter is remembered for your next visit. A day not yet played does not break the run; the day changes
   at 00:00 UTC. The calendar hides while a game is on and while your own challenge waits; the whole year is in your profile.
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
-  rated or casual. Click a challenge to accept it.
+  rated or casual. Click a challenge to accept it. A signed-in player sees on each rated challenge what accepting
+  would change their rating by: win / draw / loss, such as **+11/+1/-9**. Hold the pointer over the numbers to read them
+  in words. The site works them out by the same rule it applies when the game ends.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
   lobby. If nobody takes it within 30 seconds, the card of your challenge offers a bot instead (the challenge is then
   withdrawn).
@@ -157,6 +170,12 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 
 - Move by clicking or dragging. **Premoves** are allowed. The whole board works from the **keyboard**: Tab to the
   board, arrows to move between squares, Enter or Space to pick a square.
+- **Not by colour alone:** right and wrong answers in lessons, quizzes and trainers carry a tick or a cross besides
+  green and red, and the coach's arrows differ by line as well as colour - the best move solid, the opponent's threat
+  dashed, the idea dotted.
+- **Screen readers:** the board of a game and the boards of puzzles, lessons and trainers name every square with its
+  piece and read every move out; the game viewer reads each move as you page through it; a marked answer says "right answer" or "wrong answer". What works and what
+  does not yet is on the **Accessibility** page (`/accessibility`, linked from About and Help).
 - **← → ↑ ↓ / Home / End** page through the moves of the game.
 - **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
 - **Against a bot**: **Abort game** until your first move in any bot game - casual, ladder or tournament - it is not
@@ -180,7 +199,7 @@ You can play **one live game at a time**. Correspondence games and simuls are se
   up to 0.3 s per move and 2 s per game of network delay is given back.
 - **Leaving.** If you do not make your first move within 30 seconds, the game is aborted. If you disconnect - or leave
   the board for another page or close its tab, even with other tabs of the site open - for 3 minutes in bullet and blitz
-  (5 in rapid, 10 in classical), you lose the game; leaving the board also takes your lobby challenge down. A lost connection does not stop your clock. When your opponent disconnects, the board
+  (5 in rapid, 10 in classical), you lose the game; leaving the board also takes your lobby challenge down. A lost connection does not stop your clock. A move, a resignation, an abort, a claim or a draw offer or answer you make while the connection is silently dead is not lost: it goes out again as soon as the connection is back - a draw offer or answer only if the position is still the same, otherwise the board shows the game as it is now. When your opponent disconnects, the board
   says so; after 30 seconds in bullet and blitz (60 seconds in rapid and classical) you may claim the win or call it a
   draw at once, or keep waiting for the automatic win. If they come back first, the game goes on.
 
@@ -224,9 +243,12 @@ after a short pause, as before.
 
 ### 5.4 Chess960
 
-**Play → Chess960** (`/play/960`): against a bot, or a live game with a person by invitation. Castling: click the
-king, then the rook. A pawn that reaches the last rank asks which piece it becomes. Games against the bot are unrated
-and are not saved to your history; the page says so.
+Chess960 is played on the main board, like any other game: the same clocks, sounds, move list, premoves and
+navigation. **Play → Chess960** (`/play/960`) opens the New game window at the historical bots with the variant
+"Fischer random (960)" chosen; the same choice is in the bot panel for any bot, with an optional setup number
+(0-959, empty - a random one), and in an invitation by link for a game with a person. Castling: click the king, then
+the rook it castles with (dots show both squares). Games against a bot are unrated and are saved to your history like
+any bot game; a game with a person is rated like an ordinary one.
 
 ---
 
@@ -242,6 +264,11 @@ and are not saved to your history; the page says so.
 - **Save the game** - hold a worse position.
 - **Own mistakes** - puzzles made from your own games, repeated after 1, 3, 7 and 21 days (signed in).
 
+Before the first puzzle every mode is a card with a position it serves, seen from the side that solves it: today's daily
+puzzle, an example of the first technique, an example of saving a game, a fresh exercise, a defence drill at your stage
+and your next mistake. Rated and Timed show their sign: their puzzle is picked only when you begin. Each card says what it
+does: Start or Open.
+
 The solution is checked on the server move by move; a wrong move ends the attempt.
 
 ---
@@ -250,15 +277,49 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 - **The big course** (`/learn/course`): one programme from the rules to master level, levels 0-5 by branch. Steps
   lead into the right section and are credited automatically when you complete them; level exams confirm a level.
+  Every module is a card with the position of its first exercise (a click on it opens that exercise) and a button that
+  leads to the first step you have not done yet: **Start**, **Continue**, or **Go through again** for a module you have
+  passed.
 - **Chess basics, mating patterns, endgame trainer, master games explained** - lessons with questions on the board.
   The endgame trainer (`/learn/endgames`) shows every exercise as a card with its position, from the side you will play,
   its task and a **Start** button, in three parts: the must-know positions by stage, more exercises by goal, and the
-  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**.
+  studies to win and to draw. A solved one is marked **Completed** and offers **Go through again**. The minimum every
+  player needs - simple mates, the rule of the square, key squares and opposition, the Lucena and Philidor positions -
+  is marked **Essential**, and each stage goes from mates to pawn endings, then rook endings, then the rest. Signed in,
+  every position you play comes back for review: the next day, after a week, after a month, then every three months;
+  a missed one comes back the next day. The positions due now are on top of the trainer under **Review**, and after an
+  attempt the exercise says when it comes back. A solved pawn, rook or unequal ending offers its other side: after a
+  win, a position of the same material where you hold the draw with the weaker side, and after a held draw, the win.
+  Among the exercises
+  are the classic positions every player meets: triangulation, queen against a pawn on the seventh, the rook-ending
+  defences (on the last rank, on the short side, from the front), the rule of five, the Centurini position and the other
+  endings of bishops of one colour, queen against rook, rook and bishop against rook, and bishop and knight against
+  rook. In some defences the attacker starts: the computer makes the first move, then you hold the draw.
+  The mating patterns course (`/learn/mates`) shows each of its twenty patterns as a card with the mate it is named for
+  (from its first demonstration, seen from the side that mates), a one-line description and the number of puzzles, with
+  a bar of the completed patterns; the final test has its own part below.
+  The School page (`/learn`) lists its lessons by course: each course shows a bar of the lessons you completed, and each
+  lesson is a card with its first position, a one-line summary, your exam result and a **Start**, **Continue** or
+  **Go through again** button.
+  The tactics course also teaches when a tactic fails: in **The false fork** and **The false pin** you check a fork
+  or a pin before you trust it, and answer why one does not work.
+  The strategy course explains when **The bishop pair** is stronger than a bishop and a knight, and in **Blockade: a
+  knight, not the queen** why a knight stops a passed pawn better than the queen does.
+  The master games collection (`/learn/classics`) groups its games by century. Each game is a card with the position of
+  its first "what would you play?" stop, seen from the side to move, the players, the event, year and result, and the
+  number of stops.
+  Once every section of the chess basics is completed, the basics page offers **Get your certificate**: a certificate
+  with your nick, the sections and the day you completed the last one, to save as a picture or print.
+- **Chess terms** (`/learn/glossary`) - fork, pin, opposition, zugzwang and about forty other words of chess, each
+  explained in a few lines, in four parts: rules, tactics, strategy and endgame, alphabetically. Each term names the
+  lessons that teach it. Under the steps of a lesson, **Terms of this lesson** opens a term's explanation right there.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
 - **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
 - **All trainers** (`/train`) - board vision, memory, calculation, "plan in this position", "recognise the
-  structure", mini-games; some can be played with a friend by link.
+  structure", mini-games; some can be played with a friend by link. The drills stand in groups: how pieces move and
+  strike, coordinates, memory and blindfold play, calculation, evaluation and plans. Each drill is a card with a
+  position of its kind, new on every visit, and your record.
 - **Mating technique in the endgame** (`/train/mating`) - two dozen endings to mate against the computer: king and
   pawn, queen, rook, two rooks, two bishops, bishop and knight against a king; the queen against a rook, minor pieces
   and a pawn; rook and bishop against rook; exotic wins longer than 50 moves (two knights against a pawn, two bishops
@@ -281,7 +342,11 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   them). Ladder and tournament games against bots are not shown (fair play). A child's game is shown only to the
   players the child follows, as with games between people.
 - **Game library** (`/library`): collections of master games, filters by pawn structure and tactical theme.
-- **Chess legends** (`/champions`): the world champions and their games.
+- **Chess legends** (`/champions`): 38 players and their games, in the order of the history of the title. The cards cover
+  the 19 world champions from Steinitz to Sindarov, the FIDE world champions of the split title (Ponomariov,
+  Kasimdzhanov, Topalov), the challengers who played for the title (from Marshall to Caruana, Ivanchuk among them), and
+  four great players who never did (Rubinstein, Keres, Geller, Korchnoi). Each card says which kind its player is and
+  gives the years.
 - **Import** (`/import`): your games from lichess and chess.com by nickname or pasted PGN; an optional daily import.
   Imported games are reviewed and give you personal puzzles.
 
@@ -301,7 +366,7 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
   draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the
-  game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places - in the
+  game - one of about your strength, and the bots near your rating take turns, so the same bot does not come every time: your rating counts as usual, the bot's never changes, and bots take no trophies or league places - in the
   arena table a bot's row has no number, and the places count people only. A house bot spends its clock the way people
   of its strength do, so a weak one sometimes loses on time and a strong one very rarely. If a side does
   not make its first move, the other side wins by no-show: the game shows so on the end screen, in the game history of
@@ -320,7 +385,11 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   name as "#N". You may
   play another game while you are in an arena: the New game window and the pages of tournaments with bots then remind you
   that a game there pauses the arena (no new opponent comes until you are back) and offer the way back. Under the table (beside it on a wide screen, where it stays in view while the table scrolls) is the **tournament chat**: the participants write (a player the organiser
-  removed only reads), anyone signed in reads, and a line can be reported with its flag (it is off in kid mode).
+  removed only reads), anyone signed in reads, and a line can be reported with its flag (it is off in kid mode). Under the
+  chat of a running arena are its **top boards**: the leaders' games in progress, live, with both clocks; a click on a
+  board opens the game on the main board to watch. A click on a name in the table opens that player's **games in this
+  tournament**: each opponent with their rating, the colour, the result (a link to the game) and the points won, a
+  berserk game marked.
 - **Tournaments by players** (`/events`; the menu item and the card on `/tournaments` appear once the site turns the
   feature on): any signed-in player may organise an arena (20-180 minutes) or a Swiss (3-15 rounds) with the wizard at
   `/events/new` - presets first, then the format, who may play, the time control, the start and the rules, and a
@@ -363,14 +432,17 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   of that tournament are not played any more.
 - **Time machine** (`/time-machine`): 50 famous tournaments of the past with their real fields; **legends of the
   week** (one event a week for everyone) and the monthly **legends season**.
-- **Correspondence** (`/correspondence`): days per move, up to several games at once, challenge anyone by name or
+- **Correspondence** (`/correspondence`): a game is played on the main board, with its moves, sounds and keyboard as
+  in a live game (no clock, no coach or x-ray: it is a game against a person). Days per move, up to several games at once, challenge anyone by name or
   open a challenge for all. Casual (no rating). A day before your deadline (12 hours in one-day games) the bell and,
   if turned on, a system notification remind you that it is your move. Going away? Take a **vacation** on the
   correspondence page: up to 14 days a year; while it lasts your move deadlines do not run (it cannot be cut short).
   Book it before a deadline passes: a game whose deadline has already passed is lost on time, and a vacation or a late
   move does not bring it back.
-- **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games. The host
-  can end a running simul at any time ("End the simul"): every board still being played ends in a draw.
+- **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games. Your board
+  is the main board, and every other board of the simul is shown live beside it - click one to go to it; the host
+  also gets "Next board where it is your move". The host can end a running simul at any time ("End the simul"):
+  every board still being played ends in a draw.
 
 ---
 
@@ -431,7 +503,7 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   figurines.
 - **Language:** English or Ukrainian.
 - **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.
-- **Sign-in methods:** password, Google; log out on all devices.
+- **Sign-in methods:** password, Google, Lichess (link or unlink); log out on all devices.
 - **Two-step sign-in:** after the password, sign-in also asks for a code from an authenticator app on your phone; you
   get 8 one-time recovery codes for a lost phone. Turning it on (and off) asks for your password; an account made with
   Google sets a password first (Sign in → Forgot password). Required for moderators: after you turn it on, the site owner
@@ -466,15 +538,20 @@ timed puzzles, teams, the lobby, a joint review room and a club's student list (
 stranger cannot attach the child's game in progress. In a joint review room the child sees no chat and reads the host's
 question text only from a host the child follows - from anyone else the question shows as "Choose an answer" with
 numbered options, and the child can still answer it. A room holds at most 100 players at once. Only the guardian code turns kid mode off. A child cannot open a
-club or create a team (their names and texts are read by everyone), but can join them. If a coach's account is put into
-kid mode, the club leaves the catalogue, players the child does not follow see the coach as "Hidden player", no
+club or create a team (their names and texts are read by everyone), but can join them: the clubs and teams pages show
+a short note in place of those forms. If a coach's account is put into kid mode, the club leaves the catalogue, the
+coach's club page shows a note in place of the homework form and of the name, description and listing fields
+(replacing the invite code, removing a student and disbanding the club stay), players the child does not follow see the coach as "Hidden player", no
 description and homework without its title and note (the exercises stay), and the invite link, like a guardian's
 consent, lets in only the players the child follows. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
 the child. If kid mode is turned on for an account that is already in clubs, the child leaves every club at once, whoever
 the coach, until the guardian agrees again by the link in a letter for each club; with a new guardian code the letters
-come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
+come once the guardian links their own address. Nothing is lost: the guardian's consent brings the child back. The clubs
+page lists such clubs under "Waiting for the guardian's consent". From there a child sends the guardian the letter again
+(also for a club whose coach the site has not checked), and a player whose kid mode is off comes back with one button.
+Either can withdraw the request. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
 (Settings → E-mail), and signing a child up with Google does not take the child's Google address. Setting a guardian
 code on an existing account unlinks the address linked before it (the child may have linked their own); the guardian
 then links theirs with the code. A forgotten guardian
@@ -488,12 +565,16 @@ support. The link sets a new code; kid mode stays on.
 ## 14. Fair play
 
 - During your live game against a person you get no engine evaluations, hints or bot moves from the site.
+- In a correspondence game or on a simul board the engine does not look at the game's current position while it is
+  played (analysis, hints, bots from that position); any other position stays open.
 - Using outside help (an engine, another person) in a game against a person is forbidden.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
   back: a notification says how much, and the rating chart shows the point.
 - A player marked for unfair play still plays in the lobby, but without rating: their challenge in the lobby and their
   link show "casual", and a game with them never changes anyone's rating. Their games in tournaments against bots are unrated too.
+  A rated challenge they had open in the lobby when they were marked is withdrawn, and their search ends; a new
+  challenge they publish is casual.
 - Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a
   tournament game the same help (an engine hint, the mentor, analysis, a takeback) is a loss - rated, like every
   tournament game. Help is anything that asks the engine or the opening statistics while such a game is open, in any

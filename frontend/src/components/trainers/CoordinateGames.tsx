@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/components/trainers/CoordinateGames.tsx ---
 // Coordinate trainers (task 19.2): timed - how many correct answers in the allotted time (30 or 60 s). Its own simple board: large squares,
-// by touch, no pieces; for Black the board is flipped; the edge coordinates can be hidden.
+// by touch, no pieces; for Black the board is flipped; the edge coordinates can be hidden. A click flashes its square green
+// or red with a tick or a cross on it (task 49.6: not by colour alone; VERDICT_GLYPH of ui/AnswerMark).
 // Data: questions and rules - trainers/coordinates.ts (pure functions by seed); colours - the board theme from config/boardAppearance.ts.
 
 import {useEffect, useMemo, useRef, useState} from 'react';
@@ -10,6 +11,14 @@ import {FILES, coordQuestion, isCorrect, levelToOptions} from '../../trainers/co
 import type {CoordOptions, CoordTrainer} from '../../trainers/coordinates';
 import {ReservedSlot} from '../ReservedSlot';
 import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
+import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
+import {SQUARE_DOT_CLASS} from '../ui/squareMarks';
+import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
+import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
+import {VERDICT_GLYPH} from '../ui/AnswerMark';
+
+/** The board's border (border-2), CSS px; ui/boardGeometry.ts rounds it to whole device pixels. */
+const COORD_BOARD_BORDER_PX = 2;
 
 /** Game props: trainer kind, level (encodes the attempt settings), seed and onFinish(score, mistakes). */
 interface Props {
@@ -26,11 +35,19 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
     const theme = boardThemeOf(getSavedBoardThemeKey());
     const ranks = options.side === 'white' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
     const files = options.side === 'white' ? [...FILES] : [...FILES].reverse();
-    // No taller than the free window height (useBoardHeightFit), like every board.
+    // No taller than the free window height (useBoardHeightFit), like every board; within its room the squares are whole
+    // device pixels (ui/boardGeometry.ts), which the room measured by hooks/useBoardRoom.ts makes possible.
     const [heightFit, boardRef] = useBoardHeightFit();
+    const devicePixelRatio = useDevicePixelRatio();
+    const [roomRef, roomPx] = useBoardRoom();
+    const squares = roomPx === null ? null : squareGridIn(roomPx, devicePixelRatio, COORD_BOARD_BORDER_PX);
     return (
-        <div ref={boardRef} style={heightFit === null ? undefined : {maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
-             className="grid grid-cols-8 w-full max-w-[420px] aspect-square rounded overflow-hidden border-2 border-black/60 select-none"
+        <div ref={roomRef}
+             style={heightFit === null ? BOARD_ROOM_STYLE : {...BOARD_ROOM_STYLE, maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
+             className="w-full max-w-[420px]">
+        <div ref={boardRef}
+             style={squares ? framedSquaresStyle(squares) : undefined}
+             className={`grid grid-cols-8 grid-rows-8 rounded overflow-hidden border-2 border-black/60 select-none ${squares ? '' : 'w-full aspect-square'}`}
              data-testid="coord-board">
             {ranks.flatMap((rank) => files.map((file) => {
                 const square = `${file}${rank}`;
@@ -41,8 +58,13 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
                             aria-label={options.coordinates ? square : undefined}
                             className="relative cursor-pointer"
                             style={{backgroundColor: dark ? theme.dark : theme.light}}>
-                        {highlight === square && <span className="absolute inset-[12%] rounded-full bg-amber-400/80" data-testid="coord-highlight"/>}
-                        {mark && <span className={`absolute inset-0 ${mark === 'good' ? 'bg-emerald-500/50' : 'bg-rose-500/50'}`}/>}
+                        {highlight === square && <span className={SQUARE_DOT_CLASS} data-testid="coord-highlight"/>}
+                        {mark && (
+                            <span aria-hidden="true" data-testid={`coord-mark-${mark}`}
+                                  className={`absolute inset-0 flex items-center justify-center text-xl font-bold text-white drop-shadow ${mark === 'good' ? 'bg-emerald-500/50' : 'bg-rose-500/50'}`}>
+                                {VERDICT_GLYPH[mark === 'good' ? 'right' : 'wrong']}
+                            </span>
+                        )}
                         {options.coordinates && file === files[0] && (
                             <span className="absolute top-0.5 left-1 text-[10px] font-bold" style={{color: dark ? theme.coordDark : theme.coordLight}}>{rank}</span>
                         )}
@@ -52,6 +74,7 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
                     </button>
                 );
             }))}
+        </div>
         </div>
     );
 }

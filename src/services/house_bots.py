@@ -17,8 +17,11 @@ set; one leader across processes - the Redis key HOUSE_BOTS_LEADER_KEY). Every T
    found or created, so arenas exist even when nobody opens their pages;
 2. in every conference arena whose pairing is open (arena.pairing_open) the conference's bots join (arena.join), then
    - a person who has waited HUMAN_WAIT_S for a pair without anyone coming, and whose page still asks (PRESENT_S), gets
-     the idle bot nearest to their rating: the bot presses "Play" (arena.ready, paired with that person only) - the
-     arena's own pairing, so points, colours and the game are as with a person;
+     an idle bot of about their strength (pick_bot, task 48.32): among the bots within BOT_PICK_WINDOW of their rating
+     (the nearest one if none is), the one they have played least in this arena, never the previous opponent while
+     another fits, chosen at random among equals - a strict "nearest" handed a 1620 player the 1520 Rook every game.
+     The bot presses "Play" (arena.ready, paired with that person only) - the arena's own pairing, so points, colours
+     and the game are as with a person;
    - with nobody waiting, while the conference has fewer than MAX_BOT_GAMES_PER_CONFERENCE bot-vs-bot games, two idle
      bots start one - "Playing now" always shows a game while the server's few cores stay for people;
 3. for every live game of a house bot on move, once per state version, the bot chooses its move (in a thread) and plays
@@ -49,7 +52,7 @@ import random
 import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -63,7 +66,7 @@ from src.core.errors import DomainError
 from src.core.instance import WORKER_ID
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
-from src.models.arena import Arena, ArenaPlayer
+from src.models.arena import Arena, ArenaGame, ArenaPlayer
 from src.models.user import RATING_CATEGORIES, User
 from src.services.bots.think_time import Clock, MoveSituation, think_ms
 
@@ -121,6 +124,11 @@ TICK_S = 2.0
 MOVE_POLL_S = 0.25
 # How long a person waits for another person before a bot takes the pair, s.
 HUMAN_WAIT_S = 8.0
+# The bots a waiting person may get: those whose rating is within this many points of theirs (pick_bot, task 48.32). With
+# the levels about 200 apart, a person meets two to four of them in turn - a 1620 player the Bishop, the Rook and the
+# Queen, not the King 380 points up - while a newcomer below about 800 still meets only the beginners' Pawn (the Knight
+# is 1150).
+BOT_PICK_WINDOW = 350
 # A waiting person is still on the arena page if their page repeated "Play" this recently, s: the page repeats it every 2 s
 # (frontend ArenaPages WAIT_POLL_MS), while the waiting list keeps a mark for 120 s (arena.WAIT_TTL_S). A bot takes only
 # such a person - one who closed the page must not be handed a game and lose it by not showing up.
@@ -165,6 +173,25 @@ def nearest(rating: int, bots: list[HouseBot]) -> HouseBot | None:
     if not bots:
         return None
     return min(bots, key=lambda bot: (abs(bot.rating - rating), -bot.rating))
+
+
+def pick_bot(rating: int, bots: list[HouseBot], played: Mapping[str, int], last: str | None,
+             rng: random.Random) -> HouseBot | None:
+    """
+    The bot a waiting person gets (task 48.32): of the idle bots within BOT_PICK_WINDOW of their rating (the nearest one
+    if none is), those they have played least in this arena (played: games per bot name); of these, not the previous
+    opponent (last) while another is left; then one at random. None - no bot is free.
+    """
+    if not bots:
+        return None
+    near = [bot for bot in bots if abs(bot.rating - rating) <= BOT_PICK_WINDOW]
+    if not near:
+        closest = nearest(rating, bots)
+        near = [closest] if closest is not None else []
+    fewest = min(played.get(bot.username, 0) for bot in near)
+    pool = [bot for bot in near if played.get(bot.username, 0) == fewest]
+    pool = [bot for bot in pool if bot.username != last] or pool
+    return rng.choice(sorted(pool, key=lambda bot: bot.rating))
 
 
 def bot_games(rows: list[tuple[int, int]]) -> int:
@@ -378,7 +405,8 @@ class HouseBotRunner:
             if clock - self._waiting_since[(row.id, longest)] >= HUMAN_WAIT_S:
                 rating = await db.scalar(select(ArenaPlayer.rating).where(
                     ArenaPlayer.arena_id == row.id, ArenaPlayer.user_id == longest))
-                chosen = nearest(int(rating or DEFAULT_RATING), list(idle.values()))
+                played, last = await self._met(db, row.id, longest)
+                chosen = pick_bot(int(rating or DEFAULT_RATING), list(idle.values()), played, last, self.rng)
             if chosen is not None:
                 await self._ready(db, row, next(uid for uid, bot in idle.items() if bot is chosen), longest)
             return
@@ -387,6 +415,18 @@ class HouseBotRunner:
         first, second = self.rng.sample(sorted(idle), 2)
         await self._ready(db, row, first, None)      # waits: the second comes for it at once
         await self._ready(db, row, second, first)
+
+    async def _met(self, db: AsyncSession, arena_id: int, person: int) -> tuple[Counter[str], str | None]:
+        """The house bots a person has met in this arena: games per bot name, and the name of the latest one (None - the
+        person's latest opponent was not a house bot, or there was none)."""
+        rows = (await db.execute(
+            select(ArenaGame.white_id, ArenaGame.black_id)
+            .where(ArenaGame.arena_id == arena_id, (ArenaGame.white_id == person) | (ArenaGame.black_id == person))
+            .order_by(ArenaGame.id.desc()))).tuples().all()
+        opponents = [black if white == person else white for white, black in rows]
+        played = Counter(self.bots[uid].username for uid in opponents if uid in self.bots)
+        last = self.bots[opponents[0]].username if opponents and opponents[0] in self.bots else None
+        return played, last
 
     async def _ready(self, db: AsyncSession, row: Arena, bot_id: int, partner: int | None) -> None:
         """

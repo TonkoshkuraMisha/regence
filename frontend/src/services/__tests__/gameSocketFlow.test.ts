@@ -2,10 +2,13 @@
 // the message queue before connecting, sending to an open socket, reconnecting after a drop and after a 429/500
 // on ticket issue, no reconnect on a normal close (1000), a JSON parsing failure; the connection state the game shows
 // (task 36.7: online, reconnecting after a drop, offline when the device has no network, an immediate reconnect when it
-// is back).
+// is back). A socket left connecting past WS_OPEN_TIMEOUT_MS is given up (task 39.186): a test that waits long models the
+// network coming back (connectionBack), and a new socket a test keeps opens at once, as a working server's does.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {gameSocket, HALF_OPEN_MS, LOBBY_ACTION_MAX_AGE_MS, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
+import {
+    gameSocket, HALF_OPEN_MS, LOBBY_ACTION_MAX_AGE_MS, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS, WS_OPEN_TIMEOUT_MS,
+} from '../gameSocket';
 import {ACTION_EXPIRED_EVENT, CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
 import {PROTOCOL_VERSION} from '../wsProtocol';
@@ -112,8 +115,12 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         FakeWebSocket.instances[0].open();
         gameSocket.setLiveGame(true);
         for (let round = 0; round < 5; round += 1) {          // silence, a replacement, the new socket opens - again
+            const before = FakeWebSocket.instances.length;
             await vi.advanceTimersByTimeAsync(HALF_OPEN_MS + 4_000);
-            await vi.advanceTimersByTimeAsync(10_000);
+            // The reconnect pause: the new socket opens as soon as it is there.
+            for (let waited = 0; waited < 10_000 && FakeWebSocket.instances.length === before; waited += 500) {
+                await vi.advanceTimersByTimeAsync(500);
+            }
             FakeWebSocket.instances[FakeWebSocket.instances.length - 1].open();
         }
         expect(FakeWebSocket.instances).toHaveLength(3);      // the first and two replacements, then it gives up
@@ -139,6 +146,47 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         window.dispatchEvent(new Event('online'));
         expect(states.slice(-2)).toEqual(['offline', 'online']);
         gameSocket.off(CONNECTION_STATE_EVENT, onState);
+    });
+
+    it('a hung handshake shows the connection lost until the next socket opens (task 39.186)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        FakeWebSocket.instances[0].open();                   // online
+        gameSocket.disconnect();                             // signed out and in again: the new handshake hangs
+        const states: string[] = [];
+        const onState = (data: {state: string}) => states.push(data.state);
+        gameSocket.on(CONNECTION_STATE_EVENT, onState);
+        gameSocket.connect('jwt');
+        await flush();
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS);
+        expect(states).toEqual(['reconnecting']);
+        await vi.advanceTimersByTimeAsync(1_500);            // the reconnect pause (Math.random is 1)
+        FakeWebSocket.instances[FakeWebSocket.instances.length - 1].open();
+        expect(states).toEqual(['reconnecting', 'online']);
+        gameSocket.off(CONNECTION_STATE_EVENT, onState);
+    });
+
+    it('handshakes that hang in a row are replaced after a growing pause, as refused attempts are (task 39.186)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        FakeWebSocket.instances[0].close = () => {
+            throw new Error('a handshake this stuck refuses even the close');
+        };
+        window.dispatchEvent(new Event('online'));           // the browser is back: connect() leaves a connecting socket
+        await flush();
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        // Math.random is 1: each pause is exactly 1.5 s, doubled for every failure in a row.
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS + 1_499);
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT_MS + 2_999);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(FakeWebSocket.instances).toHaveLength(3);
+        FakeWebSocket.instances[2].open();
     });
 
     it('a message goes to subscribers by event name and to the "*" subscriber; after off — it does not arrive', async () => {
@@ -206,64 +254,77 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         return FakeWebSocket.instances[0];   // still connecting: actions wait in the queue
     }
     const sentActions = (ws: FakeWebSocket) => ws.sent.map((m: string) => JSON.parse(m));
+    /**
+     * The network is back after a long wait. A handshake that hangs is given up after WS_OPEN_TIMEOUT_MS and the next
+     * attempt follows a growing pause (task 39.186), so the socket that opens is the one the client holds by then: the
+     * browser's 'online' starts an attempt at once when none is under way, and that socket opens.
+     */
+    async function connectionBack() {
+        await flush();
+        window.dispatchEvent(new Event('online'));
+        await flush();
+        const socket = FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+        socket.open();
+        return socket;
+    }
 
     it('a chat line that waited too long is not sent on reconnect; a fresh one is (task 39.31)', async () => {
-        const ws = await connectingSocket();
+        await connectingSocket();
         gameSocket.send('chat', {text: 'old'});
-        vi.advanceTimersByTime(PENDING_MAX_AGE_MS + 1);
+        await vi.advanceTimersByTimeAsync(PENDING_MAX_AGE_MS + 1);
         gameSocket.send('chat', {text: 'fresh'});
-        ws.open();
-        expect(sentActions(ws).map((m) => m.text)).toEqual(['fresh']);
+        const back = await connectionBack();
+        expect(sentActions(back).map((m) => m.text)).toEqual(['fresh']);
     });
 
     it('a seek or a challenge queued long ago is not sent and is reported; a fresh one and in-game actions are (task 39.71)', async () => {
-        const ws = await connectingSocket();
+        await connectingSocket();
         const expired: unknown[] = [];
         const listener = (data: {action?: unknown}) => expired.push(data.action);
         gameSocket.on(ACTION_EXPIRED_EVENT, listener);
         gameSocket.send('join_queue', {time_control: '3+2'});
         gameSocket.send('accept_challenge', {target_user_id: 7});
         gameSocket.send('make_move', {game_id: 5, move: 'e2e4'});
-        vi.advanceTimersByTime(LOBBY_ACTION_MAX_AGE_MS + 1);
+        await vi.advanceTimersByTimeAsync(LOBBY_ACTION_MAX_AGE_MS + 1);
         gameSocket.send('spectate_game', {game_id: 9});
-        ws.open();
+        const back = await connectionBack();
         gameSocket.off(ACTION_EXPIRED_EVENT, listener);
-        expect(sentActions(ws).map((m) => m.action)).toEqual(['make_move', 'spectate_game']);
+        expect(sentActions(back).map((m) => m.action)).toEqual(['make_move', 'spectate_game']);
         expect(expired).toEqual(['join_queue', 'accept_challenge']);
     });
 
     it('a second seek while offline replaces the waiting one: nothing expires, one seek goes out (task 39.71)', async () => {
-        const ws = await connectingSocket();
+        await connectingSocket();
         const expired: unknown[] = [];
         const listener = (data: {action?: unknown}) => expired.push(data.action);
         gameSocket.on(ACTION_EXPIRED_EVENT, listener);
         gameSocket.send('join_queue', {time_control: '3+2'});
         gameSocket.send('leave_queue');
-        vi.advanceTimersByTime(LOBBY_ACTION_MAX_AGE_MS + 1);
+        await vi.advanceTimersByTimeAsync(LOBBY_ACTION_MAX_AGE_MS + 1);
         gameSocket.send('join_queue', {time_control: '5+0'});
-        ws.open();
+        const back = await connectionBack();
         gameSocket.off(ACTION_EXPIRED_EVENT, listener);
         expect(expired).toEqual([]);
-        expect(sentActions(ws).map((m) => [m.action, m.time_control])).toEqual([['leave_queue', undefined], ['join_queue', '5+0']]);
+        expect(sentActions(back).map((m) => [m.action, m.time_control])).toEqual([['leave_queue', undefined], ['join_queue', '5+0']]);
     });
 
     it('a lobby action survives a short drop (task 39.71)', async () => {
-        const ws = await connectingSocket();
+        await connectingSocket();
         gameSocket.send('join_queue', {time_control: '3+2'});
-        vi.advanceTimersByTime(LOBBY_ACTION_MAX_AGE_MS - 1);
-        ws.open();
-        expect(sentActions(ws).map((m) => m.action)).toEqual(['join_queue']);
+        await vi.advanceTimersByTimeAsync(LOBBY_ACTION_MAX_AGE_MS - 1);
+        const back = await connectionBack();
+        expect(sentActions(back).map((m) => m.action)).toEqual(['join_queue']);
     });
 
     it('a move, a resignation and a draw answer are never dropped, however long the wait (task 39.31)', async () => {
-        const ws = await connectingSocket();
+        await connectingSocket();
         gameSocket.send('make_move', {game_id: 5, move: 'e2e4'});
         gameSocket.send('resign', {game_id: 5});
         gameSocket.send('accept_draw', {game_id: 5});
-        vi.advanceTimersByTime(PENDING_MAX_AGE_MS * 3);
+        await vi.advanceTimersByTimeAsync(PENDING_MAX_AGE_MS * 3);
         for (let i = 0; i < MAX_PENDING_MESSAGES + 5; i += 1) gameSocket.send('chat', {text: `line ${i}`});
-        ws.open();
-        const actions = sentActions(ws).map((m) => m.action);
+        const back = await connectionBack();
+        const actions = sentActions(back).map((m) => m.action);
         expect(actions.slice(0, 3)).toEqual(['make_move', 'resign', 'accept_draw']);
     });
 
@@ -383,7 +444,7 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         // with 1012 after every answer is not asked again every half second without end.
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));     // Math.random is 1: the top of every spread
         const answerThenRestart = (socket: FakeWebSocket) => {
-            socket.open();
+            if (socket.readyState !== FakeWebSocket.OPEN) socket.open();
             socket.onmessage?.({data: JSON.stringify({event: 'noop'})});    // the server answered: the backoff starts over
             socket.onclose?.({code: 1012});
         };
@@ -401,6 +462,7 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         await vi.advanceTimersByTimeAsync(1);
         expect(FakeWebSocket.instances).toHaveLength(3);
 
+        FakeWebSocket.instances[2].open();                                 // the new socket opens at once
         await vi.advanceTimersByTimeAsync(60_000);                         // a minute on, a restart close is quick again
         answerThenRestart(FakeWebSocket.instances[2]);
         await vi.advanceTimersByTimeAsync(600);
@@ -409,7 +471,7 @@ describe('gameSocket: events, the queue and reconnecting', () => {
 
     /** A socket that opened and heard the server - the backoff and an open quick window end - and then closes. */
     const answerThenClose = (socket: FakeWebSocket, code: number) => {
-        socket.open();
+        if (socket.readyState !== FakeWebSocket.OPEN) socket.open();
         socket.onmessage?.({data: JSON.stringify({event: 'noop'})});
         socket.onclose?.({code});
     };
@@ -458,8 +520,13 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         answerThenClose(FakeWebSocket.instances[0], 1012);     // the old API stops
         await vi.advanceTimersByTimeAsync(100);
         expect(FakeWebSocket.instances).toHaveLength(2);
-        await vi.advanceTimersByTimeAsync(20_000);
-        answerThenClose(FakeWebSocket.instances[1], 1006);     // the old nginx stops
+        const second = FakeWebSocket.instances[1];
+        second.open();                                          // the new API takes the socket at once and pings the game
+        for (let i = 0; i < 4; i += 1) {
+            await vi.advanceTimersByTimeAsync(5_000);
+            second.onmessage?.({data: JSON.stringify({event: 'ping', n: `p${i}`})});
+        }
+        answerThenClose(second, 1006);                          // the old nginx stops
         await vi.advanceTimersByTimeAsync(100);
         expect(FakeWebSocket.instances).toHaveLength(3);
         answerThenClose(FakeWebSocket.instances[2], 1006);     // and again: not an update

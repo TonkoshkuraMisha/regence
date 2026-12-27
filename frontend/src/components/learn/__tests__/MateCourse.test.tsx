@@ -1,15 +1,24 @@
-// Mate patterns course (task 14.6): the list, a pattern (explanation → puzzles), a timed test.
+// Mate patterns course (task 14.6): the list of pattern cards (task 48.31), a pattern (explanation → puzzles), a timed test.
 
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {Chess} from 'chess.js';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {SLOW_FLOW_TIMEOUT_MS} from '../../../test/timeouts';
 import {MateConstructionPage, MateCoursePage, MateExamPage, mateProgressId} from '../MateCourse';
 
+// The mate of the back-rank demonstration (Rd8+ Re8 Rxe8#), solved by White.
+const BACK_RANK_MATE = '4R1k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 3';
+// A smothered mate by Black's knight, solved by Black: the diagram stands from Black's side.
+const SMOTHERED_MATE = 'k7/8/8/8/8/8/5nPP/6RK w - - 0 1';
 const OVERVIEW = {
     tasks: 10, exam_size: 10, exam_minutes: 10,
-    constructions: [{code: 'back_rank_mate', available: 2}, {code: 'pillsbury_mate', available: 0}],
+    constructions: [
+        {code: 'back_rank_mate', available: 2, preview: {fen: BACK_RANK_MATE, color: 'white'}},
+        {code: 'smothered_mate', available: 10, preview: {fen: SMOTHERED_MATE, color: 'black'}},
+        {code: 'pillsbury_mate', available: 0, preview: null},
+    ],
 };
 // Black deflects the rook from the back rank; Rd8+ Re8 Rxe8#.
 const TASK = {
@@ -18,6 +27,14 @@ const TASK = {
 };
 
 const cell = (name: string) => document.querySelector(`[data-square="${name}"]`) as HTMLElement;
+
+/** Which squares of a mini diagram show a piece, in the diagram's order. */
+const shownPieces = (diagram: HTMLElement) => Array.from(diagram.children).map((square) => square.querySelector('img') !== null);
+/** The occupied squares of a position from the given side, in the same order. */
+const piecesFrom = (fen: string, side: 'white' | 'black') => {
+    const fromWhite = new Chess(fen).board().flat().map((piece) => piece !== null);
+    return side === 'white' ? fromWhite : fromWhite.reverse();
+};
 
 /**
  * A move with two clicks. Not by dragging: the board subscribes to the piece release from an effect, and under CI load
@@ -69,6 +86,47 @@ describe('Mating patterns course', () => {
         expect(await screen.findByTestId('mates-item-back_rank_mate')).toHaveAttribute('href', '/learn/mates/back_rank_mate');
         expect(screen.getByTestId('mates-item-pillsbury_mate')).toHaveTextContent('soon');
         expect(screen.getByTestId('mates-exam-link')).toHaveTextContent('Final test (10 min)');
+    });
+
+    it('list: each pattern card shows the mate of its first demonstration from the solver\'s side (task 48.31)', async () => {
+        stub([[/course\/mates$/, () => OVERVIEW]]);
+        renderAt('/learn/mates');
+        const backRank = await screen.findByTestId('mates-item-back_rank_mate');
+        expect(backRank).toHaveTextContent('1. Back-rank mate');
+        expect(backRank).toHaveTextContent('A rook or queen mates a king trapped by its own pawns.');
+        expect(within(backRank).getByTestId('position-card-caption')).toHaveTextContent('Puzzles: 2');
+        expect(within(backRank).getByTestId('position-card-action')).toHaveTextContent('Start');
+        expect(shownPieces(within(backRank).getByTestId('mini-diagram'))).toEqual(piecesFrom(BACK_RANK_MATE, 'white'));
+        const smothered = screen.getByTestId('mates-item-smothered_mate');
+        expect(shownPieces(within(smothered).getByTestId('mini-diagram'))).toEqual(piecesFrom(SMOTHERED_MATE, 'black'));
+        // A pattern without puzzles yet: no link and no diagram.
+        const pillsbury = screen.getByTestId('mates-item-pillsbury_mate');
+        expect(pillsbury).not.toHaveAttribute('href');
+        expect(within(pillsbury).queryByTestId('mini-diagram')).toBeNull();
+        expect(within(screen.getByTestId('mates-exam-section')).getByTestId('mates-exam-link')).toHaveAttribute('href', '/learn/mates/exam');
+    });
+
+    it('list: an overview without previews (an older API during a deploy) still renders, the cards muted', async () => {
+        stub([[/course\/mates$/, () => ({...OVERVIEW, constructions: [{code: 'back_rank_mate', available: 2}]})]]);
+        renderAt('/learn/mates');
+        const card = await screen.findByTestId('mates-item-back_rank_mate');
+        expect(card).toHaveTextContent('1. Back-rank mate');
+        expect(within(card).queryByTestId('mini-diagram')).toBeNull();
+    });
+
+    it('list: a completed pattern says so and offers to go through again; the bar counts it', async () => {
+        stub([
+            [/course\/mates$/, () => OVERVIEW],
+            [/learn\/progress$/, () => [{lesson_id: 'mates-smothered-mate', step: 0, steps_total: 0, completed: true,
+                                         exam_score: null, exam_total: null}]],
+        ]);
+        renderAt('/learn/mates');
+        await waitFor(() => expect(screen.getByTestId('mates-item-smothered_mate')).toHaveTextContent('Completed'));
+        expect(within(screen.getByTestId('mates-item-smothered_mate')).getByTestId('position-card-action')).toHaveTextContent('Go through again');
+        expect(screen.getByTestId('mates-item-back_rank_mate')).not.toHaveTextContent('Completed');
+        const bar = within(screen.getByTestId('mates-patterns')).getByRole('progressbar');
+        expect(bar).toHaveAttribute('aria-valuenow', '1');
+        expect(bar).toHaveAttribute('aria-valuemax', '3');
     });
 
     it('pattern: an explanation, then the puzzle is solved on the server and progress is saved', async () => {

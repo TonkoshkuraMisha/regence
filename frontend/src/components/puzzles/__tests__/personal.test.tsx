@@ -1,6 +1,7 @@
 // "My mistakes" (task 13.5): a position from the player's game, an answer with one move, repetition at intervals.
 
 import {act, fireEvent, render, screen} from '@testing-library/react';
+import {clickCard} from '../../../test/cards';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import PuzzlesPage from '../PuzzlesPage';
@@ -48,7 +49,7 @@ async function open() {
         </MemoryRouter>,
     );
     await act(async () => {
-        fireEvent.click(await screen.findByTestId('puzzle-mode-personal'));
+        clickCard(await screen.findByTestId('puzzle-mode-personal'));
     });
 }
 

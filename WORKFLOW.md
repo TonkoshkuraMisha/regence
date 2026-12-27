@@ -181,6 +181,10 @@ The `Security` workflow (`.github/workflows/security.yml`: gitleaks, pip-audit, 
 where CI runs - trains, the release, `master`. It is not a required check yet - a fresh advisory in a dependency must not block an unrelated fix
 - but a red security job is fixed in its own pull request soon after; Dependabot (`.github/dependabot.yml`) opens the
 update pull requests into `dev`.
+A train scans only its own commits for secrets, the weekly run the whole history; both read `.gitleaks.toml` (the
+default rules plus allowlists for message catalog keys and tournament slugs). A value that is not a secret but trips a
+rule goes there by its shape, or into `.gitleaksignore` by its fingerprint with the reason above it
+(`tests/test_gitleaks_config.py`); a real key is revoked and removed from the history instead.
 
 Before finishing the task: rewrite the "Now" block at the top of `ToDo.md` (no more than 15 lines), mark the task as
 done and describe in one "Done" entry what was done and where.
@@ -386,10 +390,12 @@ goes only to GitHub:
 
 1. `git checkout dev && git pull`; `git checkout -b audit/YYYY-MM-DD`.
 2. Read `git log --since="24 hours ago" -p origin/dev` and the files of the day's slice - cold: from the code, not from
-   the task descriptions.
+   the task descriptions. Check the scheduled runs too (`gh run list --event schedule --limit 10`): a red Nightly or
+   Security run is a finding.
 3. Check every suspicion against the code; keep only what holds, with `file:line` and the failure scenario.
-4. Record: confirmed defects as tasks in `ToDo.md`, sprint 39 (Ukrainian, P0/P1/P2, evidence), a P0 also in the
-   "▶ Now" block; known gaps in the tech-debt register; the day's line in the cold audit log.
+4. Record: confirmed defects as tasks in `ToDo.md` with a sprint 39 number (Ukrainian, P0/P1/P2, evidence), each
+   placed in the priority queue at the top of the file at its level (since 27.12.2026 the open tasks stand there; a P0
+   goes to the start of level П0) and a P0 also in the "▶ Now" block; known gaps in the tech-debt register; the day's line in the cold audit log.
 5. Commit `audit: cold audit YYYY-MM-DD (<slice>)`, push, open the pull request into `dev`; merge after green CI.
 6. Fix the findings as ordinary tasks: first a test that catches the defect, then the fix, and a guard test for the
    class where one is possible.

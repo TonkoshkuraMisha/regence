@@ -1,12 +1,15 @@
 // The player's own open challenge in the lobby (task 48.13, step 22): the own row leaves the list and becomes the card
 // with the server's terms (the board's until the row arrives), the waiting time starts with the search, and a challenge
 // the server still lists after a reload shows the search again - but not while a game is on the board or the page
-// already searches.
+// already searches. A challenge the server withdrew (the fair-play flag, task 39.189) is this tab's search only when it is
+// rated and on the same time control (isWithdrawnSearch).
 
 import {renderHook} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {QueuePlayer} from '../../types';
-import {ownChallengeCard, searchOf, useOwnLobbyChallenge, type OwnLobbyChallengeOptions} from '../useOwnLobbyChallenge';
+import {
+    isWithdrawnSearch, ownChallengeCard, searchOf, useOwnLobbyChallenge, type OwnLobbyChallengeOptions,
+} from '../useOwnLobbyChallenge';
 
 const ME = 5;
 const TERMS = {baseMs: 300000, incrementMs: 3000, rated: true};
@@ -63,5 +66,22 @@ describe('useOwnLobbyChallenge', () => {
         expect(setup({queuePlayers: [row(ME)], isSearching: true}).resumeSearch).not.toHaveBeenCalled();
         expect(setup({queuePlayers: [row(ME)], gameRunning: true}).resumeSearch).not.toHaveBeenCalled();
         expect(setup({queuePlayers: [row(1)]}).resumeSearch).not.toHaveBeenCalled();
+    });
+});
+
+describe('isWithdrawnSearch (task 39.189)', () => {
+    const search = {base_time_ms: 180000, increment_ms: 2000, rated: true};
+
+    it('the rated search on the withdrawn terms is the one withdrawn, the server\'s numbers as strings too', () => {
+        expect(isWithdrawnSearch(search, {rated: true, base_time_ms: 180000, increment_ms: 2000})).toBe(true);
+        expect(isWithdrawnSearch(search, {rated: true, base_time_ms: '180000', increment_ms: '2000'})).toBe(true);
+    });
+
+    it('a casual search, other terms or a withdrawal not marked rated leave the search alone', () => {
+        expect(isWithdrawnSearch({...search, rated: false}, {rated: true, base_time_ms: 180000, increment_ms: 2000}))
+            .toBe(false);
+        expect(isWithdrawnSearch(search, {rated: true, base_time_ms: 240000, increment_ms: 2000})).toBe(false);
+        expect(isWithdrawnSearch(search, {rated: true, base_time_ms: 180000, increment_ms: 0})).toBe(false);
+        expect(isWithdrawnSearch(search, {base_time_ms: 180000, increment_ms: 2000})).toBe(false);
     });
 });

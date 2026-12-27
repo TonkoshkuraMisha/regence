@@ -528,7 +528,8 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
             <InstallAppSection sectionClass={sectionClass} headingClass={headingClass}/>
             <PushSection sectionClass={sectionClass} headingClass={headingClass}/>
-            <SignInMethodsSection sectionClass={sectionClass} headingClass={headingClass}/>
+            <SignInMethodsSection sectionClass={sectionClass} headingClass={headingClass} inputClass={inputClass}
+                                  guardianCodeSet={guardianCodeSet} username={username}/>
             {token && <TwoStepSection sectionClass={sectionClass} headingClass={headingClass} onTokenChange={onTokenChange}
                                       username={username}/>}
             {token && <DevicesSection sectionClass={sectionClass} headingClass={headingClass}/>}

@@ -9,6 +9,7 @@ from scripts.product_metrics import render
 from src.db.session import get_session_factory
 from src.main import app
 from src.models.product_event import ProductEvent
+from src.models.user import User
 from src.services import product_metrics as pm
 from tests.moderators import make_acting_moderator
 
@@ -138,3 +139,57 @@ async def test_moderators_see_the_metrics(client, db_session, test_user_1, token
     assert today["registered"] == 1 and today["retained"] == {"1": None, "7": None, "30": None}
     assert body["totals"]["retained"] == {"1": [0, 0], "7": [0, 0], "30": [0, 0]}
     assert client.get("/api/v1/moderation/metrics?days=0", headers=headers).status_code == 422
+
+
+async def test_the_funnel_by_sign_up_method(db_session, test_user_1, test_user_2):
+    """Task 55.4: password, Google and Lichess sign-ups - who played or solved, who came back on day 7."""
+    start = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
+    third = User(username="player3", hashed_password="fakehash")
+    db_session.add(third)
+    await db_session.commit()
+    by_password, by_lichess, late_lichess = test_user_1.id, test_user_2.id, third.id
+    db_session.add_all([
+        _event(by_password, pm.REGISTERED, start),
+        _event(by_lichess, pm.REGISTERED, start),
+        # Dated a day later on purpose: an arrival kind is never an active day, so it is not a day-1 return.
+        _event(by_lichess, pm.SIGNED_UP_LICHESS, start + timedelta(days=1)),
+        _event(by_lichess, pm.PUZZLE_ATTEMPT, start + timedelta(minutes=2)),
+        _event(by_lichess, pm.ACTIVE, start + timedelta(days=pm.FUNNEL_RETURN_DAY)),
+        # Signed up five days before the report's end: day 7 has not come, so it does not count either way.
+        _event(late_lichess, pm.REGISTERED, start + timedelta(days=10)),
+        _event(late_lichess, pm.SIGNED_UP_LICHESS, start + timedelta(days=10)),
+        _event(late_lichess, pm.GAME_FINISHED, start + timedelta(days=10, hours=1)),
+    ])
+    await db_session.commit()
+
+    report = await pm.build_report(db_session, since=DAY0, until=DAY0 + timedelta(days=15))
+    lichess = report.methods["lichess"]
+    assert (lichess.registered, lichess.engaged, lichess.returned, lichess.could_return) == (2, 2, 1, 1)
+    password = report.methods["password"]
+    assert (password.registered, password.engaged, password.returned, password.could_return) == (1, 0, 0, 1)
+    assert report.methods["google"].registered == 0
+    # The sign-up event is not an active day: dated on day 1, it is no day-1 return.
+    assert report.cohorts[0].retained[1] == 0
+    data = pm.summary(report, today=DAY0 + timedelta(days=15))
+    assert data["methods"]["lichess"] == {"registered": 2, "engaged": 2, "returned": [1, 1]}
+    text = render(report)
+    assert "By sign-up method" in text and "lichess" in text
+
+
+async def test_a_player_from_before_the_sign_up_events_is_counted_by_the_identity(db_session, test_user_1, test_user_2):
+    """Review of 55.4: a Google account registered before the events is not filed under password."""
+    from src.models.oauth import OAuthIdentity
+
+    start = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
+    db_session.add_all([
+        _event(test_user_1.id, pm.REGISTERED, start),
+        OAuthIdentity(provider="google", subject="g-1", user_id=test_user_1.id, created_at=start),
+        _event(test_user_2.id, pm.REGISTERED, start),
+        # Linked a week later: the account was made with a password.
+        OAuthIdentity(provider="lichess", subject="l-2", user_id=test_user_2.id, created_at=start + timedelta(days=7)),
+    ])
+    await db_session.commit()
+    report = await pm.build_report(db_session, since=DAY0, until=DAY0 + timedelta(days=15))
+    assert report.methods["google"].registered == 1
+    assert report.methods["password"].registered == 1
+    assert report.methods["lichess"].registered == 0

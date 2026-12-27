@@ -42,6 +42,9 @@ describe('calculation quizzes', () => {
         fireEvent.click(screen.getByTestId(`quiz-option-${wrong}`));
         expect(screen.getByTestId('quiz-score')).toHaveTextContent('Right: 0 · mistakes: 1');
         expect(screen.getByTestId(`quiz-option-${right}`).className).toContain('emerald');
+        // Not by colour alone (task 49.6): the right answer shows a tick, the wrong pick a cross.
+        expect(screen.getByTestId(`quiz-option-${right}`).querySelector('[data-testid="answer-mark-right"]')).not.toBeNull();
+        expect(screen.getByTestId(`quiz-option-${wrong}`).querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
     });
 
     it('after the answer the position can be played out on the board (a pawn-and-king race)', async () => {

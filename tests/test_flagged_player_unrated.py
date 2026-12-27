@@ -71,6 +71,21 @@ async def test_a_flag_set_after_the_challenge_still_makes_the_game_unrated(db_se
     assert game.is_rated is False
 
 
+async def test_a_rated_invitation_made_before_the_flag_starts_an_unrated_game(db_session):
+    # An invitation by link keeps the type it was made with, and the flag set before its acceptance still decides at the
+    # start (start_pvp_game reads both players fresh). The invitation stays valid: no channel shows its acceptor "rated"
+    # (the link page and the challenge notification do not; only the author's own card at creation did), so the
+    # accepted game is simply casual - the lobby needed a withdrawal, a link does not (task 53.13).
+    flagged, opponent = await _players(db_session, "fl_link", "fl_link_other")
+    invite = await matchmaker.create_private_invite(flagged.id, flagged.username, 1500, 180000, 2000, rated=True)
+    assert invite["rated"] is True
+    flagged.is_cheater = True
+    await db_session.commit()
+    started = await matchmaker.start_game_from_invite(invite["code"], opponent.id, db=db_session)
+    assert started["is_rated"] is False
+    assert (await db_session.get(Game, started["game_id"])).is_rated is False
+
+
 async def test_two_fair_players_still_play_rated(db_session):
     a, b = await _players(db_session, "fl_a", "fl_b")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:

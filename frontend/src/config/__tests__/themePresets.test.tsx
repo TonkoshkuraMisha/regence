@@ -57,10 +57,14 @@ describe('theme sets', () => {
 
     it('the preview board has no fixed width: it shrinks to a narrow card and stays square (visual pass, step 15)', () => {
         render(<ThemePreview preset={findPreset('kids')!}/>);
-        const frame = screen.getByTestId('preview-kids').firstElementChild as HTMLElement;
+        // The room takes the card's width up to the set size; until it is measured (no ResizeObserver in jsdom) the frame
+        // and the squares follow it with no width of their own.
+        const room = screen.getByTestId('preview-kids').firstElementChild as HTMLElement;
+        const frame = room.firstElementChild as HTMLElement;
         const board = frame.lastElementChild as HTMLElement;
+        expect(room.style.width).toBe('');
+        expect(room.style.maxWidth).toBe('180px');
         expect(frame.style.width).toBe('');
-        expect(frame.style.maxWidth).toBe('180px');
         expect(board.style.width).toBe('');
         expect(board.className).toContain('aspect-square');
     });

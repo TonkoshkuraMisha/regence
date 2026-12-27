@@ -17,7 +17,7 @@ import {buttonClasses} from '../ui/Button';
 export const ACTIVE_GAME_POLL_MS = 20_000;
 
 /** The screens that show the live game themselves: no bar there. */
-const BOARD_PATHS = ['/', '/play/960/live'];
+const BOARD_PATHS = ['/'];
 const BOARD_PREFIXES = ['/challenge/'];
 
 export function onBoardScreen(pathname: string): boolean {

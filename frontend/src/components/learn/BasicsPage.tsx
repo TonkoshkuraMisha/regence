@@ -78,7 +78,7 @@ function levelsDone(saved: LessonProgress | undefined): number {
     return saved.completed ? saved.steps_total : saved.step;
 }
 
-/** List of ABC sections: N of M completed and the sum of stars; when all are completed, a link to puzzles by theme. */
+/** List of ABC sections: N of M completed and the sum of stars; when all are completed, the certificate (task 53.8) and puzzles by theme. */
 export function BasicsPage() {
     const {t} = useI18n();
     const progress = useBasicsProgress();
@@ -109,7 +109,10 @@ export function BasicsPage() {
             {allDone && (
                 <div className="bg-amber-900/40 border border-amber-600 rounded p-3 flex flex-wrap items-center gap-3" data-testid="basics-all-done">
                     <span>{t('basics.allDone')}</span>
-                    <Link to="/puzzles" className={buttonClasses('primary', 'md')}>{t('basics.toThemes')}</Link>
+                    <Link to="/learn/basics/certificate" className={buttonClasses('primary', 'md')} data-testid="basics-certificate-link">
+                        {t('basics.certificate.link')}
+                    </Link>
+                    <Link to="/puzzles" className={buttonClasses('secondary', 'md')}>{t('basics.toThemes')}</Link>
                 </div>
             )}
         </div>

@@ -1,7 +1,8 @@
 # --- FILE: src/models/bot_memory.py ---
 """
 Bot memory (task 32.1): statistics of their opening lines by games played and the rating measured by games
-with humans (32.1), memory of regular opponents (32.2) - by results and by mistakes from game reviews.
+with humans (32.1), memory of regular opponents (32.2) - by results and by mistakes from game reviews, each reviewed game
+counted once (bot_rival_error_games, task 39.178).
 The rules are in src/services/bots/memory.py.
 """
 
@@ -54,10 +55,23 @@ class BotRival(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     games: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     points: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
-    # The last game whose mistakes from the review are already counted (memory.record_rival_errors): a repeated review of the
-    # same or
-    # an earlier game will not double them.
+    # The games counted before task 39.178: the last game whose review mistakes were counted while one mark a pair
+    # was kept. It no longer moves; a game up to it counts as done, so a repeated review of an old game does not count
+    # it again. Later games are marked one by one (BotRivalErrorGame).
     errors_game_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class BotRivalErrorGame(Base):
+    """
+    A game whose player mistakes are counted in the bot's book moves against that player (memory.record_rival_errors,
+    task 39.178). One row a game, claimed by an insert that ignores a duplicate, so a repeated or concurrent review counts
+    a game once and the reviews may finish in any order: one mark a pair, the highest game counted, lost a game whose
+    review finished after a later one's (cold audit 25.12).
+    """
+
+    __tablename__ = "bot_rival_error_games"
+
+    game_id: Mapped[int] = mapped_column(Integer, ForeignKey("games.id", ondelete="CASCADE"), primary_key=True)
 
 
 class BotRivalStat(Base):

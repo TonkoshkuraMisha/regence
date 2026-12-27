@@ -34,6 +34,15 @@ function savedOpponent(): Opponent | null {
     }
 }
 
+/** Remembers who the next game is with: the window then opens straight at the "Start" step with that opponent. */
+export function rememberOpponent(next: Opponent): void {
+    try {
+        localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+        // not remembered: next time the window simply starts from the first step
+    }
+}
+
 interface Props {
     open: boolean;
     onClose: () => void;
@@ -64,11 +73,7 @@ export function NewGameDialog({open, onClose, timeControl, human, bots, options,
 
     const choose = (next: Opponent) => {
         setOpponent(next);
-        try {
-            localStorage.setItem(STORAGE_KEY, next);
-        } catch {
-            // not remembered: next time the window simply starts from the first step
-        }
+        rememberOpponent(next);
         setStep('time');
     };
 

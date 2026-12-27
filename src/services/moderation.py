@@ -36,6 +36,9 @@ Moderation (task 17.4).
   Since task 36.5 the statement also carries the moderator's note (the facts and grounds, DSA art. 17(3)): the
   moderator writes it knowing the player reads it. Setting or removing the fair-play flag (FLAG_ACTIONS) sends the
   player a fair_play_flag notice with the note; the flagged player appeals from the moderation page (appeal()).
+  Setting the flag also takes the player's rated lobby challenge out of the lobby: published before the flag, it would
+  show "rated" while its game would start casual (rating.rated_game at the start; the independent review of task
+  53.13). A casual challenge stays, and the player may publish again - a new challenge is casual.
 * Report limit (task 36.5): a player files at most REPORTS_PER_WINDOW reports per REPORT_WINDOW_S (the routes apply
   it, src/api/moderation.py) - a flood of reports must not bury the queue or harass a player.
 
@@ -49,9 +52,11 @@ is determined by the client (frontend/src/components/social/ModerationPage.tsx);
 ACTIONS and that a moderator decides (users.is_moderator). Routes - src/api/moderation.py.
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
+from redis.exceptions import RedisError
 from sqlalchemy import ColumnElement, and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -81,6 +86,8 @@ from src.services import (
     study_room,
     two_factor,
 )
+
+logger = logging.getLogger(__name__)
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -515,6 +522,8 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     db.add(ModerationLogEntry(moderator_id=moderator.id, report_id=item.id, target_id=item.target_id, action=action,
                               note=note, created_at=item.resolved_at))
     await db.commit()
+    if action == "mark_cheater" and target is not None:
+        await _withdraw_rated_challenge(target.id)
     for user_id, notice in returned:
         await notifications.deliver(user_id, notice)
     if item.reporter_id is not None:
@@ -529,6 +538,21 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         # The flag closes arenas and leaderboards: the player learns of it at once, with the reason (DSA art. 17).
         await notifications.push(db, target.id, FAIR_PLAY_NOTICE, {"action": action, "note": note})
     return item
+
+
+async def _withdraw_rated_challenge(user_id: int) -> None:
+    """
+    A newly flagged player's rated lobby challenge leaves the lobby (matchmaker.withdraw_rated_challenge). It runs after
+    the commit: a game accepted meanwhile reads the flag and starts casual anyway. A Redis failure only leaves the
+    challenge until it is accepted or withdrawn - a casual game either way - so it is logged, not raised over a decision
+    already made.
+    """
+    from src.services.matchmaker import matchmaker
+
+    try:
+        await matchmaker.withdraw_rated_challenge(user_id)
+    except (RedisError, OSError):
+        logger.warning("Could not withdraw the rated lobby challenge of newly flagged player %s", user_id, exc_info=True)
 
 
 def log_owner_action(db: AsyncSession, action: str, target: User, script: str) -> None:

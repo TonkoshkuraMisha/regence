@@ -56,8 +56,6 @@ export function versionStep(data: SnapshotFields, shown: number): { apply: boole
 export type MatchSnapshotStep =
     /** No game in it, or an older snapshot of the game already shown: nothing changes. */
     | { kind: 'ignore' }
-    /** A Fischer Random game: it runs on its own page (chess.js cannot replay 960 castling). */
-    | { kind: 'chess960' }
     | {
         kind: 'apply';
         gameId: number;
@@ -77,11 +75,10 @@ export type MatchSnapshotStep =
  * is unanswered (task 39.67: gameSocket resends it on the new socket), the board keeps the move instead of taking it back
  * and redoing it a moment later. unansweredMove is asked only then.
  */
-export function matchSnapshotStep(data: SnapshotFields & { game_id?: number | string | null; variant?: string },
+export function matchSnapshotStep(data: SnapshotFields & { game_id?: number | string | null },
                                   shownGame: number | null, shownVersion: number,
                                   unansweredMove: (gameId: number) => boolean): MatchSnapshotStep {
     if (!data.game_id) return {kind: 'ignore'};
-    if (data.variant === 'chess960') return {kind: 'chess960'};
     const gameId = Number(data.game_id);
     const version = Number(data.state_version || 0);
     const isNewMatch = shownGame !== gameId;
@@ -161,6 +158,24 @@ export function snapshotPlayers(data: SnapshotFields): { white: GamePlayer | nul
 export function incomingDrawOffer(data: SnapshotFields): boolean {
     return data.draw_offer_from !== undefined && data.draw_offer_from !== null
         && Number(data.draw_offer_from) === Number(data.opponent_id);
+}
+
+/** This player's own draw offer is still in force in this snapshot (an offer from someone other than the opponent). */
+export function ownDrawOffer(data: SnapshotFields): boolean {
+    return data.draw_offer_from !== undefined && data.draw_offer_from !== null
+        && Number(data.draw_offer_from) !== Number(data.opponent_id);
+}
+
+/**
+ * The status line after a snapshot of a game going on that shows no incoming offer (task 39.188): an incoming offer's line
+ * is taken away, and so is this player's "offer sent" unless the snapshot shows that offer standing or the socket still
+ * has it on its way (offerOnItsWay - gameSocket.hasKeptAction): an offer lost with a dead socket, or one declined or
+ * erased by a move while the player was away, is not shown as sent.
+ */
+export function drawStatusAfterSnapshot(prev: GameStatus | null, data: SnapshotFields, offerOnItsWay: boolean): GameStatus | null {
+    if (hasStatusKey(prev, 'status.drawOffered')) return null;
+    if (hasStatusKey(prev, 'status.drawOfferSent') && !ownDrawOffer(data) && !offerOnItsWay) return null;
+    return prev;
 }
 
 /** The status line after a move by the given side: a pending draw offer the move answers is taken away. */

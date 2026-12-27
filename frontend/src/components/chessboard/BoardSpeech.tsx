@@ -3,7 +3,8 @@
 // speaks every move, the player's and the opponent's; it stays mounted whatever the right column shows. PositionWords is the
 // "Position in words" button with the setup as text; since 29.11 it is in the position tools ("..." under the move list).
 // The words are in services/a11y/speech.ts. In blindfold play (blind) the position description is unavailable: it would reveal
-// hidden pieces, while moves are announced, as they are spoken aloud in blindfold play anyway.
+// hidden pieces, while moves are announced, as they are spoken aloud in blindfold play anyway. The puzzle board mounts its own
+// MoveAnnouncer under another test id (testId): after a game the result's coach cards put that board next to this one.
 
 import {useState} from 'react';
 import {Volume2} from 'lucide-react';
@@ -12,9 +13,9 @@ import {moveWords, positionWords} from '../../services/a11y/speech';
 import type {BoardPiece, Translate, VerboseMove} from '../../services/a11y/speech';
 
 /** The last move in words for screen readers; null means no moves yet. Invisible on screen. */
-export function MoveAnnouncer({lastMove}: { lastMove: VerboseMove | null }) {
+export function MoveAnnouncer({lastMove, testId = 'move-announcer'}: { lastMove: VerboseMove | null; testId?: string }) {
     const {t} = useI18n();
-    return <p className="sr-only" aria-live="polite" data-testid="move-announcer">{lastMove ? moveWords(lastMove, t as Translate) : ''}</p>;
+    return <p className="sr-only" aria-live="polite" data-testid={testId}>{lastMove ? moveWords(lastMove, t as Translate) : ''}</p>;
 }
 
 interface PositionWordsProps {

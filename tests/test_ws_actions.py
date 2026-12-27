@@ -416,6 +416,29 @@ async def test_draw_offer_after_game_ended_is_ignored(duo, monkeypatch):
     assert not socket.events("draw_offered") and not socket.codes()
 
 
+async def test_a_resent_game_action_after_the_end_gets_no_answer_and_changes_nothing(duo):
+    """
+    Task 39.188 (I2): the client sends a kept game action again on its next socket. If the first copy already ended the
+    game, every copy is ignored without an answer - no second game_over, no refusal shown, the result stays.
+    """
+    white, black, _ = duo
+    first = await _run(white, [{"action": "resign", "game_id": GID}])
+    assert len(first.events("game_over")) == 1
+    ended = await state_manager.get_game_state(GID)
+    assert ended["status"] != "in_progress"
+
+    resent = await _run(white, [
+        {"action": "resign", "game_id": GID}, {"action": "abort_game", "game_id": GID},
+        {"action": "claim_abandoned", "game_id": GID, "claim": "win"}, {"action": "offer_draw", "game_id": GID},
+        {"action": "decline_draw", "game_id": GID},
+    ])
+    answered = await _run(black, [{"action": "accept_draw", "game_id": GID}])
+    for socket in (resent, answered):
+        assert not socket.events("game_over") and not socket.events("match_found") and not socket.codes()
+    after = await state_manager.get_game_state(GID)
+    assert (after.get("result"), after.get("termination")) == (ended.get("result"), ended.get("termination"))
+
+
 # --- Rematch -------------------------------------------------------------------------------
 
 async def test_rematch_flow(duo):
@@ -994,3 +1017,58 @@ async def test_a_refusal_rolls_back_instead_of_committing(monkeypatch):
     assert calls == ["rollback", "rollback"] and sent == [(7, "error"), (7, "error")]
     await ctx.send({"event": "ok"})
     assert calls[-1] == "commit"
+
+
+# --- a kept game action is answered by its own acknowledgement (cold audit 27.12, task 39.195) -------------------------
+
+@pytest.mark.parametrize("message", [
+    {"action": "resign", "game_id": GID},                      # ends the game: game_over, then the acknowledgement
+    {"action": "decline_draw", "game_id": GID},                # nothing to decline: ignored, no reply of its own
+    {"action": "accept_draw", "game_id": GID},                 # refused: the refusal names the command too
+    {"action": "claim_abandoned", "game_id": GID, "claim": "win"},
+])
+async def test_every_kept_action_with_a_command_id_is_acknowledged(duo, message):
+    """
+    The client keeps a resignation, an abort, a claim and a draw action until the server answers it, and resends it on
+    the next socket (task 39.188). Some have no reply of their own (a decline goes to the opponent; an ignored one is
+    silent), so a frame that merely crossed it - the opponent's move, a chat line - used to count as the answer. Now the
+    server acknowledges the command itself, whatever the outcome.
+    """
+    white, _, _ = duo
+    socket = await _run(white, [{**message, "command_id": "kept-1"}])
+    acks = socket.events("action_ack")
+    assert acks == [{"event": "action_ack", "game_id": GID, "command_id": "kept-1"}]
+    assert all(m.get("command_id") == "kept-1" for m in socket.events("error"))
+    # The acknowledgement comes last: the client sees the outcome (game_over, a refusal) first.
+    outcome = [i for i, m in enumerate(socket.sent) if m.get("event") in ("game_over", "error")]
+    assert all(i < socket.sent.index(acks[0]) for i in outcome)
+
+
+async def test_a_kept_action_refused_before_its_handler_names_its_command(duo):
+    """A malformed or rate-limited kept action (_reject) echoes its command id too: the client forgets that command."""
+    white, _, _ = duo
+    socket = await _run(white, [{"action": "resign", "game_id": GID, "command_id": "kept-2", "extra": 1}])
+    refusal = socket.events("error")[0]
+    assert refusal["code"] == "invalid_message" and refusal["command_id"] == "kept-2"
+
+
+def test_the_server_and_the_client_keep_the_same_game_actions():
+    """
+    A kept action the client sends with a command id must be one the server's schema accepts it on (task 39.195): the
+    other game actions refuse an unknown field.
+    """
+    import re
+    from pathlib import Path
+
+    from src.api.ws_protocol import KEPT_ACTIONS
+
+    source = (Path(__file__).resolve().parent.parent / "frontend/src/services/gameSocket.ts").read_text(encoding="utf-8")
+    block = source.split("export const KEPT_GAME_ACTIONS")[1].split("]);")[0]
+    assert set(re.findall(r"\['([a-z_]+)'", block)) == KEPT_ACTIONS
+
+
+async def test_an_action_without_a_command_id_gets_no_acknowledgement(duo):
+    """A client from before 39.195 sends none: nothing changes for it."""
+    white, _, _ = duo
+    socket = await _run(white, [{"action": "decline_draw", "game_id": GID}])
+    assert not socket.events("action_ack") and not socket.events("error")

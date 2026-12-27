@@ -1,14 +1,12 @@
 // --- FILE: frontend/src/components/chessboard/gameChat.ts ---
 // Game chat: parsing the chat_message event and sending a message over the shared WebSocket (services/gameSocket). The server
 // (src/api/websockets.py, the chat_message action) truncates the text to CHAT_TEXT_MAX characters and lets only the game's players
-// write. A quick phrase is sent as a code (preset), and everyone sees it in their own language. Shared by the main board
-// (hooks/useGameSocket.ts) and the Fischer Random game against a human (chess960/Chess960LiveGame.tsx, the useGameChat hook).
+// write. A quick phrase is sent as a code (preset), and everyone sees it in their own language. Used by the main board
+// (hooks/useGameSocket.ts), where every game is played - a Fischer one too (task 48.35).
 // The feed survives a reload (task 44.8): a player who opens a game asks the server for the chat so far (chat_history;
 // src/api/websockets.py, game_chat_log) and merges it with what arrived live (mergeChat).
 
-import {useEffect, useState} from 'react';
 import {gameSocket} from '../../services/gameSocket';
-import {listenAll} from '../../services/socketListen';
 import {isChatPreset} from './types';
 import type {ChatMessageItem, ChatPresetId} from './types';
 
@@ -80,39 +78,4 @@ export function sendChatText(gameId: number, text: string): boolean {
 /** Send a quick phrase by code. */
 export function sendChatPreset(gameId: number, preset: ChatPresetId): void {
     gameSocket.send('chat_message', {game_id: gameId, preset});
-}
-
-/**
- * Chat of a single game for pages outside the main board: subscription to this game's chat_message, the feed and the input field.
- * Changing the game (a rematch) clears the feed.
- */
-export function useGameChat(gameId: number | null) {
-    const [messages, setMessages] = useState<ChatMessageItem[]>([]);
-    const [input, setInput] = useState('');
-    useEffect(() => {
-        setMessages([]);
-        if (gameId === null) return;
-        const onChat = (data: { game_id?: number | string; sender?: string; text?: string; preset?: unknown; timestamp?: number }) => {
-            if (Number(data.game_id) !== gameId) return;
-            const item = chatItemFrom(data);
-            if (item) setMessages((list) => appendChat(list, item));
-        };
-        const onHistory = (data: { game_id?: number | string; messages?: unknown }) => {
-            if (Number(data.game_id) === gameId) setMessages((list) => mergeChat(list, chatHistoryFrom(data)));
-        };
-        // A reconnect without a reload asks again: what was said during the gap comes back (independent review of #715).
-        const onConnected = () => requestChatHistory(gameId);
-        const stopListening = listenAll({'chat_message': onChat, 'chat_history': onHistory, 'connected': onConnected});
-        requestChatHistory(gameId);
-        return stopListening;
-    }, [gameId]);
-    return {
-        messages, input, setInput,
-        send: () => {
-            if (gameId !== null && sendChatText(gameId, input)) setInput('');
-        },
-        sendPreset: (preset: ChatPresetId) => {
-            if (gameId !== null) sendChatPreset(gameId, preset);
-        },
-    };
 }

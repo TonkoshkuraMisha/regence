@@ -14,6 +14,7 @@ import {sanMoves, solutionSan} from '../puzzles/puzzleNotation';
 import {planAttempt} from '../../trainers/positionPlans';
 import type {PlanOption} from '../../trainers/positionPlans';
 import {buttonClasses} from '../ui/Button';
+import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 
 /** Points for a right answer (as in the other quiz trainers). */
 const POINTS = 10;
@@ -89,6 +90,7 @@ export function PositionPlanQuiz({seed, onFinish}: Props) {
                     return (
                         <button key={option.move} type="button" onClick={() => choose(i)} data-testid={`plan-option-${i}`}
                                 className={`px-3 py-2 rounded-lg border text-left text-sm ${tone}`}>
+                            <AnswerMark verdict={verdictOf(i, answer, picked)}/>
                             {label(option)}
                             {picked !== null && <span className="ml-2 text-boxwood/80" data-testid={`plan-score-${i}`}>{pawns(option.score)}</span>}
                         </button>

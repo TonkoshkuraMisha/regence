@@ -1,6 +1,7 @@
 // Motif training (task 13.4): a list of themes with progress, a theme card, a show on the board, training, sets.
 
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {clickCard} from '../../../test/cards';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import PuzzlesPage from '../PuzzlesPage';
@@ -54,7 +55,7 @@ afterEach(() => {
 async function openThemes() {
     render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
     await act(async () => {
-        fireEvent.click(await screen.findByTestId('puzzle-mode-themes'));
+        clickCard(await screen.findByTestId('puzzle-mode-themes'));
     });
     return screen.findByTestId('training-panel');
 }
@@ -69,7 +70,7 @@ describe('"Motifs" mode: a failed load (task 45.19, E-5)', () => {
             : ok(input))));
         render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
         await act(async () => {
-            fireEvent.click(await screen.findByTestId('puzzle-mode-themes'));
+            clickCard(await screen.findByTestId('puzzle-mode-themes'));
         });
         expect(await screen.findByTestId('training-failed')).toBeInTheDocument();
         down = false;

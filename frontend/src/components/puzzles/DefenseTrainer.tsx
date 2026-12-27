@@ -25,6 +25,7 @@ import {SolutionReplay} from './SolutionReplay';
 import type {ReplayLine, ReplayView} from './SolutionReplay';
 import {buttonClasses} from '../ui/Button';
 import {uciMove, uciSquares} from '../../services/uci';
+import {AnswerMark} from '../ui/AnswerMark';
 
 /** Exercise stage: idle -> loading -> threat (only "What is threatened?") -> move -> waiting (waiting for the server) -> done. */
 type Phase = 'idle' | 'loading' | 'threat' | 'move' | 'waiting' | 'done';
@@ -198,6 +199,7 @@ export function DefenseTrainer({header, initialKind = 'threat', onDefensiveMove,
                                                 answer
                                                     ? isGood ? 'bg-emerald-900/70 border-emerald-400' : chosen ? 'bg-rose-900/70 border-rose-400' : 'bg-black/30 border-amber-900/40 opacity-70'
                                                     : 'bg-black/40 border-amber-900/50 hover:border-amber-400'}`}>
+                                        <AnswerMark verdict={answer ? (isGood ? 'right' : chosen ? 'wrong' : null) : null}/>
                                         {sanMoves(drill.fen, [uci])[0]}
                                     </button>
                                 );

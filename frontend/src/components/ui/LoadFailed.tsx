@@ -7,12 +7,10 @@
 import {useCallback, useState} from 'react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
-import {errorMessage} from '../../services/apiErrors';
 
-/** The text of a failed load: the server's error code if it sent one, otherwise "no connection". */
-export function loadFailure(err: unknown): UiMessage {
-    return errorMessage(err, 'common.noConnection');
-}
+// The text of a failed load lives with the other error texts (services/apiErrors.ts), so a hook can use it without this
+// component; the pages import it from here as before.
+export {loadFailure} from '../../services/apiErrors';
 
 /** [attempt, retry]: put attempt into the loading effect's dependencies; retry() runs it again. */
 export function useRetry(): [number, () => void] {

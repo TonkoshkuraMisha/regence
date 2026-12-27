@@ -43,6 +43,7 @@ from src.services.bots import memory
 from src.services.bots.repetition import avoid_repetition, substitute_reference
 from src.services.bots.style import CENTER_SQUARES, EXTENDED_CENTER, Style
 from src.services.engine_pool import EngineBusyError, EngineLease, engine_failure_is_busy, get_engine_pool
+from src.services.game_engine import board_from_fen, fen_of
 
 logger = logging.getLogger(__name__)
 
@@ -526,7 +527,7 @@ class HistoricalBot:
         remark. seen_positions - the FENs of the game since its last irreversible move (task 41.45): a winning bot does not
         bring one of them back. ValueError — the game in the position is already over.
         """
-        board = chess.Board(fen)
+        board = board_from_fen(fen)   # a Shredder-FEN is a Fischer game (48.35): castling by its rules, the engine in 960 mode
         if board.is_game_over():
             raise ValueError("Game is already over")
 
@@ -539,7 +540,7 @@ class HistoricalBot:
             return {
                 "uci": chosen_move.uci(),
                 "san": san,
-                "fen_after": board.fen(),
+                "fen_after": fen_of(board),
                 "source": "opening_book",
                 "comment": comment,
             }
@@ -568,7 +569,7 @@ class HistoricalBot:
         return {
             "uci": best_move.uci(),
             "san": san,
-            "fen_after": board.fen(),
+            "fen_after": fen_of(board),
             "source": self.engine_source_name,
             "engine_backend": engine_backend,
             "comment": comment,

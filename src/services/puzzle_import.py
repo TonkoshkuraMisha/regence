@@ -8,7 +8,9 @@ patterns, for which the database has no tags, are recognised from the final posi
 (src/services/mate_patterns.py).
 
 The tagging is versioned (TAG_VERSION): when the registry, the detector or the mate classifier changes, the version grows and
-the import re-tags the already loaded puzzles (``retag_outdated``) - without a repeated load.
+the import re-tags the already loaded puzzles (``retag_outdated``) - without a repeated load. A load or a re-tagging that
+changed something marks the catalogue summary stale as it writes and rebuilds it at the end
+(src/services/puzzle_stats.py, task 54.2).
 
 The load is run by scripts/import_puzzles.py (on deployment - the migrate service): the main sample SUBSET, then,
 if the file exists, the EXTRA supplement for themes without database tags and the own ENDGAME puzzles, then re-tagging. The
@@ -23,16 +25,20 @@ theme is given by the tag "regence:<registry code>" (own_themes). Until 19.11.20
 
 import csv
 import gzip
+import itertools
 import pathlib
 from collections.abc import Iterable, Iterator
+from compression import zstd
+from typing import IO
 
 import chess
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from src.core.types import JsonObject
 from src.models.puzzle import Puzzle, PuzzleTheme
-from src.services import theme_detectors
+from src.services import puzzle_stats, theme_detectors
 from src.services.mate_patterns import patterns_for_solution
 from src.services.mentor_service import analyze_move
 from src.services.themes import THEMES_BY_CODE, themes_for_lichess_tags, themes_for_motif
@@ -45,12 +51,38 @@ SUBSET = pathlib.Path(__file__).resolve().parents[2] / "data" / "puzzles" / "lic
 EXTRA = SUBSET.with_name("lichess_themes_extra.csv.gz")  # built by scripts/dev/build_theme_extra.py
 ENDGAME = SUBSET.with_name("endgame_generated.csv.gz")  # built by scripts/dev/build_endgame_puzzles.py
 BATCH = 500  # puzzles per transaction during loading and re-tagging
+# The quality floor of a puzzle taken from the open database (``meets_quality``): a settled rating (its deviation at most
+# this), players who liked it (Popularity is the share of up-votes minus down-votes, -100..100) and enough plays for
+# both to mean something. The same floor tops up the shipped subset (scripts/dev/build_puzzle_subset.py) and filters
+# the full dump (scripts/import_lichess_puzzles.py, task 54.2).
+MAX_RATING_DEVIATION = 90
+MIN_POPULARITY = 70
+MIN_PLAYS = 100
 
 
 def read_subset(path: pathlib.Path = SUBSET) -> Iterator[JsonObject]:
-    """Rows of the compressed sample CSV as dicts (keys are column headers); reads line by line, not in memory."""
-    with gzip.open(path, "rt", encoding="utf-8", newline="") as source:
+    """
+    Rows of a puzzle CSV as dicts (keys are column headers), read line by line, never whole in memory. The compression
+    is told by the suffix: ".gz" - the samples of data/puzzles/, ".zst" - the open database's dump as downloaded
+    (lichess_db_puzzle.csv.zst, read by the standard library's zstd of Python 3.14, task 54.2), anything else - plain.
+    """
+    with _open_text(path) as source:
         yield from csv.DictReader(source)
+
+
+def _open_text(path: pathlib.Path) -> IO[str]:
+    """Opens a CSV for reading as text, decompressing by the suffix (see ``read_subset``)."""
+    if path.suffix == ".gz":
+        return gzip.open(path, "rt", encoding="utf-8", newline="")
+    if path.suffix == ".zst":
+        return zstd.open(path, "rt", encoding="utf-8", newline="")
+    return path.open(encoding="utf-8", newline="")
+
+
+def meets_quality(row: JsonObject) -> bool:
+    """A puzzle of the open database good enough to serve: the floor of MAX_RATING_DEVIATION, MIN_POPULARITY, MIN_PLAYS."""
+    return (int(row["RatingDeviation"]) <= MAX_RATING_DEVIATION and int(row["Popularity"]) >= MIN_POPULARITY
+            and int(row["NbPlays"]) >= MIN_PLAYS)
 
 
 def stage_for(rating: int, moves: list[str]) -> int:
@@ -136,23 +168,42 @@ def validate_row(row: JsonObject) -> bool:
     return True
 
 
-async def retag_outdated(db: AsyncSession) -> int:
+async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True, limit: int | None = None) -> int:
     """
     Re-tag puzzles whose tagging version is below TAG_VERSION (themes and stage). Returns the number of puzzles. Goes in
-    batches of BATCH with a commit after each: an interrupted run continues from the remaining ones. At the end the cache
-    of puzzle counts by stage is reset (puzzles.reset_stage_counts).
+    batches of BATCH with a commit after each: an interrupted run continues from the remaining ones. Every batch also
+    marks the catalogue summary stale (puzzle_stats.mark_stale, same transaction) and a run that re-tagged something
+    rebuilds it at the end (refresh_summary=False leaves that to the caller - the scripts rebuild once after all their
+    steps); an interrupted run leaves the mark, and the next deploy rebuilds. limit - re-tag at most about that many
+    (whole batches) and leave the rest to the next run: the deploy caps its share (scripts/import_puzzles.py,
+    RETAG_AT_DEPLOY), since re-tagging the full database costs hours of CPU (task 54.2). At the end the cache of puzzle
+    counts by stage is reset (puzzles.reset_stage_counts).
+
+    Each batch starts after the last id of the previous one (a cursor on the primary key), so a pass over millions of
+    puzzles never walks again past what it already re-tagged; and it locks its rows FOR NO KEY UPDATE SKIP LOCKED, so two
+    passes at once - the deploy's job beside a hand-run --retag - take different batches instead of the same one, where
+    the second broke the (puzzle_id, theme) key (cold audit 27.12, task 39.197;
+    tests/integration/test_puzzle_retag_races_pg.py).
+    The NO KEY strength leaves a player's answer free: its attempt row's foreign key takes FOR KEY SHARE on the puzzle,
+    which a FOR UPDATE would block for the whole batch (re-tagging never changes the key). A row the other pass holds is
+    its to finish; if that pass fails, the row stays outdated for the next run. The batch's old themes are deleted in bulk,
+    so they are not loaded (noload).
     """
     from sqlalchemy import delete
 
     from src.services.puzzles import reset_stage_counts
 
     count = 0
-    while True:
+    last_id = 0
+    while limit is None or count < limit:
         batch = (await db.execute(
-            select(Puzzle).where(Puzzle.tag_version < TAG_VERSION).order_by(Puzzle.id).limit(BATCH)
+            select(Puzzle).where(Puzzle.id > last_id, Puzzle.tag_version < TAG_VERSION).order_by(Puzzle.id)
+            .limit(BATCH).with_for_update(skip_locked=True, key_share=True).options(noload(Puzzle.themes))
         )).scalars().all()
         if not batch:
             break
+        last_id = batch[-1].id
+        await puzzle_stats.mark_stale(db)
         ids = [p.id for p in batch]
         await db.execute(delete(PuzzleTheme).where(PuzzleTheme.puzzle_id.in_(ids)))
         for puzzle in batch:
@@ -163,38 +214,54 @@ async def retag_outdated(db: AsyncSession) -> int:
         await db.commit()
         db.expire_all()
         count += len(batch)
+    if count and refresh_summary:
+        await puzzle_stats.refresh(db)
     reset_stage_counts()
     return count
 
 
-async def import_rows(db: AsyncSession, rows: Iterable[JsonObject], source: str = SOURCE) -> tuple[int, int]:
+async def import_rows(
+        db: AsyncSession, rows: Iterable[JsonObject], source: str = SOURCE, *, refresh_summary: bool = True,
+) -> tuple[int, int]:
     """
     Loads rows; returns (added, skipped - already present or invalid). "Already present" is by the pair
     puzzles.source (source: SOURCE or GENERATED_SOURCE) and puzzles.source_id; a repeated PuzzleId within one run
-    is also skipped. Commit - every BATCH puzzles.
+    is also skipped. The rows go in chunks of BATCH: the ids of a chunk are looked up in one query and its new puzzles
+    are committed together, so memory does not grow with the database (the full open database has 6.2 million
+    puzzles, task 54.2) and an interrupted run resumes where it stopped; a chunk without new puzzles ends its read
+    transaction too, so a rerun over millions of present rows holds no snapshot for minutes. A chunk with new puzzles
+    marks the catalogue summary stale in its transaction, and a run that added something rebuilds it at the end
+    (refresh_summary=False leaves that to the caller), as in ``retag_outdated``.
     """
-    existing = set((await db.execute(select(Puzzle.source_id).where(Puzzle.source == source))).scalars())
     added = skipped = 0
-    pending = 0
-    for row in rows:
-        if row["PuzzleId"] in existing or not validate_row(row):
-            skipped += 1
-            continue
-        puzzle = Puzzle(
-            source=source, source_id=row["PuzzleId"], fen=row["FEN"], moves=row["Moves"],
-            rating=int(row["Rating"]), rating_deviation=int(row["RatingDeviation"]),
-            popularity=int(row["Popularity"]), plays=int(row["NbPlays"]), source_tags=row["Themes"][:300],
-            stage=stage_for(int(row["Rating"]), row["Moves"].split()), tag_version=TAG_VERSION,
-        )
-        puzzle.themes = [PuzzleTheme(theme=code) for code in themes_for_row(row)]
-        db.add(puzzle)
-        existing.add(row["PuzzleId"])
-        added += 1
-        pending += 1
-        if pending >= BATCH:
-            await db.commit()
-            pending = 0
-    await db.commit()
+    for chunk in itertools.batched(rows, BATCH, strict=False):
+        ids = {row["PuzzleId"] for row in chunk}
+        present = set((await db.execute(
+            select(Puzzle.source_id).where(Puzzle.source == source, Puzzle.source_id.in_(ids))
+        )).scalars())
+        new: list[Puzzle] = []
+        for row in chunk:
+            if row["PuzzleId"] in present or not validate_row(row):
+                skipped += 1
+                continue
+            puzzle = Puzzle(
+                source=source, source_id=row["PuzzleId"], fen=row["FEN"], moves=row["Moves"],
+                rating=int(row["Rating"]), rating_deviation=int(row["RatingDeviation"]),
+                popularity=int(row["Popularity"]), plays=int(row["NbPlays"]), source_tags=row["Themes"][:300],
+                stage=stage_for(int(row["Rating"]), row["Moves"].split()), tag_version=TAG_VERSION,
+            )
+            puzzle.themes = [PuzzleTheme(theme=code) for code in themes_for_row(row)]
+            db.add(puzzle)
+            present.add(row["PuzzleId"])
+            added += 1
+            new.append(puzzle)
+        if new:
+            await puzzle_stats.mark_stale(db)
+        await db.commit()
+        for puzzle in new:  # the session does not keep millions of loaded puzzles (the caller's objects stay)
+            db.expunge(puzzle)
+    if added and refresh_summary:
+        await puzzle_stats.refresh(db)
     from src.services.puzzles import reset_stage_counts
 
     reset_stage_counts()

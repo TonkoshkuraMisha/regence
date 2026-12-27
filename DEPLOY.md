@@ -162,6 +162,24 @@ drain on its way out and exits 1 - read its log, fix, run it again. Until 22.12.
 migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as the arenas run around the clock, the
 0.19.30 update refused every new game for 10 minutes before it was stopped by hand.
 
+- **Measure the handover on every update** (task 39.190). The pause of new games is what players feel, so each release
+  pull request gets its numbers. Before `update.sh`, start the probe on the compose network (it asks the API's own
+  `/health` twice a second, bypassing nginx's limit, and sees both APIs while they overlap):
+
+      docker run -d --rm --name deploy-probe --network regence_default --entrypoint python \
+          regence-backend:latest scripts/deploy/handover_probe.py probe
+
+  After `update.sh`, save the log before stopping the container (`--rm` deletes the log with it), then read the report:
+
+      docker logs deploy-probe > /tmp/probe-<version>.log 2>&1
+      docker stop deploy-probe
+      python3 scripts/deploy/handover_probe.py report /tmp/probe-<version>.log
+
+  The report gives the probes and those left without an answer, the longest gap between answers, each version's first
+  and last answer, each drain value with its count, and the drain's least and most length. Post it on the release pull
+  request with the arena games started per minute around the update. A drain longer than a few seconds is a defect
+  (owner decision of 22.12.2026). Never count the drain by hand: the API reports `draining`, and a count of `on` once
+  published a pause of zero.
 - **Migrations run with games going on.** A migration that holds a lock on a table players write (games, arena players,
   users) for long stalls their moves and game starts meanwhile: add a column as nullable or with a constant default,
   build an index `CONCURRENTLY`, backfill in batches.
@@ -220,6 +238,98 @@ past 20 s of refused new games (`scripts/ci/redeploy_gap.sh`, `MAX_GAP_S` and `M
 Migrations are applied automatically by the `migrate` service before `api` and `worker` are restarted. The puzzle
 import (`puzzles`) runs after it, beside the started site: `docker compose ps -a puzzles` shows `Exited (0)` when it
 succeeded; on another code read `docker compose logs puzzles`, fix the cause and rerun `docker compose up -d puzzles`.
+
+### The full open puzzle database (task 54.2)
+
+The deploy loads only the shipped subset (27 thousand puzzles) and re-tags at most `RETAG_AT_DEPLOY` puzzles
+(`scripts/import_puzzles.py`). The full open database (≈6.2 million puzzles, CC0) is loaded by hand, once, at the
+lowest priority: tagging costs ≈4.3 ms of one core per puzzle, so the whole dump takes hours. The load is idempotent and
+resumable, so an interrupted run is simply started again.
+
+    cd /opt/regence
+    mkdir -p data/lichess && curl -o data/lichess/lichess_db_puzzle.csv.zst https://database.lichess.org/lichess_db_puzzle.csv.zst
+    # how many rows pass the quality floor (no database):
+    docker compose run --rm --no-deps -v "$PWD/data/lichess:/dump:ro" puzzles \
+        python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst --count
+    # the load, in the background (the service's low CPU weight, cpu_shares, keeps it behind the API and the engines;
+    # nice only orders work inside its own container); the container is kept after it ends
+    # (no --rm), so its output - the final counts or a traceback - stays readable:
+    docker compose run --no-deps -d --name puzzle-load -v "$PWD/data/lichess:/dump:ro" puzzles \
+        nice -n 19 python -m scripts.import_lichess_puzzles /dump/lichess_db_puzzle.csv.zst
+    docker logs -f puzzle-load    # when it has ended: docker rm puzzle-load
+
+While the load runs the puzzle page keeps the previous catalogue summary (marked stale); it is rebuilt at the end
+(≈1 minute at 6 million), and a deploy in the middle rebuilds it too. The API processes pick up the new counts at
+their next restart, which is the next deploy. Disk: ≈2 GB in PostgreSQL for ≈4 million puzzles with their themes and
+indexes, plus the same again in the WAL archive until the next base backup, and every later dump is larger by it -
+check `df -h` before the load (76 GB were free on 27.12.2026). After a `TAG_VERSION` bump, every deploy re-tags its
+share; to re-tag all at once instead, run `nice -n 19 python -m scripts.import_lichess_puzzles --retag` the same way.
+
+### What people play: one month counted on the server (task 54.6, stage 1)
+
+Not needed by the site yet: it measures the size of the "what people play" aggregate on one whole month so the owner
+can choose its depth and threshold (`docs/RESEARCH.md`, "What people play: one month measured"). It streams the
+monthly dump from Lichess (nothing is downloaded first), and writes ≈52 GB of temporary runs for November 2026, deleted
+after the merge, and one result file of a few GB. Check `df -h` first. It takes about two days at the lowest priority,
+one worker plus the merging process. An interrupted run is not resumed: start it again and delete the old
+`run-*.run` files.
+
+    cd /opt/regence
+    mkdir -p data/people && chown 10001:10001 data/people    # the image's user writes the runs and the result
+    docker compose run --no-deps -d --name people-stats -v "$PWD/data/people:/out" puzzles \
+        nice -n 19 python -m scripts.measure_people_stats --month 2026-11 --games 200000000 --workers 1 \
+        --build /out/people-2026-11.bin --min-games 5 --run-cells 4000000
+    docker logs -f people-stats    # the final JSON names the counts and sizes; then docker rm people-stats
+
+`--variant chess960` does the same for a Chess960 month (≈2 minutes on 6 cores, task 54.7).
+
+### The open evaluation base (task 54.3)
+
+The mentor (move check, advice, hints) and the bots' draw offers answer a position from the open lichess evaluation
+dump (CC0) without the engine when the dump holds it searched at least as deep as the mentor's own search. Off until a
+file is built and named. The build reads the 22.6 GB dump in one pass (≈110 µs a line, ≈13 hours of one core for 419
+million lines) and writes ≈5.9 GB, with the same again of temporary space beside the output:
+
+    cd /opt/regence
+    mkdir -p data/lichess data/evals && chown 10001:10001 data/evals    # the image's user writes the output
+    curl -o data/lichess/lichess_db_eval.jsonl.zst https://database.lichess.org/lichess_db_eval.jsonl.zst
+    docker compose run --no-deps -d --name eval-build \
+        -v "$PWD/data/lichess:/dump:ro" -v "$PWD/data/evals:/out" puzzles \
+        nice -n 19 python -m scripts.build_eval_store /dump/lichess_db_eval.jsonl.zst /out/evals.bin
+    docker logs -f eval-build    # when it has ended: docker rm eval-build
+
+Then set `EVAL_STORE_PATH=/srv/evals/evals.bin` in `.env` (`api` mounts `data/evals` read-only there; the mentor and
+the bots' draw offers run in it) and recreate it with the next deploy. A rebuild (a newer dump) runs the same command
+beside the running site: the new file replaces the old one only when complete, and `api` reads it after its next
+restart. A missing or foreign file is logged once and the engine answers as before. The
+dump itself (`data/lichess/lichess_db_eval.jsonl.zst`) can be deleted after the build.
+
+### The monthly refresh of the Lichess dumps (task 54.8)
+
+The `data-refresh` service (`scripts/refresh_lichess_data.py`, rules - `src/services/data_refresh.py`) reads
+`https://database.lichess.org/sha256sums.txt` once a day. When the puzzle or evaluation dump there has a checksum it has
+not imported, it checks the free disk, downloads the dump into `data/lichess`, verifies the SHA-256, loads the puzzles
+(new ones added) or rebuilds `data/evals/evals.bin` (the API opens the new file within a minute, no restart), deletes
+the dump and records the result in `data/lichess/refresh-state.json`. It runs at the lowest CPU priority on at most one
+core with a low CPU weight against the other containers (`cpu_shares`, `JOB_CPU_SHARES`). An evaluation rebuild takes ≈13 hours and ≈35 GB of disk while it runs (the 22.6 GB dump, the output and the same
+again of temporary space); a puzzle refresh takes ≈7 hours of one core for a full dump, less when most puzzles are
+already loaded.
+
+It starts only with its profile - the owner's switch:
+
+    cd /opt/regence
+    mkdir -p data/lichess data/evals && chown 10001:10001 data/lichess data/evals   # the image's user writes there
+    echo 'COMPOSE_PROFILES=data-refresh' >> .env          # optional: DATA_REFRESH_SOURCES=puzzles (no evaluation base)
+    docker compose up -d data-refresh
+    docker compose logs --follow data-refresh            # refresh_lichess source=... outcome=...
+    docker compose run --rm --no-deps data-refresh python -m scripts.refresh_lichess_data status
+
+Set `EVAL_STORE_PATH=/srv/evals/evals.bin` so the API reads the base it builds. Outcomes other than `imported` or
+`current` (`no_room`, `checksum_mismatch`, `download_failed`, `import_failed`, `sums_unavailable`) are tried again at the
+next daily check (`size_unknown` and `disk_error` too; leftovers of an interrupted refresh are removed first). An update
+(`scripts/deploy/update.sh`) leaves a refresh that is running on its old image, so the hours of a rebuild are not
+lost, and moves the service to the new image at the next update that finds it idle. Set `DATA_REFRESH_ALERT_WEBHOOK_URL` (it can be the same as `BACKUP_ALERT_WEBHOOK_URL`) to be told
+of a failure. To stop it, run `docker compose stop data-refresh` and remove the profile from `.env`.
 
 > The release from sprint 7 changes the token format: all users will log in again once.
 
@@ -306,6 +416,11 @@ restores the latest snapshot and the latest base backup + WAL on the side (the d
 both and appends one JSON line to `BACKUP_DIR/drills.log` (`ok`, seconds, user and game counts next to the live
 ones). A failure is an `ERROR` line and an alert (`BACKUP_ALERT_WEBHOOK_URL`). Once a month, read the last line of
 `drills.log`; if a drill took longer than the RTO, or the counts are far from the live ones, that is an incident.
+A backup that the real restore would refuse fails the drill too: a base backup whose archive does not unpack
+(a damaged gzip trailer leaves every file unpacked, but tar exits with an error) is `"ok": false`, its reason in
+the service's log (task 39.179); so is a drill that cannot read the live counts. CI's production stack job runs the
+drill on such a damaged copy. `pitr-restore` reads the base archive through before it touches the database files:
+one that does not unpack leaves them in place.
 
     docker compose run --rm --no-deps backup drill   # a drill right now
 
@@ -589,6 +704,9 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Players:** pages and actions fail with "server error".
 - **Check:** Sentry; `python scripts/trace_logs.py --level ERROR`; was there a deploy in the last hour?
 - **Mitigate:** a fresh deploy — roll back; the database or Redis — see `/health/ready` and their containers.
+  A rollback to a release older than task 39.195 is safe for open tabs: such an API refuses the `command_id` of a
+  resignation, abort, claim or draw action, and the newer page sends that action again without it and then sends
+  actions plainly (`gameSocket.ts`, `acks`), so no player is stuck with a refused resignation.
 - **Follow-up:** a test that reproduces the error before the fix.
 
 #### RegenceDbCopyLagging
@@ -857,7 +975,7 @@ passes. Before a planned stop of the whole site use the manual drain (section 3)
 
 **House bots** (task 41.36, `src/services/house_bots.py`). With `HOUSE_BOTS=true` in `.env` (and `docker compose up -d`)
 six bots per conference (`PawnBot_C` 750 for newcomers ... `KingBot_C` 2000, measured; the letter is the conference) sit in every conference
-arena: a person who finds nobody for about 8 seconds gets the bot nearest to their rating, and one bot-vs-bot game per
+arena: a person who finds nobody for about 8 seconds gets a bot within 350 points of their rating (the bots take turns), and one bot-vs-bot game per
 conference keeps "Playing now" alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
 `site_switches.py pause house_bots` (running games are played to the end); for good: `HOUSE_BOTS=false` and a restart.
 Their strength is measured (task 41.37) and a beginner level was added (task 41.40, `PawnBot` about 750); the owner
@@ -1060,6 +1178,19 @@ In development the API runs on its own port, so set
 client. The secret stays in `.env` only. Rules: a known Google account signs in; one whose verified e-mail matches a
 player's confirmed e-mail is linked to that player; otherwise the player picks a name and accepts the terms like a
 password registration (an invite code too while registration is closed).
+
+### Sign-in with Lichess (task 55.2)
+
+Lichess needs no registered client and no secret. `LICHESS_OAUTH_ENABLED=true` in `.env` shows the "Continue with
+Lichess" button and the link in the settings after the next deploy (`LICHESS_OAUTH_CLIENT_ID` defaults to `regence`).
+The callback is `PUBLIC_BASE_URL/api/v1/auth/oauth/lichess/callback`; in development set `PUBLIC_BASE_URL` to the API's
+address or use the fake (`LICHESS_OAUTH_URL`). Switching it off again hides the button; the players whose only way in
+is Lichess (no address, no other provider) should first be asked to add an address:
+
+    docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
+      "SELECT u.username FROM users u JOIN oauth_identities i ON i.user_id = u.id AND i.provider = 'lichess'
+       WHERE u.email IS NULL AND NOT EXISTS (SELECT 1 FROM oauth_identities o WHERE o.user_id = u.id
+       AND o.provider <> 'lichess')"
 
 ## 9. Utility scripts
 

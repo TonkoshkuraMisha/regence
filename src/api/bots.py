@@ -11,6 +11,8 @@ Bots (/bots): the catalogue of opponents, the bot's move, the reply to a draw of
   (bot_thinking_time_ms), the client keeps the pause and runs the bot's clock meanwhile: with the game's clock in the
   request the bot spends it the way people do in that time control and may, rarely, run out (src/services/bots/
   think_time.py, task 39.134); without one, a short pause (calculate_authentic_thinking_time_ms).
+* A Chess960 game is a Shredder-FEN position (game_engine.board_from_fen reads it as one, task 48.35): the bot moves,
+  castles and is saved by the Fischer rules, its moves in the server's notation (castling as king takes rook).
 * A game with a bot runs on the client and is saved in full after it ends (/save-game). For spectators every bot reply
   of a signed-in player also records the position in src/services/live_bot_games.py (listed by GET /watch/bot-games);
   the save takes the game off that list. The result is determined by the server,
@@ -75,7 +77,15 @@ from src.services.bots.personality import DRAW_OFFER_MIN_MOVE, BotPersonalityCon
 from src.services.bots.philidor import resolve_stockfish_path
 from src.services.bots.repetition import MAX_SEEN_POSITIONS
 from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, engine_work
-from src.services.game_engine import board_from_start_fen, flag_outcome, is_standard_start, legal_move, terminal_outcome
+from src.services.game_engine import (
+    board_from_fen,
+    board_from_start_fen,
+    fen_of,
+    flag_outcome,
+    is_standard_start,
+    legal_move,
+    terminal_outcome,
+)
 from src.services.live_bot_games import live_bot_games
 from src.services.rating import classify_time_control
 from src.services.task_dispatch import schedule_game_analysis_in_background, schedule_tournament_simulations_in_background
@@ -562,7 +572,7 @@ def _prepare_game_kwargs(
 def _playable_board(fen: str) -> chess.Board:
     """A position in which the bot has something to move; otherwise 400."""
     try:
-        board = chess.Board(fen)
+        board = board_from_fen(fen)   # a Shredder-FEN is a Fischer game (task 48.35)
     except ValueError:
         raise ApiError(400, "invalid_fen") from None
 
@@ -1070,7 +1080,7 @@ async def save_bot_game(
         counted_session, bot_base_ms = tournament_session, tournament_game.game.base_time_ms
     server_mark = _counted_game_mark(counted_session, bot_base_ms, payload, result, termination)
     # The standard setup submitted as FEN is not a "custom position".
-    start_fen = None if is_standard_start(final_board) else final_board.root().fen()
+    start_fen = None if is_standard_start(final_board) else fen_of(final_board.root())
     payload = payload.model_copy(update={"result": result, "termination": termination, "start_fen": start_fen})
 
     bot_user = await _get_or_create_bot_user(db, payload.bot_id)

@@ -2,7 +2,7 @@
 // Correspondence games (task 17.2, owner decision 28.11.2026), route /correspondence: the player's games in progress
 // (own move first), challenges to the player, the player's own challenges, open challenges of others, recently finished
 // games, and the form of a new challenge (a player by name or open to anyone, days per move, colour). A game opens on
-// its own page (CorrespondenceGamePage). Data: services/correspondence.ts (/api/v1/correspondence); the rules and
+// the main board (/correspondence/:id, Chessboard with useCorrespondenceGame, task 48.36). Data: services/correspondence.ts (/api/v1/correspondence); the rules and
 // limits are the server's (src/services/correspondence.py), the days choices come from it too. The vacation section is
 // VacationPanel.tsx (task 35.19).
 

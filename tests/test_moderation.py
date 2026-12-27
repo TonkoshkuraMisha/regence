@@ -374,3 +374,140 @@ async def test_the_queue_lists_a_page_of_the_oldest_and_counts_all(client, db_se
     answer = client.get(f"{API}/queue", headers=auth(mod_token)).json()
     assert answer["total"] == 3 and [r["subject"] for r in answer["reports"]] == ["dm:1", "dm:2"]
     assert {r["reports_on_target"] for r in answer["reports"]} == {3}
+
+
+async def _flag_through_the_queue(client, db_session, player: User, mod_token: str) -> None:
+    """A moderator marks the player through the review queue - the client's path of the decision."""
+    await moderation.flag_for_review(db_session, player, None)
+    await db_session.commit()
+    review_id = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"][0]["id"]
+    done = client.post(f"{API}/reports/{review_id}/resolve", json={"action": "mark_cheater", "note": "engine rhythm"},
+                       headers=auth(mod_token))
+    assert done.status_code == 200, done.text
+
+
+@pytest.mark.parametrize(("rated", "stays"), [(True, False), (False, True)])
+async def test_the_flag_takes_a_rated_lobby_challenge_out_and_leaves_a_casual_one(
+        client, db_session, test_user_2, token_user_2, moderator, rated, stays):
+    """
+    The independent review of task 53.13: a rated challenge published before the flag would still show "rated" (and
+    the stakes) while its game would start casual (rating.rated_game at the start), so setting the flag withdraws it.
+    A casual challenge is unaffected by the flag and stays (forbid as little as possible).
+    """
+    _mod, mod_token = moderator
+    joined = client.post("/api/v1/profile/matchmaking/join",
+                         json={"base_time_ms": 180_000, "increment_ms": 0, "rated": rated}, headers=auth(token_user_2))
+    assert joined.json() == {"active": False, "queued": True}
+
+    await _flag_through_the_queue(client, db_session, test_user_2, mod_token)
+
+    rows = client.get("/api/v1/profile/matchmaking/queue").json()
+    assert [row["user_id"] for row in rows] == ([test_user_2.id] if stays else [])
+
+
+@pytest.mark.parametrize(("rated", "told"), [(True, True), (False, False)])
+async def test_the_flag_tells_the_players_tabs_their_rated_challenge_was_withdrawn(
+        client, db_session, test_user_2, token_user_2, moderator, monkeypatch, rated, told):
+    """
+    Task 39.189: the withdrawal took the challenge out of the lobby and told no one, so the player's page went on
+    showing "Your challenge" and waiting for an opponent who would never come. Their tabs now get the withdrawal with
+    the challenge's terms; a casual challenge stays, and nothing is said about it.
+    """
+    from src.services.connection_manager import manager
+
+    sent: list[tuple[int, dict]] = []
+
+    async def record(message: dict, user_id: int) -> None:
+        sent.append((int(user_id), message))
+
+    monkeypatch.setattr(manager, "send_personal_message", record)
+    _mod, mod_token = moderator
+    joined = client.post("/api/v1/profile/matchmaking/join",
+                         json={"base_time_ms": 180_000, "increment_ms": 2_000, "rated": rated},
+                         headers=auth(token_user_2))
+    assert joined.json() == {"active": False, "queued": True}
+
+    await _flag_through_the_queue(client, db_session, test_user_2, mod_token)
+
+    withdrawn = [(uid, m) for uid, m in sent if m.get("event") == "challenge_withdrawn"]
+    expected = {"event": "challenge_withdrawn", "rated": True, "base_time_ms": 180_000, "increment_ms": 2_000}
+    assert withdrawn == ([(test_user_2.id, expected)] if told else [])
+
+
+async def test_a_casual_challenge_published_while_the_flag_withdraws_the_rated_one_stays(
+        client, test_user_2, token_user_2, monkeypatch):
+    """
+    Task 39.189: the withdrawal read the challenge, then took down whatever leave_queue found there, so a casual
+    challenge the player published in between went too. The replacement is forced between the read and the removal,
+    and the double fails the watched transaction as a real Redis would; the real conflict is proved in
+    tests/integration/test_flag_withdraw_races.py.
+    """
+    from src.services import matchmaker as matchmaker_module
+    from src.services.matchmaker import matchmaker
+
+    joined = client.post("/api/v1/profile/matchmaking/join",
+                         json={"base_time_ms": 180_000, "increment_ms": 0, "rated": True}, headers=auth(token_user_2))
+    assert joined.json() == {"active": False, "queued": True}
+    uid = test_user_2.id
+    key = f"queue:prefs:{uid}"
+    mock = matchmaker.redis
+    real_hgetall = mock.hgetall
+    replaced = False
+
+    async def read_then_replace(name):
+        nonlocal replaced
+        prefs = dict(await real_hgetall(name))  # a copy, as a real Redis answers: the double hands out its own dict
+        if name == key and prefs and not replaced:
+            replaced = True
+            # The player cancels and publishes a casual challenge right after the withdrawal read the rated one.
+            casual = matchmaker_module._queue_name(180_000, 0, False)
+            await mock.zrem(matchmaker_module._queue_name(180_000, 0, True), str(uid))
+            await mock.zadd(casual, {str(uid): 1500})
+            await mock.sadd("active_queues", casual)
+            await mock.hset(key, mapping={**prefs, "rated": "0"})
+            mock.conflict_next_watched()
+        return prefs
+
+    monkeypatch.setattr(mock, "hgetall", read_then_replace)
+
+    assert await matchmaker.withdraw_rated_challenge(uid) is False
+    monkeypatch.setattr(mock, "hgetall", real_hgetall)
+    listed = [p for p in await matchmaker.get_queue_players() if int(p["user_id"]) == uid]
+    assert [p.get("rated") for p in listed] == [False]   # the casual challenge is still listed
+
+
+@pytest.mark.parametrize(("offset", "withdrawn"), [(-1, True), (0, False)])
+async def test_a_rated_challenge_changing_under_every_attempt_is_left_as_it_is(
+        client, test_user_2, token_user_2, offset, withdrawn):
+    """
+    Task 39.189: a conflict makes the withdrawal read the challenge again, up to WITHDRAW_ATTEMPTS times. One attempt
+    short of that still withdraws it; a challenge that changed under every attempt is being replaced by the player
+    (a new one is casual) and is left as it is.
+    """
+    from src.services.matchmaker import WITHDRAW_ATTEMPTS, matchmaker
+
+    joined = client.post("/api/v1/profile/matchmaking/join",
+                         json={"base_time_ms": 180_000, "increment_ms": 0, "rated": True}, headers=auth(token_user_2))
+    assert joined.json() == {"active": False, "queued": True}
+    matchmaker.redis.conflict_next_watched(WITHDRAW_ATTEMPTS + offset)
+
+    assert await matchmaker.withdraw_rated_challenge(test_user_2.id) is withdrawn
+    listed = [int(p["user_id"]) for p in await matchmaker.get_queue_players()]
+    assert listed == ([] if withdrawn else [test_user_2.id])
+
+
+async def test_a_redis_failure_while_withdrawing_the_challenge_does_not_undo_the_decision(
+        client, db_session, test_user_2, token_user_2, moderator, monkeypatch):
+    # The decision is committed first; a failed withdrawal is logged and the game would start casual anyway.
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from src.services.matchmaker import matchmaker
+
+    async def broken(_user_id: int) -> bool:
+        raise RedisConnectionError("redis is down")
+
+    monkeypatch.setattr(matchmaker, "withdraw_rated_challenge", broken)
+    _mod, mod_token = moderator
+    await _flag_through_the_queue(client, db_session, test_user_2, mod_token)
+    await db_session.refresh(test_user_2)
+    assert test_user_2.is_cheater is True

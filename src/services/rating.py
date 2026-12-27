@@ -17,11 +17,29 @@ games against the site's bots keep their own rule (src/api/bots.py).
 
 K is different for each player, so the changes of the two sides need not be equal in size. K, the provisional period and
 the floor are the GAMES system of src/services/elo.py, next to the puzzle and ladder ratings' own (task 46.7).
+
+Before a rated game the lobby shows what it would change: rating_stakes gives a player's change for a win, a draw and
+a loss by the same calculate_new_ratings the finished game applies, so the preview and the change are one rule
+(task 53.13; the lobby rows - matchmaker.add_lobby_stakes).
 """
 
 from src.models.game_outcome import GameResult
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.services.elo import GAMES, expected_score
+
+# The results a stake is given for, from the player's side (taken as White): their win, a draw, their loss (task 53.13).
+_STAKE_RESULTS = {"win": GameResult.WHITE_WINS, "draw": GameResult.DRAW, "loss": GameResult.BLACK_WINS}
+
+
+def rating_stakes(rating: int, games_played: int, opponent_rating: int) -> dict[str, int]:
+    """
+    What a rated game would change the player's rating by for a win, a draw and a loss (task 53.13): the change
+    FideEloSystem.calculate_new_ratings returns for the player taken as White - Elo does not depend on the colour, and
+    the floor already bounds a loss. games_played is the player's count in the game's category (their K-factor); the
+    opponent's count moves only the opponent's change, so it is not needed.
+    """
+    return {name: FideEloSystem.calculate_new_ratings(rating, opponent_rating, result, white_games=games_played)[1]
+            for name, result in _STAKE_RESULTS.items()}
 
 
 def rated_game(asked: bool, *players: User) -> bool:

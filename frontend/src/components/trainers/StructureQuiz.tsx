@@ -14,6 +14,7 @@ import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplo
 import {libraryApi} from '../../services/library';
 import type {StructureCode, StructureQuestion} from '../../services/library';
 import {buttonClasses} from '../ui/Button';
+import {AnswerMark, verdictOf} from '../ui/AnswerMark';
 
 /** Questions per attempt; goes to the server as count. */
 export const STRUCTURE_ROUNDS = 10;
@@ -90,7 +91,9 @@ export function StructureQuiz({seed, onFinish, variant = 'name'}: Props) {
                         : code === quiz.answer ? 'bg-emerald-800 border-emerald-400' : code === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
                     return (
                         <button key={code} type="button" onClick={() => answer(code)} data-testid={`quiz-option-${code}`}
-                                className={`px-3 py-2 rounded-lg border text-left ${variant === 'plan' ? 'text-sm' : 'font-bold'} ${tone}`}>{option(code)}</button>
+                                className={`px-3 py-2 rounded-lg border text-left ${variant === 'plan' ? 'text-sm' : 'font-bold'} ${tone}`}>
+                            <AnswerMark verdict={verdictOf(code, quiz.answer, picked)}/>{option(code)}
+                        </button>
                     );
                 })}
             </div>

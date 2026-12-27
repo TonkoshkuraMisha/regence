@@ -17,7 +17,9 @@ Invariants:
 - a closing account (deletion requested, account_state.open_account) starts no game: its lobby challenge and its links
   are dead (tasks 42.11, 51.4);
 - no database transaction is open while a start talks to the players (task 51.4): everything is read and committed
-  before match_found and the pings are sent, so a slow socket never holds a pool connection.
+  before match_found and the pings are sent, so a slow socket never holds a pool connection;
+- the fair-play flag takes a rated challenge down in one transaction under WATCH and tells the player's tabs
+  (challenge_withdrawn, task 39.189); a casual challenge stays, even one published while the flag was being set.
 
 Atomicity between workers is provided by Redis: a challenge or an invitation is "captured" by the one
 whose DELETE of the key returned 1.
@@ -34,8 +36,10 @@ Where the data lives. Redis:
 - ``invites_by:{user_id}`` -- the author's live link codes (ZSET, score - the moment the link dies): past INVITE_MAX_LIVE
   the oldest are withdrawn (task 39.108); an accepted or withdrawn link leaves it at once, an expired one on the next link.
 PostgreSQL: the game record is created in ``games``; players' ratings are read from ``users`` by time control
-category (src/services/rating.classify_time_control). The state of a running game in Redis is created by
-src/services/game_state.py (``initialize_game``). Player actions come from src/api/websockets.py.
+category (src/services/rating.classify_time_control). The lobby list a signed-in viewer reads carries, on each rated
+challenge of another player, what it would give the viewer for a win, a draw and a loss (add_lobby_stakes, task 53.13).
+The state of a running game in Redis is created by src/services/game_state.py (``initialize_game``). Player actions come
+from src/api/websockets.py.
 """
 
 import asyncio
@@ -68,7 +72,7 @@ from src.services import account_state, contact_rules, drain, lag_probe, player_
 from src.services.game_engine import game_variant, starting_side
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
-from src.services.rating import classify_time_control, rated_game
+from src.services.rating import classify_time_control, rated_game, rating_stakes
 
 if TYPE_CHECKING:  # types only: both modules import this one on use
     from src.services.connection_manager import ConnectionManager
@@ -154,6 +158,15 @@ def _withdrawn_key(uid: int) -> str:
     return f"queue:withdrawn:{int(uid)}"
 
 
+# The event a player's tabs get when the server takes their lobby challenge down on its own (task 39.189: the fair-play
+# flag withdraws a rated one). Not queue_left, the answer to the tab's own leave_queue: a late answer to an earlier cancel
+# would end a search the tab has started since.
+CHALLENGE_WITHDRAWN_EVENT = "challenge_withdrawn"
+# How many times the flag's withdrawal reads a challenge again after it changed under the WATCH; a challenge still
+# changing after that is being replaced by the player, and a new one is casual (rated_game reads the flag).
+WITHDRAW_ATTEMPTS = 3
+
+
 def _queue_name(base_ms: int, inc_ms: int, rated: bool) -> str:
     """Rated and friendly challenges lie in different queues and are never paired with each other."""
     return f"queue:{base_ms}:{inc_ms}" if rated else f"queue:{base_ms}:{inc_ms}:casual"
@@ -162,6 +175,29 @@ def _queue_name(base_ms: int, inc_ms: int, rated: bool) -> str:
 def _prefs_rated(prefs: JsonObject) -> bool:
     """Whether a challenge is rated by its parameters from Redis; a challenge without the ``rated`` field counts as rated."""
     return str(prefs.get("rated", "1")) != "0"
+
+
+def add_lobby_stakes(rows: list[JsonObject], viewer: User) -> list[JsonObject]:
+    """
+    The lobby's challenges with what accepting each would give the viewer (task 53.13): a row gets "stakes", the
+    viewer's rating change for a win, a draw and a loss in the challenge's category (rating.rating_stakes), when the
+    game would be rated - the challenge asks for it and the viewer carries no fair-play flag (rated_game; a flagged
+    challenger's challenge is published as casual already) - the challenge is someone else's, and its rating is shown.
+    A child the viewer may not see has no rating in the row, and stakes would give it away: call this after
+    kid_mode.mask_hidden_players. Changes the rows in place and returns them.
+
+    The row carries the challenger's rating and rated flag as published with the challenge; the game reads both fresh
+    at its start, so a rating moved meanwhile shifts the real change by a point or two, and a challenger flagged after
+    publishing gets a casual game (the follow-up is recorded under task 53.13 in ToDo.md).
+    """
+    for row in rows:
+        if row.get("rating") is None or row.get("hidden") or row["user_id"] == viewer.id:
+            continue
+        if not rated_game(bool(row.get("rated")), viewer):
+            continue
+        category = row["category"]
+        row["stakes"] = rating_stakes(viewer.rating_for(category), viewer.games_played_for(category), row["rating"])
+    return rows
 
 
 def _ratings_compatible(rating_a: int, window_a: tuple[int, int], rating_b: int, window_b: tuple[int, int]) -> bool:
@@ -466,6 +502,55 @@ class Matchmaker:
         await self.redis.set(_withdrawn_key(user_id), "1", ex=WITHDRAWN_TTL_S)
         await self.leave_queue(user_id)
 
+    async def withdraw_rated_challenge(self, user_id: int) -> bool:
+        """
+        Takes a player's rated lobby challenge out of the lobby; a casual one stays. Called when the fair-play flag is
+        set (moderation.resolve, mark_cheater): the challenge was published rated before the flag, so the lobby would
+        show "rated" while the game would start casual (rated_game at the start). The player may publish again, and a
+        new challenge is casual. Returns whether a challenge was withdrawn.
+
+        The read and the removal are one transaction under WATCH on the challenge (task 39.189): the old read, then
+        leave_queue, took down whatever was there by then, so a casual challenge the player published in between went
+        too. Unlike leave_queue it does not sweep the other queues: a casual challenge listed elsewhere stays, and a
+        stray rated row without settings is never listed (get_queue_players skips it), while any game the flagged
+        player starts is casual anyway (rated_game). The player's tabs are told (CHALLENGE_WITHDRAWN_EVENT, with the
+        challenge's terms): their page showed "Your challenge" and waited for an opponent who would never come.
+        """
+        uid = int(user_id)
+        key = f"queue:prefs:{uid}"
+        for _ in range(WITHDRAW_ATTEMPTS):
+            async with self.redis.pipeline(transaction=True) as pipe:
+                await pipe.watch(key)
+                prefs = await pipe.hgetall(key)
+                if not prefs or not _prefs_rated(prefs):
+                    await pipe.unwatch()
+                    return False
+                queue_name = _queue_name(prefs.get("base_time_ms", 180000), prefs.get("increment_ms", 0), True)
+                pipe.multi()
+                pipe.zrem(queue_name, str(uid))
+                pipe.delete(key)
+                try:
+                    await pipe.execute()
+                except WatchError:
+                    continue    # the player changed the challenge meanwhile: read it again
+            await self._prune_queue(queue_name)
+            await self._tell_withdrawn(uid, prefs)
+            return True
+        logger.warning("The rated challenge of player %s kept changing during the flag's withdrawal; left as it is",
+                       uid)
+        return False
+
+    async def _tell_withdrawn(self, uid: int, prefs: JsonObject) -> None:
+        """The player's tabs learn that the server withdrew their rated challenge, and on which terms (task 39.189)."""
+        from src.services.connection_manager import manager
+
+        await manager.send_personal_message({
+            "event": CHALLENGE_WITHDRAWN_EVENT,
+            "rated": True,      # only a rated challenge is withdrawn; the client matches its search by it
+            "base_time_ms": int(prefs.get("base_time_ms", 180000)),
+            "increment_ms": int(prefs.get("increment_ms", 0)),
+        }, uid)
+
     async def leave_queue(self, user_id: int) -> None:
         """
         Removes a player's challenge from the lobby: from the queue of their time control, from the challenge settings and --
@@ -711,7 +796,7 @@ class Matchmaker:
             "black_time_ms": created.get("black_time_ms", base_time),
             "fen": created.get("start_fen") or chess.STARTING_FEN,
             "pgn": pgn_header(created["start_fen"]) if created.get("start_fen") else "",
-            # A Fischer game (21.3) runs on a separate client page: the client goes there by this field.
+            # A Fischer game (21.3): the main board plays it by the Fischer rules (task 48.35); the PGN header says the same.
             "variant": game_variant(created.get("start_fen")),
             # "Hourglass" (21.1): by this field the client runs the clock the same way as the server.
             "hourglass": bool(created.get("hourglass")),

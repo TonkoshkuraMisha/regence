@@ -61,6 +61,9 @@ describe('PositionPlanQuiz', () => {
         fireEvent.click(screen.getByTestId(`plan-option-${wrong}`));
         expect(screen.getByTestId('quiz-score').textContent).toContain('1');
         expect(screen.getByTestId('plan-verdict').textContent).toContain(en.positionPlans[shown.question.options[0].plan]);
+        // The buttons themselves say which was right and which was the wrong pick, not by colour alone (task 49.6).
+        expect(screen.getByTestId(`plan-option-${shown.answer}`).querySelector('[data-testid="answer-mark-right"]')).not.toBeNull();
+        expect(screen.getByTestId(`plan-option-${wrong}`).querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
     });
 
     it('the game can be stepped through on the board', () => {

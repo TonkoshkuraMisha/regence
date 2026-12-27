@@ -13,7 +13,7 @@
 // the coach panel is locked.
 
 import {useCallback, useRef, useState} from 'react';
-import type {Chess} from 'chess.js';
+import type {BoardRules} from '../rules';
 import {apiResponse} from '../../../services/http';
 import {readApiError} from '../../../services/apiErrors';
 import type {CoachComment} from '../../../services/coach';
@@ -133,7 +133,7 @@ export interface PendingCheck {
     /** checking: waiting for the server response; warning: the move is bad, the player decides. */
     status: 'checking' | 'warning';
     /** Position before the move, for "Switch". */
-    previousGame: Chess;
+    previousGame: BoardRules;
     /** Position before the move and the move itself, for "Disagree". */
     fenBefore: string;
     uci: string;
@@ -154,7 +154,7 @@ export interface UseCoachModeResult {
     /** Move kept: the game continues. */
     keepMove: () => void;
     /** "Switch": returns the position before the move (the caller restores the board and clocks). */
-    takeBack: () => Chess | null;
+    takeBack: () => BoardRules | null;
     /** Last shown hint step (its text, arrows and highlight). */
     advice: CoachComment | null;
     adviceLoading: boolean;
@@ -174,7 +174,7 @@ export interface UseCoachModeResult {
     assisted: boolean;
     error: UiMessage | null;
     /** Called after every player move: with the coach on, sends the move for checking. */
-    onPlayerMove: (previousGame: Chess, fenBefore: string, uci: string, fenAfter: string) => void;
+    onPlayerMove: (previousGame: BoardRules, fenBefore: string, uci: string, fenAfter: string) => void;
     /** New game: counters and the training-game mark start from zero. */
     reset: () => void;
     /** A move was made, and the previous arrows and explanation no longer apply. */
@@ -244,7 +244,7 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
     // a stop; "Switch" is at the player's discretion. A move is sent for checking only if a warning is allowed
     // now (warningAllowed). The game is marked as training when a move is sent for checking. A network error or server refusal
     // (limit, engine busy) is shown as a message, the move stays.
-    const onPlayerMove = useCallback((previousGame: Chess, fenBefore: string, uci: string, fenAfter: string) => {
+    const onPlayerMove = useCallback((previousGame: BoardRules, fenBefore: string, uci: string, fenAfter: string) => {
         clearOverlay();
         updatePending(null);
         if (!enabled) return;
@@ -287,7 +287,7 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         setExplanation(null);
     }, [updatePending]);
 
-    const takeBack = useCallback((): Chess | null => {
+    const takeBack = useCallback((): BoardRules | null => {
         const current = pendingRef.current;
         if (!current) return null;
         updatePending(null);

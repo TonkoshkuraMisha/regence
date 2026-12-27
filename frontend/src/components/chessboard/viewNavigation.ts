@@ -5,7 +5,8 @@
 // The view index: LIVE_VIEW - the live position, START_VIEW - the start of the game before the first move, otherwise the
 // index of the move after which the position is shown (0 .. history length - 1; the last move is shown as LIVE_VIEW).
 
-import {Chess, type Move} from 'chess.js';
+import {rulesLike} from './rules';
+import type {BoardRules, RulesMove} from './rules';
 
 /** The live position (the last move made). */
 export const LIVE_VIEW = -1;
@@ -67,12 +68,12 @@ export function pickedMove(moveIndex: number, viewIndex: number, sans: readonly 
 }
 
 /**
- * The position a view index shows: the live game itself, or the game replayed from its start (startFen, or the ordinary
- * setup) up to and including the move at the index - none at START_VIEW. A fresh game, so the live one is never touched.
+ * The position a view index shows: the live game itself, or the game replayed from its start (startFen, or the
+ * variant's own start) up to and including the move at the index - none at START_VIEW. A fresh game, so the live one is never touched.
  */
-export function shownPosition(live: Chess, history: readonly Move[], viewIndex: number, startFen: string | null): Chess {
+export function shownPosition(live: BoardRules, history: readonly RulesMove[], viewIndex: number, startFen: string | null): BoardRules {
     if (viewIndex === LIVE_VIEW) return live;
-    const shown = startFen ? new Chess(startFen) : new Chess();
+    const shown = rulesLike(live, startFen ?? undefined);
     const last = viewIndex === START_VIEW ? -1 : viewIndex;
     for (let i = 0; i <= last; i++) {
         if (history[i]) shown.move(history[i]);

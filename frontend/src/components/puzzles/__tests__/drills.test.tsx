@@ -2,6 +2,7 @@
 // reply, the solution on a mistake, a one-minute run with a record, an unavailable combination, moving over from a theme card.
 
 import {act, fireEvent, render, screen} from '@testing-library/react';
+import {clickCard} from '../../../test/cards';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import PuzzlesPage from '../PuzzlesPage';
@@ -58,7 +59,7 @@ async function clickMove(from: string, to: string) {
 async function openDrills() {
     render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
     await act(async () => {
-        fireEvent.click(await screen.findByTestId('puzzle-mode-drills'));
+        clickCard(await screen.findByTestId('puzzle-mode-drills'));
     });
     return screen.findByTestId('generated-drills');
 }
@@ -226,7 +227,7 @@ describe('generator exercises', () => {
         stub(() => undefined);
         render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
         await act(async () => {
-            fireEvent.click(await screen.findByTestId('puzzle-mode-themes'));
+            clickCard(await screen.findByTestId('puzzle-mode-themes'));
         });
         fireEvent.click(await screen.findByTestId('training-theme-fork'));
         await act(async () => {

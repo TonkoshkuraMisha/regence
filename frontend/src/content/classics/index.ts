@@ -4,9 +4,13 @@
 // authored, in en and uk. Files load on demand: they do not enter the main bundle. Games come from the champions' archive
 // or, with --library / --pgn, from the game library or a PGN file (field source).
 // A game opens with stops by default; classicLink(id, {demo: true}) opens it as a demonstration - moves with comments, no questions.
+// The collection page (task 48.31) shows each game as a position card - the position of its first stop, from the side to move
+// there (firstStopPreview) - in parts by century (CLASSIC_ERAS, eraOf).
 
+import {Chess} from 'chess.js';
 import type {Language} from '../../i18n';
 import type {CoachComment} from '../../services/coach';
+import {uciMove} from '../../services/uci';
 
 export interface ClassicStop {
     /** Ply of the game (0 - White's first move): the position before it. */
@@ -95,4 +99,38 @@ export function startsWithStops(params: URLSearchParams): boolean {
 
 export function progressId(id: string): string {
     return `classics-${id}`.slice(0, 64);
+}
+
+/**
+ * The parts of the collection page by century (task 48.31), in order: a game belongs to the first whose last year is not
+ * before the game's year. Centuries count strictly - 1900 is the last year of the 19th - and the part's id is its catalog
+ * key (classics.<id>). A game outside them has no part, and the content test refuses it.
+ */
+export const CLASSIC_ERAS = [
+    {id: 'century19', lastYear: 1900},
+    {id: 'century20', lastYear: 2000},
+    {id: 'century21', lastYear: 2100},
+] as const;
+
+export type ClassicEra = (typeof CLASSIC_ERAS)[number]['id'];
+
+/** The part of the collection a game belongs to, by its year; none for a game without a year or outside CLASSIC_ERAS. */
+export function eraOf(game: Pick<ClassicGame, 'year'>): ClassicEra | undefined {
+    const year = game.year ? Number(game.year) : Number.NaN;
+    return Number.isFinite(year) ? CLASSIC_ERAS.find((era) => year <= era.lastYear)?.id : undefined;
+}
+
+/** The position on a game's card: before its first stop, from the side to move there - the side whose move the player guesses. */
+export interface ClassicPreview {
+    fen: string;
+    orientation: 'white' | 'black';
+}
+
+/** The position before the game's first "what would you play?" stop (task 48.31); none for a game without stops. */
+export function firstStopPreview(game: Pick<ClassicGame, 'moves' | 'stops'>): ClassicPreview | undefined {
+    const stop = game.stops[0];
+    if (!stop) return undefined;
+    const chess = new Chess();
+    for (const uci of game.moves.slice(0, stop.ply)) chess.move(uciMove(uci));
+    return {fen: chess.fen(), orientation: stop.ply % 2 === 0 ? 'white' : 'black'};
 }

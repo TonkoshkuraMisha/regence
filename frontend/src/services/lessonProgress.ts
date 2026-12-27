@@ -17,6 +17,9 @@ export interface LessonProgress {
     /** Best result of the control questions; null — the lesson has none or they are not passed yet. */
     exam_score: number | null;
     exam_total: number | null;
+    /** When the lesson was first completed (ISO, UTC; it never moves after that): the basics certificate's date. A server of
+     * an older version sends no such field. */
+    completed_at?: string | null;
 }
 
 /** PUT body: what the client reports after a step or lesson completion. */

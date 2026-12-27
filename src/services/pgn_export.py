@@ -15,7 +15,7 @@ import chess.pgn
 from src.core.errors import DomainValueError
 from src.models.game_outcome import PGN_TERMINATION, normalize
 from src.services import openings
-from src.services.game_engine import board_from_start_fen, is_standard_start
+from src.services.game_engine import board_from_start_fen, fen_of, is_standard_start
 
 # The Event and Site headers of a game with a bot (and of tournament simulations, which are bot games too).
 BOT_EVENT = "Historical Bot Match"
@@ -60,4 +60,4 @@ def build_pgn(moves_uci: list[str], *, white_name: str, black_name: str, result:
         node = node.add_variation(move)
 
     exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=False)
-    return pgn_game.accept(exporter).strip(), board.fen()
+    return pgn_game.accept(exporter).strip(), fen_of(board)   # a Fischer game is stored in Shredder-FEN

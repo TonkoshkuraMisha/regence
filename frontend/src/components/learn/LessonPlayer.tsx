@@ -2,6 +2,8 @@
 // School lesson player (task 14.1): lesson steps (an explanation, a demonstration, "find the move", a multiple-choice question), then
 // an exam of control questions. A question counts in the exam if it was answered on the first attempt.
 // The player does not go to the network: the lesson (Lesson, content/lessons/format.ts) comes from LearnPage.tsx, progress is reported by onStep and onFinish.
+// Under a step stand the glossary terms the lesson teaches (LessonTerms.tsx, content/glossary.ts), each opening in place; not in
+// the exam.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
@@ -12,6 +14,8 @@ import {localized} from '../../content/lessons';
 import type {ChoiceStep, DemoAction, FindMoveStep, Lesson, QuestionStep, Step} from '../../content/lessons/format';
 import {buttonClasses} from '../ui/Button';
 import {uciMove, uciSquares} from '../../services/uci';
+import {LessonTerms} from './LessonTerms';
+import {AnswerMark} from '../ui/AnswerMark';
 
 /** Pause (ms) after a move in a "demonstration": the move can be seen before the next action goes. */
 export const DEMO_MOVE_MS = 600;
@@ -335,7 +339,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                 {feedback && (
                     <p role="status" data-testid="lesson-feedback"
                        className={`text-sm p-2 rounded border ${feedback.ok ? 'border-emerald-600/60 bg-emerald-950/40 text-emerald-200' : 'border-rose-600/60 bg-rose-950/40 text-rose-200'}`}>
-                        {feedback.text}
+                        <AnswerMark verdict={feedback.ok ? 'right' : 'wrong'}/>{feedback.text}
                     </p>
                 )}
 
@@ -366,6 +370,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                         {isLastStep ? t('learn.finish') : t('learn.next')}
                     </button>
                 </div>
+                {phase === 'steps' && <LessonTerms lessonId={lesson.id}/>}
             </div>
         </div>
     );
@@ -389,6 +394,7 @@ function ChoiceOptions({step, chosen, solved, onChoose}: {
                 return (
                     <button key={i} type="button" disabled={solved} onClick={() => onChoose(i)}
                             className={`text-left px-3 py-2 rounded-md border ${tone} disabled:cursor-default cursor-pointer`}>
+                        <AnswerMark verdict={picked ? (option.correct ? 'right' : 'wrong') : null}/>
                         {localized(option.text, language)}
                     </button>
                 );

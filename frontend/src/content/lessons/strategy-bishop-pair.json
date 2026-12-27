@@ -1,0 +1,202 @@
+{
+  "id": "strategy-bishop-pair",
+  "course": "strategy",
+  "order": 30,
+  "title": {
+    "en": "The bishop pair",
+    "uk": "Пара слонів"
+  },
+  "summary": {
+    "en": "Two bishops cover squares of both colours. In an open position the pair is usually stronger than a bishop and a knight: keep it and open the game.",
+    "uk": "Два слони б'ють поля обох кольорів. У відкритій позиції пара зазвичай сильніша за слона й коня: зберігайте її й відкривайте гру."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "5k2/p2n1ppp/1p2b3/8/8/1P1B4/PB3PPP/5K2 w - - 0 1",
+      "arrows": [
+        {
+          "from": "b2",
+          "to": "g7",
+          "color": "green"
+        },
+        {
+          "from": "d3",
+          "to": "h7",
+          "color": "green"
+        }
+      ],
+      "text": {
+        "en": "A bishop moves on squares of one colour, so alone it reaches only half of the board. Two bishops together cover both colours. Here the position is open: pawns stand on both wings, the long diagonals are free, and White's bishops on b2 and d3 look along them toward Black's kingside. The material is equal, yet White has a small edge that lasts.",
+        "uk": "Слон ходить полями одного кольору, тож сам він дістає лише половину дошки. Два слони разом б'ють поля обох кольорів. Тут позиція відкрита: пішаки стоять на обох флангах, довгі діагоналі вільні, а білі слони b2 і d3 дивляться вздовж них на королівський фланг чорних. Матеріал рівний, проте білі мають невелику перевагу, і вона тривала."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "5k2/p2n1ppp/1p2b3/8/8/1P1B4/PB3PPP/5K2 w - - 0 1",
+      "text": {
+        "en": "Which kind of position suits the bishop pair best?",
+        "uk": "Яка позиція найкраще пасує парі слонів?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "An open one, with pawns on both wings and free diagonals",
+            "uk": "Відкрита, з пішаками на обох флангах і вільними діагоналями"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Yes: the bishops need long open lines, and play on both wings stretches the knight, which is slow to cross the board.",
+            "uk": "Так: слонам потрібні довгі відкриті лінії, а гра на обох флангах змушує коня розриватися, бо йому довго переходити дошку."
+          }
+        },
+        {
+          "text": {
+            "en": "A closed one, with locked pawn chains in the centre",
+            "uk": "Закрита, із заблокованими ланцюгами пішаків у центрі"
+          },
+          "feedback": {
+            "en": "Locked pawns block the diagonals. A closed position suits the knight, which jumps over pawns.",
+            "uk": "Заблоковані пішаки закривають діагоналі. Закрита позиція пасує коневі, що перестрибує пішаків."
+          }
+        },
+        {
+          "text": {
+            "en": "One with all the pawns on a single wing",
+            "uk": "Та, де всі пішаки на одному фланзі"
+          },
+          "feedback": {
+            "en": "With every pawn on one wing the long diagonals matter less, and a knight is often just as good there.",
+            "uk": "Коли всі пішаки на одному фланзі, довгі діагоналі важать менше, і кінь там часто не гірший."
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "fen": "5k2/p2n1ppp/1p2b3/8/8/1P1B4/PB3PPP/5K2 w - - 0 1",
+      "highlights": [
+        "d3",
+        "b2"
+      ],
+      "arrows": [
+        {
+          "from": "d7",
+          "to": "c5",
+          "color": "red"
+        }
+      ],
+      "text": {
+        "en": "The plan with the pair: keep it, and do not trade a bishop without a good reason; open lines with pawn exchanges; take squares away from the knight. Here Black's knight wants c5, to attack the bishop on d3 and trade itself for it. The bishop then steps aside, to c2 for example, and the pair stays.",
+        "uk": "План із парою: зберігайте її і не міняйте слона без вагомої причини; відкривайте лінії розмінами пішаків; забирайте поля в коня. Тут чорний кінь хоче на c5, щоб напасти на слона d3 і розмінятися на нього. Тоді слон відступає, наприклад на c2, і пара лишається."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "5k2/p2n1ppp/1p2b3/8/8/1P1B4/PB3PPP/5K2 w - - 0 1",
+      "text": {
+        "en": "Black has the knight. How should Black play against the bishop pair?",
+        "uk": "Кінь у чорних. Як чорним грати проти пари слонів?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Keep lines closed and try to trade one of the bishops",
+            "uk": "Тримати лінії закритими й намагатися розміняти одного зі слонів"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: once one bishop is traded, the pair is gone, and closed lines suit the knight.",
+            "uk": "Так: щойно одного слона розміняно, пари вже немає, а закриті лінії пасують коневі."
+          }
+        },
+        {
+          "text": {
+            "en": "Open the position with pawn exchanges",
+            "uk": "Відкривати позицію розмінами пішаків"
+          },
+          "feedback": {
+            "en": "That helps the bishops: open lines are exactly what they want.",
+            "uk": "Це на руку слонам: відкриті лінії — саме те, чого вони хочуть."
+          }
+        },
+        {
+          "text": {
+            "en": "Put the knight on the edge, where the bishops cannot reach it",
+            "uk": "Поставити коня на край, де слони його не дістануть"
+          },
+          "feedback": {
+            "en": "A knight on the edge controls few squares, and the bishops reach the edge easily.",
+            "uk": "Кінь на краю б'є мало полів, а слони легко дістають край."
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "fen": "5k2/p2n1ppp/1p2b3/8/8/1P1B4/PB3PPP/5K2 w - - 0 1",
+      "text": {
+        "en": "Remember: two bishops are a lasting advantage in an open position. With the pair, keep both bishops, open the lines and push the knight back. Against the pair, keep the position closed, trade a bishop when you can, and give your knight a square from which no pawn can chase it.",
+        "uk": "Запам'ятайте: два слони — тривала перевага у відкритій позиції. Маючи пару, зберігайте обох слонів, відкривайте лінії й відтісняйте коня. Проти пари тримайте позицію закритою, міняйте слона, коли можете, і дайте коневі поле, звідки його не прожене жоден пішак."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "text": {
+        "en": "In which kind of position is a knight often as good as a bishop?",
+        "uk": "У якій позиції кінь часто не гірший за слона?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "A closed one, with locked pawns",
+            "uk": "У закритій, із заблокованими пішаками"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "An open one, with pawns on both wings",
+            "uk": "У відкритій, з пішаками на обох флангах"
+          }
+        },
+        {
+          "text": {
+            "en": "One with long free diagonals",
+            "uk": "У тій, де довгі діагоналі вільні"
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "You have the bishop pair in an open position. The opponent offers to trade his knight for one of your bishops. Usually you should:",
+        "uk": "У вас пара слонів у відкритій позиції. Суперник пропонує розміняти свого коня на одного з ваших слонів. Зазвичай варто:"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Avoid the trade if nothing forces it: the pair is worth keeping",
+            "uk": "Уникнути розміну, якщо ніщо до нього не змушує: пару варто зберегти"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "Accept at once: an equal trade is always good",
+            "uk": "Погодитися одразу: рівний розмін завжди добрий"
+          }
+        },
+        {
+          "text": {
+            "en": "It makes no difference",
+            "uk": "Це нічого не змінює"
+          }
+        }
+      ]
+    }
+  ]
+}

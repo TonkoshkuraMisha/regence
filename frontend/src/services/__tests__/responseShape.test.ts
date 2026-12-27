@@ -292,6 +292,12 @@ describe('lobby challenges', () => {
         expect(isQueuePlayerList([])).toBe(true);
     });
 
+    it('a row with the viewer\'s stakes fits (task 53.13); broken stakes do not', () => {
+        expect(isQueuePlayerList([{...row, stakes: {win: 15, draw: 5, loss: -5}}, hidden])).toBe(true);
+        expect(isQueuePlayerList([{...row, stakes: {win: 15, draw: 5}}])).toBe(false);
+        expect(isQueuePlayerList([{...row, stakes: {win: '+15', draw: 5, loss: -5}}])).toBe(false);
+    });
+
     it('a broken row or a non-list does not', () => {
         expect(isQueuePlayerList([{...row, base_time_ms: '180000'}])).toBe(false);
         expect(isQueuePlayerList({detail: 'x'})).toBe(false);

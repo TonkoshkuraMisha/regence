@@ -26,6 +26,8 @@ describe('Name the structure', () => {
         fireEvent.click(screen.getByTestId('quiz-next'));
         fireEvent.click(screen.getByTestId('quiz-option-wedge'));
         expect(screen.getByTestId('quiz-option-french_chain').className).toContain('emerald');
+        expect(screen.getByTestId('quiz-option-french_chain').querySelector('[data-testid="answer-mark-right"]')).not.toBeNull();  // and a tick (task 49.6)
+        expect(screen.getByTestId('quiz-option-wedge').querySelector('[data-testid="answer-mark-wrong"]')).not.toBeNull();
         expect(screen.getByTestId('structure-game-link')).toHaveAttribute('href', '/library/game/42');
         fireEvent.click(screen.getByTestId('quiz-next'));
         expect(onFinish).toHaveBeenCalledWith(10, 1);

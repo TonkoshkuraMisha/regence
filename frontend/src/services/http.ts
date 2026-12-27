@@ -38,13 +38,16 @@ const UNAUTHORISED = 401;
  * expired token and deserves the refresh and the repeat like any other route.
  */
 const SIGN_IN_PATHS = ['/auth/login', '/auth/register', '/auth/restore', '/auth/refresh', '/auth/logout'] as const;
-/** The Google sign-in flow (start, callback, sign-up): its own redirects and answers, never a refresh. */
-const SIGN_IN_PREFIX = '/auth/oauth/google/';
+/**
+ * The provider sign-in flows (start, callback, sign-up of Google and Lichess): their own redirects and answers, never a
+ * refresh. Not /auth/oauth/lichess/link: it is a signed-in request, and its 401 is an expired token.
+ */
+const SIGN_IN_FLOW = /^\/auth\/oauth\/(google|lichess)\/(start|callback|signup)(\/|$)/;
 
 /** Whether a 401 of this path is the sign-in's own answer (no refresh, no repeat). */
 export function isSignInPath(path: string): boolean {
     const bare = path.split('?')[0];
-    return (SIGN_IN_PATHS as readonly string[]).includes(bare) || bare.startsWith(SIGN_IN_PREFIX);
+    return (SIGN_IN_PATHS as readonly string[]).includes(bare) || SIGN_IN_FLOW.test(bare);
 }
 
 /**

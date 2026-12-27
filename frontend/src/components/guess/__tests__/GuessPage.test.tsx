@@ -84,6 +84,7 @@ describe('Guess the master\'s move', () => {
         fireEvent.click(await screen.findByTestId('quiz-winner-white'));
         fireEvent.click(screen.getByTestId('guess-quiz-check'));
         expect(await screen.findByTestId('guess-quiz-score')).toHaveTextContent('1 of 1');
+        expect(screen.getByTestId('quiz-winner-white').querySelector('[data-testid="answer-mark-right"]')).not.toBeNull();  // a tick beside the green (task 49.6)
     });
 
     it('choice from options: positions are requested with candidates, the answer is a button', async () => {

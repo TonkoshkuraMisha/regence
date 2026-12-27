@@ -45,6 +45,9 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The default rules plus the allowlists of non-secret values (catalog keys, tournament slugs; task 39.192).
+          # A train scans only its own commits, the weekly run the whole history: both read this one file.
+          GITLEAKS_CONFIG: .gitleaks.toml
 
   python-deps:
     name: Python dependencies (pip-audit)

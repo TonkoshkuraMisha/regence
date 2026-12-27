@@ -1,11 +1,12 @@
 // --- FILE: frontend/src/content/lessons/validate.ts ---
 // Lesson check (task 14.1): returns a list of problems - empty if the lesson is correct. It is called by a CI test for
 // every lesson file; answers to chess questions are additionally verified by the engine in scripts/verify_lessons.py.
+// A lesson needs at least one step with a position: its card on the School page draws the first one (task 48.31).
 
 import {Chess} from 'chess.js';
 import {LANGUAGES} from '../../i18n/core';
 import type {ChoiceStep, CourseInfo, DemoAction, FindMoveStep, Lesson, LocalizedText, Step} from './format';
-import {MAX_EXAM_QUESTIONS} from './format';
+import {lessonPreview, MAX_EXAM_QUESTIONS} from './format';
 import {uciMove} from '../../services/uci';
 
 const SQUARE = /^[a-h][1-8]$/;
@@ -168,6 +169,7 @@ export function validateLesson(lesson: Lesson, courses: CourseInfo[]): string[] 
     problems.text(`${where}, title`, lesson.title);
     problems.text(`${where}, summary`, lesson.summary);
     if (lesson.steps.length === 0) problems.add(where, 'lesson without steps');
+    else if (!lessonPreview(lesson)) problems.add(where, 'no step shows a position - the lesson card would have no diagram');
     lesson.steps.forEach((s, i) => step(s, `${where}, step ${i + 1}`, problems));
     if (lesson.exam.length < 1 || lesson.exam.length > MAX_EXAM_QUESTIONS) {
         problems.add(where, `the exam needs 1..${MAX_EXAM_QUESTIONS} questions`);

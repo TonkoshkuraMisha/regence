@@ -34,6 +34,7 @@ from src.models.imported_game import ImportedGame
 from src.models.user import User
 from src.schemas.analysis import FullGameAnalysisResponse
 from src.services import chess960, game_import, game_import_schedule, personal_puzzles
+from src.services.analysis_service import is_fallback_review
 from src.services.engine_pool import EngineBusyError, engine_work
 from src.services.game_summary import summarize
 from src.services.switches import switch_guard
@@ -169,7 +170,8 @@ async def get_analysis(imported_id: RowId, user: User = Depends(get_current_user
 async def run_analysis(imported_id: RowId, http: Request, force: bool = Query(default=False),
                        user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A review on request - if the background task has not reached it yet or the broker is unavailable; then puzzles from
-    mistakes."""
+    mistakes, unless the installed engine did not start (is_fallback_review, task 39.177): the static review is answered,
+    and puzzles never come from it or from an older stored one."""
     game = await _own(db, user, imported_id)
     async with _game_analysis_lock(f"imported:{imported_id}"):
         try:
@@ -180,6 +182,8 @@ async def run_analysis(imported_id: RowId, http: Request, force: bool = Query(de
         except DomainValueError as exc:
             raise exc.to_http(400) from exc
     await GAME_ANALYSIS_QUOTA.record(http)
+    if is_fallback_review(data):
+        return _report(game, data)
     try:
         await personal_puzzles.extract_for_imported(db, game.id)
     except EngineBusyError:

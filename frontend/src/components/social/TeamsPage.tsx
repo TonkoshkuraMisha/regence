@@ -2,7 +2,8 @@
 // Teams and the seasonal league (task 17.2): the current month's league table, one's own team (roster, points, leave), team
 // creation and joining someone else's. A wide window puts the league table beside one's own team (owner request 19.12).
 // Data: services/teams.ts - teamsApi (/api/v1/teams: league, mine, create, join, leave); points and places are computed by the server
-// (src/services/league.py), team name is 3 to 30 characters. Route - App.tsx. Any player can join a team.
+// (src/services/league.py), team name is 3 to 30 characters. Route - App.tsx. Any player can join a team. In kid mode the
+// creation form is a short note instead (task 39.171): the server refuses a child creating a team (team_kid_mode).
 
 import {useCallback, useEffect, useState} from 'react';
 import {Shield} from 'lucide-react';
@@ -17,6 +18,7 @@ import type {LeagueTable, TeamView} from '../../services/teams';
 import {TEAM_NAME_MAX} from '../../config/textLimits';
 import {quietFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {useKidMode} from '../../services/kidMode';
 
 /** Teams page: own team (roster and points), creation form (if there is no team) and the month's league table with joining. */
 export function TeamsPage() {
@@ -26,6 +28,7 @@ export function TeamsPage() {
     const [name, setName] = useState('');
     const [error, setError] = useState<UiMessage | null>(null);
     const loggedIn = Boolean(getToken());
+    const kidMode = useKidMode();
 
     const load = useCallback(() => {
         teamsApi.league().then(setLeague).catch((err) => setError(errorMessage(err, 'common.networkError')));
@@ -69,7 +72,10 @@ export function TeamsPage() {
                 </section>
             )}
 
-            {loggedIn && !mine && (
+            {loggedIn && !mine && kidMode && (
+                <p className="text-sm text-boxwood/80" data-testid="team-create-kid-mode">{t('teams.kidCreateNote')}</p>
+            )}
+            {loggedIn && !mine && !kidMode && (
                 <form className="flex flex-wrap gap-2 items-end" data-testid="team-create" onSubmit={(e) => {
                     e.preventDefault();
                     act(() => teamsApi.create(name));

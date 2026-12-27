@@ -1726,3 +1726,336 @@ forced move, a book move) but never slower. Over the same positions the 1000 bot
 13.7% of 3+0 games and 7.7% of 3+2 games. `test_over_the_positions_of_a_game_a_bot_runs_out_no_more_often_than_people`
 checks this, and `test_nothing_in_a_position_makes_a_bot_think_longer_than_the_people_draw` guards the class. A bot that
 thinks longer in sharp positions would need the people's data split by the captures on offer, with their total time kept.
+
+## Lichess open databases: what we import and how (task 54.1)
+
+Owner decision of 27.12.2026 (`docs/owner-decisions/README.md`, section 26): import every large open database of
+Lichess. This section is the plan of task 54.1: what each dump is, what it costs to hold, what fits the current server
+and in which order the tasks 54.2-54.8 go. Figures were read on 27.12.2026 from https://database.lichess.org (plain
+HTTP requests; the files answer `200` to a normal client) and measured on this repository.
+
+**Licence.** The site states: "Database exports are released under the Creative Commons CC0 license". Broadcast games
+are the exception: CC BY-SA 4.0 (task 54.5 checks that showing them is compatible with the project licence first).
+
+### The dumps
+
+| Dump | Size (compressed) | Content | Updated |
+|---|---:|---|---|
+| Standard rated games | 2.67 TB in 167 monthly `.pgn.zst` files; November 2026 alone is 30.9 GB | 8,410,854,903 games (≈95 million a month now) | monthly |
+| Chess960 games | 10 GB, 160 files | 30,553,404 games | monthly |
+| Seven other variants | 0.8-7.9 GB each, ≈26 GB together | 135 million games together | monthly |
+| Broadcast games | 790 MB, 83 files | 1,335,880 games (CC BY-SA 4.0) | monthly |
+| Puzzles | 311 MB (`lichess_db_puzzle.csv.zst`) | 6,217,718 puzzles, rated and tagged | 24.12.2026 |
+| Position evaluations | 22.6 GB (`lichess_db_eval.jsonl.zst`) | 418,731,891 positions, several PVs each | 02.12.2026 |
+| Opening names | GitHub `lichess-org/chess-openings` | ECO codes and names | already imported (`src/services/data/openings.tsv`, 15.11.2026) |
+
+### The server (27.12.2026)
+
+150 GB disk, 76 GB free; 8 GB RAM; 4 vCPU shared with the live site. Owner decision of 16.12: no outside storage until
+the project is funded. So a stage that does not fit runs on bought capacity only after the owner's yes.
+
+### What fits and how
+
+| Task | Plan | Fits now? | Estimate |
+|---|---|---|---|
+| 54.2 puzzles | Stream the `.zst` with the standard library (`compression.zstd`, Python 3.14), keep good-quality puzzles (the `acceptable` filter of `scripts/dev/build_puzzle_subset.py` and stricter), tag them with the existing `themes_for_row`, insert through `import_rows` in batches with a per-batch existence check (no set of millions of ids in memory) | **Yes** | ≈2 GB in PostgreSQL. Tagging costs 4.3 ms a puzzle (measured on 400 puzzles of the subset), so ≈7 CPU hours for all 6.2 million: a resumable one-off job at the lowest priority, one core, never at deploy time |
+| 54.3 evaluations | Keep one line per position: a 64-bit position key plus a 32-bit check, the best move and its evaluation, depth - 16 bytes; a sorted file read through `mmap` with binary search, built offline from the stream | **Yes** | ≈6.7 GB for all 419 million positions (a PostgreSQL table would take ≈25-60 GB with row headers and an index). Lookups cost microseconds and no engine time; the fair-play guard covers them like any evaluation |
+| 54.4 opening names | Already imported; refresh from the repository and add the Ukrainian names | Yes | negligible |
+| 54.5 broadcasts | Into the library as their own source with the licence shown on each game | Yes, after the licence check | ≈3-4 GB |
+| 54.6 standard games | Never stored raw: stream each monthly file and aggregate "position → moves, counts, results" by rating band and speed, up to a fixed ply, dropping rare positions | One month - yes; all 167 months - no | Measured 27.12 (below, "What people play: one month measured"): ≈615 games a second per core, ≈3,800 core-hours for all 8.4 billion games; ≈430 bytes a game unpruned, ≈18 bytes a game pruned at 5 games, still growing in proportion |
+| 54.7 Chess960 games | The same aggregator per start position | Yes | ≈10 GB to stream, small aggregate |
+| other variants | Only if variants are ever built (the "long drawer") | — | — |
+
+### Stages and the owner's decision
+
+1. **Now, on the current server, no cost:** puzzles (54.2), evaluations as a compact file (54.3), opening names
+   (54.4), Chess960 statistics (54.7), one month of standard games to measure the aggregate (54.6, stage 1).
+2. **Needs the owner's yes:** the aggregate of all 8.4 billion games (54.6, stage 2). The cheapest way is not a bigger
+   server for good: rent an hourly cloud machine for the few days of computing (a Hetzner CCX33, 8 vCPU / 32 GB,
+   ≈$0.22 an hour by third-party price checks of July 2026 - about $25-35 for ≈5 days) and bring back only the
+   aggregate; if the aggregate does not fit the 76 GB free, a Hetzner volume (≈€0.057 per GB a month after the June
+   2026 price change - ≈€11 a month for 200 GB). Prices are approximate and are checked on Hetzner's own page before
+   ordering.
+3. **Monthly refresh** (54.8) of every imported dump: a scheduled low-priority job with checksum checks.
+
+### What people play: one month measured (task 54.6, stage 1, 27.12.2026)
+
+`scripts/measure_people_stats.py` streamed the head of `lichess_db_standard_rated_2026-11.pgn.zst` (the November 2026
+dump, ≈95 million games) through `src/services/people_stats.py`: each counted game adds one count per (position, move)
+of its first 30 plies, split by 4 rating bands and 4 speeds, with the results. About 1% of games do not count (BOT
+accounts, abandoned games, no clock). Measured on the development machine with 6 worker processes, keeping 1 position
+in 16 by key and scaling the totals. On 25 thousand games the sample was within 0.5% of the full count.
+
+| Games | Speed, games/s | Positions (all) | Cap 30 plies, all moves | Cap 30, moves seen ≥ 5 times | ≥ 10 | ≥ 50 | Cap 16, ≥ 5 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 101,728 | 2,439 | 2.0 M | 51 MB | 1.8 MB | 1.1 MB | 0.3 MB | 1.8 MB |
+| 506,168 | 3,271 | 9.1 M | 236 MB | 9.1 MB | 5.0 MB | 1.3 MB | 9.0 MB |
+| 1,000,125 | 3,451 | 17.2 M | 450 MB | 18.3 MB | 10.2 MB | 2.5 MB | 17.7 MB |
+| 1,985,098 | 3,690 | 32.7 M | 862 MB | 36.4 MB | 20.2 MB | 5.0 MB | 34.4 MB |
+
+The sizes are those of a compact file: an 8-byte position key and a 2-byte move per kept move, plus 13 bytes per
+non-empty (band, speed) cell (`people_stats.EDGE_BYTES`, `CELL_BYTES`).
+
+What it shows:
+- **Speed.** About 615 games a second per core with python-chess. That is four times slower than the earlier estimate
+  above ("a few thousand a second per core"). One month is ≈43 core-hours. All 8.4 billion games are ≈3,800 core-hours:
+  about 5 days on a rented 32-vCPU machine, not on an 8-vCPU one. The rental figure in section 27 of the decisions
+  needs this correction before the owner decides.
+- **Size.** Unpruned, the aggregate grows by ≈430 bytes per game: ≈41 GB for one month. Even pruned at a fixed
+  threshold it still grows in proportion to the games: from 0.5 to 2 million games, every pruned column grew ×4. So
+  the long tail of moves seen a few times keeps widening at this scale. A month pruned at ≥ 5 is roughly 1.7 GB if the
+  growth stays linear. For all games the threshold has to rise with the volume, or the depth has to fall: depth matters
+  little once rare moves are dropped (cap 16 against cap 30 at ≥ 5: 34 against 36 MB).
+- **Memory.** Counting in a Python dictionary needs ≈100 bytes per cell, and 2 million games already hold 39 million
+  cells (≈4 GB unsampled). A whole month cannot be counted in memory on the 8 GB server. A month needs either a
+  disk-based count (sorted runs merged at the end, dropping rare moves at the merge) or a two-pass count (find the
+  moves seen often enough on a sample, then count only those).
+
+**The disk-based count (27.12.2026).** `src/services/people_stats_store.py` with `scripts/measure_people_stats.py
+--build FILE`: the counts go to sorted runs of 24-byte records every `--run-cells` cells, and the runs are merged at
+the end. Equal cells are summed, and moves seen in fewer than `--min-games` games are dropped only after the sum. Over
+128 runs are merged in groups first. Memory stays at about `--run-cells` × 100 bytes, whatever the month.
+
+Checked on the first 500 thousand games, with 2 million cells a run and moves kept at 5 games or more:
+- the result matched the sampled measurement within 0.5%: 65,293 positions, 117,482 moves, 608,738 cells, 14.6 MB;
+- counting took 148 s on 6 cores and 6 runs (272 MB);
+- the merge took 15 s.
+
+A whole month at that rate:
+- ≈52 GB of runs (≈545 bytes a game), which fits the 76 GB free;
+- ≈50 minutes of merging;
+- ≈43 core-hours of counting.
+
+On the server it runs at the lowest priority, one core, in about two days. The run files are deleted after the merge.
+
+Next step of 54.6 (stage 1 continued, no cost): run `--build` over one whole month at the lowest priority (the owner
+starts it, as with the puzzle load), then choose the depth and threshold from the result. Stage 2 stays with the owner.
+
+### Chess960: one whole month measured (task 54.7, 27.12.2026)
+
+The same count over the whole `lichess_db_chess960_rated_2026-11.pgn.zst` (125 MB) with `--variant chess960`. Each
+game starts from its FEN header, and all start positions share one table. 1 position in 4 was kept by key.
+
+| Games | Skipped | Speed, games/s | Cap 30, all moves | Cap 30, moves seen ≥ 5 times | ≥ 10 | ≥ 50 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 101,662 | 3,496 | 2,141 | 64 MB | 0.8 MB | 0.4 MB | < 0.1 MB |
+| 202,789 | 7,203 | 2,566 | 126 MB | 1.8 MB | 0.9 MB | 0.1 MB |
+| 354,492 (the month) | 13,294 | 2,945 | 217 MB | 3.4 MB | 1.7 MB | 0.3 MB |
+
+What it shows:
+- A month takes 2 minutes on 6 cores. All 30.6 million games of the dump are ≈86 such months: about 3 hours on 6 cores
+  or ≈17 core-hours, which the current server can do at the lowest priority.
+- About 3.6% of games do not count, mostly BOT accounts.
+- Every start position occurs within a month: about 370 games each. So below the first few plies the games spread
+  out, and pruning keeps few positions (21 thousand at ≥ 5 in a month).
+- Unpruned, the whole dump would be ≈19 GB. Pruned at ≥ 5 it would be at most ≈300 MB if the growth stays
+  proportional (it can only be less: repeated starts make it sublinear). That fits the server.
+- A month counted in memory unsampled is ≈10 million cells, about 1 GB, so it fits on its own. Merging all the months
+  still needs the disk-based count of 54.6, because moves seen a few times in each month add up to frequent ones.
+
+## Sign-in with Lichess: mini-spec (task 55.1)
+
+The owner's condition (27.12.2026): add it if it brings players; task 55.4 measures that. This mini-spec (STANDARD.md,
+Appendix C.2) comes before the code of task 55.2. It reuses the Google sign-in (`src/services/google_oauth.py`, task
+23.4) wherever the two flows are the same, so both follow one set of rules.
+
+**Task / goal.** A person with a lichess.org account gets a Regence account, or signs in to theirs, without a new
+password. One Lichess account maps to at most one Regence account.
+
+**Out of scope.**
+- Reading anything from Lichess beyond who the person is. Importing their games after the first sign-in is task 55.3.
+  It uses the public games API by user name, so it needs no token.
+- Lichess's own marks: their kid mode, closed accounts and fair-play flags. Regence's own rules (the `is_cheater`
+  flag, ban evasion review) apply as for any account.
+- Linking an existing account automatically by e-mail address. Lichess gives no address without the `email:read`
+  scope, and we ask for no scope.
+
+**Contracts.**
+- Lichess side (documented at lichess.org/api, "OAuth"):
+  - Authorization code flow with PKCE (S256) at `https://lichess.org/oauth`. `client_id` is any stable string of
+    ours; nothing has to be registered. The scope is empty, which means identity only.
+  - Token: `POST /api/token` with `grant_type`, `code`, `code_verifier`, `redirect_uri` and `client_id`. The answer
+    is `{token_type, access_token, expires_in}` (a token lasts about a year).
+  - Identity: `GET /api/account` with the token, which gives `{id, username, ...}`. The `id` is the user name in
+    lower case and never changes.
+  - The token is revoked at once with `DELETE /api/token`: nothing is kept. The access token is never written to
+    the database, Redis or the logs.
+  - Every request sends `User-Agent: Regence (+<PUBLIC_BASE_URL>)`. Lichess's terms ask for one request at a time
+    and a full minute's pause after a 429: a 429 sets a Redis pause key `oauth:lichess:pause` for 60 s. While it
+    is set, `start` refuses with `oauth_busy` and the button tells the player to try again in a minute.
+- Regence routes (`src/api/oauth.py`, the same shapes as Google's):
+  - `GET /auth/oauth/lichess/start?next=` redirects to Lichess.
+  - `GET /auth/oauth/lichess/callback` signs the player in, or sends them to the sign-up form.
+  - `GET /auth/oauth/lichess/signup/{token}` and `POST /auth/oauth/lichess/signup` complete a new account.
+  - `POST /auth/oauth/lichess/link` (signed in) returns the Lichess address for linking an existing account.
+  - `DELETE /auth/oauth/identities/lichess` unlinks it.
+  - `GET /auth/oauth/identities` already lists every provider.
+- Settings:
+  - `LICHESS_OAUTH_ENABLED`: off by default. While it is off, the routes answer `oauth_off` and the button is
+    hidden.
+  - `LICHESS_OAUTH_CLIENT_ID`: default `regence`.
+  - `LICHESS_OAUTH_URL`: default `https://lichess.org`. Tests and development point it at a fake.
+  - The redirect address is `PUBLIC_BASE_URL` + the callback path.
+
+**Data model and migrations.**
+- `oauth_identities` already has everything needed: provider and subject are unique together, and user and
+  provider are unique together.
+- The provider CHECK (`OAUTH_PROVIDERS`) gains `lichess`. This is one expand-only migration (drop and recreate the
+  CHECK). Its downgrade deletes the `lichess` rows before narrowing the CHECK.
+- The subject is the Lichess `id`.
+
+**Invariants.**
+1. One Lichess account, one Regence account. The unique key enforces it, and a second sign-up or link of the same
+   Lichess account is refused (`oauth_already_registered` or `oauth_identity_taken`). It is never re-pointed.
+2. A Lichess account is linked to an existing Regence account only by its owner, while signed in:
+   - The link is started by an authenticated request.
+   - The pending entry carries the player's id and `token_version`.
+   - The callback links under the player's row (FOR NO KEY UPDATE) only if that version is unchanged. A password
+     change, a reset or "sign out everywhere" in between voids the link.
+3. The callback belongs to the browser that started it. The state lives in an HttpOnly SameSite=Lax cookie and is
+   compared in constant time. The pending entry is taken from Redis once (GETDEL), so a repeated callback finds
+   nothing.
+4. A change of the sign-in secrets unlinks every external sign-in, Lichess included (owner decision 22.12.2026, task
+   39.117):
+   - This covers a password change, a reset, and the confirmed address being replaced or unlinked.
+   - `forget_identities` deletes all providers.
+   - The existing exception stays: unbinding the address on a guardian-coded account keeps the identities, because
+     the child's account would otherwise have no way in.
+   - Adding a first address to an account that had none is not a change of secrets, so nothing is unlinked.
+5. Unlinking is allowed only while another way in remains: a confirmed address (for a reset) or another linked
+   provider. Otherwise it is refused with `oauth_last_method`. A Lichess-made account has no address and no known
+   password, so its only way in is Lichess until the player adds an address.
+6. A closed account (waiting for deletion or deleted) does not sign in this way (`oauth_account_closed`).
+   Deleting an account erases its identities: rows cascade, and `account.py` already lists `OAuthIdentity`.
+7. Kids: a new account made through Lichess fills in the same sign-up form as a password or Google registration.
+   - The form asks for the age and the consent to the terms. A player under 16 needs the guardian's consent and a
+     guardian code, and kid mode is on (task 39.2).
+   - Only the guardian code turns kid mode off, whatever the sign-in method. Linking Lichess changes no protection
+     of the account.
+8. Nothing player-facing comes from the server. The codes carry a `provider` parameter, and the client names the
+   provider in both catalogs.
+
+**Name conflict.** The sign-up form suggests the Lichess user name when the name rules allow it and it is free.
+Otherwise the field is empty. The player may change it, and `registration.create_account` decides as for any
+registration (`username_taken`, reserved names, the look-alike check).
+
+**State machine.**
+- Sign-in or sign-up:
+  - `start` writes a pending entry (state, verifier, next).
+  - The callback either signs the player in or writes a sign-up token (15 min).
+  - Posting the sign-up form creates the account, links it and signs it in.
+- Linking: `link start` writes a pending entry (user id, token_version), then the callback links it.
+- Forbidden transitions:
+  - A callback without its pending entry.
+  - A sign-up token used twice, or used from another browser (the sign-up cookie).
+  - A link whose `token_version` has moved.
+  - A link to a Lichess account that is already someone's.
+
+**Edge cases and failure scenarios. Each has a test in task 55.2.**
+
+| Scenario | Expected |
+|---|---|
+| Lichess down, slow (timeout 10 s), 5xx, or a non-JSON answer at the token or account endpoint | `oauth_failed`; the player is sent back to the sign-in page with the code; logged with the status |
+| 429 from Lichess | `oauth_failed` now; pause key 60 s; `start` answers `oauth_busy` meanwhile |
+| The player cancels on Lichess (`error=access_denied`) | `oauth_cancelled` |
+| Forged or missing `state`, or a state cookie from another browser | `oauth_failed`, nothing called at Lichess |
+| The callback repeated (back button, double click) | `oauth_expired`: the pending entry was taken |
+| Code replayed or already used | Lichess refuses, so `oauth_failed` |
+| Token revoked before the account read (401) | `oauth_failed` |
+| Account answer without `id` | `oauth_failed` |
+| Redis lost between `start` and the callback | `oauth_expired`; start again |
+| Two tabs signing up with the same Lichess account | The second gets `oauth_already_registered` at the unique key |
+| Two players linking the same Lichess account at once | One wins; the other gets `oauth_identity_taken` |
+| Password changed between link start and callback | The link is void (`oauth_expired`) |
+| Revoking the token fails | The sign-in still succeeds (the token is a year-long credential we never store); logged as a warning |
+| Unlinking the last way in | `oauth_last_method` |
+| A closed account | `oauth_account_closed` |
+
+**Error handling.**
+- Codes: `oauth_off`, `oauth_cancelled`, `oauth_failed`, `oauth_expired`, `oauth_busy` (new), `oauth_account_closed`,
+  `oauth_last_method`, `oauth_already_registered`, `oauth_identity_taken` (new). Each takes `provider`.
+- The callback never shows a bare error page. It redirects to `/?oauth_error=<code>&oauth_provider=lichess`, as
+  Google's does (the client opens the sign-in window with the text).
+- Linking from the settings proves the owner like binding an address: the password, or the guardian code on a child's
+  account (independent review of 55.2: a stolen session alone must not add a way in that "sign out everywhere" keeps).
+- en and uk texts in `frontend/src/i18n/messages/{en,uk}.ts`.
+
+**Accessibility and layout.**
+- The Lichess button sits beside the Google one on the sign-in and sign-up pages, and in the settings' sign-in
+  methods.
+- It is a link with a text label, the provider name: no logo is drawn by us, and none is copied.
+- It works by keyboard and fits a 360 px wide phone without wrapping the label.
+
+**Test plan.**
+- Unit tests of the pure pieces: next-path safety, challenge, user-name suggestion, the unlink rule over the four
+  cases of address and other provider.
+- HTTP tests of the client's real path against a fake Lichess (`httpx.MockTransport`): start, then callback, then a
+  new account through the sign-up form, then sign-in again. They also cover every row of the scenario table.
+- An integration test on real PostgreSQL and Redis (`tests/integration`):
+  - two parallel sign-ups of one Lichess account;
+  - two parallel links;
+  - a link racing a password change.
+- A guard test: the access token appears in no log record and in no Redis value written by the flow.
+
+**Metrics, logs, alerts.**
+- A log line `oauth_sign_in provider=lichess outcome=signed_in|signup|linked|failed:<code>`, without the user name
+  or token.
+- The `auth_events` counter (if present) gains the provider label. Task 55.4 builds the funnel from these.
+
+**Rollout plan.**
+- The migration ships with the code. The feature is off until `LICHESS_OAUTH_ENABLED=true` (the owner's yes with a
+  deploy).
+- Rollback: switch it off. The button disappears and linked identities stay unused. Players whose only way in is
+  Lichess are listed by a query in DEPLOY.md, so they can be told to add an address before the switch-off.
+- No effect on live games: the flow touches only the sign-in routes.
+## Monthly refresh of the Lichess dumps: mini-spec (task 54.8)
+
+**What.** `src/services/data_refresh.py` and `scripts/refresh_lichess_data.py`, run by the `data-refresh` service, which
+is off until the owner turns its compose profile on. Once a day the service reads Lichess's `sha256sums.txt` (it lists
+the puzzle and evaluation dumps; checked on 27.12.2026). A dump whose checksum differs from the last imported one is
+refreshed in four steps:
+1. check the disk;
+2. stream the download, hashing it on the way;
+3. verify the hash;
+4. import the dump.
+
+**Invariants.**
+1. Nothing is imported from a file whose SHA-256 differs from the published list.
+2. A failed or interrupted refresh leaves no dump or partial file. The state keeps the last good checksum, so the next
+   check retries.
+3. The evaluation base is replaced atomically. An API process serves the old file or the new one, never a half-written
+   file. A new file that cannot be opened never replaces a working one.
+4. The work never takes the live games' share of the machine: it runs at the lowest CPU priority, on at most one core,
+   with one database connection.
+5. The download never starts without room: free space must cover the dump plus what its import writes, plus a 5 GB
+   margin.
+6. Every outcome is a log line, and a failure is also sent to the alert webhook.
+
+**Failure scenarios and the tests that prove them** (`tests/test_data_refresh.py`):
+
+| Scenario | Handling | Test |
+|---|---|---|
+| The same list on the next day | Nothing is downloaded | `test_a_new_dump_is_imported_once_and_remembered` |
+| A new month, one dump changed | Only that dump is downloaded and imported | same |
+| The published checksum and the file disagree | `checksum_mismatch`: no import, no file left, alert, retried | `test_a_damaged_download_is_never_imported_and_is_tried_again` |
+| Disk too full | `no_room`: nothing is downloaded, alert | `test_a_full_disk_downloads_nothing` |
+| The download fails (HTTP 503) | `download_failed`: no file left, alert, retried | `test_a_failed_download_or_import_leaves_nothing_and_alerts` |
+| The importer fails | `import_failed`: the dump is deleted, alert, retried | same |
+| The checksum list is unreachable | `sums_unavailable`: nothing is done | `test_no_checksum_list_no_refresh` |
+| The API has the old base mapped while the new one is renamed over it | The old mapping keeps reading; the new file answers after `EVAL_STORE_RECHECK_S` | `test_a_rebuilt_file_answers_within_the_recheck_without_a_restart` (Linux; verified in the backend image) |
+| A broken new file | The old store keeps answering | `test_a_broken_new_file_never_replaces_a_working_one` |
+| The base is built after the API started | Opened at the next recheck | `test_a_file_built_after_start_is_opened_without_a_restart` |
+| The service limits | Profile, at most one core, a memory cap, one connection | `test_the_service_runs_at_low_priority_with_its_own_limits_and_only_when_enabled` |
+| A deploy while a rebuild runs | `update.sh` leaves a busy service (`refresh.busy`) on its old image | `test_an_update_never_kills_a_running_refresh` |
+| A killed refresh left a dump, partial files and build buckets | Removed under the lock before the disk check | `test_leftovers_of_a_killed_refresh_are_removed_first` |
+| The disk fills during the download | `disk_error`: an outcome and an alert, not a crash loop | `test_a_full_disk_while_downloading_is_an_outcome_not_a_crash` |
+| The server gives no size | `size_unknown`: no blind download | `test_no_size_means_no_download` |
+| A dump whose format changed keeps no record | `import_failed`: the working base stays, the checksum is not recorded | `test_an_empty_rebuild_never_replaces_a_working_base` |
+| Two runs at once (the loop and a manual `once`) | flock: the second answers `busy` | `test_a_second_run_waits_for_the_first` (Linux) |
+| An unexpected failure in a check | Logged and alerted; the loop waits for the next check | `test_the_loop_survives_an_unexpected_failure` |
+| The priority | `os.nice(19)` before any work | `test_the_work_runs_at_the_lowest_priority_before_anything_starts` |
+| A move check across a reopen | One base read for both positions | `move_check._stored_pair` reads one store |
+
+**Not proved here.** Two things are left for after the owner's switch-on:
+- a measurement of the live-game move latency while a rebuild runs on the server;
+- the first real refresh on the server.

@@ -1,7 +1,8 @@
 # --- FILE: tests/integration/test_game_races.py ---
 """
 Task 35.12: races inside a game on a real Redis (WATCH/MULTI, not the in-memory mock): two moves for one half-move,
-a move against a resignation, a move against accepting a draw. Whatever order the server picks, exactly one of the
+a move against a resignation, a move against accepting a draw, and two copies of one resignation or one accepted draw (a
+copy the client sends again on its next socket, task 39.188). Whatever order the server picks, exactly one of the
 competing actions wins and the game state stays consistent. Each race is repeated on fresh games so both orders occur.
 
 Run with TEST_DATABASE_URL and TEST_REDIS_URL (tests/integration/conftest.py); CI runs them with the race tests.
@@ -151,3 +152,35 @@ async def test_a_move_against_the_flag_one_end_and_no_move_after_it(real_redis):
         assert (final["status"], final["result"], final["termination"]) == ("completed", "0-1", reason)
         assert not (final.get("moves_uci") or "").split()
         assert await state_manager.redis.zscore(PENDING_FINISH_KEY, str(game_id)) is not None
+
+
+async def test_two_copies_of_a_resignation_end_the_game_once(real_redis):
+    """Task 39.188 (S7): the first copy and the one sent again on the next socket race - one claim, one result."""
+    for round_ in range(ROUNDS):
+        game_id = 7400 + round_
+        await _game(game_id)
+        claims = await asyncio.gather(
+            state_manager.claim_game_end(game_id, "0-1", Termination.RESIGNATION),
+            state_manager.claim_game_end(game_id, "0-1", Termination.RESIGNATION),
+        )
+        assert sum(claim is not None for claim in claims) == 1
+        state = await state_manager.get_game_state(game_id)
+        assert state["status"] != "in_progress" and state["termination"] == Termination.RESIGNATION
+
+
+async def test_two_copies_of_an_accepted_draw_end_the_game_once(real_redis):
+    """Task 39.188 (S7): two copies of accept_draw, each re-checking the offer (websockets._accept_draw) - one claim."""
+    def offer_still_there(fresh: dict) -> bool:
+        return str(fresh.get("draw_offer") or "") == str(BLACK)
+
+    for round_ in range(ROUNDS):
+        game_id = 7500 + round_
+        await _game(game_id)
+        await real_redis.hset(state_manager._get_key(game_id), "draw_offer", str(BLACK))   # Black offered a draw
+        claims = await asyncio.gather(
+            state_manager.claim_game_end(game_id, "1/2-1/2", Termination.DRAW_AGREEMENT, guard=offer_still_there),
+            state_manager.claim_game_end(game_id, "1/2-1/2", Termination.DRAW_AGREEMENT, guard=offer_still_there),
+        )
+        assert sum(claim is not None for claim in claims) == 1
+        state = await state_manager.get_game_state(game_id)
+        assert state["result"] == "1/2-1/2" and state["termination"] == Termination.DRAW_AGREEMENT

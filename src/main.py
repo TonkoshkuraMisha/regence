@@ -266,6 +266,8 @@ def create_app() -> FastAPI:
     app.include_router(learn.router, prefix="/api/v1/learn", tags=["training"])
     app.include_router(guess.router, prefix="/api/v1/guess", tags=["training"])
     app.include_router(tournaments.router, prefix="/api/v1/tournaments", tags=["tournaments"])
+    # The top boards poll has its own limit (task 48.34); before the arena routes.
+    app.include_router(arenas.boards_router, prefix="/api/v1/arenas", tags=["tournaments"])
     app.include_router(arenas.router, prefix="/api/v1/arenas", tags=["tournaments"])
     app.include_router(correspondence.router, prefix="/api/v1/correspondence", tags=["tournaments"])
     app.include_router(simuls.router, prefix="/api/v1/simuls", tags=["tournaments"])

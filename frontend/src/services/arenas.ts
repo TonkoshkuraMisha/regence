@@ -73,8 +73,9 @@ export interface ArenaStanding {
     wins: number;
     /** «Fire»: the win streak at which the next game's points are doubled. */
     fire: boolean;
-    /** The player's rating in the arena's time control at the moment of joining. */
-    rating: number;
+    /** The player's rating in the arena's time control at the moment of joining; null - a child the viewer may not see
+     * (kid_mode.mask_hidden_players hides the rating with the name, task 39.191). */
+    rating: number | null;
     /** The player's rating in this category is still provisional: "?" after it (task 46.6). */
     provisional?: boolean | null;
     /** Performance in the arena — the first tiebreak on equal points. */
@@ -234,7 +235,7 @@ const ARENA_CARD_OPTIONAL = {schedule_key: nullable(isString), format: isString,
 export const isArenaInfo: Guard<ArenaInfo> = shape<ArenaInfo>(ARENA_CARD, ARENA_CARD_OPTIONAL);
 const isArenaStanding: Guard<ArenaStanding> = shape<ArenaStanding>(
     {place: nullable(isNumber), score: isNumber},
-    {username: nullable(isString), bot: isBoolean, games: isNumber, wins: isNumber, fire: isBoolean, rating: isNumber,
+    {username: nullable(isString), bot: isBoolean, games: isNumber, wins: isNumber, fire: isBoolean, rating: nullable(isNumber),
         provisional: nullable(isBoolean), performance: nullable(isNumber), sheet: arrayOf(isNumber),
         fire_sheet: arrayOf(isBoolean), bye_points: arrayOf(isNumber),
         // A custom Swiss's tie-breaks by code: the page renders the values as they come (cold audit 16.12).
@@ -250,6 +251,51 @@ export const isArenaDetail: Guard<ArenaDetail> = shape<ArenaDetail>(
 /** The arena list (GET /arenas). */
 export const isArenaList: Guard<{ arenas: ArenaInfo[] }> = shape<{ arenas: ArenaInfo[] }>({arenas: arrayOf(isArenaInfo)});
 
+/** A side of a top board (task 48.34): the player, their arena score, and their clock when the board was read. */
+export interface ArenaBoardSide {
+    username: string;
+    bot: boolean;
+    score: number;
+    time_ms: number;
+}
+
+/** One of the arena's top boards: a leader's game in progress (src/services/arena_live.py). */
+export interface ArenaBoard {
+    game_id: number;
+    fen: string;
+    /** The last move in UCI (e2e4), null - no move yet. */
+    last_move: string | null;
+    turn: 'white' | 'black';
+    state_version: number;
+    white: ArenaBoardSide;
+    black: ArenaBoardSide;
+}
+
+/** A game of one player in an arena, seen by that player (the card of a name in the table, task 48.34). */
+export interface ArenaPlayerGame {
+    game_id: number;
+    color: 'white' | 'black';
+    /** null - the game is in progress. */
+    outcome: 'win' | 'draw' | 'loss' | null;
+    points: number | null;
+    berserk: boolean;
+    /** username null - a child the viewer may not see (hidden). */
+    opponent: { username: string | null; rating: number | null; bot: boolean; hidden?: boolean };
+}
+
+const isBoardSide: Guard<ArenaBoardSide> = shape<ArenaBoardSide>(
+    {username: isString, bot: isBoolean, score: isNumber, time_ms: isNumber});
+/** GET /arenas/{id}/boards. */
+export const isArenaBoards: Guard<{ boards: ArenaBoard[] }> = shape<{ boards: ArenaBoard[] }>({boards: arrayOf(
+    shape<ArenaBoard>({game_id: isNumber, fen: isString, last_move: nullable(isString), turn: isString,
+        state_version: isNumber, white: isBoardSide, black: isBoardSide}))});
+/** GET /arenas/{id}/players/{name}. */
+export const isArenaPlayerGames: Guard<{ username: string; games: ArenaPlayerGame[] }> =
+    shape<{ username: string; games: ArenaPlayerGame[] }>({username: isString, games: arrayOf(shape<ArenaPlayerGame>(
+        {game_id: isNumber, color: isString, outcome: nullable(isString), points: nullable(isNumber), berserk: isBoolean,
+            opponent: shape<ArenaPlayerGame['opponent']>({username: nullable(isString), rating: nullable(isNumber),
+                bot: isBoolean})}))});
+
 /** Arena endpoints. list, current, get and league are open without login; the rest require a token. */
 export const arenasApi = {
     /** Running, upcoming (6 hours ahead) and recently finished arenas. */
@@ -259,6 +305,11 @@ export const arenasApi = {
     /** The running arena the signed-in player is in, null - none (task 48.24: another game pauses it). */
     mine: () => call<{ arena: ArenaInfo | null }>('/mine'),
     get: (id: number) => apiChecked(`/arenas/${id}`, isArenaDetail),
+    /** The leaders' games in progress, best first (task 48.34); open without login. */
+    boards: (id: number) => apiChecked(`/arenas/${id}/boards`, isArenaBoards),
+    /** One player's games in this arena with their opponents (task 48.34); open without login. */
+    playerGames: (id: number, username: string) =>
+        apiChecked(`/arenas/${id}/players/${encodeURIComponent(username)}`, isArenaPlayerGames),
     /** Monthly arena league of the current season in a time-control category. */
     league: (category: LeagueCategory) => call<ArenaLeague>(`/league?category=${category}`),
     /** arena_id — the division the player landed in (on overflow — not the arena that was requested). */

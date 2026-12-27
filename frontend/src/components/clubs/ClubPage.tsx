@@ -1,6 +1,9 @@
 // A coaching club page (task 25.3), route /clubs/:id. The coach sees the invite link (copy, replace the code), the
 // homework form and list, the progress table of the students, the student list with a remove button and the club
-// settings (rename, disband). A student sees the homework with checks on what is done (their own course facts), the
+// settings (rename, disband). A coach in kid mode (turned on after the club was opened) gets a short note instead of the
+// homework form and of the name, description and listing fields (task 39.171): the server refuses those to a child
+// (club_kid_mode); replacing the code, removing a student and disbanding stay. A student sees the homework with checks on
+// what is done (their own course facts), the
 // classmates (a child the server hid from this viewer as "Hidden player", task 39.91) and a leave button. Anyone else - a guest too - sees the public page of a listed club (task 26.2): the
 // description, the coach, the number of students and the join button. Data: services/clubs.ts and
 // services/courseProgress.ts.
@@ -19,6 +22,7 @@ import {fetchCourseFacts} from '../../services/courseProgress';
 import type {CourseFacts} from '../../services/courseProgress';
 import {GuestNotice} from '../GuestNotice';
 import {Button, Page, PageHeader, Section} from '../ui';
+import {useKidMode} from '../../services/kidMode';
 import {AssignmentForm} from './AssignmentForm';
 import {HomeworkList} from './HomeworkList';
 import {TextReportButton} from '../social/Civility';
@@ -34,6 +38,7 @@ function ClubSettings({club, onSaved, onDisband}: {
     club: ClubView; onSaved: (name: string, about: string, listed: boolean) => void; onDisband: () => void;
 }) {
     const {t} = useI18n();
+    const kidMode = useKidMode();
     const [name, setName] = useState(club.name);
     const [about, setAbout] = useState(club.about);
     const [listed, setListed] = useState(club.listed);
@@ -41,6 +46,15 @@ function ClubSettings({club, onSaved, onDisband}: {
         event.preventDefault();
         onSaved(name, about, listed);
     };
+    const disband = <Button variant="danger" onClick={onDisband} data-testid="club-disband">{t('clubs.disband')}</Button>;
+    if (kidMode) {
+        return (
+            <div className="flex flex-col gap-2 text-sm" data-testid="club-settings">
+                <p className="text-sm text-boxwood/80" data-testid="club-settings-kid-mode">{t('clubs.kidSettingsNote')}</p>
+                <div>{disband}</div>
+            </div>
+        );
+    }
     return (
         <form onSubmit={save} className="flex flex-col gap-2 text-sm" data-testid="club-settings">
             <label className="flex flex-col gap-1">
@@ -59,7 +73,7 @@ function ClubSettings({club, onSaved, onDisband}: {
             </label>
             <div className="flex flex-wrap gap-2">
                 <Button type="submit">{t('clubs.save')}</Button>
-                <Button variant="danger" onClick={onDisband} data-testid="club-disband">{t('clubs.disband')}</Button>
+                {disband}
             </div>
         </form>
     );
@@ -85,6 +99,7 @@ function PublicClub({club, onJoin}: { club: ClubPublicView; onJoin: () => void }
 
 export function ClubPage() {
     const {t} = useI18n();
+    const kidMode = useKidMode();
     const navigate = useNavigate();
     const id = Number(useParams().id);
     const [club, setClub] = useState<ClubView | ClubPublicView | null>(null);
@@ -224,7 +239,8 @@ export function ClubPage() {
             )}
             {view.is_coach && (
                 <Section title={t('clubs.newHomework')}>
-                    <AssignmentForm maxItems={view.max_items} onSubmit={assign}/>
+                    {kidMode ? <p className="text-sm text-boxwood/80" data-testid="homework-kid-mode">{t('clubs.kidHomeworkNote')}</p>
+                        : <AssignmentForm maxItems={view.max_items} onSubmit={assign}/>}
                 </Section>
             )}
             <Section title={t('clubs.homework')}>

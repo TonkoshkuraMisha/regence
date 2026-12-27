@@ -101,6 +101,21 @@ on the same terms. The copies of seven portraits in `frontend/src/assets/champio
 | `Nimzowitsch.jpg` | [Aron Nimzowitsch.jpg](https://commons.wikimedia.org/wiki/File:Aron_Nimzowitsch.jpg) | Not mentioned | Public domain |
 | `Reti.jpg` | [RichardReti.jpg](https://commons.wikimedia.org/wiki/File:RichardReti.jpg) | Unknown author | Public domain |
 | `Tartakower.jpg` | [Ksawery Tartakower.jpg](https://commons.wikimedia.org/wiki/File:Ksawery_Tartakower.jpg) | Unknown author | Public domain |
+| `Gukesh.jpg` | [Gukesh in 2025 (cropped).jpg](https://commons.wikimedia.org/wiki/File:Gukesh_in_2025_(cropped).jpg) | Frans Peeters | CC BY-SA 2.0 |
+| `Sindarov.jpg` | [Javokhir Sindarov at the Naroditsky Memorial Rapid and Blitz 2026.jpg](https://commons.wikimedia.org/wiki/File:Javokhir_Sindarov_at_the_Naroditsky_Memorial_Rapid_and_Blitz_2026.jpg) | ChessKelly | CC BY 4.0 |
+| `Ivanchuk.jpg` | [VasylIvanchuk23a.jpg](https://commons.wikimedia.org/wiki/File:VasylIvanchuk23a.jpg) | Stefan64 | CC BY-SA 3.0 |
+| `Ponomariov.jpg` | [Ruslan Ponomariov.jpg](https://commons.wikimedia.org/wiki/File:Ruslan_Ponomariov.jpg) | JaVe.StAr | CC BY 4.0 |
+| `Kasimdzhanov.jpg` | [Rustam Kasimdzhanov at the 46th FIDE Chess Olympiad (2).jpg](https://commons.wikimedia.org/wiki/File:Rustam_Kasimdzhanov_at_the_46th_FIDE_Chess_Olympiad_(2).jpg) | TheBoburshokh | CC BY 4.0 |
+| `Topalov.jpg` | [Veselin Topalov 2013.jpg](https://commons.wikimedia.org/wiki/File:Veselin_Topalov_2013.jpg) | Przemysław Jahr | CC BY-SA 3.0 |
+| `Bronstein.jpg` | [David Bronstein in 1954.jpg](https://commons.wikimedia.org/wiki/File:David_Bronstein_in_1954.jpg) | Joop van Bilsen / Anefo | CC0 |
+| `Bogoljubow.jpg` | [Bogoljubow 1925.jpg](https://commons.wikimedia.org/wiki/File:Bogoljubow_1925.jpg) | Unknown author | Public domain |
+| `Schlechter.jpg` | [Schlechter, Carl 1896 - DPLA - 832da5245429c37f5e2ffcdf1fa3b902 (cropped).jpg](https://commons.wikimedia.org/wiki/File:Schlechter,_Carl_1896_-_DPLA_-_832da5245429c37f5e2ffcdf1fa3b902_(cropped).jpg) | Schumann, Fritz | Public domain |
+| `Short.jpg` | [Nigel Short (2018).jpg](https://commons.wikimedia.org/wiki/File:Nigel_Short_(2018).jpg) | GibChess | CC BY 3.0 |
+| `Timman.jpg` | [Jan Timman 1984 Saloniki.jpg](https://commons.wikimedia.org/wiki/File:Jan_Timman_1984_Saloniki.jpg) | GFHund | CC BY 3.0 |
+| `Kamsky.jpg` | [GataKamsky24.jpg](https://commons.wikimedia.org/wiki/File:GataKamsky24.jpg) | Stefan64 | CC BY-SA 3.0 |
+| `Leko.jpg` | [Peter Leko at the 46th FIDE Chess Olympiad.jpg](https://commons.wikimedia.org/wiki/File:Peter_Leko_at_the_46th_FIDE_Chess_Olympiad.jpg) | Yunfan Zhao / lichess.org | CC BY-SA 4.0 |
+| `Gelfand.jpg` | [Boris Gelfand in 2026.jpg](https://commons.wikimedia.org/wiki/File:Boris_Gelfand_in_2026.jpg) | TheBoburshokh | CC0 |
+| `Caruana.jpg` | [Fabiano Caruana in 2025.jpg](https://commons.wikimedia.org/wiki/File:Fabiano_Caruana_in_2025.jpg) | Frans Peeters | CC BY-SA 2.0 |
 
 The same portraits (only public domain and CC0 from the table above: Philidor, Staunton, Zukertort, Marshall, Keres,
 Rubinstein, Paulsen, Labourdonnais; Morphy, Capablanca, Alekhine, Steinitz, Tal, Tarrasch, Pillsbury, Anderssen), as
@@ -152,8 +167,9 @@ Removed: `Move.mp3`, `Capture.mp3`, `GenericNotify.mp3` (lichess sounds that its
 | What | Source | Status |
 |---|---|---|
 | Archive of historical games | PGN collections of pgnmentor.com (`src/db/seed.py`), downloader `scripts/chessgames_downloader.py` | A record of a game's moves is a fact and is not protected by copyright. The terms of the source sites and the rights to the selection as a database have not been checked — see "Open questions". |
-| Puzzles (`data/puzzles/lichess_subset.csv.gz`, `lichess_themes_extra.csv.gz`) | A selection from the open [lichess puzzle database](https://database.lichess.org/#puzzles) by `scripts/dev/build_puzzle_subset.py` (`ATTRIBUTION.md#puzzles`) | CC0-1.0 (public domain); credited here although CC0 does not require it |
+| Puzzles (`data/puzzles/lichess_subset.csv.gz`, `lichess_themes_extra.csv.gz`; on the server also the full database loaded by `scripts/import_lichess_puzzles.py`, task 54.2) | A selection from the open [lichess puzzle database](https://database.lichess.org/#puzzles) by `scripts/dev/build_puzzle_subset.py` (`ATTRIBUTION.md#puzzles`); the full dump filtered by the quality floor `puzzle_import.meets_quality` | CC0-1.0 (public domain); credited here although CC0 does not require it |
 | Endgame technique puzzles (`data/puzzles/endgame_generated.csv.gz`) | Own positions built by `scripts/dev/build_endgame_puzzles.py`; the correctness of the only move was verified against the open lichess endgame tablebase API (Syzygy tables) | A position and its tablebase result are facts; the selection and tagging are our own. Only positions (FEN) were sent to the tablebase server. |
+| Position evaluations (the server's `EVAL_STORE_PATH` file, task 54.3) | The open [lichess evaluation database](https://database.lichess.org/#evals), built into a compact file by `scripts/build_eval_store.py` (deepest search, first line: evaluation and best move) | CC0-1.0 (public domain); credited here although CC0 does not require it |
 | Openings table (`src/services/data/openings.tsv`) | [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) — ECO codes and names; converted by `scripts/build_openings.py` (position instead of moves) | CC0-1.0 (the repository licence was checked on 15.11.2026). |
 | Common passwords refused for a new password (`data/security/common_passwords.txt`, task 41.30) | [SecLists](https://github.com/danielmiessler/SecLists) by Daniel Miessler and contributors: `Passwords/Common-Credentials/10k-most-common.txt` and `xato-net-10-million-passwords-100000.txt`, filtered to 8+ ASCII characters and lowercased; plus a few chess and site words | MIT licence (checked 06.12.2026). A list of strings used only to refuse them; nothing is sent anywhere. |
 | Bot opening books (`src/services/bots/books/*.json`) | Built by `scripts/build_opening_books.py` from the same games | Move statistics, own processing. |

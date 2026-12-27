@@ -69,6 +69,18 @@ export interface QueuePlayer {
     category?: RatingCategory;
     /** The challenger's rating is still provisional: "?" after it (task 46.6); null for a hidden child, like the rating. */
     provisional?: boolean | null;
+    /**
+     * What accepting would change the viewer's rating by (task 53.13), computed by the server; absent for a guest, for
+     * one's own or a casual challenge, for a viewer with the fair-play flag and for a child the viewer may not see.
+     */
+    stakes?: RatingStakes;
+}
+
+/** A rating change for each result of a game, from the viewer's side (src/services/rating.py rating_stakes). */
+export interface RatingStakes {
+    win: number;
+    draw: number;
+    loss: number;
 }
 
 /**

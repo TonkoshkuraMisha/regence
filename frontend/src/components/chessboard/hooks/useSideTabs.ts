@@ -17,14 +17,16 @@ export interface BoardSituation {
     /** A ladder or tournament bot game: the server counts it, so no engine help (CLAUDE.md, fair play). */
     countedBotGame: boolean;
     coachOn: boolean;
+    /** The player of a correspondence game or a simul board: an own game against a person, with no live chat (48.36). */
+    correspondencePlayer?: boolean;
 }
 
 /**
  * The board x-ray (task 12.1) is allowed to a spectator, on the free board and in a casual bot game with the coach on -
- * never in one's own game against a human or a counted (ladder, tournament) bot game.
+ * never in one's own game against a human (live or correspondence) or a counted (ladder, tournament) bot game.
  */
 export function xrayAllowed(s: BoardSituation): boolean {
-    return s.spectating || (!s.gameId && (!s.botGame || (s.coachOn && !s.countedBotGame)));
+    return s.spectating || (!s.gameId && !s.correspondencePlayer && (!s.botGame || (s.coachOn && !s.countedBotGame)));
 }
 
 /**
@@ -36,7 +38,7 @@ export function availableSideTabs(s: BoardSituation): SideTab[] {
     return [
         'moves',
         ...(ownPvp ? ['chat' as const] : []),
-        ...(!s.gameId && !s.spectating ? ['coach' as const] : []),
+        ...(!s.gameId && !s.correspondencePlayer && !s.spectating ? ['coach' as const] : []),
         ...(xrayAllowed(s) ? ['xray' as const] : []),
     ];
 }

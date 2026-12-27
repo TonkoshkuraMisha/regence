@@ -192,6 +192,9 @@ describe('GameViewer', () => {
         expect(document.querySelector('[data-square="d8"]')).toHaveAttribute('aria-label', 'd8, empty');
         expect(screen.getByRole('group', {name: /queen/})).toBeInTheDocument();
         expect(screen.getByRole('button', {name: 'Computer analysis'})).toBeInTheDocument();
+        // The viewer opens on the last move, so its live region (task 49.6) comes into the page already holding it:
+        // a screen reader reads a live region's changes, not what it held when it appeared.
+        expect(screen.getByTestId('move-announcer')).toHaveTextContent(/^Black: queen d8 to h4/);
     });
 
     it('navigation buttons: start, forward, back, end', async () => {
@@ -221,10 +224,14 @@ describe('GameViewer', () => {
 
         fireEvent.keyDown(window, {key: 'ArrowUp'});
         await expectPiece('f2', 'white pawn');
+        expect(screen.getByTestId('move-announcer')).toHaveTextContent(/^$/);   // the start: no move to read out
         fireEvent.keyDown(window, {key: 'ArrowRight'});
         await expectPiece('f3', 'white pawn');
+        // Each paged move is read out to screen readers (task 49.6).
+        expect(screen.getByTestId('move-announcer')).toHaveTextContent('White: pawn f2 to f3');
         fireEvent.keyDown(window, {key: 'ArrowRight'});
         await expectPiece('e5', 'black pawn');
+        expect(screen.getByTestId('move-announcer')).toHaveTextContent('Black: pawn e7 to e5');
         fireEvent.keyDown(window, {key: 'ArrowLeft'});
         await expectPiece('e5', null);
         fireEvent.keyDown(window, {key: 'ArrowDown'});

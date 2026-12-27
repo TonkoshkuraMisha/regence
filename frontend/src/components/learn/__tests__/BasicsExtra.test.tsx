@@ -49,6 +49,8 @@ describe('Alphabet: section list', () => {
         renderAt('/learn/basics');
         expect(await screen.findByTestId('basics-all-done')).toBeInTheDocument();
         expect(screen.getAllByText(/done/).length).toBeGreaterThan(0);
+        // The certificate for completing every section (task 53.8).
+        expect(screen.getByTestId('basics-certificate-link').getAttribute('href')).toBe('/learn/basics/certificate');
     });
 
     it('corrupted ratings in storage do not prevent opening the list', () => {

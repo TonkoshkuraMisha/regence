@@ -13,7 +13,7 @@ import '@fontsource-variable/inter'
 // The logo wordmark font (components/brand/Logo.tsx); only its Latin subset is downloaded.
 import './index.css'
 import App from './App.tsx'
-import { getLanguage, loadCatalog, setLanguage } from './i18n'
+import { loadStartCatalog } from './i18n'
 import { applyPageBackground } from './config/pageBackground'
 import { applySiteSkin } from './config/siteSkin'
 import { initPwa } from './services/pwa'
@@ -49,10 +49,8 @@ function render() {
   )
 }
 
-// The stored language's catalog comes before the first paint (task 36.13: only it is fetched, and English never flashes
-// first); if it cannot be fetched, the page starts in English rather than not at all.
-loadCatalog(getLanguage()).then(() => skinReady.then(render), (err: unknown) => {
-  console.warn('Language catalog did not load, starting in English:', err)
-  setLanguage('en', {persist: false})
-  void skinReady.then(render)
+// The stored language's catalog comes before the first paint, unless the page reloads onto a new release instead
+// (loadStartCatalog in i18n: task 36.13, 39.176); the paint also waits for a non-default skin's stylesheet.
+void loadStartCatalog().then((paint) => {
+  if (paint) void skinReady.then(render)
 })

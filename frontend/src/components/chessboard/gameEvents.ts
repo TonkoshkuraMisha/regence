@@ -20,7 +20,7 @@ export interface GameEvent extends SnapshotFields {
     fen?: string | null;
     pgn?: string;
     san?: string;
-    /** standard | chess960 (21.3): a 960 game runs on its own page. */
+    /** standard | chess960 (21.3): a 960 game is played on the main board too, by the Fischer rules (task 48.35). */
     variant?: string;
     is_rated?: boolean;
     hourglass?: boolean;
@@ -51,6 +51,8 @@ export interface GameEvent extends SnapshotFields {
     params?: unknown;
     message?: unknown;
     action?: string;
+    /** A refusal of a move echoes that move's command id (websockets._echoed_command_id, task 39.67). */
+    command_id?: string;
     /** Chat: one message (chat_message) or the history (chat_history). */
     sender?: string;
     text?: string;

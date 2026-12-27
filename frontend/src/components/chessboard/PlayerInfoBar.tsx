@@ -34,6 +34,8 @@ export interface PlayerInfoBarProps {
     /** This side's material advantage in pawns; 0 means no advantage, the badge is not shown. */
     advantage: number;
     timeMs: number;
+    /** The bar shows a clock (a correspondence game has none: its deadline is in its controls, task 48.36). */
+    clock?: boolean;
     /** This side's clock is running now (task 36.9): low time then pulses, unless the player asked for less motion. */
     running?: boolean;
     /** The player's place in the tournament of an arena game, shown as "#N" (owner request 19.12.2026); null - none. */
@@ -49,14 +51,15 @@ export const COMPACT_BAR_PX = 420;
 
 export function PlayerInfoBar({
     boardWidthPx, isResizing, botProfile, isWhiteSide, idleLabel, showGameInfo, playerInfo,
-    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, running = false, berserk = false, arenaPlace = null,
+    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, clock = true, running = false, berserk = false, arenaPlace = null,
 }: PlayerInfoBarProps) {
     const {t} = useI18n();
     const low = showGameInfo && isLowTime(timeMs);
     // A small board (a narrow window or a board made small): the rating moves to the second line and the clock narrows,
     // so the name has room - on a 280 px board "A. Hi…" and "Hun…" were all that showed (production 06.12.2026).
     const compact = boardWidthPx !== undefined && boardWidthPx < COMPACT_BAR_PX;
-    const ratingBadge = showGameInfo && (
+    // A game without ratings (a correspondence game) names its players with no rating pill.
+    const ratingBadge = showGameInfo && playerInfo.rating !== '' && (
         <span
             className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono shrink-0"
             title={playerInfo.provisional ? t('nav.provisional') : undefined}>
@@ -133,7 +136,7 @@ export function PlayerInfoBar({
             </div>
             {/* The clock belongs to a game: on the free board a "03:00" meant nothing (29.11). The bar keeps its height
                 without it: the avatar is as tall as the clock. */}
-            {showGameInfo && (
+            {showGameInfo && clock && (
                 <div data-testid="player-clock" data-low-time={low || undefined}
                     className={`${compact ? 'px-2 text-base min-w-[84px]' : 'px-3 text-lg sm:text-xl min-w-[116px] sm:min-w-[124px]'} py-0.5 rounded-lg font-mono font-bold shrink-0 text-center flex items-center justify-center gap-1.5 ${low
                         ? `bg-rose-950/90 text-rose-300 ring-2 ring-rose-500 ${running ? 'motion-safe:animate-pulse' : ''}`

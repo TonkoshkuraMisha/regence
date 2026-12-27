@@ -2,14 +2,16 @@
 // position after the premoves: it selects one's own piece, sets a premove from the selected piece, or, on an empty square
 // with nothing selected, clears the premoves. On one's own turn (or on the free board) it selects a piece of the side to
 // move, makes a move from the selected piece, or - with "quick move" on (task 18.4) - makes the only move to that square.
-// A click on the selected piece releases it; any click closes an open promotion window first. The board guards the rest
+// A click on the selected piece releases it; any click closes an open promotion window first. In a Fischer game
+// (task 48.35) the selected king clicked onto one of its own rooks castles (or premoves castling) instead of picking the
+// rook up: that is how a 960 castling move is written. The board guards the rest
 // (a shown past move, a finished or paused game, the tap's echo click) before asking; it carries out the answer.
 // Which pieces the player may pick up to drag (and that show the grab cursor) is mayPickUp (step 41).
 
 import {colorLetter, letterColor} from './boardUtils';
 
-/** The colour of a piece on a square ('w' / 'b'); null or undefined - an empty square. */
-type PieceAt = (square: string) => { color: string } | null | undefined;
+/** The colour (and kind) of a piece on a square ('w' / 'b'); null or undefined - an empty square. */
+type PieceAt = (square: string) => { color: string; type?: string } | null | undefined;
 
 export type SquareClick =
     | { kind: 'closePromotion' }
@@ -37,6 +39,8 @@ export interface SquareClickInput {
     premovePieceAt: PieceAt;
     premoveSet: boolean;
     quickMove: boolean;
+    /** A Fischer Random game: the king clicked onto its own rook castles. */
+    chess960?: boolean;
 }
 
 export interface PickUpInput {
@@ -66,6 +70,14 @@ export function mayPickUp(p: PickUpInput): boolean {
     return p.pieceColor === (p.opponentGame ? colorLetter(p.myColor) : p.turn);
 }
 
+/** The selected piece is a king and the clicked square holds a rook of the same side: Fischer castling. */
+function castlesOnto(pieceAt: PieceAt, selected: string | null, square: string): boolean {
+    if (!selected) return false;
+    const king = pieceAt(selected);
+    const rook = pieceAt(square);
+    return king?.type === 'k' && rook?.type === 'r' && rook.color === king.color;
+}
+
 export function squareClickAction(input: SquareClickInput): SquareClick {
     const {square, selected, turn, myColor} = input;
     if (input.promotionOpen) return {kind: 'closePromotion'};
@@ -73,12 +85,18 @@ export function squareClickAction(input: SquareClickInput): SquareClick {
     if (input.inGame && sideToMove !== myColor) {
         const mine = colorLetter(myColor);
         if (selected === square) return {kind: 'deselect'};
+        if (input.chess960 && selected && castlesOnto(input.premovePieceAt, selected, square)) {
+            return {kind: 'premove', from: selected, to: square};
+        }
         if (input.premovePieceAt(square)?.color === mine) return {kind: 'select', square};
         if (selected) return {kind: 'premove', from: selected, to: square};
         return input.premoveSet ? {kind: 'clearPremove'} : {kind: 'none'};
     }
     const mayMove = input.freeBoard || sideToMove === myColor;
     if (selected === square) return {kind: 'deselect'};
+    if (input.chess960 && selected && mayMove && castlesOnto(input.pieceAt, selected, square)) {
+        return {kind: 'move', from: selected, to: square};
+    }
     if (input.pieceAt(square)?.color === turn && mayMove) return {kind: 'select', square};
     if (selected) return {kind: 'move', from: selected, to: square};
     return input.quickMove && mayMove ? {kind: 'quickMove', to: square} : {kind: 'none'};

@@ -1,5 +1,7 @@
-"""Skills map (task 22.1): sections and weak themes from puzzle attempts, mistakes in games, trainers, openings, courses."""
+"""Skills map (task 22.1): sections and weak themes from puzzle attempts, mistakes in games, trainers, openings, courses;
+the endgame total counted from the client's content (each exercise and endgame lesson once)."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -9,6 +11,8 @@ from src.models.lesson import LessonProgress
 from src.models.puzzle import PersonalPuzzle, Puzzle, PuzzleAttempt, PuzzleTheme
 from src.models.repertoire import Repertoire, RepertoireCard
 from src.models.trainer import TrainerResult
+from src.services import skills
+from src.services.client_content import CONTENT_ROOT, ENDGAMES_FILE, endgame_progress_id
 
 API = "/api/v1/skills"
 NOW = datetime(2026, 11, 16, tzinfo=UTC)
@@ -74,10 +78,34 @@ async def test_skill_map(client, history, token_user_1):
                                 "themes": [{"theme": "fork", "count": 2}, {"theme": "pin", "count": 1}]}
     assert body["trainers"] == [{"trainer": "coord_find", "attempts": 2, "best": 9, "max_level": 1}]
     assert body["openings"] == {"repertoires": 1, "new": 1, "learning": 1, "learned": 1}
-    assert body["endgames"] == {"done": 1, "total": 25} and body["mates"] == {"done": 1, "total": 20}
+    assert body["endgames"] == {"done": 1, "total": skills.endgame_steps()} and body["mates"] == {"done": 1, "total": 20}
+    # The total is read from the content the image carries: at least every exercise of the endgame trainer.
+    assert body["endgames"]["total"] >= len(json.loads((CONTENT_ROOT / ENDGAMES_FILE).read_text(encoding="utf-8")))
 
 
 async def test_skill_map_is_private_and_empty_for_newcomers(client, token_user_2):
     assert client.get(API).status_code == 401
     body = client.get(API, headers=auth(token_user_2)).json()
     assert body["weakest_themes"] == [] and body["mistakes"]["total"] == 0 and body["openings"]["repertoires"] == 0
+
+
+def test_the_endgame_total_counts_each_exercise_and_endgame_lesson_once(tmp_path):
+    (tmp_path / "lessons").mkdir()
+    exercises = [{"id": "kq_center"}, {"id": "lucena"}, {"id": "wrong_bishop", "progress": "endgame-exercise-wrong-bishop"}]
+    (tmp_path / "endgames.json").write_text(json.dumps(exercises), encoding="utf-8")
+    for lesson in ("endgame-lucena", "endgame-square", "endgame-wrong-bishop", "tactics-pin"):
+        (tmp_path / "lessons" / f"{lesson}.json").write_text(json.dumps({"id": lesson}), encoding="utf-8")
+    # The course list beside the lessons is not a lesson, even with an "endgame-" id.
+    (tmp_path / "lessons" / "courses.json").write_text(json.dumps({"id": "endgame-course"}), encoding="utf-8")
+
+    # endgame-kq-center, endgame-lucena (an exercise and a lesson that share an identifier count once), endgame-square,
+    # and the wrong bishop's exercise and lesson apart: the exercise writes its own identifier (task 39.175).
+    assert skills.endgame_steps(tmp_path) == 5
+
+
+def test_an_exercise_progress_id_is_the_one_the_client_writes():
+    # progressId in frontend/src/components/learn/EndgameTrainer.tsx: "endgame-" and the id with "_" as "-".
+    assert endgame_progress_id("kq_center") == "endgame-kq-center"
+    assert endgame_progress_id("rb_vs_r_cochrane_def") == "endgame-rb-vs-r-cochrane-def"
+    # An exercise with its own identifier ("progress" in endgames.json, task 39.175) writes that one.
+    assert endgame_progress_id("lucena", "endgame-exercise-lucena") == "endgame-exercise-lucena"

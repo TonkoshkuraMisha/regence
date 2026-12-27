@@ -33,6 +33,9 @@ const socket = vi.hoisted(() => {
         setLiveGame: vi.fn(),
         isOnline: vi.fn(() => true),
         hasUnansweredMove: vi.fn((_gameId: number) => false),
+        hasKeptAction: vi.fn((_gameId: number, _action: string) => false),
+        wasResentDrawOffer: vi.fn((_gameId: number) => false),
+        wasRefused: vi.fn((_commandId: unknown) => false),
     };
 });
 
@@ -103,6 +106,7 @@ beforeEach(() => {
     // A test that took the socket offline and failed before putting it back must not leave the next ones offline
     // (restoreAllMocks does not reset a vi.fn's return value; review of 39.123).
     socket.isOnline.mockReturnValue(true);
+    socket.wasRefused.mockImplementation(() => false);
     setToken('jwt');
     stubFetch();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -140,8 +144,8 @@ describe('useGameSocket: connection', () => {
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
         // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17, action_expired in 39.71,
-        // server_drain_ended in 39.130
-        expect(socket.handlers.size).toBe(21);
+        // server_drain_ended in 39.130, challenge_withdrawn in 39.189
+        expect(socket.handlers.size).toBe(22);
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -239,6 +243,21 @@ describe('useGameSocket: game events', () => {
         expect(update(other)).toBe(other);                                       // any other line stays
     });
 
+    it("the reconnect snapshot: an own offer it does not show is no longer 'sent', unless the socket still carries it (task 39.188)", async () => {
+        const {opts} = mount();
+        await flush();
+        const inProgress = {...MATCH, pgn: '1. e4 e5', fen: undefined, draw_offer_from: null};
+        const sent = status('status.drawOfferSent');
+        await emit('match_found', inProgress);
+        let update = opts.setDrawOfferStatus.mock.lastCall?.[0] as (prev: unknown) => unknown;
+        expect(update(sent)).toBeNull();                       // lost with a dead socket, or declined meanwhile
+        socket.hasKeptAction.mockImplementation((gameId: number, action: string) => gameId === 5 && action === 'offer_draw');
+        await emit('match_found', {...inProgress, state_version: 3});
+        update = opts.setDrawOfferStatus.mock.lastCall?.[0] as (prev: unknown) => unknown;
+        expect(update(sent)).toBe(sent);                       // sent again after this snapshot: still on its way
+        socket.hasKeptAction.mockImplementation(() => false);
+    });
+
     it('match_found puts the game on the board: colour, clocks, players, position, draw offer', async () => {
         const {opts, result} = mount();
         await flush();
@@ -264,13 +283,22 @@ describe('useGameSocket: game events', () => {
         expect(opts.playAudio).not.toHaveBeenCalledWith('start');
     });
 
-    it('match_found: a Fischer game goes to its own page, a snapshot without game_id is ignored', async () => {
+    it('match_found: a Fischer game is played on this board with its history (48.35), a snapshot without game_id is ignored', async () => {
         const {opts} = mount();
         await flush();
-        await emit('match_found', {game_id: 6, variant: 'chess960'});
-        expect(opts.navigate).toHaveBeenCalledWith('/play/960/live', {state: {match: {game_id: 6, variant: 'chess960'}}});
         await emit('match_found', {});
         expect(opts.setGameId).not.toHaveBeenCalled();
+        // Both sides castled and White played a4 (positions checked against python-chess, the server's rules).
+        const start = 'rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w HAha - 0 1';
+        const header = `[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${start}"]`;
+        await emit('match_found', {game_id: 6, variant: 'chess960', fen: 'r4rk1/pppppppp/8/8/P7/8/1PPPPPPP/R4RK1 b - - 0 2',
+            pgn: `${header}\n\n1. O-O O-O 2. a4`, color: 'black'});
+        expect(opts.navigate).not.toHaveBeenCalled();
+        expect(opts.setGameId).toHaveBeenCalledWith(6);
+        const shown = opts.setGame.mock.calls.at(-1)?.[0];
+        expect(shown.fen()).toBe('r4rk1/pppppppp/8/8/P7/8/1PPPPPPP/R4RK1 b - - 0 2');
+        expect(shown.history()).toEqual(['O-O', 'O-O', 'a4']);
+        expect(opts.setHistory.mock.calls.at(-1)?.[0].map((move: {lan: string}) => move.lan)).toEqual(['b1h1', 'b8h8', 'a2a4']);
     });
 
     it('match_found: restoring by PGN, with a broken PGN — by FEN; the same game without a new start mark', async () => {
@@ -610,7 +638,7 @@ describe('useGameSocket: game events', () => {
 
     it('spectate_started of a Chess960 game: the position is shown and followed, the handler does not crash (task 42.16)', async () => {
         // The server sends the position in Shredder-FEN ("GEge"), which chess.js refuses: the spectator's board used to
-        // throw and keep a half-set state. Now it shows the pieces without castling rights, like the 960 page does.
+        // throw and keep a half-set state. Now it plays by the Fischer rules (48.35), castling rights and all.
         const {opts, result} = mount();
         await flush();
         const start = 'bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1';
@@ -619,7 +647,7 @@ describe('useGameSocket: game events', () => {
             pgn: `[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${start}"]\n\n*`});
         expect(opts.setSpectatingGameId).toHaveBeenCalledWith(12);
         const shown = opts.setGame.mock.calls.at(-1)?.[0];
-        expect(shown.fen().split(' ')[0]).toBe('bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN');
+        expect(shown.fen()).toBe(start);
         expect(opts.playAudio).toHaveBeenCalledWith('start');
 
         const after = 'bqnbrkrn/pppppppp/8/8/4P3/8/PPPP1PPP/BQNBRKRN b GEge - 0 1';
@@ -640,6 +668,23 @@ describe('useGameSocket: game events', () => {
         expect(opts.setSpectatingGameId).toHaveBeenCalledWith(null);
         expect(opts.setGame).toHaveBeenCalledTimes(1);
         expect(opts.setDrawOfferStatus).toHaveBeenCalled();     // the reason stays on screen
+    });
+
+    it('draw_offer_too_soon for an offer the socket sent again after a reconnect shows no error and takes the offer away (task 39.188)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4 e5', fen: undefined, draw_offer_from: null});
+        const sent = status('status.drawOfferSent');
+        socket.wasResentDrawOffer.mockImplementation((gameId: number) => gameId === 5);
+        opts.setDrawOfferStatus.mockClear();
+        await emit('error', {event: 'error', game_id: 5, code: 'draw_offer_too_soon'});
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(1);
+        const update = opts.setDrawOfferStatus.mock.lastCall?.[0] as (prev: unknown) => unknown;
+        expect(update(sent)).toBeNull();
+        socket.wasResentDrawOffer.mockImplementation(() => false);
+        opts.setDrawOfferStatus.mockClear();
+        await emit('error', {event: 'error', game_id: 5, code: 'draw_offer_too_soon'});   // an offer sent once: the usual text
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: expect.anything()}));
     });
 
     it('a refused request to watch game B never kicks the spectator of game A (task 51.3)', async () => {
@@ -675,6 +720,23 @@ describe('useGameSocket: game events', () => {
         expect(result.current.chatMessages.map((m) => m.text)).toEqual(['hello', 'reply']);
         expect(opts.playAudio).toHaveBeenCalledTimes(1);
         expect(opts.playAudio).toHaveBeenCalledWith('chat');
+    });
+
+    it('chat after a reload (44.8, 39.59): a game that opens asks for its chat so far; history and live messages merge once each', async () => {
+        const hello = {sender: 'alice', text: 'hello', timestamp: 10};
+        const late = {sender: 'alice', text: 'still here', timestamp: 30};
+        const {result} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, game_id: 42});
+        expect(socket.send).toHaveBeenCalledWith('chat_history', {game_id: 42});
+        await emit('chat_history', {game_id: 7, messages: [late]});          // another game's history: ignored
+        // The server kept `late`, answered the history with it, and only then the live event of `late` arrived.
+        await emit('chat_history', {game_id: 42, messages: [hello, late]});
+        await emit('chat_message', {game_id: 42, ...late});
+        expect(result.current.chatMessages.map((m) => m.text)).toEqual(['hello', 'still here']);
+        // The same words said again are a new message (a new server stamp).
+        await emit('chat_message', {game_id: 42, ...late, timestamp: 31});
+        expect(result.current.chatMessages).toHaveLength(3);
     });
 
     it('an unrelated refusal leaves the challenge in the lobby; only a refusal of the challenge itself ends it (task 41.26)', async () => {
@@ -740,6 +802,93 @@ describe('useGameSocket: game events', () => {
         expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
         expect(opts.clearPremove).not.toHaveBeenCalled();
         expect(opts.setGame).not.toHaveBeenCalled();
+    });
+
+    // A move the server failed without sending a position back (task 39.185: internal_error or db_busy from
+    // websockets._process_message, exactly as ctx.error sends them): the board, which showed the move at once, goes back
+    // to the last position the server gave it - otherwise it shows the opponent to move while the server runs the
+    // player's clock, and the player loses on time.
+    const FAILED_MOVE = (code: string) => ({event: 'error', code, params: {}, message: 'failed', game_id: 5, command_id: 'c1'});
+    const shownMoves = (opts: Record<string, any>) => opts.setGame.mock.calls.at(-1)?.[0].history();
+    // gameSocket remembered that this tab's waiting move 'c1' was refused (wasRefused; its own test: gameSocketResend).
+    const refusedHere = () => socket.wasRefused.mockImplementation((commandId: unknown) => commandId === 'c1');
+
+    it('a coded refusal of the own move with no position returns the board to the last server position (task 39.185)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4'});        // the server's position: black to move, version 2
+        opts.gameIdRef.current = 5;
+        refusedHere();
+        for (const code of ['internal_error', 'db_busy']) {
+            opts.setGame.mockClear();
+            opts.playAudio.mockClear();
+            opts.clearPremove.mockClear();
+            opts.setDrawOfferStatus.mockClear();
+            await emit('error', FAILED_MOVE(code));
+            expect(shownMoves(opts)).toEqual(['e4']);
+            expect(opts.setViewIndex).toHaveBeenLastCalledWith(-1);
+            expect(opts.playAudio).toHaveBeenCalledWith('illegal');
+            expect(opts.clearPremove).toHaveBeenCalled();
+            expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(1);     // the refusal's own text
+            expect(opts.stateVersionRef.current).toBe(2);                 // the next move goes from the same version
+        }
+    });
+
+    it('a late refusal without a position never takes the board past a move the server confirmed (task 39.185)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4'});
+        opts.gameIdRef.current = 5;
+        await emit('move_made', {game_id: 5, state_version: 3, san: 'e5', pgn: '1. e4 e5'});
+        refusedHere();
+        await emit('error', FAILED_MOVE('internal_error'));
+        expect(shownMoves(opts)).toEqual(['e4', 'e5']);
+    });
+
+    it("another tab's refused move, or a late refusal of a move already answered, leaves this tab's board alone (task 39.185)", async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4'});
+        opts.gameIdRef.current = 5;
+        for (const spy of [opts.setGame, opts.setViewIndex, opts.playAudio, opts.clearPremove]) spy.mockClear();
+        await emit('error', FAILED_MOVE('internal_error'));               // wasRefused('c1') is false on this tab
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
+        expect(opts.clearPremove).not.toHaveBeenCalled();
+        expect(opts.setViewIndex).not.toHaveBeenCalled();
+    });
+
+    it('a refusal without a position while a move of the game still waits for its answer leaves the board to that answer (task 39.185)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4'});
+        opts.gameIdRef.current = 5;
+        opts.setGame.mockClear();
+        refusedHere();
+        socket.hasUnansweredMove.mockImplementation((gameId: number) => gameId === 5);
+        await emit('error', FAILED_MOVE('internal_error'));
+        socket.hasUnansweredMove.mockImplementation(() => false);
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
+    });
+
+    it('a refused move the server applied after all comes back with the next poll (task 39.185)', async () => {
+        vi.useFakeTimers();
+        let applied = false;
+        stubFetch((url) => (url.includes('/my-active')
+            ? {...MATCH, active: true, game_id: 5, ...(applied ? {state_version: 3, pgn: '1. e4 e5'} : {pgn: '1. e4'})}
+            : undefined));
+        const {opts} = mount({gameIdRef: {current: 5}});
+        await emit('match_found', {...MATCH, pgn: '1. e4'});
+        refusedHere();
+        await emit('error', FAILED_MOVE('internal_error'));
+        expect(shownMoves(opts)).toEqual(['e4']);
+        applied = true;                         // the move went in; only its answer failed
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1600);
+        });
+        expect(shownMoves(opts)).toEqual(['e4', 'e5']);
+        expect(opts.stateVersionRef.current).toBe(3);
     });
 
     it('an expired lobby action undoes what it started and says so: the seek ends the search, a rematch offer stops waiting (task 39.71)', async () => {
@@ -1112,6 +1261,74 @@ describe('useGameSocket: player actions', () => {
         await emit('queue_joined', {});
         socket.send.mockClear();
     };
+
+    const joinedTerms = () => {
+        const join = socket.send.mock.calls.find(([action]: [string]) => action === 'join_queue');
+        return join?.[1] as {base_time_ms: number; increment_ms: number; rated: boolean};
+    };
+
+    it('the server withdrawing this rated search (the fair-play flag) ends it like a cancel; other terms stay (39.189)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());
+        await emit('queue_joined', {});
+        const terms = joinedTerms();
+        expect(terms.rated).toBe(true);
+        opts.setIsSearching.mockClear();
+        await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms + 60_000,
+            increment_ms: terms.increment_ms});                // a challenge on other terms: not this search
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        socket.send.mockClear();
+        await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms, increment_ms: terms.increment_ms});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        // The join was answered: the server holds nothing more to leave.
+        expect(socket.send).not.toHaveBeenCalledWith('leave_queue', expect.anything());
+        // A lobby poll that still lists the withdrawn challenge does not bring the search back, and nothing re-joins.
+        opts.setIsSearching.mockClear();
+        socket.send.mockClear();
+        act(() => result.current.resumeSearch({...terms}));
+        await emit('connected', {});
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(true);
+        expect(socket.send).not.toHaveBeenCalledWith('join_queue', expect.anything());
+        vi.useRealTimers();
+    });
+
+    it('a withdrawal while this tab\'s join is still on its way also leaves the challenge that join will publish (39.189)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());   // no queue_joined: the join is on its way
+        const terms = joinedTerms();
+        socket.send.mockClear();
+        await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms, increment_ms: terms.increment_ms});
+        expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        expect(socket.send).toHaveBeenCalledWith('leave_queue', {});
+        vi.useRealTimers();
+    });
+
+    it('a casual search on the same terms is not the withdrawn rated challenge: it stays (39.189)', async () => {
+        vi.useFakeTimers();
+        stubFetch();
+        const {opts, result} = mount({ratedChoice: false});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => result.current.startMatchmaking());
+        await emit('queue_joined', {});
+        const terms = joinedTerms();
+        expect(terms.rated).toBe(false);
+        opts.setIsSearching.mockClear();
+        await emit('challenge_withdrawn', {rated: true, base_time_ms: terms.base_time_ms, increment_ms: terms.increment_ms});
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        vi.useRealTimers();
+    });
 
     it("a search-ending refusal of another request leaves a held search on; the refusal of this tab's join ends it (39.132)", async () => {
         vi.useFakeTimers();
@@ -1698,5 +1915,21 @@ describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
         expect(result.current.opponentGone).toMatchObject({gameId: 5, claimAfterMs: 30000});
         await emit('opponent_reconnected', {game_id: 5});                                  // the socket clears it
         expect(result.current.opponentGone).toBeNull();
+    });
+});
+
+describe('useGameSocket: the board the server counts the player at (cold audit 27.12, task 39.199)', () => {
+    it('a correspondence game or simul board on the board is not a live game board: the live opponent sees the player left', async () => {
+        socket.setBoard.mockClear();
+        const opts = makeOptions();
+        const view = renderHook(({held}: {held: boolean}) => useGameSocket(
+            {...opts, boardHeld: held} as unknown as UseGameSocketOptions), {initialProps: {held: true}});
+        expect(socket.setBoard).not.toHaveBeenCalled();
+        view.rerender({held: false});                 // back on the main board: counted at the game again
+        expect(socket.setBoard.mock.calls).toEqual([[true]]);
+        view.rerender({held: true});                  // onto a correspondence game again: the live board is left
+        expect(socket.setBoard.mock.calls).toEqual([[true], [false]]);
+        view.unmount();
+        expect(socket.setBoard.mock.calls).toEqual([[true], [false]]);
     });
 });

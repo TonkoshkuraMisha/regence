@@ -74,7 +74,17 @@ on any worker - not closing the last tab - is the disconnect the opponent and th
 `connection_manager.set_board`, Redis `presence:board:{uid}`, after a `BOARD_GRACE_S` grace); `WS_MAX_SOCKETS_*` bound all
 sockets and a board is never refused. A `make_move` is kept by the client until the server answers it (its `move_made`
 or `move_ack` by `command_id`, a refusal naming the game, a newer position, `game_over`) and goes out again on every new
-socket - the server applies a `command_id` once - so a move written into a half-open socket is not lost (task 39.67).
+socket - the server applies a `command_id` once - so a move written into a half-open socket is not lost (task 39.67). The
+game actions of `gameSocket.KEPT_GAME_ACTIONS` are kept the same way (task 39.188): each goes out with a `command_id`
+and waits for the server's `action_ack` or refusal naming it, `game_over` of its game or (a draw action) a newer
+position - never a frame that merely crossed it, like the opponent's move or a chat line (task 39.195; the server's
+`ws_protocol.KEPT_ACTIONS` acknowledge a command whatever the outcome, since some have no reply of their own):
+a resignation, an abort or a claim goes out again at once on the next socket (the server re-checks it and ignores one
+for a finished game), a draw offer or answer only after that socket's snapshot shows the same position with the offer
+still fitting - otherwise it is dropped and the snapshot shows the game; a `draw_offer_too_soon` for an offer sent again
+so is no error (its first copy was declined while the socket was dead). A socket
+that does not open within `WS_OPEN_TIMEOUT_MS` (10 s, the ticket request's limit too) after its ticket is given up and
+replaced like a refused one, so a handshake lost in a network switch never holds a queued move for minutes (task 39.186).
 
 ## 3. Where the data lives
 
@@ -85,8 +95,8 @@ socket - the server applies a `command_id` once - so a move written into a half-
 | Players | `users`, `email_tokens`, `user_achievements`, `product_events` | `user.py`, `email_token.py`, `achievement.py`, `product_event.py` |
 | Games | `games`, `moves`, `imported_games`, `import_subscriptions` | `game.py`, `move.py`, `imported_game.py` |
 | Openings and positions | `position_stats`, `position_games`, `repertoires`, `repertoire_moves`, `repertoire_cards` | `position.py`, `repertoire.py` |
-| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_attempts`, `puzzle_attempt_totals` (attempts older than a year as counts, `data_retention.py`), `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `trainer.py` |
-| Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
+| Puzzles and training | `puzzles`, `puzzle_themes`, `puzzle_theme_stats` (catalogue summary), `puzzle_attempts`, `puzzle_attempt_totals` (attempts older than a year as counts, `data_retention.py`), `theme_progress`, `personal_puzzles`, `defense_drills`, `drill_records`, `guess_positions`, `lesson_progress`, `endgame_reviews`, `trainer_results`, `exam_results` | `puzzle.py`, `guess.py`, `lesson.py`, `endgame_review.py`, `trainer.py` |
+| Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_rival_error_games`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
 | Custom tournaments (sprint 47) | `events`, `event_invites`, `event_actions` | `events.py` |
@@ -243,11 +253,16 @@ For each section: what it does → files → where the data comes from → how i
   time goes to the opponent, the `games.hourglass` flag), Fischer random chess. Fair pairing (task 35.14): players
   blocked either way are never paired (auto-matching, accepting a lobby challenge, an invitation link -
   `challenge_closed`); a waiting challenge's rating window widens with its wait (`matchmaking_rules.py`: +50 per 10 s,
-  at most +500); colours come from `Matchmaker.rng` (a seeded source in tests).
+  at most +500); colours come from `Matchmaker.rng` (a seeded source in tests). A signed-in viewer's lobby rows carry
+  the stakes of each rated challenge of another player - their change for a win, a draw and a loss
+  (`rating.rating_stakes` over the same `calculate_new_ratings` the finished game applies, `matchmaker.add_lobby_stakes`,
+  after the kid-mode masking, task 53.13).
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
   games, puzzles, ladder - are named systems of `elo.py`),
-  `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
+  `connection_manager.py`, `odds.py`, `chess960.py` (a setup by number, the archive replay of finished 960 games and their engine analysis; a 960 game itself -
+  live or with a bot - is played on the main board: the client's rules `components/chess960/chess960Rules.ts` behind the
+  board's rules interface `components/chessboard/rules.ts`, proved against python-chess vectors, task 48.35); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts` with its server poll `useServerPoll.ts`, the invitation link `useInviteLink.ts`
   and the pure rules it applies - `chessboard/gameSnapshot.ts`, `serverRefusal.ts`, `offerEvents.ts`, the plan of the opponent's
   offers and presence, `watchStart.ts`, what the start of watching a game sets on the board, and `matchStart.ts`, what a snapshot
@@ -269,7 +284,9 @@ For each section: what it does → files → where the data comes from → how i
   (`arena.ready`) and the page outlasts a moment without the server (`SEARCH_PATIENCE_TICKS`), a lobby search only
   pauses and joins again on `server_drain_ended` (`SEARCH_PAUSING_CODES`, `useGameSocket`, task 39.130), round tournaments wait
   with the next round, every player sees `ServerDrainBanner.tsx`; running games go on. CI fails an update that refuses
-  new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`). A planned stop of the whole site may also wait for
+  new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`); on the server each update is measured by
+  `scripts/deploy/handover_probe.py` (a probe of the API's own `/health` and a report of the drain's length, task 39.190,
+  recipe in `DEPLOY.md`). A planned stop of the whole site may also wait for
   the running games (`DEPLOY.md`, section 3). On SIGTERM the API refuses new connections at once (its launcher
   `src/serve.py`, task 39.138), the game sockets close with 1012 and the clients reconnect within 0.6 s (`gameSocket.ts`
   QUICK_RECONNECT_TO_MS, task 39.131); the restart of `web` drops them once more, and during a live game the client
@@ -286,7 +303,11 @@ For each section: what it does → files → where the data comes from → how i
   gets `move_ack` with the current position. Then the move is broadcast to both players and the
   spectators. A refusal (an error event, a refused move with its position) and a `move_ack` go to every tab of the
   player, so each names its `game_id`; the client puts a position from them only on the tab whose own live game it is,
-  and never one older than the board shows (task 51.3, `useGameSocket.isOwnGamePosition`).
+  and never one older than the board shows (task 51.3, `useGameSocket.isOwnGamePosition`). A coded refusal of a move
+  that carries no position (`internal_error`, `db_busy`, a refused move right after a Redis loss) returns the board of
+  the tab that sent the move (`gameSocket.wasRefused`: the refusal answered its waiting move) to the last position the
+  server gave it, so the player can move again while the server counts their clock; if the move went in after all, the
+  next my-active poll catches up (task 39.185, `serverRefusal.refusalPlan`).
 - **Clocks.** Time runs only for the side to move and is computed by the server from the moment of the previous move; a
   lost connection does not stop the clock. **Lag quota:** the client reports how long it thought over the move; the
   difference from the server's time (network delay) is returned to the player by the server — no more than 300 ms per
@@ -324,7 +345,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Tests.** `game_state`, `game_moves_server`, `game_end_atomicity`, `game_end_reconciliation`, `disconnect_clock`,
   `timeouts_loop`, `multiworker`, `matchmaking_rules`, `rating_categories`, `casual_games`, `odds_pvp`,
   `chess960_pvp`, `ws_rate_limit`, `ws_db_sessions`, `arena_berserk_lag` (lag quota); browser —
-  `e2e/pvp-game.e2e.ts`. **Proofs (task 35.12):** `perft` (the rules library against the reference counts, standard
+  `e2e/pvp-game.e2e.ts`; the client's Chess960 rules against python-chess vectors - `chess960Rules.test.ts` (vectors from
+  `scripts/dev/make_chess960_vectors.py`, task 48.35). **Proofs (task 35.12):** `perft` (the rules library against the reference counts, standard
   and Chess960; the full set nightly - `.github/workflows/nightly.yml`) and the differential check that the server
   accepts exactly the legal moves; `golden_games` (every ending through the move path); `properties` (Hypothesis:
   random games, round-trips, clock, Elo, fuzzing); `integration/test_game_races` (two moves for one half-move, a
@@ -336,7 +358,13 @@ For each section: what it does → files → where the data comes from → how i
 - **The rule.** During their own rated game the player gets no evaluations or engine moves from the server: all such
   endpoints are guarded by the dependency `forbid_engine_help_during_game` (`src/api/fair_play.py`). The list of
   endpoints — `CLAUDE.md`, rule 2. A request without a token from an address from which someone is currently playing
-  is also refused.
+  is also refused. The same guard refuses the current position of a correspondence game or a simul board the player
+  is playing (`engine_locked_correspondence`, task 48.37, owner decision of 26.12.2026): the route's position is read
+  from its body by `src/services/engine_position_guard.py` (`POSITIONS_OF_ROUTE`, matched by the request path; the
+  whole-game routes are listed in `WHOLE_GAME_ROUTES`), the player's positions by `correspondence.active_positions`;
+  positions compare by the placement of the pieces; other positions stay open. Accepted limits: a request without a
+  token is not checked by position (no address ties a guest to a correspondence game), and positions after a candidate
+  move are open.
 - **Ladder and tournament games with bots** are not refused but noted: every endpoint the guard is on also notes the
   player's fair-play session (`src/api/ladder.note_ladder_analysis`, placed after the guard; the bot's moves and the
   draw offer note in their handlers, the draw offer only from move 10, when its answer rests on an evaluation), and a
@@ -350,6 +378,11 @@ For each section: what it does → files → where the data comes from → how i
   `.env`, not in git — task 41.17). Below the review threshold — only a review request to the moderator: the automation never sets `is_cheater` (task 35.5, owner decision 7.5). The flag is a moderator's
   `mark_cheater` decision with a written reason (`src/services/moderation.py`); every decision lands in the append-only
   audit log `moderation_actions` (who, what, when, why; `GET /moderation/log`), and the player may file an appeal.
+  The flag also withdraws the player's rated lobby challenge (`matchmaker.withdraw_rated_challenge`, after the commit):
+  published before the flag, it would show "rated" while its game starts casual; a casual challenge stays. The read and
+  the removal are one transaction under WATCH, so a casual challenge published meanwhile is never taken, and the
+  player's tabs get `challenge_withdrawn` with its terms: a tab searching on them ends the search instead of waiting for
+  an opponent (task 39.189).
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
@@ -378,11 +411,19 @@ For each section: what it does → files → where the data comes from → how i
   evaluation.
 - **Files.** `src/api/analysis.py`, `src/services/analysis_service.py` (engine evaluation of every move),
   `mentor_service.py` (rule-based motif detector, no engine), `positional.py` (positional features), `coach.py`
-  (assembly of the explanation), `move_check.py` (move check and evaluation cache), `game_summary.py`; client —
+  (assembly of the explanation), `move_check.py` (move check and evaluation cache), `eval_store.py` (the open evaluation base read before the engine,
+  task 54.3: a 14-byte-per-position file built by `scripts/build_eval_store.py`, on when `EVAL_STORE_PATH` names it;
+  a rebuilt file renamed over it is opened within `EVAL_STORE_RECHECK_S`, task 54.8),
+  `game_summary.py`; client —
   `components/GameViewer.tsx`, `chessboard/CoachPanel.tsx`, the hook `useCoachMode.ts`. Game links (task 35.14b,
   decision 7.7): every new game gets a random short `games.public_id` (`src/core/public_ids.py`); the route
   `/game/:ref` (`SiteGameRoute.tsx`) resolves an old numeric or a new public id (`GET /profile/games/ref/{ref}`), shows
   the public one in the address bar and gives the viewer the numeric id; message attachments accept both.
+- **The stored review.** `games.analysis_json` (and `imported_games.analysis_json`) holds the engine's review wherever
+  an engine is installed. When the installed engine does not start, the review falls back to the static evaluator so a
+  player who asked still gets one, but that review is never stored, a stored one is recomputed, and the background
+  review retries like a busy pool instead of building personal puzzles from it (`analysis_service.is_fallback_review`,
+  task 39.177; a guard test checks every writer of the column).
 - **Where the text comes from.** The server returns facts: the motif code, fields, pieces, the template key. The client
   assembles the sentence from the `coach.*` catalog. The detector's main principle: a false explanation is worse than
   silence.
@@ -392,8 +433,8 @@ For each section: what it does → files → where the data comes from → how i
   ready parts without the engine (`src/services/coach_cards.py`, `GET /learn/after-game/{id}`: the `personal_puzzles`
   table, the player's repertoires); the client picks the course module for the theme (`services/coachCards.ts`, data in
   `content/supercourse.ts`).
-- **Tests.** `analysis_service`, `mentor_motifs`, `mentor_pins`, `positional`, `coach`, `coach_mode`, `game_summary`,
-  `coach_cards`; client — `CoachCards.test.tsx`.
+- **Tests.** `analysis_service`, `review_engine_start`, `mentor_motifs`, `mentor_pins`, `positional`, `coach`,
+  `coach_mode`, `game_summary`, `coach_cards`; client — `CoachCards.test.tsx`.
 
 ### 4.6. Bots
 
@@ -406,11 +447,14 @@ For each section: what it does → files → where the data comes from → how i
   move and so chooses "to taste". In the opening the bot plays from a book built from its prototype's games. Strength
   is limited through `UCI_Elo`, below 1320 — by controlled mistakes. "Thinking" time is simulated.
 - **Strength** is measured: `scripts/calibrate_bots.py` plays matches against Stockfish references and writes
-  `calibration.json`. **Memory** (`memory.py`): results of its own openings and a rating from games against humans.
+  `calibration.json`. **Memory** (`memory.py`): results of its own openings and a rating from games against humans,
+  and where a regular opponent errs, from the reviews of their games: each reviewed game counted once, by its own row of
+  `bot_rival_error_games` claimed atomically, whatever order the reviews finish in (task 39.178).
   **Self-play** (`selfplay.py`, a beat task every 6 hours): archetypes adjust their spread to the declared strength,
   each step recorded in the public log `bot_tuning_log`.
 - **Tests.** `<name>_bot` for each historical bot, `style_presets`, `personality_bot`, `bot_strength`,
-  `bot_memory`, `bot_selfplay`, `masters`, `masters_catalog`, `beginner_opponents`.
+  `bot_memory`, `bot_selfplay`, `masters`, `masters_catalog`, `beginner_opponents`; on a real PostgreSQL
+  `integration/rival_errors_races`.
 
 ### 4.7. Ladder, tournaments with bots, the "Time Machine"
 
@@ -504,7 +548,8 @@ For each section: what it does → files → where the data comes from → how i
   minute.
 - **House bots** (task 41.36, `house_bots.py`, on with `HOUSE_BOTS`): six bots per conference (measured 750-2000, tasks 41.37 and 41.40) sit in every
   conference arena so a newcomer always finds a game. One API process leads (Redis key `house_bots:leader`); every 2 s
-  it seats the bots, gives a person who waited 8 s for a pair the bot nearest to their rating through `arena.ready`,
+  it seats the bots, gives a person who waited 8 s for a pair a bot of about their strength through `arena.ready` (`pick_bot`: within
+  350 points of their rating, the one they have met least in this arena, not the previous opponent - task 48.32),
   keeps one bot-vs-bot game per conference for "Playing now", and plays the bots' moves through the WebSocket
   `make_move` handler (one move path) after the pause people of the bot's rating take in that control
   (`bots/think_time.py`, task 39.135), counted from the opponent's move; between the passes it looks at the bots'
@@ -531,7 +576,12 @@ For each section: what it does → files → where the data comes from → how i
 - **Files.** `src/services/correspondence.py` (challenges, moves, the end, the deadline task), pure rules
   `correspondence_rules.py` (days per move, limits, colours, a move on the stored line, resignation and time), routes
   `src/api/correspondence.py`, tables `correspondence_challenges`, `correspondence_games`; client
-  `components/correspondence/` (`/correspondence`, `/correspondence/:id`), `services/correspondence.ts`.
+  `components/correspondence/` (the overview `/correspondence`), `services/correspondence.ts`. A game itself
+  (`/correspondence/:id`) is played on the main board (task 48.36): `Chessboard` with `correspondenceId`, the hook
+  `chessboard/hooks/useCorrespondenceGame.ts` (reads, polls every 15 s on the opponent's move, sends moves with their
+  ply; stale answers dropped by `correspondenceGame.ts`), `CorrespondenceControls` and `CorrespondenceSide` in place of
+  the live controls and the hall. Its player is in an own game against a person: no coach, x-ray or free-board tools;
+  a live game the socket announces takes the player to `/`.
 - **Not the live engine.** A correspondence game lives only in PostgreSQL: no Redis state, no clock in milliseconds,
   no WebSocket. A player may have up to `MAX_ACTIVE_GAMES` at once (a live game is one at a time,
   `matchmaker._ensure_not_in_game`). Each move is checked against the stored line and the number of moves the page
@@ -556,8 +606,10 @@ For each section: what it does → files → where the data comes from → how i
 - **Simultaneous exhibitions** (`src/services/simuls.py`, routes `src/api/simuls.py`, tables `simuls`,
   `simul_entries`; client `components/simuls/`, `/simuls`, `/simuls/:id`). Built on the same engine: a host opens a
   simul (2-30 boards, the host's colour), players join while it is open, the start creates one `correspondence_games`
-  row per player with `simul_id` and no deadline (`days_per_move` NULL), and the boards are played on the
-  correspondence game page. A board ends on the board, by resignation or by agreement (never on time); the simul is
+  row per player with `simul_id` and no deadline (`days_per_move` NULL), and the boards are played on the main
+  board like any correspondence game; beside it `chessboard/SimulBoards.tsx` shows every board of the simul live
+  (`GET /simuls/{id}` every 3 s; `simulBoardRules.ts`: the host's next board to move, and a newer position of the board
+  on screen makes it read its game at once). A board ends on the board, by resignation or by agreement (never on time); the simul is
   finished when its last board ends, the host's score is the sum over the boards. The host may end a running simul:
   every board still being played is drawn by adjudication (`POST /simuls/{id}/finish`, owner decision of 13.12.2026,
   task 45.17 B-6), so a vanished player cannot hold the host's only simul for good. One open or running simul per host;
@@ -572,10 +624,32 @@ For each section: what it does → files → where the data comes from → how i
   23.7) solves by rating, the daily puzzle and theme training without an account: the browser sends a random id
   (`X-Guest-Id`, `frontend/src/services/guestId.ts`; `get_user_or_guest_id` in `src/api/deps.py`), the active puzzle
   lives in Redis under it, and nothing of a guest is written to the database (no rating, attempts or progress).
+  The catalogue's counts per theme and stage and every theme's showcase come from the summary table
+  `puzzle_theme_stats` (`src/services/puzzle_stats.py`, task 54.2), which an import or re-tagging marks stale as it
+  writes and rebuilds at the end (the deploy rebuilds a summary still marked); while it is empty the same values are
+  computed live. The full open database (≈4 million puzzles past the quality floor) is loaded by hand at the lowest
+  priority (`scripts/import_lichess_puzzles.py`, DEPLOY.md), never at deploy; the monthly refresh (task 54.8,
+  `src/services/data_refresh.py`, the `data-refresh` service, off until the owner turns its profile on) loads each new
+  puzzle dump and rebuilds the evaluation base after checking Lichess's published SHA-256. The puzzle of the day is picked along the primary key
+  (a date checksum points into the id range of the suitable puzzles), so neither grows with a database of millions.
+- **The puzzle page's mode cards** (task 48.31, step 8): before the first puzzle the page lists its modes as cards
+  (`components/puzzles/PuzzleModeCard.tsx`), and each mode that serves positions shows one it really serves, from the side
+  that solves it: `GET /puzzles/previews` (`src/services/puzzle_previews.py`, a registry by mode code) gives the daily
+  puzzle after the opponent's first move, the showcase of the path's first technique (`demo_puzzles`), the draw showcase
+  "Save the game" serves (`goal_clause`), a generator exercise at level 1 new on every visit
+  (`generated_drills.random_drill`), a "What is threatened?" drill at the player's stage (`defense_drills.preview`) and
+  the player's next mistake due. The route only reads - no attempt, session, recent list or history is written - and a
+  guest gets the guest modes'; a stored row that does not replay costs only its own card (logged). The client asks each
+  time the cards come into view (not while a puzzle is on the board), so "My mistakes" shows the mistake due now, and a
+  position that does not draw keeps the emblem. "By rating" and "Timed" show their emblem (every choice of their puzzle
+  starts an attempt). Each card names what choosing does ("Start" or "Open", `MODE_ACTIONS` in `puzzleModes.ts`, the same
+  table `chooseMode` follows), and the column of the cards widens from the board's width to up to 760 px, two cards to a
+  row beside the side panel.
 - **Own mistakes** (`personal_puzzles.py`): from the review of one's own games, with repetition after 1, 3, 7 and 21
   days.
 - **Defence** (`defense_drills.py`), **generator exercises** (`drill_generator.py`, `generated_drills.py` — positions
-  are built from a seed and verified by exhaustive search), **mating patterns** (`mate_course.py`, `mate_patterns.py`),
+  are built from a seed and verified by exhaustive search), **mating patterns** (`mate_course.py`, `mate_patterns.py`;
+  the course overview gives each pattern's card the mate of its first demonstration, task 48.31),
   **"Guess the master's move"** (`guess.py`, position selection — `guess_selection.py`), **miniatures** and
   **"Recognise the structure"**.
 - **"Plan in this position"** (trainer `position_plan`, 27.9): a prepared set `frontend/src/content/positionPlans.json`
@@ -590,14 +664,34 @@ For each section: what it does → files → where the data comes from → how i
   (`components/learn/EndgameTrainer.tsx`). The School's catalogue `/learn/endgames` shows each exercise once as a position
   card (`ui/PositionCard.tsx`: the diagram from the player's side, the task, a labelled button; owner request of 24.12) in
   three subsections: the must-know positions by stage (`content/mustKnow.ts`), more exercises by goal, and the studies to
-  win and to draw. Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
+  win and to draw. Each exercise carries its result for the player's side (`result`), read from the tablebases by
+  `scripts/build_endgames.py`, which refuses a position of more than seven pieces (the tablebase lookup's limit); in a
+  defence where the attacker starts the player's side is not the side to move, and `EndgamePlay` asks for the computer's
+  first move before the player's (task 53.1). Every move is one `POST /analysis/tablebase` (`src/services/tablebase.py`,
   answers cached in Redis): the verdict on the player's move and the computer's reply at the chosen level - picked
   from the tablebase's move list by `src/services/endgame_opponent.py` (the best move with the level's probability,
   else another of the same result; no engine time). The mating trainer leaves the 50-move rule out (`ignore_fifty`).
+  Review (task 53.2): a signed-in player's finished attempt at a School exercise, solved or not, is
+  `POST /learn/endgame-reviews/{exercise_id}` and moves it in the player's schedule (`endgame_reviews`, a row a
+  player and exercise; `src/services/endgame_reviews.py` over the pure rules of `endgame_review_rules.py`: back after
+  1, 7, 30, then every 90 days, a miss back the next day, a solve before it is due changes nothing). Two attempts at
+  once are applied one after the other (a conflict-free insert, then the row locked and read afresh; proved on
+  PostgreSQL by `tests/integration/test_endgame_review_races.py`); at most 300 rows a player
+  (`endgame_review_limit`). `GET /learn/endgame-reviews` lists it with the server's clock deciding what is due; the
+  catalogue shows the exercises due now first and the exercise page the day the position comes back. The must-know
+  minimum (`MINIMUM` in `content/mustKnow.ts`) is marked Essential, and each stage runs mates, pawn endings, rook
+  endings, then the rest (a client data test holds the order). A solved exercise offers its pair
+  (`content/endgamePairs.ts`): the same material from the other side - the weaker side's held draw after a win, the
+  win after a held draw (a client data test holds each pair to one material and opposite results, and to one
+  structure - rook's pawns, bishop's pawns, the bishops' colours - except the difference the pair names).
 - **Trainers for vision, memory and calculation** are computed on the client (`frontend/src/trainers/`), the server
   stores the results (`src/api/trainers.py`, the `trainer_results` table); educational mini-games — `mini_games.py`;
   with a friend by link — the rooms of `mini_game_rooms.py` (Redis, polling once a second,
-  `/train/games/room/{code}`).
+  `/train/games/room/{code}`). The list `/train` (task 48.31, step 7) shows each drill as a position card, in groups
+  (`components/trainers/trainerPreviews.ts`: `TRAINER_GROUPS`, `TRAINER_PREVIEWS`). The preview is a position of the
+  drill's own kind, dealt afresh on each visit: the drill's generator at level 1 with its board's marks, or one master
+  game loaded on demand for the drills built from the games. The drills without a board show their emblem, and so do
+  the library quizzes: a random library query on every visit would be too heavy.
 - **Tests.** `puzzles_api`, `puzzles_data`, `themes`, `theme_training`, `theme_detectors`, `personal_puzzles`,
   `defense_drills`, `generated_drills`, `mate_course`, `mate_patterns`, `guess_api`, `guess_selection`, `trainers`,
   `mini_games`, `mini_game_rooms`, `miniatures`, `structure_quiz`, `position_plans`; browser — `e2e/puzzles.e2e.ts`,
@@ -608,14 +702,32 @@ For each section: what it does → files → where the data comes from → how i
 - **Lessons** are client data files: `frontend/src/content/lessons/*.json` (format — `format.ts`, validation —
   `validate.ts`, the course list — `courses.json`), components — `components/learn/`. The server stores only progress
   (`lesson_progress`). The legality of the lessons' moves is checked by a client test, the answers are checked against
-  the engine by `scripts/verify_lessons.py`.
+  the engine by `scripts/verify_lessons.py`. The School page shows every lesson as a position card with the lesson's
+  first position (`lessonPreview` in `format.ts`, task 48.31), so `validate.ts` refuses a lesson without any position.
+  A progress row carries the moment the lesson was first completed
+  (`completed_at`): the chess basics certificate (`/learn/basics/certificate`, `components/learn/BasicsCertificate.tsx`,
+  rules — `content/basics/certificate.ts`, task 53.8) is earned once every basics section is completed and dated by the
+  last of them. It and the tournament diploma share one award sheet (`components/ui/AwardFrame.tsx`); the certificate
+  names only the nick.
+  The glossary of chess terms (`/learn/glossary`, `components/learn/GlossaryPage.tsx`, task 53.15) is one registry,
+  `content/glossary.ts`: a row per term with its part (rules, tactics, strategy, endgame) and the lessons and basics
+  sections that teach it. A term that is a puzzle theme takes the theme's name and explanation (catalogue `themes.*`),
+  so a term reads the same across the site; the others keep their texts in `content/glossaryTexts.json` (content of
+  the lazy section, out of the first-load catalogue). The lesson player shows a lesson's terms under its steps
+  (`LessonTerms.tsx`), each opening in place with a link to `#term-<id>` on the page.
 - **The Grand Course** (`content/supercourse.ts`, concept — `docs/RESEARCH.md#the-big-course-a-single-study-program-design-15112026`): levels 0–5 by rank and
   branch; a course step leads into an already existing section. A "game with stops" step opens one master game of the
   classics collection (`{kind: 'classics', id}` → `/learn/classics/<id>`) and is credited by its `classics-<id>`
   progress record once the game is played to the end. A "demo" step (`{kind: 'classics', id, demo: true}` →
   `/learn/classics/<id>?stops=off`) opens the same game without questions and is credited the same way. Games of the
   collection are built by `scripts/build_classics.py`: from the champions' archive, or chosen ones from the game library
-  (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection.
+  (`--library <moves_hash>`) or a PGN file (`--pgn`) with stops found by the "Guess the move" selection. The collection
+  page `/learn/classics` shows the games by century (`CLASSIC_ERAS`, `eraOf`) as position cards with the position of each
+  game's first stop, from the side to move there (`firstStopPreview`, `content/classics/index.ts`, task 48.31).
+  The course page `/learn/course` draws every module as a card (`content/courseCards.ts`, task 48.31): the diagram of its
+  first step with a position (a lesson's first position, a basics section's first level, an endgame exercise's start
+  from the solver's side; a click opens that step) and a button to the first step not done yet - Start, Continue, or Go
+  through again for a done module; a topic without puzzles yet is skipped. Two cards stand in a row from a laptop width.
   Level exams — `level_exam.py`, diagnostics — `exam.py`.
   **Auto-credit:** `GET /learn/course-progress` (`src/services/course_progress.py`) collects what has been done against
   the standards (`lesson_progress` records, the `theme_progress` theme steps, `trainer_results` attempts, `exam_results`
@@ -623,8 +735,14 @@ For each section: what it does → files → where the data comes from → how i
   itself. Only modules without verifiable steps are marked manually.
 - **Personal coach:** the skill map (`skills.py`), the daily warm-up (`workout.py`, the reminder is a beat task at 16:00
   UTC), training programmes (`content/programs.ts`). There are no new tables: everything is computed from data already
-  collected.
-- **Tests.** `learn_progress`, `course_progress`, `exam`, `level_exams`, `skills`, `workout`; client —
+  collected. The skill map's endgame total is counted from the client's content (`endgame_steps`: every endgame trainer
+  exercise and every school lesson whose id starts with `endgame-`), not written by hand. An exercise's progress record
+  is the lesson `endgame-<id>`, or its own `progress` from `endgames.json` where that id is a school lesson's (task
+  39.175: four exercises shared a lesson's record, so a passed lesson marked the exercise passed and a course module
+  counted both steps as one); `tests/test_endgame_progress_ids.py` holds every exercise's record apart from every
+  lesson's, and migration `e4b9c2d7a1f6` copied the completed shared records to the exercises' own.
+- **Tests.** `learn_progress`, `course_progress`, `exam`, `level_exams`, `skills`, `endgame_progress_ids`, `workout`,
+  `integration/test_endgame_progress_split_pg`; client —
   `courseProgress.test.ts`, `SupercoursePage.test.tsx`; browser — `e2e/course-library.e2e.ts`.
 
 ### 4.11. Openings
@@ -635,10 +753,16 @@ For each section: what it does → files → where the data comes from → how i
   **The explorer** (`opening_explorer.py`) — moves from a position with statistics and masters' games: the archive and
   the public library collections; a duplicate (the same surnames and year) is shown once — as a library game. A library
   example carries its structure and theme marks (27.5); the client links them to `/library?structure=` / `?theme=`.
+  **What people play** (tasks 54.6 and 54.7 for Chess960, stage 1 - measured, not shown yet): `people_stats.py` holds the rules of an
+  aggregate "position → move → games by rating band and speed, and their results" over the Lichess open database (CC0),
+  never storing raw games; `scripts/measure_people_stats.py` streams the head of one monthly dump and reports the speed
+  and the size at several depths and prunings, or with `--build` counts it exactly into one file sorted by position
+  through sorted runs on disk (`people_stats_store.py`) (figures: `docs/RESEARCH.md`, "What people play: one month measured").
+  Building it for all games waits for the owner (decisions, section 27).
 - **The repertoire** (`repertoire.py`, `repertoire_drill.py`, `repertoire_deviations.py`, `repertoire_starters.py`):
   one's own lines as a graph of positions, scheduled repetition by SM-2, playing against the repertoire, review of
   deviations in a played game.
-- **Tests.** `opening_explorer`, `explorer_library`, `position_index`, `repertoire`, `repertoire_drill`,
+- **Tests.** `opening_explorer`, `explorer_library`, `people_stats`, `people_stats_store`, `position_index`, `repertoire`, `repertoire_drill`,
   `repertoire_deviations`, `repertoire_advanced`.
 
 ### 4.12. Archive, library, viewing, import
@@ -709,6 +833,16 @@ For each section: what it does → files → where the data comes from → how i
   20). A decision on a text also closes the other open reports about it, stamped with the same time, and an overturn
   overturns them with it (task 39.166). The statement carries the moderator's note; setting or removing the fair-play mark sends `fair_play_flag` with
   the note; a player files at most 20 reports a day (`too_many_reports`, task 36.5).
+- **Top boards and a player's games** (task 48.34, `arena_live.py`; routes `GET /arenas/{id}/boards` and
+  `GET /arenas/{id}/players/{username}`, client `arena/ArenaTopBoards.tsx` and `arena/ArenaPlayerCard.tsx`): under the
+  chat of a running arena, the `TOP_BOARDS` games in progress whose players stand highest (by the better score, then the
+  sum), each with its position, last move and both clocks read from the live game state in Redis; the page reads them
+  every 3 s over HTTP (a WebSocket watches one game per user; its own request limit `RATE_LIMIT_ARENA_BOARDS`, so a
+  class of guests on one address does not use up the arenas section; the database reads end before Redis is read), shows
+  only the latest answer and hides the boards after `BOARDS_FAILURES_TO_HIDE` failed reads; a click spectates on the main board. A click on a
+  name in the table opens that player's games in the arena: opponent, colour, outcome, points, berserk. Kid mode: a game
+  with a child hidden from the viewer, or with a player the viewer blocked or who blocked them, is not among the boards;
+  the card of a hidden child is `arena_player_not_found`, and a hidden child as an opponent is masked like a table row.
 - **Tournament chat** (`arena_chat.py`, routes `GET`/`POST /arenas/{id}/chat`, client `arena/ArenaChat.tsx`): one
   conversation per arena (divisions share the root's), a Redis stream `arena_chat:{root}` of the last 100 lines for two
   days after the last one; the stream entry id is the line id and the poll cursor, so a late line is never skipped.
@@ -733,6 +867,21 @@ For each section: what it does → files → where the data comes from → how i
   password), and a link by the address is made under the player's row; taking the address back is what closes an
   intruder's Google for good. Off while
   `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET` are empty (`/beta/config` says `google_sign_in`).
+- **Sign-in with Lichess** (task 55.2; `lichess_oauth.py`, the part shared with Google `oauth_flow.py`, the same routes
+  and table, `/auth/oauth/{provider}/...`; client the same files plus the "Continue with Lichess" button in
+  `AuthModal.tsx`; mini-spec - `docs/RESEARCH.md`, "Sign-in with Lichess: mini-spec"). OAuth2 code flow with PKCE and
+  no scope: the token gives the Lichess `id` (the identity's subject) and is revoked at once, never stored. A known
+  identity signs in; otherwise the same sign-up form (no e-mail). There is no link by e-mail: the signed-in owner links
+  Lichess from the settings (`POST /auth/oauth/lichess/link`, after the password or a child's guardian code -
+  `account.check_account_owner`, so a stolen session cannot add a way in), and the callback links under the player's
+  row only while `token_version` is unchanged. Unlinking counts the other ways in under the same row lock. One Lichess account per player (unique keys); unlinking keeps another way in (a
+  confirmed address or another provider); a change of the sign-in secrets unlinks every provider. A 429 pauses the
+  start for a minute (`oauth_busy`). Off until `LICHESS_OAUTH_ENABLED` (`/beta/config` says `lichess_sign_in`).
+  A new Lichess account turns on the daily import of the player's Lichess games with the confirmed user name (task 55.3,
+  `game_import_schedule.subscribe_verified`, in a savepoint); a link does not (an existing account's own choice, and a
+  link returns after every password change). The owner's funnel by sign-up method (task 55.4): `oauth_flow.link`
+  writes `signed_up_google` / `signed_up_lichess` into `product_events`; `product_metrics.build_report` and
+  `scripts/product_metrics.py` count per method the sign-ups, those who played or solved, and the day-7 returns.
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
@@ -749,7 +898,11 @@ For each section: what it does → files → where the data comes from → how i
   Kid mode turned on for a student already in clubs puts every membership back on the guardian's consent, whoever the
   coach (task 39.165: `clubs.hold_for_kid_mode`, in the switch's transaction; a join at that moment reads kid mode under
   the player's row lock). The letters go to the address the switch left, or, when a guardian code set with it forgot that
-  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`). **The table for the club's own website** (task 41.34,
+  address, once the guardian confirms their own (`clubs.ask_guardian_for_pending`, also called by `/account/email/verify`).
+  The player's list shows the waiting memberships apart (`GET /clubs` `pending`, task 39.173), and
+  `POST /clubs/{id}/rejoin` acts on the player's own one: in kid mode a new letter, whoever the coach; with kid mode off
+  the membership becomes real. It never adds a membership. The join locks the membership row after the player's row,
+  so a parallel withdrawal waits instead of failing it. **The table for the club's own website** (task 41.34,
   `club_table.py`): the coach makes a key (`clubs.table_key_hash` keeps only its SHA-256; shown once, replace/revoke), the
   site asks `GET /api/v1/public/clubs/{club_id}/table` with `X-Club-Key` and gets names, the four ratings and the games
   and W/D/L of 30 days; a child is in it only with `club_members.table_consent_at` - the guardian's e-mailed link
@@ -830,11 +983,19 @@ For each section: what it does → files → where the data comes from → how i
   events.
 - **New releases** (`frontend/src/services/releaseCheck.ts`, `staleBundle.ts`): an open tab checks whether index.html names
   a newer entry script (tab shown again, every 10 min) and reloads quietly outside a live game; a lazily loaded part
-  removed by a release reloads the page once (task 41.31, 41.35). Windows loaded on demand (sign-in, Google sign-up, new
+  removed by a release reloads the page once (task 41.31, 41.35) - but only when the page needs it now: a page, a window
+  or an optional block (through their boundaries), the chosen or starting language, the site skins' styles
+  (`reloadIfStaleChunk`), or a failed import nobody handled. A chunk fetched ahead of need (the sign-in window for a
+  guest, the celebration, the after-game cards) only logs its failure, and Vite's own `vite:preloadError` is left to the
+  caller, so an import never resolves with no module (task 39.176). Windows loaded on demand (sign-in, Google sign-up, new
   terms, problem report, and the tournament celebration on the board, which `TournamentGameBar` fetches as soon as it
   shows) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
   is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a
-  caught error through `services/renderErrors.ts`.
+  caught error through `services/renderErrors.ts`. An optional block in a chunk of its own (the "Club coach" cards of the
+  game result, which the board fetches as a game starts; the board's X-ray layer, `xray/lazyXrayOverlay.ts`, fetched as
+  soon as an X-ray mode is on) is `components/ui/lazyOptional.tsx`: a chunk that fails to
+  download leaves nothing in its place - as when the block's own request fails - and is reported the same way; an error
+  in the block's code goes up to the page's boundary.
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
   browser's automatic translation replaces text nodes React still holds; the guard keeps `insertBefore` /
   `removeChild` from throwing on such nodes, so a translated page keeps working instead of going blank (task 41.22).
@@ -1000,7 +1161,14 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   the real page (`chessboard/hooks/useBoardHeightFit.ts`): the board and the controls under it never need scrolling; the
   side the player sets (slider, stretching by the corner, the saved side) is `chessboard/hooks/useBoardSize.ts`, and the
   bot catalog with the bots' memory of the player is `chessboard/hooks/useBotDirectory.ts` (task 48.13); the
-  layout e2e checks it (`board-cut`). Accessibility (26.3): squares are buttons with a
+  layout e2e checks it (`board-cut`). Within that room every board, the position diagrams too, lays out the largest grid
+  of squares of whole device pixels of the player's screen (`ui/boardGeometry.ts`, the ratio from
+  `hooks/useDevicePixelRatio.ts`): a board whose width comes from its column measures it (`hooks/useBoardRoom.ts`), and
+  the game page and the viewer round down the side they compute; a frame is drawn outside the squares
+  (`framedSquaresStyle`), so no rounding of a border reaches them. A side the page decides alone is a fraction of a
+  device pixel a square (107.5 on a full HD screen), which the browser paints a pixel apart - some ranks a pixel taller
+  than others (owner, 25.12.2026); `e2e/diagram-pixels.e2e.ts` checks the squares of the game, lesson and catalogue boards at 100-175 %, and the UI
+  stand (`frontend/scripts/ui-stand.mjs`) shoots at the real screen scale and lists each board's squares. Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
   the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys
@@ -1016,7 +1184,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `ladder.ts`, Fischer random chess — `chess960.ts`, exams — `exam.ts`); shared rules without the network also live
   here: the game date `gameDates.ts`, move numbering `moveNumbers.ts`; board keyboard —
   `chessboard/hooks/useBoardKeyboard.ts` (the main board and the puzzle boards), game chat — `chessboard/gameChat.ts`
-  (the main board and the 960 game); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
+  (the main board); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
   `content/` — educational content; `trainers/` — trainer logic.
 - `i18n/` — the message catalogs, the translation functions and the one date and number formatter (`format.ts`); a link
   may ask for a language (`?lang=uk`), and the tab title follows the page and the language
@@ -1029,7 +1197,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `tests/test_spa_routes.py`) and 404 with the app's "not found" page to the rest. `/sitemap.xml` is built by the API
   (`src/services/sitemap.py`, `src/api/sitemap.py`): the public pages, the mate course and the client's content files
   (classic games, endgame exercises, lessons - copied into the API image) in both languages, `lastmod` from the
-  content file's time; `robots.txt` names it.
+  content file's time; `robots.txt` names it. The content readers are shared with the skill map
+  (`src/services/client_content.py`).
 
 ## 7. Rules that must not be broken, and how they are checked
 
@@ -1076,9 +1245,9 @@ components is the `/design` page (it is not in the menu).
 |---|---|
 | `Page` + `PageHeader` | Every page. Width: `narrow` — reading and lists (school, rules), `default` — pages with panels (puzzles, tournaments), `wide` — a board with panels (game hall, review). |
 | `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). `beside` puts a slot right next to the heading, read with it: the section's progress bar. |
-| `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `media` a picture stands on the left of the text (a position diagram). |
-| `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. |
-| `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. |
+| `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. With `onClick` it stays a block and its title is the button, whose area stretches over the card and whose keyboard focus rings the card (task 39.183: a button wrapping the card held blocks, took the card's heading out of the page's outline and read the whole card as its name). With `media` a picture stands on the left of the text (a position diagram). `compactOnPhone`: on a phone, no icon and three lines of the description, so section cards can stand two to a row (the trainers list). `headingLevel={2}` for a page's main card right under the page title. |
+| `MiniDiagram` | A position without interaction, on the player's board theme and pieces: attachment cards, simul boards, the Watch page, position cards. `orientation="black"` turns it to Black's side; an invalid FEN draws nothing. Every square spans the same whole number of device pixels of the player's screen, and so does the frame (`ui/boardGeometry.ts`, `hooks/useDevicePixelRatio.ts`): at a fractional size the browser paints neighbouring squares a pixel apart. A trainer's board may pass `kingless` (a well-formed placement without kings is drawn) and the squares its own board marks (`highlights`, `dots`, `stars`), drawn with the boards' own marks under the pieces (`ui/squareMarks.ts`, shared with `PuzzleBoard` and the coordinate board). `DiagramSlot` holds a diagram's exact place without a position. |
+| `PositionCard` | An exercise of the learning sections (owner request of 24.12.2026): a `Card` with the diagram on the left, the title, the task (from a tablet up) and a bottom row with the status badge and the action label drawn as a button. The whole card is one link. Without a position it shows an `emblem` in the diagram's place, or that place empty while the position loads. `PositionMedia` is that diagram place alone, for a card that is not a link (the puzzle page's mode cards). |
 | `Button`, `ButtonLink` | Actions. `primary` — **one** main action per screen; `secondary` — ordinary ones; `ghost` — secondary ones; `danger` — irreversible ones. |
 | `SegmentedControl` | Modes and filters in a single row instead of a scatter of identical buttons. |
 | `Badge` | State: `success` — completed, `accent` — current/new, `danger` — closed/error, `neutral` — reference. |
@@ -1105,6 +1274,7 @@ components is the `/design` page (it is not in the menu).
 2. Puzzles (done): before the start — cards of all modes in the groups "Solve / Train / Your own games" with a
    description, the selected one is `hero` with a "Start" button; with a puzzle open — the same groups as
    `SegmentedControl` tabs; the rating chart has labeled axes. Groups and icons — `components/puzzles/puzzleModes.ts`.
+   Since task 48.31 (step 8) each card shows a position its mode serves or its emblem, and names its action.
 3. School and tournaments (done): school — the "Big course" `hero`, courses and trainers — `CardGrid` (the
    `SCHOOL_CARDS` list in `LearnPage.tsx`), a lesson course has a `ProgressBar`; tournaments — `PageHeader`, the
    "Arenas" and "Time machine" cards, "My tournaments" with a `Badge` of place or status and an `EmptyState`.

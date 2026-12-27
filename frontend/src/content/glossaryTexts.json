@@ -1,0 +1,122 @@
+{
+  "check": {
+    "name": {
+      "en": "Check",
+      "uk": "Шах"
+    },
+    "text": {
+      "en": "Check is an attack on the king. The side in check must answer it at once: move the king, capture the checking piece or put a piece in between. A move that leaves your own king in check is not allowed.",
+      "uk": "Шах — напад на короля. Сторона під шахом мусить відповісти негайно: відвести короля, побити фігуру, що дає шах, або закритися від нього. Хід, після якого ваш король лишається під шахом, заборонений."
+    }
+  },
+  "checkmate": {
+    "name": {
+      "en": "Checkmate",
+      "uk": "Мат"
+    },
+    "text": {
+      "en": "Checkmate is a check with no way out: the king cannot step away, the checking piece cannot be captured and the line cannot be blocked. It ends the game, and the side that gives it wins.",
+      "uk": "Мат — шах, від якого немає порятунку: король не може відійти, фігуру, що дає шах, не можна побити, а лінію — закрити. Мат закінчує партію перемогою того, хто його дав."
+    }
+  },
+  "stalemate": {
+    "name": {
+      "en": "Stalemate",
+      "uk": "Пат"
+    },
+    "text": {
+      "en": "Stalemate is a position where the side to move is not in check but has no legal move. The game ends at once in a draw. When winning, leave the enemy king a square to go to; when losing, look for a stalemate to save the game.",
+      "uk": "Пат — позиція, у якій стороні, що ходить, не оголошено шаху, але й жодного можливого ходу в неї немає. Партія одразу закінчується нічиєю. Коли виграєте, лишайте королю суперника вільне поле; коли програєте — шукайте пат, щоб урятуватися."
+    }
+  },
+  "castling": {
+    "name": {
+      "en": "Castling",
+      "uk": "Рокіровка"
+    },
+    "text": {
+      "en": "Castling moves the king and a rook in one go: the king steps two squares towards the rook, and the rook jumps over it to the square next to it. It is allowed only if neither piece has moved yet, the squares between them are empty, and the king is not in check and does not pass over or land on an attacked square.",
+      "uk": "Рокіровка — хід королем і турою разом: король переходить на два поля в бік тури, а тура перестрибує через нього на сусіднє поле. Вона можлива, лише якщо ні король, ні тура ще не ходили, поля між ними вільні, а король не під шахом і не проходить через побите поле й не стає на нього."
+    }
+  },
+  "en_passant": {
+    "name": {
+      "en": "En passant",
+      "uk": "Взяття на проході"
+    },
+    "text": {
+      "en": "En passant is a special pawn capture. When a pawn moves two squares from its starting square and lands beside an enemy pawn, that pawn may capture it as if it had moved only one square. The capture is allowed only on the very next move.",
+      "uk": "Взяття на проході — особливе взяття пішаком. Коли пішак із початкового поля йде на два поля й стає поруч із пішаком суперника, той може побити його так, ніби він пройшов лише одне поле. Таке взяття можливе тільки одразу, наступним ходом."
+    }
+  },
+  "passed_pawn": {
+    "name": {
+      "en": "Passed pawn",
+      "uk": "Прохідний пішак"
+    },
+    "text": {
+      "en": "A passed pawn has no enemy pawns in front of it, on its own file or on the files next to it, so no pawn can stop it on the way to promotion. Push your passed pawn with the support of your pieces, and blockade a passed pawn of the opponent, best of all with a knight or the king.",
+      "uk": "Прохідний пішак — пішак, перед яким ні на його вертикалі, ні на сусідніх немає пішаків суперника, тож жоден пішак не зупинить його на шляху до перетворення. Просувайте свого прохідного під захистом фігур, а прохідного суперника блокуйте — найкраще конем або королем."
+    }
+  },
+  "doubled_pawns": {
+    "name": {
+      "en": "Doubled pawns",
+      "uk": "Здвоєні пішаки"
+    },
+    "text": {
+      "en": "Doubled pawns are two pawns of one colour on the same file, usually after a capture. They cannot defend each other and are easier to blockade, but the capture that made them often opens a file for your rooks. Whether they are a weakness depends on the position.",
+      "uk": "Здвоєні пішаки — два пішаки одного кольору на одній вертикалі, зазвичай після взяття. Вони не можуть захистити один одного й легше блокуються, зате взяття, що їх утворило, часто відкриває лінію для тур. Чи це слабкість — залежить від позиції."
+    }
+  },
+  "fianchetto": {
+    "name": {
+      "en": "Fianchetto",
+      "uk": "Фіанкето"
+    },
+    "text": {
+      "en": "A fianchetto develops a bishop to the long diagonal: the pawn in front of the knight moves one square, and the bishop goes to g2 or b2 (g7 or b7 for Black). From there it aims across the whole board and guards the king after castling on that side.",
+      "uk": "Фіанкето — розвиток слона на велику діагональ: пішак перед конем просувається на одне поле, а слон стає на g2 чи b2 (у чорних — на g7 чи b7). Звідти слон б’є через усю дошку й прикриває короля після рокіровки в той бік."
+    }
+  },
+  "tempo": {
+    "name": {
+      "en": "Tempo",
+      "uk": "Темп"
+    },
+    "text": {
+      "en": "A tempo is one move counted as a unit of time. You gain a tempo with a useful move the opponent has to answer, such as developing a piece with an attack on the queen. In the opening and in pawn races, a single tempo can decide the game.",
+      "uk": "Темп — один хід як одиниця часу. Темп виграє корисний хід, на який суперник мусить відповісти, наприклад розвиток фігури з нападом на ферзя. У дебюті й у пішакових перегонах один темп може вирішити партію."
+    }
+  },
+  "exchange": {
+    "name": {
+      "en": "The exchange",
+      "uk": "Якість"
+    },
+    "text": {
+      "en": "The exchange is the difference in value between a rook and a minor piece, a bishop or a knight. To win the exchange is to take a rook for a minor piece. Sometimes a player gives the exchange on purpose, for an attack or a lasting positional gain.",
+      "uk": "Якість — різниця в цінності між турою й легкою фігурою, слоном чи конем. Виграти якість — взяти туру за легку фігуру. Іноді якість віддають навмисно — заради атаки чи тривалої позиційної переваги."
+    }
+  },
+  "promotion": {
+    "name": {
+      "en": "Promotion",
+      "uk": "Перетворення"
+    },
+    "text": {
+      "en": "A pawn that reaches the last rank is promoted: it is replaced at once by a queen, a rook, a bishop or a knight of its own colour, as the player chooses. Most often it becomes a queen; a weaker piece is chosen when a queen would give stalemate or a knight gives a decisive check.",
+      "uk": "Пішак, що дійшов до останньої горизонталі, перетворюється: його одразу замінюють ферзем, турою, слоном чи конем свого кольору — на вибір гравця. Найчастіше обирають ферзя; слабшу фігуру — коли ферзь дав би пат або коли кінь оголошує вирішальний шах."
+    }
+  },
+  "blockade": {
+    "name": {
+      "en": "Blockade",
+      "uk": "Блокада"
+    },
+    "text": {
+      "en": "A blockade is a piece standing on the square in front of an enemy pawn, most often a passed or isolated one, so that the pawn cannot advance. The knight is the best blockader: it keeps working from that square, while a queen there is easily driven away.",
+      "uk": "Блокада — фігура на полі перед пішаком суперника, найчастіше прохідним чи ізольованим, яка не дає йому просунутися. Найкращий блокувальник — кінь: з цього поля він і далі діє, а ферзя там легко прогнати."
+    }
+  }
+}
