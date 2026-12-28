@@ -568,10 +568,11 @@ async def test_bots_stay_free_for_people_when_a_person_is_already_playing_a_bot(
     games = (await db_session.execute(select(ArenaGame))).scalars().all()
     assert sorted(game.arena_id for game in games) == sorted([running.id, second.id])
     assert await db_session.scalar(select(func.count()).select_from(ActiveGamePlayer)) == 4
-    third = await _another_arena(db_session, minutes=2)
-    await runner.tick(mono=1_020.0)                     # under the conference's cap of 2, but only 2 bots free
+    await _another_arena(db_session, minutes=2)
+    await runner.tick(mono=1_020.0)                     # under the conference's cap of 2, but only 2 bots would stay free
     await runner.settle()
-    assert await db_session.scalar(select(func.count()).select_from(ArenaGame).where(ArenaGame.arena_id == third.id)) == 0
+    # No new game anywhere - not in the new arena, nor in the person's arena, which has had no bot-vs-bot game yet.
+    assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 2
 
 
 async def test_the_switch_stops_new_pairs(db_session, runner, running, no_celery_publish):
