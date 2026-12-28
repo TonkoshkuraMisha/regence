@@ -118,3 +118,36 @@ async def test_another_database_error_in_the_backfill_is_raised(db_session, monk
     with pytest.raises(DBAPIError):
         await backfill_theme_ratings(db_session)
 
+
+
+async def _section_of_first_theme(db_session) -> tuple[str, list[str]]:
+    from src.services.themes import THEMES, THEMES_BY_CODE
+
+    theme = await db_session.scalar(select(PuzzleTheme.theme).where(PuzzleTheme.theme.in_(THEMES_BY_CODE))
+                                    .order_by(PuzzleTheme.puzzle_id).limit(1))
+    section = THEMES_BY_CODE[theme].section
+    return section, [t.code for t in THEMES if t.section == section]
+
+
+async def test_a_mixed_training_pick_reads_the_rating_window_from_the_copy(db_session):
+    """Task 54.2: the mixed selection by section filters the band on puzzle_themes.rating (one index range per theme).
+    Every copy but one puzzle's is moved far away: the windowed pick finds only that puzzle."""
+    await import_rows(db_session, ROWS)
+    section, codes = await _section_of_first_theme(db_session)
+    near = await db_session.scalar(select(PuzzleTheme.puzzle_id).where(PuzzleTheme.theme.in_(codes)).limit(1))
+    await db_session.execute(update(PuzzleTheme).where(PuzzleTheme.puzzle_id != near).values(rating=9000))
+    await db_session.execute(update(PuzzleTheme).where(PuzzleTheme.puzzle_id == near).values(rating=1500))
+    await db_session.commit()
+    guest = puzzles.Guest("g", puzzle_rating=1500)
+    for _ in range(5):
+        puzzle, stage = await puzzles.pick_training(db_session, guest, section=section)
+        assert (puzzle.id, stage) == (near, None)
+
+
+async def test_a_mixed_training_pick_reaches_rows_not_filled_yet(db_session):
+    await import_rows(db_session, ROWS)
+    section, codes = await _section_of_first_theme(db_session)
+    await db_session.execute(update(PuzzleTheme).values(rating=None))
+    await db_session.commit()
+    puzzle, _ = await puzzles.pick_training(db_session, puzzles.Guest("g"), section=section)
+    assert set(codes) & set(await db_session.scalars(select(PuzzleTheme.theme).where(PuzzleTheme.puzzle_id == puzzle.id)))
