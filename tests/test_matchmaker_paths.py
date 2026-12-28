@@ -730,23 +730,23 @@ CLASSICAL = (1_800_000, 0)    # the second tab's, published at the same moment
 
 async def _two_tabs_publish_at_once(player, monkeypatch, db_session) -> None:
     """Task 39.220: one player's two tabs publish different challenges at the same moment. join_queue's writes are
-    separate steps; the first tab's entry is held back until the second tab has written its own, so both have removed the
-    old challenge before either entry exists, and the first tab's row, written last, wins - a ghost in the second queue."""
-    real_zadd = matchmaker.redis.zadd
-    second_listed = asyncio.Event()
+    separate steps; the first tab's row is held back until the second tab has written its own, so both have removed the
+    old challenge before either row exists, and the first tab's row, written last, wins - a ghost in the second queue."""
+    real_hset = matchmaker.redis.hset
+    second_written = asyncio.Event()
 
-    async def zadd(name, mapping, *args, **kwargs):
-        if name == mm_module._queue_name(*BULLET, True):
-            await second_listed.wait()
-        result = await real_zadd(name, mapping, *args, **kwargs)
-        if name == mm_module._queue_name(*CLASSICAL, True):
-            second_listed.set()
+    async def hset(name, *args, mapping=None, **kwargs):
+        if mapping and mapping.get("base_time_ms") == str(BULLET[0]):
+            await second_written.wait()
+        result = await real_hset(name, *args, mapping=mapping, **kwargs)
+        if mapping and mapping.get("base_time_ms") == str(CLASSICAL[0]):
+            second_written.set()
         return result
 
-    monkeypatch.setattr(matchmaker.redis, "zadd", zadd)
+    monkeypatch.setattr(matchmaker.redis, "hset", hset)
     await asyncio.gather(matchmaker.join_queue(player.id, "tabs", 1500, *BULLET, db=db_session),
                          matchmaker.join_queue(player.id, "tabs", 1500, *CLASSICAL, db=db_session))
-    monkeypatch.setattr(matchmaker.redis, "zadd", real_zadd)
+    monkeypatch.setattr(matchmaker.redis, "hset", real_hset)
 
 
 async def test_two_tabs_leave_a_ghost_that_auto_match_does_not_take(db_session, monkeypatch):
@@ -819,3 +819,46 @@ async def test_an_entry_whose_row_names_its_own_queue_is_never_dropped():
                                                             "base_time_ms": str(CLASSICAL[0]), "increment_ms": "0"})
     await matchmaker._drop_stray_entry(queue, 906)
     assert await matchmaker.redis.zrange(queue, 0, -1) == ["906"]
+
+
+async def test_auto_match_does_not_even_try_a_ghost(monkeypatch):
+    """The candidate list itself leaves the ghost out (task 39.220), not only the re-check under the reservations: a
+    ghost in a busy lobby would cost a reservation round per join."""
+    tried: list[int] = []
+
+    async def taken(cand_id, *args, **kwargs):
+        tried.append(cand_id)
+        raise MatchmakingError("challenge_gone")
+
+    monkeypatch.setattr(matchmaker, "accept_challenge", taken)
+    queue = mm_module._queue_name(*CLASSICAL, True)
+    for uid, base in ((907, BULLET[0]), (908, CLASSICAL[0])):
+        await matchmaker.redis.zadd(queue, {str(uid): 1500})
+        await matchmaker.redis.hset(f"queue:prefs:{uid}", mapping={"user_id": str(uid), "rating": "1500",
+                                                                  "base_time_ms": str(base), "increment_ms": "0"})
+    assert await matchmaker._accept_a_waiting_challenge(1, 1500, (1300, 1700), queue, None) is None
+    assert tried == [908]
+
+
+async def test_a_republish_landing_inside_the_drop_of_its_old_ghost_stays_listed(db_session, monkeypatch):
+    """Opus review of 39.220: the prune, holding a sighting of the player's ghost in a queue, re-reads the row while the
+    player publishes into that very queue - after leave_queue removed the old row, before the new one. join_queue writes
+    the row before the entry, so the drop that read no row finds no entry to remove, and the new challenge is listed."""
+    (player,) = await _users(db_session, 1500)
+    queue = mm_module._queue_name(*CLASSICAL, True)
+    await matchmaker.redis.zadd(queue, {str(player.id): 1500})                       # the ghost: entry here, row elsewhere
+    await matchmaker.redis.hset(f"queue:prefs:{player.id}", mapping={
+        "user_id": str(player.id), "rating": "1500", "base_time_ms": str(BULLET[0]), "increment_ms": "0"})
+    real_hset = matchmaker.redis.hset
+
+    async def hset_after_a_drop(name, *args, **kwargs):
+        if name == f"queue:prefs:{player.id}":
+            await matchmaker._drop_stray_entry(queue, player.id)                      # the row is gone: a stray entry
+        return await real_hset(name, *args, **kwargs)
+
+    monkeypatch.setattr(matchmaker.redis, "hset", hset_after_a_drop)
+    await matchmaker.join_queue(player.id, "again", 1500, *CLASSICAL, db=db_session)
+    monkeypatch.setattr(matchmaker.redis, "hset", real_hset)
+    assert await matchmaker.redis.zrange(queue, 0, -1) == [str(player.id)]
+    assert [p["user_id"] for p in await matchmaker.get_queue_players()] == [player.id]
+

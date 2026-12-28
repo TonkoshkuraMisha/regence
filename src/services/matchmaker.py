@@ -503,10 +503,9 @@ class Matchmaker:
             raise MatchmakingError("self_in_game")
         await self.leave_queue(uid)
         await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
-        # The challenge first, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that
-        # lands between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
-        await self.redis.zadd(queue_name, {str(uid): rating})
-        await self.redis.sadd("active_queues", queue_name)
+        # The row first, then the queue entry (Opus review of 39.220): the leader's prune drops an entry whose row is
+        # missing or names another queue under WATCH on that row, so it never sees this entry before its row - a drop
+        # that read the old or no row either aborts on this write or ran before the entry existed.
         await self.redis.hset(f"queue:prefs:{uid}", mapping={
             "user_id": str(uid),
             "username": str(username),
@@ -520,6 +519,10 @@ class Matchmaker:
             # When the challenge was published: its rating window widens with the wait (task 35.14).
             "published_at": str(self.clock()),
         })
+        # The challenge, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that lands
+        # between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
+        await self.redis.zadd(queue_name, {str(uid): rating})
+        await self.redis.sadd("active_queues", queue_name)
         # A cancel that came between the mark's delete and these writes (the HTTP fallback while the socket joins) found
         # no challenge to take down; its mark says so - the challenge just published goes (task 39.206).
         if await self.redis.exists(_withdrawn_key(uid)):
@@ -604,7 +607,8 @@ class Matchmaker:
     async def prune_absent_challengers(self, is_online: Callable[[int], Awaitable[bool]]) -> list[int]:
         """
         Takes down the lobby challenges of players with no live connection anywhere (task 43.13, P2-02), and queue
-        entries left without a challenge row (_drop_entries_without_settings, task 39.206; not in the returned list): a
+        entries left without a challenge row or with another queue's row (_drop_entries_without_settings, tasks 39.206
+        and 39.220; not in the returned list): a
         challenge is removed when its player's last socket closes, but a worker that crashed ran no cleanup, and its
         players' challenges stayed in the lobby for good - an acceptor got a game against nobody. Run by the leader's pass
         (game_state._maybe_reconcile); presence goes stale PRESENCE_STALE_MS after a crash. Returns the removed players.
@@ -624,12 +628,12 @@ class Matchmaker:
         """
         Queue entries with no challenge row (task 39.206): a worker that died between join_queue's writes left a queue
         entry that the lobby skips and nothing removed. Also ghosts, entries whose row names another queue (task 39.220:
-        two tabs publishing at once). join_queue writes the entry before the row, so such an entry is only dropped when
-        the previous pass saw it so too - a publication in progress has finished by then (passes are
-        RECONCILE_INTERVAL_MS apart); the drop itself is under WATCH on the row, so a join that rewrites it meanwhile
-        keeps its entry. Sightings older than SIGHTING_MAX_AGE_S are forgotten (task
-        39.217): a process that lost the leader's pass and won it back hours later must not take its old sightings for
-        the previous pass, or an entry being published right now would be dropped.
+        two tabs publishing at once). Such an entry is only dropped when the previous pass saw it so too - a publication
+        or a leave in progress has finished by then (passes are RECONCILE_INTERVAL_MS apart). The drop itself re-reads
+        the row under WATCH, and join_queue writes the row before the entry, so a join publishing meanwhile either
+        aborts the drop with its row or adds its entry after the drop. Sightings older than SIGHTING_MAX_AGE_S are
+        forgotten (task 39.217): a process that lost the leader's pass and won it back hours later must not take its old
+        sightings for the previous pass, or an entry being published right now would be dropped.
         """
         now = self.clock()
         if now - self._sightings_at > SIGHTING_MAX_AGE_S:
@@ -649,7 +653,7 @@ class Matchmaker:
         """
         Removes a player's entry from a queue when their challenge row is still missing or still names another queue,
         atomically: WATCH on the row, so a join_queue that deletes or rewrites it between the read and the removal aborts
-        the removal and its fresh challenge stays listed.
+        the removal. A join's entry comes after its row, so an entry added after the read is never the one removed.
         """
         prefs_key = f"queue:prefs:{uid}"
         async with self.redis.pipeline(transaction=True) as pipe:
@@ -697,7 +701,7 @@ class Matchmaker:
                 if not prefs or not _prefs_rated(prefs):
                     await pipe.unwatch()
                     return False
-                queue_name = _queue_name(prefs.get("base_time_ms", 180000), prefs.get("increment_ms", 0), True)
+                queue_name = _prefs_queue(prefs)
                 pipe.multi()
                 pipe.zrem(queue_name, str(uid))
                 pipe.delete(key)
@@ -1340,8 +1344,7 @@ class Matchmaker:
             row = {"user_id": str(c_id), **{k: str(v) for k, v in prefs.items()}}
             if not await hset_if_absent(self.redis, f"queue:prefs:{c_id}", row):
                 return
-            base_ms, inc_ms = int(prefs.get("base_time_ms", 180000)), int(prefs.get("increment_ms", 0))
-            queue_name = _queue_name(base_ms, inc_ms, _prefs_rated(prefs))
+            queue_name = _prefs_queue(prefs)
             await self.redis.zadd(queue_name, {str(c_id): int(prefs.get("rating", 0))})
             await self.redis.sadd("active_queues", queue_name)
             # Write, then read (task 52.2): a cancel that landed after the check above found no row to remove, but its
