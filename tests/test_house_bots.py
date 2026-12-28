@@ -520,15 +520,16 @@ async def test_every_running_arena_of_a_conference_gets_its_bot_game(db_session,
     await runner.tick(mono=0.0)
     await runner.settle()
     games = (await db_session.execute(select(ArenaGame))).scalars().all()
-    assert sorted(game.arena_id for game in games) == sorted([running.id, second.id])[:house_bots.MAX_BOT_GAMES_PER_CONFERENCE]
+    # The two 1+0 arenas: as many bot games (none), so the quickest controls go first, the 3+2 of `running` waits.
+    assert sorted(game.arena_id for game in games) == sorted([second.id, third.id])[:house_bots.MAX_BOT_GAMES_PER_CONFERENCE]
     assert len({game.arena_id for game in games}) == len(games) == house_bots.MAX_BOT_GAMES_PER_CONFERENCE  # one an arena
     bots = set(runner.bots)
     assert all(game.white_id in bots and game.black_id in bots for game in games)
     playing = await db_session.scalar(select(func.count()).select_from(ActiveGamePlayer))
     assert playing == 4 and len(runner.bots) - playing >= house_bots.BOTS_KEPT_FOR_PEOPLE   # two stay free for people
-    await runner.tick(mono=5.0)                        # the conference's cap: the third arena waits its turn
+    await runner.tick(mono=5.0)                        # the conference's cap: the 3+2 waits its turn
     await runner.settle()
-    assert await db_session.scalar(select(func.count()).select_from(ArenaGame).where(ArenaGame.arena_id == third.id)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(ArenaGame).where(ArenaGame.arena_id == running.id)) == 0
 
 
 async def test_the_arena_with_the_fewest_bot_games_takes_the_next_pair(db_session, runner, running, no_celery_publish,
@@ -548,6 +549,21 @@ async def test_the_arena_with_the_fewest_bot_games_takes_the_next_pair(db_sessio
     await runner.settle()
     newest = (await db_session.execute(select(ArenaGame).order_by(ArenaGame.id.desc()))).scalars().first()
     assert newest.id != first.id and newest.arena_id == second.id
+
+
+async def test_among_arenas_with_as_many_bot_games_the_quickest_control_goes_first(db_session, runner, running,
+                                                                                    no_celery_publish, monkeypatch):
+    """
+    Owner, 28.12.2026: three arenas started together and the 1+0 stayed empty - the 5+3 and the 5+0 took the games by
+    their lower ids. Among equals the quickest control goes first (its game frees the bots soonest).
+    """
+    monkeypatch.setattr(house_bots, "MAX_BOT_GAMES_PER_CONFERENCE", 1)
+    bullet = await _another_arena(db_session)            # 1+0, a higher id than the 3+2 of `running`
+    assert bullet.id > running.id
+    await runner.tick(mono=0.0)
+    await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalars().one()
+    assert game.arena_id == bullet.id
 
 
 async def test_bots_stay_free_for_people_when_a_person_is_already_playing_a_bot(db_session, runner, running,
@@ -762,7 +778,7 @@ async def test_a_refusal_in_one_arena_does_not_skip_the_next_arenas(db_session, 
 
     await runner.tick(mono=0.0)
 
-    assert stepped == [first_id, second_id]
+    assert stepped == [second_id, first_id]           # both stepped; the 1+0 first (the quickest control, 28.12)
     assert failures == []
 
 
