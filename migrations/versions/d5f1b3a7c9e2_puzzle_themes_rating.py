@@ -23,7 +23,10 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column('puzzle_themes', sa.Column('rating', sa.Integer(), nullable=True))
+    # The autocommit block below commits this column before the build, and alembic stamps the revision only after
+    # upgrade() returns: a build that fails (CONCURRENTLY waits for older snapshots under the migration's lock_timeout)
+    # leaves the column without the stamp, so the next attempt of the migrate loop must not fail on it.
+    op.add_column('puzzle_themes', sa.Column('rating', sa.Integer(), nullable=True), if_not_exists=True)
     # As 06e21628ab3d: outside the migration's transaction, an INVALID index of a failed build dropped first.
     with op.get_context().autocommit_block():
         op.drop_index('ix_puzzle_themes_pick', table_name='puzzle_themes', if_exists=True, postgresql_concurrently=True)

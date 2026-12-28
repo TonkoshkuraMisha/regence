@@ -177,7 +177,8 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `frontend/src/i18n/messages/{en,uk}.ts` | All interface texts in two languages (en, uk); English is in the first bundle, every other catalog is a chunk loaded for its language (`CATALOG_LOADERS`, task 36.13) | by hand; keys are checked by a test |
 
 Puzzles are loaded into the database by the one-off `puzzles` service at every deployment, after `migrate`
-(`scripts/import_puzzles.py`); nothing waits for it, so a failed import never keeps the site down (task 45.20). The
+(`scripts/import_puzzles.py`; it also fills the rating copied into `puzzle_themes` for older rows, task 54.2 b); nothing
+waits for it, so a failed import never keeps the site down (task 45.20). The
 owner's library games and the masters' archive are not part of the repository — they are loaded by scripts (`DEPLOY.md`,
 section 9).
 

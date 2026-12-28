@@ -52,18 +52,30 @@ def server_settings() -> dict[str, str]:
 # PostgreSQL's codes of a refusal by the session limits (task 43.6): lock_not_available (lock_timeout) and query_canceled
 # (statement_timeout). They mean "busy right now", not a broken request.
 BUSY_SQLSTATES = frozenset({"55P03", "57014"})
+# PostgreSQL's code of a statement refused to break a lock cycle (deadlock_detected).
+DEADLOCK_SQLSTATES = frozenset({"40P01"})
 
 
-def db_busy(exc: BaseException) -> bool:
-    """Whether a database error is a session limit's refusal (BUSY_SQLSTATES), looking through the wrapped driver errors."""
+def _sqlstate_in(exc: BaseException, codes: frozenset[str]) -> bool:
+    """Whether a database error carries one of these SQLSTATE codes, looking through the wrapped driver errors."""
     seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if (getattr(current, "sqlstate", None) or getattr(current, "pgcode", None)) in BUSY_SQLSTATES:
+        if (getattr(current, "sqlstate", None) or getattr(current, "pgcode", None)) in codes:
             return True
         current = getattr(current, "orig", None) or current.__cause__
     return False
+
+
+def db_busy(exc: BaseException) -> bool:
+    """Whether a database error is a session limit's refusal (BUSY_SQLSTATES), looking through the wrapped driver errors."""
+    return _sqlstate_in(exc, BUSY_SQLSTATES)
+
+
+def db_deadlock(exc: BaseException) -> bool:
+    """Whether PostgreSQL refused the statement to break a deadlock (DEADLOCK_SQLSTATES): rolled back, it may be retried."""
+    return _sqlstate_in(exc, DEADLOCK_SQLSTATES)
 
 
 # The engine - one per API process. pool_timeout - how long a request waits for a free connection (DB_POOL_TIMEOUT_S);

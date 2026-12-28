@@ -5,7 +5,9 @@ import and re-tagging write the copy with each row; the rows older than the colu
 puzzle_import.backfill_theme_ratings in the deploy's puzzles job; until then the windows skip them and only the last,
 unbounded, pick reaches them (puzzles.pick_puzzle).
 """
+import pytest
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import DBAPIError
 
 from src.models.puzzle import Puzzle, PuzzleTheme
 from src.services import puzzle_import, puzzles
@@ -62,3 +64,57 @@ async def test_rows_not_filled_yet_are_still_reached_by_the_unbounded_pick(db_se
     await db_session.commit()
     puzzle = await puzzles.pick_puzzle(db_session, puzzles.Guest("g"), theme=theme)
     assert theme in await db_session.scalars(select(PuzzleTheme.theme).where(PuzzleTheme.puzzle_id == puzzle.id))
+
+
+async def test_a_pick_by_theme_leaves_out_the_puzzles_solved_recently(db_session, monkeypatch):
+    await import_rows(db_session, ROWS)
+    theme = await db_session.scalar(select(PuzzleTheme.theme).group_by(PuzzleTheme.theme)
+                                    .having(func.count() >= 3).order_by(PuzzleTheme.theme).limit(1))
+    ids = list(await db_session.scalars(select(PuzzleTheme.puzzle_id).where(PuzzleTheme.theme == theme)))
+    fresh = ids[-1]
+
+    async def solved_all_but_one(db, solver):
+        return ids[:-1]
+
+    monkeypatch.setattr(puzzles, "_recent_ids", solved_all_but_one)
+    for _ in range(5):
+        assert (await puzzles.pick_puzzle(db_session, puzzles.Guest("g"), theme=theme)).id == fresh
+
+
+class _Deadlock(Exception):
+    sqlstate = "40P01"
+
+
+async def test_a_span_refused_by_a_deadlock_is_tried_again(db_session, monkeypatch):
+    await import_rows(db_session, ROWS)
+    await db_session.execute(update(PuzzleTheme).values(rating=None))
+    await db_session.commit()
+    monkeypatch.setattr(puzzle_import, "MARK_STALE_RETRY_S", 0)
+    real_execute = db_session.execute
+    refusals = [DBAPIError("UPDATE puzzle_themes", {}, _Deadlock())]
+
+    async def refused_once(statement, *args, **kwargs):
+        if refusals and statement.is_dml:
+            raise refusals.pop()
+        return await real_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", refused_once)
+    assert await backfill_theme_ratings(db_session) > 0 and not refusals
+    assert await _mismatched(db_session) == 0
+
+
+async def test_another_database_error_in_the_backfill_is_raised(db_session, monkeypatch):
+    await import_rows(db_session, ROWS)
+    await db_session.execute(update(PuzzleTheme).values(rating=None))
+    await db_session.commit()
+    real_execute = db_session.execute
+
+    async def broken(statement, *args, **kwargs):
+        if statement.is_dml:
+            raise DBAPIError("UPDATE puzzle_themes", {}, Exception("disk full"))
+        return await real_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", broken)
+    with pytest.raises(DBAPIError):
+        await backfill_theme_ratings(db_session)
+

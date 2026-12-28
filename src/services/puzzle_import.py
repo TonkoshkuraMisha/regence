@@ -43,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
 from src.core.types import JsonObject
-from src.db.session import db_busy
+from src.db.session import db_busy, db_deadlock
 from src.models.puzzle import Puzzle, PuzzleTheme
 from src.services import puzzle_stats, theme_detectors
 from src.services.mate_patterns import patterns_for_solution
@@ -245,6 +245,8 @@ async def backfill_theme_ratings(db: AsyncSession) -> int:
     BACKFILL_SPAN puzzle ids, one short transaction each, the next span found from the first unfilled row past the last
     one along the primary key - idempotent and resumable, an interrupted run simply goes on next time. Until it ends a
     pick by theme only reaches the filled rows within its rating windows (puzzles.pick_puzzle). Returns the rows filled.
+    A span refused by a lock (a hand-run --retag holding the same puzzles' theme rows: a lock timeout or 40P01) is rolled
+    back and tried again, as _mark_stale_waiting does, so the rest of the puzzles job still runs.
     """
     filled = 0
     last = 0
@@ -254,15 +256,30 @@ async def backfill_theme_ratings(db: AsyncSession) -> int:
         if start is None:
             break
         end = start + BACKFILL_SPAN
-        result = await db.execute(
-            update(PuzzleTheme)
-            .where(PuzzleTheme.puzzle_id >= start, PuzzleTheme.puzzle_id < end, PuzzleTheme.rating.is_(None))
-            .values(rating=select(Puzzle.rating).where(Puzzle.id == PuzzleTheme.puzzle_id).scalar_subquery())
-            .execution_options(synchronize_session=False))
-        filled += result.rowcount  # type: ignore[attr-defined]
-        await db.commit()
+        filled += await _fill_span(db, start, end)
         last = end - 1
     return filled
+
+
+async def _fill_span(db: AsyncSession, start: int, end: int) -> int:
+    """One span of backfill_theme_ratings in its own transaction, retried while a lock refuses it."""
+    for attempt in range(1, MARK_STALE_ATTEMPTS + 1):
+        try:
+            result = await db.execute(
+                update(PuzzleTheme)
+                .where(PuzzleTheme.puzzle_id >= start, PuzzleTheme.puzzle_id < end, PuzzleTheme.rating.is_(None))
+                .values(rating=select(Puzzle.rating).where(Puzzle.id == PuzzleTheme.puzzle_id).scalar_subquery())
+                .execution_options(synchronize_session=False))
+            await db.commit()
+            return int(result.rowcount)  # type: ignore[attr-defined]
+        except DBAPIError as exc:
+            await db.rollback()
+            if not (db_busy(exc) or db_deadlock(exc)) or attempt == MARK_STALE_ATTEMPTS:
+                raise
+            logger.warning("Theme ratings %s-%s: refused by a lock, tried again (attempt %s of %s)", start, end,
+                           attempt, MARK_STALE_ATTEMPTS)
+            await asyncio.sleep(MARK_STALE_RETRY_S)
+    raise AssertionError("unreachable: the last attempt raises")
 
 
 async def _mark_stale_waiting(db: AsyncSession) -> None:
