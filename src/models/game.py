@@ -165,6 +165,10 @@ class Game(Base):
     # RETENTION_DAYS
     # (src/services/telemetry_retention.py) - after that the game's moves remain only here.
     telemetry_summary: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # When anti-cheat evaluated the game's telemetry (src/services/anticheat.evaluate_game_telemetry): set by the
+    # evaluation's own commit, so a game is never penalised twice and a failed evaluation leaves it unmarked (task
+    # 39.212 d). Null - not evaluated (or evaluated before the mark lived here).
+    telemetry_evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The name of a personality from the opponent workshop: in the database the opponent is a shared bot user,
     # while the archive and PGN show the name the player gave it.
     personality_name: Mapped[str | None] = mapped_column(String(30), nullable=True)

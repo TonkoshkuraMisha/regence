@@ -30,9 +30,6 @@ KEY_BOUNDS: dict[str, tuple[str, str]] = {
     'src/db/redis.py: keep_latest_owned: lpush: index_key':
         ('TTL ttl_s of the caller, renewed on each push',
          "one list per owner, trimmed to the caller's keep in the same MULTI"),
-    "src/services/anticheat.py: _claim_first_evaluation: set: f'anticheat:evaluated:{int(game_id)}'":
-        ('TTL EVALUATED_MARKER_TTL_S (90 days); deleted on a failed evaluation',
-         'one per finished rated game with moves (~100 B), grows with games played; 39.212(d) moves it to the game row'),
     'src/services/arena.py: _mark_waiting: hset: key':
         ('TTL WAIT_KEY_TTL_S (240 s) set in the same MULTI, renewed per write; leave_waiting/waiting_ids HDEL fields',
          'one hash per running arena; one field per joined participant (route checks running+joined)'),
