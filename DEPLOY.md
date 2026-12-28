@@ -994,8 +994,9 @@ passes. Before a planned stop of the whole site use the manual drain (section 3)
 
 **House bots** (task 41.36, `src/services/house_bots.py`). With `HOUSE_BOTS=true` in `.env` (and `docker compose up -d`)
 six bots per conference (`PawnBot_C` 750 for newcomers ... `KingBot_C` 2000, measured; the letter is the conference) sit in every conference
-arena: a person who finds nobody for about 8 seconds gets a bot within 350 points of their rating (the bots take turns), and one bot-vs-bot game per
-conference keeps "Playing now" alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
+arena: a person who finds nobody for about 8 seconds gets a bot within 350 points of their rating (the bots take turns), and the bots play each other
+in every arena of the conference in turn (one game an arena, two a conference, always two bots left free for people), so
+each table has results and "Playing now" stays alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
 `site_switches.py pause house_bots` (running games are played to the end); for good: `HOUSE_BOTS=false` and a restart.
 Their strength is measured (task 41.37) and a beginner level was added (task 41.40, `PawnBot` about 750); the owner
 turned them on in production on 15.12.2026.

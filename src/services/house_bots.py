@@ -139,11 +139,13 @@ BOT_PICK_WINDOW = 350
 PRESENT_S = 3.5
 # Bot-vs-bot games at a time: at most MAX_BOT_GAMES_PER_ARENA in one arena (each running arena of a conference gets its
 # turn, the pass ordered by the bot-vs-bot games each has had - task 48.39 a runs several at once) and at most
-# MAX_BOT_GAMES_PER_CONFERENCE in a conference: two games take four of its six bots, so two stay idle for a person who
-# waits HUMAN_WAIT_S, and the server's few cores stay for people (28.12.2026: load 0.3 of 4 cores with one game per
-# conference).
+# MAX_BOT_GAMES_PER_CONFERENCE in a conference, and only while BOTS_KEPT_FOR_PEOPLE of the conference's bots stay free
+# after it - counted over every game, people's included, since a bot-vs-bot game is never cut short and a person in
+# another arena may come at any moment. The server's few cores stay for people (28.12.2026: load 0.3 of 4 cores with one
+# game per conference).
 MAX_BOT_GAMES_PER_ARENA = 1
 MAX_BOT_GAMES_PER_CONFERENCE = 2
+BOTS_KEPT_FOR_PEOPLE = 2
 # How often the schedule and the bots' users are brought up to date, s.
 SCHEDULE_EVERY_S = 60.0
 # The runner's leadership: one API process plays the bots; the key lives this long unless its holder renews it, ms.
@@ -442,6 +444,8 @@ class HouseBotRunner:
                 await self._ready(db, row, next(uid for uid, bot in idle.items() if bot is chosen), longest)
             return
         if len(idle) < 2 or bot_games(live) >= MAX_BOT_GAMES_PER_CONFERENCE:
+            return
+        if len(mine) - len(busy) - 2 < BOTS_KEPT_FOR_PEOPLE:
             return
         if await self._bot_games_here(db, row.id, live) >= MAX_BOT_GAMES_PER_ARENA:
             return

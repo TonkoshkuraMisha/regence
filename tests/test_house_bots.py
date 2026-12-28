@@ -482,7 +482,7 @@ async def test_a_person_who_left_the_page_is_not_handed_a_bot(db_session, runner
     assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 0
 
 
-async def test_with_nobody_waiting_two_bots_play_once_per_conference(db_session, runner, running, no_celery_publish):
+async def test_with_nobody_waiting_two_bots_play_once_per_arena(db_session, runner, running, no_celery_publish):
     await runner.tick(mono=0.0)
     await runner.settle()
     games = (await db_session.execute(select(ArenaGame))).scalars().all()
@@ -492,7 +492,7 @@ async def test_with_nobody_waiting_two_bots_play_once_per_conference(db_session,
     state = await state_manager.get_game_state(games[0].game_id)
     assert len(state["moves_uci"].split()) == 1          # white (a bot) has played its first move
 
-    await runner.tick(mono=5.0)          # the cap: no second bot-vs-bot game while the first runs
+    await runner.tick(mono=5.0)          # the arena's cap: no second bot-vs-bot game here while the first runs
     await runner.settle()
     assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 1
     playing = await db_session.scalar(select(func.count()).select_from(ActiveGamePlayer))
@@ -524,8 +524,8 @@ async def test_every_running_arena_of_a_conference_gets_its_bot_game(db_session,
     assert len({game.arena_id for game in games}) == len(games) == house_bots.MAX_BOT_GAMES_PER_CONFERENCE  # one an arena
     bots = set(runner.bots)
     assert all(game.white_id in bots and game.black_id in bots for game in games)
-    idle = len(runner.bots) - 2 * len(games)
-    assert idle >= 2                                   # bots stay free for a person who comes
+    playing = await db_session.scalar(select(func.count()).select_from(ActiveGamePlayer))
+    assert playing == 4 and len(runner.bots) - playing >= house_bots.BOTS_KEPT_FOR_PEOPLE   # two stay free for people
     await runner.tick(mono=5.0)                        # the conference's cap: the third arena waits its turn
     await runner.settle()
     assert await db_session.scalar(select(func.count()).select_from(ArenaGame).where(ArenaGame.arena_id == third.id)) == 0
@@ -548,6 +548,30 @@ async def test_the_arena_with_the_fewest_bot_games_takes_the_next_pair(db_sessio
     await runner.settle()
     newest = (await db_session.execute(select(ArenaGame).order_by(ArenaGame.id.desc()))).scalars().first()
     assert newest.id != first.id and newest.arena_id == second.id
+
+
+async def test_bots_stay_free_for_people_when_a_person_is_already_playing_a_bot(db_session, runner, running,
+                                                                                 no_celery_publish):
+    """
+    Independent review: a bot-vs-bot game is never cut short, so the conference starts one only while
+    BOTS_KEPT_FOR_PEOPLE of its bots stay free after it, people's games counted - one bot game and one person-vs-bot
+    game leave three free, and a second bot game would leave one for every person who comes in any arena.
+    """
+    person = await _person(db_session, "hb_reserve_person", 1400)
+    await arena.join(db_session, running, person)
+    assert await arena.ready(db_session, running, person) == {"waiting": True}
+    second = await _another_arena(db_session)
+    await runner.tick(mono=1_000.0)                     # the person waits a little; the second arena: a bot game
+    assert await arena.ready(db_session, running, person) == {"waiting": True}
+    await runner.tick(mono=1_000.0 + house_bots.HUMAN_WAIT_S)     # the person gets a bot
+    await runner.settle()
+    games = (await db_session.execute(select(ArenaGame))).scalars().all()
+    assert sorted(game.arena_id for game in games) == sorted([running.id, second.id])
+    assert await db_session.scalar(select(func.count()).select_from(ActiveGamePlayer)) == 4
+    third = await _another_arena(db_session, minutes=2)
+    await runner.tick(mono=1_020.0)                     # under the conference's cap of 2, but only 2 bots free
+    await runner.settle()
+    assert await db_session.scalar(select(func.count()).select_from(ArenaGame).where(ArenaGame.arena_id == third.id)) == 0
 
 
 async def test_the_switch_stops_new_pairs(db_session, runner, running, no_celery_publish):
