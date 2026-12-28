@@ -14,9 +14,9 @@ opponents):
    (src/services/account_state.py) and cannot log in; logging in with the password during the grace period answers
    account_deletion_pending, and POST /auth/restore with the same password cancels the request (restore). A game in
    progress or awaiting start refuses the request (409 account_in_game), a game only starting at that moment too (409
-   account_game_starting: the start holds the player's reservation). The closing locks the player's own row before it
-   looks for games, and every start without a reservation (rounds, correspondence, simuls) reads the accounts open under
-   the same rows' locks (account_state.lock_open_accounts, task 39.218): no game ever starts against a closed account.
+   account_game_starting: the start holds the player's reservation). The closing takes the player's account lock alone
+   before it looks for games, and every start without a reservation (rounds, correspondence, simuls) reads the accounts
+   open under the same lock shared (account_state, task 39.218): no game ever starts against a closed account.
 2. purge_due (the daily task purge_deleted_accounts, src/worker/tasks.py) anonymises the accounts whose grace period
    (ACCOUNT_DELETION_GRACE_DAYS) has passed: anonymise. Each account is erased in its own transaction: one that fails is
    rolled back whole, logged and retried the next day, and the others go on. A request in the same session also erases
@@ -488,11 +488,11 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
         # The player's start reservation is held from the game check to the commit (task 39.214): a reserved start in
         # progress refuses the closing (it would leave a game against a closed account), and no reserved start begins
         # meanwhile - each reads both accounts open with its reservations held (matchmaker._start_reserved_game). The
-        # starts without a reservation (Swiss and match rounds, correspondence, simuls) lock the players' rows
-        # (account_state.lock_open_accounts); the closing locks its own row before it looks for games (task 39.218), so
+        # starts without a reservation (Swiss and match rounds, correspondence, simuls) share the players' account locks
+        # (account_state.lock_open_accounts); the closing takes its own alone before it looks for games (task 39.218), so
         # either the start commits first and the check sees its game, or the start waits and reads the account closed.
         async with matchmaker.holding(user.id) as still_held:
-            await account_state.lock_own_row(db, user.id)
+            await account_state.hold_against_starts(db, user.id)
             await _ensure_not_in_game(db, user)
             user.deletion_requested_at = requested
             await auth_sessions.bump_token_version(db, user)

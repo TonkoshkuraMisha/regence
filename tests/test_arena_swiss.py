@@ -246,7 +246,7 @@ async def test_a_refused_start_with_nobody_busy_is_still_a_draw_without_play(db_
 
 async def test_a_round_game_against_a_player_the_round_did_not_read_open_is_refused(db_session, test_user_1,
                                                                                  test_user_2):
-    """Task 39.218: the round reads its players open under their row locks once (account_state.lock_open_accounts) and
+    """Task 39.218: the round reads its players open under their account locks once (account_state.lock_open_accounts) and
     hands the set to every pair's start; a player missing from it - their closing committed first - gets no game, and
     nothing of the pair is written."""
     from src.services.matchmaker import MatchmakingError, matchmaker
