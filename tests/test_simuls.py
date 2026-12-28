@@ -173,6 +173,25 @@ async def test_a_block_set_after_joining_keeps_the_entrant_off_the_boards(client
     assert set(told) == {await _user_id(db_session, "player2")}
 
 
+async def test_an_entrant_who_closed_the_account_gets_no_board(client, token_user_1, token_user_2, db_session):
+    """
+    Task 39.218: the start read no account - an entrant who closed the account after joining (or while the host
+    started) still got a board, a game against a closed account no one could finish. The start now locks and reads every
+    entrant open; a closed one leaves the simul like a blocked one, and the rest play.
+    """
+    third = await _third(db_session)
+    simul = client.post(API, json={"boards": 2, "color": "white"}, headers=_auth(token_user_1)).json()
+    for token in (token_user_2, third):
+        assert client.post(f"{API}/{simul['id']}/join", headers=_auth(token)).json()["joined"]
+    leaving = await db_session.get(User, await _user_id(db_session, "player3"))
+    leaving.deletion_requested_at = dt.datetime.now(dt.UTC)
+    await db_session.commit()
+
+    started = client.post(f"{API}/{simul['id']}/start", headers=_auth(token_user_1)).json()
+    assert started["status"] == "running" and [b["opponent"] for b in started["boards"]] == ["player2"]
+    assert started["players"] == 1
+
+
 async def test_a_start_with_every_entrant_blocked_is_refused(client, token_user_1, token_user_2):
     simul = client.post(API, json={"boards": 2, "color": "black"}, headers=_auth(token_user_1)).json()
     assert client.post(f"{API}/{simul['id']}/join", headers=_auth(token_user_2)).json()["joined"]

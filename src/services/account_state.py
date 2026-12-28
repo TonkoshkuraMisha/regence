@@ -7,14 +7,17 @@ An account is closed when it is deleted (users.deleted_at, already anonymised) o
 in search, leaderboards or feeds, and cannot be written to. The data itself is untouched until the purge, so logging in during
 the grace period restores everything.
 
-is_closed answers for a loaded player, open_account gives the same rule as SQL conditions for queries.
+is_closed answers for a loaded player, open_account gives the same rule as SQL conditions for queries, and
+lock_open_accounts reads it under the players' row locks for a start that must not race the closing (task 39.218).
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement
+from sqlalchemy import ColumnElement, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.user import User
 
@@ -27,6 +30,30 @@ def is_closed(user: User | None) -> bool:
 def open_account() -> tuple[ColumnElement[bool], ...]:
     """SQL conditions of an open account: not deleted and not waiting for deletion."""
     return User.deleted_at.is_(None), User.deletion_requested_at.is_(None)
+
+
+async def lock_open_accounts(db: AsyncSession, user_ids: Iterable[int], *, exclusive: bool = False) -> set[int]:
+    """
+    The open accounts among user_ids, their rows locked until the transaction ends, in id order: two callers sharing
+    players never wait for each other crosswise (task 39.218). The closing (account.request_deletion) locks its own row
+    first. A start that locks while the closing runs waits for its commit and then reads the account closed - PostgreSQL
+    checks the open conditions again on the row the closing committed - and a closing that locks after a start waits for
+    the start's commit and then sees its game. Shared (FOR SHARE) by default, so starts do not wait for each other;
+    exclusive (FOR NO KEY UPDATE) for a caller that also counts and writes under the lock (the correspondence limits).
+    Rows of closed accounts are not locked: the caller refuses them.
+    """
+    ids = sorted({int(uid) for uid in user_ids})
+    query = select(User.id).where(User.id.in_(ids), *open_account()).order_by(User.id)
+    query = query.with_for_update(key_share=True) if exclusive else query.with_for_update(read=True)
+    return set((await db.scalars(query)).all())
+
+
+async def lock_own_row(db: AsyncSession, user_id: int) -> None:
+    """
+    The closing's lock on the player's own row (FOR NO KEY UPDATE), taken before it checks for games (task 39.218): it
+    conflicts with every start's lock_open_accounts, so a start and the closing of one of its players never overlap.
+    """
+    await db.execute(select(User.id).where(User.id == int(user_id)).with_for_update(key_share=True))
 
 
 def delete_after(requested_at: datetime, grace_days: int) -> datetime:
