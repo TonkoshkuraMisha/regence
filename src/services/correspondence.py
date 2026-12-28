@@ -266,10 +266,11 @@ async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
             raise DomainError(refusal)
     else:
         await _ensure_not_blocked(db, user.id, author.id)
-    # Both players' game counts are checked under their row locks: two challenges of one author accepted at once
-    # used to both pass the author's limit (the challenge lock above covers one challenge only). The same locks read
-    # both accounts open again (task 39.218): a closing of either that committed since the check above is seen here,
-    # and one still running waits for this game's commit and then refuses with account_in_correspondence.
+    # Both players' game counts are checked under their row locks: two challenges of one author accepted at once used to
+    # both pass the author's limit (the challenge lock above covers one challenge only). Both accounts are read open
+    # again under their account locks, taken after the rows (task 39.218): a closing of either that committed since the
+    # check above is seen here, and one still running waits for this game's commit and then refuses with
+    # account_in_correspondence.
     if len(await account_state.lock_open_accounts(db, (author.id, user.id), exclusive=True)) < 2:
         raise DomainError("challenge_gone")
     await _ensure_room(db, user)

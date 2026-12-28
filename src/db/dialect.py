@@ -19,10 +19,11 @@ def dialect_insert(db: AsyncSession, model: type[Any]) -> postgresql.Insert | sq
 
 async def xact_lock(db: AsyncSession, namespace: int, key: int) -> None:
     """
-    Serialize one kind of write per key (a player's id) until the transaction ends: pg_advisory_xact_lock(namespace, key).
-    Unlike a row lock it conflicts with nothing else, so it cannot deadlock against code that locks the same rows in
-    another order (review of 39.93). The namespace tells the kinds apart (each caller names its constant). SQLite, one
-    writer at a time, needs none.
+    Serialize one kind of write per key (a player's id) until the transaction ends: pg_advisory_xact_lock(namespace,
+    key). Unlike a row lock it conflicts with nothing else, so it cannot deadlock against code that locks the same rows
+    in another order (review of 39.93) - as long as its holder takes no row lock after it that another holder of a row
+    may wait on; a caller that needs both takes the row first (account_state). The namespace tells the kinds apart (each
+    caller names its constant). SQLite, one writer at a time, needs none.
     """
     if db.bind.dialect.name == "postgresql":
         await db.execute(text("SELECT pg_advisory_xact_lock(:namespace, :key)"), {"namespace": namespace, "key": key})

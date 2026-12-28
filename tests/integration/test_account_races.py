@@ -158,8 +158,8 @@ async def test_closing_an_account_while_its_challenge_is_accepted_never_leaves_a
 
 
 # --- task 39.218: the starts without a reservation meet the closing on the account lock -----------------------
-# Each start is run both ways on real PostgreSQL: the closing holds its own row while the start comes (the start waits,
-# then reads the account closed and starts nothing), and the start holds the players' rows while the closing comes (the
+# Each start is run both ways on real PostgreSQL: the closing holds the account lock while the start comes (the start
+# waits, then reads the account closed and starts nothing), and the start holds it shared while the closing comes (the
 # closing waits, then meets the game and is refused). another_waits_on_a_lock proves the wait by the database.
 
 async def _players(pg, *names: str) -> list[int]:
@@ -211,8 +211,8 @@ async def _closing_first(pg, monkeypatch, user_id: int, start) -> tuple[str, obj
 
 
 async def _start_first(pg, user_id: int, start, entered: asyncio.Event) -> tuple[str, object]:
-    """The start (which sets `entered` once it holds the players' rows and then waits for a waiter itself) runs first, the
-    closing comes while it holds them; returns both outcomes."""
+    """The start (which sets `entered` once it holds the players' account locks and then waits for a waiter itself) runs
+    first, the closing comes while it holds them; returns both outcomes."""
     starting = asyncio.create_task(start())
     closing: asyncio.Task | None = None
     try:
@@ -287,8 +287,8 @@ async def test_a_swiss_round_waits_for_a_closing_and_the_closed_player_forfeits(
 
 
 async def test_a_closing_waits_for_a_swiss_round_and_meets_its_game(pg, real_redis, monkeypatch):
-    """The real round path: the round holds its players' rows (between its lock and its commit), the closing queues on
-    them, then meets the round's game and is refused."""
+    """The real round path: the round holds its players' account locks (between its lock and its commit), the closing
+    queues on them, then meets the round's game and is refused."""
     from src.services import account_state
 
     leaving, other = await _players(pg, "round_leaving2", "round_other2")
@@ -461,3 +461,65 @@ async def test_a_closing_waits_for_a_simul_start_and_meets_its_board(pg, real_re
     closing, started = await _start_first(pg, leaving, lambda: _start_simul(pg, host, simul_id), held)
     assert (closing, started) == ("account_in_correspondence", "boards:1")
     assert not await _is_closed(pg, leaving) and await _correspondence_games(pg, leaving) == 1
+
+
+async def test_a_closing_a_cheater_decision_and_a_round_on_one_player_close_no_cycle(pg, real_redis, monkeypatch):
+    """Opus review of 39.218: the closing took the account lock and then waited for its row behind a moderator's
+    cheater decision, which waited for the arena a round held while the round waited for the account lock - a cycle
+    PostgreSQL broke with 40P01. The closing now locks its row first: it waits for the decision holding nothing, the
+    round opens, the decision goes on, and the closing then meets the round's game."""
+    from sqlalchemy import text
+
+    from src.models.moderation import Report
+    from src.services import arena_awards, moderation
+    from tests.moderators import ACTING_MODERATOR
+
+    cheater, *others = await _players(pg, "three_cheater", "three_p1", "three_p2", "three_p3")
+    arena_id = await _swiss_of(pg, cheater, *others)
+    async with pg() as db:
+        moderator = User(username="three_moderator", hashed_password="x", **ACTING_MODERATOR)
+        reporter = User(username="three_spotter", hashed_password="x")
+        db.add_all([moderator, reporter])
+        await db.flush()
+        report = Report(kind="player", reporter_id=reporter.id, target_id=cheater, reason="cheating")
+        db.add(report)
+        await db.commit()
+        moderator_id, report_id = moderator.id, report.id
+
+    real = arena_awards.revise_for_player
+    entered, go = asyncio.Event(), asyncio.Event()
+
+    async def hold_then_revise(db, user_id):
+        entered.set()                                     # the cheater's row is written
+        await asyncio.wait_for(go.wait(), LOCK_WAIT_S)
+        return await real(db, user_id)                    # then the decision locks the arena
+
+    monkeypatch.setattr(arena_awards, "revise_for_player", hold_then_revise)
+
+    async def decide() -> str:
+        async with pg() as db:
+            await moderation.resolve(db, await db.get(User, moderator_id), report_id, "mark_cheater", "engine")
+        return "decided"
+
+    async def outcome(coro) -> str:
+        try:
+            return await coro
+        except ApiError as refused:
+            return refused.code
+        except Exception as exc:                          # a deadlock surfaces here: reported, then asserted on
+            return f"{type(exc).__name__}: {exc}"
+
+    async def waiting() -> int:
+        async with pg() as probe:
+            return await probe.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                                           "AND datname = current_database()"))
+
+    decision = asyncio.create_task(outcome(decide()))
+    await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
+    closing = asyncio.create_task(outcome(_close(pg, cheater)))
+    assert await another_waits_on_a_lock(pg)              # the closing queues on the cheater's row
+    opened = await asyncio.wait_for(outcome(_open_round(pg, arena_id)), LOCK_WAIT_S)
+    assert opened == "round" and await waiting() == 1     # the round did not wait: the closing holds nothing yet
+    go.set()
+    assert await asyncio.wait_for(asyncio.gather(decision, closing), LOCK_WAIT_S) == ["decided", "account_in_game"]
+
