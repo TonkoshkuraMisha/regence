@@ -1,7 +1,8 @@
 """
 House bots in the conference arenas (task 41.36, part 2; src/services/house_bots.py): the bots join a running arena, a
 person who found no one for HUMAN_WAIT_S gets the bot nearest to their rating through the arena's own pairing, the bot
-plays its move through the same make_move handler as a person, at most one bot-vs-bot game runs per conference, the
+plays its move through the same make_move handler as a person, at most one bot-vs-bot game runs per arena and two per
+conference (the arena with the fewest bot games first), the
 "house_bots" switch stops new pairs, and a house bot's name cannot be registered. A bot thinks by the rules of the bots'
 clock (src/services/bots/think_time.py, task 39.135): the game's control, its clock when its turn began, its rating and
 the position, the pause counted from the opponent's move; when those rules say it runs out, it makes no move and the
@@ -496,6 +497,57 @@ async def test_with_nobody_waiting_two_bots_play_once_per_conference(db_session,
     assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 1
     playing = await db_session.scalar(select(func.count()).select_from(ActiveGamePlayer))
     assert playing == 2
+
+
+async def _another_arena(db_session, minutes: int = 5) -> Arena:
+    """A second running arena of the same conference (task 48.39 a runs several controls at once)."""
+    now = datetime.now(UTC)
+    item = Arena(base_time_ms=60_000, increment_ms=0, starts_at=now - timedelta(minutes=minutes),
+                 ends_at=now + timedelta(minutes=30), conference="central")
+    db_session.add(item)
+    await db_session.commit()
+    return item
+
+
+async def test_every_running_arena_of_a_conference_gets_its_bot_game(db_session, runner, running, no_celery_publish):
+    """
+    Owner, 28.12.2026: in the 1+1 arena of a conference the bots had 0 games - since task 48.39 (a) a conference runs
+    several arenas at once, and one bot-vs-bot game for the whole conference always went to the lowest-numbered arena.
+    Now each arena gets one, up to the conference's cap, which keeps bots idle for people.
+    """
+    second = await _another_arena(db_session)
+    third = await _another_arena(db_session, minutes=3)
+    await runner.tick(mono=0.0)
+    await runner.settle()
+    games = (await db_session.execute(select(ArenaGame))).scalars().all()
+    assert sorted(game.arena_id for game in games) == sorted([running.id, second.id])[:house_bots.MAX_BOT_GAMES_PER_CONFERENCE]
+    assert len({game.arena_id for game in games}) == len(games) == house_bots.MAX_BOT_GAMES_PER_CONFERENCE  # one an arena
+    bots = set(runner.bots)
+    assert all(game.white_id in bots and game.black_id in bots for game in games)
+    idle = len(runner.bots) - 2 * len(games)
+    assert idle >= 2                                   # bots stay free for a person who comes
+    await runner.tick(mono=5.0)                        # the conference's cap: the third arena waits its turn
+    await runner.settle()
+    assert await db_session.scalar(select(func.count()).select_from(ArenaGame).where(ArenaGame.arena_id == third.id)) == 0
+
+
+async def test_the_arena_with_the_fewest_bot_games_takes_the_next_pair(db_session, runner, running, no_celery_publish,
+                                                                     monkeypatch):
+    """The pass is ordered by the bot-vs-bot games each arena has had, not by its number: every table fills in turn."""
+    monkeypatch.setattr(house_bots, "MAX_BOT_GAMES_PER_CONFERENCE", 1)
+    await runner.tick(mono=0.0)                         # the only arena: its first bot game
+    await runner.settle()
+    first = (await db_session.execute(select(ArenaGame))).scalars().one()
+    assert first.arena_id == running.id
+    # That game is over: its bots are free again (the arena's row of the game stays).
+    await db_session.execute(ActiveGamePlayer.__table__.delete())
+    await db_session.commit()
+    second = await _another_arena(db_session)
+    assert second.id > running.id
+    await runner.tick(mono=5.0)
+    await runner.settle()
+    newest = (await db_session.execute(select(ArenaGame).order_by(ArenaGame.id.desc()))).scalars().first()
+    assert newest.id != first.id and newest.arena_id == second.id
 
 
 async def test_the_switch_stops_new_pairs(db_session, runner, running, no_celery_publish):
