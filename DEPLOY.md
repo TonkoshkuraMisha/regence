@@ -329,6 +329,16 @@ beside the running site: the new file replaces the old one only when complete, a
 restart. A missing or foreign file is logged once and the engine answers as before. The
 dump itself (`data/lichess/lichess_db_eval.jsonl.zst`) can be deleted after the build.
 
+### What people play in the opening explorer (task 54.6)
+
+The explorer can also show the moves people played from a position in Lichess rated games, with counts and results,
+filtered by rating band and speed. Off until a file is built and named. One month (≈95 million games) is counted by
+`scripts/measure_people_stats.py --build` in ≈43 core-hours with ≈52 GB of temporary run files (figures:
+`docs/RESEARCH.md`, "What people play: one month measured"). Put the built file in `data/evals` (already mounted
+read-only into `api` at `/srv/evals`) and set `PEOPLE_STATS_PATH=/srv/evals/people.bin` in `.env`; `api` reads it after
+the next recreate, and a rebuilt file renamed over it within a minute. A missing or broken file is logged once and the
+explorer shows only the site's own games.
+
 ### The monthly refresh of the Lichess dumps (task 54.8)
 
 The `data-refresh` service (`scripts/refresh_lichess_data.py`, rules - `src/services/data_refresh.py`) reads
