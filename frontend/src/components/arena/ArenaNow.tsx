@@ -132,12 +132,11 @@ export function ArenaBanner() {
     if (!arena) return null;
     return (
         <Link to={`/arenas/${arena.id}`} data-testid="arena-banner"
-              // One line (owner bug report 19.12.2026: the hall's lobby needs the height). The time gives way first and keeps
-              // its full text in a tooltip; the name keeps its room up to 60 % of the line (in the 320 px column of task 48.41
-              // "Arena 3+2" was cut to "Arena 3").
+              // One line (owner bug report 19.12.2026: the hall's lobby needs the height). The time gives way first; the name
+              // keeps its room up to 60 % of the line (in the 320 px column of task 48.41 "Arena 3+2" was cut to "Arena 3").
               className="flex items-center gap-2 px-1 pb-1.5 text-xs text-boxwood/75 hover:text-amber-200 transition min-w-0">
             <span className="flex items-center gap-1 font-semibold text-amber-200/90 truncate shrink-0 max-w-[60%]"><Swords size={13} className="shrink-0"/> {arenaName(arena, t, false)}</span>
-            <span className="ml-auto truncate text-right" title={timing(arena, now, t)}>{timing(arena, now, t)}</span>
+            <span className="ml-auto truncate text-right">{timing(arena, now, t)}</span>
         </Link>
     );
 }

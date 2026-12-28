@@ -54,17 +54,20 @@ export function SegmentedControl<T extends string>({options, value, onChange, la
                 // The value may come from a neighbouring group (the puzzles page): then the group is entered from the first tab.
                 const focusable = selected || (index === 0 && !options.some((o) => o.id === value));
                 const iconOnly = iconsUnselected && !selected && !option.keepLabel && option.icon !== undefined;
-                const title = option.title ?? (iconOnly && typeof option.label === 'string' ? option.label : undefined);
+                // An icon-only tab is named by aria-label, not by hidden text: a tooltip equal to the element's text is a
+                // duplicate the layout check refuses (e2e/layout.e2e.ts, title-dup).
+                const hiddenLabel = iconOnly && typeof option.label === 'string' ? option.label : undefined;
+                const title = option.title ?? hiddenLabel;
                 return (
                     <button key={option.id} type="button" role="tab" aria-selected={selected} tabIndex={focusable ? 0 : -1}
                             ref={(el) => {
                                 refs.current[index] = el;
                             }}
-                            title={title} onClick={() => onChange(option.id)} onKeyDown={(e) => onKey(e, index)}
+                            title={title} aria-label={hiddenLabel} onClick={() => onChange(option.id)} onKeyDown={(e) => onKey(e, index)}
                             data-testid={testIdPrefix ? `${testIdPrefix}-${option.id}` : undefined}
                             className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-bold transition-colors cursor-pointer ${
                                 stretch ? 'flex-1' : ''} ${selected ? 'bg-amber-700 text-white shadow-sm' : 'text-boxwood/80 hover:text-amber-200 hover:bg-white/5'}`}>
-                        {option.icon}{iconOnly ? <span className="sr-only">{option.label}</span> : option.label}
+                        {option.icon}{hiddenLabel === undefined ? option.label : null}
                     </button>
                 );
             })}
