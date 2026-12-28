@@ -378,6 +378,11 @@ jobs:
       - name: An update keeps the site answering
         run: bash scripts/ci/redeploy_gap.sh
 
+      # An update that changes the database's compose entry recreates it under a short drain, and only it (task 39.222:
+      # the plain `up -d` restarted PostgreSQL ~7 s with no drain - new games failed instead of waiting).
+      - name: An update recreates a changed data store under a short drain
+        run: bash scripts/ci/redeploy_store.sh
+
       # The backup service takes a DB snapshot at start; an on-demand snapshot and its restore into a throwaway side
       # server must pass - otherwise broken backups would only be discovered on the day of an outage.
       - name: Database backup and restore check

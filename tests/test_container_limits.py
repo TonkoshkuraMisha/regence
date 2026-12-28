@@ -211,3 +211,42 @@ def test_only_migrations_and_backups_connect_as_the_schema_owner():
         env = spec.get("environment") or {}
         assert env.get("POSTGRES_USER") == "${POSTGRES_APP_USER:-${POSTGRES_USER}}", f"{name} connects as the owner"
         assert env.get("POSTGRES_PASSWORD") == "${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}", name
+
+
+# PostgreSQL's defaults for the settings that size its dynamic shared memory (docker-compose.prod.yml sets none of them;
+# the test reads an override from the db command if one is added).
+PG_DEFAULTS = {"maintenance_work_mem": "64mb", "work_mem": "4mb", "hash_mem_multiplier": "2",
+               "max_parallel_workers_per_gather": "2"}
+# Parallel hash joins running at once that the shared memory must hold beside a parallel VACUUM. A parallel plan builds
+# its shared table even when no worker is free (the leader runs it alone), so this bounds concurrent requests, not
+# workers: a handful at once on this site.
+CONCURRENT_PARALLEL_HASHES = 8
+# Headroom over that budget: tuple queues and the other dynamic segments are not counted.
+SHM_HEADROOM = 2
+
+
+def test_the_database_has_room_for_its_parallel_shared_memory():
+    """
+    Task 39.222: the db container ran with Docker's 64 MB /dev/shm, where PostgreSQL keeps its dynamic shared memory.
+    The 0.19.92 deploy's VACUUM ANALYZE failed there ("could not resize shared memory segment ... No space left on
+    device") - a parallel VACUUM wants maintenance_work_mem of it at once - and a parallel hash join of a player's request
+    would fail the same way. The size covers one parallel VACUUM plus CONCURRENT_PARALLEL_HASHES parallel hash tables
+    (work_mem x hash_mem_multiplier for each participant: the leader and its workers), and stays inside the container's
+    memory cap, which those pages count against while used.
+    """
+    db = SERVICES["db"]
+    settings = dict(PG_DEFAULTS)
+    for argument in db["command"]:
+        name, _, value = str(argument).partition("=")
+        if name in settings:
+            settings[name] = value
+    hash_table = (_bytes(settings["work_mem"]) * int(settings["hash_mem_multiplier"])
+                  * (int(settings["max_parallel_workers_per_gather"]) + 1))
+    needed = SHM_HEADROOM * (_bytes(settings["maintenance_work_mem"]) + CONCURRENT_PARALLEL_HASHES * hash_table)
+    shm = _bytes(_default(str(db["shm_size"])))
+    assert shm >= needed, f"db shm_size {shm // 1024 ** 2} MiB < {needed // 1024 ** 2} MiB its parallel work needs"
+    assert shm <= _bytes(_default(str(db["mem_limit"]))) // 4
+    # A fast shutdown's checkpoint is not cut short by Docker's 10 s SIGKILL (scripts/deploy/update.sh, step 4b).
+    assert db["stop_grace_period"] == "30s"
+    env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert f"DB_SHM_SIZE={_default(str(db['shm_size']))}\n" in env_example
