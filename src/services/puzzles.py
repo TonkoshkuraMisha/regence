@@ -371,7 +371,10 @@ async def pick_training(
     selection by the goal from all themes: this is how the "Save the Game" mode works (27.9, goal=draw).
 
     Returns the puzzle and the stage (None for a mixed selection). First a puzzle not among the recent ones is searched,
-    then any: on a narrow theme a repeat is better than a refusal.
+    then any: on a narrow theme a repeat is better than a refusal. The rating window of a mixed selection reads the copy
+    in puzzle_themes, so one range of ix_puzzle_themes_pick per theme serves it (task 54.2: a section's band on the
+    puzzles' own rating scanned every theme row); theme rows not filled yet (before the deploy's backfill) are reached
+    by the last, unbounded, window.
     """
     if theme is not None and section is not None:
         raise PuzzleError("training_target_required", 400)
@@ -399,7 +402,7 @@ async def pick_training(
         if stage is not None:
             query = query.where(Puzzle.stage == stage)
         elif window is not None:
-            query = query.where(Puzzle.rating.between(user.puzzle_rating - window, user.puzzle_rating + window))
+            query = query.where(PuzzleTheme.rating.between(user.puzzle_rating - window, user.puzzle_rating + window))
         if exclude and recent:
             query = query.where(Puzzle.id.not_in(recent))
         puzzle = await pick_random(db, query, Puzzle.id)
