@@ -88,8 +88,10 @@ async def test_lonely_swiss_ends_without_games(db_session, test_user_1):
 async def test_schedule_has_a_swiss_slot(db_session):
     await arena.ensure_schedule(db_session, datetime(2026, 11, 15, 11, 0, tzinfo=UTC))
     swiss = (await db_session.execute(select(Arena).where(Arena.format == "swiss"))).scalars().all()
-    # Sunday: the daily Swiss 10+5 and the weekly 15+10, both of 5 rounds.
-    assert {(s.rounds, s.base_time_ms, s.increment_ms) for s in swiss} == {(5, 600_000, 5_000), (5, 900_000, 10_000)}
+    # Sunday, six hours over five conferences: every Swiss kind of the schedule (task 48.39) - 3+2 of 7 rounds, 5+3 of 6,
+    # 10+5 and 15+10 of 5.
+    assert {(s.rounds, s.base_time_ms, s.increment_ms) for s in swiss} == {
+        (7, 180_000, 2_000), (6, 300_000, 3_000), (5, 600_000, 5_000), (5, 900_000, 10_000)}
 
 
 async def test_a_first_move_no_show_in_the_last_game_of_a_round_starts_the_next_round(db_session, swiss):

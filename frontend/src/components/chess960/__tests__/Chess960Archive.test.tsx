@@ -2,7 +2,7 @@
 // evaluation (curve, score, largest swings), a refusal for a game of another variant; an imported Fischer game (24.1) with
 // the curve from its review. Pure helpers: score text, swings, the curve from a review.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess960Archive, formatScore, scoresFromReport, swingsOf} from '../Chess960Archive';
@@ -112,7 +112,8 @@ describe('Fischer game archive', () => {
                 <Routes><Route path="/import/game/:gameId/960" element={<Chess960Archive imported/>}/></Routes>
             </MemoryRouter>,
         );
-        expect(await screen.findByTestId('c960a-title')).toHaveTextContent('Chess960 from lichess: rival — me');
+        // The title moves into the main board's column once the record is there (task 48.40): wait for that title.
+        await waitFor(() => expect(screen.getByTestId('c960a-title')).toHaveTextContent('Chess960 from lichess: rival — me'));
         expect(screen.getByText('To my games from other sites').closest('a')).toHaveAttribute('href', '/import');
         await act(async () => fireEvent.click(screen.getByTestId('c960a-analyse')));
         expect(await screen.findByTestId('c960a-accuracy')).toHaveTextContent('Accuracy: White 92% · Black 49%');

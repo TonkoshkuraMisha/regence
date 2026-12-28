@@ -1,6 +1,6 @@
 // Memory trainers (task 19.3): levels, a pool of positions from games, choosing a position by piece count, scoring by squares, the games.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {
     MEMORY_LEVELS, memoryLevel, pickGame, pickPosition, pieceCount, placementOfFen, positionPool, recallPlies, scorePlacement,
@@ -89,6 +89,10 @@ describe('memory: games', () => {
             fireEvent.click(document.querySelector('[data-square="e1"]')!);
             fireEvent.click(screen.getByTestId('memory-check'));
             expect(screen.getByTestId('memory-round-score')).toHaveTextContent('33%');
+            // The review keeps one main board - the player's placement with its mistakes - and shows the original as a
+            // diagram beside it (task 48.40).
+            expect(document.querySelectorAll('[data-main-board="true"]')).toHaveLength(1);
+            expect(within(screen.getByTestId('memory-review')).getByTestId('mini-diagram')).toBeInTheDocument();
             fireEvent.click(screen.getByTestId('memory-next'));
         }
         expect(onFinish).toHaveBeenCalledWith(99, 6);

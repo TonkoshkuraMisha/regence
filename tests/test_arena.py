@@ -39,10 +39,10 @@ async def test_schedule_is_created_once(db_session):
     first = await db_session.scalar(select(func.count()).select_from(Arena))
     await arena.ensure_schedule(db_session, now)
     assert await db_session.scalar(select(func.count()).select_from(Arena)) == first > 0
-    query = select(Arena).where(Arena.schedule_key == "central:blitz-3+2").order_by(Arena.starts_at)
+    query = select(Arena).where(Arena.schedule_key == "central:blitz-3+0").order_by(Arena.starts_at)
     blitz = (await db_session.execute(query)).scalars().all()
     assert arena.status(blitz[0], now) == "running"           # started at 12:00 Kyiv time (10:00 UTC), runs for an hour
-    assert all(b.increment_ms == 2_000 for b in blitz)
+    assert all((b.base_time_ms, b.increment_ms) == (180_000, 0) for b in blitz)
 
 
 async def test_pairing_and_scores(client, db_session, running, test_user_1, test_user_2, token_user_1, token_user_2):

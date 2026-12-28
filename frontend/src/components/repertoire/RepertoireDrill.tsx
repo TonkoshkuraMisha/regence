@@ -5,8 +5,11 @@
 // stay in their own lines. Data is services/repertoire.ts: GET /repertoires/{id}/drill, POST .../drill/answer,
 // POST .../opponent (src/services/repertoire_drill.py); the tree for playing against the repertoire is taken from the loaded
 // Repertoire (followLine/edgesFrom).
+// Layout: every mode plays on the main board (board/MainBoardLayout.tsx, task 48.40); an idle session shows the
+// starting position.
 
 import {useCallback, useEffect, useMemo, useState} from 'react';
+import type {ReactNode} from 'react';
 import {Link, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {ArrowLeft, RotateCcw} from 'lucide-react';
@@ -16,6 +19,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {edgesFrom, followLine, repertoireApi} from '../../services/repertoire';
 import type {DrillCard, DrillStats, Repertoire} from '../../services/repertoire';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardColumn, MainBoardLayout} from '../board/MainBoardLayout';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {numberedMoves} from '../../services/moveNumbers';
 import {buttonClasses} from '../ui/Button';
@@ -84,11 +88,12 @@ function CardsSession({rep, mode}: { rep: Repertoire; mode: 'review' | 'learn' }
     }, [rep.id, mode]);
     useEffect(load, [load]);
 
-    if (error) return <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>;
-    if (!queue) return <p className="text-boxwood/70">{t('repertoire.loading')}</p>;
+    if (error) return <SessionShell rep={rep}><p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p></SessionShell>;
+    if (!queue) return <SessionShell rep={rep}><p className="text-boxwood/70">{t('repertoire.loading')}</p></SessionShell>;
     const card = queue[0];
     if (!card) {
         return (
+            <SessionShell rep={rep}>
             <div className="flex flex-col gap-2" data-testid="drill-done">
                 {stats && <StatsLine stats={stats}/>}
                 <p className="font-bold text-amber-200">
@@ -97,6 +102,7 @@ function CardsSession({rep, mode}: { rep: Repertoire; mode: 'review' | 'learn' }
                 </p>
                 <button type="button" onClick={load} className={`${BUTTON} self-start`}>{t('repertoire.drill.again')}</button>
             </div>
+            </SessionShell>
         );
     }
 
@@ -129,38 +135,43 @@ function CardsSession({rep, mode}: { rep: Repertoire; mode: 'review' | 'learn' }
     const reveal = phase === 'show' || phase === 'wrong' || phase === 'right';
 
     return (
-        <div className="flex flex-col lg:flex-row gap-5 items-start" data-testid="drill-card">
-            <div className="w-full max-w-[520px] flex flex-col gap-2">
-                <PuzzleBoard fen={card.fen} orientation={rep.color} interactive={phase === 'ask'} onMove={(uci) => void onMove(uci)}
+        <MainBoardLayout
+            testId="drill-card"
+            orientation={rep.color}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={card.fen} orientation={rep.color} interactive={phase === 'ask'} onMove={(uci) => void onMove(uci)}
                              lastMove={before.last} arrows={reveal ? arrowsOf(answerUcis, phase === 'wrong' ? 'red' : 'green') : []}/>
-            </div>
-            <div className="flex-1 min-w-0 flex flex-col gap-2 text-sm">
-                {stats && <StatsLine stats={stats}/>}
-                <p className="font-mono text-xs text-boxwood/80" data-testid="drill-line">
-                    {card.line.length ? numberedMoves(before.sans).join(' ') : t('repertoire.startPosition')}
-                </p>
-                <p className="font-bold text-amber-200" data-testid="drill-prompt">
-                    {phase === 'show' && t('repertoire.drill.showPrompt')}
-                    {phase === 'ask' && t(card.retry ? 'repertoire.drill.retryPrompt' : 'repertoire.drill.askPrompt')}
-                    {phase === 'right' && t('repertoire.drill.right')}
-                    {phase === 'wrong' && t('repertoire.drill.wrong', {moves: card.answers.map((a) => a.san).join(', ')})}
-                </p>
-                {reveal && card.answers.some((a) => a.comment) && (
-                    <ul className="text-xs text-boxwood/85 flex flex-col gap-1">
-                        {card.answers.filter((a) => a.comment).map((a) => <li key={a.uci}><b className="font-mono">{a.san}</b> — {a.comment}</li>)}
-                    </ul>
-                )}
-                {phase === 'show' && (
-                    <button type="button" onClick={() => setPhase('ask')} className={`${BUTTON} self-start`} data-testid="drill-check">
-                        {t('repertoire.drill.checkMe')}
-                    </button>
-                )}
-                {(phase === 'right' || phase === 'wrong') && (
-                    <button type="button" onClick={next} className={`${BUTTON} self-start`} data-testid="drill-next">{t('repertoire.drill.next')}</button>
-                )}
-                <p className="text-xs text-boxwood/60">{t('repertoire.drill.left', {n: queue.length})}</p>
-            </div>
-        </div>
+            )}
+            left={null}
+            right={(
+                <div className="min-w-0 text-boxwood-light flex-1 flex flex-col gap-2 text-sm">
+                    {stats && <StatsLine stats={stats}/>}
+                    <p className="font-mono text-xs text-boxwood/80" data-testid="drill-line">
+                        {card.line.length ? numberedMoves(before.sans).join(' ') : t('repertoire.startPosition')}
+                    </p>
+                    <p className="font-bold text-amber-200" data-testid="drill-prompt">
+                        {phase === 'show' && t('repertoire.drill.showPrompt')}
+                        {phase === 'ask' && t(card.retry ? 'repertoire.drill.retryPrompt' : 'repertoire.drill.askPrompt')}
+                        {phase === 'right' && t('repertoire.drill.right')}
+                        {phase === 'wrong' && t('repertoire.drill.wrong', {moves: card.answers.map((a) => a.san).join(', ')})}
+                    </p>
+                    {reveal && card.answers.some((a) => a.comment) && (
+                        <ul className="text-xs text-boxwood/85 flex flex-col gap-1">
+                            {card.answers.filter((a) => a.comment).map((a) => <li key={a.uci}><b className="font-mono">{a.san}</b> — {a.comment}</li>)}
+                        </ul>
+                    )}
+                    {phase === 'show' && (
+                        <button type="button" onClick={() => setPhase('ask')} className={`${BUTTON} self-start`} data-testid="drill-check">
+                            {t('repertoire.drill.checkMe')}
+                        </button>
+                    )}
+                    {(phase === 'right' || phase === 'wrong') && (
+                        <button type="button" onClick={next} className={`${BUTTON} self-start`} data-testid="drill-next">{t('repertoire.drill.next')}</button>
+                    )}
+                    <p className="text-xs text-boxwood/60">{t('repertoire.drill.left', {n: queue.length})}</p>
+                </div>
+            )}
+        />
     );
 }
 
@@ -228,32 +239,54 @@ function PlaySession({rep}: { rep: Repertoire }) {
                 : busy ? t('repertoire.drill.opponentThinking') : t('repertoire.drill.yourMove');
 
     return (
-        <div className="flex flex-col lg:flex-row gap-5 items-start" data-testid="drill-play">
-            <div className="w-full max-w-[520px] flex flex-col gap-2">
-                <PuzzleBoard fen={position.fen} orientation={rep.color} interactive={state === 'play' && myTurn && !busy} onMove={onMove}
+        <MainBoardLayout
+            testId="drill-play"
+            orientation={rep.color}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={position.fen} orientation={rep.color} interactive={state === 'play' && myTurn && !busy} onMove={onMove}
                              lastMove={position.last}
                              arrows={state === 'left' ? [...arrowsOf(mine.map((e) => e.uci), 'green'), ...arrowsOf(wrongMove ? [wrongMove] : [], 'red')] : []}/>
-            </div>
-            <div className="flex-1 min-w-0 flex flex-col gap-2 text-sm">
-                <p className="font-bold text-amber-200" data-testid="drill-play-status">{status}</p>
-                {line.length > 0 && <p className="font-mono text-xs text-boxwood/80" data-testid="drill-play-line">{numberedMoves(position.sans).join(' ')}</p>}
-                {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
-                <div className="flex flex-wrap gap-2">
-                    {state === 'left' && (
-                        <button type="button" onClick={() => {
-                            setState('play');
-                            setWrongMove(null);
-                        }} className={BUTTON} data-testid="drill-play-retry">{t('repertoire.drill.tryAgain')}</button>
-                    )}
-                    <button type="button" onClick={restart} className={buttonClasses('secondary', 'md')}
-                            data-testid="drill-play-restart">
-                        <RotateCcw size={14}/> {t('repertoire.drill.restart')}
-                    </button>
+            )}
+            left={null}
+            right={(
+                <div className="min-w-0 text-boxwood-light flex-1 flex flex-col gap-2 text-sm">
+                    <p className="font-bold text-amber-200" data-testid="drill-play-status">{status}</p>
+                    {line.length > 0 && <p className="font-mono text-xs text-boxwood/80" data-testid="drill-play-line">{numberedMoves(position.sans).join(' ')}</p>}
+                    {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
+                    <div className="flex flex-wrap gap-2">
+                        {state === 'left' && (
+                            <button type="button" onClick={() => {
+                                setState('play');
+                                setWrongMove(null);
+                            }} className={BUTTON} data-testid="drill-play-retry">{t('repertoire.drill.tryAgain')}</button>
+                        )}
+                        <button type="button" onClick={restart} className={buttonClasses('secondary', 'md')}
+                                data-testid="drill-play-restart">
+                            <RotateCcw size={14}/> {t('repertoire.drill.restart')}
+                        </button>
+                    </div>
                 </div>
-            </div>
-        </div>
+            )}
+        />
     );
 }
+
+/** The session's shell while it has no card on the board (loading, an error, the session's end): the starting position. */
+function SessionShell({rep, children}: { rep: Repertoire; children: ReactNode }) {
+    return (
+        <MainBoardLayout
+            orientation={rep.color}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={START_FEN} orientation={rep.color} interactive={false} onMove={() => undefined}/>
+            )}
+            left={null}
+            right={children}
+        />
+    );
+}
+
+/** The starting position the idle session shows. */
+const START_FEN = new Chess().fen();
 
 /** Review page: loads the repertoire and switches three modes; a mode tab resets the session (key). */
 export function RepertoireDrillPage() {
@@ -273,21 +306,28 @@ export function RepertoireDrillPage() {
     const title = rep.name || (rep.starter ? t(`repertoire.starters.${rep.starter}.name`) : t('repertoire.untitled'));
 
     return (
-        <div className="w-full max-w-6xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="repertoire-drill">
-            <Link to={`/repertoire/${rep.id}`} className="text-sm text-amber-400 hover:underline flex items-center gap-1">
-                <ArrowLeft size={14}/> {title}
-            </Link>
-            <h1 className="text-2xl font-bold text-amber-200">{t('repertoire.drill.title')}</h1>
-            <div className="flex flex-wrap gap-1.5" role="tablist">
-                {(['review', 'learn', 'play'] as const).map((m) => (
-                    <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
-                            data-testid={`drill-tab-${m}`} className={TAB(mode === m)}>
-                        {t(`repertoire.drill.modes.${m}`)}
-                    </button>
-                ))}
-            </div>
-            <p className="text-sm text-boxwood/75">{t(`repertoire.drill.hints.${mode}`)}</p>
-            {mode === 'play' ? <PlaySession rep={rep}/> : <CardsSession key={mode} rep={rep} mode={mode}/>}
+        // Every mode plays on the main board (task 48.40): the way back, the title, the tabs and the mode's hint head the
+        // shell's left column, the session adds its line and controls.
+        <div className="contents" data-testid="repertoire-drill">
+            <MainBoardColumn content={(
+                <div className="flex flex-col gap-3 text-boxwood-light">
+                        <Link to={`/repertoire/${rep.id}`} className="text-sm text-amber-400 hover:underline flex items-center gap-1">
+                            <ArrowLeft size={14}/> {title}
+                        </Link>
+                        <h1 className="text-2xl font-bold text-amber-200">{t('repertoire.drill.title')}</h1>
+                        <div className="flex flex-wrap gap-1.5" role="tablist">
+                            {(['review', 'learn', 'play'] as const).map((m) => (
+                                <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
+                                        data-testid={`drill-tab-${m}`} className={TAB(mode === m)}>
+                                    {t(`repertoire.drill.modes.${m}`)}
+                                </button>
+                            ))}
+                        </div>
+                        <p className="text-sm text-boxwood/75">{t(`repertoire.drill.hints.${mode}`)}</p>
+                </div>
+            )}>
+                {mode === 'play' ? <PlaySession rep={rep}/> : <CardsSession key={mode} rep={rep} mode={mode}/>}
+            </MainBoardColumn>
         </div>
     );
 }

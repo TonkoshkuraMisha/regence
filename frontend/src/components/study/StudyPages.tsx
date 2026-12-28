@@ -8,6 +8,7 @@
 // StudyLobby - entry (create a room, enter a code, own materials); StudyRoomPage - the host's and student's room;
 // lessonProblems - lesson format errors (empty - the lesson can be downloaded or saved).
 // A room that is gone or closed by a block with the host (task 39.92) stops the polling and shows the refusal.
+// Layout: the room's board is the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate, useParams} from 'react-router-dom';
@@ -24,6 +25,7 @@ import {studyApi} from '../../services/study';
 import {useKidMode} from '../../services/kidMode';
 import type {ArrowColor, StudyBoard, StudyRoom} from '../../services/study';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {validateLesson} from '../../content/lessons/validate';
 import type {CourseInfo, Lesson} from '../../content/lessons/format';
 import {ReservedSlot} from '../ReservedSlot';
@@ -32,6 +34,7 @@ import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
 import {moveUci, uciMove, uciSquares} from '../../services/uci';
 import {AnswerMark} from '../ui/AnswerMark';
+import {BackLink} from '../nav/BackBar';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;
@@ -238,161 +241,173 @@ export function StudyRoomPage() {
     const answers = Object.values(room.answers ?? {});
 
     return (
-        <div className="w-full max-w-6xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="study-room">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-sm" data-testid="study-header">
-                    {t('study.roomLine', {code: room.code, host: playerLabel(room.host, t)})} · {t('study.present', {n: room.participants.length})}
-                </span>
-            </div>
-            <ReservedSlot>
-                {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
-            </ReservedSlot>
-            <div className="flex flex-col lg:flex-row gap-5 items-start">
-                <div className="w-full max-w-[560px] flex flex-col gap-2">
-                    <PuzzleBoard fen={board.fen} orientation="white" onMove={onMove} lastMove={lastMove} arrows={arrows}
+        // The room's board is the main board, as in a game (task 48.40): the room's line on the left, the line, the
+        // questions and the participants on the right.
+        <div className="contents" data-testid="study-room">
+            <MainBoardLayout
+                testId="study-board"
+                orientation="white"
+                players="sides"
+                board={(sidePx) => (
+                    <PuzzleBoard sidePx={sidePx} fen={board.fen} orientation="white" onMove={onMove} lastMove={lastMove} arrows={arrows}
                                  interactive={host || Boolean(open && question_?.kind === 'move' && room.my_answer === undefined)}
                                  onSquare={host && tool !== 'move' ? onSquare : undefined}
                                  highlights={[...board.highlights.filter((h) => h.tone === 'light').map((h) => h.square), ...(arrowFrom ? [arrowFrom] : [])]}
                                  darkHighlights={board.highlights.filter((h) => h.tone === 'dark').map((h) => h.square)}
                                  ghost={board.ghost}/>
-                    {host && (
-                        <div className="flex flex-wrap gap-1.5 text-sm" data-testid="study-tools">
-                            {(['move', 'arrow', 'light', 'dark'] as const).map((key) => (
-                                <button key={key} type="button" aria-pressed={tool === key} onClick={() => {
-                                    setTool(key);
-                                    setArrowFrom(null);
-                                }} data-testid={`tool-${key}`}
-                                        className={`px-2 py-1 rounded border ${tool === key ? 'bg-amber-800 border-amber-400' : 'bg-black/30 border-amber-900/50'}`}>
-                                    {t(`study.tools.${key}`)}
-                                </button>
-                            ))}
-                            {tool === 'arrow' && COLORS.map((c) => (
-                                <button key={c} type="button" aria-pressed={color === c} onClick={() => setColor(c)} aria-label={t(`study.colors.${c}`)}
-                                        className={`w-6 h-6 rounded-full border-2 ${color === c ? 'border-white' : 'border-transparent'}`}
-                                        style={{background: {green: '#16a34a', red: '#dc2626', blue: '#2563eb', yellow: '#eab308'}[c]}}/>
-                            ))}
-                            <button type="button" onClick={() => void push({arrows: [], highlights: [], ghost: null})}
-                                    className={buttonClasses('secondary', 'sm')}>
-                                <Eraser size={13}/> {t('study.clear')}
-                            </button>
+                )}
+                left={(
+                    <div className="flex flex-col gap-3 text-boxwood-light">
+                        <BackLink/>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <span className="text-sm" data-testid="study-header">
+                                {t('study.roomLine', {code: room.code, host: playerLabel(room.host, t)})} · {t('study.present', {n: room.participants.length})}
+                            </span>
                         </div>
-                    )}
-                    {host && (
-                        <form className="flex gap-2 text-sm" onSubmit={(e) => {
-                            e.preventDefault();
-                            if (fenInput.trim()) void push({fen: fenInput.trim(), last_move: null, arrows: [], highlights: [], ghost: null});
-                        }}>
-                            <input value={fenInput} onChange={(e) => setFenInput(e.target.value)} placeholder="FEN" data-testid="study-fen"
-                                   className="field flex-1 px-2 py-1 font-mono text-xs"/>
-                            <button type="submit" className={buttonClasses('secondary', 'sm')}>{t('study.setPosition')}</button>
-                        </form>
-                    )}
-                </div>
-                <div className="flex-1 w-full flex flex-col gap-3 min-w-0 text-sm">
-                    {question_ && (
-                        <section className="bg-amber-900/30 border border-amber-600 rounded p-3 flex flex-col gap-2" data-testid="study-question">
-                            <p className="font-bold">{question_.prompt || t(question_.kind === 'move' ? 'study.findMove' : 'study.chooseAnswer')}</p>
-                            {open && <p className="font-mono text-amber-300">{t('study.secondsLeft', {n: secondsLeft})}</p>}
-                            {question_.kind === 'choice' && question_.options?.map((o, i) => (
-                                <button key={i} type="button" disabled={host || !open || room.my_answer !== undefined}
-                                        onClick={() => void run(studyApi.answer(code, i))} data-testid={`option-${i}`}
-                                        className={`text-left px-2 py-1 rounded border ${question_.revealed && question_.correct === i ? 'border-emerald-400' : 'border-amber-900/60'} bg-black/30 disabled:opacity-70`}>
-                                    <AnswerMark verdict={question_.revealed && question_.correct === i ? 'right' : null}/>
-                                    {o || t('study.optionN', {n: i + 1})}
-                                </button>
-                            ))}
-                            {!host && room.my_answer !== undefined && <p data-testid="study-answered">{t('study.answered')}</p>}
-                            {host && (
-                                <>
-                                    <p data-testid="study-answers">{t('study.answers', {n: answers.length, right: answers.filter((a) => a.correct).length})}</p>
-                                    {!question_.revealed && (
-                                        <button type="button" onClick={() => void run(studyApi.reveal(code))} className={buttonClasses('primary', 'sm', 'self-start')}>
-                                            {t('study.reveal')}
-                                        </button>
-                                    )}
-                                </>
-                            )}
-                        </section>
-                    )}
-                    {host && (
-                        <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-ask">
-                            <h3 className="font-bold text-amber-200">{t('study.newQuestion')}</h3>
-                            <select value={question.kind} onChange={(e) => setQuestion({...question, kind: e.target.value as 'choice' | 'move'})}
-                                    className="field px-2 py-1 self-start" data-testid="question-kind">
-                                <option value="choice">{t('study.kindChoice')}</option>
-                                <option value="move">{t('study.kindMove')}</option>
-                            </select>
-                            <input value={question.prompt} onChange={(e) => setQuestion({...question, prompt: e.target.value})}
-                                   placeholder={t('study.prompt')} maxLength={300} className="field px-2 py-1" data-testid="question-prompt"/>
-                            {question.kind === 'choice' ? (
-                                <>
-                                    <textarea value={question.options} onChange={(e) => setQuestion({...question, options: e.target.value})} rows={3}
-                                              placeholder={t('study.optionsHint')} className="field px-2 py-1" data-testid="question-options"/>
-                                    <label className="flex items-center gap-2">{t('study.correctNumber')}
-                                        <input type="number" min={1} value={Number(question.correct) + 1} data-testid="question-correct"
-                                               onChange={(e) => setQuestion({...question, correct: String(Math.max(0, Number(e.target.value) - 1))})}
-                                               className="field px-2 py-1 w-16"/>
-                                    </label>
-                                </>
-                            ) : (
-                                <input value={question.correct} onChange={(e) => setQuestion({...question, correct: e.target.value})}
-                                       placeholder={t('study.correctMoves')} className="field px-2 py-1 font-mono" data-testid="question-moves"/>
-                            )}
-                            <label className="flex items-center gap-2">{t('study.seconds')}
-                                <input type="number" min={10} max={600} value={question.seconds}
-                                       onChange={(e) => setQuestion({...question, seconds: Number(e.target.value)})} className="field px-2 py-1 w-20"/>
-                            </label>
-                            <button type="button" onClick={ask} data-testid="question-ask" className={buttonClasses('primary', 'md', 'self-start')}>
-                                {t('study.ask')}
-                            </button>
-                        </section>
-                    )}
-                    {host && (
-                        <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-lesson">
-                            <h3 className="font-bold text-amber-200">{t('study.lesson', {n: steps.length})}</h3>
-                            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('study.note')} maxLength={300}
-                                   className="field px-2 py-1" data-testid="lesson-note"/>
-                            <div className="flex flex-wrap gap-2">
-                                <button type="button" onClick={() => setSteps((list) => [...list, lessonStep(board, note)])} data-testid="lesson-add"
-                                        className={buttonClasses('secondary', 'sm')}>{t('study.addStep')}</button>
-                                <button type="button" disabled={!lessonReady} data-testid="lesson-download"
-                                        onClick={() => downloadText(`regence-lesson-${code}.json`, JSON.stringify(lesson(), null, 1))}
+                        <ReservedSlot>
+                            {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
+                        </ReservedSlot>
+                    </div>
+                )}
+                right={(
+                    <div className="min-w-0 text-boxwood-light flex-1 w-full flex flex-col gap-3 text-sm">
+                        {host && (
+                            <div className="flex flex-wrap gap-1.5 text-sm" data-testid="study-tools">
+                                {(['move', 'arrow', 'light', 'dark'] as const).map((key) => (
+                                    <button key={key} type="button" aria-pressed={tool === key} onClick={() => {
+                                        setTool(key);
+                                        setArrowFrom(null);
+                                    }} data-testid={`tool-${key}`}
+                                            className={`px-2 py-1 rounded border ${tool === key ? 'bg-amber-800 border-amber-400' : 'bg-black/30 border-amber-900/50'}`}>
+                                        {t(`study.tools.${key}`)}
+                                    </button>
+                                ))}
+                                {tool === 'arrow' && COLORS.map((c) => (
+                                    <button key={c} type="button" aria-pressed={color === c} onClick={() => setColor(c)} aria-label={t(`study.colors.${c}`)}
+                                            className={`w-6 h-6 rounded-full border-2 ${color === c ? 'border-white' : 'border-transparent'}`}
+                                            style={{background: {green: '#16a34a', red: '#dc2626', blue: '#2563eb', yellow: '#eab308'}[c]}}/>
+                                ))}
+                                <button type="button" onClick={() => void push({arrows: [], highlights: [], ghost: null})}
                                         className={buttonClasses('secondary', 'sm')}>
-                                    <Download size={13}/> {t('study.download')}
+                                    <Eraser size={13}/> {t('study.clear')}
                                 </button>
-                                <button type="button" disabled={!lessonReady} data-testid="lesson-save"
-                                        onClick={() => studyApi.saveMaterial(note || code, lesson()).then(() => setSteps([]))
-                                            .catch((err) => setError(errorMessage(err, 'common.networkError')))}
-                                        className={buttonClasses('primary', 'sm')}>{t('study.save')}</button>
                             </div>
-                            {steps.length > 0 && !lessonReady && (
-                                <p className="text-xs text-amber-300" data-testid="lesson-hint">{t(hasQuestion ? 'study.lessonInvalid' : 'study.needQuestion')}</p>
-                            )}
-                        </section>
-                    )}
-                    {kidMode ? (
-                        <p className="bg-black/30 rounded p-3 text-xs text-boxwood/70 italic" data-testid="study-chat-kid-mode">
-                            {t('study.chatKidMode')}
-                        </p>
-                    ) : <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-chat">
-                        <div className="max-h-48 overflow-y-auto flex flex-col gap-0.5">
-                            {room.chat.map((m, i) => (
-                                <p key={i}><span className="text-amber-300">{playerLabel(m.from, t)}:</span> {m.text}{' '}
-                                    {!m.mine && m.from && <MessageReportButton target={m.from} text={m.text} studyCode={room.code}/>}
-                                </p>
-                            ))}
-                        </div>
-                        <form className="flex gap-2" onSubmit={(e) => {
-                            e.preventDefault();
-                            if (message.trim()) void run(studyApi.chat(code, message)).then(() => setMessage(''));
-                        }}>
-                            <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} data-testid="chat-input"
-                                   placeholder={t('study.chatPlaceholder')} className="field flex-1 px-2 py-1"/>
-                            <button type="submit" aria-label={t('study.send')} className={buttonClasses('secondary', 'sm')}><Send size={14}/></button>
-                        </form>
-                    </section>}
-                </div>
-            </div>
+                        )}
+                        {host && (
+                            <form className="flex gap-2 text-sm" onSubmit={(e) => {
+                                e.preventDefault();
+                                if (fenInput.trim()) void push({fen: fenInput.trim(), last_move: null, arrows: [], highlights: [], ghost: null});
+                            }}>
+                                <input value={fenInput} onChange={(e) => setFenInput(e.target.value)} placeholder="FEN" data-testid="study-fen"
+                                       className="field flex-1 px-2 py-1 font-mono text-xs"/>
+                                <button type="submit" className={buttonClasses('secondary', 'sm')}>{t('study.setPosition')}</button>
+                            </form>
+                        )}
+                        {question_ && (
+                            <section className="bg-amber-900/30 border border-amber-600 rounded p-3 flex flex-col gap-2" data-testid="study-question">
+                                <p className="font-bold">{question_.prompt || t(question_.kind === 'move' ? 'study.findMove' : 'study.chooseAnswer')}</p>
+                                {open && <p className="font-mono text-amber-300">{t('study.secondsLeft', {n: secondsLeft})}</p>}
+                                {question_.kind === 'choice' && question_.options?.map((o, i) => (
+                                    <button key={i} type="button" disabled={host || !open || room.my_answer !== undefined}
+                                            onClick={() => void run(studyApi.answer(code, i))} data-testid={`option-${i}`}
+                                            className={`text-left px-2 py-1 rounded border ${question_.revealed && question_.correct === i ? 'border-emerald-400' : 'border-amber-900/60'} bg-black/30 disabled:opacity-70`}>
+                                        <AnswerMark verdict={question_.revealed && question_.correct === i ? 'right' : null}/>
+                                        {o || t('study.optionN', {n: i + 1})}
+                                    </button>
+                                ))}
+                                {!host && room.my_answer !== undefined && <p data-testid="study-answered">{t('study.answered')}</p>}
+                                {host && (
+                                    <>
+                                        <p data-testid="study-answers">{t('study.answers', {n: answers.length, right: answers.filter((a) => a.correct).length})}</p>
+                                        {!question_.revealed && (
+                                            <button type="button" onClick={() => void run(studyApi.reveal(code))} className={buttonClasses('primary', 'sm', 'self-start')}>
+                                                {t('study.reveal')}
+                                            </button>
+                                        )}
+                                    </>
+                                )}
+                            </section>
+                        )}
+                        {host && (
+                            <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-ask">
+                                <h3 className="font-bold text-amber-200">{t('study.newQuestion')}</h3>
+                                <select value={question.kind} onChange={(e) => setQuestion({...question, kind: e.target.value as 'choice' | 'move'})}
+                                        className="field px-2 py-1 self-start" data-testid="question-kind">
+                                    <option value="choice">{t('study.kindChoice')}</option>
+                                    <option value="move">{t('study.kindMove')}</option>
+                                </select>
+                                <input value={question.prompt} onChange={(e) => setQuestion({...question, prompt: e.target.value})}
+                                       placeholder={t('study.prompt')} maxLength={300} className="field px-2 py-1" data-testid="question-prompt"/>
+                                {question.kind === 'choice' ? (
+                                    <>
+                                        <textarea value={question.options} onChange={(e) => setQuestion({...question, options: e.target.value})} rows={3}
+                                                  placeholder={t('study.optionsHint')} className="field px-2 py-1" data-testid="question-options"/>
+                                        <label className="flex items-center gap-2">{t('study.correctNumber')}
+                                            <input type="number" min={1} value={Number(question.correct) + 1} data-testid="question-correct"
+                                                   onChange={(e) => setQuestion({...question, correct: String(Math.max(0, Number(e.target.value) - 1))})}
+                                                   className="field px-2 py-1 w-16"/>
+                                        </label>
+                                    </>
+                                ) : (
+                                    <input value={question.correct} onChange={(e) => setQuestion({...question, correct: e.target.value})}
+                                           placeholder={t('study.correctMoves')} className="field px-2 py-1 font-mono" data-testid="question-moves"/>
+                                )}
+                                <label className="flex items-center gap-2">{t('study.seconds')}
+                                    <input type="number" min={10} max={600} value={question.seconds}
+                                           onChange={(e) => setQuestion({...question, seconds: Number(e.target.value)})} className="field px-2 py-1 w-20"/>
+                                </label>
+                                <button type="button" onClick={ask} data-testid="question-ask" className={buttonClasses('primary', 'md', 'self-start')}>
+                                    {t('study.ask')}
+                                </button>
+                            </section>
+                        )}
+                        {host && (
+                            <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-lesson">
+                                <h3 className="font-bold text-amber-200">{t('study.lesson', {n: steps.length})}</h3>
+                                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('study.note')} maxLength={300}
+                                       className="field px-2 py-1" data-testid="lesson-note"/>
+                                <div className="flex flex-wrap gap-2">
+                                    <button type="button" onClick={() => setSteps((list) => [...list, lessonStep(board, note)])} data-testid="lesson-add"
+                                            className={buttonClasses('secondary', 'sm')}>{t('study.addStep')}</button>
+                                    <button type="button" disabled={!lessonReady} data-testid="lesson-download"
+                                            onClick={() => downloadText(`regence-lesson-${code}.json`, JSON.stringify(lesson(), null, 1))}
+                                            className={buttonClasses('secondary', 'sm')}>
+                                        <Download size={13}/> {t('study.download')}
+                                    </button>
+                                    <button type="button" disabled={!lessonReady} data-testid="lesson-save"
+                                            onClick={() => studyApi.saveMaterial(note || code, lesson()).then(() => setSteps([]))
+                                                .catch((err) => setError(errorMessage(err, 'common.networkError')))}
+                                            className={buttonClasses('primary', 'sm')}>{t('study.save')}</button>
+                                </div>
+                                {steps.length > 0 && !lessonReady && (
+                                    <p className="text-xs text-amber-300" data-testid="lesson-hint">{t(hasQuestion ? 'study.lessonInvalid' : 'study.needQuestion')}</p>
+                                )}
+                            </section>
+                        )}
+                        {kidMode ? (
+                            <p className="bg-black/30 rounded p-3 text-xs text-boxwood/70 italic" data-testid="study-chat-kid-mode">
+                                {t('study.chatKidMode')}
+                            </p>
+                        ) : <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-chat">
+                            <div className="max-h-48 overflow-y-auto flex flex-col gap-0.5">
+                                {room.chat.map((m, i) => (
+                                    <p key={i}><span className="text-amber-300">{playerLabel(m.from, t)}:</span> {m.text}{' '}
+                                        {!m.mine && m.from && <MessageReportButton target={m.from} text={m.text} studyCode={room.code}/>}
+                                    </p>
+                                ))}
+                            </div>
+                            <form className="flex gap-2" onSubmit={(e) => {
+                                e.preventDefault();
+                                if (message.trim()) void run(studyApi.chat(code, message)).then(() => setMessage(''));
+                            }}>
+                                <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} data-testid="chat-input"
+                                       placeholder={t('study.chatPlaceholder')} className="field flex-1 px-2 py-1"/>
+                                <button type="submit" aria-label={t('study.send')} className={buttonClasses('secondary', 'sm')}><Send size={14}/></button>
+                            </form>
+                        </section>}
+                    </div>
+                )}
+            />
         </div>
     );
 }

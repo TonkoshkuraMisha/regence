@@ -28,8 +28,9 @@ def test_rank_orders_by_score_then_best_arena_then_fewer_arenas():
 
 
 def test_league_categories_come_from_the_arena_schedule():
-    # Swiss events (10+5, 15+10 — rapid) do not go into the league, scheduled arenas are bullet and blitz.
-    assert arena_league.LEAGUE_CATEGORIES == ("bullet", "blitz")
+    # Swiss events do not go into the league; the scheduled arenas are bullet, blitz and, since task 48.39, the rapid
+    # 10+0 arena - a rapid league tab of its own.
+    assert arena_league.LEAGUE_CATEGORIES == ("bullet", "blitz", "rapid")
 
 
 async def test_league_through_the_real_client_path(client, db_session, test_user_1, token_user_1):
@@ -66,7 +67,7 @@ async def test_league_through_the_real_client_path(client, db_session, test_user
     assert response.status_code == 200, response.text
     data = response.json()
     assert (data["season"], data["category"], data["categories"], data["players"]) == (
-        "2026-11", "blitz", ["bullet", "blitz"], 2)
+        "2026-11", "blitz", ["bullet", "blitz", "rapid"], 2)
     assert [(row["username"], row["score"], row["best"], row["arenas"]) for row in data["table"]] == [
         (test_user_1.username, 11, 6, 2), ("league0", 8, 8, 1)]
     assert data["me"]["place"] == 1

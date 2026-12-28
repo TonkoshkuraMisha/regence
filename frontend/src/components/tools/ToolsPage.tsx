@@ -4,6 +4,8 @@
 // this position on the main board (task 9.6: the free board accepts a position via location.state.analyzeFen).
 // Data: mate search - services/tools.ts (POST /analysis/find-mate), reference - OpeningExplorer, "To repertoire" -
 // repertoire/AddToRepertoire.tsx; line rules are computed by chess.js on the client. Route - App.tsx.
+// Layout: the board and the editor are the main board (board/MainBoardLayout.tsx, task 48.40); the text import is a
+// page.
 
 import {useMemo, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
@@ -18,6 +20,7 @@ import {numberedMoves} from '../../services/moveNumbers';
 import type {MateResult} from '../../services/tools';
 import {otherColor, validateFen} from '../chessboard/boardUtils';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardColumn, MainBoardLayout} from '../board/MainBoardLayout';
 import {OpeningExplorer} from '../OpeningExplorer';
 import {AddToRepertoire} from '../repertoire/AddToRepertoire';
 import {PositionEditor} from './PositionEditor';
@@ -110,8 +113,8 @@ export function ToolsPage() {
         headers: {Site: 'Regence'}, startFen: baseFen, moves: position.sans.map((san) => ({san})),
     }));
 
-    return (
-        <div className="w-full max-w-6xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="tools-page">
+    const heading = (
+        <>
             <header className="flex items-center gap-2">
                 <Wrench className="text-amber-400"/>
                 <h1 className="text-2xl font-bold text-amber-200">{t('tools.title')}</h1>
@@ -125,75 +128,92 @@ export function ToolsPage() {
                     </button>
                 ))}
             </div>
+        </>
+    );
 
-            {tab === 'editor' && <PositionEditor initialFen={position.fen} onUse={(fen) => setLine(fen, [])}/>}
-
-            {tab === 'import' && (
-                <div className="flex flex-col gap-2 max-w-2xl">
-                    <p className="text-sm text-boxwood/80">{t('tools.importHint')}</p>
-                    <textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={8} data-testid="tools-import-text"
-                              className="field p-2 font-mono text-xs"/>
-                    {importError && <p role="alert" className="text-sm text-rose-300">{t('tools.importFailed')}</p>}
-                    <button type="button" onClick={doImport} data-testid="tools-import"
-                            className={buttonClasses('primary', 'lg', 'self-start')}>{t('tools.import')}</button>
-                </div>
-            )}
-
-            {tab === 'board' && (
-                <div className="flex flex-col lg:flex-row gap-5 items-start">
-                    <div className="w-full max-w-[560px] flex flex-col gap-2">
-                        <PuzzleBoard fen={position.fen} orientation={orientation} interactive onMove={play} lastMove={position.last}
-                                     arrows={mate?.found ? [{...uciSquares(mate.line[0]), color: 'green'}] : []}/>
-                        <div className="flex flex-wrap gap-2 text-sm">
-                            <button type="button" onClick={() => setMoves((list) => list.slice(0, -1))} disabled={moves.length === 0}
-                                    className={buttonClasses('secondary', 'sm')}>
-                                <Undo2 size={14}/> {t('tools.back')}
-                            </button>
-                            <button type="button" onClick={() => setLine(STANDARD_FEN, [])} disabled={standard && moves.length === 0}
-                                    className={buttonClasses('secondary', 'sm')}>
-                                <RotateCcw size={14}/> {t('tools.reset')}
-                            </button>
-                            <button type="button" onClick={() => setOrientation(otherColor)}
-                                    className={buttonClasses('secondary', 'sm')}>
-                                {t('common.flipBoard')}
-                            </button>
-                            <button type="button" onClick={exportPgn} data-testid="tools-export"
-                                    className={buttonClasses('secondary', 'sm')}>
-                                <Download size={14}/> {t('tools.exportPgn')}
-                            </button>
-                            <button type="button" onClick={() => navigate('/', {state: {analyzeFen: position.fen}})} data-testid="tools-analyze"
-                                    className={buttonClasses('primary', 'sm')}>
-                                {t('tools.analyzeOnBoard')}
-                            </button>
-                        </div>
-                        {line && <p className="font-mono text-xs text-boxwood/80" data-testid="tools-line">{line}</p>}
-                        <div className="bg-black/30 rounded p-3 flex flex-wrap items-center gap-2 text-sm" data-testid="tools-mate">
-                            <span className="font-bold text-amber-200">{t('tools.findMate')}</span>
-                            <label className="flex items-center gap-1">
-                                {t('tools.mateDepth')}
-                                <select value={mateDepth} onChange={(e) => setMateDepth(Number(e.target.value))} className="field px-1">
-                                    {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-                                </select>
-                            </label>
-                            <button type="button" onClick={() => void searchMate()} disabled={searching} data-testid="tools-mate-search"
-                                    className={buttonClasses('primary', 'sm', 'flex gap-1')}>
-                                <Search size={14}/> {t('tools.search')}
-                            </button>
-                            {mate && (
-                                <p className="w-full" data-testid="tools-mate-result">
-                                    {mate.found ? t('tools.mateFound', {n: mate.mate_in ?? 0, line: mate.san.join(' ')}) : t('tools.mateNotFound', {n: mateDepth})}
-                                </p>
+    // The board and the editor are the main board, as a game is (task 48.40): the tools' title and tabs head the shell's
+    // left column; the import of a text has no board and stays a page.
+    if (tab !== 'import') {
+        return (
+            <div className="contents" data-testid="tools-page">
+                <MainBoardColumn content={<div className="flex flex-col gap-4 text-boxwood-light">{heading}</div>}>
+                    {tab === 'editor' ? <PositionEditor initialFen={position.fen} onUse={(fen) => setLine(fen, [])}/> : (
+                        <MainBoardLayout
+                            testId="tools-board"
+                            orientation={orientation}
+                            players="sides"
+                            board={(sidePx) => (
+                                <PuzzleBoard sidePx={sidePx} fen={position.fen} orientation={orientation} interactive onMove={play} lastMove={position.last}
+                                             arrows={mate?.found ? [{...uciSquares(mate.line[0]), color: 'green'}] : []}/>
                             )}
-                            {mateError && <p role="alert" className="w-full text-rose-300">{renderUiMessage(mateError, t)}</p>}
-                        </div>
-                    </div>
-                    <div className="flex-1 w-full min-w-0">
-                        {standard
-                            ? <div className="flex flex-col gap-3"><OpeningExplorer moves={moves} onPlay={play}/>{moves.length > 0 && <AddToRepertoire moves={moves}/>}</div>
-                            : <p className="text-sm text-boxwood/70" data-testid="tools-explorer-custom">{t('tools.explorerOnlyStandard')}</p>}
-                    </div>
-                </div>
-            )}
+                            left={null}
+                            right={(
+                                <div className="min-w-0 text-boxwood-light flex-1 w-full flex flex-col gap-3">
+                                    <div className="flex flex-wrap gap-2 text-sm">
+                                        <button type="button" onClick={() => setMoves((list) => list.slice(0, -1))} disabled={moves.length === 0}
+                                                className={buttonClasses('secondary', 'sm')}>
+                                            <Undo2 size={14}/> {t('tools.back')}
+                                        </button>
+                                        <button type="button" onClick={() => setLine(STANDARD_FEN, [])} disabled={standard && moves.length === 0}
+                                                className={buttonClasses('secondary', 'sm')}>
+                                            <RotateCcw size={14}/> {t('tools.reset')}
+                                        </button>
+                                        <button type="button" onClick={() => setOrientation(otherColor)}
+                                                className={buttonClasses('secondary', 'sm')}>
+                                            {t('common.flipBoard')}
+                                        </button>
+                                        <button type="button" onClick={exportPgn} data-testid="tools-export"
+                                                className={buttonClasses('secondary', 'sm')}>
+                                            <Download size={14}/> {t('tools.exportPgn')}
+                                        </button>
+                                        <button type="button" onClick={() => navigate('/', {state: {analyzeFen: position.fen}})} data-testid="tools-analyze"
+                                                className={buttonClasses('primary', 'sm')}>
+                                            {t('tools.analyzeOnBoard')}
+                                        </button>
+                                    </div>
+                                    {line && <p className="font-mono text-xs text-boxwood/80" data-testid="tools-line">{line}</p>}
+                                    <div className="bg-black/30 rounded p-3 flex flex-wrap items-center gap-2 text-sm" data-testid="tools-mate">
+                                        <span className="font-bold text-amber-200">{t('tools.findMate')}</span>
+                                        <label className="flex items-center gap-1">
+                                            {t('tools.mateDepth')}
+                                            <select value={mateDepth} onChange={(e) => setMateDepth(Number(e.target.value))} className="field px-1">
+                                                {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+                                            </select>
+                                        </label>
+                                        <button type="button" onClick={() => void searchMate()} disabled={searching} data-testid="tools-mate-search"
+                                                className={buttonClasses('primary', 'sm', 'flex gap-1')}>
+                                            <Search size={14}/> {t('tools.search')}
+                                        </button>
+                                        {mate && (
+                                            <p className="w-full" data-testid="tools-mate-result">
+                                                {mate.found ? t('tools.mateFound', {n: mate.mate_in ?? 0, line: mate.san.join(' ')}) : t('tools.mateNotFound', {n: mateDepth})}
+                                            </p>
+                                        )}
+                                        {mateError && <p role="alert" className="w-full text-rose-300">{renderUiMessage(mateError, t)}</p>}
+                                    </div>
+                                    {standard
+                                        ? <div className="flex flex-col gap-3"><OpeningExplorer moves={moves} onPlay={play}/>{moves.length > 0 && <AddToRepertoire moves={moves}/>}</div>
+                                        : <p className="text-sm text-boxwood/70" data-testid="tools-explorer-custom">{t('tools.explorerOnlyStandard')}</p>}
+                                </div>
+                            )}
+                        />
+                    )}
+                </MainBoardColumn>
+            </div>
+        );
+    }
+
+    return (
+        <div className="w-full max-w-6xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="tools-page">
+            {heading}
+            <div className="flex flex-col gap-2 max-w-2xl">
+                <p className="text-sm text-boxwood/80">{t('tools.importHint')}</p>
+                <textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={8} data-testid="tools-import-text"
+                          className="field p-2 font-mono text-xs"/>
+                {importError && <p role="alert" className="text-sm text-rose-300">{t('tools.importFailed')}</p>}
+                <button type="button" onClick={doImport} data-testid="tools-import"
+                        className={buttonClasses('primary', 'lg', 'self-start')}>{t('tools.import')}</button>
+            </div>
         </div>
     );
 }

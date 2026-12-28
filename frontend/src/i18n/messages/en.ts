@@ -1384,6 +1384,9 @@ export const en = {
         idleBlack: 'Black (analysis)',
         youWhite: 'You (White)',
         youBlack: 'You (Black)',
+        // The opponent's bar of the main board shell (board/MainBoardLayout.tsx, task 48.40): a puzzle or a test.
+        opponentWhite: 'Opponent (White)',
+        opponentBlack: 'Opponent (Black)',
         appearance: 'Choose the piece set, theme and size of the board',
         appearanceTitle: 'Pieces and board appearance',
         pieceSet: '♟ Piece set:',
@@ -3664,7 +3667,7 @@ export const en = {
             southern: 'Southern conference',
             eastern: 'Eastern conference',
         },
-        conferenceNote: 'Arenas follow the schedules of five world conferences: more often in the evening of a conference\'s home time, less often at other hours. You may play in the arena of any conference.',
+        conferenceNote: 'Tournaments follow the schedules of five world conferences: every hour a bullet and a blitz arena with a new time control, every two hours a rapid arena or a Swiss, and the evening arena at 20:00 of the conference\'s home time. You may play in a tournament of any conference.',
         remind: 'Remind me before the start',
         reminderOn: 'We will remind you before the start',
         reminderOff: 'Do not remind',

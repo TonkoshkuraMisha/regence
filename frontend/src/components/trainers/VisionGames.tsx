@@ -4,6 +4,7 @@
 // * ForkGame - "Double Strike": within FORK_SECONDS find as many knight-fork squares as possible (by clicking a square).
 // * TailGame - "Tail": the piece collects pawns and a tail grows behind it; score is 10 per pawn eaten, rules are in trainers/tail.ts.
 // Rules and tasks are in trainers/vision.ts; a move is validated the same way as in the primer (starsMove from content/basics/rules.ts). Launched from TrainersPage.tsx.
+// Layout: each game is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useI18n} from '../../i18n';
@@ -12,6 +13,7 @@ import {starsMove} from '../../content/basics/rules';
 import {forkCount, forkLevel, isSafe, knightTargets, pathLevel, pathScore} from '../../trainers/vision';
 import {boardFen, legalMoves, newGame, step} from '../../trainers/tail';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import type {TrainerGameProps} from './trainerGame';
 
 /** Positions in a single PathGame attempt. */
@@ -68,17 +70,22 @@ export function PathGame({kind, level, seed, onFinish}: TrainerGameProps & { kin
     };
 
     return (
-        <div className="flex flex-col md:flex-row gap-5 items-start" data-testid={`path-game-${kind}`}>
-            <div className="w-full max-w-[560px]">
-                <PuzzleBoard fen={fen} orientation="white" interactive onMove={onMove} lastMove={last} stars={[puzzle.target]}/>
-            </div>
-            <div className="flex flex-col gap-2 text-sm">
-                <p className="text-amber-200">{t(kind === 'knight' ? 'trainers.knight_route.task' : 'trainers.quiet_path.task')}</p>
-                <p data-testid="path-progress">{t('trainers.round', {n: round + 1, total: ROUNDS})} · {t('trainers.moves', {moves, par: puzzle.par})}</p>
-                <p className="text-xs text-boxwood/70">{t('trainers.score', {score: total})} · {t('trainers.mistakes', {n: mistakes})}</p>
-                {feedback && <p role="status" className="text-rose-300" data-testid="path-feedback">{t(feedback)}</p>}
-            </div>
-        </div>
+        <MainBoardLayout
+            testId={`path-game-${kind}`}
+            orientation="white"
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={fen} orientation="white" interactive onMove={onMove} lastMove={last} stars={[puzzle.target]}/>
+            )}
+            left={null}
+            right={(
+                <div className="min-w-0 text-boxwood-light flex flex-col gap-2 text-sm">
+                    <p className="text-amber-200">{t(kind === 'knight' ? 'trainers.knight_route.task' : 'trainers.quiet_path.task')}</p>
+                    <p data-testid="path-progress">{t('trainers.round', {n: round + 1, total: ROUNDS})} · {t('trainers.moves', {moves, par: puzzle.par})}</p>
+                    <p className="text-xs text-boxwood/70">{t('trainers.score', {score: total})} · {t('trainers.mistakes', {n: mistakes})}</p>
+                    {feedback && <p role="status" className="text-rose-300" data-testid="path-feedback">{t(feedback)}</p>}
+                </div>
+            )}
+        />
     );
 }
 
@@ -121,18 +128,23 @@ export function ForkGame({level, seed, onFinish}: TrainerGameProps) {
     };
 
     return (
-        <div className="flex flex-col md:flex-row gap-5 items-start" data-testid="fork-game">
-            <div className="w-full max-w-[560px]">
-                <PuzzleBoard fen={puzzle.fen} orientation="white" interactive={left > 0} onMove={() => undefined} onSquare={onSquare}
+        <MainBoardLayout
+            testId="fork-game"
+            orientation="white"
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={puzzle.fen} orientation="white" interactive={left > 0} onMove={() => undefined} onSquare={onSquare}
                              highlights={[puzzle.knight]}/>
-            </div>
-            <div className="flex flex-col gap-2 text-sm">
-                <p className="text-amber-200">{t(puzzle.safeOnly ? 'trainers.double_strike.taskSafe' : 'trainers.double_strike.task')}</p>
-                <p className="font-mono text-2xl text-amber-300" data-testid="fork-clock">{left}</p>
-                <p data-testid="fork-solved">{t('trainers.double_strike.solved', {n: solved})} · {t('trainers.mistakes', {n: mistakes})}</p>
-                {feedback && <p role="status" className="text-rose-300" data-testid="fork-feedback">{t(feedback)}</p>}
-            </div>
-        </div>
+            )}
+            left={null}
+            right={(
+                <div className="min-w-0 text-boxwood-light flex flex-col gap-2 text-sm">
+                    <p className="text-amber-200">{t(puzzle.safeOnly ? 'trainers.double_strike.taskSafe' : 'trainers.double_strike.task')}</p>
+                    <p className="font-mono text-2xl text-amber-300" data-testid="fork-clock">{left}</p>
+                    <p data-testid="fork-solved">{t('trainers.double_strike.solved', {n: solved})} · {t('trainers.mistakes', {n: mistakes})}</p>
+                    {feedback && <p role="status" className="text-rose-300" data-testid="fork-feedback">{t(feedback)}</p>}
+                </div>
+            )}
+        />
     );
 }
 
@@ -163,20 +175,25 @@ export function TailGame({level, seed, onFinish}: TrainerGameProps) {
     };
 
     return (
-        <div className="flex flex-col md:flex-row gap-5 items-start" data-testid="tail-game">
-            <div className="w-full max-w-[560px]">
-                <PuzzleBoard fen={boardFen(state)} orientation="white" interactive={!state.over} onMove={() => undefined}
+        <MainBoardLayout
+            testId="tail-game"
+            orientation="white"
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={boardFen(state)} orientation="white" interactive={!state.over} onMove={() => undefined}
                              onSquare={onSquare} highlights={[state.head]}/>
-            </div>
-            <div className="flex flex-col gap-2 text-sm">
-                <p className="text-amber-200">{t('trainers.tail.task')}</p>
-                <p data-testid="tail-score">{t('trainers.tail.eaten', {n: state.eaten})} · {t('trainers.tail.length', {n: state.tail.length})}</p>
-                <p className="text-xs text-boxwood/70">{t('trainers.tail.movesLeft', {n: legalMoves(state).length})} · {t('trainers.mistakes', {n: mistakes})}</p>
-                {state.over && <p className="text-rose-300" data-testid="tail-over">{t('trainers.tail.over')}</p>}
-                {!state.over && (
-                    <button type="button" onClick={stop} className="self-start text-amber-400 hover:underline">{t('trainers.tail.stop')}</button>
-                )}
-            </div>
-        </div>
+            )}
+            left={null}
+            right={(
+                <div className="min-w-0 text-boxwood-light flex flex-col gap-2 text-sm">
+                    <p className="text-amber-200">{t('trainers.tail.task')}</p>
+                    <p data-testid="tail-score">{t('trainers.tail.eaten', {n: state.eaten})} · {t('trainers.tail.length', {n: state.tail.length})}</p>
+                    <p className="text-xs text-boxwood/70">{t('trainers.tail.movesLeft', {n: legalMoves(state).length})} · {t('trainers.mistakes', {n: mistakes})}</p>
+                    {state.over && <p className="text-rose-300" data-testid="tail-over">{t('trainers.tail.over')}</p>}
+                    {!state.over && (
+                        <button type="button" onClick={stop} className="self-start text-amber-400 hover:underline">{t('trainers.tail.stop')}</button>
+                    )}
+                </div>
+            )}
+        />
     );
 }

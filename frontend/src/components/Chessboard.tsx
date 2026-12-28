@@ -60,7 +60,7 @@ import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGa
 import {pickFirstOpponent} from '../services/onboarding';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
-    BOARD_WINDOW_MARGIN_PX, boardAxes, calculateMaterialBalance, drawnBoardPx, windowWidth, colorLetter, customStartFen, FILES,
+    boardAxes, calculateMaterialBalance, colorLetter, customStartFen, FILES,
     finishedPositionResult, getDefaultBoardSize, getMaxViewportBoardSize, isDarkSquare, isPromotionMove,
     MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
     takeBackPosition, tryMove, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
@@ -90,7 +90,6 @@ import {useShownMoveInList} from './chessboard/hooks/useShownMoveInList';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {availableSideTabs, useSideTabs, xrayAllowed} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
-import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useBoardMoveNavigation} from './chessboard/hooks/useBoardMoveNavigation';
 import {useTournamentGameStart} from './chessboard/hooks/useTournamentGameStart';
 import {useDirectChallenge} from './chessboard/hooks/useDirectChallenge';
@@ -142,7 +141,8 @@ import {LobbyPanel} from './chessboard/LobbyPanel';
 import {AppearancePickerDropdown} from './chessboard/AppearancePickerDropdown';
 import {ConnectionBadge} from './chessboard/ConnectionBadge';
 import {fetchBotCatalog} from '../services/botCatalog';
-import {useBoardSize} from './chessboard/hooks/useBoardSize';
+import {useMainBoardSide} from './chessboard/hooks/useMainBoardSide';
+import {BoardResizeCorner} from './chessboard/BoardResizeCorner';
 import {useBotDirectory} from './chessboard/hooks/useBotDirectory';
 import {getToken} from '../services/authToken';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
@@ -157,8 +157,6 @@ import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
 import {moveUci} from '../services/uci';
-import {squareGridIn} from './ui/boardGeometry';
-import {useDevicePixelRatio} from '../hooks/useDevicePixelRatio';
 
 /** The sound of a finished game's outcome for the player (services/gameSummary.ts, resultOutcome). */
 const OUTCOME_SOUNDS: Record<GameOutcome | 'none', SoundEventType> = {none: 'decline', draw: 'draw', win: 'victory', loss: 'defeat'};
@@ -311,19 +309,19 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
 
     const timeChoice = useTimeControlChoice();
     const boardContainerRef = useRef<HTMLDivElement>(null);
-    const [heightFitPx, measureBoardRef] = useBoardHeightFit();
-    const devicePixelRatio = useDevicePixelRatio();
     // The board element is both the container ref (resize, drag) and the measured board.
+    // The board side, the size slider and stretching by the corner - the one rule of every main board
+    // (chessboard/hooks/useMainBoardSide.ts, task 48.40).
+    const {
+        boardSize, isResizing, onBoardSizeChange: handleBoardSizeChange,
+        onResizePointerDown: handleResizePointerDown, onResizeDoubleClick: handleResizeDoubleClick,
+        sidePx: responsiveBoardPx, measureRef: measureBoardRef,
+    } = useMainBoardSide();
     const setBoardContainer = useCallback((el: HTMLDivElement | null) => {
         boardContainerRef.current = el;
         measureBoardRef(el);
     }, [measureBoardRef]);
     const notationScrollRef = useRef<HTMLDivElement>(null);
-    // The board side, the size slider and stretching by the corner (chessboard/hooks/useBoardSize.ts).
-    const {
-        boardSize, isResizing, onBoardSizeChange: handleBoardSizeChange,
-        onResizePointerDown: handleResizePointerDown, onResizeDoubleClick: handleResizeDoubleClick,
-    } = useBoardSize();
 
     // An empty name means the player is unknown: on screen "White"/"Black" in the current language instead of it.
     const [whitePlayer, setWhitePlayer] = useState<GamePlayer>({username: '', rating: '1200'});
@@ -1256,14 +1254,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
 
     // One's own challenge is not shown in the lobby list.
     const filteredQueue = ownChallenge.others;
-    // Size the board is drawn at: the saved one, but no wider than the window (on a phone almost the full width).
-    // Also capped by the measured free height (useBoardHeightFit): the constants describe the usual layout, the
-    // measurement catches anything extra around the board (a banner, a bar), so the board is never cut. Then rounded
-    // down to squares of whole device pixels (ui/boardGeometry.ts): the board fills its box with no frame, and a side the
-    // page computes is a fraction of a device pixel a square, which the browser paints a pixel apart.
-    const responsiveBoardPx = squareGridIn(
-        drawnBoardPx(boardSize, windowWidth(), BOARD_WINDOW_MARGIN_PX, heightFitPx), devicePixelRatio).outer;
-
     // Tournament game: the tournament, round, opponent, table; after the game, the next game and a path to the tournament. After the end of the
     // game it stands next to the end-of-game buttons, above the result (owner's feedback 18.11: the button back to the tournament was not
     // visible: the result pushed it past the column edge).
@@ -1737,39 +1727,8 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
                         )}
                     </div>
 
-                    {isResizing && (
-                        <div
-                            className="absolute bottom-5 right-5 z-40 px-2.5 py-1 rounded bg-black/85 border border-amber-500/60 text-amber-300 font-mono text-xs font-bold shadow-lg pointer-events-none">
-                            {Math.round(responsiveBoardPx)} × {Math.round(responsiveBoardPx)} px
-                        </div>
-                    )}
-
-                    <div
-                        onPointerDown={handleResizePointerDown}
-                        onDoubleClick={handleResizeDoubleClick}
-                        title={t('hall.resizeHint')}
-                        // Just outside the board's corner, not over the corner square: there it caught the press meant for
-                        // the piece on that square (production 06.12.2026, a 280 px board). Hidden on touch screens, where the
-                        // board already fits the screen and a finger on the corner should take the piece.
-                        className={`absolute -bottom-2.5 -right-2.5 w-5 h-5 z-40 cursor-nwse-resize flex items-center justify-center rounded-full bg-black/60 transition-opacity [@media(pointer:coarse)]:hidden ${
-                            isResizing
-                                ? 'opacity-100 text-amber-400'
-                                : 'opacity-50 group-hover/board:opacity-90 hover:opacity-100! text-amber-200/80 hover:text-amber-300'
-                        }`}
-                    >
-                        <svg
-                            viewBox="0 0 16 16"
-                            className="w-3.5 h-3.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                        >
-                            <line x1="14" y1="4" x2="4" y2="14"/>
-                            <line x1="14" y1="9" x2="9" y2="14"/>
-                            <line x1="14" y1="14" x2="14" y2="14"/>
-                        </svg>
-                    </div>
+                    <BoardResizeCorner sidePx={responsiveBoardPx} isResizing={isResizing}
+                                       onPointerDown={handleResizePointerDown} onDoubleClick={handleResizeDoubleClick}/>
                 </div>
 
                 {!barsBeside && bottomBar}

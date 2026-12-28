@@ -5,10 +5,12 @@
 // or the position played out (usePositionExplorer).
 // Data: frontend/src/trainers/positionPlans.ts over content/positionPlans.json (scripts/dev/build_position_plans.py);
 // category names - positionPlans.* in the catalogues. Launched from TrainersPage.tsx (trainer position_plan); 10 points per answer.
+// Layout: the quiz is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useMemo, useState} from 'react';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
 import {sanMoves, solutionSan} from '../puzzles/puzzleNotation';
 import {planAttempt} from '../../trainers/positionPlans';
@@ -68,51 +70,61 @@ export function PositionPlanQuiz({seed, onFinish}: Props) {
     });
 
     return (
-        <div className="flex flex-col gap-3" data-testid="position-plan-quiz">
-            <div className="flex flex-wrap items-baseline gap-3">
-                <span className="font-bold text-amber-200">{t('trainers.calc.question', {n: index + 1, total: questions.length})}</span>
-                <span className="text-sm" data-testid="quiz-score">{t('trainers.coord.score', {score: score.correct, mistakes: score.wrong})}</span>
-            </div>
-            <p className="text-lg">{t(white ? 'trainers.positionPlan.promptWhite' : 'trainers.positionPlan.promptBlack')}</p>
-            <div className="w-full max-w-[420px]">
-                <PuzzleBoard fen={explorer.fen ?? question.fen} orientation={white ? 'white' : 'black'} interactive={picked !== null}
+        <MainBoardLayout
+            testId="position-plan-quiz"
+            orientation={white ? 'white' : 'black'}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={explorer.fen ?? question.fen} orientation={white ? 'white' : 'black'} interactive={picked !== null}
                              sound={false} lastMove={explorer.lastMove}
                              onMove={(uci) => {
-                                 if (explorer.active) explorer.play(uci);
-                                 else explorer.start(question.fen, [uci]);
+                             if (explorer.active) explorer.play(uci);
+                             else explorer.start(question.fen, [uci]);
                              }}/>
-                <ExplorerControls explorer={explorer}/>
-            </div>
-            <div className="grid gap-2">
-                {options.map((option, i) => {
-                    const tone = picked === null ? 'bg-black/40 border-amber-800/60 hover:border-amber-400'
-                        : i === answer ? 'bg-emerald-800 border-emerald-400' : i === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
-                    return (
-                        <button key={option.move} type="button" onClick={() => choose(i)} data-testid={`plan-option-${i}`}
-                                className={`px-3 py-2 rounded-lg border text-left text-sm ${tone}`}>
-                            <AnswerMark verdict={verdictOf(i, answer, picked)}/>
-                            {label(option)}
-                            {picked !== null && <span className="ml-2 text-boxwood/80" data-testid={`plan-score-${i}`}>{pawns(option.score)}</span>}
-                        </button>
-                    );
-                })}
-            </div>
-            {picked !== null && (
-                <div className="flex flex-col gap-2 text-sm" data-testid="plan-verdict">
-                    <p className={picked === answer ? 'text-emerald-300' : 'text-rose-300'}>
-                        {t(picked === answer ? 'trainers.positionPlan.right' : 'trainers.positionPlan.wrong', {plan: label(options[answer])})}
-                    </p>
-                    <p className="text-boxwood/80">{t('trainers.positionPlan.scores')}</p>
-                    <p className="text-amber-200" data-testid="plan-game">{game} {solutionSan(question.fen, question.continuation)}</p>
-                    <div className="flex flex-wrap items-center gap-3">
-                        <button type="button" onClick={gameStep} data-testid="plan-game-step"
-                                className="px-3 py-1 rounded border border-amber-700 text-amber-200">{t('trainers.positionPlan.gameStep')}</button>
-                        <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg')}>
-                            {t(index + 1 >= questions.length ? 'trainers.memory.finish' : 'trainers.memory.next')}
-                        </button>
+            )}
+            left={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <div className="flex flex-wrap items-baseline gap-3">
+                        <span className="font-bold text-amber-200">{t('trainers.calc.question', {n: index + 1, total: questions.length})}</span>
+                        <span className="text-sm" data-testid="quiz-score">{t('trainers.coord.score', {score: score.correct, mistakes: score.wrong})}</span>
                     </div>
+                    <p className="text-lg">{t(white ? 'trainers.positionPlan.promptWhite' : 'trainers.positionPlan.promptBlack')}</p>
                 </div>
             )}
-        </div>
+            right={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <ExplorerControls explorer={explorer}/>
+                    <div className="grid gap-2">
+                        {options.map((option, i) => {
+                            const tone = picked === null ? 'bg-black/40 border-amber-800/60 hover:border-amber-400'
+                                : i === answer ? 'bg-emerald-800 border-emerald-400' : i === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
+                            return (
+                                <button key={option.move} type="button" onClick={() => choose(i)} data-testid={`plan-option-${i}`}
+                                        className={`px-3 py-2 rounded-lg border text-left text-sm ${tone}`}>
+                                    <AnswerMark verdict={verdictOf(i, answer, picked)}/>
+                                    {label(option)}
+                                    {picked !== null && <span className="ml-2 text-boxwood/80" data-testid={`plan-score-${i}`}>{pawns(option.score)}</span>}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {picked !== null && (
+                        <div className="flex flex-col gap-2 text-sm" data-testid="plan-verdict">
+                            <p className={picked === answer ? 'text-emerald-300' : 'text-rose-300'}>
+                                {t(picked === answer ? 'trainers.positionPlan.right' : 'trainers.positionPlan.wrong', {plan: label(options[answer])})}
+                            </p>
+                            <p className="text-boxwood/80">{t('trainers.positionPlan.scores')}</p>
+                            <p className="text-amber-200" data-testid="plan-game">{game} {solutionSan(question.fen, question.continuation)}</p>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <button type="button" onClick={gameStep} data-testid="plan-game-step"
+                                        className="px-3 py-1 rounded border border-amber-700 text-amber-200">{t('trainers.positionPlan.gameStep')}</button>
+                                <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg')}>
+                                    {t(index + 1 >= questions.length ? 'trainers.memory.finish' : 'trainers.memory.next')}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+        />
     );
 }
