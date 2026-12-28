@@ -13,8 +13,9 @@ On 9.2 million rows a plain SET NOT NULL scans the table under ACCESS EXCLUSIVE 
 So the steps of STEPS, each in its own transaction (the autocommit block; the connection's lock_timeout of env.py bounds
 every lock wait, and a refused step fails the migrate run before the API handover - the old API keeps serving, and the
 run is repeated):
-1. fill any row still without a rating from its puzzle (none on production; a database that never ran the backfill is
-   filled here) - row locks only;
+1. fill any row still without a rating from its puzzle (none on production) - row locks only; on a database that never
+   ran the removed backfill (a dev or staging copy of 0.19.91 or older) this is one UPDATE over every theme row in one
+   transaction, so such a host takes it while no import or re-tagging runs;
 2. a CHECK (rating IS NOT NULL) NOT VALID - a short ACCESS EXCLUSIVE, no scan; dropped first if an interrupted run left
    it;
 3. VALIDATE it - the scan, under SHARE UPDATE EXCLUSIVE, which lets picks, imports and re-tagging go on (a full scan of
@@ -37,7 +38,7 @@ depends_on: str | Sequence[str] | None = None
 # NOT NULL ships in the same release only when the previous release runs on the new schema unchanged
 # (tests/test_migrations_expand_only.py; docs/ARCHITECTURE.md, "Expand, then contract").
 CONTRACT: str = (
-    "The previous release (0.19.94) and the one before it (0.19.92) write puzzle_themes.rating with every theme row - "
+    "The previous releases (0.19.95, 0.19.94, 0.19.92) write puzzle_themes.rating with every theme row - "
     "the import and the re-tagging set it from the puzzle (src/services/puzzle_import.py) - and no code path of them "
     "inserts a theme row without it, so a rollback runs on the NOT NULL column unchanged. The release before 0.19.92 "
     "did not know the column; it is two releases back and was replaced on production on 28.12.2026."

@@ -81,3 +81,33 @@ async def test_a_mixed_training_pick_reads_the_rating_window_from_the_copy(db_se
         puzzle, stage = await puzzles.pick_training(db_session, guest, section=section)
         assert (puzzle.id, stage) == (near, None)
 
+
+
+async def _all_far_from(db_session, rating: int) -> None:
+    """Every puzzle and its copies far beyond the widest bounded window from the given rating."""
+    far = rating + 4 * puzzles.RATING_WINDOWS[-2]
+    await db_session.execute(update(Puzzle).values(rating=far))
+    await db_session.execute(update(PuzzleTheme).values(rating=far))
+    await db_session.commit()
+
+
+async def test_a_player_far_from_every_puzzle_of_a_theme_still_gets_one(db_session):
+    """A rating far from every puzzle still gets a puzzle of the theme - by the unbounded last window of RATING_WINDOWS
+    or, without it, by the repeat after the loop (the independent review of 54.2: the tests of unfilled rows were the
+    only ones that reached this path)."""
+    await import_rows(db_session, ROWS)
+    theme = await db_session.scalar(select(PuzzleTheme.theme).order_by(PuzzleTheme.puzzle_id).limit(1))
+    await _all_far_from(db_session, 1500)
+    puzzle = await puzzles.pick_puzzle(db_session, puzzles.Guest("g", puzzle_rating=1500), theme=theme)
+    assert theme in await db_session.scalars(select(PuzzleTheme.theme).where(PuzzleTheme.puzzle_id == puzzle.id))
+
+
+async def test_a_mixed_training_pick_far_from_every_puzzle_still_gets_one(db_session):
+    """The mixed selection widens 300 -> 600 -> unbounded: without the last step a player more than 600 points from
+    every puzzle of the section would be told there are none."""
+    await import_rows(db_session, ROWS)
+    section, codes = await _section_of_first_theme(db_session)
+    await _all_far_from(db_session, 1500)
+    puzzle, stage = await puzzles.pick_training(db_session, puzzles.Guest("g", puzzle_rating=1500), section=section)
+    assert stage is None
+    assert set(codes) & set(await db_session.scalars(select(PuzzleTheme.theme).where(PuzzleTheme.puzzle_id == puzzle.id)))
