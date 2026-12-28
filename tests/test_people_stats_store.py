@@ -3,6 +3,8 @@ their merge give exactly the in-memory count, and rare moves are dropped only af
 
 import random
 
+import pytest
+
 import chess
 import chess.polyglot
 
@@ -115,3 +117,67 @@ def test_a_result_field_at_its_limit_is_refused_rather_than_carried(tmp_path):
     full = (1 << people_stats.RESULT_BITS) - 1
     with pytest.raises(OverflowError):
         people_stats_store.write_run({1 << 19: full}, tmp_path / "over.run")
+
+
+# The reader (task 54.6): the opening explorer's "what people play" reads a position's moves from the merged file.
+
+def _built(tmp_path, games: list[tuple[list[str], GameCell]], min_games: int = 1):
+    run = tmp_path / "run.run"
+    people_stats_store.write_run(_count(games), run)
+    out = tmp_path / "people.bin"
+    people_stats_store.merge_runs([run], out, min_games)
+    return people_stats_store.PeopleStatsFile(out)
+
+
+def test_the_reader_sums_a_positions_moves_over_bands_and_speeds_most_played_first(tmp_path):
+    games = [(["e4", "e5"], GameCell(0, 1, 0)), (["e4", "c5"], GameCell(3, 2, 2)), (["e4", "e5"], GameCell(1, 1, 1)),
+             (["d4", "d5"], GameCell(2, 0, 0))]
+    stats = _built(tmp_path, games)
+    start = [(m.move.uci(), m.white_wins, m.draws, m.black_wins) for m in stats.moves(chess.Board())]
+    assert start == [("e2e4", 1, 1, 1), ("d2d4", 1, 0, 0)]
+    after_e4 = chess.Board()
+    after_e4.push_san("e4")
+    assert [(m.move.uci(), m.games) for m in stats.moves(after_e4)] == [("e7e5", 2), ("c7c5", 1)]
+    # Filters: the band <1600 holds one e4-e5 game; blitz holds both e4-e5 games; classical (3) none.
+    assert [(m.move.uci(), m.games) for m in stats.moves(after_e4, bands={0})] == [("e7e5", 1)]
+    assert [(m.move.uci(), m.games) for m in stats.moves(after_e4, speeds={1})] == [("e7e5", 2)]
+    assert stats.moves(after_e4, speeds={3}) == []
+    assert stats.moves(chess.Board("8/8/8/8/8/8/k7/K7 w - - 0 1")) == []    # a position no game reached
+    stats.close()
+
+
+def test_a_move_not_legal_in_the_asked_position_is_a_key_collision_and_is_left_out(tmp_path, monkeypatch):
+    stats = _built(tmp_path, [(["e4"], GameCell(0, 0, 0))])
+    start_key = chess.polyglot.zobrist_hash(chess.Board())
+    other = chess.Board("4k3/8/8/8/8/8/8/4K3 w - - 0 1")     # no pawn on e2: e2e4 cannot be its move
+    monkeypatch.setattr(chess.polyglot, "zobrist_hash", lambda board: start_key)
+    assert stats.moves(other) == []
+    stats.close()
+
+
+def test_an_empty_aggregate_answers_nothing_and_a_cut_file_is_refused(tmp_path):
+    empty = tmp_path / "empty.bin"
+    empty.write_bytes(b"")
+    stats = people_stats_store.PeopleStatsFile(empty)
+    assert stats.moves(chess.Board()) == []
+    stats.close()
+    cut = tmp_path / "cut.bin"
+    cut.write_bytes(b"\0" * (people_stats_store.RECORD.size + 3))
+    with pytest.raises(ValueError):
+        people_stats_store.PeopleStatsFile(cut)
+
+
+def test_the_setting_names_the_file_and_an_empty_one_turns_it_off(tmp_path, monkeypatch):
+    from src.core.config import settings
+
+    stats = _built(tmp_path, [(["e4"], GameCell(0, 0, 0))])
+    stats.close()
+    people_stats_store.reset_people_stats()
+    monkeypatch.setattr(settings, "PEOPLE_STATS_PATH", "")
+    assert people_stats_store.get_people_stats() is None
+    monkeypatch.setattr(settings, "PEOPLE_STATS_PATH", str(tmp_path / "missing.bin"))
+    assert people_stats_store.get_people_stats() is None          # logged; the explorer shows the site's games only
+    people_stats_store.reset_people_stats()
+    monkeypatch.setattr(settings, "PEOPLE_STATS_PATH", str(tmp_path / "people.bin"))
+    assert [m.move.uci() for m in people_stats_store.get_people_stats().moves(chess.Board())] == ["e2e4"]
+    people_stats_store.reset_people_stats()

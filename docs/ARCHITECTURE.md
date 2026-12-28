@@ -436,7 +436,7 @@ For each section: what it does → files → where the data comes from → how i
   `mentor_service.py` (rule-based motif detector, no engine), `positional.py` (positional features), `coach.py`
   (assembly of the explanation), `move_check.py` (move check and evaluation cache), `eval_store.py` (the open evaluation base read before the engine,
   task 54.3: a 14-byte-per-position file built by `scripts/build_eval_store.py`, on when `EVAL_STORE_PATH` names it;
-  a rebuilt file renamed over it is opened within `EVAL_STORE_RECHECK_S`, task 54.8),
+  a rebuilt file renamed over it is opened within `EVAL_STORE_RECHECK_S`, task 54.8, by the shared `mapped_file.py`),
   `game_summary.py`; client —
   `components/GameViewer.tsx`, `chessboard/CoachPanel.tsx`, the hook `useCoachMode.ts`. Game links (task 35.14b,
   decision 7.7): every new game gets a random short `games.public_id` (`src/core/public_ids.py`); the route
@@ -791,7 +791,12 @@ For each section: what it does → files → where the data comes from → how i
   never storing raw games; `scripts/measure_people_stats.py` streams the head of one monthly dump and reports the speed
   and the size at several depths and prunings, or with `--build` counts it exactly into one file sorted by position
   through sorted runs on disk (`people_stats_store.py`) (figures: `docs/RESEARCH.md`, "What people play: one month measured").
-  Building it for all games waits for the owner (decisions, section 27).
+  `people_stats_store.PeopleStatsFile` reads a built file (binary search over a read-only mmap; a stored move not legal
+  in the asked position is a key collision and is dropped); when `PEOPLE_STATS_PATH` names it, the explorer's answer
+  carries `people` - the moves people played with counts and results, filtered by `people_bands` / `people_speeds`
+  (off - `null`; the client does not show it yet). The file is opened once per process and reopened within a minute
+  when a rebuild replaces it (`mapped_file.py`, shared with `eval_store.py`). Building it for all games waits for the
+  owner (decisions, section 27).
 - **The repertoire** (`repertoire.py`, `repertoire_drill.py`, `repertoire_deviations.py`, `repertoire_starters.py`):
   one's own lines as a graph of positions, scheduled repetition by SM-2, playing against the repertoire, review of
   deviations in a played game.

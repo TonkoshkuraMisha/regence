@@ -10,11 +10,19 @@ one if the surnames of both players and the year match. The library game is kept
 the archive one is removed. Library games are not included in the move statistics at all (position_stats holds only site
 games and archive games), so a game will not be counted twice.
 
+What people play (task 54.6): when PEOPLE_STATS_PATH names a built aggregate of Lichess rated games
+(src/services/people_stats_store.py), the answer also carries the moves people played from the position, with counts and
+results, summed over the rating bands and speeds the request picks (a filter of statistics, never a limit on who plays
+whom - CLAUDE.md, rule 7). The lookup reads a mapped file, so it runs off the event loop. Off - "people" is null.
+
 Data: move statistics are the position_stats table, games through a position are position_games (both are filled by
 src/services/position_index.py from the first 30 plies of each finished game, so there are no statistics deeper);
 the games themselves and player names are games and users. Library games are position_library_games and library_games,
 visibility is the collections (library_collections.visibility = public). Opening names - src/services/data/openings.tsv.
 """
+
+import asyncio
+from collections.abc import Collection
 
 import chess
 from sqlalchemy import exists, select
@@ -27,7 +35,7 @@ from src.models.game import Game
 from src.models.library import LibraryAnnotation, LibraryCollection, LibraryGame, LibraryGameCollection
 from src.models.position import PositionGame, PositionLibraryGame
 from src.models.user import User
-from src.services import library, openings, player_kinds, position_index
+from src.services import library, openings, people_stats, people_stats_store, player_kinds, position_index
 from src.services.game_themes import decode as decode_themes
 
 MAX_MOVES = 60  # how many plies of the request are taken into account; the rest are silently dropped
@@ -136,11 +144,30 @@ async def library_games(db: AsyncSession, board: chess.Board, limit: int = MASTE
     ]
 
 
-async def explore(db: AsyncSession, moves_uci: list[str]) -> JsonObject:
+def people_moves(board: chess.Board, bands: Collection[int] | None = None,
+                 speeds: Collection[str] | None = None) -> JsonObject | None:
     """
-    Position reference: the opening name, moves from the position with game statistics (the position index) and master games
-    that passed through it (archive and library without duplicates - merge_examples). For a move the opening is given only if
-    the name changes after it.
+    What people play from the position (see the module), or None when the aggregate is off. `bands` are indexes of
+    people_stats' rating bands, `speeds` names of people_stats.SPEEDS; None - all.
+    """
+    stats = people_stats_store.get_people_stats()
+    if stats is None:
+        return None
+    speed_ids = None if speeds is None else {people_stats.SPEEDS.index(speed) for speed in speeds}
+    found = stats.moves(board, bands, speed_ids)
+    return {
+        "games": sum(move.games for move in found),
+        "moves": [{"uci": move.move.uci(), "san": board.san(move.move), "games": move.games,
+                   "white_wins": move.white_wins, "draws": move.draws, "black_wins": move.black_wins} for move in found],
+    }
+
+
+async def explore(db: AsyncSession, moves_uci: list[str], bands: Collection[int] | None = None,
+                  speeds: Collection[str] | None = None) -> JsonObject:
+    """
+    Position reference: the opening name, moves from the position with game statistics (the position index), master games
+    that passed through it (archive and library without duplicates - merge_examples) and what people play (people_moves,
+    filtered by `bands` and `speeds`). For a move the opening is given only if the name changes after it.
     """
     board, played = board_after(moves_uci)
     opening = openings.classify_board_line(chess.Board(), played)
@@ -161,4 +188,5 @@ async def explore(db: AsyncSession, moves_uci: list[str]) -> JsonObject:
         "opening": {"eco": opening.eco, "name": opening.name} if opening else None,
         "moves": moves,
         "games": merge_examples(await master_games(db, board), await library_games(db, board)),
+        "people": await asyncio.to_thread(people_moves, board.copy(stack=False), bands, speeds),
     }
