@@ -243,7 +243,11 @@ past 20 s of refused new games (`scripts/ci/redeploy_gap.sh`, `MAX_GAP_S` and `M
   `up -d` switch one off without a new release.
 
 Migrations are applied automatically by the `migrate` service before `api` and `worker` are restarted. The puzzle
-import (`puzzles`) runs after it, beside the started site: `docker compose ps -a puzzles` shows `Exited (0)` when it
+import (`puzzles`) runs after it, beside the started site (it also fills the rating copied into `puzzle_themes` for rows
+older than that column, task 54.2 b - about 9 million rows in short batches on the first deploy, a few seconds of
+checking on later ones; once it has filled them, as the database owner, `REINDEX INDEX CONCURRENTLY
+ix_puzzle_themes_pick` gives back the space its old empty entries hold, and `VACUUM ANALYZE puzzle_themes` refreshes the
+visibility map its index-only scans need): `docker compose ps -a puzzles` shows `Exited (0)` when it
 succeeded; on another code read `docker compose logs puzzles`, fix the cause and rerun `docker compose up -d puzzles`.
 
 ### The full open puzzle database (task 54.2)

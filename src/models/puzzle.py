@@ -75,8 +75,18 @@ class PuzzleTheme(Base):
 
     puzzle_id: Mapped[int] = mapped_column(ForeignKey("puzzles.id", ondelete="CASCADE"), primary_key=True)
     theme: Mapped[str] = mapped_column(String(40), primary_key=True, index=True)
+    # A copy of puzzles.rating (task 54.2 b), written with the row by the import and re-tagging (a puzzle's rating never
+    # changes after its import): a pick by theme and rating window walks ix_puzzle_themes_pick alone. NULL only on rows
+    # older than the column until src/services/puzzle_import.backfill_theme_ratings has filled them.
+    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     puzzle: Mapped[Puzzle] = relationship(back_populates="themes", lazy="raise")  # no implicit loading (35.16)
+
+
+# The pick by theme and rating window (puzzles.pick_puzzle): the theme's rows in the window, their ids in the same
+# index. Without it a frequent theme in a dense rating band (hanging_piece, 1.15 million puzzles, 600-650) probed the
+# theme on each of the band's 31 thousand puzzles - 155 ms warm, 795 ms cold on 4.05 million puzzles (27.12.2026).
+Index("ix_puzzle_themes_pick", PuzzleTheme.theme, PuzzleTheme.rating, PuzzleTheme.puzzle_id)
 
 
 # The showcase order (src/services/puzzle_stats.showcase_order): a goal's showcase (the "Save the game" card,

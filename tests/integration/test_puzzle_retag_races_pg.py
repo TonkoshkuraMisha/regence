@@ -91,3 +91,28 @@ async def test_a_player_answering_a_puzzle_of_the_batch_is_not_kept_waiting(pg, 
     assert retagged == PUZZLES
     async with pg() as db:
         assert await db.scalar(select(func.count()).select_from(PuzzleAttempt)) == 1
+
+
+async def test_the_rating_backfill_beside_a_retag_pass_fills_every_theme_row(pg, monkeypatch):
+    """Task 54.2 b: the deploy's backfill of puzzle_themes.rating (one correlated UPDATE per span, here on PostgreSQL)
+    beside a hand-run --retag that deletes and rewrites the same puzzles' theme rows. Both finish - a span refused by a
+    lock is rolled back and tried again - and every theme row ends with its puzzle's rating."""
+    await _fill(pg)
+    async with pg() as db:
+        ids = (await db.scalars(select(Puzzle.id))).all()
+        db.add_all(PuzzleTheme(puzzle_id=pid, theme=theme) for pid in ids for theme in ("mate_in_2", "back_rank"))
+        await db.commit()                                     # rows as the migration found them: no rating
+    monkeypatch.setattr(puzzle_import, "BACKFILL_SPAN", 7)
+    monkeypatch.setattr(puzzle_import, "MARK_STALE_RETRY_S", 0.05)
+
+    async def backfill() -> int:
+        async with pg() as db:
+            return await puzzle_import.backfill_theme_ratings(db)
+
+    filled, retagged = await asyncio.gather(backfill(), _retag(pg))
+    assert retagged == PUZZLES and filled >= 0
+    async with pg() as db:
+        assert await puzzle_import.backfill_theme_ratings(db) == 0
+        wrong = await db.scalar(select(func.count()).select_from(PuzzleTheme).join(Puzzle, Puzzle.id == PuzzleTheme.puzzle_id)
+                                .where((PuzzleTheme.rating.is_(None)) | (PuzzleTheme.rating != Puzzle.rating)))
+        assert wrong == 0
