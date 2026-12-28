@@ -24,10 +24,10 @@ set; one leader across processes - the Redis key HOUSE_BOTS_LEADER_KEY). Every T
      and the game are as with a person;
    - with nobody waiting, two idle bots start a game while the arena has fewer than MAX_BOT_GAMES_PER_ARENA bot-vs-bot
      games and the conference fewer than MAX_BOT_GAMES_PER_CONFERENCE; the pass takes the open arenas with the fewest
-     bot-vs-bot games so far first. A conference runs several arenas at once since task 48.39 (a): with one bot game for
-     the whole conference, the lowest-numbered arena took it every time and the others' bots stayed at 0 games (owner,
-     28.12.2026: "every participant must have results"). Each arena's table fills in turn, and the conference keeps idle
-     bots for the people who come;
+     bot-vs-bot games so far first, the quickest control first among equals. A conference runs several arenas at once since
+     task 48.39 (a): with one bot game for the whole conference, the lowest-numbered arena took it every time and the
+     others' bots stayed at 0 games (owner, 28.12.2026: "every participant must have results"). Each arena's table fills
+     in turn, and the conference keeps idle bots for the people who come;
 3. for every live game of a house bot on move, once per state version, the bot chooses its move (in a thread) and plays
    it through the WebSocket make_move handler (src/api/websockets.py) - the one move path of the site: the atomic move,
    the clocks, the events to the opponent and spectators, the game's end. It plays after the pause people of its rating
@@ -144,6 +144,9 @@ PRESENT_S = 3.5
 # another arena may come at any moment. The server's few cores stay for people (28.12.2026: load 0.3 of 4 cores with one
 # game per conference).
 MAX_BOT_GAMES_PER_ARENA = 1
+# The moves a game is expected to last, for comparing controls: base + EXPECTED_MOVES x increment, the usual estimate of
+# a control's length (40 moves), so 1+0 comes before 2+1 and 5+0 before 5+3.
+EXPECTED_MOVES = 40
 MAX_BOT_GAMES_PER_CONFERENCE = 2
 BOTS_KEPT_FOR_PEOPLE = 2
 # How often the schedule and the bots' users are brought up to date, s.
@@ -354,12 +357,15 @@ class HouseBotRunner:
                 Arena.format == "arena", Arena.conference.is_not(None), Arena.finished_at.is_(None),
                 Arena.starts_at <= moment, Arena.ends_at > moment).order_by(Arena.id))).scalars().all()
             open_ids = [row.id for row in arenas if arena.pairing_open(row, moment)]
-            # The arena with the fewest bot-vs-bot games so far takes the next free pair of bots (see the header).
+            # The arena with the fewest bot-vs-bot games so far takes the next free pair of bots (see the header); among
+            # equals the quickest control, whose game frees the bots soonest (owner, 28.12.2026: three arenas started at
+            # 14:30, the 5+3 and the 5+0 took both games by their lower ids and the 1+0 stayed empty for ten minutes).
             played = await self._bot_games_played(db, open_ids)
-            open_ids.sort(key=lambda arena_id: (played.get(arena_id, 0), arena_id))
+            length = {row.id: row.base_time_ms + EXPECTED_MOVES * row.increment_ms for row in arenas}
+            open_ids.sort(key=lambda arena_id: (played.get(arena_id, 0), length[arena_id], arena_id))
             for key in [k for k in self._waiting_since if k[0] not in open_ids]:
                 del self._waiting_since[key]
-            # By id, each row read again before its step: a refusal in one arena rolls the shared session back, which
+            # Each row read again by id before its step: a refusal in one arena rolls the shared session back, which
             # expires every loaded row, and reading the next one's attributes would be a lazy load - MissingGreenlet,
             # the whole pass lost (production, 16.12.2026). get() refreshes an expired row with an awaited query.
             for arena_id in open_ids:
