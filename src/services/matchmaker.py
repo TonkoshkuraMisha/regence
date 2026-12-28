@@ -52,7 +52,7 @@ import secrets
 import string
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -66,7 +66,7 @@ from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db.redis import delete_if_equal, hset_if_absent
+from src.db.redis import delete_if_equal, hset_if_absent, pexpire_if_equal
 from src.db.session import AsyncSessionLocal, end_reads
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -328,6 +328,11 @@ class Matchmaker:
         found = await session.scalar(select(User.id).where(User.id == int(user_id), *account_state.open_account()))
         return found is not None
 
+    async def _author_open(self, user_id: int, db: AsyncSession | None) -> bool:
+        """Whether the account is open, read in the caller's session (or a short own one) - after a refused start."""
+        async with self._session(db) as session:
+            return await self._account_open(session, user_id)
+
     async def busy_ids(self, session: AsyncSession, *user_ids: int) -> set[int]:
         """
         The players among user_ids a live game holds now - the Redis current-game key (game_state.py) or a live slot
@@ -388,16 +393,24 @@ class Matchmaker:
         return token
 
     @asynccontextmanager
-    async def holding(self, user_id: int) -> AsyncIterator[None]:
+    async def holding(self, user_id: int) -> AsyncIterator[Callable[[], Awaitable[bool]]]:
         """
         Holds the player's start reservation for a change no game may start during (task 39.214: closing the account).
         A reserved start in progress refuses it with players_busy; while it is held, every start that reserves (the
-        lobby, invites, rematches, arena "Play") refuses with players_busy. Round starts (prepare_round_game) take no
-        reservation yet - task 39.218.
+        lobby, invites, rematches, arena "Play") refuses with players_busy. Yields still_held(): whether the reservation
+        is still this holder's - it lapses after RESERVATION_TTL_MS, and a start may have reserved since, so a holder
+        slower than that checks before it commits (task 39.218). The check renews the reservation in the same step
+        (compare and PEXPIRE), so it cannot lapse between a True answer and the holder's commit. The starts without a
+        reservation (rounds, correspondence, simuls) meet the closing on the account lock instead
+        (account_state.lock_open_accounts).
         """
         token = await self._reserve_players(user_id)
+
+        async def still_held() -> bool:
+            return await pexpire_if_equal(self.redis, _reserve_key(user_id), token, RESERVATION_TTL_MS)
+
         try:
-            yield
+            yield still_held
         finally:
             await self._release_players(token, user_id)
 
@@ -1054,7 +1067,7 @@ class Matchmaker:
 
     async def prepare_round_game(
             self, session: AsyncSession, white_id: int, black_id: int, base_time_ms: int, increment_ms: int,
-            record: Callable[[AsyncSession, int], None],
+            record: Callable[[AsyncSession, int], None], open_players: Collection[int],
     ) -> JsonObject:
         """
         One game of an arena round (task 42.2), written inside the caller's transaction: the game row, both live slots and
@@ -1064,12 +1077,17 @@ class Matchmaker:
         first pair, a parallel advance saw no game of the new round and opened the next one, and a later pair's failure
         rolled back the first pair's arena row while its game was already being played.
         MatchmakingError - this pair cannot start (a player busy, absent, the server draining); only its savepoint is
-        rolled back, the rest of the round stays.
+        rolled back, the rest of the round stays. open_players - the round's players the caller read open under their shared
+        account locks (account_state.lock_open_accounts, once for the whole round; task 39.218): a closing that
+        committed before is refused here as player_not_found, one still running waits for the round's commit and then
+        meets the game as account_in_game.
         """
         await drain.ensure_accepting_games()
         white_id, black_id = int(white_id), int(black_id)
         if white_id == black_id:
             raise MatchmakingError("self_play")
+        if white_id not in open_players or black_id not in open_players:
+            raise MatchmakingError("player_not_found")
         base_ms, inc_ms = validate_time_control(base_time_ms, increment_ms)
         for uid in (white_id, black_id):
             await self._ensure_not_in_game(uid, is_self=True)
@@ -1567,10 +1585,9 @@ class Matchmaker:
             raise MatchmakingError("invite_invalid")
         async with self._session(db) as session:
             # An author who closed the account takes the link with them (task 42.11): it is not put back for anyone.
-            author_open = await session.scalar(select(User.id).where(
-                User.id == accepted["creator_id"], *account_state.open_account()))
+            author_open = await self._account_open(session, accepted["creator_id"])
             closed: str | None
-            if author_open is None:
+            if not author_open:
                 closed = None
             elif accepted["addressed"]:
                 creator = await self._fresh_user(session, accepted["creator_id"])
@@ -1580,7 +1597,7 @@ class Matchmaker:
             else:
                 closed = await contact_rules.block_refusal(session, int(acceptor_id), accepted["creator_id"],
                                                            "challenge_closed")
-        if author_open is None:
+        if not author_open:
             raise MatchmakingError("invite_invalid")
         if closed is not None:
             # The link stays: a block (task 35.14) or the kid rule (task 51.5) closes it only between these two players, and
@@ -1595,7 +1612,17 @@ class Matchmaker:
                 connection_manager=connection_manager, db=db, initiator_id=acceptor_id,
                 is_rated=accepted["rated"], odds=accepted["odds"],
             )
-        except MatchmakingError:
+        except MatchmakingError as refused:
+            # The author closed the account while the start ran (task 39.218): the link goes with them, as above. A
+            # failure of that read itself keeps the link (nothing was created), as any refusal does.
+            author_gone = False
+            if refused.code == "player_not_found":
+                try:
+                    author_gone = not await self._author_open(accepted["creator_id"], db)
+                except Exception:
+                    logger.exception("Invite %s: the author's account could not be read after a refused start", code)
+            if author_gone:
+                raise MatchmakingError("invite_invalid") from refused
             await self._put_back_invite(code, accepted["_raw"])     # a refusal: nothing was created
             raise
         except BaseException:

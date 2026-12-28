@@ -509,7 +509,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Analysis board** (`/tools`): set up any position (FEN, editor), engine lines, the opening explorer, "find the
   mate". Not available for the position of your own live game.
 - **Game review** of any finished game from its page (`/game/<id>`): accuracy, mistakes, moves explained in words,
-  "I disagree" with an evaluation.
+  "I disagree" with an evaluation. The game is shown on the big board of a game, with the evaluation bar beside it, the
+  review on the left and the moves on the right.
 - **Games from other sites** (`/import`) and **Shared analysis** (`/study`) - see above.
 
 ---

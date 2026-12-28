@@ -1,7 +1,7 @@
 // The game review studio: loading a PGN, navigating by moves (buttons and keyboard), flipping
 // the board, a cached and a requested engine analysis, loading and analysis errors.
 
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useNavigate} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import GameViewer from '../GameViewer';
@@ -195,6 +195,20 @@ describe('GameViewer', () => {
         // The viewer opens on the last move, so its live region (task 49.6) comes into the page already holding it:
         // a screen reader reads a live region's changes, not what it held when it appeared.
         expect(screen.getByTestId('move-announcer')).toHaveTextContent(/^Black: queen d8 to h4/);
+    });
+
+    it('is laid out on the main board, as a game is played (task 48.40)', async () => {
+        stubApi({pgn: {ok: true, text: FOOLS_MATE_PGN}});
+        renderViewer();
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
+        // The board and the evaluation bar beside it in the board's column; the players on the bars and, with links to
+        // their profiles, on the left; the moves and the paging on the right.
+        const column = screen.getByTestId('board-column');
+        expect(column).toContainElement(document.querySelector('[data-square="h4"]') as HTMLElement);
+        expect(column).toContainElement(screen.getByTestId('viewer-eval-bar'));
+        expect(screen.getAllByTestId('player-bar-name').map((bar) => bar.textContent)).toEqual(['bob', 'alice']);
+        expect(within(screen.getByTestId('main-board-left')).getByTestId('viewer-players')).toHaveTextContent(/alice.*bob/);
+        expect(within(screen.getByTestId('main-board-right')).getByTitle('Start of the game')).toBeInTheDocument();
     });
 
     it('navigation buttons: start, forward, back, end', async () => {

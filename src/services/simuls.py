@@ -37,7 +37,7 @@ from src.core.types import JsonObject
 from src.models.correspondence import CorrespondenceGame, Simul, SimulEntry
 from src.models.game_outcome import GameResult
 from src.models.user import User
-from src.services import contact_rules, correspondence, correspondence_rules, notifications
+from src.services import account_state, contact_rules, correspondence, correspondence_rules, notifications
 
 # How many boards a host may play at once (chosen when the simul is opened).
 MIN_BOARDS = 2
@@ -204,16 +204,24 @@ async def start(db: AsyncSession, host: User, simul_id: int) -> JsonObject:
     """
     The host starts: one board per player, the host's colour on all of them; the players are told. An entrant with a
     block between them and the host in either direction - set after they joined, which join refuses - leaves the simul
-    instead of getting a board (cold audit 23.12.2026, task 39.147: join checked blocks, start did not).
+    instead of getting a board (cold audit 23.12.2026, task 39.147: join checked blocks, start did not). So does an
+    entrant whose account is closed: the host's and the entrants' accounts are read open under their account locks first
+    (task 39.218), so a closing still running waits for the boards' commit and then refuses with
+    account_in_correspondence. A host closing their own account meanwhile is answered simul_not_found: the simul stays
+    until the purge cancels it (account._leave_shared), but its host is signed out everywhere already.
     """
     simul = await _host_simul(db, host, simul_id)
     entries = await _entries(db, simul.id)
-    blocked = await contact_rules.blocked_among(db, host.id, [entry.user_id for entry in entries])
-    staying = [entry for entry in entries if entry.user_id not in blocked]
+    open_ids = await account_state.lock_open_accounts(db, [host.id, *(entry.user_id for entry in entries)])
+    if host.id not in open_ids:
+        raise DomainError("simul_not_found")
+    leaving = await contact_rules.blocked_among(db, host.id, [entry.user_id for entry in entries])
+    leaving |= {entry.user_id for entry in entries if entry.user_id not in open_ids}
+    staying = [entry for entry in entries if entry.user_id not in leaving]
     if not staying:
         raise DomainError("simul_empty")   # nothing is deleted: the simul stays open with its entries as they were
     for entry in entries:
-        if entry.user_id in blocked:
+        if entry.user_id in leaving:
             await db.delete(entry)
     entries = staying
     start_fen = correspondence_rules.board_of("").fen()

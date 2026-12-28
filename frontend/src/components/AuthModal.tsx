@@ -10,7 +10,7 @@
 // Sign-in and registration are two tabs at the top (owner report 13.12.2026); switching keeps the typed name and password,
 // and a sign-in refused as a wrong name or password offers registration with them.
 
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState, type MouseEvent} from 'react';
 import {TurnstileWidget} from './auth/TurnstileWidget';
 import {LogIn, UserPlus, X} from 'lucide-react';
 import {accountApi, isDeletionPending, isWrongCredentials, needsTwoStepCode} from '../services/account';
@@ -22,7 +22,7 @@ import {useI18n} from '../i18n';
 import {useDialogFocus} from './ui/useDialogFocus';
 import {renderUiMessage, uiMessage} from '../i18n';
 import type {UiMessage} from '../i18n';
-import {setToken} from '../services/authToken';
+import {beforeSignIn, setToken} from '../services/authToken';
 import {betaApi} from '../services/beta';
 import {googleStartUrl, providerStartUrl} from '../services/oauth';
 import {ConsentFields, EMPTY_CONSENT, consentBody} from './auth/ConsentFields';
@@ -64,6 +64,19 @@ interface AuthModalProps {
  * Sign-in and registration window. Sign-in is POST /auth/login (an OAuth2 form), registration is POST /auth/register, password
  * reset is POST /account/password-reset; after registration a welcome is shown, and sign-in is done at once.
  */
+
+/**
+ * A provider button's plain click: a pending logout is settled first (beforeSignIn), or its retry would sign the new
+ * session out once the provider sends the player back with the new cookie (task 39.212). Other clicks (a new tab) follow
+ * the link as it is.
+ */
+function goToProvider(event: MouseEvent<HTMLAnchorElement>): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const href = event.currentTarget.href;
+    void beforeSignIn().finally(() => window.location.assign(href));
+}
+
 export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode, notice, googleSignIn = false,
                                       lichessSignIn = false, turnstileSiteKey = null}: AuthModalProps) {
     const {t, tp, language} = useI18n();
@@ -435,7 +448,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                 )}
 
                 {!welcome && !forgot && googleSignIn && (
-                    <a href={googleStartUrl(window.location.pathname + window.location.search)} data-testid="auth-google"
+                    <a href={googleStartUrl(window.location.pathname + window.location.search)} data-testid="auth-google" onClick={goToProvider}
                        className="mt-3 flex items-center justify-center gap-2 py-2.5 rounded bg-white text-[#1f1f1f] font-sans font-medium text-sm border border-[#747775] hover:bg-[#f2f2f2]">
                         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48">
                             <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/>
@@ -450,7 +463,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                 {!welcome && !forgot && lichessSignIn && (
                     // A text button: no provider logo is drawn or copied here (task 55.1, content rules).
                     <a href={providerStartUrl('lichess', window.location.pathname + window.location.search)}
-                       data-testid="auth-lichess"
+                       data-testid="auth-lichess" onClick={goToProvider}
                        className="mt-3 flex items-center justify-center gap-2 py-2.5 rounded bg-neutral-800 text-white font-sans font-medium text-sm border border-neutral-500 hover:bg-neutral-700">
                         {t('auth.lichess.button')}
                     </a>

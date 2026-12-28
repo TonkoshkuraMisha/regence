@@ -27,9 +27,11 @@ export function NavigationControls({viewIndex, total, onGo, onFlip}: {
         if (index !== viewIndex) onGo(index);
     };
     return (
-        <div className="flex justify-between items-center bg-acacia-dark p-2 rounded-md border border-amber-900/40">
-            <span className="text-xs font-semibold text-boxwood/80 pl-1">{t('viewer.controls')}</span>
-            <div className="flex gap-1 items-center">
+        // Wraps in a narrow column (the main board's right panel, task 48.40): the buttons go under the label, never
+        // past the panel's edge.
+        <div className="flex flex-wrap justify-between items-center gap-1 bg-acacia-dark p-2 rounded-md border border-amber-900/40">
+            <span className="text-xs font-semibold text-boxwood/80 pl-1 min-w-0">{t('viewer.controls')}</span>
+            <div className="flex gap-1 items-center shrink-0 ml-auto">
                 <NavButton label={t('viewer.gameStart')} onClick={() => go(-1)}><ChevronFirst size={17}/></NavButton>
                 <NavButton label={t('viewer.moveBack')} onClick={() => go(Math.max(-1, viewIndex - 1))}><ChevronLeft size={17}/></NavButton>
                 <NavButton label={t('viewer.moveForward')} onClick={() => go(Math.min(total - 1, viewIndex + 1))}><ChevronRight size={17}/></NavButton>

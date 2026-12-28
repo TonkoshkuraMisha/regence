@@ -17,8 +17,9 @@ Result: the penalty is subtracted from users.trust_factor (starts at 100); below
 request goes to the moderators' queue (src/services/moderation.py). The is_cheater flag is never set here: only a
 moderator marks a player (owner decision 7.5, task 35.5 - timing and focus signals can be forged, a false mark would
 close arenas and leaderboards to an honest player). A game
-is evaluated once (a marker in Redis, key anticheat:evaluated:{game_id}; an evaluation whose commit fails gives it
-back). The players' rows are locked in the order of their ids, after every Redis read of the evaluation. Engine requests
+is evaluated once (games.telemetry_evaluated_at, set by the evaluation's own commit: a failed evaluation leaves the game
+unmarked, a committed one keeps the mark - task 39.212 d). The game's row and the players' rows (in the order of their
+ids) are locked after every Redis read of the evaluation. Engine requests
 from the player's address during a
 game are a signal, never a penalty: they are counted per requesting account, the game's telemetry_summary keeps the total
 (engine_requests_same_ip) and the number of accounts (engine_accounts_same_ip), and when one account made
@@ -33,8 +34,9 @@ games.telemetry_summary (telemetry_summary): the raw moves are kept only RETENTI
 
 import logging
 import math
+from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.anticheat_thresholds import AntiCheatThresholds
@@ -47,8 +49,6 @@ logger = logging.getLogger(__name__)
 
 # Fewer moves after the opening than this - the focus-loss share is taken over all of the player's moves.
 MIN_POST_OPENING_MOVES = 3
-# Lifetime of the "game already evaluated" marker in Redis (90 days): within this period repeated evaluation does not penalise.
-EVALUATED_MARKER_TTL_S = 90 * 24 * 60 * 60
 
 
 def trusted_premove(client_flag: object, server_elapsed_ms: int) -> bool:
@@ -63,38 +63,17 @@ def trusted_premove(client_flag: object, server_elapsed_ms: int) -> bool:
     return bool(client_flag) and int(server_elapsed_ms) <= settings.AC_PREMOVE_MAX_ELAPSED_MS
 
 
-async def _claim_first_evaluation(game_id: int) -> bool:
+async def _claim_evaluation(db: AsyncSession, game_id: int, now: datetime) -> bool:
     """
-    True if the game is evaluated for the first time. The marker is stored in Redis (SET NX), not in the memory of the
-    process: after a restart or on another worker the penalty for the same game will not be applied again. The key is
-    anticheat:evaluated:{game_id}, the lifetime is EVALUATED_MARKER_TTL_S. Redis unavailable — False: the game is considered
-    already
-    evaluated and no penalty is applied.
+    True if the game is evaluated for the first time: games.telemetry_evaluated_at is set now, in the evaluation's own
+    transaction (task 39.212 d). The conditional UPDATE locks the game's row, so a second evaluation at the same moment
+    waits and then finds the mark; a failed commit takes the mark back with everything else, and a commit that went
+    through keeps it - the Redis marker before was given back on any commit error, even when the commit had succeeded.
     """
-    from src.db import redis as redis_module
-
-    try:
-        claimed = await redis_module.redis_client.set(
-            f"anticheat:evaluated:{int(game_id)}", "1", nx=True, ex=EVALUATED_MARKER_TTL_S,
-        )
-        return bool(claimed)
-    except Exception as exc:
-        logger.warning("Anti-cheat idempotency marker unavailable for game %s: %s", game_id, exc)
-        return False  # without a marker we do not penalise: a repeated penalty is worse than a missed one
-
-
-async def _release_evaluation(game_id: int) -> None:
-    """
-    Gives the marker back when the evaluation that claimed it was not committed (owner's review of 11.12.2026): a failed
-    commit - a deadlock, a dropped connection - used to leave the game marked as evaluated for EVALUATED_MARKER_TTL_S,
-    so its penalty was lost; now the next evaluation (a retry, reconciliation) applies it.
-    """
-    from src.db import redis as redis_module
-
-    try:
-        await redis_module.redis_client.delete(f"anticheat:evaluated:{int(game_id)}")
-    except Exception as exc:
-        logger.warning("Anti-cheat marker of game %s could not be released: %s", game_id, exc)
+    claimed = await db.scalar(update(Game).where(Game.id == int(game_id), Game.telemetry_evaluated_at.is_(None))
+                              .values(telemetry_evaluated_at=now).returning(Game.id)
+                              .execution_options(synchronize_session=False))
+    return claimed is not None
 
 
 def _thresholds() -> AntiCheatThresholds:
@@ -221,10 +200,12 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     """
     Analyses the telemetry of a finished game for both players,
     lowers user.trust_factor on anomalies and files a review request when it falls below review_trust_below.
-    Idempotent by game_id (a repeated call for the same game does not penalise the player twice); force=True skips
-    the marker check and penalises again. Moves are taken from the moves table. Returns for each player the measured
-    values, the number of engine requests from their address during the game, the trust factor and the flag; no game or no
-    moves — {}.
+    Idempotent by game_id (a repeated call for the same game does not penalise the player twice: the mark
+    games.telemetry_evaluated_at, claimed in the database - so with Redis down the game is still evaluated once, the
+    engine-request signal then counting no requests); force=True penalises again and also sets the mark when it was not
+    set, so a later normal call does not penalise a third time. Moves are taken from the moves table.
+    Returns for each player the measured values, the number of engine requests from their address during the game, the
+    trust factor and the flag; no game or no moves — {}.
     """
     game = await db.get(Game, game_id)
     if not game:
@@ -237,29 +218,33 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     if not all_moves:
         return {}
 
-    claimed = force or await _claim_first_evaluation(game_id)
-    already_evaluated = not claimed
+    from src.api.fair_play import engine_requesters_during_game
+
+    # Network reads first, before the game's row or any player's is locked (owner's review of 11.12.2026: a Redis round
+    # trip under the lock); the claim below locks the game's row.
+    players = {game.white_player_id, game.black_player_id, *(move.player_id for move in all_moves)}
+    requesters_of = {player_id: await engine_requesters_during_game(game_id, player_id) for player_id in players}
+    # The mark and the penalties are one commit (task 39.212 d): any failure before it - an error in flagging, a cancelled
+    # task at shutdown, the commit itself - rolls the mark back with the rest, so the next evaluation applies it. The
+    # rollback is explicit: the caller (game_state._after_finish) goes on with the same session and commits the arena's
+    # follow-up, which would otherwise commit the mark with half the penalties.
     try:
-        report = await _apply_evaluation(db, game, all_moves, already_evaluated)
+        claimed = await _claim_evaluation(db, game_id, datetime.now(UTC))
+        report = await _apply_evaluation(db, game, all_moves, requesters_of, already_evaluated=not (claimed or force))
         await db.commit()
     except BaseException:
-        # Any failure between the claim and the commit - not only the commit (independent review of #853): an error in
-        # flagging, a cancelled task at shutdown - gives the marker back, or the game's penalty is lost for 90 days.
-        if claimed and not force:
-            await _release_evaluation(game_id)
+        await db.rollback()
         raise
     return report
 
 
 async def _apply_evaluation(db: AsyncSession, game: Game, all_moves: list[Move],
-                            already_evaluated: bool) -> dict[int, JsonObject]:
+                            requesters_of: dict[int, dict[int, int]], already_evaluated: bool) -> dict[int, JsonObject]:
     """
-    The body of evaluate_game_telemetry after its marker is claimed (without commit): the summary, then for each player
-    the penalty under the row's lock and the engine-request signal. Redis is read for both players first, then rows are
-    locked in the order of their ids.
+    The body of evaluate_game_telemetry after its mark is claimed (without commit): the summary, then for each player
+    the penalty under the row's lock and the engine-request signal. requesters_of - each player's engine requesters
+    during the game, read from Redis by the caller before any row was locked; rows are locked in the order of their ids.
     """
-    from src.api.fair_play import engine_requesters_during_game
-
     game_id = game.id
     # The summary goes first: the raw moves will be deleted by the retention task after RETENTION_DAYS, while the summary stays
     # with the game.
@@ -274,8 +259,6 @@ async def _apply_evaluation(db: AsyncSession, game: Game, all_moves: list[Move],
 
     report: dict[int, JsonObject] = {}
     colors = {game.white_player_id: "white", game.black_player_id: "black"}
-    # Network reads first, before any row is locked (owner's review of 11.12.2026: a Redis round trip under the lock).
-    requesters_of = {player_id: await engine_requesters_during_game(game_id, player_id) for player_id in moves_by_player}
 
     # Rows are locked in the order of their ids: two games of the same two players evaluated at once (colours swapped)
     # would otherwise lock A then B and B then A - a deadlock.

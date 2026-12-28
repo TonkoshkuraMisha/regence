@@ -16,7 +16,7 @@ import {API_BASE_URL} from '../config/api';
 import {uiMessage} from '../i18n';
 import type {MessageKey} from '../i18n';
 import {readApiErrorOr, UiError} from './apiErrors';
-import {getToken, refreshOutcome} from './authToken';
+import {beforeSignIn, getToken, refreshOutcome} from './authToken';
 import {addBreadcrumb, CLIENT_ERRORS_PATH, newRequestId} from './breadcrumbs';
 import type {Guard} from './responseShape';
 
@@ -44,6 +44,9 @@ const SIGN_IN_PATHS = ['/auth/login', '/auth/register', '/auth/restore', '/auth/
  */
 const SIGN_IN_FLOW = /^\/auth\/oauth\/(google|lichess)\/(start|callback|signup)(\/|$)/;
 
+/** The sign-ins that open a session (set the refresh cookie): they first settle a pending logout (beforeSignIn). */
+const OPENS_SESSION = /^\/auth\/(login|register|restore|oauth\/(google|lichess)\/signup)$/;
+
 /** Whether a 401 of this path is the sign-in's own answer (no refresh, no repeat). */
 export function isSignInPath(path: string): boolean {
     const bare = path.split('?')[0];
@@ -58,6 +61,7 @@ export function isSignInPath(path: string): boolean {
  * means the server refused the request before doing anything.
  */
 export async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
+    if (OPENS_SESSION.test(path.split('?')[0])) await beforeSignIn();
     const token = getToken();
     const res = await send(path, init, token);
     // Logged out meanwhile (this tab or another): a refresh now would sign the player back in with the cookie the logout
