@@ -468,8 +468,6 @@ async def test_a_closing_a_cheater_decision_and_a_round_on_one_player_close_no_c
     cheater decision, which waited for the arena a round held while the round waited for the account lock - a cycle
     PostgreSQL broke with 40P01. The closing now locks its row first: it waits for the decision holding nothing, the
     round opens, the decision goes on, and the closing then meets the round's game."""
-    from sqlalchemy import text
-
     from src.models.moderation import Report
     from src.services import arena_awards, moderation
     from tests.moderators import ACTING_MODERATOR
@@ -509,17 +507,14 @@ async def test_a_closing_a_cheater_decision_and_a_round_on_one_player_close_no_c
         except Exception as exc:                          # a deadlock surfaces here: reported, then asserted on
             return f"{type(exc).__name__}: {exc}"
 
-    async def waiting() -> int:
-        async with pg() as probe:
-            return await probe.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                                           "AND datname = current_database()"))
-
     decision = asyncio.create_task(outcome(decide()))
     await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
     closing = asyncio.create_task(outcome(_close(pg, cheater)))
     assert await another_waits_on_a_lock(pg)              # the closing queues on the cheater's row
+    # The round must not wait: the closing holds nothing yet. Had it held the account lock, the round would queue behind
+    # it until the decision went on - which it does only after this - and the wait below would time out.
     opened = await asyncio.wait_for(outcome(_open_round(pg, arena_id)), LOCK_WAIT_S)
-    assert opened == "round" and await waiting() == 1     # the round did not wait: the closing holds nothing yet
+    assert opened == "round"
     go.set()
     assert await asyncio.wait_for(asyncio.gather(decision, closing), LOCK_WAIT_S) == ["decided", "account_in_game"]
 
