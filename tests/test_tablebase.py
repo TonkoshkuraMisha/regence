@@ -159,3 +159,26 @@ def test_the_answer_cache_is_bounded_and_never_in_redis(client, lichess, monkeyp
     client.post(API, json={"fen": positions[-1]})                    # still cached
     client.post(API, json={"fen": KQK})                              # dropped: asked again
     assert lichess == [*positions, KQK]
+
+
+def test_a_trainer_played_at_blitz_speed_is_not_refused(client, lichess, token_user_1, freeze_rate_limit_window):
+    """Task 48.44: the endgame and mating trainers ask the tablebases once per move of the player. On 28.12.2026 a king
+    and pawn ending played fast made 31 moves in one minute and was refused at the analysis limit of 30 - the trainer
+    has its own limit above any human pace, while the analysis limit stays as it was."""
+    from src.core.config import settings
+
+    moves = 2 * settings.RATE_LIMIT_POSITION_ANALYSIS
+    headers = {"Authorization": f"Bearer {token_user_1}"}
+    codes = {client.post(API, json={"fen": KQK}, headers=headers).status_code for _ in range(moves)}
+    assert codes == {200}
+    codes = [client.post(API, json={"fen": KQK}, headers=headers).status_code
+             for _ in range(settings.RATE_LIMIT_TABLEBASE - moves + 1)]
+    assert codes[-1] == 429 and set(codes[:-1]) == {200}       # a limit still holds, at the trainer's own number
+
+
+def test_a_guest_trainer_has_its_own_lower_limit(client, lichess, freeze_rate_limit_window):
+    from src.core.config import settings
+
+    codes = [client.post(API, json={"fen": KQK}).status_code for _ in range(settings.RATE_LIMIT_TABLEBASE_GUEST + 1)]
+    assert set(codes[:-1]) == {200} and codes[-1] == 429
+    assert settings.RATE_LIMIT_TABLEBASE_GUEST > settings.RATE_LIMIT_POSITION_ANALYSIS

@@ -17,7 +17,7 @@ import {squareColor} from '../../../trainers/coordinates';
 import {setToken} from '../../../services/authToken';
 import {getFailures} from '../../../services/failures';
 import {makeI18n, renderUiMessage} from '../../../i18n';
-import {trainerVerdict} from '../../../services/tablebase';
+import {LIMIT_RETRIES, trainerVerdict} from '../../../services/tablebase';
 import {playMove} from '../../../test/boardMoves';
 
 const cell = (name: string) => document.querySelector(`[data-square="${name}"]`) as HTMLElement;
@@ -533,6 +533,79 @@ describe('the computer starts (task 53.1)', () => {
         // The new attempt plays at once.
         await playMove('b1', 'f1');
         expect(probes).toHaveLength(2);
+    });
+});
+
+/** A refusal by the request limit as the server sends it (src/api/rate_limit.py). */
+const limited = () => ({ok: false, status: 429, headers: new Headers({'Retry-After': '4'}),
+    json: async () => ({detail: {code: 'engine_rate_limited', params: {retry_after: 4}, message: 'Too many engine requests'}})} as Response);
+const KE4 = {category: 'loss', dtm: -16, dtz: -16, best: {uci: 'e5e4', san: 'Ke4', category: 'win', dtm: 15, dtz: 15}};
+const tablebaseCalls = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls
+    .filter(([url]) => pathOf(String(url)) === '/analysis/tablebase').length;
+
+describe('the request limit (task 48.44: a fast king and pawn ending was refused at the 31st move in a minute)', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('a refusal is waited out: the move stays, a note says when, the opponent answers after the pause', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        const fetchMock = vi.fn().mockResolvedValueOnce(limited()).mockResolvedValue(answer(KE4));
+        vi.stubGlobal('fetch', fetchMock);
+        open('kq_center');
+        await playMove('b1', 'f1');
+        expect(await screen.findByTestId('endgame-limit-wait')).toHaveTextContent('the opponent answers in 4 s');
+        expect([pieceOn('f1'), pieceOn('e5')]).toEqual(['white queen', 'black king']);
+        expect(screen.queryByRole('alert')).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        await waitFor(() => expect(pieceOn('e4')).toBe('black king'));
+        expect(screen.queryByTestId('endgame-limit-wait')).toBeNull();
+        expect(screen.getByTestId('endgame-moves')).toHaveTextContent('Moves: 1 · optimum 9 · limit 17');
+        expect(tablebaseCalls(fetchMock)).toBe(2);
+    });
+
+    it('refused again and again: after the retries the refusal is shown and the move is taken back', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        const fetchMock = vi.fn().mockImplementation(async () => limited());
+        vi.stubGlobal('fetch', fetchMock);
+        open('kq_center');
+        await playMove('b1', 'f1');
+        for (let pause = 0; pause < LIMIT_RETRIES; pause++) {
+            await screen.findByTestId('endgame-limit-wait');
+            await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        }
+        expect(await screen.findByRole('alert')).toHaveTextContent('Too many engine requests');
+        expect([pieceOn('b1'), pieceOn('f1')]).toEqual(['white queen', null]);
+        expect(screen.queryByTestId('endgame-limit-wait')).toBeNull();
+        expect(tablebaseCalls(fetchMock)).toBe(LIMIT_RETRIES + 1);
+    });
+
+    it('Start again before the refusal comes: neither its note nor the late answer reach the new board', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        let refuse: (response: Response) => void = () => {};
+        const fetchMock = vi.fn()
+            .mockImplementationOnce(() => new Promise<Response>((resolve) => { refuse = resolve; }))
+            .mockResolvedValue(answer(KE4));
+        vi.stubGlobal('fetch', fetchMock);
+        open('kq_center');
+        await playMove('b1', 'f1');
+        fireEvent.click(screen.getByTestId('endgame-reset'));
+        await act(async () => refuse(limited()));
+        expect(screen.queryByTestId('endgame-limit-wait')).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        expect([pieceOn('b1'), pieceOn('e5'), pieceOn('e4')]).toEqual(['white queen', 'black king', null]);
+        expect(screen.queryByTestId('endgame-limit-wait')).toBeNull();
+        expect(tablebaseCalls(fetchMock)).toBe(1);                // the old position is not asked for again
+    });
+
+    it('the page closed during the pause: the position is not asked for again', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        const fetchMock = vi.fn().mockResolvedValueOnce(limited()).mockResolvedValue(answer(KE4));
+        vi.stubGlobal('fetch', fetchMock);
+        const {unmount} = open('kq_center');
+        await playMove('b1', 'f1');
+        await screen.findByTestId('endgame-limit-wait');
+        unmount();
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        expect(tablebaseCalls(fetchMock)).toBe(1);
     });
 });
 

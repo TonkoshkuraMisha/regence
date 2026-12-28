@@ -7,7 +7,9 @@
 // EndgamePlay - shared with the mating-technique trainer, components/trainers/MatingTechnique.tsx). Goals: mate (a move counter against the tablebase optimum),
 // promote a pawn or convert an advantage without losing the win, hold a draw for a given number of moves. After every move
 // of the player the tablebases check whether the result was lost (trainerVerdict in services/tablebase.ts). If the tablebase server is unavailable,
-// an engine evaluation answers (source: 'engine'): the trainer keeps working and shows a mark about it. A position may have
+// an engine evaluation answers (source: 'engine'): the trainer keeps working and shows a mark about it. A refusal by the
+// request limit is waited out and asked again (probeTablebasePatiently, task 48.44): the player's move stays on the board
+// and a note says when the opponent answers. A position may have
 // the computer side to move (a defence where the attacker starts, task 53.1): the computer then plays the first move.
 // Every catalogue exercise carries its result for the player's side, read from the tablebases by scripts/build_endgames.py.
 // Progress is the lesson "endgame-<id>", or the exercise's own identifier from the catalogue where that one is a school
@@ -31,7 +33,7 @@ import {getToken} from '../../services/authToken';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
 import {fetchEndgameReviews, recordEndgameAttempt} from '../../services/endgameReviews';
 import type {EndgameReviewSchedule} from '../../services/endgameReviews';
-import {OPPONENT_LEVELS, probeTablebase, trainerVerdict} from '../../services/tablebase';
+import {OPPONENT_LEVELS, probeTablebasePatiently, trainerVerdict} from '../../services/tablebase';
 import type {OpponentLevel, TablebaseProbe} from '../../services/tablebase';
 import {readStored, writeStored} from '../../services/storage';
 import exercisesData from '../../content/endgames.json';
@@ -306,12 +308,20 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
     const [error, setError] = useState<UiMessage | null>(null);
     const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
     const [engineFallback, setEngineFallback] = useState(false);
+    // Seconds until the tablebases are asked again after a refusal by the request limit; null - no such pause.
+    const [limitWait, setLimitWait] = useState<number | null>(null);
     const [level, setLevel] = useState<OpponentLevel>(() => storedLevel(levelKey, defaultLevel));
     // The attempt's number: "Start again" begins the next one (round starts the computer's first move again, attempt tells
     // a request still on its way that the board it answers is gone).
     const [round, setRound] = useState(0);
     const attempt = useRef(0);
     const busy = useRef(false);
+    // Whether the board is still on the page: a pause for the request limit does not ask again for a closed one.
+    const mounted = useRef(true);
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
 
     const winning = exercise.goal !== 'draw';
     const clock = halfmoveClock(fen);
@@ -326,6 +336,7 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
         setError(null);
         setLastMove(null);
         setEngineFallback(false);
+        setLimitWait(null);
         setRound(attempt.current);
     }
 
@@ -355,7 +366,17 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
 
     // The computer's first move when the position has it to move: asked at the start of every attempt at the level chosen
     // then. The answer of an attempt started again, or of an effect run React repeats in development, is dropped.
-    const askFirstMove = useEffectEvent(() => probeTablebase(exercise.fen, {level, ignoreFifty}));
+    // The tablebase query of the current attempt: a pause for the request limit is shown only while that attempt lasts.
+    const ask = (position: string) => {
+        const started = attempt.current;
+        const current = () => mounted.current && attempt.current === started;
+        return probeTablebasePatiently(position, {level, ignoreFifty}, (ms) => {
+            if (current()) setLimitWait(Math.ceil(ms / 1000));
+        }, current).finally(() => {
+            if (attempt.current === started) setLimitWait(null);
+        });
+    };
+    const askFirstMove = useEffectEvent(() => ask(exercise.fen));
     const playFirstMove = useEffectEvent((probe: TablebaseProbe) => {
         setEngineFallback(probe.source === 'engine');
         if (probe.best) return reply(new Chess(exercise.fen), probe.best.uci, 0);
@@ -396,7 +417,7 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
         busy.current = true;
         setStatus('thinking');
         try {
-            const probe = await probeTablebase(game.fen(), {level, ignoreFifty});
+            const probe = await ask(game.fen());
             if (attempt.current !== started) return;
             setEngineFallback(probe.source === 'engine');
             // The evaluation is for the opponent (who is to move): for a win, the opponent must have a loss; for a draw, not a win.
@@ -460,6 +481,11 @@ export function EndgamePlay({exercise, ignoreFifty = false, levelKey, defaultLev
                 )}
                 {status === 'thinking' && <p className="text-boxwood/70 animate-pulse">{t('endgames.thinking')}</p>}
                 {engineFallback && <p className="text-amber-300/90 text-xs" data-testid="endgame-engine-fallback">{t('endgames.engineFallback')}</p>}
+                {limitWait !== null && (
+                    <p role="status" className="text-amber-300/90 text-xs" data-testid="endgame-limit-wait">
+                        {t('endgames.limitWait', {seconds: limitWait})}
+                    </p>
+                )}
                 {result && (
                     <p data-testid="endgame-result" className={status === 'success' ? 'text-emerald-300' : 'text-rose-300'}>
                         {t(result, {moves, optimum: exercise.optimum ?? 0})}

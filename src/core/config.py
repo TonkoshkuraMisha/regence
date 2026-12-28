@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.19.96"
+    VERSION: str = "0.19.97"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -241,14 +241,21 @@ class Settings(BaseSettings):
     # login - per address. The setting name is passed to rate_limit(...) as a string, so a search for "settings.NAME" does not
     # find these
     # settings. RATE_LIMIT_BOT_MOVE - bot moves (/bots/move, /bots/custom-move, /bots/draw-offer,
-    # /chess960/*); RATE_LIMIT_POSITION_ANALYSIS - position evaluation, endgame tablebases, "find mate", the opening
-    # explorer; RATE_LIMIT_GAME_ANALYSIS - full game review.
+    # /chess960/*); RATE_LIMIT_POSITION_ANALYSIS - position evaluation, "find mate", the opening explorer;
+    # RATE_LIMIT_TABLEBASE - endgame tablebases; RATE_LIMIT_GAME_ANALYSIS - full game review.
     RATE_LIMIT_WINDOW_S: int = 60
     RATE_LIMIT_BOT_MOVE: int = 90
     RATE_LIMIT_POSITION_ANALYSIS: int = 30
     # Without login position analysis is available, but less often: a guest cannot be tied to a game in progress
     RATE_LIMIT_POSITION_ANALYSIS_GUEST: int = 10
     RATE_LIMIT_GAME_ANALYSIS: int = 6
+    # Endgame tablebases (POST /analysis/tablebase) have their own limit (task 48.44): the endgame and mating trainers ask
+    # once for every move of the player, so the limit must stay above the fastest human play - a king and pawn ending
+    # played at blitz speed made 31 moves in one minute on 28.12.2026 and was refused at the analysis limit of 30. The
+    # answers are cached (src/services/tablebase.py), so a fast player costs little. Without login the limit is per
+    # address, lower as for analysis, yet twice that fastest play.
+    RATE_LIMIT_TABLEBASE: int = 120
+    RATE_LIMIT_TABLEBASE_GUEST: int = 60
     # Mentor advice for a position (POST /analysis/advice) has its own limit: this is engine work too. The same limit (but with
     # separate counters) bounds the tiered hint (/analysis/hint) and "disagree" (/analysis/dispute).
     RATE_LIMIT_ADVICE: int = 20
