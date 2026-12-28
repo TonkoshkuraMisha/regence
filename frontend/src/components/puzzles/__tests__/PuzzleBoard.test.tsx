@@ -3,7 +3,7 @@
 // board), cancelling and re-selecting, a position change mid-move, Black's orientation, the square-pick mode (13.6).
 
 import {StrictMode} from 'react';
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {PuzzleBoard} from '../PuzzleBoard';
 import {setLanguage} from '../../../i18n';
@@ -177,6 +177,31 @@ describe('move by dragging', () => {
             fireEvent.pointerUp(window, {clientX: 60, clientY: 70});
         });
         expect(screen.queryByTestId('puzzle-drag-piece')).toBeNull();
+    });
+
+    it('on the main board the dragged piece is one square of the board, never a share of the window', () => {
+        // Owner, 28.12.2026 (endgame trainer): the piece set's percent size overrode the ghost's width on the fixed
+        // picture, so the dragged king took most of the screen.
+        setup({sidePx: 640});
+        document.elementsFromPoint = vi.fn(() => [cell('e4')]);
+        act(() => {
+            fireEvent.pointerDown(cell('e1'), {button: 0, pointerType: 'mouse', clientX: 10, clientY: 10});
+        });
+        act(() => {
+            fireEvent.pointerMove(window, {clientX: 300, clientY: 200});
+        });
+        const ghost = screen.getByTestId('drag-ghost');
+        expect(ghost.style.width).toBe('80px');
+        expect(ghost.style.height).toBe('80px');
+        expect(ghost.style.left).toBe('300px');
+        expect(ghost.style.top).toBe('200px');
+        // The picture's percent size is a share of that square: nothing inside the ghost is positioned against the window.
+        const piece = within(ghost).getByTestId('puzzle-drag-piece');
+        expect(piece.querySelector('img')!.className).not.toContain('fixed');
+        act(() => {
+            fireEvent.pointerUp(window, {clientX: 300, clientY: 200});
+        });
+        expect(screen.queryByTestId('drag-ghost')).toBeNull();
     });
 });
 
