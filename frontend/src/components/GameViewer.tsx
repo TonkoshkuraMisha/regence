@@ -410,7 +410,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
             {([['white', whiteName, whiteRating], ['black', blackName, blackRating]] as const).map(([side, name, rating]) => (
                 <div key={side} className="flex items-center gap-2 min-w-0">
                     <span aria-hidden="true">{side === 'white' ? '♙' : '♟'}</span>
-                    <PlayerNameLink name={name} className="font-bold hover:underline text-amber-200 truncate"/>
+                    <PlayerNameLink name={name} className="font-bold hover:underline text-amber-200 min-w-0"/>
                     <span className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">{rating}</span>
                     {analysisReport && (
                         <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-black/50 border border-amber-700/40 text-emerald-300">
