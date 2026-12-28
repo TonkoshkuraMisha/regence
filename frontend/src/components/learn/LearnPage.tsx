@@ -174,15 +174,20 @@ export function LessonPage() {
     // A completed lesson starts over; an unfinished one from the furthest step.
     const initialStep = saved && !saved.completed ? Math.min(saved.step, lesson.steps.length - 1) : 0;
 
+    // The lesson fills the main board shell; the way back and a save error stand at the top of its left column (task 48.40).
     return (
-        <div className="w-full p-3 flex flex-col gap-3" data-testid="lesson-page">
-            <nav className="text-sm">
-                <Link to="/learn" className="underline text-amber-300">{t('learn.toCourses')}</Link>
-            </nav>
-            <ReservedSlot>
-                {saveError && <p role="alert" className="text-sm text-rose-300">{t('learn.saveFailed')}</p>}
-            </ReservedSlot>
+        <div className="contents" data-testid="lesson-page">
             <LessonPlayer
+                before={(
+                    <>
+                        <nav className="text-sm">
+                            <Link to="/learn" className="underline text-amber-300">{t('learn.toCourses')}</Link>
+                        </nav>
+                        <ReservedSlot>
+                            {saveError && <p role="alert" className="text-sm text-rose-300">{t('learn.saveFailed')}</p>}
+                        </ReservedSlot>
+                    </>
+                )}
                 key={`${lesson.id}-${language}`}
                 lesson={lesson}
                 initialStep={initialStep}

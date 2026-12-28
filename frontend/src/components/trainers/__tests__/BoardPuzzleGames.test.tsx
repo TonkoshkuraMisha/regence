@@ -1,6 +1,6 @@
 // Board puzzles (task 19.4): a placement with conflict highlighting and a solution counter, a knight's tour with a hint.
 
-import {fireEvent, render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {KnightTourGame, PlacementGame} from '../BoardPuzzleGames';
 import {CLOSED_TOUR_SCORE, OPEN_TOUR_SCORE, allQueenSolutions, warnsdorffHint} from '../../../trainers/boardPuzzles';
@@ -32,6 +32,18 @@ describe('placement', () => {
         expect(screen.getByTestId('placement-status')).toHaveTextContent('squares not covered: 64');
         for (const cell of [[0, 0], [1, 0], [5, 1], [0, 4], [4, 5], [7, 7]] as Cell[]) click(cell);
         expect(screen.getByTestId('placement-status')).toHaveTextContent('Placed: 5 of 5');
+    });
+});
+
+describe('on the main board (task 48.40)', () => {
+    it('the placement and the tour put their board in the main board\'s column, the task and buttons on the right', () => {
+        const {unmount} = render(<PlacementGame level={1} seed={1} onFinish={vi.fn()}/>);
+        expect(within(screen.getByTestId('board-column')).getByTestId('puzzle-grid')).toBeInTheDocument();
+        expect(within(screen.getByTestId('main-board-right')).getByTestId('placement-status')).toBeInTheDocument();
+        unmount();
+        render(<KnightTourGame level={1} seed={1} onFinish={vi.fn()}/>);
+        expect(within(screen.getByTestId('board-column')).getByTestId('puzzle-grid')).toBeInTheDocument();
+        expect(within(screen.getByTestId('main-board-right')).getByTestId('tour-hint')).toBeInTheDocument();
     });
 });
 

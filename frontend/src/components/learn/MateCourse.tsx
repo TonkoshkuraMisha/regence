@@ -12,6 +12,8 @@
 // Data: services/puzzles.ts (puzzlesApi: mateCourse is GET /course/mates, mateTask is /course/mates/{theme}/{number}, mateExam is /course/mates/exam,
 // demo, move, giveUp); the server is src/api/puzzles.py and src/services/mate_course.py (also TASKS, EXAM_SIZE and EXAM_MINUTES).
 // For signed-in users only (NeedLogin). The pages are wired in App.tsx.
+// Layout: a task and the final check are played on the main board (board/MainBoardLayout.tsx, task 48.40,
+// CoursePuzzle).
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
@@ -29,6 +31,7 @@ import type {DemoExample, MateConstruction, MateCourseOverview, PuzzleView} from
 import {themeText} from '../../services/themes';
 import {DemoViewer} from '../puzzles/TrainingPanel';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
 import {SolutionReplay} from '../puzzles/SolutionReplay';
 import type {ReplayView} from '../puzzles/SolutionReplay';
@@ -88,10 +91,12 @@ function BackLink({to, label}: { to: string; label: string }) {
  * a review (SolutionReplay): the whole solution and, if the mistake was in the starting position, the refutation of the played move,
  * step by step on the board, so that it is clear what the mistake is (owner's feedback 18.11).
  */
-export function CoursePuzzle({puzzle, onDone, children}: {
+export function CoursePuzzle({puzzle, onDone, column, children}: {
     puzzle: PuzzleView;
     onDone: (solved: boolean) => void;
-    /** Actions under the puzzle (the "Next puzzle" button in the final check). */
+    /** The page's left column: the way back, the heading and the count of tasks (task 48.40). */
+    column: ReactNode;
+    /** Actions under the puzzle in the right column (the construction's way on, the final check's "Next puzzle"). */
     children?: ReactNode;
 }) {
     const {t} = useI18n();
@@ -169,18 +174,24 @@ export function CoursePuzzle({puzzle, onDone, children}: {
         }
     };
 
+    // The puzzle is solved on the main board, as a game is played (task 48.40): the page's column on the left, the task,
+    // the outcome, the review and the page's actions on the right between the player bars.
     return (
-        <div className="flex flex-col md:flex-row gap-5 items-start" data-testid="course-puzzle">
-            <div className="w-full max-w-[520px]">
-                <PuzzleBoard fen={replay?.fen ?? explorer.fen ?? fen} orientation={puzzle.color} interactive={!replay}
+        <MainBoardLayout
+            testId="course-puzzle"
+            orientation={puzzle.color}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={replay?.fen ?? explorer.fen ?? fen} orientation={puzzle.color} interactive={!replay}
                              onMove={(uci) => void onMove(uci)}
                              lastMove={replay ? replay.lastMove : explorer.active ? explorer.lastMove : lastMove}
                              mark={replay || explorer.active ? null : mark}
                              arrows={replay ? replay.arrows : solution && !explorer.active
                                  ? [{...uciSquares(solution[0]), color: 'green'}] : []}/>
+            )}
+            left={column}
+            right={(
+            <div className="flex flex-col gap-2 min-w-0 text-boxwood-light">
                 <ExplorerControls explorer={explorer}/>
-            </div>
-            <div className="flex-1 flex flex-col gap-2 min-w-0">
                 <p className="text-amber-200">{t(puzzle.color === 'white' ? 'mateCourse.whiteMates' : 'mateCourse.blackMates')}</p>
                 {outcome === true && <p className="text-emerald-300 flex items-center gap-1" data-testid="course-solved"><Check size={16}/> {t('mateCourse.solved')}</p>}
                 {outcome === false && <p className="text-rose-300 flex items-center gap-1" data-testid="course-failed"><X size={16}/> {t('mateCourse.failed')}</p>}
@@ -201,7 +212,8 @@ export function CoursePuzzle({puzzle, onDone, children}: {
                 {children}
                 {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             </div>
-        </div>
+            )}
+        />
     );
 }
 
@@ -310,12 +322,44 @@ export function MateConstructionPage() {
     const solvedCount = results.filter(Boolean).length;
     const finished = index !== null && total !== null && index === total - 1 && results.length === total;
 
+    // A task of the pattern is played on the main board (task 48.40); the explanation and the demos before it stay a page.
+    if (index !== null && total !== null && puzzle) {
+        return (
+            <div className="contents" data-testid="mates-construction">
+                <CoursePuzzle key={puzzle.id} puzzle={puzzle} onDone={done} column={(
+                    <div className="flex flex-col gap-3 text-boxwood-light">
+                        <BackLink to="/learn/mates" label={t('mateCourse.title')}/>
+                        <h1 className="text-2xl font-bold text-amber-200">{themeText(theme, 'name', t)}</h1>
+                        <p className="text-sm text-boxwood/80" data-testid="mates-task-of">
+                            {t('mateCourse.taskOf', {index: index + 1, total})} · {t('mateCourse.solvedCount', {solved: solvedCount, done: results.length})}
+                        </p>
+                    </div>
+                )}>
+                    {results.length === index + 1 && !finished && (
+                        <button type="button" onClick={() => open(index + 1)} data-testid="mates-next"
+                                className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
+                            {t('mateCourse.nextTask')} <ArrowRight size={16}/>
+                        </button>
+                    )}
+                    {finished && (
+                        <div className="bg-black/40 rounded p-3 flex flex-wrap items-center gap-3" data-testid="mates-finished">
+                            <span>{t('mateCourse.constructionDone', {solved: solvedCount, total})}</span>
+                            <Link to="/learn/mates" className={buttonClasses('primary', 'md')}>{t('mateCourse.backToCourse')}</Link>
+                        </div>
+                    )}
+                    {/* The page's own error (the next task did not load); the task's errors are CoursePuzzle's. */}
+                    {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
+                </CoursePuzzle>
+            </div>
+        );
+    }
+
     return (
         <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="mates-construction">
             <BackLink to="/learn/mates" label={t('mateCourse.title')}/>
             <h1 className="text-2xl font-bold text-amber-200">{themeText(theme, 'name', t)}</h1>
             {!loggedIn && <NeedLogin/>}
-            {/* While a task is on screen the error goes below the board: a line above it would shift the board. */}
+            {/* While a task is on screen the page is the main board, which shows the error in its own column. */}
             {index === null && error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {loggedIn && index === null && (
                 <>
@@ -339,7 +383,6 @@ export function MateConstructionPage() {
                     <p className="text-sm text-boxwood/80" data-testid="mates-task-of">
                         {t('mateCourse.taskOf', {index: index + 1, total})} · {t('mateCourse.solvedCount', {solved: solvedCount, done: results.length})}
                     </p>
-                    {puzzle && <CoursePuzzle key={puzzle.id} puzzle={puzzle} onDone={done}/>}
                     {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
                     {results.length === index + 1 && !finished && (
                         <button type="button" onClick={() => open(index + 1)} data-testid="mates-next"
@@ -437,6 +480,34 @@ export function MateExamPage() {
 
     const clock = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
 
+    // A check's task is played on the main board with the clock and the count in the left column (task 48.40).
+    if (plan && !over && puzzle) {
+        return (
+            <div className="contents" data-testid="mates-exam">
+                <CoursePuzzle key={puzzle.id} puzzle={puzzle} onDone={done} column={(
+                    <div className="flex flex-col gap-3 text-boxwood-light">
+                        <BackLink to="/learn/mates" label={t('mateCourse.title')}/>
+                        <h1 className="text-2xl font-bold text-amber-200">{t('mateCourse.examHeading')}</h1>
+                        <p className="text-sm flex items-center gap-3" data-testid="mates-exam-status">
+                            <span className="font-mono text-amber-300 text-lg">{clock}</span>
+                            <span>{t('mateCourse.taskOf', {index: current + 1, total: plan.length})}</span>
+                            <span>{t('mateCourse.solvedCount', {solved: score, done: results.length})}</span>
+                        </p>
+                    </div>
+                )}>
+                    {reviewing && (
+                        <button type="button" onClick={next} data-testid="mates-exam-next"
+                                className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
+                            {t(current + 1 < plan.length ? 'mateCourse.nextTask' : 'mateCourse.examFinish')}
+                            <ArrowRight size={16}/>
+                        </button>
+                    )}
+                    {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
+                </CoursePuzzle>
+            </div>
+        );
+    }
+
     return (
         <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="mates-exam">
             <BackLink to="/learn/mates" label={t('mateCourse.title')}/>
@@ -464,17 +535,6 @@ export function MateExamPage() {
                         <span>{t('mateCourse.taskOf', {index: current + 1, total: plan.length})}</span>
                         <span>{t('mateCourse.solvedCount', {solved: score, done: results.length})}</span>
                     </p>
-                    {puzzle && (
-                        <CoursePuzzle key={puzzle.id} puzzle={puzzle} onDone={done}>
-                            {reviewing && (
-                                <button type="button" onClick={next} data-testid="mates-exam-next"
-                                        className={buttonClasses('primary', 'lg', 'self-start flex gap-2')}>
-                                    {t(current + 1 < (plan?.length ?? 0) ? 'mateCourse.nextTask' : 'mateCourse.examFinish')}
-                                    <ArrowRight size={16}/>
-                                </button>
-                            )}
-                        </CoursePuzzle>
-                    )}
                     {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
                 </>
             )}

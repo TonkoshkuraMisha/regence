@@ -1388,6 +1388,9 @@ export const uk: Messages = {
         idleBlack: 'Чорні (аналіз)',
         youWhite: 'Ви (білі)',
         youBlack: 'Ви (чорні)',
+        // The opponent's bar of the main board shell (board/MainBoardLayout.tsx, task 48.40): a puzzle or a test.
+        opponentWhite: 'Суперник (білі)',
+        opponentBlack: 'Суперник (чорні)',
         appearance: 'Обрати набір фігур, тему й розмір дошки',
         appearanceTitle: 'Оформлення фігур і дошки',
         pieceSet: '♟ Набір фігур:',

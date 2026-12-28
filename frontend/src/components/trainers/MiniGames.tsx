@@ -4,6 +4,7 @@
 // the client sends the position and a move by clicks "from" - "to", the server checks the move and sums up the result. The first win over
 // the bot is recorded in lesson progress (miniProgressId) - the course step is counted by it.
 // Data: server - src/api/mini_games.py (/api/v1/mini-games/{game}/move and /bot-first), rules - src/services/mini_games.py. Wired in App.tsx.
+// Layout: a game is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useState} from 'react';
 import {Link, useNavigate, useParams} from 'react-router-dom';
@@ -11,6 +12,7 @@ import {ArrowLeft, Link2, Swords} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {errorMessage} from '../../services/apiErrors';
 import {postMiniGame} from '../../services/miniGames';
 import {getToken} from '../../services/authToken';
@@ -134,38 +136,49 @@ export function MiniGamePage() {
         ? t(result === '1-0' ? 'miniGames.whiteWins' : 'miniGames.blackWins') : null;
 
     return (
-        <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="mini-game">
-            <Link to="/train/games" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('miniGames.title')}</Link>
-            <div>
-                <h1 className="text-2xl font-bold text-amber-200">{t(`miniGames.games.${id}.title`)}</h1>
-                <p className="text-boxwood/85">{t(`miniGames.games.${id}.rules`)}</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-                {(['bot-white', 'bot-black', 'hotseat'] as const).map((m) => (
-                    <button key={m} type="button" onClick={() => restart(m)} data-testid={`mini-mode-${m}`}
-                            className={`px-3 py-1.5 rounded border text-sm ${mode === m ? 'bg-amber-800 border-amber-400 text-white' : 'bg-black/35 border-amber-900/50'}`}>
-                        {t(`miniGames.modes.${m === 'bot-white' ? 'botWhite' : m === 'bot-black' ? 'botBlack' : 'hotseat'}`)}
-                    </button>
-                ))}
-                {/* With a friend over the network (19.8): a room for two, colour - random; signed-in only. */}
-                <button type="button" disabled={!getToken()} data-testid="mini-mode-online"
-                        title={getToken() ? undefined : t('miniGames.room.loginToCreate')}
-                        onClick={() => miniRoomsApi.create(id).then((r) => navigate(`/train/games/room/${r.code}`))
-                            .catch((err) => setError(errorMessage(err, 'common.networkError')))}
-                        className={buttonClasses('secondary', 'md')}>
-                    <Link2 size={14}/> {t('miniGames.room.online')}
-                </button>
-            </div>
-            <ReservedSlot lines={2}>
-                <p className="font-bold" data-testid="mini-status">
-                    {outcome ?? (busy ? t('miniGames.thinking') : t(turn === 'white' ? 'miniGames.whiteToMove' : 'miniGames.blackToMove'))}
-                </p>
-                {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
-            </ReservedSlot>
-            <div className="w-full max-w-[480px]">
-                <PuzzleBoard fen={fen} orientation={mode === 'bot-black' ? 'black' : 'white'} interactive onMove={() => undefined}
+        <MainBoardLayout
+            testId="mini-game"
+            orientation={mode === 'bot-black' ? 'black' : 'white'}
+            players={mode === 'hotseat' ? 'sides' : undefined}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={fen} orientation={mode === 'bot-black' ? 'black' : 'white'} interactive onMove={() => undefined}
                              onSquare={onSquare} highlights={from ? [from] : []} lastMove={last}/>
-            </div>
-        </div>
+            )}
+            left={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <Link to="/train/games" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('miniGames.title')}</Link>
+                    <div>
+                        <h1 className="text-2xl font-bold text-amber-200">{t(`miniGames.games.${id}.title`)}</h1>
+                        <p className="text-boxwood/85">{t(`miniGames.games.${id}.rules`)}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        {(['bot-white', 'bot-black', 'hotseat'] as const).map((m) => (
+                            <button key={m} type="button" onClick={() => restart(m)} data-testid={`mini-mode-${m}`}
+                                    className={`px-3 py-1.5 rounded border text-sm ${mode === m ? 'bg-amber-800 border-amber-400 text-white' : 'bg-black/35 border-amber-900/50'}`}>
+                                {t(`miniGames.modes.${m === 'bot-white' ? 'botWhite' : m === 'bot-black' ? 'botBlack' : 'hotseat'}`)}
+                            </button>
+                        ))}
+                        {/* With a friend over the network (19.8): a room for two, colour - random; signed-in only. */}
+                        <button type="button" disabled={!getToken()} data-testid="mini-mode-online"
+                                title={getToken() ? undefined : t('miniGames.room.loginToCreate')}
+                                onClick={() => miniRoomsApi.create(id).then((r) => navigate(`/train/games/room/${r.code}`))
+                                    .catch((err) => setError(errorMessage(err, 'common.networkError')))}
+                                className={buttonClasses('secondary', 'md')}>
+                            <Link2 size={14}/> {t('miniGames.room.online')}
+                        </button>
+                    </div>
+                </div>
+            )}
+            right={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <ReservedSlot lines={2}>
+                        <p className="font-bold" data-testid="mini-status">
+                            {outcome ?? (busy ? t('miniGames.thinking') : t(turn === 'white' ? 'miniGames.whiteToMove' : 'miniGames.blackToMove'))}
+                        </p>
+                        {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
+                    </ReservedSlot>
+                </div>
+            )}
+        />
     );
 }

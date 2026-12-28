@@ -11,6 +11,8 @@
 // the games), its rules (from a tablet up, as every position card), the personal record and the "Start" label; a drill
 // without a position shows its emblem. The workout card's title is a second-level heading, as the sections' titles.
 // Wired up in App.tsx.
+// Layout: a running game of MAIN_BOARD_TRAINERS is played on the main board, the page's way back, title, rules and
+// history heading its left column (MainBoardColumn, task 48.40).
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
@@ -26,6 +28,7 @@ import {KnightTourGame, PlacementGame} from './BoardPuzzleGames';
 import {BlindGame} from './BlindGames';
 import {ChecksGame, QuizGame} from './CalcGames';
 import {StructureQuiz} from './StructureQuiz';
+import {MainBoardColumn} from '../board/MainBoardLayout';
 import {MiniatureGame} from './MiniatureGame';
 import {PositionPlanQuiz} from './PositionPlanQuiz';
 import type {QuizKind} from './CalcGames';
@@ -43,6 +46,20 @@ import type {ClassicGame} from '../../content/classics';
 
 /** Number of levels in the picker (1-10); placement, knight-tour and coordinates trainers have their own list. */
 const LEVELS = 10;
+/**
+ * Trainers whose game is played on the main board, as a game is (task 48.40): one board a game (the memory trainers show
+ * the original beside it as a diagram; the coordinate and placement trainers put their own board of buttons at the main
+ * board's side; the blind trainers keep the board in place, empty while the moves are read). "Light or dark" has no
+ * board, so it keeps the page.
+ */
+const MAIN_BOARD_TRAINERS: ReadonlySet<string> = new Set(['double_strike', 'tail', 'structure_quiz', 'plan_quiz', 'miniatures',
+    'position_plan', 'quiet_path', 'knight_route', 'memory_position', 'memory_game', 'coord_find', 'coord_name',
+    'coord_diagonal', 'board_placement', 'knight_tour', 'blind_move', 'blind_where']);
+
+/** Whether the trainer's running game plays on the main board: the set above and every calculation trainer. */
+function playsOnMainBoard(id: string): boolean {
+    return MAIN_BOARD_TRAINERS.has(id) || id.startsWith('calc_');
+}
 
 /** The training sections linked above the drills: route, test hook, the catalog section with its title and intro, emblem. */
 const SECTIONS = [
@@ -184,6 +201,56 @@ export function TrainerPage() {
             .catch(showFailure('learn.progressNotSaved'));
     };
 
+    const game = seed === null ? null : (
+        <>
+            {id === 'double_strike' && <ForkGame level={level} seed={seed} onFinish={finish}/>}
+            {id === 'tail' && <TailGame level={level} seed={seed} onFinish={finish}/>}
+            {isCoord && <CoordinateGame trainer={id as CoordTrainer} level={level} seed={seed} onFinish={finish}/>}
+            {id === 'memory_position' && <RestoreGame level={level} seed={seed} onFinish={finish}/>}
+            {id === 'memory_game' && <RecallGame level={level} seed={seed} onFinish={finish}/>}
+            {id === 'board_placement' && <PlacementGame level={level} seed={seed} onFinish={finish}/>}
+            {id === 'knight_tour' && <KnightTourGame level={level} seed={seed} onFinish={finish}/>}
+            {(id === 'blind_move' || id === 'blind_where') && (
+                <BlindGame mode={id === 'blind_move' ? 'move' : 'where'} level={level} seed={seed} onFinish={finish}/>
+            )}
+            {id === 'calc_checks' && <ChecksGame seed={seed} onFinish={finish}/>}
+            {id === 'structure_quiz' && <StructureQuiz seed={seed} onFinish={finish}/>}
+            {id === 'plan_quiz' && <StructureQuiz seed={seed} onFinish={finish} variant="plan"/>}
+            {id === 'miniatures' && <MiniatureGame seed={seed} onFinish={finish}/>}
+            {id === 'position_plan' && <PositionPlanQuiz seed={seed} onFinish={finish}/>}
+            {id.startsWith('calc_') && id !== 'calc_checks' && <QuizGame kind={id as QuizKind} seed={seed} onFinish={finish}/>}
+            {(id === 'quiet_path' || id === 'knight_route') && (
+                <PathGame kind={id === 'knight_route' ? 'knight' : 'quiet'} level={level} seed={seed} onFinish={finish}/>
+            )}
+        </>
+    );
+
+    // A running game with a board is played on the main board (task 48.40): the trainer's way back, title, rules and
+    // history head the shell's left column, the game adds its own part.
+    if (game && playsOnMainBoard(id)) {
+        return (
+            <div className="contents" data-testid="trainer-page">
+                <MainBoardColumn content={(
+                    <div className="flex flex-col gap-3 text-boxwood-light">
+                    <Link to="/train" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('trainers.title')}</Link>
+                    <div>
+                        <h1 className="text-2xl font-bold text-amber-200">{t(`trainers.${id}.title`)}</h1>
+                        <p className="text-boxwood/85">{t(`trainers.${id}.rules`)}</p>
+                    </div>
+                    {history.length > 1 && (
+                        <section className="flex flex-col gap-1">
+                            <h2 className="text-sm text-boxwood/75">{t('trainers.history')}</h2>
+                            <Sparkline values={history}/>
+                        </section>
+                    )}
+                    </div>
+                )}>
+                    {game}
+                </MainBoardColumn>
+            </div>
+        );
+    }
+
     return (
         <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="trainer-page">
             <Link to="/train" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('trainers.title')}</Link>
@@ -221,25 +288,7 @@ export function TrainerPage() {
                     {outcome.record && <span className="text-emerald-300 flex items-center gap-1"><Trophy size={14}/> {t('trainers.newRecord')}</span>}
                 </div>
             )}
-            {seed !== null && id === 'double_strike' && <ForkGame level={level} seed={seed} onFinish={finish}/>}
-            {seed !== null && id === 'tail' && <TailGame level={level} seed={seed} onFinish={finish}/>}
-            {seed !== null && isCoord && <CoordinateGame trainer={id as CoordTrainer} level={level} seed={seed} onFinish={finish}/>}
-            {seed !== null && id === 'memory_position' && <RestoreGame level={level} seed={seed} onFinish={finish}/>}
-            {seed !== null && id === 'memory_game' && <RecallGame level={level} seed={seed} onFinish={finish}/>}
-            {seed !== null && id === 'board_placement' && <PlacementGame level={level} seed={seed} onFinish={finish}/>}
-            {seed !== null && id === 'knight_tour' && <KnightTourGame level={level} seed={seed} onFinish={finish}/>}
-            {seed !== null && (id === 'blind_move' || id === 'blind_where') && (
-                <BlindGame mode={id === 'blind_move' ? 'move' : 'where'} level={level} seed={seed} onFinish={finish}/>
-            )}
-            {seed !== null && id === 'calc_checks' && <ChecksGame seed={seed} onFinish={finish}/>}
-            {seed !== null && id === 'structure_quiz' && <StructureQuiz seed={seed} onFinish={finish}/>}
-            {seed !== null && id === 'plan_quiz' && <StructureQuiz seed={seed} onFinish={finish} variant="plan"/>}
-            {seed !== null && id === 'miniatures' && <MiniatureGame seed={seed} onFinish={finish}/>}
-            {seed !== null && id === 'position_plan' && <PositionPlanQuiz seed={seed} onFinish={finish}/>}
-            {seed !== null && id.startsWith('calc_') && id !== 'calc_checks' && <QuizGame kind={id as QuizKind} seed={seed} onFinish={finish}/>}
-            {seed !== null && (id === 'quiet_path' || id === 'knight_route') && (
-                <PathGame kind={id === 'knight_route' ? 'knight' : 'quiet'} level={level} seed={seed} onFinish={finish}/>
-            )}
+            {game}
             {history.length > 1 && (
                 <section className="flex flex-col gap-1">
                     <h2 className="text-sm text-boxwood/75">{t('trainers.history')}</h2>

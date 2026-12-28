@@ -7,6 +7,7 @@
 // After the answer the board is free (owner's decision 18.11): the position can be played out for both sides (usePositionExplorer).
 // Data is services/puzzles.ts (puzzlesApi.defense*, /api/v1/puzzles/defense/*; rules are src/services/defense_drills.py).
 // Connected from PuzzlesPage in the "defense" mode; the page header and the jump to a theme are passed by the parent.
+// Layout: a drill is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useCallback, useState} from 'react';
 import type {ReactNode} from 'react';
@@ -19,6 +20,7 @@ import {puzzlesApi} from '../../services/puzzles';
 import type {DefenseAnswer, DefenseDrillView, DefenseKind, DefenseThreatResponse} from '../../services/puzzles';
 import {themeText} from '../../services/themes';
 import {PuzzleBoard} from './PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
 import {sanMoves} from './puzzleNotation';
 import {SolutionReplay} from './SolutionReplay';
@@ -140,32 +142,23 @@ export function DefenseTrainer({header, initialKind = 'threat', onDefensiveMove,
         })),
     ] : [];
 
+    // A drill is played on the main board, as a game is (task 48.40): the kind and its rules on the left, the drill's
+    // state, answers and controls on the right between the player bars.
     return (
-        <div className="w-full max-w-6xl mx-auto p-3 sm:p-4 flex flex-col lg:flex-row gap-4" data-testid="defense-trainer">
-            <div className="w-full lg:w-[min(70vh,640px)] shrink-0 flex flex-col gap-2">
-                <PuzzleBoard fen={replay?.fen ?? (exploring ? explorer.fen : null) ?? fen} orientation={drill?.color ?? 'white'}
-                             interactive={phase === 'threat' || (phase === 'move' && drill?.kind === 'threat') || (phase === 'done' && !replay)}
-                             lastMove={replay ? replay.lastMove : exploring ? explorer.lastMove : played}
-                             hint={replay || exploring ? null : threatSquares}
-                             mark={replay || exploring ? null : mark} arrows={replay?.arrows}
-                             onMove={(uci) => void play(uci)}
-                             onSquare={phase === 'threat' ? (square) => void pickThreat(square) : undefined}/>
-                <ExplorerControls explorer={explorer}/>
-                <div className="text-sm font-bold text-amber-300" role="status" data-testid="defense-status">
-                    {phase === 'threat' && t('puzzles.defense.findThreat')}
-                    {phase === 'move' && drill?.kind === 'threat' && t('puzzles.defense.defendNow')}
-                    {phase === 'move' && drill?.kind === 'blunder' && t('puzzles.defense.chooseMove')}
-                    {phase === 'done' && answer && (
-                        <span className={answer.correct ? 'text-emerald-400' : 'text-rose-400'} data-testid="defense-outcome">
-                            {t(answer.correct ? 'puzzles.defense.right'
-                                : drill?.kind === 'threat' ? 'puzzles.defense.wrongDefense' : 'puzzles.defense.wrong')}
-                        </span>
-                    )}
-                </div>
-            </div>
-
-            <aside className="flex-1 min-w-0 flex flex-col gap-3 text-sm text-boxwood-light">
-                <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-2">
+        <MainBoardLayout
+            testId="defense-trainer"
+            orientation={drill?.color ?? 'white'}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={replay?.fen ?? (exploring ? explorer.fen : null) ?? fen} orientation={drill?.color ?? 'white'}
+                    interactive={phase === 'threat' || (phase === 'move' && drill?.kind === 'threat') || (phase === 'done' && !replay)}
+                    lastMove={replay ? replay.lastMove : exploring ? explorer.lastMove : played}
+                    hint={replay || exploring ? null : threatSquares}
+                    mark={replay || exploring ? null : mark} arrows={replay?.arrows}
+                    onMove={(uci) => void play(uci)}
+                    onSquare={phase === 'threat' ? (square) => void pickThreat(square) : undefined}/>
+            )}
+            left={(
+                <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40 flex flex-col gap-2 text-sm text-boxwood-light">
                     {header}
                     <p className="text-boxwood/80">{t('puzzles.defense.intro')}</p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs" role="tablist">
@@ -186,7 +179,22 @@ export function DefenseTrainer({header, initialKind = 'threat', onDefensiveMove,
                         </button>
                     </div>
                     <p className="text-xs text-boxwood/70">{t(`puzzles.defense.kindHints.${kind}`)}</p>
-
+                </section>
+            )}
+            right={(
+                <div className="flex flex-col gap-2 text-sm text-boxwood-light">
+                <div className="text-sm font-bold text-amber-300" role="status" data-testid="defense-status">
+                    {phase === 'threat' && t('puzzles.defense.findThreat')}
+                    {phase === 'move' && drill?.kind === 'threat' && t('puzzles.defense.defendNow')}
+                    {phase === 'move' && drill?.kind === 'blunder' && t('puzzles.defense.chooseMove')}
+                    {phase === 'done' && answer && (
+                        <span className={answer.correct ? 'text-emerald-400' : 'text-rose-400'} data-testid="defense-outcome">
+                            {t(answer.correct ? 'puzzles.defense.right'
+                                : drill?.kind === 'threat' ? 'puzzles.defense.wrongDefense' : 'puzzles.defense.wrong')}
+                        </span>
+                    )}
+                </div>
+                    <ExplorerControls explorer={explorer}/>
                     {drill?.kind === 'blunder' && (phase === 'move' || phase === 'waiting' || phase === 'done') && (
                         <div className="flex flex-col gap-1.5" data-testid="defense-choices">
                             {drill.choices.map((uci) => {
@@ -266,9 +274,9 @@ export function DefenseTrainer({header, initialKind = 'threat', onDefensiveMove,
                         </p>
                     )}
                     {error && <p className="text-rose-300" role="alert">{renderUiMessage(error, t)}</p>}
-                </section>
-            </aside>
-        </div>
+                </div>
+            )}
+        />
     );
 }
 

@@ -132,6 +132,8 @@ describe('a new setup each time', () => {
         const seen = JSON.parse(localStorage.getItem('regence.mating.recent.kq') ?? '[]') as number[];
         expect(seen).toHaveLength(2);
         expect(screen.getByTestId('mating-setup')).toHaveTextContent(`of ${kq.positions.length}`);
+        // The main board hides the back bar, so the way back to the list stands in the board's left column (task 48.40).
+        expect(within(screen.getByTestId('main-board-left')).getByTestId('back-link')).toHaveAttribute('href', '/train/mating');
     });
 
     it('the list page: every class a card in its section, previewing a fresh setup from the player\'s side and opening it', () => {

@@ -4,6 +4,8 @@
 // blindness): a piece under attack carries a cross (VERDICT_GLYPH of ui/AnswerMark), the hinted square a dashed frame.
 // Data: pure rules trainers/boardPuzzles.ts (tasks, checks, a hint by Warnsdorff's rule); found placement solutions
 // are remembered in localStorage (SOLUTIONS_KEY); square colours - the board theme from config/boardAppearance.ts. Launched from TrainersPage.tsx.
+// Layout: both are played on the main board (board/MainBoardLayout.tsx, task 48.40): the N×N board at the game's side, the
+// task, the progress and the buttons on the right.
 
 import {useMemo, useState} from 'react';
 import {useI18n} from '../../i18n';
@@ -20,6 +22,7 @@ import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
 import {useDevicePixelRatio} from '../../hooks/useDevicePixelRatio';
 import {VERDICT_GLYPH} from '../ui/AnswerMark';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 
 /** Piece glyphs on the placement board. */
 const GLYPH: Record<Piece, string> = {Q: '♛', R: '♜', B: '♝', N: '♞'};
@@ -30,19 +33,23 @@ const GRID_BORDER_PX = 2;
 
 /**
  * A size×size board of buttons. The square label and highlight come from render: bad - a conflict, dim - not covered,
- * hint - a hint, last - the current one.
+ * hint - a hint, last - the current one. With sidePx it is the main board (task 48.40): that side, not its column's width.
  */
-function Grid({size, render, onCell}: { size: number; render: (cell: Cell) => { label?: string; tone?: 'bad' | 'dim' | 'hint' | 'last' }; onCell: (cell: Cell) => void }) {
+function Grid({size, render, onCell, sidePx}: {
+    size: number; render: (cell: Cell) => { label?: string; tone?: 'bad' | 'dim' | 'hint' | 'last' }; onCell: (cell: Cell) => void;
+    sidePx?: number;
+}) {
     const theme = boardThemeOf(getSavedBoardThemeKey());
     const rows = Array.from({length: size}, (_, i) => size - 1 - i);
     // Squares of whole device pixels within the room (ui/boardGeometry.ts, hooks/useBoardRoom.ts), and as many equal rows
     // as columns: an implicit row took its height from its content, so a row with a piece stood taller than an empty one.
     const devicePixelRatio = useDevicePixelRatio();
     const [roomRef, roomPx] = useBoardRoom();
-    const squares = roomPx === null ? null : squareGridIn(roomPx, devicePixelRatio, GRID_BORDER_PX, size);
+    const room = sidePx ?? roomPx;
+    const squares = room === null ? null : squareGridIn(room, devicePixelRatio, GRID_BORDER_PX, size);
     const tracks = `repeat(${size}, minmax(0, 1fr))`;
     return (
-        <div ref={roomRef} className="w-full max-w-[460px]" style={BOARD_ROOM_STYLE}>
+        <div ref={roomRef} className={sidePx === undefined ? 'w-full max-w-[460px]' : 'w-full'} style={BOARD_ROOM_STYLE}>
         <div className={`grid rounded overflow-hidden border-2 border-black/60 select-none ${squares ? '' : 'w-full aspect-square'}`}
              style={{gridTemplateColumns: tracks, gridTemplateRows: tracks,
                  ...(squares ? framedSquaresStyle(squares) : {})}}
@@ -124,25 +131,35 @@ export function PlacementGame({level, onFinish}: TrainerGameProps) {
     };
 
     return (
-        <div className="flex flex-col gap-3 items-start" data-testid="placement-game">
-            <p className="font-bold text-amber-200">{t(`trainers.boardPuzzles.puzzles.${puzzle.id}` as never)}</p>
-            <ReservedSlot lines={2}>
-                <p className="text-sm" data-testid="placement-status">
-                    {t('trainers.boardPuzzles.placed', {n: cells.length, total: puzzle.count})}
-                    {bad.size > 0 && <span className="text-rose-300"> · {t('trainers.boardPuzzles.conflict')}</span>}
-                    {puzzle.goal === 'dominate' && <span> · {t('trainers.boardPuzzles.uncovered', {n: open.size})}</span>}
-                </p>
-            </ReservedSlot>
-            <Grid size={puzzle.size} onCell={toggle} render={(cell) => {
-                const k = key(cell);
-                const placed = cells.some((c) => key(c) === k);
-                return {label: placed ? GLYPH[puzzle.piece] : undefined, tone: placed && bad.has(k) ? 'bad' : !placed && open.has(k) ? 'dim' : undefined};
-            }}/>
-            {total !== null && (
-                <p className="text-sm text-boxwood/80" data-testid="placement-found">{t('trainers.boardPuzzles.found', {n: found.length, total})}</p>
+        <MainBoardLayout
+            testId="placement-game"
+            orientation="white"
+            players="sides"
+            board={(sidePx) => (
+                <Grid size={puzzle.size} sidePx={sidePx} onCell={toggle} render={(cell) => {
+                    const k = key(cell);
+                    const placed = cells.some((c) => key(c) === k);
+                    return {label: placed ? GLYPH[puzzle.piece] : undefined, tone: placed && bad.has(k) ? 'bad' : !placed && open.has(k) ? 'dim' : undefined};
+                }}/>
             )}
-            <button type="button" onClick={() => setCells([])} className="text-sm text-amber-400 hover:underline">{t('trainers.boardPuzzles.clear')}</button>
-        </div>
+            left={null}
+            right={(
+                <div className="flex flex-col gap-3 items-start">
+                    <p className="font-bold text-amber-200">{t(`trainers.boardPuzzles.puzzles.${puzzle.id}` as never)}</p>
+                    <ReservedSlot lines={2}>
+                        <p className="text-sm" data-testid="placement-status">
+                            {t('trainers.boardPuzzles.placed', {n: cells.length, total: puzzle.count})}
+                            {bad.size > 0 && <span className="text-rose-300"> · {t('trainers.boardPuzzles.conflict')}</span>}
+                            {puzzle.goal === 'dominate' && <span> · {t('trainers.boardPuzzles.uncovered', {n: open.size})}</span>}
+                        </p>
+                    </ReservedSlot>
+                    {total !== null && (
+                        <p className="text-sm text-boxwood/80" data-testid="placement-found">{t('trainers.boardPuzzles.found', {n: found.length, total})}</p>
+                    )}
+                    <button type="button" onClick={() => setCells([])} className="text-sm text-amber-400 hover:underline">{t('trainers.boardPuzzles.clear')}</button>
+                </div>
+            )}
+        />
     );
 }
 
@@ -176,29 +193,39 @@ export function KnightTourGame({level, onFinish}: TrainerGameProps) {
     };
 
     return (
-        <div className="flex flex-col gap-3 items-start" data-testid="tour-game">
-            <ReservedSlot lines={2}>
-                <p className="text-sm" data-testid="tour-status">
-                    {path.length === 0 ? t('trainers.boardPuzzles.tourStart') : t('trainers.boardPuzzles.tourProgress', {n: path.length, total: size * size})}
-                    {stuck && <span className="text-rose-300" data-testid="tour-stuck"> · {t('trainers.boardPuzzles.stuck')}</span>}
-                </p>
-            </ReservedSlot>
-            <Grid size={size} onCell={step} render={(cell) => {
-                const n = order.get(key(cell));
-                const isLast = path.length > 0 && key(path[path.length - 1]) === key(cell);
-                return {label: n ? (isLast ? '♞' : String(n)) : undefined, tone: hint && key(hint) === key(cell) ? 'hint' : isLast ? 'last' : undefined};
-            }}/>
-            <div className="flex gap-2">
-                <button type="button" disabled={path.length === 0 || stuck} data-testid="tour-hint"
-                        onClick={() => {
-                            setHint(warnsdorffHint(path, size));
-                            setHints((h) => h + 1);
-                        }}
-                        className={buttonClasses('secondary', 'md')}>{t('trainers.boardPuzzles.hint')}</button>
-                <button type="button" disabled={path.length === 0} data-testid="tour-undo" onClick={() => setPath(path.slice(0, -1))}
-                        className={buttonClasses('secondary', 'md')}>{t('trainers.boardPuzzles.undo')}</button>
-            </div>
-            <p className="text-xs text-boxwood/70">{t('trainers.boardPuzzles.tourRule')}</p>
-        </div>
+        <MainBoardLayout
+            testId="tour-game"
+            orientation="white"
+            players="sides"
+            board={(sidePx) => (
+                <Grid size={size} sidePx={sidePx} onCell={step} render={(cell) => {
+                    const n = order.get(key(cell));
+                    const isLast = path.length > 0 && key(path[path.length - 1]) === key(cell);
+                    return {label: n ? (isLast ? '♞' : String(n)) : undefined, tone: hint && key(hint) === key(cell) ? 'hint' : isLast ? 'last' : undefined};
+                }}/>
+            )}
+            left={null}
+            right={(
+                <div className="flex flex-col gap-3 items-start">
+                    <ReservedSlot lines={2}>
+                        <p className="text-sm" data-testid="tour-status">
+                            {path.length === 0 ? t('trainers.boardPuzzles.tourStart') : t('trainers.boardPuzzles.tourProgress', {n: path.length, total: size * size})}
+                            {stuck && <span className="text-rose-300" data-testid="tour-stuck"> · {t('trainers.boardPuzzles.stuck')}</span>}
+                        </p>
+                    </ReservedSlot>
+                    <div className="flex gap-2">
+                        <button type="button" disabled={path.length === 0 || stuck} data-testid="tour-hint"
+                                onClick={() => {
+                                    setHint(warnsdorffHint(path, size));
+                                    setHints((h) => h + 1);
+                                }}
+                                className={buttonClasses('secondary', 'md')}>{t('trainers.boardPuzzles.hint')}</button>
+                        <button type="button" disabled={path.length === 0} data-testid="tour-undo" onClick={() => setPath(path.slice(0, -1))}
+                                className={buttonClasses('secondary', 'md')}>{t('trainers.boardPuzzles.undo')}</button>
+                    </div>
+                    <p className="text-xs text-boxwood/70">{t('trainers.boardPuzzles.tourRule')}</p>
+                </div>
+            )}
+        />
     );
 }

@@ -4,12 +4,14 @@
 // the board, for a wrong one the game move arrow is visible; the position can be played on (usePositionExplorer). And a link to the game.
 // Data: GET /library/miniatures (services/library.ts -> src/api/library.py, src/services/miniatures.py): library games that ended in mate
 // within MAX_PLIES plies. Launched from TrainersPage.tsx (the miniatures trainer); 10 points for each mate found.
+// Layout: the quiz is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
 import {libraryApi} from '../../services/library';
 import type {LibraryMiniature} from '../../services/library';
@@ -87,36 +89,46 @@ export function MiniatureGame({seed, onFinish}: Props) {
     const shown = verdict && !verdict.ok && explorer.plies === 0 ? item.answer : null;
 
     return (
-        <div className="flex flex-col gap-3" data-testid="miniature-game">
-            <div className="flex flex-wrap items-baseline gap-3">
-                <span className="font-bold text-amber-200">{t('trainers.calc.question', {n: index + 1, total: items.length})}</span>
-                <span className="text-sm" data-testid="quiz-score">{t('trainers.coord.score', {score: score.correct, mistakes: score.wrong})}</span>
-            </div>
-            <ReservedSlot lines={3}>
-                <p className="text-sm text-boxwood/80" data-testid="miniature-players">
-                    {item.white} — {item.black}{item.year ? `, ${item.year}` : ''}
-                </p>
-                <p className="text-lg">{t(white ? 'trainers.miniaturePromptWhite' : 'trainers.miniaturePromptBlack', {moves: Math.ceil((item.moves.length + 1) / 2)})}</p>
-            </ReservedSlot>
-            <div className="w-full max-w-[420px]">
-                <PuzzleBoard fen={explorer.fen ?? item.fen} orientation={white ? 'white' : 'black'} interactive onMove={onMove}
+        <MainBoardLayout
+            testId="miniature-game"
+            orientation={white ? 'white' : 'black'}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={explorer.fen ?? item.fen} orientation={white ? 'white' : 'black'} interactive onMove={onMove}
                              lastMove={explorer.lastMove} sound={explorer.active}
                              arrows={shown ? [{...uciSquares(shown), color: 'yellow'}] : []}/>
-            </div>
-            <ExplorerControls explorer={explorer}/>
-            {verdict && (
-                <div className="flex flex-wrap items-center gap-3">
-                    <span className={verdict.ok ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'} data-testid="miniature-verdict">
-                        {t(verdict.ok ? 'trainers.miniatureRight' : 'trainers.miniatureWrong')}
-                    </span>
-                    <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg')}>
-                        {t(index + 1 >= items.length ? 'trainers.memory.finish' : 'trainers.memory.next')}
-                    </button>
-                    <Link to={`/library/game/${item.id}`} className="text-sm text-amber-300 hover:underline" data-testid="miniature-game-link">
-                        {t('trainers.structureGame')}
-                    </Link>
+            )}
+            left={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <div className="flex flex-wrap items-baseline gap-3">
+                        <span className="font-bold text-amber-200">{t('trainers.calc.question', {n: index + 1, total: items.length})}</span>
+                        <span className="text-sm" data-testid="quiz-score">{t('trainers.coord.score', {score: score.correct, mistakes: score.wrong})}</span>
+                    </div>
+                    <ReservedSlot lines={3}>
+                        <p className="text-sm text-boxwood/80" data-testid="miniature-players">
+                            {item.white} — {item.black}{item.year ? `, ${item.year}` : ''}
+                        </p>
+                        <p className="text-lg">{t(white ? 'trainers.miniaturePromptWhite' : 'trainers.miniaturePromptBlack', {moves: Math.ceil((item.moves.length + 1) / 2)})}</p>
+                    </ReservedSlot>
                 </div>
             )}
-        </div>
+            right={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <ExplorerControls explorer={explorer}/>
+                    {verdict && (
+                        <div className="flex flex-wrap items-center gap-3">
+                            <span className={verdict.ok ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'} data-testid="miniature-verdict">
+                                {t(verdict.ok ? 'trainers.miniatureRight' : 'trainers.miniatureWrong')}
+                            </span>
+                            <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg')}>
+                                {t(index + 1 >= items.length ? 'trainers.memory.finish' : 'trainers.memory.next')}
+                            </button>
+                            <Link to={`/library/game/${item.id}`} className="text-sm text-amber-300 hover:underline" data-testid="miniature-game-link">
+                                {t('trainers.structureGame')}
+                            </Link>
+                        </div>
+                    )}
+                </div>
+            )}
+        />
     );
 }

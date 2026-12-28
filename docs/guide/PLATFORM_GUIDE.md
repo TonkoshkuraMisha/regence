@@ -261,6 +261,9 @@ any bot game; a game with a person is rated like an ordinary one.
 
 ## 6. Puzzles
 
+Every puzzle, lesson, trainer and test with a board is played on the same big board as a game: the section and the
+task on the left, the board in the middle, the answers and buttons on the right between the player bars.
+
 **Puzzles** (`/puzzles`) has these modes:
 
 - **Rated** - your puzzle rating rises and falls with each puzzle.
@@ -322,7 +325,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   lessons that teach it. Under the steps of a lesson, **Terms of this lesson** opens a term's explanation right there.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
-- **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
+- **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`); a test's positions are played on the big
+  board of a game, with the test on the left and the task and "I don't know" on the right.
 - **All trainers** (`/train`) - board vision, memory, calculation, "plan in this position", "recognise the
   structure", mini-games; some can be played with a friend by link (up to five open rooms at a time: a sixth closes
   your oldest; the same holds for joint review rooms you host). The drills stand in groups: how pieces move and
