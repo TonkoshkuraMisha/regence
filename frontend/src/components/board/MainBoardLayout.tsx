@@ -125,7 +125,7 @@ export function MainBoardLayout({orientation, left, right, board, players, gameP
         <div data-testid={testId ?? 'main-board-layout'}
              className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
             <div data-testid="main-board-left"
-                 className={`${PANEL_CLASS} xl:w-[400px] 2xl:w-[440px] order-2 xl:order-1 xl:overflow-y-auto`}>
+                 className={`${PANEL_CLASS} xl:w-[320px] 2xl:w-[440px] order-2 xl:order-1 xl:overflow-y-auto`}>
                 {hosted?.content}
                 {left}
             </div>
@@ -144,7 +144,7 @@ export function MainBoardLayout({orientation, left, right, board, players, gameP
             </div>
 
             <div data-testid="main-board-right"
-                 className={`${PANEL_CLASS} xl:w-[390px] 2xl:w-[430px] order-3 xl:overflow-hidden`}>
+                 className={`${PANEL_CLASS} xl:w-[310px] 2xl:w-[430px] order-3 xl:overflow-hidden`}>
                 {barsBeside && topBar}
                 <div className="flex-1 min-h-0 flex flex-col gap-2 xl:overflow-y-auto">{right}</div>
                 {barsBeside && bottomBar}

@@ -56,6 +56,28 @@ describe('measureBoard', () => {
         expect(measureBoard(board).below).toBe(52 + 8);
     });
 
+    it('a stacked tablet layout inside a row <main> of one child: the panels under the board are not counted (task 48.41)', () => {
+        // The main board shell below the wide layout: the bars around the board in its column, the panels stacked
+        // under it in the shell's column, and the page's <main> a flex row that only centres the shell.
+        const board = box('', 105, 464);
+        const boardColumn = box('display:flex;flex-direction:column;row-gap:4px', 60, 547, [box('', 60, 40), board, box('', 573, 40)]);
+        const shell = box('display:flex;flex-direction:column;row-gap:12px', 60, 886, [boardColumn, box('', 619, 160), box('', 791, 160)]);
+        const main = box('display:flex;flex-direction:row;padding-bottom:12px', 53, 908, [shell]);
+        document.body.appendChild(box('display:flex;flex-direction:column', 0, 961, [box('', 0, 53), main]));
+
+        expect(measureBoard(board).below).toBe(40 + 4);
+    });
+
+    it('a row with a panel beside the board column is still a row: the walk stops there', () => {
+        const board = box('', 105, 464);
+        const boardColumn = box('display:flex;flex-direction:column;row-gap:4px', 60, 547, [box('', 60, 40), board, box('', 573, 40)]);
+        const shell = box('display:flex;flex-direction:row', 60, 600, [boardColumn, box('', 60, 600)]);
+        const main = box('display:flex;flex-direction:column', 53, 908, [shell, box('', 700, 400)]);
+        document.body.appendChild(main);
+
+        expect(measureBoard(board).below).toBe(40 + 4);
+    });
+
     it('a wrapper around the board alone (the room of useBoardRoom) is passed: the controls under it count (task 39.187)', () => {
         // The memory trainer below lg: the board's room, the palette and the button stacked in one column, no row.
         const board = box('', 120, 340);

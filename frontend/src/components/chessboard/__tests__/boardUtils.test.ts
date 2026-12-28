@@ -172,7 +172,7 @@ describe('getMaxViewportBoardSize — the board takes the window height left aft
     it('the board row\'s width: the window less the side columns (wider ones from 1536 px), narrower less the margins', () => {
         // Something beside the board (the game viewer's evaluation bar) takes its room out of this (useMainBoardSide).
         windowOf(1366, 768);
-        expect(boardWidthRoomPx()).toBe(1366 - 850);
+        expect(boardWidthRoomPx()).toBe(1366 - 690);
         windowOf(1600, 900);
         expect(boardWidthRoomPx()).toBe(1600 - 930);
         windowOf(768, 1024);

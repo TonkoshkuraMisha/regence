@@ -100,8 +100,11 @@ export const BOARD_WINDOW_MARGIN_PX = 24;
  */
 export const BOARD_WIDE_VERTICAL_CHROME_PX = 68;
 
-/** Width of the two side columns with their gaps on the wide layout (xl:w-[400px] + xl:w-[390px] + gaps). */
-export const BOARD_SIDE_COLUMNS_PX = 850;
+/**
+ * Width of the two side columns with their gaps on the wide layout (xl:w-[320px] + xl:w-[310px] + gaps). They were 400 and
+ * 390 px until task 48.41: on a 1280 x 720 laptop window they left the board 424 px of the 652 the height allowed.
+ */
+export const BOARD_SIDE_COLUMNS_PX = 690;
 
 /**
  * Window width from which the side columns of the game page are wider (Tailwind 2xl: 2xl:w-[440px] and 2xl:w-[430px] in
@@ -110,6 +113,13 @@ export const BOARD_SIDE_COLUMNS_PX = 850;
  */
 export const WIDER_COLUMNS_MIN_WIDTH = 1536;
 export const BOARD_SIDE_COLUMNS_2XL_PX = 930;
+
+/**
+ * The window widths of the narrow side columns of the wide layout (xl:w-[320px] and xl:w-[310px], task 48.41): from
+ * WIDE_LAYOUT_MIN_WIDTH up to WIDER_COLUMNS_MIN_WIDTH, where they widen to 440 and 430 px. What stands in them gets
+ * compact there: the player bars (PlayerInfoBar) and the side panel's tabs (Chessboard.tsx).
+ */
+export const NARROW_SIDE_COLUMN_QUERY = `(min-width: ${WIDE_LAYOUT_MIN_WIDTH}px) and (max-width: ${WIDER_COLUMNS_MIN_WIDTH - 1}px)`;
 
 /**
  * The board frame around the squares, px; dropping a dragged piece counts from it. 0 since 29.11: the wooden frame was
