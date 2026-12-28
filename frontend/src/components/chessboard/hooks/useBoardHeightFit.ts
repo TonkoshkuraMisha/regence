@@ -10,7 +10,10 @@
 // * the board's top is taken as if the scroller were at its top (scroll position does not change the fit);
 // * "below" is what stands under the board in its own column: walking up from the board, every column-direction
 //   ancestor adds the later siblings (with the gap) and its bottom padding, until the first row-direction ancestor (the
-//   column ends there; side panels are beside the board, not under it). If the walk reaches the scroller without a row
+//   column ends there; side panels are beside the board, not under it). A row that holds nothing beside the column (the
+//   page's <main>, a row of one child that only centres it) is a wrapper, not a row: below the wide layout the board
+//   page stacks its panels under the board inside such a <main>, and taking it for a row counted the panels as under
+//   the board and made the board 312 px on a 1180 x 820 window (task 48.41). If the walk reaches the scroller without a row
 //   ancestor (a phone or tablet layout where panels are stacked under the board), only the board's own column counts:
 //   its first ancestor that holds more than the board - a wrapper around the board alone, such as the room of
 //   hooks/useBoardRoom.ts, is passed with its padding (task 39.187) - while the stacked panels further down are the rest
@@ -92,7 +95,7 @@ export function measureBoard(board: HTMLElement): BoardFitLayout {
     for (let node: Element = board; node.parentElement && node.parentElement !== scrollerEl; node = node.parentElement) {
         const parent = node.parentElement;
         const style = getComputedStyle(parent);
-        if (!isColumn(style)) {
+        if (!isColumn(style) && !aloneInParent(node)) {
             reachedRow = true;
             break;
         }

@@ -46,7 +46,10 @@ const COMPACT_WEEKS = 13;
 const COMPACT_CELL_PX = 10;
 /** The compact form's reserved height, px (no jump when the data arrive): the grid with its month row and padding. */
 const COMPACT_MIN_PX = 112;
-/** Days drawn as cells in the folded strip of the hall: two weeks fit beside the numbers in the 400 px column. */
+/**
+ * Days drawn as cells in the folded strip of the hall: two weeks beside the numbers. In the 320 px column (task 48.41) the
+ * numbers wrap to a second line beside the cells instead of being cut with "...".
+ */
 const COMPACT_STRIP_DAYS = 14;
 /** The folded strip's reserved height, px: two text lines and padding. */
 const COMPACT_STRIP_PX = 46;
@@ -180,7 +183,7 @@ export function ActivityCalendar({username, compact = false}: { username: string
                     <>
                         <div className="flex items-center gap-2 min-w-0">
                             {title}
-                            <span className="text-boxwood-light font-semibold truncate">{tp('profile.activity.today', data.today_games ?? 0)}</span>
+                            <span className="text-boxwood-light font-semibold min-w-0">{tp('profile.activity.today', data.today_games ?? 0)}</span>
                             {fold}
                         </div>
                         <div className="flex items-center gap-2 min-w-0" title={t('profile.activity.dayChanges')} data-testid="activity-stats">
@@ -192,7 +195,7 @@ export function ActivityCalendar({username, compact = false}: { username: string
                                           style={{width: COMPACT_CELL_PX, height: COMPACT_CELL_PX, backgroundColor: LEVEL_COLORS[cell.level]}}/>
                                 ))}
                             </span>
-                            <span className="truncate">
+                            <span className="min-w-0">
                                 {tp('profile.activity.streak', data.streak)} · {tp('profile.activity.bestStreak', data.best_streak ?? data.streak)}
                             </span>
                         </div>
