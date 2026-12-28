@@ -66,7 +66,7 @@ from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db.redis import delete_if_equal, hset_if_absent, pexpire_if_equal
+from src.db.redis import delete_hash_if_field_equal, delete_if_equal, hset_if_absent, pexpire_if_equal
 from src.db.session import AsyncSessionLocal, end_reads
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -189,6 +189,15 @@ def _queue_name(base_ms: int, inc_ms: int, rated: bool) -> str:
 def _prefs_rated(prefs: JsonObject) -> bool:
     """Whether a challenge is rated by its parameters from Redis; a challenge without the ``rated`` field counts as rated."""
     return str(prefs.get("rated", "1")) != "0"
+
+
+def _prefs_queue(prefs: JsonObject) -> str:
+    """
+    The queue a challenge belongs to by its own parameters (queue:prefs:{id}). An entry found in another queue is a ghost
+    (task 39.220): two tabs publishing different challenges at the same moment interleave join_queue's separate writes,
+    and the player stays listed in the first tab's queue with the second tab's parameters.
+    """
+    return _queue_name(int(prefs.get("base_time_ms", 180000)), int(prefs.get("increment_ms", 0)), _prefs_rated(prefs))
 
 
 # Hex characters of a lobby challenge ticket (task 39.214a): 96 bits, not guessable, short in a URL.
@@ -494,10 +503,9 @@ class Matchmaker:
             raise MatchmakingError("self_in_game")
         await self.leave_queue(uid)
         await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
-        # The challenge first, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that
-        # lands between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
-        await self.redis.zadd(queue_name, {str(uid): rating})
-        await self.redis.sadd("active_queues", queue_name)
+        # The row first, then the queue entry (Opus review of 39.220): the leader's prune drops an entry whose row is
+        # missing or names another queue under WATCH on that row, so it never sees this entry before its row - a drop
+        # that read the old or no row either aborts on this write or ran before the entry existed.
         await self.redis.hset(f"queue:prefs:{uid}", mapping={
             "user_id": str(uid),
             "username": str(username),
@@ -511,6 +519,10 @@ class Matchmaker:
             # When the challenge was published: its rating window widens with the wait (task 35.14).
             "published_at": str(self.clock()),
         })
+        # The challenge, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that lands
+        # between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
+        await self.redis.zadd(queue_name, {str(uid): rating})
+        await self.redis.sadd("active_queues", queue_name)
         # A cancel that came between the mark's delete and these writes (the HTTP fallback while the socket joins) found
         # no challenge to take down; its mark says so - the challenge just published goes (task 39.206).
         if await self.redis.exists(_withdrawn_key(uid)):
@@ -563,7 +575,9 @@ class Matchmaker:
         waiting = [int(cand_raw) for cand_raw in await self.redis.zrange(queue_name, 0, -1)]
         skip = {uid} | (refused or set())
         for cand_id, prefs in (await self._challenges_of(cand for cand in waiting if cand not in skip)).items():
-            if not prefs:
+            # No challenge, or a ghost whose parameters name another queue (task 39.220): its game would have the other
+            # time control, which this player did not ask for.
+            if not prefs or _prefs_queue(prefs) != queue_name:
                 continue
             cand_rating = int(prefs.get("rating", 0))
             if _ratings_compatible(rating, window, cand_rating, self._waiting_window(prefs)):
@@ -578,7 +592,8 @@ class Matchmaker:
             if cancelled is not None and await cancelled():
                 return None
             try:
-                matched_game_id = await self.accept_challenge(cand_id, uid, manager, self._state_manager, db=db)
+                matched_game_id = await self.accept_challenge(cand_id, uid, manager, self._state_manager, db=db,
+                                                              queue_name=queue_name)
             except MatchmakingError as err:
                 if err.code == "self_in_game":
                     raise
@@ -592,7 +607,8 @@ class Matchmaker:
     async def prune_absent_challengers(self, is_online: Callable[[int], Awaitable[bool]]) -> list[int]:
         """
         Takes down the lobby challenges of players with no live connection anywhere (task 43.13, P2-02), and queue
-        entries left without a challenge row (_drop_entries_without_settings, task 39.206; not in the returned list): a
+        entries left without a challenge row or with another queue's row (_drop_entries_without_settings, tasks 39.206
+        and 39.220; not in the returned list): a
         challenge is removed when its player's last socket closes, but a worker that crashed ran no cleanup, and its
         players' challenges stayed in the lobby for good - an acceptor got a game against nobody. Run by the leader's pass
         (game_state._maybe_reconcile); presence goes stale PRESENCE_STALE_MS after a crash. Returns the removed players.
@@ -611,11 +627,13 @@ class Matchmaker:
     async def _drop_entries_without_settings(self) -> None:
         """
         Queue entries with no challenge row (task 39.206): a worker that died between join_queue's writes left a queue
-        entry that the lobby skips and nothing removed. join_queue writes the entry before the row, so an entry without
-        one is only dropped when the previous pass saw it without one too - a publication in progress has finished by
-        then (passes are RECONCILE_INTERVAL_MS apart). Sightings older than SIGHTING_MAX_AGE_S are forgotten (task
-        39.217): a process that lost the leader's pass and won it back hours later must not take its old sightings for
-        the previous pass, or an entry being published right now would be dropped.
+        entry that the lobby skips and nothing removed. Also ghosts, entries whose row names another queue (task 39.220:
+        two tabs publishing at once). Such an entry is only dropped when the previous pass saw it so too - a publication
+        or a leave in progress has finished by then (passes are RECONCILE_INTERVAL_MS apart). The drop itself re-reads
+        the row under WATCH, and join_queue writes the row before the entry, so a join publishing meanwhile either
+        aborts the drop with its row or adds its entry after the drop. Sightings older than SIGHTING_MAX_AGE_S are
+        forgotten (task 39.217): a process that lost the leader's pass and won it back hours later must not take its old
+        sightings for the previous pass, or an entry being published right now would be dropped.
         """
         now = self.clock()
         if now - self._sightings_at > SIGHTING_MAX_AGE_S:
@@ -625,13 +643,35 @@ class Matchmaker:
         for queue_name in await self.redis.smembers("active_queues"):
             members = [int(raw) for raw in await self.redis.zrange(queue_name, 0, -1)]
             for uid, prefs in (await self._challenges_of(members)).items():
-                if not prefs:
+                if not prefs or _prefs_queue(prefs) != queue_name:
                     seen_now.add((queue_name, uid))
         for queue_name, uid in seen_now & self._entries_without_settings:
-            if not await self.redis.exists(f"queue:prefs:{uid}"):
-                await self.redis.zrem(queue_name, str(uid))
-                logger.info("Queue entry without a challenge removed: user %s in %s", uid, queue_name)
+            await self._drop_stray_entry(queue_name, uid)
         self._entries_without_settings = seen_now - self._entries_without_settings
+
+    async def _drop_stray_entry(self, queue_name: str, uid: int) -> None:
+        """
+        Removes a player's entry from a queue when their challenge row is still missing or still names another queue,
+        atomically: WATCH on the row, so a join_queue that deletes or rewrites it between the read and the removal aborts
+        the removal. A join's entry comes after its row, so an entry added after the read is never the one removed.
+        """
+        prefs_key = f"queue:prefs:{uid}"
+        async with self.redis.pipeline(transaction=True) as pipe:
+            await pipe.watch(prefs_key)
+            prefs = await pipe.hgetall(prefs_key)
+            if prefs and _prefs_queue(prefs) == queue_name:
+                await pipe.unwatch()
+                return
+            pipe.multi()
+            pipe.zrem(queue_name, str(uid))
+            try:
+                await pipe.execute()
+            except WatchError:
+                logger.debug("Challenge of user %s changed while its stray entry in %s was dropped; kept", uid,
+                             queue_name)
+                return
+        logger.info("Stray queue entry removed: user %s in %s (%s)", uid, queue_name,
+                    "another queue's challenge" if prefs else "no challenge")
 
     async def withdraw(self, user_id: int) -> None:
         """The player cancels their own challenge (the lobby's "Cancel"): remembered for WITHDRAWN_TTL_S, then left."""
@@ -661,7 +701,7 @@ class Matchmaker:
                 if not prefs or not _prefs_rated(prefs):
                     await pipe.unwatch()
                     return False
-                queue_name = _queue_name(prefs.get("base_time_ms", 180000), prefs.get("increment_ms", 0), True)
+                queue_name = _prefs_queue(prefs)
                 pipe.multi()
                 pipe.zrem(queue_name, str(uid))
                 pipe.delete(key)
@@ -696,9 +736,7 @@ class Matchmaker:
         uid = int(user_id)
         prefs = await self.redis.hgetall(f"queue:prefs:{uid}")
         if prefs:
-            queue_name = _queue_name(
-                prefs.get("base_time_ms", 180000), prefs.get("increment_ms", 0), _prefs_rated(prefs),
-            )
+            queue_name = _prefs_queue(prefs)
             await self.redis.zrem(queue_name, str(uid))
             await self.redis.delete(f"queue:prefs:{uid}")
             await self._prune_queue(queue_name)
@@ -1179,6 +1217,7 @@ class Matchmaker:
             db: AsyncSession | None = None,
             ticket: str | None = None,
             conceal_window: bool = False,
+            queue_name: str | None = None,
     ) -> int:
         """
         Atomic acceptance of a challenge from the lobby: busy and rating range checks, capture of the
@@ -1187,6 +1226,9 @@ class Matchmaker:
         challenge the player has replaced since then is challenge_gone, never a game on terms the acceptor did not see.
         conceal_window - the challenger is a child hidden from the acceptor: a rating refusal names no range (the range
         would give the child's rating away; the lobby masks min_rating and max_rating for the same reason).
+        queue_name - the queue an automatic match found the challenge in (join_queue): read under the reservations, a
+        challenge whose parameters now name another queue is challenge_gone (task 39.220), never a game on a time control
+        the acceptor did not ask for.
 
         The challenge range is checked against the accepting player's fresh rating from the DB -- in the challenge's time
         control category.
@@ -1209,6 +1251,8 @@ class Matchmaker:
                 raise MatchmakingError("challenge_gone")
             if ticket is not None and not constant_time.same(
                     challenge_ticket(c_id, str(prefs.get("published_at", ""))), ticket):
+                raise MatchmakingError("challenge_gone")
+            if queue_name is not None and _prefs_queue(prefs) != queue_name:
                 raise MatchmakingError("challenge_gone")
 
             if await self._state_manager.get_active_game_id(c_id) is not None:
@@ -1238,8 +1282,11 @@ class Matchmaker:
                         raise MatchmakingError("rating_outside_challenge")
                     raise MatchmakingError("rating_out_of_range", rating=acceptor_rating, min=lo, max=hi)
 
-                # Capturing the challenge: only one of the competing accepters can delete the key.
-                if not await self.redis.delete(prefs_key):
+                # Capturing the challenge: only one of the competing accepters can delete the key, and only the row read
+                # above (task 39.221): join_queue's writes take no reservation, so a challenge the player published from
+                # another tab since that read is challenge_gone - never deleted in place of the one this game is built on.
+                if not await delete_hash_if_field_equal(self.redis, prefs_key, "published_at",
+                                                        str(prefs.get("published_at", ""))):
                     raise MatchmakingError("challenge_gone")
                 # Read again after the take (review of #858): a deletion committed between the first read and the take is
                 # seen here. The challenge is not put back - the account is closing - and the reservation is released.
@@ -1300,8 +1347,7 @@ class Matchmaker:
             row = {"user_id": str(c_id), **{k: str(v) for k, v in prefs.items()}}
             if not await hset_if_absent(self.redis, f"queue:prefs:{c_id}", row):
                 return
-            base_ms, inc_ms = int(prefs.get("base_time_ms", 180000)), int(prefs.get("increment_ms", 0))
-            queue_name = _queue_name(base_ms, inc_ms, _prefs_rated(prefs))
+            queue_name = _prefs_queue(prefs)
             await self.redis.zadd(queue_name, {str(c_id): int(prefs.get("rating", 0))})
             await self.redis.sadd("active_queues", queue_name)
             # Write, then read (task 52.2): a cancel that landed after the check above found no row to remove, but its

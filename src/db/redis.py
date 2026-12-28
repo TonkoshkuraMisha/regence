@@ -100,6 +100,28 @@ async def hset_if_absent(client: Any, key: str, mapping: dict[str, str]) -> bool
                 continue
 
 
+async def delete_hash_if_field_equal(client: Any, key: str, field: str, value: str) -> bool:
+    """
+    Deletes the hash only while it exists and its field still holds this value (a missing field reads as "") - compare
+    and delete in one WATCH/MULTI, so a row rewritten by someone else after we read it is never deleted in its place.
+    Returns whether it deleted. Used to take a lobby challenge (matchmaker.accept_challenge, task 39.221): only the
+    challenge the acceptor read is taken, never one the player published since then.
+    """
+    async with client.pipeline(transaction=True) as pipe:
+        while True:
+            try:
+                await pipe.watch(key)
+                if not await pipe.exists(key) or (await pipe.hget(key, field) or "") != value:
+                    await pipe.unwatch()
+                    return False
+                pipe.multi()
+                pipe.delete(key)
+                await pipe.execute()
+                return True
+            except WatchError:
+                continue
+
+
 async def keep_latest_owned(client: Any, index_key: str, item_key: str, keep: int, ttl_s: int,
                             companions: tuple[str, ...] = ()) -> None:
     """
