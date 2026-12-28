@@ -63,7 +63,7 @@ import {
     boardAxes, calculateMaterialBalance, colorLetter, customStartFen, FILES,
     finishedPositionResult, getDefaultBoardSize, getMaxViewportBoardSize, isDarkSquare, isPromotionMove,
     MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
-    takeBackPosition, tryMove, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
+    NARROW_SIDE_COLUMN_QUERY, takeBackPosition, tryMove, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
 } from './chessboard/boardUtils';
 import type {ColorPref, PromotionPiece} from './chessboard/boardUtils';
 import type {GamePlayer, PendingPromotion} from './chessboard/types';
@@ -218,6 +218,8 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // Wide layout (three columns): the player bars stand in the right column beside the board, so the board takes their
     // height (owner decision 29.11, as on lichess); narrower they are above and below the board.
     const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
+    // The narrow side columns of 1280-1535 px (task 48.41): the side tabs show the open one's label only.
+    const narrowSideColumn = useMediaQuery(NARROW_SIDE_COLUMN_QUERY);
     // The position tools under the move list ("..."): a position from FEN, reset, the position in words.
     const [boardToolsOpen, setBoardToolsOpen] = useState(false);
     // The sound switch in the controls (hooks/useSoundToggle.ts).
@@ -1352,7 +1354,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
             {/* LEFT COLUMN: "NEW GAME" (A STEPPED WINDOW: TIME CONTROL, OPPONENT SEARCH, BOTS), SEARCH IN PROGRESS,
                 BOT OPPONENT, TOURNAMENTS, LOBBY AND LIVE */}
             <div
-                className="w-full xl:w-[400px] 2xl:w-[440px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-y-auto">
+                className="w-full xl:w-[320px] 2xl:w-[440px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-y-auto">
 
                 <GameHallHeader
                     sessionStats={sessionStats}
@@ -1741,7 +1743,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
                 On a wide screen the column height follows the window; what does not fit between the bars scrolls. */}
             <div
                 data-testid="side-column"
-                className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-hidden relative">
+                className="w-full xl:w-[310px] 2xl:w-[430px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-hidden relative">
 
                 {barsBeside && topBar}
 
@@ -1753,11 +1755,11 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
                         {sideTabs.length > 1 && (
                             <div className="flex-1 min-w-0">
                                 <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={selectTab}
-                                                          stretch testIdPrefix="side-tab"
+                                                          stretch testIdPrefix="side-tab" iconsUnselected={narrowSideColumn}
                                                           options={sideTabs.map((id) => {
                                                               const Icon = SIDE_TAB_ICONS[id];
                                                               return {
-                                                                  id, icon: <Icon size={14} aria-hidden/>,
+                                                                  id, icon: <Icon size={14} aria-hidden/>, keepLabel: id === 'chat' && chatUnread > 0,
                                                                   label: id === 'chat' && chatUnread > 0
                                                                       ? `${t('board.tabs.chat')} (${chatUnread})` : t(`board.tabs.${id}`),
                                                               };

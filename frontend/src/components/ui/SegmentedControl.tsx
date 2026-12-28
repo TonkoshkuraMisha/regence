@@ -14,6 +14,8 @@ export interface SegmentOption<T extends string> {
     label: ReactNode;
     icon?: ReactNode;
     title?: string;
+    /** Shows its label also when not selected under iconsUnselected: the label carries news (the chat's unread count). */
+    keepLabel?: boolean;
 }
 
 interface Props<T extends string> {
@@ -25,10 +27,16 @@ interface Props<T extends string> {
     /** Full width: tabs share the line equally. */
     stretch?: boolean;
     testIdPrefix?: string;
+    /**
+     * Only the selected tab shows its label; the others show their icon, the label staying their accessible name and
+     * tooltip. For a narrow place (the game page's 310 px side column, task 48.41), where three labelled tabs broke
+     * onto a second row.
+     */
+    iconsUnselected?: boolean;
 }
 
 /** Row of tabs; a value outside the option list is allowed (then the group is entered from the first tab). */
-export function SegmentedControl<T extends string>({options, value, onChange, label, stretch = false, testIdPrefix}: Props<T>) {
+export function SegmentedControl<T extends string>({options, value, onChange, label, stretch = false, testIdPrefix, iconsUnselected = false}: Props<T>) {
     const refs = useRef<(HTMLButtonElement | null)[]>([]);
     const onKey = (event: KeyboardEvent, index: number) => {
         // Arrows switch tabs only for a keyboard user; after a click they belong to the page (move navigation, focusSource.ts).
@@ -45,16 +53,18 @@ export function SegmentedControl<T extends string>({options, value, onChange, la
                 const selected = option.id === value;
                 // The value may come from a neighbouring group (the puzzles page): then the group is entered from the first tab.
                 const focusable = selected || (index === 0 && !options.some((o) => o.id === value));
+                const iconOnly = iconsUnselected && !selected && !option.keepLabel && option.icon !== undefined;
+                const title = option.title ?? (iconOnly && typeof option.label === 'string' ? option.label : undefined);
                 return (
                     <button key={option.id} type="button" role="tab" aria-selected={selected} tabIndex={focusable ? 0 : -1}
                             ref={(el) => {
                                 refs.current[index] = el;
                             }}
-                            title={option.title} onClick={() => onChange(option.id)} onKeyDown={(e) => onKey(e, index)}
+                            title={title} onClick={() => onChange(option.id)} onKeyDown={(e) => onKey(e, index)}
                             data-testid={testIdPrefix ? `${testIdPrefix}-${option.id}` : undefined}
                             className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-bold transition-colors cursor-pointer ${
                                 stretch ? 'flex-1' : ''} ${selected ? 'bg-amber-700 text-white shadow-sm' : 'text-boxwood/80 hover:text-amber-200 hover:bg-white/5'}`}>
-                        {option.icon}{option.label}
+                        {option.icon}{iconOnly ? <span className="sr-only">{option.label}</span> : option.label}
                     </button>
                 );
             })}
