@@ -134,6 +134,7 @@ export function PlacementGame({level, onFinish}: TrainerGameProps) {
         <MainBoardLayout
             testId="placement-game"
             orientation="white"
+            players="sides"
             board={(sidePx) => (
                 <Grid size={puzzle.size} sidePx={sidePx} onCell={toggle} render={(cell) => {
                     const k = key(cell);
@@ -195,6 +196,7 @@ export function KnightTourGame({level, onFinish}: TrainerGameProps) {
         <MainBoardLayout
             testId="tour-game"
             orientation="white"
+            players="sides"
             board={(sidePx) => (
                 <Grid size={size} sidePx={sidePx} onCell={step} render={(cell) => {
                     const n = order.get(key(cell));

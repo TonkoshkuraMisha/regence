@@ -160,6 +160,7 @@ export function CoordinateGame({trainer, level, seed, onFinish}: Props) {
         <MainBoardLayout
             testId="coord-game"
             orientation={options.side}
+            players="sides"
             board={(sidePx) => (
                 <CoordBoard options={options} sidePx={sidePx}
                             highlight={trainer === 'coord_name' || trainer === 'coord_diagonal' ? question.square : null}

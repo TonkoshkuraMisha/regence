@@ -104,6 +104,7 @@ export function RestoreGame({level, seed, onFinish}: TrainerGameProps) {
         <MainBoardLayout
             testId="restore-game"
             orientation="white"
+            players="sides"
             board={(sidePx) => phase === 'show' ? (
                 <PuzzleBoard sidePx={sidePx} fen={target} orientation="white" interactive={false} onMove={() => undefined} sound={false}/>
             ) : (
