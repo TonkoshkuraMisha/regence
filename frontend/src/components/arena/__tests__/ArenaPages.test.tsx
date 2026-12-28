@@ -93,6 +93,33 @@ describe('arenas', () => {
         expect(readyCalls).toBeGreaterThanOrEqual(2);
     });
 
+    it('joining a full arena seats the player in a split, and the search starts there without "Play" (review of 48.43)', async () => {
+        let joined = false;
+        const readyIds: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const u = String(url);
+            let body: unknown;
+            if (u.endsWith('/join')) {
+                joined = true;
+                body = {joined: true, arena_id: 4};
+            } else if (u.endsWith('/ready')) {
+                readyIds.push(u);
+                body = {waiting: true};
+            } else {
+                const split = /\/4(\?|$)/.test(u);
+                body = {...RUNNING, id: split ? 4 : 3, standings: [],
+                    me: {joined: split && joined, waiting: false, current_game_id: null}};
+            }
+            return {ok: true, status: 200, json: async () => body} as unknown as Response;
+        }));
+        routes('/arenas/3');
+        const joinButton = await screen.findByTestId('arena-join');
+        await act(async () => fireEvent.click(joinButton));
+        expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        expect(readyIds.length).toBeGreaterThanOrEqual(1);
+        expect(readyIds.every((u) => u.includes('/4/ready'))).toBe(true);
+    });
+
     it('joining a scheduled arena searches from its start, and opening a joined arena does not search by itself', async () => {
         let status = 'scheduled';
         let joined = false;

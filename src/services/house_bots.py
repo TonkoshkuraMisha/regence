@@ -365,7 +365,7 @@ class HouseBotRunner:
             open_ids.sort(key=lambda arena_id: (played.get(arena_id, 0), length[arena_id], arena_id))
             for key in [k for k in self._waiting_since if k[0] not in open_ids]:
                 del self._waiting_since[key]
-            # By id, each row read again before its step: a refusal in one arena rolls the shared session back, which
+            # Each row read again by id before its step: a refusal in one arena rolls the shared session back, which
             # expires every loaded row, and reading the next one's attributes would be a lazy load - MissingGreenlet,
             # the whole pass lost (production, 16.12.2026). get() refreshes an expired row with an awaited query.
             for arena_id in open_ids:
