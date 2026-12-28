@@ -8,12 +8,15 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {newRules} from '../../rules';
 import type {BotGameStartsInput} from '../useBotGameStarts';
 
-const setup = vi.hoisted(() => ({resolve: (_fen: string) => {}, calls: 0}));
+const setup = vi.hoisted(() => ({resolve: (_fen: string) => {}, reject: (_error: Error) => {}, calls: 0}));
 vi.mock('../../../../services/chess960', async (importOriginal) => ({
     ...(await importOriginal<object>()),
     chess960Call: () => {
         setup.calls += 1;
-        return new Promise((resolve) => { setup.resolve = (fen) => resolve({fen}); });
+        return new Promise((resolve, reject) => {
+            setup.resolve = (fen) => resolve({fen});
+            setup.reject = reject;
+        });
     },
 }));
 
@@ -32,6 +35,8 @@ function input(overrides: Partial<BotGameStartsInput> = {}): BotGameStartsInput 
         ...overrides,
     } as BotGameStartsInput;
 }
+
+vi.mock('../../../../services/failures', () => ({showFailure: () => () => {}}));
 
 afterEach(() => { setup.calls = 0; });
 
@@ -53,6 +58,16 @@ describe('useBotGameStarts', () => {
         act(() => hook.result.current.handleStartBotGame('capablanca', 'white'));
         hook.rerender({...props, gameRunning: true});           // a match was found meanwhile
         await act(async () => setup.resolve(FISCHER_XFEN));
+        expect(props.startHistoricalBotGame).not.toHaveBeenCalled();
+    });
+
+    it('a refused setup request lets the player start again', async () => {
+        const props = input({botVariant: 'chess960'});
+        const {result} = renderHook(() => useBotGameStarts(props));
+        act(() => result.current.handleStartBotGame('capablanca', 'white'));
+        await act(async () => setup.reject(new Error('busy')));
+        act(() => result.current.handleStartBotGame('capablanca', 'white'));
+        expect(setup.calls).toBe(2);
         expect(props.startHistoricalBotGame).not.toHaveBeenCalled();
     });
 
