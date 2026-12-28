@@ -17,7 +17,15 @@ import time
 from src.db.session import AsyncSessionLocal
 from src.services import puzzle_stats
 from src.services.defense_drills import import_drills, read_drills
-from src.services.puzzle_import import ENDGAME, EXTRA, GENERATED_SOURCE, import_rows, read_subset, retag_outdated
+from src.services.puzzle_import import (
+    ENDGAME,
+    EXTRA,
+    GENERATED_SOURCE,
+    backfill_theme_ratings,
+    import_rows,
+    read_subset,
+    retag_outdated,
+)
 
 # Puzzles re-tagged per deploy at most (about 3.5 minutes of one core at 4.3 ms a puzzle): with the full open database
 # (6.2 million puzzles, task 54.2) a TAG_VERSION bump would cost ~7 CPU hours beside the live site. The rest is
@@ -41,6 +49,8 @@ async def main() -> None:
         if ENDGAME.exists() and not args.limit:  # our own endgame technique (scripts/dev/build_endgame_puzzles.py)
             own_added, own_skipped = await import_rows(db, read_subset(ENDGAME), GENERATED_SOURCE, refresh_summary=False)
             added, skipped = added + own_added, skipped + own_skipped
+        # Before re-tagging, so the two never hold rows of the same puzzles at once (task 54.2 b; idle once filled).
+        rated = await backfill_theme_ratings(db)
         retagged = await retag_outdated(db, refresh_summary=False, limit=RETAG_AT_DEPLOY)
         # One rebuild after all steps (task 54.2): a step that changed something marked the summary stale, and so may
         # have an interrupted earlier run or a long load still running; the first deploy after the migration finds it
@@ -48,7 +58,8 @@ async def main() -> None:
         if await puzzle_stats.needs_refresh(db):
             await puzzle_stats.refresh(db)
         drills = await import_drills(db, read_drills())
-    print(f"Puzzles: added {added}, skipped {skipped}, retagged {retagged} in {time.monotonic() - started:.1f}s")
+    print(f"Puzzles: added {added}, skipped {skipped}, theme ratings filled {rated}, retagged {retagged} "
+          f"in {time.monotonic() - started:.1f}s")
     print("Defense drills: " + ", ".join(f"{name} {count}" for name, count in drills.items()))
 
 

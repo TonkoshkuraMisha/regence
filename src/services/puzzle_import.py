@@ -10,10 +10,13 @@ patterns, for which the database has no tags, are recognised from the final posi
 The tagging is versioned (TAG_VERSION): when the registry, the detector or the mate classifier changes, the version grows and
 the import re-tags the already loaded puzzles (``retag_outdated``) - without a repeated load. A load or a re-tagging that
 changed something marks the catalogue summary stale as it writes and rebuilds it at the end
-(src/services/puzzle_stats.py, task 54.2).
+(src/services/puzzle_stats.py, task 54.2). Every theme row carries a copy of its puzzle's rating (puzzle_themes.rating,
+task 54.2 b: the pick by theme and rating window walks one index); the rows older than that column are filled by
+``backfill_theme_ratings``.
 
-The load is run by scripts/import_puzzles.py (on deployment - the migrate service): the main sample SUBSET, then,
-if the file exists, the EXTRA supplement for themes without database tags and the own ENDGAME puzzles, then re-tagging. The
+The load is run by scripts/import_puzzles.py (on deployment - the puzzles service, after the migrations): the main sample
+SUBSET, then, if the file exists, the EXTRA supplement for themes without database tags and the own ENDGAME puzzles,
+then the rating backfill and re-tagging. The
 row columns are as in the lichess export: PuzzleId, FEN, Moves, Rating, RatingDeviation, Popularity, NbPlays, Themes. The
 original database tags are kept in puzzles.source_tags (first 300 characters) - re-tagging works from them.
 
@@ -34,7 +37,7 @@ from compression import zstd
 from typing import IO
 
 import chess
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
@@ -55,6 +58,9 @@ SUBSET = pathlib.Path(__file__).resolve().parents[2] / "data" / "puzzles" / "lic
 EXTRA = SUBSET.with_name("lichess_themes_extra.csv.gz")  # built by scripts/dev/build_theme_extra.py
 ENDGAME = SUBSET.with_name("endgame_generated.csv.gz")  # built by scripts/dev/build_endgame_puzzles.py
 BATCH = 500  # puzzles per transaction during loading and re-tagging
+# Puzzle ids per transaction of backfill_theme_ratings: about 45 thousand theme rows, a second or two of one UPDATE, so
+# the backfill of 9 million rows never holds a long transaction beside the live site.
+BACKFILL_SPAN = 20_000
 # A chunk's stale mark waits out a summary rebuild (task 39.219): a deploy rebuilds the summary under LOCK TABLE ... IN
 # EXCLUSIVE MODE (about a minute at 6 million puzzles), and the mark's insert gave up at lock_timeout (10 s) - the whole
 # load died on 27.12 at 5.8 of 6.2 million rows. Up to MARK_STALE_ATTEMPTS tries, MARK_STALE_RETRY_S apart: with the
@@ -220,7 +226,7 @@ async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True, limi
         await db.execute(delete(PuzzleTheme).where(PuzzleTheme.puzzle_id.in_(ids)))
         for puzzle in batch:
             row = {"FEN": puzzle.fen, "Moves": puzzle.moves, "Themes": puzzle.source_tags}
-            db.add_all(PuzzleTheme(puzzle_id=puzzle.id, theme=code) for code in themes_for_row(row))
+            db.add_all(PuzzleTheme(puzzle_id=puzzle.id, theme=code, rating=puzzle.rating) for code in themes_for_row(row))
             puzzle.stage = stage_for(puzzle.rating, puzzle.moves.split())
             puzzle.tag_version = TAG_VERSION
         await db.commit()
@@ -230,6 +236,33 @@ async def retag_outdated(db: AsyncSession, *, refresh_summary: bool = True, limi
         await puzzle_stats.refresh(db)
     reset_stage_counts()
     return count
+
+
+async def backfill_theme_ratings(db: AsyncSession) -> int:
+    """
+    Copies each puzzle's rating into its puzzle_themes rows still without one (the column came with task 54.2 b; the
+    import and re-tagging write it themselves since). Runs in the deploy's puzzles job, beside the started site: spans of
+    BACKFILL_SPAN puzzle ids, one short transaction each, the next span found from the first unfilled row past the last
+    one along the primary key - idempotent and resumable, an interrupted run simply goes on next time. Until it ends a
+    pick by theme only reaches the filled rows within its rating windows (puzzles.pick_puzzle). Returns the rows filled.
+    """
+    filled = 0
+    last = 0
+    while True:
+        start = await db.scalar(select(func.min(PuzzleTheme.puzzle_id))
+                                .where(PuzzleTheme.puzzle_id > last, PuzzleTheme.rating.is_(None)))
+        if start is None:
+            break
+        end = start + BACKFILL_SPAN
+        result = await db.execute(
+            update(PuzzleTheme)
+            .where(PuzzleTheme.puzzle_id >= start, PuzzleTheme.puzzle_id < end, PuzzleTheme.rating.is_(None))
+            .values(rating=select(Puzzle.rating).where(Puzzle.id == PuzzleTheme.puzzle_id).scalar_subquery())
+            .execution_options(synchronize_session=False))
+        filled += result.rowcount  # type: ignore[attr-defined]
+        await db.commit()
+        last = end - 1
+    return filled
 
 
 async def _mark_stale_waiting(db: AsyncSession) -> None:
@@ -282,7 +315,7 @@ async def import_rows(
                 popularity=int(row["Popularity"]), plays=int(row["NbPlays"]), source_tags=row["Themes"][:300],
                 stage=stage_for(int(row["Rating"]), row["Moves"].split()), tag_version=TAG_VERSION,
             )
-            puzzle.themes = [PuzzleTheme(theme=code) for code in themes_for_row(row)]
+            puzzle.themes = [PuzzleTheme(theme=code, rating=puzzle.rating) for code in themes_for_row(row)]
             present.add(row["PuzzleId"])
             added += 1
             new.append(puzzle)

@@ -225,21 +225,25 @@ async def pick_puzzle(
     """
     A puzzle for the player's rating (the window widens until one is found), by theme, without recent ones. target_rating
     replaces the player's rating (timed run). Within the window a puzzle is chosen randomly (src/db/sampling.py: no
-    ORDER BY random() over the whole window, task 43.14).
+    ORDER BY random() over the whole window, task 43.14). By theme the choice is made over puzzle_themes alone, by the
+    rating copied there (ix_puzzle_themes_pick, task 54.2 b), and the puzzle is read by its id; a row not filled yet
+    (the backfill after the column's deploy) only leaves the rating windows for the last, unbounded, pick.
     """
     if theme is not None and theme not in THEMES_BY_CODE:
         raise PuzzleError("unknown_theme", 400, theme=theme)
     recent = await _recent_ids(db, user)
     target = user.puzzle_rating if target_rating is None else target_rating
     for window in RATING_WINDOWS:
-        query = select(Puzzle)
+        puzzle: Puzzle | None
         if theme is not None:
-            query = query.join(PuzzleTheme).where(PuzzleTheme.theme == theme)
-        if window is not None:
-            query = query.where(Puzzle.rating.between(target - window, target + window))
-        if recent:
-            query = query.where(Puzzle.id.not_in(recent))
-        puzzle: Puzzle | None = await pick_random(db, query, Puzzle.id)
+            puzzle = await _pick_by_theme(db, theme, window, target, recent)
+        else:
+            query = select(Puzzle)
+            if window is not None:
+                query = query.where(Puzzle.rating.between(target - window, target + window))
+            if recent:
+                query = query.where(Puzzle.id.not_in(recent))
+            puzzle = await pick_random(db, query, Puzzle.id)
         if puzzle is not None:
             return puzzle
     # Everything suitable was solved recently (a narrow theme) - better to repeat than leave the player without a puzzle.
@@ -250,6 +254,19 @@ async def pick_puzzle(
     if puzzle is not None:
         return puzzle
     raise PuzzleError("no_puzzles_available", 404)
+
+
+async def _pick_by_theme(db: AsyncSession, theme: str, window: int | None, target: int,
+                         recent: list[int]) -> Puzzle | None:
+    """One random puzzle of the theme in the rating window (None - unbounded), picked over puzzle_themes by its copy of
+    the rating, then read by id."""
+    query = select(PuzzleTheme).where(PuzzleTheme.theme == theme)
+    if window is not None:
+        query = query.where(PuzzleTheme.rating.between(target - window, target + window))
+    if recent:
+        query = query.where(PuzzleTheme.puzzle_id.not_in(recent))
+    row: PuzzleTheme | None = await pick_random(db, query, PuzzleTheme.puzzle_id)
+    return await db.get(Puzzle, row.puzzle_id) if row is not None else None
 
 
 async def daily_puzzle(db: AsyncSession, day: dt.date) -> Puzzle:

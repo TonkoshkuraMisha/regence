@@ -1,0 +1,64 @@
+"""
+The rating copied into puzzle_themes (task 54.2 b): a pick by theme and rating window walks one index,
+ix_puzzle_themes_pick (theme, rating, puzzle_id), instead of probing the theme on every puzzle of the rating band. The
+import and re-tagging write the copy with each row; the rows older than the column are filled by
+puzzle_import.backfill_theme_ratings in the deploy's puzzles job; until then the windows skip them and only the last,
+unbounded, pick reaches them (puzzles.pick_puzzle).
+"""
+from sqlalchemy import func, select, update
+
+from src.models.puzzle import Puzzle, PuzzleTheme
+from src.services import puzzle_import, puzzles
+from src.services.puzzle_import import backfill_theme_ratings, import_rows, read_subset, retag_outdated
+
+ROWS = list(read_subset())[:30]
+
+
+async def _mismatched(db) -> int:
+    """Theme rows whose copy is missing or differs from the puzzle's rating."""
+    return await db.scalar(select(func.count()).select_from(PuzzleTheme).join(Puzzle, Puzzle.id == PuzzleTheme.puzzle_id)
+                           .where((PuzzleTheme.rating.is_(None)) | (PuzzleTheme.rating != Puzzle.rating)))
+
+
+async def test_the_import_writes_the_rating_with_each_theme_row(db_session):
+    await import_rows(db_session, ROWS)
+    assert await db_session.scalar(select(func.count()).select_from(PuzzleTheme)) > 0
+    assert await _mismatched(db_session) == 0
+
+
+async def test_re_tagging_writes_the_rating_too(db_session):
+    await import_rows(db_session, ROWS)
+    await db_session.execute(update(Puzzle).values(tag_version=0))
+    await db_session.commit()
+    assert await retag_outdated(db_session) == len(ROWS)
+    assert await _mismatched(db_session) == 0
+
+
+async def test_the_backfill_fills_old_rows_span_by_span_and_then_has_nothing_to_do(db_session, monkeypatch):
+    await import_rows(db_session, ROWS)
+    rows = await db_session.scalar(select(func.count()).select_from(PuzzleTheme))
+    await db_session.execute(update(PuzzleTheme).values(rating=None))      # the rows as the migration found them
+    await db_session.commit()
+    monkeypatch.setattr(puzzle_import, "BACKFILL_SPAN", 3)                # many spans over 30 puzzles
+    assert await backfill_theme_ratings(db_session) == rows
+    assert await _mismatched(db_session) == 0
+    assert await backfill_theme_ratings(db_session) == 0                  # idempotent: the next deploy fills nothing
+
+
+async def test_a_pick_by_theme_keeps_to_the_rating_window(db_session):
+    await import_rows(db_session, ROWS)
+    theme, target = (await db_session.execute(
+        select(PuzzleTheme.theme, PuzzleTheme.rating).order_by(PuzzleTheme.puzzle_id).limit(1))).one()
+    for _ in range(10):
+        puzzle = await puzzles.pick_puzzle(db_session, puzzles.Guest("g", puzzle_rating=target), theme=theme)
+        assert theme in await db_session.scalars(select(PuzzleTheme.theme).where(PuzzleTheme.puzzle_id == puzzle.id))
+        assert abs(puzzle.rating - target) <= puzzles.RATING_WINDOWS[0]
+
+
+async def test_rows_not_filled_yet_are_still_reached_by_the_unbounded_pick(db_session):
+    await import_rows(db_session, ROWS)
+    theme = await db_session.scalar(select(PuzzleTheme.theme).order_by(PuzzleTheme.puzzle_id).limit(1))
+    await db_session.execute(update(PuzzleTheme).values(rating=None))
+    await db_session.commit()
+    puzzle = await puzzles.pick_puzzle(db_session, puzzles.Guest("g"), theme=theme)
+    assert theme in await db_session.scalars(select(PuzzleTheme.theme).where(PuzzleTheme.puzzle_id == puzzle.id))
