@@ -45,6 +45,7 @@ import {
     boardThemeOf,
 } from '../../config/boardAppearance';
 import {BoardTextureLayer} from '../chessboard/BoardTextureLayer';
+import {DragGhost} from '../chessboard/DragGhost';
 import {SquareCoordinates} from '../chessboard/SquareCoordinates';
 import {framedSquaresStyle, squareGridIn} from '../ui/boardGeometry';
 import {BOARD_ROOM_STYLE, useBoardRoom} from '../../hooks/useBoardRoom';
@@ -399,12 +400,24 @@ export function PuzzleBoard({
                     })}
                 </svg>
             )}
-            {drag && dragged && (
+            {/* On the main board the dragged piece is the game board's ghost, one square of this board (task 48.40). The
+                piece set's style sizes the picture in percent: inside the ghost that is a share of the square, as on the
+                board. Put straight on the fixed picture it overrode the square's width with a share of the window - the
+                king grew to most of the screen (owner, 28.12.2026). */}
+            {drag && dragged && main && (
+                <DragGhost x={drag.x} y={drag.y} squarePx={sidePx / 8}>
+                    <div className="w-full h-full flex items-center justify-center" data-testid="puzzle-drag-piece">
+                        <img loading="eager" src={getPieceSvgUrl(pieceSet, dragged.color, dragged.type)} alt="" aria-hidden="true"
+                             draggable={false} className="object-contain"
+                             style={getHarmoniousPieceStyle(pieceSet, themeKey, dragged.color)}/>
+                    </div>
+                </DragGhost>
+            )}
+            {drag && dragged && !main && (
                 <img loading="eager" src={getPieceSvgUrl(pieceSet, dragged.color, dragged.type)} alt="" aria-hidden="true" draggable={false}
                      data-testid="puzzle-drag-piece"
-                     className={`fixed aspect-square object-contain pointer-events-none z-50 -translate-x-1/2 -translate-y-1/2 ${main ? '' : 'w-[12%] max-w-[90px]'}`}
-                     style={{left: drag.x, top: drag.y, ...(main ? {width: sidePx / 8} : {}),
-                         ...getHarmoniousPieceStyle(pieceSet, themeKey, dragged.color)}}/>
+                     className="fixed w-[12%] max-w-[90px] aspect-square object-contain pointer-events-none z-50 -translate-x-1/2 -translate-y-1/2"
+                     style={{left: drag.x, top: drag.y, ...getHarmoniousPieceStyle(pieceSet, themeKey, dragged.color)}}/>
             )}
             <AnnotationsOverlay arrows={notes.arrows} squares={notes.squares} flipped={orientation === 'black'}
                                 idPrefix="puzzle-notes"/>
