@@ -10,7 +10,7 @@ import {useBoardHeightFit} from './useBoardHeightFit';
 import {useBoardSize} from './useBoardSize';
 import type {BoardSize} from './useBoardSize';
 import {useDevicePixelRatio} from '../../../hooks/useDevicePixelRatio';
-import {BOARD_WINDOW_MARGIN_PX, drawnBoardPx, windowWidth} from '../boardUtils';
+import {BOARD_WINDOW_MARGIN_PX, boardWidthRoomPx, drawnBoardPx, MIN_BOARD_SIZE, windowWidth} from '../boardUtils';
 import {squareGridIn} from '../../ui/boardGeometry';
 
 export interface MainBoardSide extends BoardSize {
@@ -20,12 +20,17 @@ export interface MainBoardSide extends BoardSize {
     measureRef: (el: HTMLElement | null) => void;
 }
 
-/** The main board's drawn side and the ways the player changes it (see the file header). */
-export function useMainBoardSide(): MainBoardSide {
+/**
+ * The main board's drawn side and the ways the player changes it (see the file header). `besidePx` is the room something
+ * beside the board takes in its row (the game viewer's evaluation bar): it is kept out of the row's width beside the side
+ * columns (boardWidthRoomPx), so the right column never goes past the window's edge.
+ */
+export function useMainBoardSide(besidePx = 0): MainBoardSide {
     const [heightFitPx, measureRef] = useBoardHeightFit();
     const devicePixelRatio = useDevicePixelRatio();
     const size = useBoardSize();
-    const sidePx = squareGridIn(
-        drawnBoardPx(size.boardSize, windowWidth(), BOARD_WINDOW_MARGIN_PX, heightFitPx), devicePixelRatio).outer;
+    const drawn = drawnBoardPx(size.boardSize, windowWidth(), BOARD_WINDOW_MARGIN_PX, heightFitPx);
+    const fitted = besidePx > 0 ? Math.min(drawn, Math.max(MIN_BOARD_SIZE, boardWidthRoomPx() - besidePx)) : drawn;
+    const sidePx = squareGridIn(fitted, devicePixelRatio).outer;
     return {...size, sidePx, measureRef};
 }

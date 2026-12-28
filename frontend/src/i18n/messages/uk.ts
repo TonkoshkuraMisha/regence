@@ -1490,7 +1490,6 @@ export const uk: Messages = {
         backButton: 'Повернутися',
         evaluation: 'Оцінка позиції: {value}',
         accuracy: 'Точність: {value}%',
-        resizeHint: 'Потягніть, щоб змінити розмір дошки (подвійне клацання — скинути)',
         studio: 'Студія розбору партії',
         look: 'Вигляд',
         piecesLabel: '♟ Фігури:',

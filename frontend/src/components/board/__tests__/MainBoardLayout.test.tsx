@@ -6,6 +6,7 @@ import {act, fireEvent, render, renderHook, screen} from '@testing-library/react
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {MainBoardColumn, MainBoardLayout} from '../MainBoardLayout';
 import {PuzzleBoard} from '../../puzzles/PuzzleBoard';
+import {useMainBoardSide} from '../../chessboard/hooks/useMainBoardSide';
 import {isSingleScreenPath, useSingleScreen} from '../../nav/singleScreen';
 import {setLanguage} from '../../../i18n';
 
@@ -21,6 +22,20 @@ function shell(onMove = vi.fn(), orientation: 'white' | 'black' = 'white') {
                          )}/>,
     );
 }
+
+describe('useMainBoardSide with something beside the board', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('keeps the evaluation bar\'s room out of the row beside the side columns (1366 px laptop: 516 px row)', () => {
+        vi.stubGlobal('innerWidth', 1366);
+        vi.stubGlobal('innerHeight', 768);
+        const plain = renderHook(() => useMainBoardSide()).result.current.sidePx;
+        const beside = renderHook(() => useMainBoardSide(32)).result.current.sidePx;
+        expect(plain).toBeLessThanOrEqual(1366 - 850);
+        expect(beside).toBeLessThanOrEqual(1366 - 850 - 32);
+        expect(plain - beside).toBeGreaterThanOrEqual(26);
+    });
+});
 
 describe('MainBoardLayout', () => {
     it('a board nobody plays as the player names the bars White and Black', () => {

@@ -1486,7 +1486,6 @@ export const en = {
         backButton: 'Go back',
         evaluation: 'Position evaluation: {value}',
         accuracy: 'Accuracy: {value}%',
-        resizeHint: 'Drag to resize the board (double-click — reset)',
         studio: 'Game analysis studio',
         look: 'Look',
         piecesLabel: '♟ Pieces:',

@@ -414,6 +414,16 @@ const PUZZLE = {id: 7101, fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP
 const EXAM_SUMMARY = {tests: ['F'], results: {}, overall: null, level: null, passed: 0, of: 1};
 const EXAM_QUESTIONS = {section: 'F', time_limit_s: null, questions: [
     {id: 1, fen: 'r5kr/p3pp1p/6pP/1p3q2/8/8/PP1Q1PP1/2KR3R w - - 0 1', color: 'white', previous_move: 'd5f5'}]};
+// A finished game for the game viewer (--path /game/77, task 48.40): the Opera game of 1858; no engine review is stored,
+// so the viewer offers to run one.
+const VIEWER_PGN = `[Event "Paris"]
+[Date "1858.??.??"]
+[White "Morphy, Paul"]
+[Black "Duke Karl and Count Isouard"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5
+11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;
 await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     const answers = {
@@ -458,6 +468,16 @@ await page.route('**/api/v1/**', (route) => {
         const points = RATING_LINES[query.get('category') ?? 'blitz'].slice(-Number(query.get('limit') ?? 200));
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({points})});
     }
+    if (path === '/profile/games/ref/77') {
+        return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({id: 77, public_id: null})});
+    }
+    if (path === '/profile/games/77/pgn') {
+        return route.fulfill({status: 200, contentType: 'text/plain', body: VIEWER_PGN});
+    }
+    if (path === '/analysis/game/77') return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
+    const viewerSide = {'/repertoires/game/77/deviations': {color: 'white', results: []}, '/guess/game/77': {positions: []},
+        '/puzzles/personal/game/77': {game_id: 77, plies: []}}[path];
+    if (viewerSide) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(viewerSide)});
     if (path.startsWith('/learn/endgame-reviews/')) {
         return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({exercise_id: path.split('/').pop(),
             due_at: new Date(Date.now() + 86_400_000).toISOString(), interval_days: 1, due: false})});

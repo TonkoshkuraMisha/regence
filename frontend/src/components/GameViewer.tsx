@@ -17,6 +17,9 @@
 // Paging here works differently from the main board: viewIndex is the index of the shown ply, -1 is the starting
 // position; there is no "live" position. The ply that led to the shown position is read out to screen readers as the
 // player pages (MoveAnnouncer of chessboard/BoardSpeech.tsx, task 49.6).
+// Layout: the main board shell (board/MainBoardLayout.tsx, task 48.40), as a game is played - the evaluation bar beside
+// the board at the main board's side, the players with their ratings on the bars, the header, the players' links and
+// accuracy, the review and the tools on the left, the moves and the paging on the right.
 
 import {useState, useEffect, useRef, useMemo, useCallback} from 'react';
 import {useParams, useLocation, useNavigate, Link} from 'react-router-dom';
@@ -24,10 +27,9 @@ import {Chess} from 'chess.js';
 import {ArrowLeft, Download, Loader2, Sword, Palette, Cpu, Sparkles, Volume2, VolumeX, Crown, Share2} from 'lucide-react';
 import {gameDisplayDate} from '../services/gameDates';
 import {
-    boardAxes, customStartFen, drawnBoardPx, FILES, isDarkSquare, pairHalfMoves, RANKS, windowWidth,
+    boardAxes, customStartFen, FILES, isDarkSquare, pairHalfMoves, RANKS,
 } from './chessboard/boardUtils';
-import {useBoardSize} from './chessboard/hooks/useBoardSize';
-import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
+import {MainBoardLayout} from './board/MainBoardLayout';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
 import {analysisApi} from '../services/analysis';
@@ -92,9 +94,11 @@ import {moveUci} from '../services/uci';
 import {framedSquaresStyle, squareGridIn} from './ui/boardGeometry';
 import {useDevicePixelRatio} from '../hooks/useDevicePixelRatio';
 
-// The viewer page's side margins a narrow window leaves around the board, px: wider than the game page's
-// (BOARD_WINDOW_MARGIN_PX), its column has padding of its own.
-const VIEWER_WINDOW_MARGIN_PX = 56;
+/**
+ * The room the evaluation bar takes beside the board, CSS px: its width and its gap to the board - w-6 + mr-2 on a phone,
+ * w-7 + mr-1 from sm - the same 32 px the viewer kept for it before it moved onto the main board.
+ */
+const EVAL_BAR_ROOM_PX = 32;
 /** The padding of the board box around the squares, CSS px (in px, not rem, so the frame below is exact). */
 const VIEWER_FRAME_PADDING_PX = 12;
 /** The board box's own border (border-2), CSS px. */
@@ -154,12 +158,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const [boardThemeKey, setBoardThemeKey] = useState<string>(() => getAnalysisBoardThemeKey());
     const [pieceSetKey, setPieceSetKey] = useState<string>(() => getAnalysisPieceSetKey());
 
-    // The same board side as on the game page and the same ways to change it (hooks/useBoardSize.ts): set smaller by
-    // hand, otherwise the largest that fits; stretched by the corner, back to the default on a double click.
-    const {
-        boardSize, isResizing, onResizePointerDown: handleResizePointerDown, onResizeDoubleClick: handleResizeDoubleClick,
-    } = useBoardSize();
-    const [heightFitPx, boardRef] = useBoardHeightFit();
+    // The board's side is the main board's (board/MainBoardLayout.tsx: the player's size, the corner, the window); the
+    // squares inside the viewer's frame are laid out by the device's pixel ratio.
     const devicePixelRatio = useDevicePixelRatio();
 
     const [loading, setLoading] = useState(true);
@@ -363,17 +363,6 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     const {ranks: displayedRanks, files: displayedFiles} = boardAxes(isFlipped);
 
-    const topName = isFlipped ? whiteName : blackName;
-    const topRating = isFlipped ? whiteRating : blackRating;
-    const bottomName = isFlipped ? blackName : whiteName;
-    const bottomRating = isFlipped ? blackRating : whiteRating;
-
-    const TopIcon = isFlipped ? '♙' : '♟';
-    const BottomIcon = isFlipped ? '♟' : '♙';
-
-    const topIconBg = isFlipped ? 'bg-boxwood text-acacia-dark' : 'bg-acacia text-amber-200';
-    const bottomIconBg = isFlipped ? 'bg-acacia text-amber-200' : 'bg-boxwood text-acacia-dark';
-
     const displayDate = gameDisplayDate(gameDataFromState?.pgn_date || pgnHeaders.Date, gameDataFromState?.finished_at,
         language) ?? t('viewer.archivedGame');
 
@@ -409,24 +398,40 @@ export default function GameViewer({library = false, imported = false, gameId: r
         blackIndex: pair.blackIdx ?? -1,
     }));
 
-    // The player bars stand above and below the board here, so the game page's constants are not enough: the board is
-    // also capped by the measured free height (useBoardHeightFit), so the whole board and its bars are always on screen.
-    // The squares inside the frame are rounded down to whole device pixels (ui/boardGeometry.ts) and the frame follows
-    // them: a side the page computes is a fraction of a device pixel a square, which the browser paints a pixel apart.
-    const squares = squareGridIn(
-        drawnBoardPx(boardSize, windowWidth(), VIEWER_WINDOW_MARGIN_PX, heightFitPx) - 2 * VIEWER_FRAME_PX,
-        devicePixelRatio, VIEWER_SQUARES_BORDER_PX);
-    const responsiveBoardPx = squares.outer + 2 * VIEWER_FRAME_PX;
+    // A finished game is reviewed on the main board, as a game is played (task 48.40): the evaluation bar beside the
+    // board, the players with their ratings on the bars, the game's header, its players, the review and the tools on the
+    // left, the moves and the paging on the right between the bars. The board keeps its own look (the review theme), its
+    // squares of whole device pixels inside its frame (ui/boardGeometry.ts) at the main board's side.
+    // The viewer's squares and framed box at the main board's side: the evaluation bar beside it takes the same height.
+    const viewerSquares = (sidePx: number) => squareGridIn(sidePx - 2 * VIEWER_FRAME_PX, devicePixelRatio, VIEWER_SQUARES_BORDER_PX);
+    const viewerBoxPx = (sidePx: number) => viewerSquares(sidePx).outer + 2 * VIEWER_FRAME_PX;
+    const playersLine = (
+        <div className="text-sm flex flex-col gap-1" data-testid="viewer-players">
+            {([['white', whiteName, whiteRating], ['black', blackName, blackRating]] as const).map(([side, name, rating]) => (
+                <div key={side} className="flex items-center gap-2 min-w-0">
+                    <span aria-hidden="true">{side === 'white' ? '♙' : '♟'}</span>
+                    <PlayerNameLink name={name} className="font-bold hover:underline text-amber-200 truncate"/>
+                    <span className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">{rating}</span>
+                    {analysisReport && (
+                        <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-black/50 border border-amber-700/40 text-emerald-300">
+                            {t('viewer.accuracy', {value: analysisReport[side].accuracy})}
+                        </span>
+                    )}
+                </div>
+            ))}
+        </div>
+    );
 
     return (
-        <div
-            className="w-full max-w-[1800px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-center gap-5 px-2 xl:overflow-hidden relative">
-
-            <div className="flex items-center justify-center gap-2.5 sm:gap-3 shrink-0 my-auto">
-
-                <div
-                    style={{height: `${responsiveBoardPx}px`}}
-                    className={`w-6 sm:w-7 rounded-md overflow-hidden border-2 border-amber-950/90 shadow-heavy flex flex-col relative select-none shrink-0 ${
+        <MainBoardLayout
+            testId="game-viewer"
+            orientation={isFlipped ? 'black' : 'white'}
+            gamePlayers={{white: {username: whiteName, rating: String(whiteRating)}, black: {username: blackName, rating: String(blackRating)}}}
+            besidePx={EVAL_BAR_ROOM_PX}
+            beside={(sidePx) => (
+                <div data-testid="viewer-eval-bar"
+                    style={{height: `${viewerBoxPx(sidePx)}px`}}
+                    className={`w-6 sm:w-7 mr-2 sm:mr-1 rounded-md overflow-hidden border-2 border-amber-950/90 shadow-heavy flex flex-col relative select-none shrink-0 ${
                         isFlipped ? 'flex-col-reverse' : 'flex-col'
                     }`}
                     title={t('viewer.evaluation', {value: currentEval.display})}
@@ -449,36 +454,14 @@ export default function GameViewer({library = false, imported = false, gameId: r
                         {currentEval.display}
                     </span>
                 </div>
-
-                <div data-testid="board-column" className="flex flex-col items-center gap-2.5">
+            )}
+            board={(sidePx) => {
+                const squares = viewerSquares(sidePx);
+                const responsiveBoardPx = viewerBoxPx(sidePx);
+                return (
+                    // Centred in the main board's box: whole-pixel squares leave the frame a few px under its side.
+                    <div className="w-full h-full flex items-center justify-center">
                     <div
-                        style={{width: `${responsiveBoardPx}px`}}
-                        className="bg-acacia-dark px-3.5 py-2 rounded-lg shadow-heavy border-2 border-amber-900/50 flex justify-between items-center text-boxwood-light"
-                    >
-                        <div className="flex items-center gap-3 min-w-0">
-                            <div
-                                className={`w-9 h-9 rounded-md flex items-center justify-center border border-amber-600/30 font-bold text-lg shrink-0 ${topIconBg}`}>
-                                {TopIcon}
-                            </div>
-                            <div className="font-bold text-base flex items-center gap-2 min-w-0">
-                                <PlayerNameLink name={topName} className="hover:underline text-amber-200"/>
-                                <span
-                                    className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">
-                                    {topRating}
-                                </span>
-                            </div>
-                        </div>
-
-                        {analysisReport && (
-                            <div
-                                className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-black/50 border border-amber-700/40 text-emerald-300">
-                                {t('viewer.accuracy', {value: isFlipped ? analysisReport.white.accuracy : analysisReport.black.accuracy})}
-                            </div>
-                        )}
-                    </div>
-
-                    <div
-                        ref={boardRef}
                         onContextMenu={(e) => e.preventDefault()}
                         onPointerDown={notes.handlers.onPointerDown}
                         onPointerUp={notes.handlers.onPointerUp}
@@ -488,7 +471,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                             padding: VIEWER_FRAME_PADDING_PX,
                             backgroundColor: activeTheme.border
                         }}
-                        className={`flex items-center justify-center rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
+                        className="flex items-center justify-center rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none transition-colors"
                     >
                         <BoardTextureLayer theme={activeTheme} where="frame"/>
 
@@ -555,69 +538,12 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                                 idPrefix="viewer-notes"/>
                         </div>
 
-                        {isResizing && (
-                            <div
-                                className="absolute bottom-5 right-5 z-40 px-2.5 py-1 rounded bg-black/85 border border-amber-500/60 text-amber-300 font-mono text-xs font-bold shadow-lg pointer-events-none">
-                                {Math.round(responsiveBoardPx)} × {Math.round(responsiveBoardPx)} px
-                            </div>
-                        )}
-
-                        <div
-                            onPointerDown={handleResizePointerDown}
-                            onDoubleClick={handleResizeDoubleClick}
-                            title={t('viewer.resizeHint')}
-                            className={`absolute bottom-0 right-0 w-6 h-6 z-40 cursor-nwse-resize flex items-end justify-end p-0.5 rounded-tl transition-opacity ${
-                                isResizing
-                                    ? 'opacity-100 text-amber-400'
-                                    : 'opacity-50 group-hover/board:opacity-90 hover:opacity-100! text-amber-200/80 hover:text-amber-300'
-                            }`}
-                        >
-                            <svg
-                                viewBox="0 0 16 16"
-                                className="w-3.5 h-3.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                            >
-                                <line x1="14" y1="4" x2="4" y2="14"/>
-                                <line x1="14" y1="9" x2="9" y2="14"/>
-                                <line x1="14" y1="14" x2="14" y2="14"/>
-                            </svg>
-                        </div>
                     </div>
-
-                    <div
-                        style={{width: `${responsiveBoardPx}px`}}
-                        className="bg-acacia-dark px-3.5 py-2 rounded-lg shadow-heavy border-2 border-amber-900/50 flex justify-between items-center text-boxwood-light"
-                    >
-                        <div className="flex items-center gap-3 min-w-0">
-                            <div
-                                className={`w-9 h-9 rounded-md flex items-center justify-center border border-amber-600/30 font-bold text-lg shrink-0 ${bottomIconBg}`}>
-                                {BottomIcon}
-                            </div>
-                            <div className="font-bold text-base flex items-center gap-2 min-w-0">
-                                <PlayerNameLink name={bottomName} className="hover:underline text-amber-200"/>
-                                <span
-                                    className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">
-                                    {bottomRating}
-                                </span>
-                            </div>
-                        </div>
-
-                        {analysisReport && (
-                            <div
-                                className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-black/50 border border-amber-700/40 text-emerald-300">
-                                {t('viewer.accuracy', {value: isFlipped ? analysisReport.black.accuracy : analysisReport.white.accuracy})}
-                            </div>
-                        )}
                     </div>
-                </div>
-            </div>
-
-            <div
-                className="w-full xl:w-110 2xl:w-120 xl:h-full bg-acacia p-3.5 rounded-lg shadow-heavy border border-acacia-light/70 flex flex-col gap-2.5 text-boxwood-light shrink-0 xl:overflow-hidden">
-
+                );
+            }}
+            left={(
+                <div className="flex flex-col gap-2.5 min-h-0">
                 <div className="flex items-center justify-between gap-2 border-b border-acacia-light pb-2.5 shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0">
                         <button
@@ -675,86 +601,74 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                            onThemeChange={handleThemeChange} onClose={() => setShowAppearancePanel(false)}/>
                 )}
 
-                <div
-                    className="bg-acacia-dark p-3 rounded-md border border-amber-800/50 flex flex-col gap-2.5 xl:shrink xl:min-h-0 xl:overflow-y-auto shrink-0 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
-                    {library ? (libraryAnnotation && (
-                        <LibraryAnnotationPanel annotation={libraryAnnotation} viewIndex={viewIndex} onSelect={setViewIndex}/>
-                    )) : !analysisReport ? (
-                        <div className="flex items-center justify-between gap-3">
-                            <div className="text-xs text-boxwood/85 leading-snug">
-                                <div className="font-bold text-amber-200 flex items-center gap-1.5">
-                                    <Cpu size={14} className="text-amber-400"/> {t('viewer.engineTitle')}
+                    {playersLine}
+
+                    <div
+                        className="bg-acacia-dark p-3 rounded-md border border-amber-800/50 flex flex-col gap-2.5 xl:shrink xl:min-h-0 xl:overflow-y-auto shrink-0 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
+                        {library ? (libraryAnnotation && (
+                            <LibraryAnnotationPanel annotation={libraryAnnotation} viewIndex={viewIndex} onSelect={setViewIndex}/>
+                        )) : !analysisReport ? (
+                            <div className="flex items-center justify-between gap-3">
+                                <div className="text-xs text-boxwood/85 leading-snug">
+                                    <div className="font-bold text-amber-200 flex items-center gap-1.5">
+                                        <Cpu size={14} className="text-amber-400"/> {t('viewer.engineTitle')}
+                                    </div>
+                                    <div className="text-boxwood/65 mt-0.5">
+                                        {t('viewer.engineSubtitle')}
+                                    </div>
                                 </div>
-                                <div className="text-boxwood/65 mt-0.5">
-                                    {t('viewer.engineSubtitle')}
-                                </div>
+                                <button
+                                    type="button"
+                                    disabled={isAnalyzing || history.length === 0}
+                                    onClick={handleRunFullAnalysis}
+                                    className="px-3.5 py-2 rounded-md bg-boxwood hover:bg-boxwood-light disabled:opacity-50 text-acacia-dark font-bold text-xs flex items-center gap-1.5 shrink-0 shadow cursor-pointer transition"
+                                >
+                                    {isAnalyzing ? <Loader2 size={15} className="animate-spin"/> : <Sparkles size={15}/>}
+                                    {t(isAnalyzing ? 'viewer.analyzing' : 'viewer.runAnalysis')}
+                                </button>
                             </div>
-                            <button
-                                type="button"
-                                disabled={isAnalyzing || history.length === 0}
-                                onClick={handleRunFullAnalysis}
-                                className="px-3.5 py-2 rounded-md bg-boxwood hover:bg-boxwood-light disabled:opacity-50 text-acacia-dark font-bold text-xs flex items-center gap-1.5 shrink-0 shadow cursor-pointer transition"
-                            >
-                                {isAnalyzing ? <Loader2 size={15} className="animate-spin"/> : <Sparkles size={15}/>}
-                                {t(isAnalyzing ? 'viewer.analyzing' : 'viewer.runAnalysis')}
-                            </button>
-                        </div>
-                    ) : (
-                        <>
-                            {analysisReport.summary && isSummaryKind(analysisReport.summary.kind) && (
-                                <div className="text-xs p-2 rounded bg-black/40 border border-amber-900/40" data-testid="viewer-summary">
-                                    <span className="font-bold text-amber-200">
-                                        {t(`summary.kinds.${analysisReport.summary.kind}.name`)}
-                                    </span>
-                                    {' — '}
-                                    <span className="text-boxwood/80">{t(`summary.kinds.${analysisReport.summary.kind}.text`)}</span>
+                        ) : (
+                            <>
+                                {analysisReport.summary && isSummaryKind(analysisReport.summary.kind) && (
+                                    <div className="text-xs p-2 rounded bg-black/40 border border-amber-900/40" data-testid="viewer-summary">
+                                        <span className="font-bold text-amber-200">
+                                            {t(`summary.kinds.${analysisReport.summary.kind}.name`)}
+                                        </span>
+                                        {' — '}
+                                        <span className="text-boxwood/80">{t(`summary.kinds.${analysisReport.summary.kind}.text`)}</span>
+                                    </div>
+                                )}
+                                <CriticalMoments report={analysisReport} viewIndex={viewIndex} onSelect={setViewIndex}/>
+                                <div className="grid grid-cols-2 gap-2 text-xs">
+                                    <SideStatsCard symbol="♔" name={whiteName} stats={analysisReport.white} side="white"/>
+                                    <SideStatsCard symbol="♚" name={blackName} stats={analysisReport.black} side="black"/>
                                 </div>
-                            )}
-                            <CriticalMoments report={analysisReport} viewIndex={viewIndex} onSelect={setViewIndex}/>
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                                <SideStatsCard symbol="♔" name={whiteName} stats={analysisReport.white} side="white"/>
-                                <SideStatsCard symbol="♚" name={blackName} stats={analysisReport.black} side="black"/>
+
+                                <EvalChart data={chartData} onSelect={(idx) => {
+                                    if (idx === viewIndex) return;
+                                    setViewIndex(idx);
+                                    const san = analysisReport?.moves[idx]?.san;
+                                    playAudio(san ? resolveMoveSound(san) : 'move');
+                                }}/>
+                            </>
+                        )}
+
+                        {analysisError && (
+                            <div
+                                className="text-xs text-rose-300 bg-rose-950/60 border border-rose-700/50 rounded px-2.5 py-1.5">
+                                {renderUiMessage(analysisError, t)}
                             </div>
+                        )}
 
-                            <EvalChart data={chartData} onSelect={(idx) => {
-                                if (idx === viewIndex) return;
-                                setViewIndex(idx);
-                                const san = analysisReport?.moves[idx]?.san;
-                                playAudio(san ? resolveMoveSound(san) : 'move');
-                            }}/>
-                        </>
-                    )}
+                        <XrayPanel settings={xray} canSelect={false}/>
 
-                    {analysisError && (
-                        <div
-                            className="text-xs text-rose-300 bg-rose-950/60 border border-rose-700/50 rounded px-2.5 py-1.5">
-                            {renderUiMessage(analysisError, t)}
-                        </div>
-                    )}
+                        {currentCoachText && (
+                            <CoachCommentBox text={currentCoachText} hasArrows={coachArrows(currentCoach).length > 0}
+                                             showArrows={showCoachArrows} onShowArrowsChange={setShowCoachArrows}/>
+                        )}
+                    </div>
 
-                    <XrayPanel settings={xray} canSelect={false}/>
-
-                    {currentCoachText && (
-                        <CoachCommentBox text={currentCoachText} hasArrows={coachArrows(currentCoach).length > 0}
-                                         showArrows={showCoachArrows} onShowArrowsChange={setShowCoachArrows}/>
-                    )}
-                </div>
-
-                <MoveList pairs={movePairs} viewIndex={viewIndex} moves={analysisReport?.moves} personalPlies={personalPlies}
-                          scrollRef={notationScrollRef} onSelect={(index, san) => {
-                              setViewIndex(index);
-                              playAudio(resolveMoveSound(san));
-                          }}/>
-
-                <div className="flex flex-col gap-2 shrink-0">
-                    {/* The move that led to the shown position, read out as the player pages (task 49.6; invisible). */}
-                    <MoveAnnouncer lastMove={viewIndex >= 0 ? history[viewIndex] : null}/>
-                    <NavigationControls viewIndex={viewIndex} total={history.length} onFlip={() => setIsFlipped(!isFlipped)}
-                                        onGo={(index) => {
-                                            setViewIndex(index);
-                                            playAudio(index >= 0 ? resolveMoveSound(history[index].san) : 'move');
-                                        }}/>
-
+                    <div className="flex flex-col gap-2 shrink-0">
                     {!library && !imported && !startFen && gameId && <RepertoireDeviations gameId={gameId}/>}
                     {!startFen && (
                         <button type="button" onClick={() => setShowExplorer((v) => !v)} aria-expanded={showExplorer}
@@ -801,9 +715,27 @@ export default function GameViewer({library = false, imported = false, gameId: r
                             <Share2 size={16}/> {t('feed.share')}
                         </Link>
                     )}
+                    </div>
                 </div>
-
-            </div>
-        </div>
+            )}
+            right={(
+                <div className="flex flex-col gap-2 min-h-0 h-full">
+                    <MoveList pairs={movePairs} viewIndex={viewIndex} moves={analysisReport?.moves} personalPlies={personalPlies}
+                              scrollRef={notationScrollRef} onSelect={(index, san) => {
+                                  setViewIndex(index);
+                                  playAudio(resolveMoveSound(san));
+                              }}/>
+                    <div className="flex flex-col gap-2 shrink-0">
+                    {/* The move that led to the shown position, read out as the player pages (task 49.6; invisible). */}
+                    <MoveAnnouncer lastMove={viewIndex >= 0 ? history[viewIndex] : null}/>
+                    <NavigationControls viewIndex={viewIndex} total={history.length} onFlip={() => setIsFlipped(!isFlipped)}
+                                        onGo={(index) => {
+                                            setViewIndex(index);
+                                            playAudio(index >= 0 ? resolveMoveSound(history[index].san) : 'move');
+                                        }}/>
+                    </div>
+                </div>
+            )}
+        />
     );
 }
