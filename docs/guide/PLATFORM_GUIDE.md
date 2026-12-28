@@ -374,7 +374,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   division opened before the start takes the latest entrants of the full one with it, so nobody starts alone without a
   game. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
-  draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
+  draws, berserks) and, in the table, each player's points game by game. Every conference runs a bullet arena and a
+  blitz arena every hour, each time another control (1+0, 1+1, 2+1; 3+0, 3+2, 5+0, 5+3), and every two hours a rapid
+  10+0 arena or a Swiss (3+2, 5+3, 10+5, 15+10); the popular controls come more often. If nobody is
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the
   game - one of about your strength, and the bots near your rating take turns, so the same bot does not come every time: your rating counts as usual, the bot's never changes, and bots take no trophies or league places - in the
   arena table a bot's row has no number, and the places count people only. A house bot spends its clock the way people

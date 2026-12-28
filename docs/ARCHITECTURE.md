@@ -558,15 +558,17 @@ For each section: what it does → files → where the data comes from → how i
   themselves (`ArenaPages.tsx`) load with their routes.
 - **Monthly league** (`arena_league.py`, `GET /arenas/league`, the block under the list on `/arenas`): the sum of arena
   points in a season (a UTC calendar month) per time-control category; Swiss arenas are not included, the categories
-  are those where the schedule creates arenas (bullet, blitz). Order: points, best arena, fewer arenas. It is computed
+  are those where the schedule creates arenas (bullet, blitz, rapid). Order: points, best arena, fewer arenas. It is computed
   on request and does not affect the rating.
 - **Another game during an arena** (task 48.24, owner decision 16.12.2026: allowed, with a warning): `GET /arenas/mine`
   (`arena.running_entry`) names the running arena the player joined and has not left; the New game window and the bot
   tournament pages show `ArenaPauseNotice` ("a game here pauses it", the way back). The arena itself already skips a busy
   player.
 - **Berserk.** Before one's first move — half the time without an increment; a win brings an extra point.
-- **Schedule.** Each of the five conferences has its own time zone, the plan is set in its local time: 3+2 blitz every
-  hour of the day (task 41.36), in the evening also 2+1 bullet and an evening 5+3, plus Swiss arenas. Arenas are created
+- **Schedule.** Each of the five conferences has its own time zone, the plan is set in its local time from lanes (task
+  48.39): a bullet arena and a blitz arena every hour, each a different control in turn, a rapid 10+0 arena or a Swiss
+  every two hours, the evening 5+3 at 20:00 and a Sunday Swiss; the turns start at a different place per conference and
+  the share of each control follows tournament popularity on the big sites, flattened (`docs/RESEARCH.md` §6). Arenas are created
   on a list request (and every minute by the house bots' runner), 6 hours ahead. The start reminder is a beat task once a
   minute.
 - **House bots** (task 41.36, `house_bots.py`, on with `HOUSE_BOTS`): six bots per conference (measured 750-2000, tasks 41.37 and 41.40) sit in every
