@@ -3,10 +3,9 @@ their merge give exactly the in-memory count, and rare moves are dropped only af
 
 import random
 
-import pytest
-
 import chess
 import chess.polyglot
+import pytest
 
 from src.services import people_stats, people_stats_store
 from src.services.people_stats import GameCell
