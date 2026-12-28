@@ -581,9 +581,6 @@ async def test_bots_stay_free_for_people_when_a_person_is_already_playing_a_bot(
     assert await arena.ready(db_session, running, person) == {"waiting": True}
     await runner.tick(mono=1_000.0 + house_bots.HUMAN_WAIT_S)     # the person gets a bot
     await runner.settle()
-    # The test's session last read inside arena.ready above: end that transaction, so the read below sees what the
-    # runner's sessions committed since (it saw a stale snapshot about one run in three).
-    await db_session.commit()
     games = (await db_session.execute(select(ArenaGame))).scalars().all()
     assert sorted(game.arena_id for game in games) == sorted([running.id, second.id])
     assert await db_session.scalar(select(func.count()).select_from(ActiveGamePlayer)) == 4
