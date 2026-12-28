@@ -244,6 +244,23 @@ async def test_a_refused_start_with_nobody_busy_is_still_a_draw_without_play(db_
     assert drawn.result == "1/2-1/2"
 
 
+async def test_a_round_game_against_a_player_the_round_did_not_read_open_is_refused(db_session, test_user_1,
+                                                                                 test_user_2):
+    """Task 39.218: the round reads its players open under their row locks once (account_state.lock_open_accounts) and
+    hands the set to every pair's start; a player missing from it - their closing committed first - gets no game, and
+    nothing of the pair is written."""
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    def no_row(session, game_id):
+        raise AssertionError("the pair's own row must not be written")
+
+    with pytest.raises(MatchmakingError) as refused:
+        await matchmaker.prepare_round_game(db_session, test_user_1.id, test_user_2.id, 180_000, 0, no_row,
+                                            {test_user_1.id})
+    assert refused.value.code == "player_not_found"
+    assert (await db_session.execute(select(Game.id))).first() is None
+
+
 async def _busy_in_a_casual_game(db, *user_ids: int) -> None:
     """Each player holds a live casual game against someone outside the arena: in progress in the database and in Redis."""
     for n, user_id in enumerate(user_ids):

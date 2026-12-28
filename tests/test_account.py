@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import func, select
 
 from src.core.config import settings
+from src.core.errors import ApiError
 from src.core.security import get_password_hash
 from src.models.game import Game, GameStatus
 from src.models.personality import BotPersonality
@@ -391,8 +392,8 @@ async def test_an_invite_link_of_a_closed_account_cannot_start_a_game(db_session
 
 async def test_cannot_delete_while_a_game_of_the_player_is_starting(client, db_session, test_user_1, token_user_1):
     """External review 27.12 (task 39.214): the game check had no lock - a challenge accepted at that moment started a
-    game against the closing account. A start in progress holds the player's reservation: the closing is refused as
-    during a game."""
+    game against the closing account. A start in progress holds the player's reservation: the closing is refused - with
+    its own code since task 39.218 (a game is only starting, so trying again a moment later is the answer)."""
     from src.services.matchmaker import matchmaker
 
     await with_password(db_session, test_user_1)
@@ -400,9 +401,48 @@ async def test_cannot_delete_while_a_game_of_the_player_is_starting(client, db_s
     response = client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD})
     await matchmaker._release_players(token, test_user_1.id)
 
-    assert response.status_code == 409 and response.json()["detail"]["code"] == "account_in_game"
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "account_game_starting"
     await db_session.refresh(test_user_1)
     assert test_user_1.deletion_requested_at is None
+
+
+async def test_a_closing_slower_than_its_reservation_commits_nothing(db_session, test_user_1, monkeypatch):
+    """Task 39.218: the closing's reservation lapses after 15 s, and a reserved start may take it then and read the
+    account still open. A closing that finds its reservation gone before the commit commits nothing."""
+    from src.services import web_push
+    from src.services.matchmaker import RESERVATION_TTL_MS, _reserve_key, matchmaker
+
+    async def slow_and_overtaken(db, user_id):
+        # The reservation lapsed during a slow step and a start reserved the player.
+        await matchmaker.redis.set(_reserve_key(user_id), "another-start", px=RESERVATION_TTL_MS)
+
+    monkeypatch.setattr(web_push, "forget_all", slow_and_overtaken)
+    with pytest.raises(ApiError) as refused:
+        await account.request_deletion(db_session, test_user_1)
+    assert refused.value.code == "account_game_starting"
+    await db_session.refresh(test_user_1)
+    assert test_user_1.deletion_requested_at is None
+    assert await matchmaker.redis.get(_reserve_key(test_user_1.id)) in ("another-start", b"another-start")
+
+
+async def test_an_invite_whose_author_closes_during_the_start_is_not_put_back(db_session, test_user_1, test_user_2,
+                                                                              monkeypatch):
+    """Task 39.218: the author closed the account after the link was checked, the start refused with player_not_found -
+    and the link was put back for anyone to try again. It goes with the author now, as when the closing came first."""
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, 180_000, 0)
+
+    async def closed_meanwhile(*args, **kwargs):
+        test_user_1.deletion_requested_at = datetime.now(UTC)
+        await db_session.commit()
+        raise MatchmakingError("player_not_found")
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", closed_meanwhile)
+    with pytest.raises(MatchmakingError) as refused:
+        await matchmaker.start_game_from_invite(invite["code"], test_user_2.id, db=db_session)
+    assert refused.value.code == "invite_invalid"
+    assert await matchmaker.get_private_invite(invite["code"]) is None
 
 
 async def test_a_game_never_starts_against_a_closing_account(db_session, test_user_1, test_user_2):

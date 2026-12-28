@@ -63,7 +63,7 @@ draw or berserk); the match score is match_view. There are no trophies for a mat
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -81,7 +81,16 @@ from src.models.arena import ARENA_FORMATS, Arena, ArenaGame, ArenaPlayer, Arena
 from src.models.event import Event, EventAction, EventForbiddenPair
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
-from src.services import arena_results, arena_schedule, contact_rules, drain, event_rules, player_kinds, tiebreaks
+from src.services import (
+    account_state,
+    arena_results,
+    arena_schedule,
+    contact_rules,
+    drain,
+    event_rules,
+    player_kinds,
+    tiebreaks,
+)
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control, provisional_after
 from src.services.tournament_rules import GameRecord
@@ -1192,7 +1201,8 @@ async def _open_round(db: AsyncSession, arena: Arena, now: datetime) -> list[Jso
     # serving - moves and clocks go on - though slower for those seconds, as the pure-Python matching shares the GIL;
     # the arena row stays locked, so nobody else opens this round.
     pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records, table_points, avoid)
-    return [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
+    open_players = await account_state.lock_open_accounts(db, [user_of[seat] for pair in pairs for seat in pair])
+    return [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat], open_players)
             for white_seat, black_seat in pairs]
 
 
@@ -1233,10 +1243,11 @@ async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlay
         return None
     arena.current_round += 1
     prepared: list[JsonObject | None] = []
+    open_players = await account_state.lock_open_accounts(db, [p.user_id for pair in playable for p in pair])
     for home, guest in playable:
         home_white = match_rules.board_colors(home.board or 0, arena.current_round)
         white, black = (home, guest) if home_white else (guest, home)
-        prepared.append(await _start_swiss_game(db, arena, white.user_id, black.user_id))
+        prepared.append(await _start_swiss_game(db, arena, white.user_id, black.user_id, open_players))
     return prepared
 
 
@@ -1309,12 +1320,14 @@ async def _launch_round(db: AsyncSession, arena: Arena, prepared: list[JsonObjec
                              arena.current_round)
 
 
-async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: int) -> JsonObject | None:
+async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: int,
+                            open_players: Collection[int]) -> JsonObject | None:
     """
     A round game, prepared in the round's transaction (matchmaker.prepare_round_game: the game and its arena row in one
     savepoint, nothing committed, nobody told - _launch_round does that); None - it could not start, and the pair is scored
-    without play so the round goes on (_score_unplayed). The drain (DEFERS_ROUND) is not a player's fault: it raises
-    RoundDeferred and the whole round waits (advance_swiss).
+    without play so the round goes on (_score_unplayed). open_players - the round's players its caller locked and read open
+    (account_state.lock_open_accounts, task 39.218): a player who closed the account meanwhile gets no game. The drain
+    (DEFERS_ROUND) is not a player's fault: it raises RoundDeferred and the whole round waits (advance_swiss).
     """
     from src.services.matchmaker import MatchmakingError, matchmaker
 
@@ -1323,7 +1336,8 @@ async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: i
                               round=arena.current_round))
 
     try:
-        return await matchmaker.prepare_round_game(db, white, black, arena.base_time_ms, arena.increment_ms, arena_row)
+        return await matchmaker.prepare_round_game(db, white, black, arena.base_time_ms, arena.increment_ms, arena_row,
+                                                   open_players)
     except MatchmakingError as exc:
         if exc.code == DEFERS_ROUND:
             raise RoundDeferred from exc

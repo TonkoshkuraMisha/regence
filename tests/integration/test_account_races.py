@@ -155,3 +155,226 @@ async def test_closing_an_account_while_its_challenge_is_accepted_never_leaves_a
                 or_(Game.white_player_id == challenger_id, Game.black_player_id == challenger_id)))).all()
         assert not (closed and games), (closing, accepting)
         assert closed or games, (closing, accepting)              # one of the two went through
+
+
+# --- task 39.218: the starts without a reservation meet the closing on the account's row lock -----------------------
+# Each start is run both ways on real PostgreSQL: the closing holds its own row while the start comes (the start waits,
+# then reads the account closed and starts nothing), and the start holds the players' rows while the closing comes (the
+# closing waits, then meets the game and is refused). another_waits_on_a_lock proves the wait by the database.
+
+async def _players(pg, *names: str) -> list[int]:
+    async with pg() as db:
+        users = [User(username=name, hashed_password="x", blitz_rating=1500) for name in names]
+        db.add_all(users)
+        await db.commit()
+        return [user.id for user in users]
+
+
+async def _close(pg, user_id: int) -> str:
+    async with pg() as db:
+        try:
+            await account.request_deletion(db, await db.get(User, user_id))
+            return "closed"
+        except ApiError as refused:
+            return refused.code
+
+
+async def _is_closed(pg, user_id: int) -> bool:
+    async with pg() as db:
+        return (await db.get(User, user_id)).deletion_requested_at is not None
+
+
+async def _closing_first(pg, monkeypatch, user_id: int, start) -> tuple[str, object, bool]:
+    """The closing locks its row and pauses before its game check until the start is seen waiting; returns the closing's
+    outcome, the start's and whether the start waited."""
+    real = account._ensure_not_in_game
+    entered = asyncio.Event()
+    waited: list[bool] = []
+
+    async def pause_then_check(db, user):
+        entered.set()
+        waited.append(await another_waits_on_a_lock(pg))
+        await real(db, user)
+
+    monkeypatch.setattr(account, "_ensure_not_in_game", pause_then_check)
+    closing = asyncio.create_task(_close(pg, user_id))
+    starting: asyncio.Task | None = None
+    try:
+        await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
+        starting = asyncio.create_task(start())
+        outcome = (await closing, await starting)
+    finally:
+        for task in (closing, starting):
+            if task is not None and not task.done():
+                task.cancel()
+    return outcome[0], outcome[1], waited == [True]
+
+
+async def _start_first(pg, user_id: int, start, entered: asyncio.Event) -> tuple[str, object]:
+    """The start (which sets `entered` once it holds the players' rows and then waits for a waiter itself) runs first, the
+    closing comes while it holds them; returns both outcomes."""
+    starting = asyncio.create_task(start())
+    closing: asyncio.Task | None = None
+    try:
+        await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
+        closing = asyncio.create_task(_close(pg, user_id))
+        outcome = (await closing, await starting)
+    finally:
+        for task in (starting, closing):
+            if task is not None and not task.done():
+                task.cancel()
+    return outcome
+
+
+async def _round_start(pg, white: int, black: int, hold: asyncio.Event | None = None) -> str:
+    """A round pair started as arena._advance_swiss starts it: the round's players locked and read open once, the pair
+    prepared in the round's transaction, then the commit. With hold, it holds the rows until another session waits."""
+    from src.services import account_state
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    async with pg() as db:
+        open_players = await account_state.lock_open_accounts(db, [white, black])
+        try:
+            await matchmaker.prepare_round_game(db, white, black, 180_000, 0, lambda session, game_id: None,
+                                                open_players)
+        except MatchmakingError as refused:
+            return refused.code
+        if hold is not None:
+            hold.set()
+            assert await another_waits_on_a_lock(pg)
+        await db.commit()
+        return "game"
+
+
+async def _live_games(pg, user_id: int) -> int:
+    from sqlalchemy import func, or_, select
+
+    from src.models.game import Game, GameStatus
+
+    async with pg() as db:
+        return await db.scalar(select(func.count()).select_from(Game).where(
+            or_(Game.white_player_id == user_id, Game.black_player_id == user_id),
+            Game.status == GameStatus.IN_PROGRESS))
+
+
+async def test_a_round_start_waits_for_a_closing_and_gives_the_closed_player_no_game(pg, real_redis, monkeypatch):
+    leaving, other = await _players(pg, "round_leaving", "round_other")
+    closing, started, waited = await _closing_first(pg, monkeypatch, leaving, lambda: _round_start(pg, leaving, other))
+    assert (closing, started, waited) == ("closed", "player_not_found", True)
+    assert await _live_games(pg, leaving) == 0
+
+
+async def test_a_closing_waits_for_a_round_start_and_meets_its_game(pg, real_redis):
+    leaving, other = await _players(pg, "round_leaving2", "round_other2")
+    held = asyncio.Event()
+    closing, started = await _start_first(pg, leaving, lambda: _round_start(pg, other, leaving, held), held)
+    assert (closing, started) == ("account_in_game", "game")
+    assert not await _is_closed(pg, leaving) and await _live_games(pg, leaving) == 1
+
+
+async def _correspondence_games(pg, user_id: int) -> int:
+    from sqlalchemy import func, or_, select
+
+    from src.models.correspondence import CorrespondenceGame
+
+    async with pg() as db:
+        return await db.scalar(select(func.count()).select_from(CorrespondenceGame).where(
+            or_(CorrespondenceGame.white_id == user_id, CorrespondenceGame.black_id == user_id)))
+
+
+async def _open_challenge(pg, author_id: int) -> int:
+    from src.services import correspondence
+
+    async with pg() as db:
+        made = await correspondence.create_challenge(db, await db.get(User, author_id), opponent=None, days=3,
+                                                     color="white")
+        return int(made["id"])
+
+
+async def _accept(pg, acceptor_id: int, challenge_id: int) -> str:
+    from src.core.errors import DomainError
+    from src.services import correspondence
+
+    async with pg() as db:
+        try:
+            await correspondence.accept(db, await db.get(User, acceptor_id), challenge_id)
+            return "game"
+        except DomainError as refused:
+            return refused.code
+
+
+async def test_a_correspondence_accept_waits_for_the_authors_closing_and_starts_nothing(pg, real_redis, monkeypatch):
+    author, acceptor = await _players(pg, "corr_author", "corr_acceptor")
+    challenge_id = await _open_challenge(pg, author)
+    closing, accepted, waited = await _closing_first(pg, monkeypatch, author, lambda: _accept(pg, acceptor, challenge_id))
+    assert (closing, accepted, waited) == ("closed", "challenge_gone", True)
+    assert await _correspondence_games(pg, author) == 0
+
+
+async def test_a_closing_waits_for_a_correspondence_accept_and_meets_its_game(pg, real_redis, monkeypatch):
+    from src.services import correspondence
+
+    author, acceptor = await _players(pg, "corr_author2", "corr_acceptor2")
+    challenge_id = await _open_challenge(pg, author)
+    real = correspondence._ensure_room
+    held = asyncio.Event()
+
+    async def hold_then_count(db, user):
+        if not held.is_set():
+            held.set()
+            assert await another_waits_on_a_lock(pg)
+        await real(db, user)
+
+    monkeypatch.setattr(correspondence, "_ensure_room", hold_then_count)
+    closing, accepted = await _start_first(pg, author, lambda: _accept(pg, acceptor, challenge_id), held)
+    assert (closing, accepted) == ("account_in_correspondence", "game")
+    assert not await _is_closed(pg, author) and await _correspondence_games(pg, author) == 1
+
+
+async def _simul_with(pg, host_id: int, *entrants: int) -> int:
+    from src.services import simuls
+
+    async with pg() as db:
+        made = await simuls.create(db, await db.get(User, host_id), boards=max(2, len(entrants)), host_color="white")
+        for user_id in entrants:
+            await simuls.join(db, await db.get(User, user_id), int(made["id"]))
+        return int(made["id"])
+
+
+async def _start_simul(pg, host_id: int, simul_id: int) -> str:
+    from src.core.errors import DomainError
+    from src.services import simuls
+
+    async with pg() as db:
+        try:
+            started = await simuls.start(db, await db.get(User, host_id), simul_id)
+            return f"boards:{len(started['boards'])}"
+        except DomainError as refused:
+            return refused.code
+
+
+async def test_a_simul_start_waits_for_an_entrants_closing_and_gives_them_no_board(pg, real_redis, monkeypatch):
+    host, leaving, staying = await _players(pg, "simul_host", "simul_leaving", "simul_staying")
+    simul_id = await _simul_with(pg, host, leaving, staying)
+    closing, started, waited = await _closing_first(pg, monkeypatch, leaving, lambda: _start_simul(pg, host, simul_id))
+    assert (closing, started, waited) == ("closed", "boards:1", True)
+    assert await _correspondence_games(pg, leaving) == 0 and await _correspondence_games(pg, staying) == 1
+
+
+async def test_a_closing_waits_for_a_simul_start_and_meets_its_board(pg, real_redis, monkeypatch):
+    from src.services import contact_rules
+
+    host, leaving = await _players(pg, "simul_host2", "simul_leaving2")
+    simul_id = await _simul_with(pg, host, leaving)
+    real = contact_rules.blocked_among
+    held = asyncio.Event()
+
+    async def hold_then_look(db, user_id, others):
+        held.set()
+        assert await another_waits_on_a_lock(pg)
+        return await real(db, user_id, others)
+
+    monkeypatch.setattr(contact_rules, "blocked_among", hold_then_look)
+    closing, started = await _start_first(pg, leaving, lambda: _start_simul(pg, host, simul_id), held)
+    assert (closing, started) == ("account_in_correspondence", "boards:1")
+    assert not await _is_closed(pg, leaving) and await _correspondence_games(pg, leaving) == 1
