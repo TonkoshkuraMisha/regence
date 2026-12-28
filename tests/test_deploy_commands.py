@@ -70,7 +70,9 @@ def test_an_update_pauses_new_games_only_while_the_old_api_stops():
     lines = [line.strip() for line in script.splitlines()]
     commands = [line for line in lines if line and not line.startswith("#")]
     starts = [line for line in commands if "drain.py start" in line]
-    assert starts == ['docker exec "$new" python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"']
+    # Two drains: the handover's, and the one around a changed data store's restart (task 39.222,
+    # test_an_update_recreates_a_changed_data_store_under_a_short_drain) - the same command, each bounded.
+    assert starts == ['docker exec "$new" python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"'] * 2
     assert int(re.search(r"^HANDOVER_DRAIN_S=(\d+)$", script, re.M).group(1)) <= 120
     start_at = lines.index(starts[0])
     stop_at = lines.index('docker exec "$new" python scripts/deploy/drain.py stop', start_at)
@@ -188,3 +190,41 @@ def test_the_old_api_stops_only_after_nginx_has_looked_the_new_one_up():
     script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
     wait_s = int(re.search(r"^NGINX_RESOLVE_WAIT_S=(\d+)$", script, re.M).group(1))
     assert wait_s > valid_s + 2 * timeout_s
+
+
+def test_an_update_recreates_a_changed_data_store_under_a_short_drain():
+    """
+    Task 39.222: a change to db's or Redis's compose entry (39.213's archive_command on the 0.19.92 deploy) was applied by
+    the plain `up -d` after the handover's drain had ended - PostgreSQL down ~7 s while new games started and failed
+    instead of waiting. The script asks compose which stores changed before it builds anything (a compose that cannot
+    plan fails the update before any change), and recreates them alone, under a drain that ends only when the new API
+    reads PostgreSQL and Redis again, before the other services. CI proves it on the production stack
+    (scripts/ci/redeploy_store.sh: a changed db is replaced under a drain, an unchanged Redis is not).
+    """
+    script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
+    lines = [line.strip() for line in script.splitlines()]
+    plan_at = next(i for i, line in enumerate(lines) if line.startswith('plan=$(compose up -d --no-deps --dry-run "$store"'))
+    assert "|| {" in lines[plan_at] and "exit 1; }" in lines[plan_at]
+    assert lines[plan_at - 1] == "for store in db redis; do"
+    assert 'grep -qE "[[:space:]]Recreate[[:space:]]*$"' in lines[plan_at + 1]
+    assert plan_at < lines.index("compose build -q") < lines.index("compose run --rm migrate")
+    handover_stop = lines.index('docker exec "$new" python scripts/deploy/drain.py stop')
+    block = lines.index('if [ -n "$stores" ]; then')
+    rest = next(i for i, line in enumerate(lines) if line.startswith("compose up -d --no-deps $(compose config --services"))
+    assert handover_stop < block < rest
+    body = [line for line in lines[block + 1:rest] if line and not line.startswith("#") and not line.startswith("echo")]
+    assert body[:3] == ["draining=1", 'docker exec "$new" python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"',
+                        "compose up -d --no-deps $stores"]
+    # The drain ends only after the new API reads the stores again, and a store that never answers fails the update
+    # (the trap ends the drain): never a fixed sleep.
+    wait_at = body.index('until docker exec "$new" python -c "$READY_CHECK"; do')
+    stop_at = body.index('docker exec "$new" python scripts/deploy/drain.py stop')
+    assert wait_at < stop_at and body[stop_at + 1] == 'draining=""'
+    assert "exit 1; }" in body[wait_at + 1]
+    assert "from scripts.api_healthcheck import READY_URL, answers" in script
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert workflow.index("run: bash scripts/ci/redeploy_gap.sh") < workflow.index("run: bash scripts/ci/redeploy_store.sh")
+    check = (ROOT / "scripts" / "ci" / "redeploy_store.sh").read_text(encoding="utf-8")
+    assert 'DB_SHM_SIZE="${NEW_SHM_MB}m" SKIP_BUILD=1 bash scripts/deploy/update.sh' in check
+    assert "Redis was recreated" in check and "no drain covered the new db's start" in check
+    assert "DB_SHM_SIZE:-" in (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")

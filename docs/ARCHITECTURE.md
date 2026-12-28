@@ -302,7 +302,9 @@ For each section: what it does → files → where the data comes from → how i
   with the next round, every player sees `ServerDrainBanner.tsx`; running games go on. CI fails an update that refuses
   new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`); on the server each update is measured by
   `scripts/deploy/handover_probe.py` (a probe of the API's own `/health` and a report of the drain's length, task 39.190,
-  recipe in `DEPLOY.md`). A planned stop of the whole site may also wait for
+  recipe in `DEPLOY.md`). A data store whose compose entry changed (`db`, `redis`) is recreated on its own under a
+  second short drain that ends when the API reads it again (task 39.222, checked in CI by `scripts/ci/redeploy_store.sh`).
+  A planned stop of the whole site may also wait for
   the running games (`DEPLOY.md`, section 3). On SIGTERM the API refuses new connections at once (its launcher
   `src/serve.py`, task 39.138), the game sockets close with 1012 and the clients reconnect within 0.6 s (`gameSocket.ts`
   QUICK_RECONNECT_TO_MS, task 39.131); the restart of `web` drops them once more, and during a live game the client

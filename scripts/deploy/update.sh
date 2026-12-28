@@ -10,6 +10,13 @@
 #    again since (NGINX_RESOLVE_WAIT_S), is the old one stopped. With a
 #    plain `up -d` the old API stopped first and the new one took ~10 s to listen - the 0.19.26 deploy answered 502 and
 #    then, while `web` waited for the API to be healthy (depends_on), nothing at all for 15 s.
+# 4b. A data store whose compose entry changed (db, redis: a setting, a limit, the image) is recreated on its own, under a
+#    short drain like the handover's, before the other services (task 39.222). The plain `up -d` of step 5 recreated it with
+#    no drain: PostgreSQL was down ~7 s while new games started and failed instead of waiting through "the server is
+#    restarting" - the 0.19.92 deploy (39.213's archive_command) had to do it by hand. Which stores changed is asked of
+#    compose before anything is built (`up --dry-run` says Recreate), so a compose that cannot tell fails the update
+#    before it starts. Running games go on: moves are in Redis (a Redis restart keeps them - AOF, fsync always - and a
+#    client resends an unanswered move); the drain ends once the new API reads PostgreSQL and Redis again (/health/ready).
 # 5. The other services from the new images, without their dependencies; then `web` alone, so it is down only for its own
 #    restart (worker_shutdown_timeout in frontend/nginx-main.conf). A plain `up -d` here recreated the one-shot migrate
 #    too, and `web` started only after the chain migrate -> api healthy had been waited for again (measured: 5-6 s
@@ -50,6 +57,9 @@ HANDOVER_DRAIN_S=60
 # - 4.5 s of 502 in CI (release 0.19.27, task 39.114). A fixed wait, not a check: nginx does not say what it resolved.
 # tests/test_deploy_commands.py keeps it above valid plus two failed lookups.
 NGINX_RESOLVE_WAIT_S=15
+# Whether the API reads PostgreSQL and Redis (its own readiness probe, scripts/api_healthcheck.py): step 4b's drain ends
+# on it, so new games start again only when a recreated store answers.
+READY_CHECK='import sys; from scripts.api_healthcheck import READY_URL, answers; sys.exit(0 if answers(READY_URL) else 1)'
 
 compose() { docker compose "$@"; }
 finished=""
@@ -64,6 +74,14 @@ end_drain_on_failure() {
 }
 trap end_drain_on_failure EXIT
 health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null || echo gone; }
+
+# The data stores step 4b recreates: those whose running container differs from their compose entry.
+stores=""
+for store in db redis; do
+  plan=$(compose up -d --no-deps --dry-run "$store" 2>&1) || { echo "compose could not plan $store's update:"; echo "$plan"; exit 1; }
+  if printf '%s\n' "$plan" | grep -qE "[[:space:]]Recreate[[:space:]]*$"; then stores="$stores $store"; fi
+done
+[ -z "$stores" ] || echo "their compose entry changed, recreated under a short drain after the API:$stores"
 
 if [ -z "${SKIP_BUILD:-}" ]; then
   compose build -q
@@ -100,6 +118,21 @@ docker rm "$old" >/dev/null
 docker exec "$new" python scripts/deploy/drain.py stop
 draining=""
 echo "the old API is gone; new games start again"
+if [ -n "$stores" ]; then
+  echo "recreating$stores under a short drain"
+  draining=1
+  docker exec "$new" python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"
+  # shellcheck disable=SC2086  # one argument per store
+  compose up -d --no-deps $stores
+  deadline=$(( $(date +%s) + HANDOVER_DRAIN_S ))
+  until docker exec "$new" python -c "$READY_CHECK"; do
+    [ "$(date +%s)" -lt "$deadline" ] || { echo "the API does not reach$stores ${HANDOVER_DRAIN_S} s after their restart"; exit 1; }
+    sleep 0.5
+  done
+  docker exec "$new" python scripts/deploy/drain.py stop
+  draining=""
+  echo "$stores answer again; new games start again"
+fi
 # shellcheck disable=SC2046  # one argument per service name
 compose up -d --no-deps $(compose config --services | grep -vxE 'api|web|migrate|data-refresh')
 # The monthly refresh of the Lichess dumps (task 54.8) is recreated only when idle: a rebuild runs for hours, and a

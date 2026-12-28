@@ -116,6 +116,13 @@ services:
     # sshd), so killing the workers and jobs always makes room for their peaks. The data stores go last (-500), the API
     # just before them (-200).
     mem_limit: ${DB_MEM_LIMIT:-2g}
+    # PostgreSQL's dynamic shared memory (dynamic_shared_memory_type posix) lives in /dev/shm: a parallel VACUUM's
+    # dead-row store (maintenance_work_mem, 64 MB) and every parallel hash join's shared table (work_mem x
+    # hash_mem_multiplier per participant). Docker gives a container 64 MB, so the 0.19.92 deploy's VACUUM ANALYZE failed
+    # with "could not resize shared memory segment ... No space left on device", and a large parallel plan of a player's
+    # request would fail the same way instead of running slower (task 39.222). The size is a cap, not a reservation:
+    # pages count against mem_limit only while used. tests/test_container_limits.py keeps it above that budget.
+    shm_size: ${DB_SHM_SIZE:-256m}
     pids_limit: 512
     oom_score_adj: -500
     # Only the capabilities the image's entrypoint uses as root before it becomes postgres (cold audit 20.12, task
