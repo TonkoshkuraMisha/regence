@@ -164,11 +164,19 @@ export function getMaxViewportBoardSize(): number {
     if (typeof window === 'undefined') return 560;
     const wide = window.innerWidth >= WIDE_LAYOUT_MIN_WIDTH;
     const availableHeight = window.innerHeight - (wide ? BOARD_WIDE_VERTICAL_CHROME_PX : BOARD_VERTICAL_CHROME_PX);
-    const availableWidth = wide
-        ? window.innerWidth - (window.innerWidth >= WIDER_COLUMNS_MIN_WIDTH ? BOARD_SIDE_COLUMNS_2XL_PX : BOARD_SIDE_COLUMNS_PX)
-        : window.innerWidth - BOARD_WINDOW_MARGIN_PX;
-    const limit = Math.min(availableHeight, availableWidth, MAX_BOARD_SIZE);
+    const limit = Math.min(availableHeight, boardWidthRoomPx(), MAX_BOARD_SIZE);
     return Math.max(MIN_BOARD_SIZE, Math.min(limit, window.innerWidth - BOARD_WINDOW_MARGIN_PX));
+}
+
+/**
+ * The width the board's row has in the window: on the wide layout the window less the two side columns with their gaps
+ * (BOARD_SIDE_COLUMNS_PX, BOARD_SIDE_COLUMNS_2XL_PX from WIDER_COLUMNS_MIN_WIDTH), narrower the window less its margins.
+ * Something beside the board in that row (the game viewer's evaluation bar) takes its room out of it (useMainBoardSide).
+ */
+export function boardWidthRoomPx(): number {
+    if (typeof window === 'undefined') return MAX_BOARD_SIZE;
+    if (window.innerWidth < WIDE_LAYOUT_MIN_WIDTH) return window.innerWidth - BOARD_WINDOW_MARGIN_PX;
+    return window.innerWidth - (window.innerWidth >= WIDER_COLUMNS_MIN_WIDTH ? BOARD_SIDE_COLUMNS_2XL_PX : BOARD_SIDE_COLUMNS_PX);
 }
 
 /**
