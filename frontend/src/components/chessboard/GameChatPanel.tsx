@@ -190,17 +190,19 @@ export function GameChatPanel({
                 }}
                 className="flex gap-1.5"
             >
+                {/* The field gives way and the button keeps its size: in the narrow side column (310 px from 1280 px, task
+                    48.41) the field's default width pushed the button past the column's edge. */}
                 <input
                     type="text"
                     maxLength={CHAT_TEXT_MAX}
                     value={chatInput}
                     onChange={(e) => onChatInputChange(e.target.value)}
                     placeholder={t('chat.placeholder')}
-                    className={`flex-1 bg-black/50 border border-amber-800/50 rounded px-2.5 py-1 ${textSize} text-amber-100 outline-none focus:border-amber-500 font-sans`}
+                    className={`flex-1 min-w-0 bg-black/50 border border-amber-800/50 rounded px-2.5 py-1 ${textSize} text-amber-100 outline-none focus:border-amber-500 font-sans`}
                 />
                 <button
                     type="submit"
-                    className={`px-3 py-1 bg-amber-700 hover:bg-amber-600 text-amber-100 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${fill ? 'xl:px-4 xl:py-1.5 xl:text-sm' : ''}`}
+                    className={`shrink-0 px-3 py-1 bg-amber-700 hover:bg-amber-600 text-amber-100 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${fill ? 'xl:px-4 xl:py-1.5 xl:text-sm' : ''}`}
                     title={t('chat.send')}
                     aria-label={t('chat.send')}
                     data-testid="chat-send"

@@ -9,6 +9,8 @@ import type {GamePlayer} from './types';
 import {PlayerMarks} from '../PlayerMarks';
 import {AlarmClock, Zap} from 'lucide-react';
 import {formatTime, isLowTime} from './hooks/useClock';
+import {useMediaQuery} from './hooks/useMediaQuery';
+import {NARROW_SIDE_COLUMN_QUERY} from './boardUtils';
 import {useI18n} from '../../i18n';
 import type {HistoricalBotProfile} from '../../config/champions';
 
@@ -57,7 +59,10 @@ export function PlayerInfoBar({
     const low = showGameInfo && isLowTime(timeMs);
     // A small board (a narrow window or a board made small): the rating moves to the second line and the clock narrows,
     // so the name has room - on a 280 px board "A. Hi…" and "Hun…" were all that showed (production 06.12.2026).
-    const compact = boardWidthPx !== undefined && boardWidthPx < COMPACT_BAR_PX;
+    // The same in the narrow side column of the wide layout (1280-1535 px, task 48.41): a long name was broken over three
+    // lines there ("Kosh_f / rom_V / orlon") - it is shown in full, never cut (44.6), so it gets the room instead.
+    const inNarrowColumn = useMediaQuery(NARROW_SIDE_COLUMN_QUERY);
+    const compact = boardWidthPx !== undefined ? boardWidthPx < COMPACT_BAR_PX : inNarrowColumn;
     // A game without ratings (a correspondence game) names its players with no rating pill.
     const ratingBadge = showGameInfo && playerInfo.rating !== '' && (
         <span

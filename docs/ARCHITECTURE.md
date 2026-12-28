@@ -1202,7 +1202,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
   the board on a narrow screen and at the top and the bottom of the right column from 1280 px (`useMediaQuery`,
-  `WIDE_LAYOUT_QUERY` in `boardUtils.ts`), so there the board takes the full height. Every board (this page, the game
+  `WIDE_LAYOUT_QUERY` in `boardUtils.ts`), so there the board takes the full height. From 1280 to 1535 px the side
+  columns are 320 and 310 px (440 and 430 from 1536 px; `BOARD_SIDE_COLUMNS_PX`, task 48.41), and what stands in them is
+  compact there (`NARROW_SIDE_COLUMN_QUERY`: the player bars, the side tabs with the open tab's label only). Below 1280 px
+  the panels stack under the board; the height fit then counts only the board's own column. Every board (this page, the game
   viewer, `PuzzleBoard` on all other pages, the coordinate trainer) is also capped by the free window height measured on
   the real page (`chessboard/hooks/useBoardHeightFit.ts`): the board and the controls under it never need scrolling; the
   side the player sets (slider, stretching by the corner, the saved side) is `chessboard/hooks/useBoardSize.ts`, the

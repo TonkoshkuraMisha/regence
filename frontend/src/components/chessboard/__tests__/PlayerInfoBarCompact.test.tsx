@@ -4,10 +4,20 @@
 
 import {render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {COMPACT_BAR_PX, PlayerInfoBar} from '../PlayerInfoBar';
+import {NARROW_SIDE_COLUMN_QUERY} from '../boardUtils';
 
-function renderBar(boardWidthPx: number) {
+afterEach(() => vi.unstubAllGlobals());
+
+/** A window where exactly the media queries in `matching` match. */
+function windowMatching(...matching: string[]) {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: matching.includes(query), media: query, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+}
+
+function renderBar(boardWidthPx: number | undefined) {
     return render(
         <MemoryRouter>
             <PlayerInfoBar boardWidthPx={boardWidthPx} isResizing={false} botProfile={null} isWhiteSide idleLabel="White"
@@ -33,6 +43,23 @@ describe('player bar on a small board', () => {
         renderBar(COMPACT_BAR_PX);
         const name = screen.getByTestId('player-bar-name');
         expect(name.parentElement?.contains(screen.getByText('1850'))).toBe(true);
+        expect(screen.getByTestId('player-clock').className).toContain('min-w-[116px]');
+    });
+});
+
+describe('player bar beside the board in the narrow side column (1280-1535 px, task 48.41)', () => {
+    it('is compact there: a long name was broken over three lines in the 310 px column', () => {
+        windowMatching(NARROW_SIDE_COLUMN_QUERY);
+        renderBar(undefined);
+        const name = screen.getByTestId('player-bar-name');
+        expect(name.parentElement?.contains(screen.getByText('1850'))).toBe(false);
+        expect(screen.getByTestId('player-clock').className).toContain('min-w-[84px]');
+    });
+
+    it('keeps its full size in the wider column from 1536 px', () => {
+        windowMatching();
+        renderBar(undefined);
+        expect(screen.getByTestId('player-bar-name').parentElement?.contains(screen.getByText('1850'))).toBe(true);
         expect(screen.getByTestId('player-clock').className).toContain('min-w-[116px]');
     });
 });

@@ -87,7 +87,10 @@ summary. During the beta, sign-up may need an invite code.
   board says so. If the server fails to take a move (a short failure on its side), the board takes the move back with a
   note, and it is your turn again.
 
-Board pages never need scrolling: the board always fits the window.
+Board pages never need scrolling: the board always fits the window. On a laptop window (1280-1535 px wide) the side
+columns are narrower, so the board takes the window's height; the side tabs then show the open tab's name and icons for
+the others (the Chat tab keeps its name while it has unread messages). On a narrower window the panels stand under the
+board and the board still takes the window's height.
 
 ---
 

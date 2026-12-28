@@ -578,6 +578,10 @@ async def test_bots_stay_free_for_people_when_a_person_is_already_playing_a_bot(
     assert await arena.ready(db_session, running, person) == {"waiting": True}
     second = await _another_arena(db_session)
     await runner.tick(mono=1_000.0)                     # the person waits a little; the second arena: a bot game
+    # The bot's first move ends before the next pass (task 39.223): the tests' in-memory SQLite is one connection for
+    # every session, so when the move's write to the games table failed beside the pass, its rollback undid the pass's
+    # open transaction - the person's game lost its arena_games row (1 run in 4). On PostgreSQL each session has its own.
+    await runner.settle()
     assert await arena.ready(db_session, running, person) == {"waiting": True}
     await runner.tick(mono=1_000.0 + house_bots.HUMAN_WAIT_S)     # the person gets a bot
     await runner.settle()

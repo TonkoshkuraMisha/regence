@@ -253,6 +253,21 @@ describe('tabs', () => {
         fireEvent.keyDown(screen.getByTestId('t-a'), {key: 'ArrowLeft'});
         expect(onChange).toHaveBeenLastCalledWith('c');
     });
+
+    it('iconsUnselected: only the selected tab shows its label; the others keep it as their name and tooltip (task 48.41)', () => {
+        const icon = <svg aria-hidden/>;
+        render(<SegmentedControl label="panel" value="moves" onChange={() => {}} testIdPrefix="t" iconsUnselected
+                                 options={[{id: 'moves', label: 'Moves', icon}, {id: 'coach', label: 'Coach', icon},
+                                     {id: 'chat', label: 'Chat (3)', icon, keepLabel: true}, {id: 'plain', label: 'Plain'}]}/>);
+        expect(screen.getByTestId('t-moves')).toHaveTextContent('Moves');
+        // Named by aria-label, with no text of its own: a tooltip equal to the text is a duplicate (layout e2e, title-dup).
+        expect(screen.getByTestId('t-coach')).toHaveTextContent(/^$/);
+        expect(screen.getByRole('tab', {name: 'Coach'})).toHaveAttribute('title', 'Coach');
+        // The unread count is news: a tab asked to keep its label shows it; a tab without an icon has nothing else to show.
+        expect(screen.getByTestId('t-chat')).toHaveTextContent('Chat (3)');
+        expect(screen.getByTestId('t-plain')).toHaveTextContent('Plain');
+        expect(screen.getByText('Plain').tagName).toBe('BUTTON');
+    });
 });
 
 describe('/design showcase', () => {
