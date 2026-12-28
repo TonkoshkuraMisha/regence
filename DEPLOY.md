@@ -171,7 +171,8 @@ store's running container with its entry (compose's config hash), runs the migra
 `compose run` recreated a changed `db` first, with no drain) and restarts the store inside the handover's drain, which
 then ends only when the new API reads it again - a few seconds more without new games; running games go on (a Redis
 restart also fails the moves sent in its seconds; the client resends them). Task 39.222; the 0.19.92 deploy did it by
-hand: drain 8.5 s, PostgreSQL back in 6.5 s. Until 22.12.2026 the script drained before the
+hand: drain 8.5 s, PostgreSQL back in 6.5 s. The migrations run against the `db` still running, so a new PostgreSQL major
+version is a manual procedure (dump and restore), never an update. Until 22.12.2026 the script drained before the
 migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as the arenas run around the clock, the
 0.19.30 update refused every new game for 10 minutes before it was stopped by hand.
 

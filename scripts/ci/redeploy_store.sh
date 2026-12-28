@@ -72,6 +72,10 @@ down_seen=$(awk '$3 == "unavailable"' "$drain_log" | wc -l)
 echo "probes with the database unavailable: $down_seen, of them with the drain off: $down_open"
 [ "$down_seen" -ge 1 ] || { echo "the API never reported the database down: the restart was not seen, the check proves nothing"; exit 1; }
 [ "$down_open" -eq 0 ] || { echo "the database was down while new games could start"; awk '$3 == "unavailable"' "$drain_log" | head; exit 1; }
+# Backed by the container's own start time: the one stretch covers the new db's start.
+started_ms=$(( $(date -d "$(docker inspect -f '{{.State.StartedAt}}' "$db_after")" +%s%N) / 1000000 ))
+echo "$stretches" | awk -v t="$started_ms" '$1 <= t && ($2 >= t || $2 == -1) { found = 1 } END { exit !found }' \
+  || { echo "no drain stretch covers the new db's start at ${started_ms} ms"; exit 1; }
 [ "$(echo "$stretches" | grep -c .)" -eq 1 ] || { echo "new games paused more than once: the store restart is not inside the handover's drain"; exit 1; }
 worst=$(echo "$stretches" | awk '$2 == -1 { open = 1 } $2 - $1 > w { w = $2 - $1 } END { print open ? -1 : w + 0 }')
 [ "$worst" -ge 0 ] || { echo "the drain was still on when the update ended"; exit 1; }

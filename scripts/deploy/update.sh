@@ -72,11 +72,12 @@ READY_CHECK='import sys; from scripts.api_healthcheck import READY_URL, answers;
 compose() { docker compose "$@"; }
 finished=""
 draining=""
+drain_s=$HANDOVER_DRAIN_S   # the drain's lifetime: longer when a data store is recreated inside it (step 4b)
 end_drain_on_failure() {
   if [ -n "$draining" ] && [ -z "$finished" ]; then
     echo "the update stopped midway: the drain is ended, the API still running serves new games"
     docker exec "$new" python scripts/deploy/drain.py stop \
-      || echo "WARNING: the drain could not be ended; it ends by itself within ${HANDOVER_DRAIN_S} s - or now:" \
+      || echo "WARNING: the drain could not be ended; it ends by itself within ${drain_s} s - or now:" \
         "docker compose exec api python scripts/deploy/drain.py stop"
   fi
 }
@@ -96,7 +97,7 @@ done
 if [ -n "$stores" ]; then
   echo "changed compose entry, recreated inside the handover's drain:$stores"
   # shellcheck disable=SC2086  # one argument per store
-  compose pull -q --ignore-pull-failures $stores
+  compose pull -q $stores
 fi
 
 if [ -z "${SKIP_BUILD:-}" ]; then
@@ -127,7 +128,6 @@ sleep "$NGINX_RESOLVE_WAIT_S"
 # The handover: no game may start on the API that stops, so starts pause only for its stop. The drain is set and ended
 # through the new API, the one container known to be running: with two replicas `compose exec api` may pick the old one,
 # which a failed stop or removal leaves stopped.
-drain_s=$HANDOVER_DRAIN_S
 [ -z "$stores" ] || drain_s=$(( HANDOVER_DRAIN_S + STORE_RESTART_S ))
 draining=1
 drain_started=$(date +%s)

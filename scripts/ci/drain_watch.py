@@ -16,8 +16,10 @@ import httpx
 
 BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://api:8000"
 PROBE_S = 0.25
-# A probe waits no longer than this for an answer: an API that hangs is "no answer", the next probe asks again.
-ANSWER_TIMEOUT_S = 2.0
+# A probe waits no longer than this for an answer: an API that hangs is "no answer", the next probe asks again. Above
+# /health's own HEALTH_CHECK_TIMEOUT_S (2 s, src/main.py): a database check that hangs while PostgreSQL restarts still
+# comes back as "unavailable" instead of a blank line redeploy_store.sh could not judge.
+ANSWER_TIMEOUT_S = 5.0
 
 
 def state(http: httpx.Client) -> str:

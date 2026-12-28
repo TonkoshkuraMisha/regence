@@ -74,7 +74,7 @@ def test_an_update_pauses_new_games_only_while_the_old_api_stops():
     # Its lifetime: the handover's, plus a data store's restart when one is recreated inside it (task 39.222).
     assert int(re.search(r"^HANDOVER_DRAIN_S=(\d+)$", script, re.M).group(1)) <= 120
     assert int(re.search(r"^STORE_RESTART_S=(\d+)$", script, re.M).group(1)) <= 120
-    assert "drain_s=$HANDOVER_DRAIN_S" in lines
+    assert any(line.startswith("drain_s=$HANDOVER_DRAIN_S") for line in lines)
     assert '[ -z "$stores" ] || drain_s=$(( HANDOVER_DRAIN_S + STORE_RESTART_S ))' in lines
     start_at = lines.index(starts[0])
     stop_at = lines.index('docker exec "$new" python scripts/deploy/drain.py stop', start_at)
@@ -215,7 +215,8 @@ def test_an_update_recreates_a_changed_data_store_inside_the_handovers_drain():
     assert 'wanted=$(compose config --hash="$store" | awk \'{ print $2 }\')' in detect
     assert any('com.docker.compose.config-hash' in line for line in detect)
     assert loop < lines.index("compose build -q") < lines.index("compose run --rm --no-deps migrate")
-    assert "compose pull -q --ignore-pull-failures $stores" in lines[loop:lines.index("compose build -q")]
+    # A failed pull fails the update before anything changed, not inside the drain after the old API is gone.
+    assert "compose pull -q $stores" in lines[loop:lines.index("compose build -q")]
     start = lines.index('docker exec "$new" python scripts/deploy/drain.py start --seconds "$drain_s"')
     stop = lines.index('docker exec "$new" python scripts/deploy/drain.py stop', start)
     block = [line for line in lines[start + 1:stop] if line and not line.startswith(("#", "echo"))]
