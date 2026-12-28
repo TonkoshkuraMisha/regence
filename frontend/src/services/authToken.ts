@@ -4,7 +4,9 @@
 // On page load the session is restored from the cookie (restoreSession); a minute before expiry the token
 // refreshes itself; a failed refresh means logout (the regence-auth-expired event). A logout the server could not finish
 // (503: the session store was down) is retried, and until it goes through no refresh signs the device back in with the
-// cookie the server kept for that retry (task 39.212).
+// cookie the server kept for that retry (task 39.212); a sign-in first finishes or drops such a logout (beforeSignIn), so
+// a late logout never signs out the new session. With localStorage unavailable the pending mark lives in this page only:
+// a reload then signs back in with the kept cookie.
 // Server: POST /api/v1/auth/refresh and /auth/logout (src/api/auth.py), sessions — src/services/auth_sessions.py.
 // The access token lifetime is set by the server (ACCESS_TOKEN_EXPIRE_MINUTES, 15 minutes); the client reads it from the token's exp field.
 
@@ -19,6 +21,8 @@ const LOGOUT_PENDING_KEY = 'regence_logout_pending';
 /** A logout the server could not finish is tried this many times, LOGOUT_RETRY_MS apart, doubling. */
 const LOGOUT_ATTEMPTS = 3;
 const LOGOUT_RETRY_MS = 1_000;
+/** The longest wait for one logout request: a sign-in waits for it (beforeSignIn), so it must not hang. */
+const LOGOUT_TIMEOUT_MS = 5_000;
 /** How long before the token expires a new one is requested. */
 const REFRESH_AHEAD_MS = 60_000;
 /** A refresh the server could not answer (offline, 5xx during a deploy) is retried - never a logout - after a pause from
@@ -121,16 +125,22 @@ export function getToken(): string | null {
     return current;
 }
 
+/** The pending mark of this page, for a browser without localStorage. */
+let pendingHere = false;
+/** The logout request on the wire now: it carries the old cookie, and its answer clears the cookie. */
+let logoutRequest: Promise<unknown> | null = null;
+
 /** Whether a logout is still waiting for the server (localStorage, shared by the tabs). */
 function logoutPending(): boolean {
     try {
         return localStorage.getItem(LOGOUT_PENDING_KEY) !== null;
     } catch {
-        return false;
+        return pendingHere;
     }
 }
 
 function markLogoutPending(pending: boolean): void {
+    pendingHere = pending;
     try {
         if (pending) localStorage.setItem(LOGOUT_PENDING_KEY, '1');
         else localStorage.removeItem(LOGOUT_PENDING_KEY);
@@ -139,10 +149,8 @@ function markLogoutPending(pending: boolean): void {
     }
 }
 
-/** Remember the token (after login, registration or refresh), restart the timer and notify subscribers. A new sign-in
- * replaces the cookie, so a logout still pending for the old one is no longer this device's to finish. */
+/** Remember the token (after login, registration or refresh), restart the timer and notify subscribers. */
 export function setToken(token: string | null): void {
-    if (token !== null) markLogoutPending(false);
     current = token;
     schedule(token);
     listeners.forEach((listener) => listener(token));
@@ -246,22 +254,43 @@ export async function logout(): Promise<void> {
 }
 
 /**
- * Up to `attempts` logout requests; true - the server answered (any answer but a 5xx), and nothing is pending. A sign-in
- * meanwhile ends the retries: the cookie is the new session's now, and a late logout would sign the player out again.
+ * Up to `attempts` logout requests; true - the server deleted the session (2xx), and nothing is pending. Anything else
+ * (a 503, no answer, a proxy's 4xx) is tried again. A sign-in meanwhile, in this tab or another, ends the retries: it
+ * clears the shared mark (beforeSignIn), the cookie is the new session's now, and a late logout would sign it out.
  */
 async function finishLogout(attempts: number): Promise<boolean> {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
         if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, LOGOUT_RETRY_MS * 2 ** (attempt - 1)));
-        if (current !== null) return false;
-        try {
-            const res = await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {method: 'POST', credentials: 'include'});
-            if (res.status < 500) {
-                markLogoutPending(false);
-                return true;
-            }
-        } catch {
-            // no network: tried again below, or by the next refresh
+        if (current !== null || !logoutPending()) return false;
+        if (await sendLogout()) {
+            markLogoutPending(false);
+            return true;
         }
     }
     return false;
+}
+
+/** One logout request, bounded by LOGOUT_TIMEOUT_MS; true - the server deleted the session. */
+async function sendLogout(): Promise<boolean> {
+    const request = fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+        method: 'POST', credentials: 'include', signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
+    }).then((res) => res.ok, () => false);   // no network or no answer in time: tried again, or by the next refresh
+    logoutRequest = request;
+    try {
+        return await request;
+    } finally {
+        if (logoutRequest === request) logoutRequest = null;
+    }
+}
+
+/**
+ * Called by every sign-in before its request (http.ts for the forms, AuthModal for the provider buttons). A logout on
+ * the wire carries the old cookie and its answer clears the cookie: it lands first, or it would delete the new one. A
+ * logout still pending is tried once more - the old session should not outlive it - and then dropped either way: the
+ * sign-in replaces the cookie, and the mark would make the next refresh sign the new session out (task 39.212).
+ */
+export async function beforeSignIn(): Promise<void> {
+    if (logoutRequest) await logoutRequest;
+    else if (logoutPending()) await sendLogout();
+    markLogoutPending(false);
 }
