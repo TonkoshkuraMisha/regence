@@ -110,3 +110,30 @@ async def test_a_join_rewriting_a_ghost_while_it_is_dropped_keeps_its_fresh_entr
     await real_redis.hset("queue:prefs:78", mapping={"base_time_ms": "60000"})          # a ghost again, nobody racing
     await matchmaker._drop_stray_entry(queue, 78)
     assert await real_redis.zrange(queue, 0, -1) == []
+
+
+async def test_a_challenge_republished_inside_the_take_is_not_deleted(real_redis, monkeypatch):
+    """Task 39.221 on a real Redis: the take compares the row's published_at and deletes it in one WATCH/MULTI. A second
+    tab republishing between the comparison and the delete aborts the take; the new challenge stays."""
+    from src.db.redis import delete_hash_if_field_equal
+
+    await real_redis.hset("queue:prefs:79", mapping={"user_id": "79", "published_at": "1"})
+    real_pipeline = real_redis.pipeline
+
+    def pipeline_with_a_republish_inside(*args, **kwargs):
+        pipe = real_pipeline(*args, **kwargs)
+        real_hget = pipe.hget
+
+        async def hget_then_republish(name, field):
+            value = await real_hget(name, field)                 # the row read: the take is about to delete it...
+            if value == "1":
+                await real_redis.hset(name, mapping={"published_at": "2"})   # ...when the player republishes
+            return value
+
+        pipe.hget = hget_then_republish
+        return pipe
+
+    monkeypatch.setattr(real_redis, "pipeline", pipeline_with_a_republish_inside)
+    assert not await delete_hash_if_field_equal(real_redis, "queue:prefs:79", "published_at", "1")
+    monkeypatch.setattr(real_redis, "pipeline", real_pipeline)
+    assert await real_redis.hget("queue:prefs:79", "published_at") == "2"

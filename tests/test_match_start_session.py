@@ -124,16 +124,19 @@ async def test_a_deletion_committed_between_the_check_and_the_take_still_refuses
     """Review of #858: the first open-account read passes, the deletion commits, then the acceptor takes the challenge."""
     a, b = await _users(db_session, "late_a", "late_b")
     await matchmaker.join_queue(a.id, "late_a", 1500, 180000, 0, db=db_session)
-    real_delete = matchmaker.redis.delete
+    from src.services import matchmaker as matchmaker_module
 
-    async def deletion_lands_before_the_take(*names):
-        if f"queue:prefs:{a.id}" in names:
+    real_take = matchmaker_module.delete_hash_if_field_equal
+
+    async def deletion_lands_before_the_take(client, key, *args):
+        if key == f"queue:prefs:{a.id}":
             # account.request_deletion's commit (the in-memory SQLite has one connection, so it is written through it).
             await db_session.execute(update(User).where(User.id == a.id).values(deletion_requested_at=datetime.now(UTC)))
             await db_session.commit()
-        return await real_delete(*names)
+        return await real_take(client, key, *args)
 
-    monkeypatch.setattr(matchmaker.redis, "delete", deletion_lands_before_the_take)
+    # The take is a compare-and-delete since task 39.221.
+    monkeypatch.setattr(matchmaker_module, "delete_hash_if_field_equal", deletion_lands_before_the_take)
     with pytest.raises(MatchmakingError) as err:
         await matchmaker.accept_challenge(a.id, b.id, manager, db=db_session)
     assert err.value.code == "challenge_gone"

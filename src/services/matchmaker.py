@@ -66,7 +66,7 @@ from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db.redis import delete_if_equal, hset_if_absent, pexpire_if_equal
+from src.db.redis import delete_hash_if_field_equal, delete_if_equal, hset_if_absent, pexpire_if_equal
 from src.db.session import AsyncSessionLocal, end_reads
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -1282,8 +1282,11 @@ class Matchmaker:
                         raise MatchmakingError("rating_outside_challenge")
                     raise MatchmakingError("rating_out_of_range", rating=acceptor_rating, min=lo, max=hi)
 
-                # Capturing the challenge: only one of the competing accepters can delete the key.
-                if not await self.redis.delete(prefs_key):
+                # Capturing the challenge: only one of the competing accepters can delete the key, and only the row read
+                # above (task 39.221): join_queue's writes take no reservation, so a challenge the player published from
+                # another tab since that read is challenge_gone - never deleted in place of the one this game is built on.
+                if not await delete_hash_if_field_equal(self.redis, prefs_key, "published_at",
+                                                        str(prefs.get("published_at", ""))):
                     raise MatchmakingError("challenge_gone")
                 # Read again after the take (review of #858): a deletion committed between the first read and the take is
                 # seen here. The challenge is not put back - the account is closing - and the reservation is released.

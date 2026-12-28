@@ -89,10 +89,10 @@ async def test_accept_challenge_lost_race_for_capture(db_session, monkeypatch):
     a, b = await _users(db_session, 1500, 1500)
     await matchmaker.join_queue(a.id, "a", 1500, 180000, 0, db=db_session)
 
-    async def lost(*names):
-        return 0  # another accepter took the challenge key
+    async def lost(*args):
+        return False  # another accepter took the challenge key (the take is a compare-and-delete since task 39.221)
 
-    monkeypatch.setattr(matchmaker.redis, "delete", lost)
+    monkeypatch.setattr(mm_module, "delete_hash_if_field_equal", lost)
     with pytest.raises(MatchmakingError) as err:
         await matchmaker.accept_challenge(a.id, b.id, None, db=db_session)
     assert err.value.code == "challenge_gone"
@@ -861,4 +861,25 @@ async def test_a_republish_landing_inside_the_drop_of_its_old_ghost_stays_listed
     monkeypatch.setattr(matchmaker.redis, "hset", real_hset)
     assert await matchmaker.redis.zrange(queue, 0, -1) == [str(player.id)]
     assert [p["user_id"] for p in await matchmaker.get_queue_players()] == [player.id]
+
+
+async def test_a_challenge_republished_between_the_read_and_the_take_is_not_taken(db_session, monkeypatch):
+    """Task 39.221 (Opus review of 39.220): join_queue's writes take no reservation. A second tab republishing between
+    accept_challenge's read of the row and its take had its new challenge deleted, and the game started on the old
+    terms. The take now deletes only the row that was read: challenge_gone, and the new challenge stays in the lobby."""
+    challenger, acceptor = await _users(db_session, 1500, 1500)
+    await matchmaker.join_queue(challenger.id, "c", 1500, *BULLET, db=db_session)
+    key = f"queue:prefs:{challenger.id}"
+    real_take = mm_module.delete_hash_if_field_equal
+
+    async def republished_first(client, name, *args):
+        await matchmaker.redis.hset(key, mapping={"base_time_ms": str(CLASSICAL[0]), "published_at": "later"})
+        return await real_take(client, name, *args)
+
+    monkeypatch.setattr(mm_module, "delete_hash_if_field_equal", republished_first)
+    with pytest.raises(MatchmakingError) as err:
+        await matchmaker.accept_challenge(challenger.id, acceptor.id, None, db=db_session)
+    assert err.value.code == "challenge_gone"
+    assert (await matchmaker.redis.hgetall(key))["published_at"] == "later"
+    assert await state_manager.get_active_game_id(acceptor.id) is None
 
