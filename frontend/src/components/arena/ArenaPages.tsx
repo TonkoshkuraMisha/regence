@@ -65,7 +65,7 @@ const SEARCH_PAUSE_KEYS: ReadonlySet<string> = new Set([
 // (CI's production stack job holds it under 5 s), a server away for longer ends the search with the error.
 export const SEARCH_PATIENCE_TICKS = 30;
 // Refresh period of the arena page (ms): the table, the clock and the status.
-const REFRESH_MS = 5000;
+export const REFRESH_MS = 5000;
 
 /** One row of the arenas list: the time control large on the left, the name with its conference under it, the time
  *  line and the player count on the right; a running arena has a brass edge. */
@@ -187,6 +187,11 @@ export function ArenaPage() {
     const [searching, setSearching] = useState(false);
     // The player paused the search on this page ("Pause" in the banner); arriving by the game's own "Pause" is fromGame.
     const [pausedHere, setPausedHere] = useState(false);
+    // Joined from this page (owner report 28.12.2026: "I joined and nobody ever paired me" - the search waited for a
+    // second press of "Play"): joining is asking to play, as on the reference site, so the search starts as soon as the
+    // arena allows it (at once in a running arena, at its start in a scheduled one while the page is open). A reload or
+    // a later visit does not start a search the player did not ask for (task 41.38).
+    const [joinedHere, setJoinedHere] = useState(false);
     const [error, setError] = useState<UiMessage | null>(null);
     const searchingRef = useRef(false);
     const [celebrating, setCelebrating] = useState(false);
@@ -234,6 +239,12 @@ export function ArenaPage() {
         navigate(location.pathname, {replace: true, state: {fromGame: true} satisfies ArenaReturnState});
         if (canSearch(arena)) setSearching(true);
     }, [autoSearch, arena, navigate, location.pathname]);
+
+    useEffect(() => {
+        if (!joinedHere || !arena || !canSearch(arena)) return;
+        setJoinedHere(false);
+        setSearching(true);
+    }, [joinedHere, arena]);
 
     useEffect(() => {
         if (!searching) return;
@@ -284,10 +295,16 @@ export function ArenaPage() {
 
     const join = () => arenasApi.join(id).then((r) => {
         if (r.arena_id && r.arena_id !== id) navigate(`/arenas/${r.arena_id}`);
-        else load();
+        else {
+            setError(null);
+            setPausedHere(false);
+            setJoinedHere(true);
+            load();
+        }
     }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     // Pausing leaves the line (the search effect's cleanup sends leave-waiting); "Play" goes on.
     const pause = () => {
+        setJoinedHere(false);
         setSearching(false);
         setPausedHere(true);
     };
