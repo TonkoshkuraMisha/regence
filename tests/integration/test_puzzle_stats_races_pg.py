@@ -28,7 +28,7 @@ async def _fill(pg, per_theme: int) -> None:
             for i in range(per_theme):
                 puzzle = Puzzle(source="test", source_id=f"{theme[:8]}{i}", fen=FEN, moves="g8h8 e5f7", rating=1500,
                                 popularity=i % 7, plays=i, stage=1 + i % 4)
-                puzzle.themes = [PuzzleTheme(theme=theme)]
+                puzzle.themes = [PuzzleTheme(theme=theme, rating=puzzle.rating)]
                 db.add(puzzle)
         await db.commit()
 
@@ -76,7 +76,7 @@ async def test_a_writer_beside_a_refresh_is_counted_or_leaves_the_stale_mark(pg)
             for i in range(start, start + 10):
                 puzzle = Puzzle(source="test", source_id=f"late{i}", fen=FEN, moves="g8h8 e5f7", rating=1500,
                                 popularity=1, plays=1, stage=1)
-                puzzle.themes = [PuzzleTheme(theme="fork")]
+                puzzle.themes = [PuzzleTheme(theme="fork", rating=puzzle.rating)]
                 db.add(puzzle)
             await puzzle_stats.mark_stale(db)
             await db.commit()

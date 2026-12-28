@@ -26,12 +26,12 @@ async def mates(db_session):
         puzzle = Puzzle(source="lichess", source_id=f"m{index}", fen=MATE_FEN, moves="a7a6 d1d8", rating=rating)
         db_session.add(puzzle)
         await db_session.flush()
-        db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme="back_rank_mate"))
+        db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme="back_rank_mate", rating=rating))
         ids.append(puzzle.id)
     other = Puzzle(source="lichess", source_id="fork1", fen=MATE_FEN, moves="a7a6 d1d8", rating=1500)
     db_session.add(other)
     await db_session.flush()
-    db_session.add(PuzzleTheme(puzzle_id=other.id, theme="fork"))
+    db_session.add(PuzzleTheme(puzzle_id=other.id, theme="fork", rating=other.rating))
     await db_session.commit()
     return {"mates": ids, "fork": other.id}
 
@@ -87,7 +87,7 @@ async def mate_in_two(db_session):
     puzzle = Puzzle(source="lichess", source_id="m2", fen=MATE2_FEN, moves=MATE2_MOVES, rating=1200)
     db_session.add(puzzle)
     await db_session.flush()
-    db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme="back_rank_mate"))
+    db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme="back_rank_mate", rating=puzzle.rating))
     await db_session.commit()
     return puzzle
 
@@ -167,7 +167,8 @@ async def test_the_nearest_puzzles_come_from_two_index_walks_not_a_sort_of_the_s
                         rating=rng.randrange(500, 2800, 25))  # many repeated ratings
         db_session.add(puzzle)
         await db_session.flush()
-        db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme="back_rank_mate" if index % 3 else "fork"))
+        db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme="back_rank_mate" if index % 3 else "fork",
+                                   rating=puzzle.rating))
     await db_session.commit()
     pool = [p for p in (await db_session.execute(select(Puzzle).join(PuzzleTheme).where(
         PuzzleTheme.theme == "back_rank_mate"))).scalars()]

@@ -60,8 +60,8 @@ async def _old_shape_with_unfilled_rows(pg) -> list[int]:
     """The column as d5f1b3a7c9e2 left it (nullable), three puzzles: one row filled, three not."""
     async with pg() as db:
         await db.execute(text("ALTER TABLE puzzle_themes ALTER COLUMN rating DROP NOT NULL"))
-        rated = [Puzzle(source="lichess", source_id=f"nn{i}", fen="8/8/8/8/8/8/8/K6k w - - 0 1", moves="a1a2", rating=1000 + 100 * i,
-                        rating_deviation=75, popularity=90, plays=100, stage=1) for i in range(3)]
+        rated = [Puzzle(source="lichess", source_id=f"nn{i}", fen="8/8/8/8/8/8/8/K6k w - - 0 1", moves="a1a2",
+                        rating=1000 + 100 * i, rating_deviation=75, popularity=90, plays=100, stage=1) for i in range(3)]
         db.add_all(rated)
         await db.flush()
         db.add(PuzzleTheme(puzzle_id=rated[0].id, theme="fork", rating=rated[0].rating))

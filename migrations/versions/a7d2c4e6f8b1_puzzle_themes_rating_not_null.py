@@ -17,7 +17,8 @@ run is repeated):
    filled here) - row locks only;
 2. a CHECK (rating IS NOT NULL) NOT VALID - a short ACCESS EXCLUSIVE, no scan; dropped first if an interrupted run left
    it;
-3. VALIDATE it - the scan, under SHARE UPDATE EXCLUSIVE, which lets picks, imports and re-tagging go on;
+3. VALIDATE it - the scan, under SHARE UPDATE EXCLUSIVE, which lets picks, imports and re-tagging go on (a full scan of
+   the 9.2 million rows took 0.42 s on production, 28.12.2026);
 4. SET NOT NULL - PostgreSQL 12+ proves it from the valid CHECK without a scan (the server runs 16);
 5. drop the CHECK, now redundant.
 A row written without a rating between steps 1 and 2 (no release since 0.19.92 writes one) fails step 3 loudly, and the

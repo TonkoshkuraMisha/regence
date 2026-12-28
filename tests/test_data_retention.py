@@ -106,7 +106,7 @@ async def test_year_old_attempts_go_and_the_players_numbers_stay(db_session, tes
         puzzle = Puzzle(source="lichess", source_id=f"r{index}", fen="8/8/8/8/8/8/8/K6k w - - 0 1", moves="a1a2", rating=1500)
         db_session.add(puzzle)
         await db_session.flush()
-        db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme=theme))
+        db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme=theme, rating=puzzle.rating))
         ids[theme] = puzzle.id
     # Player 1: a failure long ago, then clean solves across the line - the streak runs into the folded attempts.
     # Player 2: a clean old run, broken by a recent failure - the streak is 0 before and after.

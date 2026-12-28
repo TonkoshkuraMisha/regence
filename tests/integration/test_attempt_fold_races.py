@@ -34,7 +34,7 @@ async def test_two_folds_at_once_count_each_attempt_once(pg):
         puzzle = Puzzle(source="lichess", source_id="fold1", fen="8/8/8/8/8/8/8/K6k w - - 0 1", moves="a1a2", rating=1500)
         db.add_all([user, puzzle])
         await db.flush()
-        db.add(PuzzleTheme(puzzle_id=puzzle.id, theme="fork"))
+        db.add(PuzzleTheme(puzzle_id=puzzle.id, theme="fork", rating=puzzle.rating))
         old = now - timedelta(days=data_retention.ATTEMPT_DAYS + 5)
         db.add_all(
             [
