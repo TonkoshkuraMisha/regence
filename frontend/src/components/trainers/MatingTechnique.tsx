@@ -10,7 +10,8 @@
 // counter is shown, and a note where a game could be claimed drawn, so the wins longer than 50 moves can be played to
 // the end. A solved class is the lesson "endgame-mating-<class>" (progressId), like the Learn trainer's exercises; each
 // section's bar counts its solved classes. The list is a menu page (Trainers, navGroups.ts); a class page goes back to
-// it through the shared back bar (BackBar).
+// it through the shared back link (BackLink in the board's left column, as the main board hides the bar).
+// Layout: the exercise is played on the main board (EndgamePlay, board/MainBoardLayout.tsx, task 48.40).
 
 import {useEffect, useState} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router-dom';
@@ -24,6 +25,7 @@ import {EndgamePlay, progressId, taskText} from '../learn/EndgameTrainer';
 import {exerciseOf, MATING_CLASS_NAMES, MATING_CLASSES, MATING_GROUPS, pickPosition, remember} from '../../content/matingTechnique';
 import type {MatingClass} from '../../content/matingTechnique';
 import {Badge, buttonClasses, CardGrid, Glyph, Page, PageHeader, PositionCard, ProgressBar, Section} from '../ui';
+import {BackLink} from '../nav/BackBar';
 
 /** Where the trainer remembers the chosen computer level. */
 const LEVEL_KEY = 'regence.mating.level';
@@ -146,13 +148,16 @@ export function MatingTrainerPage() {
         }
     };
     return (
-        <div className="w-full max-w-5xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="mating-trainer">
-            <div>
-                <h1 className="text-2xl font-bold text-amber-200">{MATING_CLASS_NAMES[cls.id][language]}</h1>
-                <p className="text-boxwood/85" data-testid="endgame-goal">{taskText(t, exercise)}</p>
-                <p className="text-xs text-boxwood/70" data-testid="mating-setup">{t('mating.setup', {n: index + 1, total: cls.positions.length})}</p>
-            </div>
+        <div className="contents" data-testid="mating-trainer">
             <EndgamePlay key={`${cls.id}-${index}`} exercise={exercise} ignoreFifty levelKey={LEVEL_KEY} defaultLevel="club" onSolved={solved}
+                         column={(
+                             <div className="flex flex-col gap-1 text-boxwood-light">
+                                 <BackLink/>
+                                 <h1 className="text-2xl font-bold text-amber-200">{MATING_CLASS_NAMES[cls.id][language]}</h1>
+                                 <p className="text-boxwood/85" data-testid="endgame-goal">{taskText(t, exercise)}</p>
+                                 <p className="text-xs text-boxwood/70" data-testid="mating-setup">{t('mating.setup', {n: index + 1, total: cls.positions.length})}</p>
+                             </div>
+                         )}
                          actions={(
                              <button type="button" onClick={newSetup} data-testid="mating-new-setup"
                                      className={buttonClasses('secondary', 'md', 'self-start')}>

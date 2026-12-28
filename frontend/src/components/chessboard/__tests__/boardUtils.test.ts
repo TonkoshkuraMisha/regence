@@ -4,7 +4,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
-    getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
+    getMaxViewportBoardSize, boardWidthRoomPx, MIN_BOARD_SIZE, pairHalfMoves,
     STANDARD_START_FEN, validateFen, finishedPositionResult, isPromotionMove, boardAxes, moveTargets, FILES, RANKS, isDarkSquare, takeBackPosition, tryMove, turnColor, otherColor, colorLetter, letterColor, winFor, drawnBoardPx,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
@@ -167,6 +167,16 @@ describe('getMaxViewportBoardSize — the board takes the window height left aft
         expect(getMaxViewportBoardSize()).toBe(706 - BOARD_WIDE_VERTICAL_CHROME_PX);
         // A square is at least 79 px there (99 physical; 58 before 29.11, smaller than lichess 59 and chess.com 67).
         expect((getMaxViewportBoardSize() - 2 * BOARD_FRAME_PX) / 8).toBeGreaterThanOrEqual(79);
+    });
+
+    it('the board row\'s width: the window less the side columns (wider ones from 1536 px), narrower less the margins', () => {
+        // Something beside the board (the game viewer's evaluation bar) takes its room out of this (useMainBoardSide).
+        windowOf(1366, 768);
+        expect(boardWidthRoomPx()).toBe(1366 - 850);
+        windowOf(1600, 900);
+        expect(boardWidthRoomPx()).toBe(1600 - 930);
+        windowOf(768, 1024);
+        expect(boardWidthRoomPx()).toBe(768 - 24);
     });
 
     it('a narrow window keeps the height of the bars above and below the board', () => {

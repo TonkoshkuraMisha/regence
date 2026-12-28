@@ -43,6 +43,8 @@ from src/api/websockets.py.
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import random
@@ -50,7 +52,7 @@ import secrets
 import string
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -60,15 +62,16 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db.redis import delete_if_equal, hset_if_absent
+from src.db.redis import delete_hash_if_field_equal, delete_if_equal, hset_if_absent, pexpire_if_equal
 from src.db.session import AsyncSessionLocal, end_reads
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
-from src.services import account_state, contact_rules, drain, lag_probe, player_marks
+from src.services import account_state, contact_rules, drain, kid_mode, lag_probe, player_marks
 from src.services.game_engine import game_variant, starting_side
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
@@ -188,6 +191,31 @@ def _prefs_rated(prefs: JsonObject) -> bool:
     return str(prefs.get("rated", "1")) != "0"
 
 
+def _prefs_queue(prefs: JsonObject) -> str:
+    """
+    The queue a challenge belongs to by its own parameters (queue:prefs:{id}). An entry found in another queue is a ghost
+    (task 39.220): two tabs publishing different challenges at the same moment interleave join_queue's separate writes,
+    and the player stays listed in the first tab's queue with the second tab's parameters.
+    """
+    return _queue_name(int(prefs.get("base_time_ms", 180000)), int(prefs.get("increment_ms", 0)), _prefs_rated(prefs))
+
+
+# Hex characters of a lobby challenge ticket (task 39.214a): 96 bits, not guessable, short in a URL.
+TICKET_CHARS = 24
+
+
+def challenge_ticket(user_id: int, published_at: str) -> str:
+    """
+    The opaque handle of one lobby challenge (task 39.214a, external review of 27.12): an HMAC of the challenger and the
+    challenge's publication time under SECRET_KEY. A hidden child's lobby row carries it instead of the user id, so a
+    stranger can accept the challenge (the openness rule) without a number that follows the child from challenge to
+    challenge: every new challenge has a new publication time and so a new ticket; a challenge put back after a failed
+    start keeps its row and its ticket.
+    """
+    message = f"lobby-challenge:{int(user_id)}:{published_at}".encode()
+    return hmac.new(settings.SECRET_KEY.encode(), message, hashlib.sha256).hexdigest()[:TICKET_CHARS]
+
+
 def add_lobby_stakes(rows: list[JsonObject], viewer: User) -> list[JsonObject]:
     """
     The lobby's challenges with what accepting each would give the viewer (task 53.13): a row gets "stakes", the
@@ -202,7 +230,7 @@ def add_lobby_stakes(rows: list[JsonObject], viewer: User) -> list[JsonObject]:
     publishing gets a casual game (the follow-up is recorded under task 53.13 in ToDo.md).
     """
     for row in rows:
-        if row.get("rating") is None or row.get("hidden") or row["user_id"] == viewer.id:
+        if row.get("rating") is None or row.get("hidden") or row.get("user_id") == viewer.id:
             continue
         if not rated_game(bool(row.get("rated")), viewer):
             continue
@@ -309,6 +337,11 @@ class Matchmaker:
         found = await session.scalar(select(User.id).where(User.id == int(user_id), *account_state.open_account()))
         return found is not None
 
+    async def _author_open(self, user_id: int, db: AsyncSession | None) -> bool:
+        """Whether the account is open, read in the caller's session (or a short own one) - after a refused start."""
+        async with self._session(db) as session:
+            return await self._account_open(session, user_id)
+
     async def busy_ids(self, session: AsyncSession, *user_ids: int) -> set[int]:
         """
         The players among user_ids a live game holds now - the Redis current-game key (game_state.py) or a live slot
@@ -369,16 +402,24 @@ class Matchmaker:
         return token
 
     @asynccontextmanager
-    async def holding(self, user_id: int) -> AsyncIterator[None]:
+    async def holding(self, user_id: int) -> AsyncIterator[Callable[[], Awaitable[bool]]]:
         """
         Holds the player's start reservation for a change no game may start during (task 39.214: closing the account).
         A reserved start in progress refuses it with players_busy; while it is held, every start that reserves (the
-        lobby, invites, rematches, arena "Play") refuses with players_busy. Round starts (prepare_round_game) take no
-        reservation yet - task 39.218.
+        lobby, invites, rematches, arena "Play") refuses with players_busy. Yields still_held(): whether the reservation
+        is still this holder's - it lapses after RESERVATION_TTL_MS, and a start may have reserved since, so a holder
+        slower than that checks before it commits (task 39.218). The check renews the reservation in the same step
+        (compare and PEXPIRE), so it cannot lapse between a True answer and the holder's commit. The starts without a
+        reservation (rounds, correspondence, simuls) meet the closing on the account lock instead
+        (account_state.lock_open_accounts).
         """
         token = await self._reserve_players(user_id)
+
+        async def still_held() -> bool:
+            return await pexpire_if_equal(self.redis, _reserve_key(user_id), token, RESERVATION_TTL_MS)
+
         try:
-            yield
+            yield still_held
         finally:
             await self._release_players(token, user_id)
 
@@ -462,10 +503,9 @@ class Matchmaker:
             raise MatchmakingError("self_in_game")
         await self.leave_queue(uid)
         await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
-        # The challenge first, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that
-        # lands between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
-        await self.redis.zadd(queue_name, {str(uid): rating})
-        await self.redis.sadd("active_queues", queue_name)
+        # The row first, then the queue entry (Opus review of 39.220): the leader's prune drops an entry whose row is
+        # missing or names another queue under WATCH on that row, so it never sees this entry before its row - a drop
+        # that read the old or no row either aborts on this write or ran before the entry existed.
         await self.redis.hset(f"queue:prefs:{uid}", mapping={
             "user_id": str(uid),
             "username": str(username),
@@ -479,6 +519,10 @@ class Matchmaker:
             # When the challenge was published: its rating window widens with the wait (task 35.14).
             "published_at": str(self.clock()),
         })
+        # The challenge, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that lands
+        # between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
+        await self.redis.zadd(queue_name, {str(uid): rating})
+        await self.redis.sadd("active_queues", queue_name)
         # A cancel that came between the mark's delete and these writes (the HTTP fallback while the socket joins) found
         # no challenge to take down; its mark says so - the challenge just published goes (task 39.206).
         if await self.redis.exists(_withdrawn_key(uid)):
@@ -531,7 +575,9 @@ class Matchmaker:
         waiting = [int(cand_raw) for cand_raw in await self.redis.zrange(queue_name, 0, -1)]
         skip = {uid} | (refused or set())
         for cand_id, prefs in (await self._challenges_of(cand for cand in waiting if cand not in skip)).items():
-            if not prefs:
+            # No challenge, or a ghost whose parameters name another queue (task 39.220): its game would have the other
+            # time control, which this player did not ask for.
+            if not prefs or _prefs_queue(prefs) != queue_name:
                 continue
             cand_rating = int(prefs.get("rating", 0))
             if _ratings_compatible(rating, window, cand_rating, self._waiting_window(prefs)):
@@ -546,7 +592,8 @@ class Matchmaker:
             if cancelled is not None and await cancelled():
                 return None
             try:
-                matched_game_id = await self.accept_challenge(cand_id, uid, manager, self._state_manager, db=db)
+                matched_game_id = await self.accept_challenge(cand_id, uid, manager, self._state_manager, db=db,
+                                                              queue_name=queue_name)
             except MatchmakingError as err:
                 if err.code == "self_in_game":
                     raise
@@ -560,7 +607,8 @@ class Matchmaker:
     async def prune_absent_challengers(self, is_online: Callable[[int], Awaitable[bool]]) -> list[int]:
         """
         Takes down the lobby challenges of players with no live connection anywhere (task 43.13, P2-02), and queue
-        entries left without a challenge row (_drop_entries_without_settings, task 39.206; not in the returned list): a
+        entries left without a challenge row or with another queue's row (_drop_entries_without_settings, tasks 39.206
+        and 39.220; not in the returned list): a
         challenge is removed when its player's last socket closes, but a worker that crashed ran no cleanup, and its
         players' challenges stayed in the lobby for good - an acceptor got a game against nobody. Run by the leader's pass
         (game_state._maybe_reconcile); presence goes stale PRESENCE_STALE_MS after a crash. Returns the removed players.
@@ -579,11 +627,13 @@ class Matchmaker:
     async def _drop_entries_without_settings(self) -> None:
         """
         Queue entries with no challenge row (task 39.206): a worker that died between join_queue's writes left a queue
-        entry that the lobby skips and nothing removed. join_queue writes the entry before the row, so an entry without
-        one is only dropped when the previous pass saw it without one too - a publication in progress has finished by
-        then (passes are RECONCILE_INTERVAL_MS apart). Sightings older than SIGHTING_MAX_AGE_S are forgotten (task
-        39.217): a process that lost the leader's pass and won it back hours later must not take its old sightings for
-        the previous pass, or an entry being published right now would be dropped.
+        entry that the lobby skips and nothing removed. Also ghosts, entries whose row names another queue (task 39.220:
+        two tabs publishing at once). Such an entry is only dropped when the previous pass saw it so too - a publication
+        or a leave in progress has finished by then (passes are RECONCILE_INTERVAL_MS apart). The drop itself re-reads
+        the row under WATCH, and join_queue writes the row before the entry, so a join publishing meanwhile either
+        aborts the drop with its row or adds its entry after the drop. Sightings older than SIGHTING_MAX_AGE_S are
+        forgotten (task 39.217): a process that lost the leader's pass and won it back hours later must not take its old
+        sightings for the previous pass, or an entry being published right now would be dropped.
         """
         now = self.clock()
         if now - self._sightings_at > SIGHTING_MAX_AGE_S:
@@ -593,13 +643,35 @@ class Matchmaker:
         for queue_name in await self.redis.smembers("active_queues"):
             members = [int(raw) for raw in await self.redis.zrange(queue_name, 0, -1)]
             for uid, prefs in (await self._challenges_of(members)).items():
-                if not prefs:
+                if not prefs or _prefs_queue(prefs) != queue_name:
                     seen_now.add((queue_name, uid))
         for queue_name, uid in seen_now & self._entries_without_settings:
-            if not await self.redis.exists(f"queue:prefs:{uid}"):
-                await self.redis.zrem(queue_name, str(uid))
-                logger.info("Queue entry without a challenge removed: user %s in %s", uid, queue_name)
+            await self._drop_stray_entry(queue_name, uid)
         self._entries_without_settings = seen_now - self._entries_without_settings
+
+    async def _drop_stray_entry(self, queue_name: str, uid: int) -> None:
+        """
+        Removes a player's entry from a queue when their challenge row is still missing or still names another queue,
+        atomically: WATCH on the row, so a join_queue that deletes or rewrites it between the read and the removal aborts
+        the removal. A join's entry comes after its row, so an entry added after the read is never the one removed.
+        """
+        prefs_key = f"queue:prefs:{uid}"
+        async with self.redis.pipeline(transaction=True) as pipe:
+            await pipe.watch(prefs_key)
+            prefs = await pipe.hgetall(prefs_key)
+            if prefs and _prefs_queue(prefs) == queue_name:
+                await pipe.unwatch()
+                return
+            pipe.multi()
+            pipe.zrem(queue_name, str(uid))
+            try:
+                await pipe.execute()
+            except WatchError:
+                logger.debug("Challenge of user %s changed while its stray entry in %s was dropped; kept", uid,
+                             queue_name)
+                return
+        logger.info("Stray queue entry removed: user %s in %s (%s)", uid, queue_name,
+                    "another queue's challenge" if prefs else "no challenge")
 
     async def withdraw(self, user_id: int) -> None:
         """The player cancels their own challenge (the lobby's "Cancel"): remembered for WITHDRAWN_TTL_S, then left."""
@@ -629,7 +701,7 @@ class Matchmaker:
                 if not prefs or not _prefs_rated(prefs):
                     await pipe.unwatch()
                     return False
-                queue_name = _queue_name(prefs.get("base_time_ms", 180000), prefs.get("increment_ms", 0), True)
+                queue_name = _prefs_queue(prefs)
                 pipe.multi()
                 pipe.zrem(queue_name, str(uid))
                 pipe.delete(key)
@@ -664,9 +736,7 @@ class Matchmaker:
         uid = int(user_id)
         prefs = await self.redis.hgetall(f"queue:prefs:{uid}")
         if prefs:
-            queue_name = _queue_name(
-                prefs.get("base_time_ms", 180000), prefs.get("increment_ms", 0), _prefs_rated(prefs),
-            )
+            queue_name = _prefs_queue(prefs)
             await self.redis.zrem(queue_name, str(uid))
             await self.redis.delete(f"queue:prefs:{uid}")
             await self._prune_queue(queue_name)
@@ -715,7 +785,8 @@ class Matchmaker:
         """
         Returns the list of all active challenges in the lobby (one per player): walks the queues from ``active_queues``
         and reads the challenge parameters from ``queue:prefs:{user_id}``; a queue entry without parameters is skipped.
-        Each row carries the time-control ``category`` (``classify_time_control``) for the lobby filter.
+        Each row carries the time-control ``category`` (``classify_time_control``) for the lobby filter and the
+        challenge's ``ticket`` (``challenge_ticket``), the handle the lobby accepts it by (task 39.214a).
         """
         players = []
         seen: set[int] = set()
@@ -732,6 +803,7 @@ class Matchmaker:
                     increment_ms = int(prefs.get("increment_ms", 0))
                     players.append({
                         "user_id": int(prefs.get("user_id", uid)),
+                        "ticket": challenge_ticket(uid, str(prefs.get("published_at", ""))),
                         "username": prefs.get("username", ""),
                         "rating": int(prefs.get("rating", 1200)),
                         "min_rating": int(prefs.get("min_rating", 0)),
@@ -745,6 +817,49 @@ class Matchmaker:
                         "provisional": prefs.get("provisional") == "1",
                     })
         return players
+
+    async def accept_ticket(
+            self,
+            ticket: str,
+            acceptor_id: int,
+            connection_manager: ConnectionManager | None,
+            state_manager: GameStateManager | None = None,
+            db: AsyncSession | None = None,
+    ) -> int:
+        """
+        Accepts the lobby challenge a ticket names (task 39.214a): the challenger is found among the open challenges by
+        their tickets (a lobby of hundreds - one HMAC each), then accept_challenge checks the ticket again under the
+        reservations. No such challenge - challenge_gone, as for a challenge taken meanwhile.
+        """
+        for row in await self.get_queue_players():
+            if constant_time.same(str(row["ticket"]), ticket):
+                challenger = int(row["user_id"])
+                async with self._session(db) as session:
+                    hidden = challenger in await kid_mode.hidden_kids(session, int(acceptor_id), [challenger])
+                return await self.accept_challenge(
+                    challenger_id=challenger, acceptor_id=acceptor_id, connection_manager=connection_manager,
+                    state_manager=state_manager, db=db, ticket=ticket, conceal_window=hidden)
+        raise MatchmakingError("challenge_gone")
+
+    async def accept_by_id(
+            self,
+            challenger_id: int,
+            acceptor_id: int,
+            connection_manager: ConnectionManager | None,
+            state_manager: GameStateManager | None = None,
+            db: AsyncSession | None = None,
+    ) -> int:
+        """
+        The lobby's old way to accept, by the challenger's user id (clients loaded before task 39.214a). A child hidden
+        from the acceptor is challenge_gone before anything else is read (review of 39.214a): every other answer - a
+        range refusal, a busy player, a started game - would tell a stranger walking user ids that this id has an open
+        challenge, and link the anonymous lobby row to a stable number again. Such a challenge is accepted by its ticket.
+        """
+        async with self._session(db) as session:
+            if int(challenger_id) in await kid_mode.hidden_kids(session, int(acceptor_id), [int(challenger_id)]):
+                raise MatchmakingError("challenge_gone")
+        return await self.accept_challenge(challenger_id=challenger_id, acceptor_id=acceptor_id,
+                                           connection_manager=connection_manager, state_manager=state_manager, db=db)
 
     # ------------------------------------------------------------------ game start
 
@@ -990,7 +1105,7 @@ class Matchmaker:
 
     async def prepare_round_game(
             self, session: AsyncSession, white_id: int, black_id: int, base_time_ms: int, increment_ms: int,
-            record: Callable[[AsyncSession, int], None],
+            record: Callable[[AsyncSession, int], None], open_players: Collection[int],
     ) -> JsonObject:
         """
         One game of an arena round (task 42.2), written inside the caller's transaction: the game row, both live slots and
@@ -1000,12 +1115,17 @@ class Matchmaker:
         first pair, a parallel advance saw no game of the new round and opened the next one, and a later pair's failure
         rolled back the first pair's arena row while its game was already being played.
         MatchmakingError - this pair cannot start (a player busy, absent, the server draining); only its savepoint is
-        rolled back, the rest of the round stays.
+        rolled back, the rest of the round stays. open_players - the round's players the caller read open under their shared
+        account locks (account_state.lock_open_accounts, once for the whole round; task 39.218): a closing that
+        committed before is refused here as player_not_found, one still running waits for the round's commit and then
+        meets the game as account_in_game.
         """
         await drain.ensure_accepting_games()
         white_id, black_id = int(white_id), int(black_id)
         if white_id == black_id:
             raise MatchmakingError("self_play")
+        if white_id not in open_players or black_id not in open_players:
+            raise MatchmakingError("player_not_found")
         base_ms, inc_ms = validate_time_control(base_time_ms, increment_ms)
         for uid in (white_id, black_id):
             await self._ensure_not_in_game(uid, is_self=True)
@@ -1095,11 +1215,20 @@ class Matchmaker:
             connection_manager: ConnectionManager | None,
             state_manager: GameStateManager | None = None,
             db: AsyncSession | None = None,
+            ticket: str | None = None,
+            conceal_window: bool = False,
+            queue_name: str | None = None,
     ) -> int:
         """
         Atomic acceptance of a challenge from the lobby: busy and rating range checks, capture of the
         challenge, creating the game and notifying both players. Returns game_id or raises
-        MatchmakingError.
+        MatchmakingError. ticket - the challenge the acceptor saw (task 39.214a): read under the reservations, a
+        challenge the player has replaced since then is challenge_gone, never a game on terms the acceptor did not see.
+        conceal_window - the challenger is a child hidden from the acceptor: a rating refusal names no range (the range
+        would give the child's rating away; the lobby masks min_rating and max_rating for the same reason).
+        queue_name - the queue an automatic match found the challenge in (join_queue): read under the reservations, a
+        challenge whose parameters now name another queue is challenge_gone (task 39.220), never a game on a time control
+        the acceptor did not ask for.
 
         The challenge range is checked against the accepting player's fresh rating from the DB -- in the challenge's time
         control category.
@@ -1119,6 +1248,11 @@ class Matchmaker:
             prefs_key = f"queue:prefs:{c_id}"
             prefs = await self.redis.hgetall(prefs_key)
             if not prefs:
+                raise MatchmakingError("challenge_gone")
+            if ticket is not None and not constant_time.same(
+                    challenge_ticket(c_id, str(prefs.get("published_at", ""))), ticket):
+                raise MatchmakingError("challenge_gone")
+            if queue_name is not None and _prefs_queue(prefs) != queue_name:
                 raise MatchmakingError("challenge_gone")
 
             if await self._state_manager.get_active_game_id(c_id) is not None:
@@ -1144,10 +1278,17 @@ class Matchmaker:
                     raise MatchmakingError("challenge_gone")
                 lo, hi = self._waiting_window(prefs)
                 if not lo <= acceptor_rating <= hi:
+                    if conceal_window:
+                        raise MatchmakingError("rating_outside_challenge")
                     raise MatchmakingError("rating_out_of_range", rating=acceptor_rating, min=lo, max=hi)
 
-                # Capturing the challenge: only one of the competing accepters can delete the key.
-                if not await self.redis.delete(prefs_key):
+                # Capturing the challenge: only one of the competing accepters can delete the key, and only the row read
+                # above (task 39.221): join_queue's writes take no reservation, so a challenge the player published from
+                # another tab since that read is challenge_gone - never deleted in place of the one this game is built on.
+                # Also a republish on the same terms (the socket and the HTTP join of one click, audit 39.85): a safe
+                # refusal, as for a ticket, and the auto-match's second look reaches the new row.
+                if not await delete_hash_if_field_equal(self.redis, prefs_key, "published_at",
+                                                        str(prefs.get("published_at", ""))):
                     raise MatchmakingError("challenge_gone")
                 # Read again after the take (review of #858): a deletion committed between the first read and the take is
                 # seen here. The challenge is not put back - the account is closing - and the reservation is released.
@@ -1208,8 +1349,7 @@ class Matchmaker:
             row = {"user_id": str(c_id), **{k: str(v) for k, v in prefs.items()}}
             if not await hset_if_absent(self.redis, f"queue:prefs:{c_id}", row):
                 return
-            base_ms, inc_ms = int(prefs.get("base_time_ms", 180000)), int(prefs.get("increment_ms", 0))
-            queue_name = _queue_name(base_ms, inc_ms, _prefs_rated(prefs))
+            queue_name = _prefs_queue(prefs)
             await self.redis.zadd(queue_name, {str(c_id): int(prefs.get("rating", 0))})
             await self.redis.sadd("active_queues", queue_name)
             # Write, then read (task 52.2): a cancel that landed after the check above found no row to remove, but its
@@ -1493,10 +1633,9 @@ class Matchmaker:
             raise MatchmakingError("invite_invalid")
         async with self._session(db) as session:
             # An author who closed the account takes the link with them (task 42.11): it is not put back for anyone.
-            author_open = await session.scalar(select(User.id).where(
-                User.id == accepted["creator_id"], *account_state.open_account()))
+            author_open = await self._account_open(session, accepted["creator_id"])
             closed: str | None
-            if author_open is None:
+            if not author_open:
                 closed = None
             elif accepted["addressed"]:
                 creator = await self._fresh_user(session, accepted["creator_id"])
@@ -1506,7 +1645,7 @@ class Matchmaker:
             else:
                 closed = await contact_rules.block_refusal(session, int(acceptor_id), accepted["creator_id"],
                                                            "challenge_closed")
-        if author_open is None:
+        if not author_open:
             raise MatchmakingError("invite_invalid")
         if closed is not None:
             # The link stays: a block (task 35.14) or the kid rule (task 51.5) closes it only between these two players, and
@@ -1521,7 +1660,17 @@ class Matchmaker:
                 connection_manager=connection_manager, db=db, initiator_id=acceptor_id,
                 is_rated=accepted["rated"], odds=accepted["odds"],
             )
-        except MatchmakingError:
+        except MatchmakingError as refused:
+            # The author closed the account while the start ran (task 39.218): the link goes with them, as above. A
+            # failure of that read itself keeps the link (nothing was created), as any refusal does.
+            author_gone = False
+            if refused.code == "player_not_found":
+                try:
+                    author_gone = not await self._author_open(accepted["creator_id"], db)
+                except Exception:
+                    logger.exception("Invite %s: the author's account could not be read after a refused start", code)
+            if author_gone:
+                raise MatchmakingError("invite_invalid") from refused
             await self._put_back_invite(code, accepted["_raw"])     # a refusal: nothing was created
             raise
         except BaseException:

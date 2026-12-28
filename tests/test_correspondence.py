@@ -376,3 +376,25 @@ def test_overdue_rule():
     assert correspondence_rules.overdue(now - dt.timedelta(seconds=1), now)
     assert not correspondence_rules.overdue(now, now) and not correspondence_rules.overdue(None, now)
     assert not correspondence_rules.overdue(now + dt.timedelta(days=1), now)
+
+
+async def test_an_acceptor_whose_account_closed_starts_no_game(db_session, test_user_1, test_user_2):
+    """Task 39.218: accept read only the author open - an acceptor whose closing committed while the request ran (the
+    token was still valid when it arrived) got a game against their closed account. Both accounts are read open again
+    under the players' row locks: no game, and the challenge waits for someone else."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import func, select
+
+    from src.core.errors import DomainError
+    from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame
+
+    challenge = await correspondence.create_challenge(db_session, test_user_1, opponent=None, days=3, color="white")
+    test_user_2.deletion_requested_at = datetime.now(UTC)
+    await db_session.commit()
+    with pytest.raises(DomainError) as refused:
+        await correspondence.accept(db_session, test_user_2, challenge["id"])
+    assert refused.value.code == "challenge_gone"
+    await db_session.rollback()
+    assert await db_session.scalar(select(func.count()).select_from(CorrespondenceGame)) == 0
+    assert await db_session.get(CorrespondenceChallenge, challenge["id"]) is not None

@@ -4,11 +4,13 @@
 // is free - the position can be played out (usePositionExplorer). ChecksGame - "Checks and
 // captures": mark on the board all checks and captures for both sides (the "from" square, the "to" square), then "Done".
 // Data: classic games (content/classics) and pure rules trainers/calculation.ts (no network). Launched from TrainersPage.tsx; these trainers have no levels.
+// Layout: each quiz is played on the main board (board/MainBoardLayout.tsx, task 48.40).
 
 import {useMemo, useState} from 'react';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
 import type {ClassicGame} from '../../content/classics';
@@ -150,39 +152,49 @@ export function QuizGame({kind, seed, onFinish}: Omit<TrainerGameProps, 'level'>
     const label = (l: string) => (l.startsWith('trainers.') ? t(l as MessageKey) : l);
 
     return (
-        <div className="flex flex-col gap-3" data-testid={`quiz-${kind}`}>
-            <div className="flex flex-wrap items-baseline gap-3">
-                <span className="font-bold text-amber-200">{t('trainers.calc.question', {n: index + 1, total: QUIZ_ROUNDS})}</span>
-                <span className="text-sm" data-testid="quiz-score">{t('trainers.coord.score', {score: score.correct, mistakes: score.wrong})}</span>
-            </div>
-            <ReservedSlot lines={2.5}>
-                <p className="text-lg" data-testid="quiz-prompt">{t(quiz.prompt, quiz.params)}</p>
-            </ReservedSlot>
-            <div className="w-full max-w-[420px]">
-                <PuzzleBoard fen={explorer.fen ?? quiz.fen} orientation={quiz.orientation} interactive={explorer.active}
+        <MainBoardLayout
+            testId={`quiz-${kind}`}
+            orientation={quiz.orientation}
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={explorer.fen ?? quiz.fen} orientation={quiz.orientation} interactive={explorer.active}
                              onMove={(uci) => explorer.play(uci)} lastMove={explorer.lastMove}
                              highlights={explorer.plies ? [] : quiz.highlights} sound={explorer.active}/>
-            </div>
-            <ExplorerControls explorer={explorer}/>
-            <div className="flex flex-wrap gap-2">
-                {quiz.options.map((o) => {
-                    const tone = !picked ? 'bg-black/40 border-amber-800/60 hover:border-amber-400'
-                        : o.id === quiz.answer ? 'bg-emerald-800 border-emerald-400' : o.id === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
-                    return (
-                        <button key={o.id} type="button" onClick={() => answer(o.id)} data-testid={`quiz-option-${o.id}`}
-                                className={`px-4 py-2 rounded-lg border font-bold ${tone}`}>
-                            <AnswerMark verdict={verdictOf(o.id, quiz.answer, picked)}/>{label(o.label)}
-                        </button>
-                    );
-                })}
-            </div>
-            {picked && quiz.explain && <p className="text-sm text-boxwood/85" data-testid="quiz-explain">{t(quiz.explain.key, quiz.explain.params)}</p>}
-            {picked && (
-                <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg', 'self-start')}>
-                    {t(index + 1 >= QUIZ_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
-                </button>
             )}
-        </div>
+            left={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <div className="flex flex-wrap items-baseline gap-3">
+                        <span className="font-bold text-amber-200">{t('trainers.calc.question', {n: index + 1, total: QUIZ_ROUNDS})}</span>
+                        <span className="text-sm" data-testid="quiz-score">{t('trainers.coord.score', {score: score.correct, mistakes: score.wrong})}</span>
+                    </div>
+                    <ReservedSlot lines={2.5}>
+                        <p className="text-lg" data-testid="quiz-prompt">{t(quiz.prompt, quiz.params)}</p>
+                    </ReservedSlot>
+                </div>
+            )}
+            right={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <ExplorerControls explorer={explorer}/>
+                    <div className="flex flex-wrap gap-2">
+                        {quiz.options.map((o) => {
+                            const tone = !picked ? 'bg-black/40 border-amber-800/60 hover:border-amber-400'
+                                : o.id === quiz.answer ? 'bg-emerald-800 border-emerald-400' : o.id === picked ? 'bg-rose-900 border-rose-500' : 'bg-black/30 border-transparent opacity-60';
+                            return (
+                                <button key={o.id} type="button" onClick={() => answer(o.id)} data-testid={`quiz-option-${o.id}`}
+                                        className={`px-4 py-2 rounded-lg border font-bold ${tone}`}>
+                                    <AnswerMark verdict={verdictOf(o.id, quiz.answer, picked)}/>{label(o.label)}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {picked && quiz.explain && <p className="text-sm text-boxwood/85" data-testid="quiz-explain">{t(quiz.explain.key, quiz.explain.params)}</p>}
+                    {picked && (
+                        <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg', 'self-start')}>
+                            {t(index + 1 >= QUIZ_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
+                        </button>
+                    )}
+                </div>
+            )}
+        />
     );
 }
 
@@ -240,25 +252,35 @@ export function ChecksGame({seed, onFinish}: Omit<TrainerGameProps, 'level'>) {
         : marked.map((m) => ({...uciSquares(m), color: 'blue' as const}));
 
     return (
-        <div className="flex flex-col gap-3" data-testid="checks-game">
-            <span className="font-bold text-amber-200">{t('trainers.memory.round', {n: round + 1, total: CHECKS_ROUNDS})}</span>
-            <p className="text-sm">{t('trainers.calc.checksHint')}</p>
-            <div className="w-full max-w-[460px]">
-                <PuzzleBoard fen={fen} orientation="white" interactive onMove={() => undefined} onSquare={onSquare} arrows={arrows}
+        <MainBoardLayout
+            testId="checks-game"
+            orientation="white"
+            board={(sidePx) => (
+                <PuzzleBoard sidePx={sidePx} fen={fen} orientation="white" interactive onMove={() => undefined} onSquare={onSquare} arrows={arrows}
                              highlights={from ? [from] : []} sound={false}/>
-            </div>
-            {review ? (
-                <>
-                    <p data-testid="checks-review">{t('trainers.calc.checksReview', {found: review.found.length, missed: review.missed.length, wrong: review.wrong.length})}</p>
-                    <button type="button" onClick={next} data-testid="checks-next" className={buttonClasses('primary', 'lg', 'self-start')}>
-                        {t(round + 1 >= CHECKS_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
-                    </button>
-                </>
-            ) : (
-                <button type="button" onClick={done} data-testid="checks-done" className={buttonClasses('primary', 'lg', 'self-start')}>
-                    {t('trainers.calc.done', {n: marked.length})}
-                </button>
             )}
-        </div>
+            left={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    <span className="font-bold text-amber-200">{t('trainers.memory.round', {n: round + 1, total: CHECKS_ROUNDS})}</span>
+                    <p className="text-sm">{t('trainers.calc.checksHint')}</p>
+                </div>
+            )}
+            right={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    {review ? (
+                        <>
+                            <p data-testid="checks-review">{t('trainers.calc.checksReview', {found: review.found.length, missed: review.missed.length, wrong: review.wrong.length})}</p>
+                            <button type="button" onClick={next} data-testid="checks-next" className={buttonClasses('primary', 'lg', 'self-start')}>
+                                {t(round + 1 >= CHECKS_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
+                            </button>
+                        </>
+                    ) : (
+                        <button type="button" onClick={done} data-testid="checks-done" className={buttonClasses('primary', 'lg', 'self-start')}>
+                            {t('trainers.calc.done', {n: marked.length})}
+                        </button>
+                    )}
+                </div>
+            )}
+        />
     );
 }

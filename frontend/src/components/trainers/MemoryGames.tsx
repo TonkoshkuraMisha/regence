@@ -5,12 +5,16 @@
 // * RecallGame - "Remember the game": the game moves are played back, then they must be repeated; three misses on a move - the move
 //   is shown itself. Score - 10 for each move on the first try.
 // Data: classic games (content/classics) and endgame positions (content/endgames.json); rules - trainers/memory.ts. Launched from TrainersPage.tsx.
+// Layout: both play on one main board (board/MainBoardLayout.tsx, task 48.40); the review shows the placement there and
+// the original as a diagram beside it.
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
 import {Eraser} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {MainBoardLayout} from '../board/MainBoardLayout';
+import {MiniDiagram} from '../ui/MiniDiagram';
 import {fenOf} from '../tools/PositionEditor';
 import endgames from '../../content/endgames.json';
 import {memoryLevel, pickGame, pickPosition, placementOfFen, positionPool, recallPlies, scorePlacement} from '../../trainers/memory';
@@ -95,62 +99,68 @@ export function RestoreGame({level, seed, onFinish}: TrainerGameProps) {
     });
 
     return (
-        <div className="flex flex-col gap-3" data-testid="restore-game">
-            <ReservedSlot lines={2.5} className="flex flex-wrap items-baseline gap-4">
-                <span className="font-bold text-amber-200">{t('trainers.memory.round', {n: round + 1, total: MEMORY_ROUNDS})}</span>
-                {phase === 'show' && <span className="font-mono text-lg" data-testid="memory-left">{t('trainers.memory.remember', {seconds: left})}</span>}
-                {phase === 'place' && <span>{t('trainers.memory.placeHint', {n: Object.keys(targetPlacement).length})}</span>}
-            </ReservedSlot>
-            {phase === 'show' && (
-                <div className="w-full max-w-[460px]">
-                    <PuzzleBoard fen={target} orientation="white" interactive={false} onMove={() => undefined} sound={false}/>
-                </div>
+        // One main board, as in a game (task 48.40): the position to remember, then the player's placement, then that
+        // placement with its mistakes marked; the original stands as a diagram beside it in the review.
+        <MainBoardLayout
+            testId="restore-game"
+            orientation="white"
+            players="sides"
+            board={(sidePx) => phase === 'show' ? (
+                <PuzzleBoard sidePx={sidePx} fen={target} orientation="white" interactive={false} onMove={() => undefined} sound={false}/>
+            ) : (
+                <PuzzleBoard sidePx={sidePx} fen={fenOf(answer, 'w', '-')} orientation="white" interactive={phase === 'place'}
+                             onMove={() => undefined} onSquare={phase === 'place' ? place : undefined}
+                             highlights={phase === 'review' && result ? result.wrong : undefined} sound={false}/>
             )}
-            {phase === 'place' && (
-                <div className="w-full max-w-[460px] flex flex-col gap-2">
-                    <PuzzleBoard fen={fenOf(answer, 'w', '-')} orientation="white" interactive onMove={() => undefined} onSquare={place} sound={false}/>
-                    <div className="grid grid-cols-7 gap-1" role="radiogroup" aria-label={t('tools.editor.palette')}>
-                        {PIECES.map((p) => (
-                            <button key={p} type="button" role="radio" aria-checked={brush === p} onClick={() => setBrush(p)} data-testid={`brush-${p}`}
-                                    aria-label={p}
-                                    className={`text-2xl leading-none py-1 rounded border ${brush === p ? 'bg-amber-700 border-amber-300' : 'bg-black/30 border-amber-900/50'}`}>
-                                {GLYPHS[p]}
+            left={(
+                <ReservedSlot lines={2.5} className="flex flex-wrap items-baseline gap-4">
+                    <span className="font-bold text-amber-200">{t('trainers.memory.round', {n: round + 1, total: MEMORY_ROUNDS})}</span>
+                    {phase === 'show' && <span className="font-mono text-lg" data-testid="memory-left">{t('trainers.memory.remember', {seconds: left})}</span>}
+                    {phase === 'place' && <span>{t('trainers.memory.placeHint', {n: Object.keys(targetPlacement).length})}</span>}
+                </ReservedSlot>
+            )}
+            right={(
+                <div className="flex flex-col gap-3 min-w-0 text-boxwood-light">
+                    {phase === 'place' && (
+                        <>
+                            <div className="grid grid-cols-7 gap-1" role="radiogroup" aria-label={t('tools.editor.palette')}>
+                                {PIECES.map((p) => (
+                                    <button key={p} type="button" role="radio" aria-checked={brush === p} onClick={() => setBrush(p)} data-testid={`brush-${p}`}
+                                            aria-label={p}
+                                            className={`text-2xl leading-none py-1 rounded border ${brush === p ? 'bg-amber-700 border-amber-300' : 'bg-black/30 border-amber-900/50'}`}>
+                                        {GLYPHS[p]}
+                                    </button>
+                                ))}
+                                <button type="button" role="radio" aria-checked={brush === 'x'} onClick={() => setBrush('x')} data-testid="brush-erase"
+                                        aria-label={t('tools.editor.erase')}
+                                        className={`flex items-center justify-center rounded border ${brush === 'x' ? 'bg-amber-700 border-amber-300' : 'bg-black/30 border-amber-900/50'}`}>
+                                    <Eraser size={18}/>
+                                </button>
+                            </div>
+                            <button type="button" onClick={check} data-testid="memory-check" className={buttonClasses('primary', 'lg', 'self-start')}>
+                                {t('trainers.memory.check')}
                             </button>
-                        ))}
-                        <button type="button" role="radio" aria-checked={brush === 'x'} onClick={() => setBrush('x')} data-testid="brush-erase"
-                                aria-label={t('tools.editor.erase')}
-                                className={`flex items-center justify-center rounded border ${brush === 'x' ? 'bg-amber-700 border-amber-300' : 'bg-black/30 border-amber-900/50'}`}>
-                            <Eraser size={18}/>
-                        </button>
-                    </div>
-                    <button type="button" onClick={check} data-testid="memory-check" className={buttonClasses('primary', 'lg', 'self-start')}>
-                        {t('trainers.memory.check')}
-                    </button>
+                        </>
+                    )}
+                    {phase === 'review' && result && (
+                        <div className="flex flex-col gap-3" data-testid="memory-review">
+                            <p className="text-sm text-boxwood/75">{t('trainers.memory.yours')}</p>
+                            <figure className="max-w-[260px]">
+                                <figcaption className="text-sm text-boxwood/75 mb-1">{t('trainers.memory.original')}</figcaption>
+                                <MiniDiagram fen={target} kingless highlights={result.wrong}/>
+                            </figure>
+                            <p className="text-lg">
+                                <b className="text-amber-300" data-testid="memory-round-score">{result.score}%</b>{' '}
+                                {t('trainers.memory.reviewLine', {correct: result.correct.length, wrong: result.wrong.length})}
+                            </p>
+                            <button type="button" onClick={next} data-testid="memory-next" className={buttonClasses('primary', 'lg', 'self-start')}>
+                                {t(round + 1 >= MEMORY_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
+                            </button>
+                        </div>
+                    )}
                 </div>
             )}
-            {phase === 'review' && result && (
-                <div className="flex flex-col gap-3" data-testid="memory-review">
-                    <div className="flex flex-col sm:flex-row gap-4">
-                        <figure className="flex-1 max-w-[360px]">
-                            <figcaption className="text-sm text-boxwood/75 mb-1">{t('trainers.memory.yours')}</figcaption>
-                            <PuzzleBoard fen={fenOf(answer, 'w', '-')} orientation="white" interactive={false} onMove={() => undefined}
-                                         highlights={result.wrong} sound={false}/>
-                        </figure>
-                        <figure className="flex-1 max-w-[360px]">
-                            <figcaption className="text-sm text-boxwood/75 mb-1">{t('trainers.memory.original')}</figcaption>
-                            <PuzzleBoard fen={target} orientation="white" interactive={false} onMove={() => undefined} highlights={result.wrong} sound={false}/>
-                        </figure>
-                    </div>
-                    <p className="text-lg">
-                        <b className="text-amber-300" data-testid="memory-round-score">{result.score}%</b>{' '}
-                        {t('trainers.memory.reviewLine', {correct: result.correct.length, wrong: result.wrong.length})}
-                    </p>
-                    <button type="button" onClick={next} data-testid="memory-next" className={buttonClasses('primary', 'lg', 'self-start')}>
-                        {t(round + 1 >= MEMORY_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
-                    </button>
-                </div>
-            )}
-        </div>
+        />
     );
 }
 
@@ -214,33 +224,33 @@ export function RecallGame({level, seed, onFinish}: TrainerGameProps) {
 
     const last = (count: number) => (count > 0 ? uciSquares(moves[count - 1]) : null);
     return (
-        <div className="flex flex-col gap-3" data-testid="recall-game">
-            <ReservedSlot lines={3.5} className="flex flex-col gap-1">
-                <p className="text-sm">
-                    {t('trainers.memory.gameLine', {white: game.white, black: game.black, year: game.year ?? ''})}
-                </p>
-                {phase === 'watch' ? (
-                    <span className="font-bold text-amber-200" data-testid="recall-watch">{t('trainers.memory.watch', {n: shown, total: moves.length})}</span>
-                ) : (
-                    <span className="font-bold text-amber-200" data-testid="recall-play">
-                        {t('trainers.memory.repeat', {n: played + 1, total: moves.length})} · {t('trainers.coord.score', {score: score / 10, mistakes})}
-                    </span>
-                )}
-            </ReservedSlot>
-            {phase === 'watch' ? (
-                <>
-                    <div className="w-full max-w-[460px]">
-                        <PuzzleBoard fen={fenAfter(shown)} orientation="white" interactive={false} onMove={() => undefined} lastMove={last(shown)}/>
-                    </div>
-                </>
+        // The game is watched and repeated on the main board, as a game is played (task 48.40).
+        <MainBoardLayout
+            testId="recall-game"
+            orientation="white"
+            players={{white: game.white, black: game.black}}
+            board={(sidePx) => phase === 'watch' ? (
+                <PuzzleBoard sidePx={sidePx} fen={fenAfter(shown)} orientation="white" interactive={false} onMove={() => undefined}
+                             lastMove={last(shown)}/>
             ) : (
-                <>
-                    <div className="w-full max-w-[460px]">
-                        <PuzzleBoard fen={fenAfter(played)} orientation="white" interactive={played < moves.length} onMove={onMove}
-                                     lastMove={last(played)} mark={mark}/>
-                    </div>
-                </>
+                <PuzzleBoard sidePx={sidePx} fen={fenAfter(played)} orientation="white" interactive={played < moves.length} onMove={onMove}
+                             lastMove={last(played)} mark={mark}/>
             )}
-        </div>
+            left={null}
+            right={(
+                <ReservedSlot lines={3.5} className="flex flex-col gap-1">
+                    <p className="text-sm">
+                        {t('trainers.memory.gameLine', {white: game.white, black: game.black, year: game.year ?? ''})}
+                    </p>
+                    {phase === 'watch' ? (
+                        <span className="font-bold text-amber-200" data-testid="recall-watch">{t('trainers.memory.watch', {n: shown, total: moves.length})}</span>
+                    ) : (
+                        <span className="font-bold text-amber-200" data-testid="recall-play">
+                            {t('trainers.memory.repeat', {n: played + 1, total: moves.length})} · {t('trainers.coord.score', {score: score / 10, mistakes})}
+                        </span>
+                    )}
+                </ReservedSlot>
+            )}
+        />
     );
 }

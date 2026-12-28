@@ -108,7 +108,8 @@ several may have been fixed since (sprints 50 and 51 of `ToDo.md`) - then the ve
    - Inside the loop, after the lock on `User` is taken, a Redis network call runs (`await
      engine_requesters_during_game(...)`) - a violation of bug class 3.
    - The idempotency marker `anticheat:evaluated:{game_id}` (TTL 90 days) is written to Redis **before** `await
-     db.commit()` - if the commit fails, the game is marked as evaluated for 90 days and the penalty is lost.
+     db.commit()` - if the commit fails, the game is marked as evaluated for 90 days and the penalty is lost. (Since task
+     39.212 d there is no Redis marker: the mark is the game row's `telemetry_evaluated_at`, committed with the penalty.)
 
 2. `src/services/arena.py` (`advance_swiss`, `_start_swiss_game`) - a `drain` during pairing turns a Swiss or match
    round into fake `1/2-1/2` draws:

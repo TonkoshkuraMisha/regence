@@ -168,8 +168,11 @@ describe('every board of the client is laid out by ui/boardGeometry.ts', () => {
             .filter((file) => file.endsWith('.tsx') && !file.includes('__tests__'));
         const boards = files.filter((file) => BOARD_GRID.test(readFileSync(join(components, file), 'utf8')));
         expect(boards.length).toBeGreaterThanOrEqual(7);
+        // The main board's side comes from chessboard/hooks/useMainBoardSide.ts, which rounds it by the shared geometry
+        // (task 48.40): the game board imports the hook, not the geometry itself.
+        const sized = /from '(\.\.?\/)+((ui\/)?boardGeometry|(chessboard\/)?(hooks\/)?useMainBoardSide)'/;
         const unsized = boards
-            .filter((file) => !/from '(\.\.?\/)+(ui\/)?boardGeometry'/.test(readFileSync(join(components, file), 'utf8')))
+            .filter((file) => !sized.test(readFileSync(join(components, file), 'utf8')))
             .map((file) => relative(components, join(components, file)));
         expect(unsized).toEqual([]);
     });

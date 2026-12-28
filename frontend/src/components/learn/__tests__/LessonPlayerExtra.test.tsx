@@ -89,4 +89,19 @@ describe('LessonPlayer: exam and re-viewing', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Go through again'}));
         expect(screen.getByTestId('lesson-counter')).toHaveTextContent('Step 1 of 2');
     });
+
+    it('the page\'s part - the way back, a failed save - stays above the exam\'s intro and result (task 48.40)', async () => {
+        render(<LessonPlayer lesson={LESSON} before={<p role="alert">save failed</p>}/>);
+        await tick(4000);
+        const advance = () => fireEvent.click(screen.getByRole('button', {name: /^(Next|Finish the lesson)$/}));
+        advance();
+        advance();
+        expect(screen.getByTestId('lesson-exam-intro')).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('save failed');
+        fireEvent.click(screen.getByRole('button', {name: 'Start the exam'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Right'}));
+        advance();
+        expect(screen.getByTestId('lesson-done')).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('save failed');
+    });
 });

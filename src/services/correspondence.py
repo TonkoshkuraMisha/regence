@@ -141,9 +141,10 @@ async def _active_games(db: AsyncSession, user_id: int) -> int:
 async def _lock_players(db: AsyncSession, *user_ids: int) -> None:
     """
     Locks the players' rows until the transaction ends (PostgreSQL FOR NO KEY UPDATE), in id order so two callers never wait
-    for each other crosswise (task 39.57). The limits below are "count, then write": without the lock two requests at
-    once (a double click, two tabs, two acceptors of two challenges of one author) both read the old count and both
-    write, past MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES or the one waiting challenge per addressee.
+    for each other crosswise (task 39.57); accept takes the same lock through account_state.lock_open_accounts, after
+    the accounts' shared locks, and reads the accounts open. The limits below are "count, then write": without the lock
+    two requests at once (a double click, two tabs, two acceptors of two challenges of one author) both read the old
+    count and both write, past MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES or the one waiting challenge per addressee.
     """
     # FOR NO KEY UPDATE (key_share): it still serialises these callers, but does not hold up inserts elsewhere that
     # only reference the players (notifications, games) by a foreign key.
@@ -265,9 +266,13 @@ async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
             raise DomainError(refusal)
     else:
         await _ensure_not_blocked(db, user.id, author.id)
-    # Both players' game counts are checked under their row locks: two challenges of one author accepted at once
-    # used to both pass the author's limit (the challenge lock above covers one challenge only).
-    await _lock_players(db, author.id, user.id)
+    # Both players' game counts are checked under their row locks: two challenges of one author accepted at once used to
+    # both pass the author's limit (the challenge lock above covers one challenge only). Both accounts are read open
+    # again under their account locks, taken after the rows (task 39.218): a closing of either that committed since the
+    # check above is seen here, and one still running waits for this game's commit and then refuses with
+    # account_in_correspondence.
+    if len(await account_state.lock_open_accounts(db, (author.id, user.id), exclusive=True)) < 2:
+        raise DomainError("challenge_gone")
     await _ensure_room(db, user)
     await _ensure_room(db, author)
     white_id, black_id = rules.colors(challenge.color, author.id, user.id)

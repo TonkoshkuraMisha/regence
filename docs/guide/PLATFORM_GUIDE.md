@@ -261,6 +261,9 @@ any bot game; a game with a person is rated like an ordinary one.
 
 ## 6. Puzzles
 
+Every puzzle, lesson, trainer and test with a board is played on the same big board as a game: the section and the
+task on the left, the board in the middle, the answers and buttons on the right between the player bars.
+
 **Puzzles** (`/puzzles`) has these modes:
 
 - **Rated** - your puzzle rating rises and falls with each puzzle.
@@ -322,7 +325,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   lessons that teach it. Under the steps of a lesson, **Terms of this lesson** opens a term's explanation right there.
 - **Guess the master's move** - play through a master game and predict the moves.
 - **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
-- **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
+- **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`); a test's positions are played on the big
+  board of a game, with the test on the left and the task and "I don't know" on the right.
 - **All trainers** (`/train`) - board vision, memory, calculation, "plan in this position", "recognise the
   structure", mini-games; some can be played with a friend by link (up to five open rooms at a time: a sixth closes
   your oldest; the same holds for joint review rooms you host). The drills stand in groups: how pieces move and
@@ -374,7 +378,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   division opened before the start takes the latest entrants of the full one with it, so nobody starts alone without a
   game. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
-  draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
+  draws, berserks) and, in the table, each player's points game by game. Every conference runs a bullet arena and a
+  blitz arena every hour, each time another control (1+0, 1+1, 2+1; 3+0, 3+2, 5+0, 5+3), and every two hours a rapid
+  10+0 arena or a Swiss (3+2, 5+3, 10+5, 15+10); the popular controls come more often. If nobody is
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the
   game - one of about your strength, and the bots near your rating take turns, so the same bot does not come every time: your rating counts as usual, the bot's never changes, and bots take no trophies or league places - in the
   arena table a bot's row has no number, and the places count people only. A house bot spends its clock the way people
@@ -503,7 +509,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Analysis board** (`/tools`): set up any position (FEN, editor), engine lines, the opening explorer, "find the
   mate". Not available for the position of your own live game.
 - **Game review** of any finished game from its page (`/game/<id>`): accuracy, mistakes, moves explained in words,
-  "I disagree" with an evaluation.
+  "I disagree" with an evaluation. The game is shown on the big board of a game, with the evaluation bar beside it, the
+  review on the left and the moves on the right.
 - **Games from other sites** (`/import`) and **Shared analysis** (`/study`) - see above.
 
 ---

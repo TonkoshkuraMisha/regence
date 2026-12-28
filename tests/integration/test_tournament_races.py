@@ -75,7 +75,7 @@ async def _add_game(pg, arena_id: int, white: int, black: int, round_no: int = 0
 def fake_round_start(monkeypatch):
     """A game of the new round — just a record without a result (instead of starting a PvP game via Redis and sockets)."""
 
-    async def start(db, arena, white, black):
+    async def start(db, arena, white, black, open_players):
         game = Game(white_player_id=white, black_player_id=black, status=GameStatus.IN_PROGRESS, is_rated=True)
         db.add(game)
         await db.flush()

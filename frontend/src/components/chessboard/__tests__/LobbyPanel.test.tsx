@@ -30,7 +30,7 @@ function setup(over: Partial<LobbyPanelProps> = {}) {
     return props;
 }
 
-const CHALLENGE = {user_id: 5, username: 'Anna', rating: 1500, base_time_ms: 180000, increment_ms: 2000,
+const CHALLENGE = {user_id: 5, ticket: 't5', username: 'Anna', rating: 1500, base_time_ms: 180000, increment_ms: 2000,
     category: 'blitz'} as const;
 const LIVE = {game_id: 9, white_username: 'Whitey', white_rating: 1, black_username: '', black_rating: 2,
     base_time_ms: 300000, increment_ms: 0, spectators_count: 3, is_rated: false, category: 'blitz'} as const;
@@ -38,7 +38,7 @@ const LIVE = {game_id: 9, white_username: 'Whitey', white_rating: 1, black_usern
 describe('LobbyPanel', () => {
     it("the player's own challenge comes first, marked, counted, without Accept, and the filter does not hide it", () => {
         localStorage.setItem('regence_lobby_filter', JSON.stringify({category: 'bullet', rated: 'all'}));
-        const own = {user_id: 1, username: 'Me', rating: 1400, base_time_ms: 300000, increment_ms: 3000,
+        const own = {user_id: 1, ticket: 't1', username: 'Me', rating: 1400, base_time_ms: 300000, increment_ms: 3000,
             category: 'blitz', rated: false} as const;
         setup({ownEntry: own, isSearching: true, queuePlayers: [CHALLENGE]});
         const row = screen.getByTestId('lobby-own-challenge');
@@ -53,8 +53,8 @@ describe('LobbyPanel', () => {
     it("a rated challenge shows the server's stakes compactly, in words for the title and screen readers", () => {
         setup({queuePlayers: [
             {...CHALLENGE, rated: true, stakes: {win: 15, draw: 5, loss: -5}},
-            {...CHALLENGE, user_id: 6, username: 'Bob', rated: true, stakes: {win: 5, draw: -5, loss: -15}},
-            {...CHALLENGE, user_id: 7, username: 'Cleo', rated: false},
+            {...CHALLENGE, user_id: 6, ticket: 't6', username: 'Bob', rated: true, stakes: {win: 5, draw: -5, loss: -15}},
+            {...CHALLENGE, user_id: 7, ticket: 't7', username: 'Cleo', rated: false},
         ]});
         const [anna, bob] = screen.getAllByTestId('lobby-stakes');
         expect(screen.getAllByTestId('lobby-stakes')).toHaveLength(2);    // none on the friendly game
@@ -82,17 +82,17 @@ describe('LobbyPanel', () => {
     });
 
     it('a challenge: accept, the casual badge and a nameless player', () => {
-        const props = setup({queuePlayers: [CHALLENGE, {...CHALLENGE, user_id: 6, username: '', rated: false}]});
+        const props = setup({queuePlayers: [CHALLENGE, {...CHALLENGE, user_id: 6, ticket: 't6', username: '', rated: false}]});
         expect(screen.getByText('Anna')).toBeInTheDocument();
         expect(screen.getByText(t('lobby.unknownPlayer'))).toBeInTheDocument();
         expect(screen.getAllByText(t('lobby.casualBadge'))).toHaveLength(1);
         fireEvent.click(screen.getAllByRole('button', {name: new RegExp(t('lobby.accept'))})[0]);
-        expect(props.onAcceptChallenge).toHaveBeenCalledWith(5);
+        expect(props.onAcceptChallenge).toHaveBeenCalledWith('t5');   // by the ticket (task 39.214a)
     });
 
     it('a provisional rating carries "?"; a hidden child\'s rating is "?" alone (task 46.6)', () => {
         setup({queuePlayers: [{...CHALLENGE, rating: 1200, provisional: true},
-            {...CHALLENGE, user_id: 7, username: null, hidden: true, rating: null, provisional: null}]});
+            {...CHALLENGE, user_id: 7, ticket: 't7', username: null, hidden: true, rating: null, provisional: null}]});
         expect(screen.getByText(/Rating: 1200\? •/)).toBeInTheDocument();
         expect(screen.getByText(/Rating: \? •/)).toBeInTheDocument();
     });
@@ -138,7 +138,7 @@ describe('LobbyPanel', () => {
     });
 
     it('the category filter narrows the list and the counter', () => {
-        const bullet = {...CHALLENGE, user_id: 7, username: 'Boris', category: 'bullet'} as const;
+        const bullet = {...CHALLENGE, user_id: 7, ticket: 't7', username: 'Boris', category: 'bullet'} as const;
         setup({queuePlayers: [CHALLENGE, bullet]});
         fireEvent.click(screen.getByRole('button', {name: t('ratingCategory.bullet')}));
         expect(screen.queryByText('Anna')).not.toBeInTheDocument();
@@ -172,7 +172,7 @@ describe('LobbyPanel: status dots (task 44.1)', () => {
 
     it('a challenger carries the status dot - a stale challenge shows the grey ring; a hidden child has none', async () => {
         answerPresence({anna: 'offline'});
-        setup({queuePlayers: [CHALLENGE, {...CHALLENGE, user_id: 6, username: null, hidden: true}]});
+        setup({queuePlayers: [CHALLENGE, {...CHALLENGE, user_id: 6, ticket: 't6', username: null, hidden: true}]});
         const dot = await screen.findByTestId('presence-dot');
         expect(dot).toHaveAttribute('data-status', 'offline');
         expect(screen.getByText('Anna')).toContainElement(dot);

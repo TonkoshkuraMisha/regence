@@ -42,9 +42,9 @@ The rules in force are written in the code - at the top of the modules named in 
 | Conferences: country, arena standings, Cup of the month | 33.6 | `src/services/conferences.py` | #162 |
 | Arena awards | 33.5 | not done | — |
 
-Differences from the text below, approved by the owner on 17.11: "no more than two arenas at the same time" applies within one
-conference; Swiss events belong to each conference (10+5 daily at 15:00, 15+10 on Sundays at 11:00 in its
-time); the home zone of the Eastern conference is Delhi; berserk gives no bonus for a win by no-show, and on "fire" the bonus
+Differences from the text below, approved by the owner on 17.11: Swiss events belong to each conference; "no more than two
+arenas at the same time" within one conference held until 27.12.2026, when the owner asked for many time controls and
+formats every hour or two (task 48.39, §6); the home zone of the Eastern conference is Delhi; berserk gives no bonus for a win by no-show, and on "fire" the bonus
 is added after doubling. Conference matches ("later" in §9) are not done.
 
 **Owner decision of 17.11.2026 - no division of players by strength whatsoever.** The "10 rated games" threshold and arenas with a
@@ -110,12 +110,16 @@ Game duration `2 × (base + 40 × increment)`:
 
 | Time control | Game ≈ | Arena duration | Games per player | Comment |
 |---|---|---|---|---|
-| Bullet 1+0 | 2 min | 30 min | 10-12 | only for bullet fans; no "berserk" |
-| Bullet 2+1 | 5 min | 45 min | 7-9 | fairer than 1+0 thanks to the increment |
-| Blitz 3+2 | 9 min | 60 min | 6-7 | the main control: the increment removes the "flag" at 1 second |
-| Blitz 5+3 | 14 min | 90 min | 6 | the evening "main tournament" |
-| Rapid 10+5 | 27 min | — | — | **Swiss only**: 5-7 rounds, results after the last round |
-| Rapid 15+10 | 43 min | — | — | once a week, Swiss of 5 rounds |
+| Bullet 1+0 | 2 min | 30 min | 10-12 | the most popular tournament control on Lichess; duration set by the owner (27.12) |
+| Bullet 1+1 | 3.3 min | 45 min | 10-12 | duration set by the owner (27.12) |
+| Bullet 2+1 | 5.3 min | 60 min | 9-10 | fairer than 1+0 thanks to the increment; an hour since 27.12 (owner) |
+| Blitz 3+0 | 6 min | 60 min | 8-9 | |
+| Blitz 3+2 | 9 min | 60 min | 6-7 | the increment removes the "flag" at 1 second; also a Swiss of 7 rounds |
+| Blitz 5+0 | 10 min | 60 min | 5-6 | the second most popular tournament control on Lichess |
+| Blitz 5+3 | 14 min | 90 min | 6 | the evening "main tournament" and a lane arena; also a Swiss of 6 rounds |
+| Rapid 10+0 | 20 min | 120 min | 5-6 | arena |
+| Rapid 10+5 | 27 min | — | — | **Swiss only**: 5 rounds, results after the last round |
+| Rapid 15+10 | 43 min | — | — | Swiss of 5 rounds, twice a day and on Sundays at 11:00 |
 
 We set an increment everywhere except 1+0: it makes the ending fair (nobody loses on the flag with an extra piece) and hardly
 lengthens the arena.
@@ -151,9 +155,27 @@ flag, with a confirmed email for arenas with prizes/titles.
 
 While there are few players, the main danger is **splitting them** across five simultaneous arenas. So:
 
-* **Launch (few players):** every hour a blitz 3+2 (60 min); in an hour a bullet 2+1 (45 min); at 20:00 Kyiv time an
-  "evening" 5+3 (90 min); once a week a Swiss 15+10 (5 rounds) and once a day a Swiss 10+5 (5 rounds).
-  No more than two arenas run at the same time.
+* **Launch (few players), until 27.12.2026:** every hour a blitz 3+2 (60 min); in an hour a bullet 2+1 (45 min); at
+  20:00 Kyiv time an "evening" 5+3 (90 min); once a week a Swiss 15+10 (5 rounds) and once a day a Swiss 10+5 (5
+  rounds). No more than two arenas ran at the same time.
+* **Many controls (task 48.39, owner request of 27.12.2026).** The owner: the scheduled arenas were nearly all 3+2;
+  every conference should offer many different time controls every hour or two - arenas, Swiss events and knockouts -
+  with the popular controls more frequent, as on Chess.com and Lichess, "but not 95 to 5". The day of a conference is
+  now made of lanes (`arena_schedule.LANES`): a bullet arena every hour (1+0, 1+1, 1+0, 2+1 in turn), a blitz arena
+  every hour (5+0, 3+0, 3+2, 5+0, 5+3, 3+2, 5+0, 3+0), every two hours a rapid 10+0 arena or a Swiss (3+2 of 7 rounds,
+  10+5 and 15+10 of 5, 5+3 of 6), plus the evening 5+3 and the Sunday Swiss 15+10. Each conference starts the turns
+  at another place, so one hour offers different controls in different conferences. Two to six tournaments run at
+  once in a conference.
+  * **The shares.** Measured on the public Lichess tournament list (`GET https://lichess.org/api/tournament`, standard
+    chess, 28.12.2026, 88 tournaments): 1+0 27%, 5+0 16%, 3+0 14%, 10+0 11%, 1+1 9%, 30 s and 15 s bullet 17%
+    together, 3+2 and 8+2 2% each, 2+1 1%. Chess.com publishes no such list; its regular live arenas are the same
+    family (1|0, 3|0, 3|2, 5|0, 10|0) - an assumption, not a measurement. Regence leaves out the 30 s and 15 s
+    bullet (the site offers no such control anywhere: `frontend/src/config/timeControls.ts`) and flattens the rest so the rarest control still
+    comes twice a day. Per conference and day: 1+0 12, 5+0 9, 3+2 8 (two of them Swiss), 3+0 6, 5+3 6 (the evening and
+    two Swiss among them), 1+1 6, 2+1 6, 10+0 4, 10+5 2, 15+10 2 (+1 on Sundays) - the most popular six times as often as
+    the rarest, against 27 to 1 on Lichess. `tests/test_arena_schedule.py` holds these numbers.
+  * **Knockouts** need the knockout format of custom tournaments (task 47.6: bracket, mini-matches, armageddon); the
+    schedule adds them as a lane slot once that format exists.
 * **Growth:** when the average arena stably has more than 40 participants, we add rating groups (up to 1300 / up to 1700 /
   up to 2100) at the same hours; at 500+, divisions.
 * **The schedule is corrected from data:** we save the number of participants and games of each arena; once a week we look

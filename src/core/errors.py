@@ -295,6 +295,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "own_challenge": "You cannot accept your own challenge",
     "challenge_gone": "The challenge is no longer active or was accepted by another player",
     "rating_out_of_range": "Your rating {rating} is outside the challenge range ({min}–{max})",
+    # A hidden child's challenge (task 39.214a): the range would give the child's rating away.
+    "rating_outside_challenge": "Your rating is outside the challenge range",
     "invite_invalid": "The invitation is invalid or has expired",
     # --- supporting the project (task 25.4) -----------------------------------------------------------------
     "sponsor_claim_invalid": "Choose one of the listed ways and give the transaction id or the platform name",
@@ -383,6 +385,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # --- tournaments ---------------------------------------------------------------------------------------
     "account_in_game": "Finish your current game before deleting the account",
     "account_in_correspondence": "Finish or resign your correspondence and simul games before deleting the account",
+    "account_game_starting": "A game is starting for you right now: try deleting the account again in a few seconds",
     "account_deletion_pending": "This account is scheduled for deletion on {delete_after}. You can restore it until then",
     "email_taken": "This e-mail is already linked to another account",
     "email_undeliverable": "Letters to this e-mail do not arrive - the mail server refused them. Use another address",

@@ -56,7 +56,10 @@ export interface PendingPromotion {
 
 /** Open challenge in the lobby (a row of the GET /profile/matchmaking/queue response). */
 export interface QueuePlayer {
-    user_id: number;
+    /** null - a child this viewer may not see (task 39.214a): no number follows the child from challenge to challenge. */
+    user_id: number | null;
+    /** The challenge's opaque handle, new with every challenge: the lobby accepts by it (task 39.214a). */
+    ticket: string;
     /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
     username: string | null;
     hidden?: boolean;

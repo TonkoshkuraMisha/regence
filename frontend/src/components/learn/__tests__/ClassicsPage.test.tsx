@@ -98,8 +98,11 @@ describe('Master games', () => {
         fireEvent.click(screen.getByTestId('classic-stops-toggle'));
         fireEvent.click(screen.getByRole('button', {name: 'Move forward'}));
         expect(screen.getByTestId('classic-intro')).toBe(intro);
-        // Beside the board (inside the column with the moves), not above it.
-        expect(intro.parentElement).toContainElement(screen.getByTestId('classic-moves'));
+        // Beside the board, not above it: on the main board shell (task 48.40) the story is the left column and the
+        // moves the right one, neither of them in the board's column.
+        expect(screen.getByTestId('main-board-left')).toContainElement(intro);
+        expect(screen.getByTestId('board-column')).not.toContainElement(intro);
+        expect(screen.getByTestId('main-board-right')).toContainElement(screen.getByTestId('classic-moves'));
     });
 
     it('without stops a move goes through at once', async () => {

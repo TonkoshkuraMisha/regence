@@ -12,7 +12,7 @@ Rules:
   it shares with the Conference Cup, task 46.7 R-10): a Swiss has different points (per game, without "fire" streaks),
   and adding them to arena points would be unfair; a custom tournament is its organiser's, not the site's season;
 * the category is classify_time_control of the arena's time control; league tabs are the categories in which the schedule
-  (arena_schedule.DAY_PLAN and WEEK_PLAN) creates arenas at all, so a new scheduled arena gives its own league by itself;
+  (arena_schedule.SCHEDULE_SLOTS) creates arenas at all, so a new scheduled arena gives its own league by itself;
 * the player's points are the sum of arena_players.score over arenas (each division is its own arena); the table lists
   participants with at least
   one game played. Order: points, then best arena, then fewer arenas (the same points over fewer
@@ -33,7 +33,7 @@ from src.models.arena import Arena, ArenaPlayer
 from src.models.user import RatingCategory, User
 from src.services import arena as arena_service
 from src.services import player_kinds
-from src.services.arena_schedule import DAY_PLAN, WEEK_PLAN
+from src.services.arena_schedule import SCHEDULE_SLOTS
 from src.services.league import season_bounds, within_season
 from src.services.rating import classify_time_control
 
@@ -42,8 +42,7 @@ TABLE_SIZE = 50
 
 # Categories in which the schedule creates arenas, in RatingCategory order (bullet, blitz, rapid, classical).
 _SCHEDULED = {classify_time_control(slot.base_time_ms, slot.increment_ms)
-              for slot in [s for _, s in DAY_PLAN] + [s for _, _, s in WEEK_PLAN]
-              if slot.format in arena_service.LEAGUE_FORMATS}
+              for slot in SCHEDULE_SLOTS if slot.format in arena_service.LEAGUE_FORMATS}
 LEAGUE_CATEGORIES: tuple[RatingCategory, ...] = tuple(c for c in get_args(RatingCategory) if c in _SCHEDULED)
 
 

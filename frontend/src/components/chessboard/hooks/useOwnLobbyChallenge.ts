@@ -74,14 +74,17 @@ export function useOwnLobbyChallenge(options: OwnLobbyChallengeOptions): OwnLobb
     useEffect(() => {
         if (isSearching) setSince(Date.now());
     }, [isSearching]);
-    const entry = queuePlayers.find((p) => p.user_id === userId) ?? null;
+    // A hidden child's row has no user id (task 39.214a): with no viewer id yet (a guest, the profile still loading)
+    // null === null would make it this viewer's own challenge (review of 39.214a).
+    const mine = (p: QueuePlayer) => userId != null && p.user_id === userId;
+    const entry = queuePlayers.find(mine) ?? null;
     useEffect(() => {
         if (!entry || isSearching || gameRunning) return;
         resumeSearch(searchOf(entry));
     }, [entry, isSearching, gameRunning, resumeSearch]);
     return {
         entry,
-        others: queuePlayers.filter((p) => p.user_id !== userId),
+        others: queuePlayers.filter((p) => !mine(p)),
         card: ownChallengeCard(entry, terms, since),
     };
 }

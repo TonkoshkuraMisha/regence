@@ -88,8 +88,10 @@ async def test_lonely_swiss_ends_without_games(db_session, test_user_1):
 async def test_schedule_has_a_swiss_slot(db_session):
     await arena.ensure_schedule(db_session, datetime(2026, 11, 15, 11, 0, tzinfo=UTC))
     swiss = (await db_session.execute(select(Arena).where(Arena.format == "swiss"))).scalars().all()
-    # Sunday: the daily Swiss 10+5 and the weekly 15+10, both of 5 rounds.
-    assert {(s.rounds, s.base_time_ms, s.increment_ms) for s in swiss} == {(5, 600_000, 5_000), (5, 900_000, 10_000)}
+    # Sunday, six hours over five conferences: every Swiss kind of the schedule (task 48.39) - 3+2 of 7 rounds, 5+3 of 6,
+    # 10+5 and 15+10 of 5.
+    assert {(s.rounds, s.base_time_ms, s.increment_ms) for s in swiss} == {
+        (7, 180_000, 2_000), (6, 300_000, 3_000), (5, 600_000, 5_000), (5, 900_000, 10_000)}
 
 
 async def test_a_first_move_no_show_in_the_last_game_of_a_round_starts_the_next_round(db_session, swiss):
@@ -240,6 +242,23 @@ async def test_a_refused_start_with_nobody_busy_is_still_a_draw_without_play(db_
     assert item.current_round == 1
     (drawn,) = await _games(db_session, item.id, 1)
     assert drawn.result == "1/2-1/2"
+
+
+async def test_a_round_game_against_a_player_the_round_did_not_read_open_is_refused(db_session, test_user_1,
+                                                                                 test_user_2):
+    """Task 39.218: the round reads its players open under their account locks once (account_state.lock_open_accounts) and
+    hands the set to every pair's start; a player missing from it - their closing committed first - gets no game, and
+    nothing of the pair is written."""
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    def no_row(session, game_id):
+        raise AssertionError("the pair's own row must not be written")
+
+    with pytest.raises(MatchmakingError) as refused:
+        await matchmaker.prepare_round_game(db_session, test_user_1.id, test_user_2.id, 180_000, 0, no_row,
+                                            {test_user_1.id})
+    assert refused.value.code == "player_not_found"
+    assert (await db_session.execute(select(Game.id))).first() is None
 
 
 async def _busy_in_a_casual_game(db, *user_ids: int) -> None:

@@ -2,6 +2,9 @@
 // Blindfold puzzles and "Where is the piece?" (task 19.6): BLIND_ROUNDS tasks per attempt. The position is shown until the player
 // presses "Memorised"; then moves are announced one by one, and the answer is given on an empty board (squares and coordinates visible).
 // Data: classic games (content/classics) and pure rules trainers/blindPuzzles.ts; the answer is scored by scoreStop. Launched from TrainersPage.tsx.
+// Layout: played on the main board (board/MainBoardLayout.tsx, task 48.40), which stays in place through every phase: the
+// position, then the empty board of coordinates while the moves are read and answered, then the final position with the
+// answer; the game's players stand on the bars, the moves, the question and the verdict on the right.
 
 import {useEffect, useMemo, useState} from 'react';
 import {useI18n} from '../../i18n';
@@ -13,6 +16,7 @@ import {useClassics} from './trainerGame';
 import type {TrainerGameProps} from './trainerGame';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
+import {MainBoardLayout} from '../board/MainBoardLayout';
 
 /** Tasks in one attempt. */
 export const BLIND_ROUNDS = 5;
@@ -24,7 +28,7 @@ const PASS_SCORE = 80;
 const PIECE_NAMES = {k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn'} as const;
 
 /**
- * Phases: look (position in view) -> moves (moves one by one, board hidden) -> answer (a move or a square on an empty board) -> review.
+ * Phases: look (position in view) -> moves (moves one by one, the board empty) -> answer (a move or a square on the empty board) -> review.
  * An answer below PASS_SCORE points counts as a mistake.
  */
 export function BlindGame({mode, level, seed, onFinish}: TrainerGameProps & { mode: 'move' | 'where' }) {
@@ -91,54 +95,60 @@ export function BlindGame({mode, level, seed, onFinish}: TrainerGameProps & { mo
     const options = {side: task.side, coordinates: true, seconds: 30 as const};
 
     return (
-        <div className="flex flex-col gap-3" data-testid={`blind-game-${mode}`}>
-            <span className="font-bold text-amber-200">{t('trainers.memory.round', {n: round + 1, total: BLIND_ROUNDS})}</span>
-            {phase === 'look' && (
-                <>
-                    <div className="w-full max-w-[420px]">
-                        <PuzzleBoard fen={task.startFen} orientation={task.side} interactive={false} onMove={() => undefined} sound={false}/>
-                    </div>
-                    <p className="text-sm">{t('trainers.blind.look', {n: task.moves.length})}</p>
-                    <button type="button" onClick={() => setPhase('moves')} data-testid="blind-ready"
-                            className={buttonClasses('primary', 'lg', 'self-start')}>{t('trainers.blind.ready')}</button>
-                </>
+        <MainBoardLayout
+            testId={`blind-game-${mode}`}
+            orientation={task.side}
+            players={{white: task.game.white, black: task.game.black}}
+            board={(sidePx) => phase === 'look' ? (
+                <PuzzleBoard sidePx={sidePx} fen={task.startFen} orientation={task.side} interactive={false} onMove={() => undefined} sound={false}/>
+            ) : phase === 'review' ? (
+                <PuzzleBoard sidePx={sidePx} fen={task.finalFen} orientation={task.side} interactive={false} onMove={() => undefined} sound={false}
+                             arrows={mode === 'move' ? [{...uciSquares(best), color: 'green'}] : []}
+                             highlights={mode === 'where' ? [question!.square] : []}/>
+            ) : (
+                <CoordBoard options={options} sidePx={sidePx} highlight={from} onSquare={onSquare}/>
             )}
-            {(phase === 'moves' || phase === 'answer') && (
-                <ol className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-lg" data-testid="blind-moves">
-                    {task.moves.slice(0, shown).map((move, i) => <li key={i} className={i === shown - 1 ? 'text-amber-200 font-bold' : ''}>{move}</li>)}
-                </ol>
-            )}
-            {phase === 'answer' && (
-                <>
-                    <p className="font-bold text-amber-200" data-testid="blind-question">
-                        {mode === 'move'
-                            ? t(task.side === 'white' ? 'trainers.blind.moveWhite' : 'trainers.blind.moveBlack')
-                            : t('trainers.blind.where', {
-                                piece: t(`trainers.blind.pieces.${question!.color === 'w' ? 'white' : 'black'}.${PIECE_NAMES[question!.type]}`),
-                            })}
-                    </p>
-                    <CoordBoard options={options} highlight={from} onSquare={onSquare}/>
-                </>
-            )}
-            {phase === 'review' && verdict && (
-                <div className="flex flex-col gap-2" data-testid="blind-review">
-                    <div className="w-full max-w-[420px]">
-                        <PuzzleBoard fen={task.finalFen} orientation={task.side} interactive={false} onMove={() => undefined} sound={false}
-                                     arrows={mode === 'move' ? [{...uciSquares(best), color: 'green'}] : []}
-                                     highlights={mode === 'where' ? [question!.square] : []}/>
-                    </div>
-                    <p className="text-lg">
-                        <b className={verdict.score >= PASS_SCORE ? 'text-emerald-300' : 'text-rose-300'} data-testid="blind-score">{verdict.score}</b>{' '}
-                        {mode === 'move'
-                            ? t('trainers.blind.moveVerdict', {yours: verdict.reply, best})
-                            : t('trainers.blind.whereVerdict', {square: question!.square})}
-                    </p>
-                    <p className="text-xs text-boxwood/70">{t('trainers.memory.gameLine', {white: task.game.white, black: task.game.black, year: task.game.year ?? ''})}</p>
-                    <button type="button" onClick={next} data-testid="blind-next" className={buttonClasses('primary', 'lg', 'self-start')}>
-                        {t(round + 1 >= BLIND_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
-                    </button>
+            left={null}
+            right={(
+                <div className="flex flex-col gap-3">
+                    <span className="font-bold text-amber-200">{t('trainers.memory.round', {n: round + 1, total: BLIND_ROUNDS})}</span>
+                    {phase === 'look' && (
+                        <>
+                            <p className="text-sm">{t('trainers.blind.look', {n: task.moves.length})}</p>
+                            <button type="button" onClick={() => setPhase('moves')} data-testid="blind-ready"
+                                    className={buttonClasses('primary', 'lg', 'self-start')}>{t('trainers.blind.ready')}</button>
+                        </>
+                    )}
+                    {(phase === 'moves' || phase === 'answer') && (
+                        <ol className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-lg" data-testid="blind-moves">
+                            {task.moves.slice(0, shown).map((move, i) => <li key={i} className={i === shown - 1 ? 'text-amber-200 font-bold' : ''}>{move}</li>)}
+                        </ol>
+                    )}
+                    {phase === 'answer' && (
+                        <p className="font-bold text-amber-200" data-testid="blind-question">
+                            {mode === 'move'
+                                ? t(task.side === 'white' ? 'trainers.blind.moveWhite' : 'trainers.blind.moveBlack')
+                                : t('trainers.blind.where', {
+                                    piece: t(`trainers.blind.pieces.${question!.color === 'w' ? 'white' : 'black'}.${PIECE_NAMES[question!.type]}`),
+                                })}
+                        </p>
+                    )}
+                    {phase === 'review' && verdict && (
+                        <div className="flex flex-col gap-2" data-testid="blind-review">
+                            <p className="text-lg">
+                                <b className={verdict.score >= PASS_SCORE ? 'text-emerald-300' : 'text-rose-300'} data-testid="blind-score">{verdict.score}</b>{' '}
+                                {mode === 'move'
+                                    ? t('trainers.blind.moveVerdict', {yours: verdict.reply, best})
+                                    : t('trainers.blind.whereVerdict', {square: question!.square})}
+                            </p>
+                            <p className="text-xs text-boxwood/70">{t('trainers.memory.gameLine', {white: task.game.white, black: task.game.black, year: task.game.year ?? ''})}</p>
+                            <button type="button" onClick={next} data-testid="blind-next" className={buttonClasses('primary', 'lg', 'self-start')}>
+                                {t(round + 1 >= BLIND_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
+                            </button>
+                        </div>
+                    )}
                 </div>
             )}
-        </div>
+        />
     );
 }
