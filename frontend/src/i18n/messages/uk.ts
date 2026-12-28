@@ -1916,6 +1916,7 @@ export const uk: Messages = {
         own_challenge: 'Не можна прийняти власний виклик',
         challenge_gone: 'Виклик уже неактивний або його прийняв інший гравець',
         rating_out_of_range: 'Ваш рейтинг {rating} поза діапазоном виклику ({min}–{max})',
+        rating_outside_challenge: 'Ваш рейтинг поза діапазоном виклику',
         invite_invalid: 'Запрошення недійсне або його термін минув',
         sponsor_claim_invalid: 'Оберіть один зі способів і вкажіть номер транзакції або назву платформи',
         patreon_off: 'Вебхук Patreon на цьому сайті не налаштовано',

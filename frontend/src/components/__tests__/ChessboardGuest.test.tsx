@@ -101,7 +101,7 @@ describe('the game hall for a guest', () => {
 
     it('accepting a lobby challenge asks a guest to sign in and sends nothing to the game socket', async () => {
         const {gameSocket} = await import('../../services/gameSocket');
-        renderHall([{user_id: 7, username: 'rival', rating: 1600, base_time_ms: 180000, increment_ms: 2000}]);
+        renderHall([{user_id: 7, ticket: 't7', username: 'rival', rating: 1600, base_time_ms: 180000, increment_ms: 2000}]);
         await act(async () => {
             await vi.advanceTimersByTimeAsync(2000);
         });

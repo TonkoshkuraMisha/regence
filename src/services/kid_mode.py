@@ -170,17 +170,16 @@ def _name_slots(value: object, keys: frozenset[str]) -> Iterator[tuple[dict[str,
 
 
 async def mask_hidden_players[T](db: AsyncSession, viewer_id: int | None, payload: T,
-                                 name_keys: Iterable[str] = (NAME_KEY,), keep: Iterable[str] = ()) -> T:
+                                 name_keys: Iterable[str] = (NAME_KEY,)) -> T:
     """
     A table or view the site shows - arena standings and match boards, leagues, weekly tables, the lobby (task 44.5,
     step 2), correspondence games and challenges, simuls (step 3) - with every name of a child the viewer may not see
-    kept in its place but anonymous: the name becomes None; a "username" row also loses the _MASKED_FIELDS (except
-    those in `keep` - the lobby keeps "user_id", the handle to accept the challenge by) and gets "hidden" True, another
+    kept in its place but anonymous: the name becomes None; a "username" row also loses the _MASKED_FIELDS (the
+    lobby's user id too: its challenge is accepted by its ticket, task 39.214a) and gets "hidden" True, another
     key gets "<key>_hidden" True (in a list of names only the name becomes None). Places, scores and totals stay right
     and the client shows "Hidden player". One query for all the names of the payload; changes it in place.
     """
     slots = list(_name_slots(payload, frozenset(name_keys)))
-    kept = frozenset(keep)
     names = {container[at].lower() for container, at, _ in slots}
     if not names:
         return payload
@@ -194,7 +193,7 @@ async def mask_hidden_players[T](db: AsyncSession, viewer_id: int | None, payloa
             container["hidden" if key == NAME_KEY else f"{key}_hidden"] = True
             if key == NAME_KEY:
                 for field in _MASKED_FIELDS:
-                    if field in container and field not in kept:
+                    if field in container:
                         container[field] = None
     return payload
 
