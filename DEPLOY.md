@@ -165,7 +165,14 @@ and `web`. New games pause only while the old API stops: a drain of a few second
 restarting", an arena search waits through it and pairs right after, a lobby search keeps its challenge and joins the
 queue again when the drain ends (task 39.130), a round due meanwhile opens on the next minute's pass. Running games go on, and their players' sockets move to the new API (the client resends an unanswered move). A
 new API that does not become healthy is removed and the old one keeps serving; whatever step fails, the script ends the
-drain on its way out and exits 1 - read its log, fix, run it again. Until 22.12.2026 the script drained before the
+drain on its way out and exits 1 - read its log, fix, run it again. A release that changes the compose entry of `db`
+or `redis` (a setting, a limit, the image) recreates that store too: before it builds anything the script compares the
+store's running container with its entry (compose's config hash), runs the migrations alone (`--no-deps` - without it
+`compose run` recreated a changed `db` first, with no drain) and restarts the store inside the handover's drain, which
+then ends only when the new API reads it again - a few seconds more without new games; running games go on (a Redis
+restart also fails the moves sent in its seconds; the client resends them). Task 39.222; the 0.19.92 deploy did it by
+hand: drain 8.5 s, PostgreSQL back in 6.5 s. The migrations run against the `db` still running, so a new PostgreSQL major
+version is a manual procedure (dump and restore), never an update. Until 22.12.2026 the script drained before the
 migrations and waited up to `DRAIN_MAX_S` for every running game to end - and as the arenas run around the clock, the
 0.19.30 update refused every new game for 10 minutes before it was stopped by hand.
 
@@ -247,7 +254,9 @@ import (`puzzles`) runs after it, beside the started site (it also fills the rat
 older than that column, task 54.2 b - about 9 million rows in short batches on the first deploy, a few seconds of
 checking on later ones; once it has filled them, as the database owner, `REINDEX INDEX CONCURRENTLY
 ix_puzzle_themes_pick` gives back the space its old empty entries hold, and `VACUUM ANALYZE puzzle_themes` refreshes the
-visibility map its index-only scans need): `docker compose ps -a puzzles` shows `Exited (0)` when it
+visibility map its index-only scans need) - PostgreSQL keeps a parallel VACUUM's and a parallel query's shared memory in `/dev/shm`, `DB_SHM_SIZE` (512 MB;
+Docker's default 64 MB failed this VACUUM on 28.12, task 39.222; on a server still at 64 MB run `VACUUM (ANALYZE, PARALLEL
+0)`): `docker compose ps -a puzzles` shows `Exited (0)` when it
 succeeded; on another code read `docker compose logs puzzles`, fix the cause and rerun `docker compose up -d puzzles`.
 
 ### The full open puzzle database (task 54.2)
@@ -994,8 +1003,9 @@ passes. Before a planned stop of the whole site use the manual drain (section 3)
 
 **House bots** (task 41.36, `src/services/house_bots.py`). With `HOUSE_BOTS=true` in `.env` (and `docker compose up -d`)
 six bots per conference (`PawnBot_C` 750 for newcomers ... `KingBot_C` 2000, measured; the letter is the conference) sit in every conference
-arena: a person who finds nobody for about 8 seconds gets a bot within 350 points of their rating (the bots take turns), and one bot-vs-bot game per
-conference keeps "Playing now" alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
+arena: a person who finds nobody for about 8 seconds gets a bot within 350 points of their rating (the bots take turns), and the bots play each other
+in every arena of the conference in turn (one game an arena, two a conference, always two bots left free for people), so
+each table has results and "Playing now" stays alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
 `site_switches.py pause house_bots` (running games are played to the end); for good: `HOUSE_BOTS=false` and a restart.
 Their strength is measured (task 41.37) and a beginner level was added (task 41.40, `PawnBot` about 750); the owner
 turned them on in production on 15.12.2026.

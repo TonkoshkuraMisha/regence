@@ -302,7 +302,9 @@ For each section: what it does → files → where the data comes from → how i
   with the next round, every player sees `ServerDrainBanner.tsx`; running games go on. CI fails an update that refuses
   new games longer than `MAX_PAUSE_S` (`scripts/ci/redeploy_gap.sh`); on the server each update is measured by
   `scripts/deploy/handover_probe.py` (a probe of the API's own `/health` and a report of the drain's length, task 39.190,
-  recipe in `DEPLOY.md`). A planned stop of the whole site may also wait for
+  recipe in `DEPLOY.md`). A data store whose compose entry changed (`db`, `redis`) is recreated inside the handover's
+  drain, which then ends when the API reads it again (task 39.222, checked in CI by `scripts/ci/redeploy_store.sh`).
+  A planned stop of the whole site may also wait for
   the running games (`DEPLOY.md`, section 3). On SIGTERM the API refuses new connections at once (its launcher
   `src/serve.py`, task 39.138), the game sockets close with 1012 and the clients reconnect within 0.6 s (`gameSocket.ts`
   QUICK_RECONNECT_TO_MS, task 39.131); the restart of `web` drops them once more, and during a live game the client
@@ -576,7 +578,8 @@ For each section: what it does → files → where the data comes from → how i
   conference arena so a newcomer always finds a game. One API process leads (Redis key `house_bots:leader`); every 2 s
   it seats the bots, gives a person who waited 8 s for a pair a bot of about their strength through `arena.ready` (`pick_bot`: within
   350 points of their rating, the one they have met least in this arena, not the previous opponent - task 48.32),
-  keeps one bot-vs-bot game per conference for "Playing now", and plays the bots' moves through the WebSocket
+  starts bot-vs-bot games - one per arena, two per conference, the arena with the fewest bot games first, so every
+  arena a conference runs at once fills its table (owner, 28.12.2026) - and plays the bots' moves through the WebSocket
   `make_move` handler (one move path) after the pause people of the bot's rating take in that control
   (`bots/think_time.py`, task 39.135), counted from the opponent's move; between the passes it looks at the bots'
   games every 0.25 s (Redis only), so a bot sees its turn at once. A bot that runs out of time by those rules makes no

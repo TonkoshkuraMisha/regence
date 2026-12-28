@@ -61,22 +61,28 @@ def test_an_update_pauses_new_games_only_while_the_old_api_stops():
     up to DRAIN_MAX_S for every running game to end - and the site's arenas run around the clock, so the 0.19.30 update
     refused every new game for 10 minutes until it was stopped by hand. Now the migrations and the new API's start run
     with games going on, and the only drain is the handover: started after nginx has looked the new API up, ended as soon
-    as the old API is removed - nothing else in between, no wait for the running games - and bounded by a short lifetime
-    of its own should the script and its trap both die. CI measures the pause on the production stack
-    (scripts/ci/redeploy_gap.sh, MAX_PAUSE_S).
+    as the old API is removed - nothing else in between but a changed data store's restart (task 39.222), no wait for the
+    running games - and bounded by a short lifetime of its own should the script and its trap both die. CI measures the
+    pause on the production stack (scripts/ci/redeploy_gap.sh, MAX_PAUSE_S).
     """
     script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
     assert "drain.py wait" not in script
     lines = [line.strip() for line in script.splitlines()]
     commands = [line for line in lines if line and not line.startswith("#")]
     starts = [line for line in commands if "drain.py start" in line]
-    assert starts == ['docker exec "$new" python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"']
+    assert starts == ['docker exec "$new" python scripts/deploy/drain.py start --seconds "$drain_s"']
+    # Its lifetime: the handover's, plus a data store's restart when one is recreated inside it (task 39.222).
     assert int(re.search(r"^HANDOVER_DRAIN_S=(\d+)$", script, re.M).group(1)) <= 120
+    assert int(re.search(r"^STORE_RESTART_S=(\d+)$", script, re.M).group(1)) <= 120
+    assert any(line.startswith("drain_s=$HANDOVER_DRAIN_S") for line in lines)
+    assert '[ -z "$stores" ] || drain_s=$(( HANDOVER_DRAIN_S + STORE_RESTART_S ))' in lines
     start_at = lines.index(starts[0])
     stop_at = lines.index('docker exec "$new" python scripts/deploy/drain.py stop', start_at)
     between = [line for line in lines[start_at + 1:stop_at] if line and not line.startswith("#")]
-    assert between == ['docker stop -t "$STOP_GRACE_S" "$old" >/dev/null', 'docker rm "$old" >/dev/null']
-    assert lines.index("compose run --rm migrate") < lines.index(
+    # Only the old API's stop - and, when a store's entry changed, that store's restart (its own test below).
+    assert between[:2] == ['docker stop -t "$STOP_GRACE_S" "$old" >/dev/null', 'docker rm "$old" >/dev/null']
+    assert not between[2:] or between[2] == 'if [ -n "$stores" ]; then'
+    assert lines.index("compose run --rm --no-deps migrate") < lines.index(
         "compose up -d --no-deps --no-recreate --scale api=2 api") < lines.index('sleep "$NGINX_RESOLVE_WAIT_S"') < start_at
     assert stop_at < lines.index("compose up -d --no-deps web")
     # A failed step ends the drain through the same running container, never through `compose exec api`, which may land
@@ -188,3 +194,45 @@ def test_the_old_api_stops_only_after_nginx_has_looked_the_new_one_up():
     script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
     wait_s = int(re.search(r"^NGINX_RESOLVE_WAIT_S=(\d+)$", script, re.M).group(1))
     assert wait_s > valid_s + 2 * timeout_s
+
+
+def test_an_update_recreates_a_changed_data_store_inside_the_handovers_drain():
+    """
+    Task 39.222: a change to db's or Redis's compose entry (39.213's archive_command on the 0.19.92 deploy) was applied
+    with no drain - `compose run migrate` converges its dependencies first (independent review: reproduced with Compose
+    5.7), and the plain `up -d` after the handover would too - so PostgreSQL went down ~7 s while new games started and
+    failed. Now migrate runs alone (--no-deps); a store whose running container's compose config hash differs from its
+    entry's (what compose itself compares, not its progress text) is recreated inside the handover's drain, whose
+    lifetime grows by STORE_RESTART_S, and the drain ends only when the new API reads the store again - one pause, the
+    wait bounded by the drain's own end. CI proves it on the production stack (scripts/ci/redeploy_store.sh: the API
+    never reports the database down with the drain off, one stretch of refused starts, Redis untouched).
+    """
+    script = (ROOT / "scripts" / "deploy" / "update.sh").read_text(encoding="utf-8")
+    lines = [line.strip() for line in script.splitlines()]
+    assert not [line for line in lines if line.startswith("compose run") and "--no-deps" not in line]
+    loop = lines.index("for store in db redis; do")
+    detect = lines[loop:lines.index("done", loop)]
+    assert 'wanted=$(compose config --hash="$store" | awk \'{ print $2 }\')' in detect
+    assert any('com.docker.compose.config-hash' in line for line in detect)
+    assert loop < lines.index("compose build -q") < lines.index("compose run --rm --no-deps migrate")
+    # A failed pull fails the update before anything changed, not inside the drain after the old API is gone.
+    assert "compose pull -q $stores" in lines[loop:lines.index("compose build -q")]
+    start = lines.index('docker exec "$new" python scripts/deploy/drain.py start --seconds "$drain_s"')
+    stop = lines.index('docker exec "$new" python scripts/deploy/drain.py stop', start)
+    block = [line for line in lines[start + 1:stop] if line and not line.startswith(("#", "echo"))]
+    assert block[2:5] == ['if [ -n "$stores" ]; then', "compose up -d --no-deps $stores",
+                          'until docker exec "$new" python -c "$READY_CHECK"; do']
+    assert '[ "$(date +%s)" -lt $(( drain_started + drain_s - READY_MARGIN_S )) ] \\' in block
+    assert lines[lines.index("drain_started=$(date +%s)") + 1] == lines[start]
+    assert "from scripts.api_healthcheck import READY_URL, answers" in script
+    # A store replaced by the plain up -d afterwards is reported, never silent.
+    assert "stores_before=$(compose ps -q db redis | sort)" in lines
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert workflow.index("run: bash scripts/ci/redeploy_gap.sh") < workflow.index("run: bash scripts/ci/redeploy_store.sh")
+    check = (ROOT / "scripts" / "ci" / "redeploy_store.sh").read_text(encoding="utf-8")
+    assert 'DB_SHM_SIZE="${NEW_SHM_MB}m" SKIP_BUILD=1 bash scripts/deploy/update.sh' in check
+    assert "$3 == \"unavailable\" && $2 != \"draining\"" in check and '[ "$down_seen" -ge 1 ]' in check
+    assert "Redis was recreated" in check and "new games paused more than once" in check
+    assert "DB_SHM_SIZE:-" in (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    watch = (ROOT / "scripts" / "ci" / "drain_watch.py").read_text(encoding="utf-8")
+    assert 'checks.get("database"' in watch
