@@ -121,8 +121,12 @@ services:
     # hash_mem_multiplier per participant). Docker gives a container 64 MB, so the 0.19.92 deploy's VACUUM ANALYZE failed
     # with "could not resize shared memory segment ... No space left on device", and a large parallel plan of a player's
     # request would fail the same way instead of running slower (task 39.222). The size is a cap, not a reservation:
-    # pages count against mem_limit only while used. tests/test_container_limits.py keeps it above that budget.
-    shm_size: ${DB_SHM_SIZE:-256m}
+    # pages count against mem_limit while used (shmem, not reclaimed without swap). tests/test_container_limits.py
+    # keeps it at twice that budget - tuple queues and other segments are not counted.
+    shm_size: ${DB_SHM_SIZE:-512m}
+    # A fast shutdown writes a checkpoint before it exits; Docker's default 10 s could SIGKILL it on a busy server and
+    # turn an update's restart (scripts/deploy/update.sh, step 4b, STORE_RESTART_S) into crash recovery.
+    stop_grace_period: 30s
     pids_limit: 512
     oom_score_adj: -500
     # Only the capabilities the image's entrypoint uses as root before it becomes postgres (cold audit 20.12, task

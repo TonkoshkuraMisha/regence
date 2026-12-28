@@ -3,20 +3,23 @@
 # (tasks 35.10, 39.113; owner decision of 22.12.2026 - an update must not stop a tournament).
 #
 # 1. The new images are built while the old ones serve.
-# 2. The migrations run from the new image while the old API serves and games go on (the migrate service; alembic
-#    upgrade is idempotent). So a migration must not hold a lock on a table players write for long (DEPLOY.md).
+# 2. The migrations run from the new image while the old API serves and games go on (the migrate service, alone:
+#    `--no-deps`, or compose would first recreate a db whose entry changed - see 4b; alembic upgrade is idempotent). So a migration must not hold a lock on a table players write for long (DEPLOY.md).
 # 3. A rolling API: a second API container from the new image starts beside the old one; nginx resolves `api` to both
 #    (frontend/nginx.conf, `server api:8000 resolve`). Only when the new one is healthy, and nginx has looked `api` up
 #    again since (NGINX_RESOLVE_WAIT_S), is the old one stopped. With a
 #    plain `up -d` the old API stopped first and the new one took ~10 s to listen - the 0.19.26 deploy answered 502 and
 #    then, while `web` waited for the API to be healthy (depends_on), nothing at all for 15 s.
-# 4b. A data store whose compose entry changed (db, redis: a setting, a limit, the image) is recreated on its own, under a
-#    short drain like the handover's, before the other services (task 39.222). The plain `up -d` of step 5 recreated it with
-#    no drain: PostgreSQL was down ~7 s while new games started and failed instead of waiting through "the server is
-#    restarting" - the 0.19.92 deploy (39.213's archive_command) had to do it by hand. Which stores changed is asked of
-#    compose before anything is built (`up --dry-run` says Recreate), so a compose that cannot tell fails the update
-#    before it starts. Running games go on: moves are in Redis (a Redis restart keeps them - AOF, fsync always - and a
-#    client resends an unanswered move); the drain ends once the new API reads PostgreSQL and Redis again (/health/ready).
+# 4b. A data store whose compose entry changed (db, redis: a setting, a limit, the image) is recreated inside the
+#    handover's drain, right after the old API is gone, and the drain ends only when the new API reads it again
+#    (/health/ready) - one pause of a few seconds instead of two (task 39.222). Until then a changed db was recreated with
+#    no drain at all: `compose run migrate` converges its dependencies, and the plain `up -d` of step 5 would too - the
+#    0.19.92 deploy (39.213's archive_command) restarted PostgreSQL by hand under a drain instead. A store has changed
+#    when its container's compose config hash differs from the entry's (`compose config --hash`, what compose itself
+#    compares); its image is fetched before the drain. While PostgreSQL restarts the drain holds new games back and
+#    running games go on (their state is in Redis). A Redis restart is rougher: the API reads the drain and every move
+#    from Redis, so for its seconds new games and moves fail outright (the client resends an unanswered move); its state
+#    survives (AOF, fsync always).
 # 5. The other services from the new images, without their dependencies; then `web` alone, so it is down only for its own
 #    restart (worker_shutdown_timeout in frontend/nginx-main.conf). A plain `up -d` here recreated the one-shot migrate
 #    too, and `web` started only after the chain migrate -> api healthy had been waited for again (measured: 5-6 s
@@ -57,8 +60,13 @@ HANDOVER_DRAIN_S=60
 # - 4.5 s of 502 in CI (release 0.19.27, task 39.114). A fixed wait, not a check: nginx does not say what it resolved.
 # tests/test_deploy_commands.py keeps it above valid plus two failed lookups.
 NGINX_RESOLVE_WAIT_S=15
+# The drain's extra lifetime when a data store is recreated (step 4b), s: db's stop (stop_grace_period 30 s in
+# docker-compose.prod.yml - a fast shutdown's checkpoint, never a SIGKILL and crash recovery), its start and the API's
+# reconnection. The wait for the store ends READY_MARGIN_S before the drain would expire by itself.
+STORE_RESTART_S=90
+READY_MARGIN_S=5
 # Whether the API reads PostgreSQL and Redis (its own readiness probe, scripts/api_healthcheck.py): step 4b's drain ends
-# on it, so new games start again only when a recreated store answers.
+# on it.
 READY_CHECK='import sys; from scripts.api_healthcheck import READY_URL, answers; sys.exit(0 if answers(READY_URL) else 1)'
 
 compose() { docker compose "$@"; }
@@ -75,18 +83,26 @@ end_drain_on_failure() {
 trap end_drain_on_failure EXIT
 health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null || echo gone; }
 
-# The data stores step 4b recreates: those whose running container differs from their compose entry.
+# The data stores step 4b recreates: a running container whose compose config hash differs from its entry's.
 stores=""
 for store in db redis; do
-  plan=$(compose up -d --no-deps --dry-run "$store" 2>&1) || { echo "compose could not plan $store's update:"; echo "$plan"; exit 1; }
-  if printf '%s\n' "$plan" | grep -qE "[[:space:]]Recreate[[:space:]]*$"; then stores="$stores $store"; fi
+  running=$(compose ps -q "$store")
+  [ -n "$running" ] || continue
+  wanted=$(compose config --hash="$store" | awk '{ print $2 }')
+  [ -n "$wanted" ] || { echo "compose gave no config hash for $store"; exit 1; }
+  [ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$running")" = "$wanted" ] \
+    || stores="$stores $store"
 done
-[ -z "$stores" ] || echo "their compose entry changed, recreated under a short drain after the API:$stores"
+if [ -n "$stores" ]; then
+  echo "changed compose entry, recreated inside the handover's drain:$stores"
+  # shellcheck disable=SC2086  # one argument per store
+  compose pull -q --ignore-pull-failures $stores
+fi
 
 if [ -z "${SKIP_BUILD:-}" ]; then
   compose build -q
 fi
-compose run --rm migrate
+compose run --rm --no-deps migrate
 
 old=$(compose ps -q api)
 [ "$(echo "$old" | wc -w)" -eq 1 ] || { echo "expected one running API container, found: $old"; exit 1; }
@@ -111,30 +127,32 @@ sleep "$NGINX_RESOLVE_WAIT_S"
 # The handover: no game may start on the API that stops, so starts pause only for its stop. The drain is set and ended
 # through the new API, the one container known to be running: with two replicas `compose exec api` may pick the old one,
 # which a failed stop or removal leaves stopped.
+drain_s=$HANDOVER_DRAIN_S
+[ -z "$stores" ] || drain_s=$(( HANDOVER_DRAIN_S + STORE_RESTART_S ))
 draining=1
-docker exec "$new" python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"
+drain_started=$(date +%s)
+docker exec "$new" python scripts/deploy/drain.py start --seconds "$drain_s"
 docker stop -t "$STOP_GRACE_S" "$old" >/dev/null
 docker rm "$old" >/dev/null
+if [ -n "$stores" ]; then
+  echo "recreating$stores inside the drain"
+  # shellcheck disable=SC2086  # one argument per store
+  compose up -d --no-deps $stores
+  until docker exec "$new" python -c "$READY_CHECK"; do
+    [ "$(date +%s)" -lt $(( drain_started + drain_s - READY_MARGIN_S )) ] \
+      || { echo "the API does not reach$stores before the drain's end"; exit 1; }
+    sleep 0.5
+  done
+fi
 docker exec "$new" python scripts/deploy/drain.py stop
 draining=""
 echo "the old API is gone; new games start again"
-if [ -n "$stores" ]; then
-  echo "recreating$stores under a short drain"
-  draining=1
-  docker exec "$new" python scripts/deploy/drain.py start --seconds "$HANDOVER_DRAIN_S"
-  # shellcheck disable=SC2086  # one argument per store
-  compose up -d --no-deps $stores
-  deadline=$(( $(date +%s) + HANDOVER_DRAIN_S ))
-  until docker exec "$new" python -c "$READY_CHECK"; do
-    [ "$(date +%s)" -lt "$deadline" ] || { echo "the API does not reach$stores ${HANDOVER_DRAIN_S} s after their restart"; exit 1; }
-    sleep 0.5
-  done
-  docker exec "$new" python scripts/deploy/drain.py stop
-  draining=""
-  echo "$stores answer again; new games start again"
-fi
+# Step 4b recreated every store whose entry changed: one replaced below would have restarted with no drain.
+stores_before=$(compose ps -q db redis | sort)
 # shellcheck disable=SC2046  # one argument per service name
 compose up -d --no-deps $(compose config --services | grep -vxE 'api|web|migrate|data-refresh')
+[ "$(compose ps -q db redis | sort)" = "$stores_before" ] \
+  || echo "WARNING: a data store was recreated outside the drain - check that games and new games went on"
 # The monthly refresh of the Lichess dumps (task 54.8) is recreated only when idle: a rebuild runs for hours, and a
 # killed one starts its 22.6 GB download again. data/lichess/refresh.busy exists while it refreshes a source.
 if compose config --services | grep -qx data-refresh; then

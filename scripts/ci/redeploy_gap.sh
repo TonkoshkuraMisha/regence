@@ -39,7 +39,7 @@ PROBE="$BASE_URL/api/v1/redeploy-probe"
 export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.prod.yml}
 
 log=$(mktemp)
-drain_log=$(mktemp)  # "<ms> draining|off|unknown" from the API (drain_watch.py); an empty state is no answer
+drain_log=$(mktemp)  # "<ms> draining|off|unknown <database>" from the API (drain_watch.py); empty is no answer
 web_mark=$(mktemp)   # when the update starts recreating `web`: a new nginx's first lookup may 502, the swap may not
 probe_pid=""
 holder=""
@@ -69,8 +69,8 @@ for _ in $(seq 1 60); do docker logs "$holder" 2>&1 | grep -qx open && break; sl
 docker logs "$holder" 2>&1 | grep -qx open || { echo "no WebSocket could be held open"; docker logs "$holder"; exit 1; }
 watcher=$(MSYS_NO_PATHCONV=1 docker run -d --network "$network" -v "$ci_dir:/ci:ro" --entrypoint python regence-backend:latest \
   /ci/drain_watch.py http://api:8000)
-for _ in $(seq 1 60); do docker logs "$watcher" 2>&1 | grep -q ' off$' && break; sleep 0.5; done
-docker logs "$watcher" 2>&1 | grep -q ' off$' || { echo "the API's drain state could not be read"; docker logs "$watcher" | tail -5; exit 1; }
+for _ in $(seq 1 60); do docker logs "$watcher" 2>&1 | grep -q ' off ' && break; sleep 0.5; done
+docker logs "$watcher" 2>&1 | grep -q ' off ' || { echo "the API's drain state could not be read"; docker logs "$watcher" | tail -5; exit 1; }
 
 ( while true; do
     printf '%s %s\n' "$(date +%s%3N)" "$(curl -s -o /dev/null -w '%{http_code}' -m 2 "$PROBE" || true)"

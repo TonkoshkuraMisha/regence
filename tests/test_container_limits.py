@@ -217,9 +217,12 @@ def test_only_migrations_and_backups_connect_as_the_schema_owner():
 # the test reads an override from the db command if one is added).
 PG_DEFAULTS = {"maintenance_work_mem": "64mb", "work_mem": "4mb", "hash_mem_multiplier": "2",
                "max_parallel_workers_per_gather": "2"}
-# Parallel queries running at once that the shared memory must hold beside a parallel VACUUM: a handful, the rest wait
-# for a worker anyway (max_worker_processes 8).
+# Parallel hash joins running at once that the shared memory must hold beside a parallel VACUUM. A parallel plan builds
+# its shared table even when no worker is free (the leader runs it alone), so this bounds concurrent requests, not
+# workers: a handful at once on this site.
 CONCURRENT_PARALLEL_HASHES = 8
+# Headroom over that budget: tuple queues and the other dynamic segments are not counted.
+SHM_HEADROOM = 2
 
 
 def test_the_database_has_room_for_its_parallel_shared_memory():
@@ -239,9 +242,11 @@ def test_the_database_has_room_for_its_parallel_shared_memory():
             settings[name] = value
     hash_table = (_bytes(settings["work_mem"]) * int(settings["hash_mem_multiplier"])
                   * (int(settings["max_parallel_workers_per_gather"]) + 1))
-    needed = _bytes(settings["maintenance_work_mem"]) + CONCURRENT_PARALLEL_HASHES * hash_table
+    needed = SHM_HEADROOM * (_bytes(settings["maintenance_work_mem"]) + CONCURRENT_PARALLEL_HASHES * hash_table)
     shm = _bytes(_default(str(db["shm_size"])))
     assert shm >= needed, f"db shm_size {shm // 1024 ** 2} MiB < {needed // 1024 ** 2} MiB its parallel work needs"
-    assert shm < _bytes(_default(str(db["mem_limit"]))) // 2
+    assert shm <= _bytes(_default(str(db["mem_limit"]))) // 4
+    # A fast shutdown's checkpoint is not cut short by Docker's 10 s SIGKILL (scripts/deploy/update.sh, step 4b).
+    assert db["stop_grace_period"] == "30s"
     env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert f"DB_SHM_SIZE={_default(str(db['shm_size']))}\n" in env_example
