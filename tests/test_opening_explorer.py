@@ -94,7 +94,8 @@ async def test_without_the_aggregate_people_is_null(client, indexed):
 
 async def test_what_people_play_comes_with_the_moves_and_follows_the_filters(client, indexed, people_file):
     body = client.post(API, json={"moves": ["e2e4"]}).json()
-    assert body["people"] == {"games": 3, "moves": [
+    assert body["people"] == {"band_edges": [1600, 2000, 2400], "speeds": ["bullet", "blitz", "rapid", "classical"],
+                              "games": 3, "moves": [
         {"uci": "e7e5", "san": "e5", "games": 2, "white_wins": 1, "draws": 1, "black_wins": 0},
         {"uci": "c7c5", "san": "c5", "games": 1, "white_wins": 0, "draws": 0, "black_wins": 1},
     ]}

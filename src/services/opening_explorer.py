@@ -156,6 +156,9 @@ def people_moves(board: chess.Board, bands: Collection[int] | None = None,
     speed_ids = None if speeds is None else {people_stats.SPEEDS.index(speed) for speed in speeds}
     found = stats.moves(board, bands, speed_ids)
     return {
+        # The filters' choices, so the client labels them from the one source (rating band edges, speed names).
+        "band_edges": list(people_stats.BAND_EDGES),
+        "speeds": list(people_stats.SPEEDS),
         "games": sum(move.games for move in found),
         "moves": [{"uci": move.move.uci(), "san": board.san(move.move), "games": move.games,
                    "white_wins": move.white_wins, "draws": move.draws, "black_wins": move.black_wins} for move in found],
