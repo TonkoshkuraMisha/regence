@@ -8,7 +8,8 @@ A pick by theme and rating window probed the theme on every puzzle of the rating
 frequent theme in a dense band on 4.05 million puzzles. The rating copied into puzzle_themes lets one index,
 (theme, rating, puzzle_id), answer it. The column is added without a default (a catalogue change, no rewrite) and the
 index is built CONCURRENTLY (reads and writes go on); the existing rows are filled after the deploy by the puzzles job
-in batches (src/services/puzzle_import.backfill_theme_ratings), so no deploy waits for 9 million updates.
+in batches (src/services/puzzle_import.backfill_theme_ratings, removed once a7d2c4e6f8b1 made the column NOT NULL), so
+no deploy waits for 9 million updates.
 """
 from collections.abc import Sequence
 

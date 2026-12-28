@@ -120,8 +120,8 @@ async def test_above_the_exact_limit_a_block_with_outliers_is_drawn_evenly(db_se
 
 async def test_a_puzzle_joined_several_times_is_not_weighted_by_it(db_session):
     many, one = await _puzzles(db_session, [1000, 1000])
-    db_session.add_all([PuzzleTheme(puzzle_id=many, theme=code) for code in ("fork", "pin", "skewer")]
-                       + [PuzzleTheme(puzzle_id=one, theme="fork")])
+    db_session.add_all([PuzzleTheme(puzzle_id=many, theme=code, rating=1000) for code in ("fork", "pin", "skewer")]
+                       + [PuzzleTheme(puzzle_id=one, theme="fork", rating=1000)])
     await db_session.commit()
     query = select(Puzzle).join(PuzzleTheme).where(PuzzleTheme.theme.in_(("fork", "pin", "skewer")))
     rng = random.Random(3970)

@@ -152,7 +152,7 @@ async def analyze_game_position(
     "/tablebase", response_model=None,
     dependencies=[
         Depends(rate_limit(
-            "tablebase", "RATE_LIMIT_POSITION_ANALYSIS", "RATE_LIMIT_POSITION_ANALYSIS_GUEST",
+            "tablebase", "RATE_LIMIT_TABLEBASE", "RATE_LIMIT_TABLEBASE_GUEST",
         )),
         Depends(forbid_engine_help_during_game),
         Depends(note_ladder_analysis),

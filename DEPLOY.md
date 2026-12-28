@@ -250,11 +250,13 @@ past 20 s of refused new games (`scripts/ci/redeploy_gap.sh`, `MAX_GAP_S` and `M
   `up -d` switch one off without a new release.
 
 Migrations are applied automatically by the `migrate` service before `api` and `worker` are restarted. The puzzle
-import (`puzzles`) runs after it, beside the started site (it also fills the rating copied into `puzzle_themes` for rows
-older than that column, task 54.2 b - about 9 million rows in short batches on the first deploy, a few seconds of
-checking on later ones; once it has filled them, as the database owner, `REINDEX INDEX CONCURRENTLY
-ix_puzzle_themes_pick` gives back the space its old empty entries hold, and `VACUUM ANALYZE puzzle_themes` refreshes the
-visibility map its index-only scans need) - PostgreSQL keeps a parallel VACUUM's and a parallel query's shared memory in `/dev/shm`, `DB_SHM_SIZE` (512 MB;
+import (`puzzles`) runs after it, beside the started site. The rating copied into `puzzle_themes` (task 54.2) is NOT
+NULL since migration `a7d2c4e6f8b1`: it fills any row still without one, then proves the rule with a CHECK validated
+under a lock that lets puzzle picks and imports go on (the full scan took 0.42 s on production's 9.2 million rows), so
+the column turns NOT NULL without the long ACCESS EXCLUSIVE scan; a lock it cannot take within `lock_timeout` fails the
+`migrate` run before the API handover - the old API keeps serving, and the deploy is repeated. As the database owner,
+`REINDEX INDEX CONCURRENTLY ix_puzzle_themes_pick` gives back the space its entries of the old, unfilled rows hold, and
+`VACUUM ANALYZE puzzle_themes` refreshes the visibility map its index-only scans need - PostgreSQL keeps a parallel VACUUM's and a parallel query's shared memory in `/dev/shm`, `DB_SHM_SIZE` (512 MB;
 Docker's default 64 MB failed this VACUUM on 28.12, task 39.222; on a server still at 64 MB run `VACUUM (ANALYZE, PARALLEL
 0)`): `docker compose ps -a puzzles` shows `Exited (0)` when it
 succeeded; on another code read `docker compose logs puzzles`, fix the cause and rerun `docker compose up -d puzzles`.
@@ -692,7 +694,10 @@ or have their own exporter. Growth of `regence_engine_busy_total` is a signal to
 **Endgame tablebases (task 14.4).** Owner decision: in production we keep the tables ourselves. Set up our own tablebase
 server with the lichess API (the lila-tablebase project: Syzygy 3–5 pieces ≈ 1 GB, plus DTM tables for the "moves to mate" counter)
 and specify its address in `TABLEBASE_URL` (by default the public `https://tablebase.lichess.ovh/standard`, for
-development only). Responses are cached in Redis for 30 days. If the tablebase server does not respond within 1.5 s, the position is evaluated by a Stockfish from the pool
+development only). Responses are cached in each API process's memory (at most `CACHE_MAX_ENTRIES` positions, task
+39.202). The trainers ask once per move of the player, so the tablebases have their own request limit,
+`RATE_LIMIT_TABLEBASE` (120 a minute per player) and `RATE_LIMIT_TABLEBASE_GUEST` (60 per address), above the fastest
+human play (task 48.44); a refusal is waited out by the trainer, which asks again. If the tablebase server does not respond within 1.5 s, the position is evaluated by a Stockfish from the pool
 (depth 18, without "moves to mate"; the response is not cached) and the trainer shows a note; 503 `tablebase_unavailable` —
 only when there is no engine either.
 

@@ -30,7 +30,7 @@ async def history(db_session, test_user_1, test_user_2):
         puzzle = Puzzle(source="lichess", source_id=f"p{index}", fen="8/8/8/8/8/8/8/K6k w - - 0 1", moves="a1a2", rating=1500)
         db_session.add(puzzle)
         await db_session.flush()
-        db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme=theme))
+        db_session.add(PuzzleTheme(puzzle_id=puzzle.id, theme=theme, rating=puzzle.rating))
         puzzles[theme] = puzzle.id
     # fork: 6 of 6, pin: 1 of 5, back-rank mate: 2 attempts - too little data.
     for theme, solved, failed in (("fork", 6, 0), ("pin", 1, 4), ("back_rank_mate", 1, 1)):

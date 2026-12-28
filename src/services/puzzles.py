@@ -226,8 +226,7 @@ async def pick_puzzle(
     A puzzle for the player's rating (the window widens until one is found), by theme, without recent ones. target_rating
     replaces the player's rating (timed run). Within the window a puzzle is chosen randomly (src/db/sampling.py: no
     ORDER BY random() over the whole window, task 43.14). By theme the choice is made over puzzle_themes alone, by the
-    rating copied there (ix_puzzle_themes_pick, task 54.2 b), and the puzzle is read by its id; a row not filled yet
-    (the backfill after the column's deploy) only leaves the rating windows for the last, unbounded, pick.
+    rating copied there (ix_puzzle_themes_pick, task 54.2 b), and the puzzle is read by its id.
     """
     if theme is not None and theme not in THEMES_BY_CODE:
         raise PuzzleError("unknown_theme", 400, theme=theme)
@@ -373,8 +372,7 @@ async def pick_training(
     Returns the puzzle and the stage (None for a mixed selection). First a puzzle not among the recent ones is searched,
     then any: on a narrow theme a repeat is better than a refusal. The rating window of a mixed selection reads the copy
     in puzzle_themes, so one range of ix_puzzle_themes_pick per theme serves it (task 54.2: a section's band on the
-    puzzles' own rating scanned every theme row); theme rows not filled yet (before the deploy's backfill) are reached
-    by the last, unbounded, window.
+    puzzles' own rating scanned every theme row).
     """
     if theme is not None and section is not None:
         raise PuzzleError("training_target_required", 400)
