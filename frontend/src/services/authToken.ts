@@ -245,10 +245,14 @@ export async function logout(): Promise<void> {
     await finishLogout(LOGOUT_ATTEMPTS);
 }
 
-/** Up to `attempts` logout requests; true - the server answered (any answer but a 5xx), and nothing is pending. */
+/**
+ * Up to `attempts` logout requests; true - the server answered (any answer but a 5xx), and nothing is pending. A sign-in
+ * meanwhile ends the retries: the cookie is the new session's now, and a late logout would sign the player out again.
+ */
 async function finishLogout(attempts: number): Promise<boolean> {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
         if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, LOGOUT_RETRY_MS * 2 ** (attempt - 1)));
+        if (current !== null) return false;
         try {
             const res = await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {method: 'POST', credentials: 'include'});
             if (res.status < 500) {

@@ -153,6 +153,21 @@ describe('a logout the server could not finish (task 39.212)', () => {
         expect(localStorage.getItem('regence_logout_pending')).toBeNull();
     });
 
+    it('a sign-in during the retries stops them: the new session\'s cookie is never sent to the logout', async () => {
+        vi.useFakeTimers();
+        const fetchMock = vi.fn(async (_url: string) => unavailable());
+        vi.stubGlobal('fetch', fetchMock);
+        setToken('t');
+        const finished = logout();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        setToken('signed-in-again');                         // the player signs in before the retry
+        await vi.advanceTimersByTimeAsync(1_000 + 2_000);
+        await finished;
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(getToken()).toBe('signed-in-again');
+    });
+
     it('a new sign-in replaces the cookie: nothing is pending any more', () => {
         localStorage.setItem('regence_logout_pending', '1');
         setToken('signed-in-again');
