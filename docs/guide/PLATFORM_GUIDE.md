@@ -339,7 +339,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   rook, a lone king against a pawn...). The list shows each ending as a card with one of its setups, from the side you
   play, and its task; the card opens that very setup. Opening an ending again and **New setup** deal another position
   of the same pieces, checked by the endgame tables. Pick the computer's level - novice, club player, strong or perfect; the 50-move rule
-  is counted on screen but does not stop the game. The endgame trainer of the School has the same level choice
+  is counted on screen but does not stop the game. Play as fast as you like: if very many moves come in a short time,
+  the computer answers a few seconds later and says so, and your move stays on the board. The endgame trainer of the School has the same level choice
   (perfect until you pick another).
 
 ---

@@ -3125,6 +3125,7 @@ export const en = {
         thinking: 'The opponent is thinking…',
         firstMoveMissing: 'The computer\'s first move did not come. Press "Start again".',
         engineFallback: 'The endgame tablebases are unavailable right now: the opponent moves by the engine\'s evaluation, without the distance to mate.',
+        limitWait: 'Many moves in a short time: the opponent answers in {seconds} s.',
         again: 'Start again',
         level: {
             label: 'Computer level',

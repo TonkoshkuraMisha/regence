@@ -694,7 +694,10 @@ or have their own exporter. Growth of `regence_engine_busy_total` is a signal to
 **Endgame tablebases (task 14.4).** Owner decision: in production we keep the tables ourselves. Set up our own tablebase
 server with the lichess API (the lila-tablebase project: Syzygy 3–5 pieces ≈ 1 GB, plus DTM tables for the "moves to mate" counter)
 and specify its address in `TABLEBASE_URL` (by default the public `https://tablebase.lichess.ovh/standard`, for
-development only). Responses are cached in Redis for 30 days. If the tablebase server does not respond within 1.5 s, the position is evaluated by a Stockfish from the pool
+development only). Responses are cached in each API process's memory (at most `CACHE_MAX_ENTRIES` positions, task
+39.202). The trainers ask once per move of the player, so the tablebases have their own request limit,
+`RATE_LIMIT_TABLEBASE` (120 a minute per player) and `RATE_LIMIT_TABLEBASE_GUEST` (60 per address), above the fastest
+human play (task 48.44); a refusal is waited out by the trainer, which asks again. If the tablebase server does not respond within 1.5 s, the position is evaluated by a Stockfish from the pool
 (depth 18, without "moves to mate"; the response is not cached) and the trainer shows a note; 503 `tablebase_unavailable` —
 only when there is no engine either.
 
