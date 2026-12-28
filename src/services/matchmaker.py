@@ -401,7 +401,7 @@ class Matchmaker:
         is still this holder's - it lapses after RESERVATION_TTL_MS, and a start may have reserved since, so a holder
         slower than that checks before it commits (task 39.218). The check renews the reservation in the same step
         (compare and PEXPIRE), so it cannot lapse between a True answer and the holder's commit. The starts without a
-        reservation (rounds, correspondence, simuls) meet the closing on the account's row lock instead
+        reservation (rounds, correspondence, simuls) meet the closing on the account lock instead
         (account_state.lock_open_accounts).
         """
         token = await self._reserve_players(user_id)

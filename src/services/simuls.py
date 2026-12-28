@@ -204,11 +204,11 @@ async def start(db: AsyncSession, host: User, simul_id: int) -> JsonObject:
     """
     The host starts: one board per player, the host's colour on all of them; the players are told. An entrant with a
     block between them and the host in either direction - set after they joined, which join refuses - leaves the simul
-    instead of getting a board (cold audit 23.12.2026, task 39.147: join checked blocks, start did not). So does an entrant
-    whose account is closed: the host's and the entrants' rows are locked and read open first (task 39.218), so a closing
-    still running waits for the boards' commit and then refuses with account_in_correspondence. A host closing their
-    own account meanwhile is answered simul_not_found: the simul stays until the purge cancels it
-    (account._leave_shared), but its host is signed out everywhere already.
+    instead of getting a board (cold audit 23.12.2026, task 39.147: join checked blocks, start did not). So does an
+    entrant whose account is closed: the host's and the entrants' accounts are read open under their account locks first
+    (task 39.218), so a closing still running waits for the boards' commit and then refuses with
+    account_in_correspondence. A host closing their own account meanwhile is answered simul_not_found: the simul stays
+    until the purge cancels it (account._leave_shared), but its host is signed out everywhere already.
     """
     simul = await _host_simul(db, host, simul_id)
     entries = await _entries(db, simul.id)
