@@ -105,7 +105,8 @@ async def delete_hash_if_field_equal(client: Any, key: str, field: str, value: s
     Deletes the hash only while it exists and its field still holds this value (a missing field reads as "") - compare
     and delete in one WATCH/MULTI, so a row rewritten by someone else after we read it is never deleted in its place.
     Returns whether it deleted. Used to take a lobby challenge (matchmaker.accept_challenge, task 39.221): only the
-    challenge the acceptor read is taken, never one the player published since then.
+    challenge the acceptor read is taken, never one the player published since then. The retry after a conflict ends
+    because every writer of a challenge row deletes it or writes a new published_at: the next read decides.
     """
     async with client.pipeline(transaction=True) as pipe:
         while True:

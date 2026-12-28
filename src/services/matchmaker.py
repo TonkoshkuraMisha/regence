@@ -1285,6 +1285,8 @@ class Matchmaker:
                 # Capturing the challenge: only one of the competing accepters can delete the key, and only the row read
                 # above (task 39.221): join_queue's writes take no reservation, so a challenge the player published from
                 # another tab since that read is challenge_gone - never deleted in place of the one this game is built on.
+                # Also a republish on the same terms (the socket and the HTTP join of one click, audit 39.85): a safe
+                # refusal, as for a ticket, and the auto-match's second look reaches the new row.
                 if not await delete_hash_if_field_equal(self.redis, prefs_key, "published_at",
                                                         str(prefs.get("published_at", ""))):
                     raise MatchmakingError("challenge_gone")
