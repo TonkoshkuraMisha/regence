@@ -6,7 +6,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
 import {clock, controlLabel, secondsUntil} from '../../../services/arenas';
 import {resetPresence} from '../../../services/presence';
-import {ArenaPage, ArenasPage, SEARCH_PATIENCE_TICKS, WAIT_POLL_MS} from '../ArenaPages';
+import {ArenaPage, ArenasPage, REFRESH_MS, SEARCH_PATIENCE_TICKS, WAIT_POLL_MS} from '../ArenaPages';
 import {ArenaBanner} from '../ArenaNow';
 import {notificationText} from '../../social/SocialHeader';
 import {notificationLink} from '../../../services/social';
@@ -60,7 +60,7 @@ describe('arenas', () => {
         expect(screen.getByTestId('arena-3-players')).toHaveTextContent('players: 12');
     });
 
-    it('joining, a search with a retry and a move to the board when the game is created', async () => {
+    it('joining starts the search by itself: a retry and a move to the board when the game is created', async () => {
         let joined = false;
         let readyCalls = 0;
         const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -83,13 +83,77 @@ describe('arenas', () => {
         expect(await screen.findByTestId('arena-standings')).toHaveTextContent('magnus');
         expect(screen.getByLabelText('On fire: points are doubled')).toBeInTheDocument();
         await act(async () => fireEvent.click(screen.getByTestId('arena-join')));
-        fireEvent.click(await screen.findByTestId('arena-play'));
+        // Owner report 28.12.2026: no second press of "Play" - joining is asking to play.
         expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        expect(screen.queryByTestId('arena-play')).toBeNull();
         await act(async () => {
             vi.advanceTimersByTime(WAIT_POLL_MS + 100);
         });
         expect(await screen.findByTestId('probe')).toHaveTextContent('/');
         expect(readyCalls).toBeGreaterThanOrEqual(2);
+    });
+
+    it('joining a full arena seats the player in a split, and the search starts there without "Play" (review of 48.43)', async () => {
+        let joined = false;
+        const readyIds: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const u = String(url);
+            let body: unknown;
+            if (u.endsWith('/join')) {
+                joined = true;
+                body = {joined: true, arena_id: 4};
+            } else if (u.endsWith('/ready')) {
+                readyIds.push(u);
+                body = {waiting: true};
+            } else {
+                const split = /\/4(\?|$)/.test(u);
+                body = {...RUNNING, id: split ? 4 : 3, standings: [],
+                    me: {joined: split && joined, waiting: false, current_game_id: null}};
+            }
+            return {ok: true, status: 200, json: async () => body} as unknown as Response;
+        }));
+        routes('/arenas/3');
+        const joinButton = await screen.findByTestId('arena-join');
+        await act(async () => fireEvent.click(joinButton));
+        expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        expect(readyIds.length).toBeGreaterThanOrEqual(1);
+        expect(readyIds.every((u) => u.includes('/4/ready'))).toBe(true);
+    });
+
+    it('joining a scheduled arena searches from its start, and opening a joined arena does not search by itself', async () => {
+        let status = 'scheduled';
+        let joined = false;
+        let readyCalls = 0;
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const u = String(url);
+            let body: unknown;
+            if (u.endsWith('/join')) {
+                joined = true;
+                body = {joined: true};
+            } else if (u.endsWith('/ready')) {
+                readyCalls += 1;
+                body = {waiting: true};
+            } else {
+                body = {...RUNNING, status, standings: [], me: {joined, waiting: false, current_game_id: null}};
+            }
+            return {ok: true, status: 200, json: async () => body} as unknown as Response;
+        }));
+        const first = routes('/arenas/3');
+        const joinButton = await screen.findByTestId('arena-join');
+        await act(async () => fireEvent.click(joinButton));
+        expect(readyCalls).toBe(0);                     // not started yet: nothing to look for
+        status = 'running';
+        await act(async () => {
+            vi.advanceTimersByTime(REFRESH_MS + 100);   // the page's next look sees it running
+        });
+        expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        expect(readyCalls).toBeGreaterThanOrEqual(1);
+        first.unmount();
+
+        readyCalls = 0;
+        routes('/arenas/3');                            // a later visit, already joined: "Play" waits for the player
+        expect(await screen.findByTestId('arena-play')).toBeInTheDocument();
+        expect(readyCalls).toBe(0);
     });
 
     it('a "too many requests" answer pauses the search instead of ending it (task 43.12)', async () => {

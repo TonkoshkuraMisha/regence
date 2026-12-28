@@ -65,7 +65,7 @@ const SEARCH_PAUSE_KEYS: ReadonlySet<string> = new Set([
 // (CI's production stack job holds it under 5 s), a server away for longer ends the search with the error.
 export const SEARCH_PATIENCE_TICKS = 30;
 // Refresh period of the arena page (ms): the table, the clock and the status.
-const REFRESH_MS = 5000;
+export const REFRESH_MS = 5000;
 
 /** One row of the arenas list: the time control large on the left, the name with its conference under it, the time
  *  line and the player count on the right; a running arena has a brass edge. */
@@ -187,6 +187,13 @@ export function ArenaPage() {
     const [searching, setSearching] = useState(false);
     // The player paused the search on this page ("Pause" in the banner); arriving by the game's own "Pause" is fromGame.
     const [pausedHere, setPausedHere] = useState(false);
+    // Joined from this page (owner report 28.12.2026: "I joined and nobody ever paired me" - the search waited for a
+    // second press of "Play"): joining is asking to play, as on the reference site, so the search starts as soon as the
+    // arena allows it (at once in a running arena, at its start in a scheduled one while the page is open). A reload or
+    // a later visit does not start a search the player did not ask for (task 41.38).
+    // The arena the join was for (the server may seat the player in a split of a full arena, another id): another
+    // arena's page in the same mounted component - a banner or conference link - does not start a search (review 48.43).
+    const [joinedFor, setJoinedFor] = useState<number | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const searchingRef = useRef(false);
     const [celebrating, setCelebrating] = useState(false);
@@ -236,6 +243,12 @@ export function ArenaPage() {
     }, [autoSearch, arena, navigate, location.pathname]);
 
     useEffect(() => {
+        if (joinedFor === null || joinedFor !== id || arena?.id !== id || !canSearch(arena)) return;
+        setJoinedFor(null);
+        setSearching(true);
+    }, [joinedFor, id, arena]);
+
+    useEffect(() => {
         if (!searching) return;
         searchingRef.current = true;
         let pausedTicks = 0;
@@ -283,11 +296,17 @@ export function ArenaPage() {
     if (!arena) return error ? <p role="alert" className="p-4 text-rose-300">{renderUiMessage(error, t)}</p> : null;
 
     const join = () => arenasApi.join(id).then((r) => {
+        setError(null);
+        setPausedHere(false);
+        // Also when the server seats the player in a split of a full arena (its own id): the page stays mounted on the
+        // new route, and the search starts once the split's own data allows it (review of 48.43).
+        setJoinedFor(r.arena_id ?? id);
         if (r.arena_id && r.arena_id !== id) navigate(`/arenas/${r.arena_id}`);
         else load();
     }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     // Pausing leaves the line (the search effect's cleanup sends leave-waiting); "Play" goes on.
     const pause = () => {
+        setJoinedFor(null);
         setSearching(false);
         setPausedHere(true);
     };
@@ -296,6 +315,7 @@ export function ArenaPage() {
     const paused = canSearch(arena) && !searching && (pausedHere || fromGame);
     // Leaving the arena (owner report 13.12.2026): a player tournament is left on its own page's terms (eventsApi).
     const leave = () => {
+        setJoinedFor(null);
         setSearching(false);
         (arena?.event_id ? eventsApi.leave(arena.event_id) : arenasApi.leave(id)).then(load)
             .catch((err) => setError(errorMessage(err, 'common.networkError')));

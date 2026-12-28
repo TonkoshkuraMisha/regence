@@ -87,8 +87,8 @@ test.describe.serial('communication and the arena in two browsers', () => {
         test.skip(!ARENA_ID, 'the arena is created by CI (scripts/e2e_arena.py, E2E_ARENA_ID)');
         for (const player of [alice, bob]) {
             await player.page.goto(`/arenas/${ARENA_ID}`);
+            // Joining is asking to play (owner report 28.12.2026): the search starts with no press of "Play".
             await player.page.getByTestId('arena-join').click();
-            await player.page.getByTestId('arena-play').click();
         }
         // The pairing is made — both pages move to the board with the game in progress on their own.
         for (const player of [alice, bob]) {

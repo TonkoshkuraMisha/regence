@@ -388,7 +388,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   not make its first move, the other side wins by no-show: the game shows so on the end screen, in the game history of
   the profile (without moves to view) and in the profile's totals. **Leave the arena** works at any time before the end:
   before the start your entry is simply gone; after it your games stay in the table, no new game comes, and **Come back**
-  returns you while entry is open (a conference match board cannot be left). The table comes first on the arena page,
+  returns you while entry is open (a conference match board cannot be left). Joining is asking to play: the page starts
+  looking for your opponent at once (in an arena not started yet - at its start, while the page is open), with no second
+  press of **Play**; opening an arena you joined earlier waits for **Play**. The table comes first on the arena page,
   your row is marked and your place is named above it. After an arena game the board takes you back to the table by itself
   in five seconds (the big **Back to the tournament** button under the result counts them down and goes at once), opens it
   at your row and starts looking for your next opponent - there is no rematch or "to the lobby" in an arena game.
