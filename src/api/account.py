@@ -219,7 +219,8 @@ async def delete_my_account(
     the name anonymised, games stay with the opponents. Until then logging in with the password offers to restore it - an
     account without a usable password (a child who signed up with Google) stays closed: Google sign-in refuses a closed
     account (oauth_account_closed), so the guardian's decision is final.
-    Returns delete_after (ISO time). While a game is in progress - refusal 409 account_in_game.
+    Returns delete_after (ISO time). While a game is in progress - refusal 409 account_in_game (a correspondence or simul
+    game - 409 account_in_correspondence); while a game of the player is only starting - 409 account_game_starting.
     """
     if payload.guardian_code is not None and user.kid_guardian_hash is not None:
         await _check_secret(db, user, payload.guardian_code, user.kid_guardian_hash, "guardian_code_wrong")

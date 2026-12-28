@@ -226,24 +226,31 @@ async def _start_first(pg, user_id: int, start, entered: asyncio.Event) -> tuple
     return outcome
 
 
-async def _round_start(pg, white: int, black: int, hold: asyncio.Event | None = None) -> str:
-    """A round pair started as arena._advance_swiss starts it: the round's players locked and read open once, the pair
-    prepared in the round's transaction, then the commit. With hold, it holds the rows until another session waits."""
-    from src.services import account_state
-    from src.services.matchmaker import MatchmakingError, matchmaker
+async def _swiss_of(pg, *user_ids: int) -> int:
+    """A site Swiss arena that started a minute ago (3 rounds) with these players, before its first round."""
+    from src.models.arena import Arena, ArenaPlayer
+
+    now = datetime.now(UTC)
+    async with pg() as db:
+        arena = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=1),
+                      ends_at=now + timedelta(hours=2), format="swiss", rounds=3)
+        db.add(arena)
+        await db.flush()
+        db.add_all([ArenaPlayer(arena_id=arena.id, user_id=uid, rating=1500 + i, games=1)
+                    for i, uid in enumerate(user_ids)])
+        await db.commit()
+        return arena.id
+
+
+async def _open_round(pg, arena_id: int) -> str:
+    """The round opened as the beat opens it (arena.advance_swiss, then the commit)."""
+    from src.models.arena import Arena
+    from src.services import arena as arena_service
 
     async with pg() as db:
-        open_players = await account_state.lock_open_accounts(db, [white, black])
-        try:
-            await matchmaker.prepare_round_game(db, white, black, 180_000, 0, lambda session, game_id: None,
-                                                open_players)
-        except MatchmakingError as refused:
-            return refused.code
-        if hold is not None:
-            hold.set()
-            assert await another_waits_on_a_lock(pg)
+        await arena_service.advance_swiss(db, await db.get(Arena, arena_id))
         await db.commit()
-        return "game"
+        return "round"
 
 
 async def _live_games(pg, user_id: int) -> int:
@@ -257,19 +264,95 @@ async def _live_games(pg, user_id: int) -> int:
             Game.status == GameStatus.IN_PROGRESS))
 
 
-async def test_a_round_start_waits_for_a_closing_and_gives_the_closed_player_no_game(pg, real_redis, monkeypatch):
+async def _round_points(pg, arena_id: int) -> dict[int, int]:
+    from sqlalchemy import select
+
+    from src.models.arena import ArenaPlayer
+
+    async with pg() as db:
+        return dict((await db.execute(select(ArenaPlayer.user_id, ArenaPlayer.score)
+                                      .where(ArenaPlayer.arena_id == arena_id))).tuples().all())
+
+
+async def test_a_swiss_round_waits_for_a_closing_and_the_closed_player_forfeits(pg, real_redis, monkeypatch):
+    """The real round path (advance_swiss): the closing holds its row, the round queues on it, then leaves the closed
+    player out - no game, and the pair is a forfeit (0 for them, a full point for the opponent), not a draw."""
     leaving, other = await _players(pg, "round_leaving", "round_other")
-    closing, started, waited = await _closing_first(pg, monkeypatch, leaving, lambda: _round_start(pg, leaving, other))
-    assert (closing, started, waited) == ("closed", "player_not_found", True)
-    assert await _live_games(pg, leaving) == 0
+    arena_id = await _swiss_of(pg, leaving, other)
+    closing, opened, waited = await _closing_first(pg, monkeypatch, leaving, lambda: _open_round(pg, arena_id))
+    assert (closing, opened, waited) == ("closed", "round", True)
+    assert await _live_games(pg, leaving) == 0 and await _live_games(pg, other) == 0
+    points = await _round_points(pg, arena_id)
+    assert points[leaving] == 0 and points[other] > 0
 
 
-async def test_a_closing_waits_for_a_round_start_and_meets_its_game(pg, real_redis):
+async def test_a_closing_waits_for_a_swiss_round_and_meets_its_game(pg, real_redis, monkeypatch):
+    """The real round path: the round holds its players' rows (between its lock and its commit), the closing queues on
+    them, then meets the round's game and is refused."""
+    from src.services import account_state
+
     leaving, other = await _players(pg, "round_leaving2", "round_other2")
+    arena_id = await _swiss_of(pg, leaving, other)
+    real = account_state.lock_open_accounts
     held = asyncio.Event()
-    closing, started = await _start_first(pg, leaving, lambda: _round_start(pg, other, leaving, held), held)
-    assert (closing, started) == ("account_in_game", "game")
+
+    async def lock_then_hold(db, user_ids, *, exclusive=False):
+        found = await real(db, user_ids, exclusive=exclusive)
+        held.set()
+        assert await another_waits_on_a_lock(pg)
+        return found
+
+    monkeypatch.setattr(account_state, "lock_open_accounts", lock_then_hold)
+    closing, opened = await _start_first(pg, leaving, lambda: _open_round(pg, arena_id), held)
+    assert (closing, opened) == ("account_in_game", "round")
     assert not await _is_closed(pg, leaving) and await _live_games(pg, leaving) == 1
+
+
+async def test_a_swiss_round_and_a_cheater_decision_on_its_player_neither_wait_nor_deadlock(pg, real_redis, monkeypatch):
+    """Opus review of 39.218: a round holding its players FOR SHARE deadlocked with a moderator's cheater decision,
+    which writes the player's row and then locks the player's running arenas. The round's FOR KEY SHARE does not
+    conflict with that write: with the decision held between its two steps, the round opens without waiting."""
+    from src.models.moderation import Report
+    from src.services import arena_awards, moderation
+    from tests.moderators import ACTING_MODERATOR
+
+    cheater, *others = await _players(pg, "round_cheater", "round_p1", "round_p2", "round_p3")
+    arena_id = await _swiss_of(pg, cheater, *others)
+    async with pg() as db:
+        moderator = User(username="round_moderator", hashed_password="x", **ACTING_MODERATOR)
+        reporter = User(username="round_spotter", hashed_password="x")
+        db.add_all([moderator, reporter])
+        await db.flush()
+        report = Report(kind="player", reporter_id=reporter.id, target_id=cheater, reason="cheating")
+        db.add(report)
+        await db.commit()
+        moderator_id, report_id = moderator.id, report.id
+
+    real = arena_awards.revise_for_player
+    entered = asyncio.Event()
+    round_done = asyncio.Event()
+
+    async def hold_then_revise(db, user_id):
+        entered.set()                                    # the cheater's row is written (is_cheater flushed)
+        await asyncio.wait_for(round_done.wait(), LOCK_WAIT_S)   # the round opens meanwhile, without waiting
+        return await real(db, user_id)                   # then the decision locks the arena
+
+    monkeypatch.setattr(arena_awards, "revise_for_player", hold_then_revise)
+
+    async def decide() -> str:
+        async with pg() as db:
+            await moderation.resolve(db, await db.get(User, moderator_id), report_id, "mark_cheater", "engine")
+        return "decided"
+
+    async def open_round() -> str:
+        try:
+            return await _open_round(pg, arena_id)
+        finally:
+            round_done.set()
+
+    decision = asyncio.create_task(decide())
+    await asyncio.wait_for(entered.wait(), LOCK_WAIT_S)
+    assert await asyncio.gather(decision, open_round()) == ["decided", "round"]
 
 
 async def _correspondence_games(pg, user_id: int) -> int:
