@@ -1449,6 +1449,16 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 28.12.2026 - A feature is checked on the path a player takes, not on the first rows it writes. After 48.39 (a)
+  opened several arenas at once, the agent saw bot games appear in the logs and called it done; the owner joined a
+  1+0 arena and waited five minutes with no game (tasks 48.42, 48.43). Two gaps: joining an arena never sent the
+  first `/ready`, so the player was not searching until a second click on "Play"; and the conference's two bot games
+  went to the arenas with the lowest ids, so a fresh 1+0 arena stayed empty behind a 5+3 one. The rule that should
+  have caught it: "done means on the site" - after a deploy, enter an arena as a player and read whether a pairing
+  comes, and check that every running arena gets games, not that some do. Guard: client tests that joining (also a
+  split of a full arena, and a scheduled arena at its start) starts the search with no click, and server tests that
+  bot games reach every arena, quickest control first among equals - both mutation-checked:
+  `frontend/src/components/arena/__tests__/ArenaPages.test.tsx`, `tests/test_house_bots.py`.
 - 27.12.2026 - A fix that is green alone can still lose to the next failure on the same path. The external review's
   six P2s of 27.12 (tasks 39.203-39.208) were all "check, then write" or "one step done, the next one lost": two
   joins that each read the lobby before the other wrote, a cancel landing between a delete and a write, a berserk

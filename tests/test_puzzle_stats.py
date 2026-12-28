@@ -139,7 +139,7 @@ async def test_the_puzzle_of_the_day_falls_back_to_any_puzzle(db_session):
 def _puzzle(source_id: str, stage: int, popularity: int = 90, plays: int = 500, theme: str = "fork") -> Puzzle:
     puzzle = Puzzle(source="test", source_id=source_id, fen=SAMPLE[0]["FEN"], moves=SAMPLE[0]["Moves"], rating=1500,
                     popularity=popularity, plays=plays, stage=stage, tag_version=0)
-    puzzle.themes = [PuzzleTheme(theme=theme)]
+    puzzle.themes = [PuzzleTheme(theme=theme, rating=puzzle.rating)]
     return puzzle
 
 

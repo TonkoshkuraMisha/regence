@@ -13,12 +13,18 @@ Redis keys and JSON is the same - readers ignore unknown fields (example: game_s
 """
 
 import ast
+import re
 from pathlib import Path
 
 VERSIONS = Path(__file__).resolve().parent.parent / "migrations" / "versions"
 BASELINE = "a7c3e9d1f5b2"
 # Calls of alembic's op that contract the schema whatever their arguments.
 CONTRACTING = {"drop_column", "drop_table", "rename_table", "create_unique_constraint"}
+# The same steps in raw SQL run through op.execute (independent review of task 54.2: SET NOT NULL in a STEPS constant
+# passed unseen): making a column NOT NULL, dropping a column or table, renaming, changing a column's type.
+CONTRACTING_SQL = re.compile(
+    r"\bSET\s+NOT\s+NULL\b|\bDROP\s+(?:COLUMN|TABLE)\b|\bRENAME\b|\bALTER\s+COLUMN\s+\w+\s+(?:SET\s+DATA\s+)?TYPE\b",
+    re.IGNORECASE)
 
 
 def _module_value(tree: ast.Module, name: str):
@@ -55,10 +61,27 @@ def _keyword(call: ast.Call, name: str):
     return next((k.value for k in call.keywords if k.arg == name), None)
 
 
+def _sql_of_upgrade(tree: ast.Module, upgrade: ast.FunctionDef) -> list[str]:
+    """The string literals upgrade() can run as raw SQL: its own, and those of the module-level names it reads (a
+    migration may keep its statements in a constant, like a7d2c4e6f8b1's STEPS)."""
+    used = {n.id for n in ast.walk(upgrade) if isinstance(n, ast.Name)}
+    roots: list[ast.AST] = [upgrade]
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        if targets and node.value is not None and any(isinstance(t, ast.Name) and t.id in used for t in targets):
+            roots.append(node.value)
+    docstring = ast.get_docstring(upgrade, clean=False)
+    return [n.value for root in roots for n in ast.walk(root)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value != docstring]
+
+
 def contracting_steps(source: str) -> list[str]:
-    """The contracting calls inside upgrade() of a migration's source (the rules of the module docstring)."""
-    upgrade = next((n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "upgrade"), None)
-    steps = []
+    """The contracting calls inside upgrade() of a migration's source (the rules of the module docstring), and the same
+    steps written as raw SQL for op.execute."""
+    tree = ast.parse(source)
+    upgrade = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "upgrade"), None)
+    steps = [f"raw SQL: {match.group(0)}" for sql in (_sql_of_upgrade(tree, upgrade) if upgrade else [])
+             for match in [CONTRACTING_SQL.search(sql)] if match]
     for node in ast.walk(upgrade) if upgrade else []:
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and isinstance(node.func.value, ast.Name) and node.func.value.id in ("op", "batch_op")):
@@ -86,6 +109,14 @@ def test_the_rule_is_checked():
     assert not contracting_steps(
         "def upgrade():\n    op.add_column('t', sa.Column('c', sa.Integer(), nullable=False, server_default='0'))\n")
     assert not contracting_steps("def downgrade():\n    op.drop_column('t', 'c')\n")  # only the upgrade counts
+    # raw SQL, in upgrade() itself or in a module-level constant it reads; the downgrade's SQL does not count
+    assert contracting_steps("def upgrade():\n    op.execute('ALTER TABLE t ALTER COLUMN c SET NOT NULL')\n")
+    assert contracting_steps("STEPS = ('ALTER TABLE t ALTER COLUMN c SET NOT NULL',)\n"
+                             "def upgrade():\n    for step in STEPS:\n        op.execute(step)\n")
+    assert contracting_steps("def upgrade():\n    op.execute('alter table t alter column c type bigint')\n")
+    assert not contracting_steps("UNDO = 'ALTER TABLE t ALTER COLUMN c SET NOT NULL'\n"
+                                 "def upgrade():\n    op.execute('CREATE INDEX i ON t (c)')\n"
+                                 "def downgrade():\n    op.execute(UNDO)\n")
 
 
 def test_new_migrations_only_expand_the_schema_or_say_why_a_contract_is_safe():

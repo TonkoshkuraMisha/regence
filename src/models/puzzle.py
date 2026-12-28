@@ -74,11 +74,15 @@ class PuzzleTheme(Base):
     __tablename__ = "puzzle_themes"
 
     puzzle_id: Mapped[int] = mapped_column(ForeignKey("puzzles.id", ondelete="CASCADE"), primary_key=True)
+    # ix_puzzle_themes_theme stays beside ix_puzzle_themes_pick, though the pick index starts with the theme: B-tree
+    # deduplication keeps this one tiny (1289 pages for hanging_piece's 1.15 million rows against 19209 in the pick index,
+    # 94 MB against 348 MB in all), and the counts by theme it serves - about 220 thousand scans on production by 28.12.2026
+    # - ran 50 ms against 89 ms warm through it, and read 15 times fewer pages cold (task 54.2, measured on production).
     theme: Mapped[str] = mapped_column(String(40), primary_key=True, index=True)
     # A copy of puzzles.rating (task 54.2 b), written with the row by the import and re-tagging (a puzzle's rating never
-    # changes after its import): a pick by theme and rating window walks ix_puzzle_themes_pick alone. NULL only on rows
-    # older than the column until src/services/puzzle_import.backfill_theme_ratings has filled them.
-    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # changes after its import): a pick by theme and rating window walks ix_puzzle_themes_pick alone. NOT NULL since
+    # migration a7d2c4e6f8b1, which filled the rows older than the column.
+    rating: Mapped[int] = mapped_column(Integer, nullable=False)
 
     puzzle: Mapped[Puzzle] = relationship(back_populates="themes", lazy="raise")  # no implicit loading (35.16)
 

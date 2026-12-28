@@ -18,7 +18,7 @@ async def puzzle(db_session):
     item = Puzzle(source="lichess", source_id="w1", fen="8/8/8/8/8/8/8/K6k w - - 0 1", moves="a1a2", rating=1500)
     db_session.add(item)
     await db_session.flush()
-    db_session.add(PuzzleTheme(puzzle_id=item.id, theme="skewer"))
+    db_session.add(PuzzleTheme(puzzle_id=item.id, theme="skewer", rating=item.rating))
     await db_session.commit()
     return item
 
