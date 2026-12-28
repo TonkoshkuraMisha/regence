@@ -718,7 +718,104 @@ async def test_a_queue_entry_whose_row_appears_between_passes_is_kept():
     await matchmaker.redis.zadd("queue:180000:0", {"902": 1500})
     await matchmaker.redis.sadd("active_queues", "queue:180000:0")
     await matchmaker.prune_absent_challengers(online)
-    await matchmaker.redis.hset("queue:prefs:902", mapping={"user_id": "902", "rating": "1500", "rated": "0"})
+    await matchmaker.redis.hset("queue:prefs:902", mapping={"user_id": "902", "rating": "1500", "rated": "1"})
     await matchmaker.prune_absent_challengers(online)
     await matchmaker.prune_absent_challengers(online)
     assert await matchmaker.redis.zrange("queue:180000:0", 0, -1) == ["902"]
+
+
+BULLET = (60_000, 0)          # the first tab's challenge
+CLASSICAL = (1_800_000, 0)    # the second tab's, published at the same moment
+
+
+async def _two_tabs_publish_at_once(player, monkeypatch, db_session) -> None:
+    """Task 39.220: one player's two tabs publish different challenges at the same moment. join_queue's writes are
+    separate steps; the first tab's entry is held back until the second tab has written its own, so both have removed the
+    old challenge before either entry exists, and the first tab's row, written last, wins - a ghost in the second queue."""
+    real_zadd = matchmaker.redis.zadd
+    second_listed = asyncio.Event()
+
+    async def zadd(name, mapping, *args, **kwargs):
+        if name == mm_module._queue_name(*BULLET, True):
+            await second_listed.wait()
+        result = await real_zadd(name, mapping, *args, **kwargs)
+        if name == mm_module._queue_name(*CLASSICAL, True):
+            second_listed.set()
+        return result
+
+    monkeypatch.setattr(matchmaker.redis, "zadd", zadd)
+    await asyncio.gather(matchmaker.join_queue(player.id, "tabs", 1500, *BULLET, db=db_session),
+                         matchmaker.join_queue(player.id, "tabs", 1500, *CLASSICAL, db=db_session))
+    monkeypatch.setattr(matchmaker.redis, "zadd", real_zadd)
+
+
+async def test_two_tabs_leave_a_ghost_that_auto_match_does_not_take(db_session, monkeypatch):
+    from src.models.game import Game
+
+    tabs, classical_seeker, bullet_seeker = await _users(db_session, 1500, 1500, 1500)
+    await _two_tabs_publish_at_once(tabs, monkeypatch, db_session)
+    classical = mm_module._queue_name(*CLASSICAL, True)
+    assert str(tabs.id) in await matchmaker.redis.zrange(classical, 0, -1)                  # the ghost is there
+    assert mm_module._prefs_queue(await matchmaker.redis.hgetall(f"queue:prefs:{tabs.id}")) != classical
+
+    # Someone asking for classical does not get the bullet game the ghost's row describes: they publish their own.
+    assert await matchmaker.join_queue(classical_seeker.id, "c", 1500, *CLASSICAL, db=db_session) is None
+    # The real challenge is still accepted, on its own time control.
+    game_id = await matchmaker.join_queue(bullet_seeker.id, "b", 1500, *BULLET, db=db_session)
+    assert game_id is not None
+    game = await db_session.get(Game, game_id)
+    assert (game.base_time_ms, {game.white_player_id, game.black_player_id}) == (BULLET[0], {tabs.id, bullet_seeker.id})
+
+
+async def test_a_challenge_moved_to_another_queue_under_the_reservation_is_gone(db_session):
+    """Task 39.220: the candidate list is read before the reservations; a challenge whose row names another queue by the
+    time they are held is refused, never started on the other time control."""
+    challenger, acceptor = await _users(db_session, 1500, 1500)
+    await matchmaker.join_queue(challenger.id, "c", 1500, *CLASSICAL, db=db_session)
+    with pytest.raises(MatchmakingError) as err:
+        await matchmaker.accept_challenge(challenger.id, acceptor.id, None, db=db_session,
+                                          queue_name=mm_module._queue_name(*BULLET, True))
+    assert err.value.code == "challenge_gone"
+    assert await matchmaker.redis.hgetall(f"queue:prefs:{challenger.id}")                    # the challenge stays
+
+
+async def test_the_prune_drops_a_ghost_on_the_second_pass_and_keeps_the_real_entry(db_session, monkeypatch):
+    async def online(uid):
+        return True
+
+    (tabs,) = await _users(db_session, 1500)
+    await _two_tabs_publish_at_once(tabs, monkeypatch, db_session)
+    queues = [mm_module._queue_name(*tc, True) for tc in (BULLET, CLASSICAL)]
+    real = mm_module._prefs_queue(await matchmaker.redis.hgetall(f"queue:prefs:{tabs.id}"))
+    await matchmaker.prune_absent_challengers(online)
+    assert [q for q in queues if str(tabs.id) in await matchmaker.redis.zrange(q, 0, -1)] == queues  # once: maybe in progress
+    await matchmaker.prune_absent_challengers(online)
+    assert [q for q in queues if str(tabs.id) in await matchmaker.redis.zrange(q, 0, -1)] == [real]
+    assert [p["base_time_ms"] for p in await matchmaker.get_queue_players()] == [int(real.split(":")[1])]
+
+
+async def test_a_ghost_rewritten_while_it_is_dropped_keeps_its_entry():
+    """The drop is under WATCH on the challenge row: a join that rewrites it between the read and the removal (here,
+    another client touching the key) aborts the removal; the next passes judge the entry afresh."""
+    queue = mm_module._queue_name(*CLASSICAL, True)
+    await matchmaker.redis.zadd(queue, {"905": 1500})
+    await matchmaker.redis.hset("queue:prefs:905", mapping={"user_id": "905", "rating": "1500",
+                                                            "base_time_ms": str(BULLET[0]), "increment_ms": "0"})
+    matchmaker.redis.conflict_next_watched(1)
+    await matchmaker._drop_stray_entry(queue, 905)
+    assert await matchmaker.redis.zrange(queue, 0, -1) == ["905"]
+    await matchmaker._drop_stray_entry(queue, 905)
+    assert await matchmaker.redis.zrange(queue, 0, -1) == []
+    assert await matchmaker.redis.hgetall("queue:prefs:905")                    # the row itself is not touched
+
+
+
+async def test_an_entry_whose_row_names_its_own_queue_is_never_dropped():
+    """The drop re-reads the row under WATCH: an entry that became consistent since the sightings (a join finished
+    publishing) stays."""
+    queue = mm_module._queue_name(*CLASSICAL, True)
+    await matchmaker.redis.zadd(queue, {"906": 1500})
+    await matchmaker.redis.hset("queue:prefs:906", mapping={"user_id": "906", "rating": "1500",
+                                                            "base_time_ms": str(CLASSICAL[0]), "increment_ms": "0"})
+    await matchmaker._drop_stray_entry(queue, 906)
+    assert await matchmaker.redis.zrange(queue, 0, -1) == ["906"]
