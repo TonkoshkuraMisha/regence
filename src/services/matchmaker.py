@@ -66,7 +66,7 @@ from src.core import constant_time
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.db.redis import delete_if_equal, hset_if_absent
+from src.db.redis import delete_if_equal, hset_if_absent, pexpire_if_equal
 from src.db.session import AsyncSessionLocal, end_reads
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -399,13 +399,15 @@ class Matchmaker:
         A reserved start in progress refuses it with players_busy; while it is held, every start that reserves (the
         lobby, invites, rematches, arena "Play") refuses with players_busy. Yields still_held(): whether the reservation
         is still this holder's - it lapses after RESERVATION_TTL_MS, and a start may have reserved since, so a holder
-        slower than that checks before it commits (task 39.218). The starts without a reservation (rounds,
-        correspondence, simuls) meet the closing on the account's row lock instead (account_state.lock_open_accounts).
+        slower than that checks before it commits (task 39.218). The check renews the reservation in the same step
+        (compare and PEXPIRE), so it cannot lapse between a True answer and the holder's commit. The starts without a
+        reservation (rounds, correspondence, simuls) meet the closing on the account's row lock instead
+        (account_state.lock_open_accounts).
         """
         token = await self._reserve_players(user_id)
 
         async def still_held() -> bool:
-            return await self.redis.get(_reserve_key(user_id)) in (token, token.encode())
+            return await pexpire_if_equal(self.redis, _reserve_key(user_id), token, RESERVATION_TTL_MS)
 
         try:
             yield still_held
@@ -1611,8 +1613,15 @@ class Matchmaker:
                 is_rated=accepted["rated"], odds=accepted["odds"],
             )
         except MatchmakingError as refused:
-            # The author closed the account while the start ran (task 39.218): the link goes with them, as above.
-            if refused.code == "player_not_found" and not await self._author_open(accepted["creator_id"], db):
+            # The author closed the account while the start ran (task 39.218): the link goes with them, as above. A
+            # failure of that read itself keeps the link (nothing was created), as any refusal does.
+            author_gone = False
+            if refused.code == "player_not_found":
+                try:
+                    author_gone = not await self._author_open(accepted["creator_id"], db)
+                except Exception:
+                    logger.exception("Invite %s: the author's account could not be read after a refused start", code)
+            if author_gone:
                 raise MatchmakingError("invite_invalid") from refused
             await self._put_back_invite(code, accepted["_raw"])     # a refusal: nothing was created
             raise

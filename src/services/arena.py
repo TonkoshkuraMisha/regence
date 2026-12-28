@@ -1341,7 +1341,10 @@ async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: i
     except MatchmakingError as exc:
         if exc.code == DEFERS_ROUND:
             raise RoundDeferred from exc
-        await _score_unplayed(db, arena, white, black, await matchmaker.busy_ids(db, white, black))
+        # A player whose closing committed before the round's lock (outside open_players) forfeits like a busy one: 0
+        # for them, a full point for the opponent (task 39.218).
+        closed = {white, black} - set(open_players)
+        await _score_unplayed(db, arena, white, black, await matchmaker.busy_ids(db, white, black) | closed)
         return None
 
 
@@ -1353,7 +1356,8 @@ async def _score_unplayed(db: AsyncSession, arena: Arena, white: int, black: int
     forfeit is recorded as a win (1-0 or 0-1), so it counts as a met pair for the pairing and as a result for the
     tie-breaks and performance, as the old draw without play did. Both busy - 0 for both, recorded as "*" (closed
     without a result): no tie-break, pairing or performance sees a game that was not played, and the round does not wait
-    for it. Neither busy (a deleted account, any other refusal) - the old draw without play. The game row is ABORTED and
+    for it. A player who closed the account while the round opened counts as busy (task 39.218). Neither busy (any other
+    refusal) - the old draw without play. The game row is ABORTED and
     unrated; its arena row carries the result and the points.
     """
     from src.models.game import Game, GameStatus

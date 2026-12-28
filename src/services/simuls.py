@@ -207,7 +207,8 @@ async def start(db: AsyncSession, host: User, simul_id: int) -> JsonObject:
     instead of getting a board (cold audit 23.12.2026, task 39.147: join checked blocks, start did not). So does an entrant
     whose account is closed: the host's and the entrants' rows are locked and read open first (task 39.218), so a closing
     still running waits for the boards' commit and then refuses with account_in_correspondence. A host closing their
-    own account meanwhile finds the simul gone (simul_not_found): the closing cancels an open simul.
+    own account meanwhile is answered simul_not_found: the simul stays until the purge cancels it
+    (account._leave_shared), but its host is signed out everywhere already.
     """
     simul = await _host_simul(db, host, simul_id)
     entries = await _entries(db, simul.id)

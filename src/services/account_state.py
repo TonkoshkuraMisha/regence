@@ -38,22 +38,28 @@ async def lock_open_accounts(db: AsyncSession, user_ids: Iterable[int], *, exclu
     players never wait for each other crosswise (task 39.218). The closing (account.request_deletion) locks its own row
     first. A start that locks while the closing runs waits for its commit and then reads the account closed - PostgreSQL
     checks the open conditions again on the row the closing committed - and a closing that locks after a start waits for
-    the start's commit and then sees its game. Shared (FOR SHARE) by default, so starts do not wait for each other;
-    exclusive (FOR NO KEY UPDATE) for a caller that also counts and writes under the lock (the correspondence limits).
-    Rows of closed accounts are not locked: the caller refuses them.
+    the start's commit and then sees its game. FOR KEY SHARE by default: it conflicts only with the closing's FOR UPDATE,
+    so starts do not wait for each other and never for the rating, anti-cheat or moderation writes on the same rows (FOR
+    NO KEY UPDATE) - a round held FOR SHARE deadlocked with a moderator's cheater decision, which locks the player's row
+    and then the player's running arenas (Opus review of 39.218). Exclusive (FOR NO KEY UPDATE) for a caller that also
+    counts and writes under the lock (the correspondence limits). Rows of closed accounts are not locked: the caller
+    refuses them.
     """
     ids = sorted({int(uid) for uid in user_ids})
+    if not ids:
+        return set()
     query = select(User.id).where(User.id.in_(ids), *open_account()).order_by(User.id)
-    query = query.with_for_update(key_share=True) if exclusive else query.with_for_update(read=True)
+    query = query.with_for_update(key_share=True) if exclusive else query.with_for_update(read=True, key_share=True)
     return set((await db.scalars(query)).all())
 
 
 async def lock_own_row(db: AsyncSession, user_id: int) -> None:
     """
-    The closing's lock on the player's own row (FOR NO KEY UPDATE), taken before it checks for games (task 39.218): it
-    conflicts with every start's lock_open_accounts, so a start and the closing of one of its players never overlap.
+    The closing's lock on the player's own row (FOR UPDATE), taken before it checks for games (task 39.218): it conflicts
+    with every start's lock_open_accounts (FOR KEY SHARE, FOR NO KEY UPDATE), so a start and the closing of one of its
+    players never overlap. It also holds back, for the closing's short transaction, inserts that reference the player.
     """
-    await db.execute(select(User.id).where(User.id == int(user_id)).with_for_update(key_share=True))
+    await db.execute(select(User.id).where(User.id == int(user_id)).with_for_update())
 
 
 def delete_after(requested_at: datetime, grace_days: int) -> datetime:

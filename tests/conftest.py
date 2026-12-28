@@ -160,6 +160,9 @@ class MockPipeline:
         # nx is not modelled: the mock keeps no expiries (expire only reports whether the key exists)
         self.commands.append(("expire", name, time))
 
+    def pexpire(self, name, time):
+        self.commands.append(("expire", name, time))
+
     def incr(self, name, amount=1):
         self.commands.append(("incr", name, amount))
 
