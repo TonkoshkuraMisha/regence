@@ -159,3 +159,53 @@ async def test_a_failure_before_the_commit_also_leaves_the_game_unmarked(db_sess
     await anticheat.evaluate_game_telemetry(db_session, gid)
     await db_session.refresh(low)
     assert low.trust_factor == 100 - PENALTY
+
+
+async def test_a_failure_after_the_claim_is_rolled_back_even_if_the_caller_commits_next(db_session, monkeypatch):
+    """Review of 39.212 d: the caller (game_state._after_finish) goes on with the same session and commits the arena's
+    follow-up. A failure while penalising the second player must not have that commit carry the mark with only the
+    first player's penalty: the evaluation rolls back, and the next one penalises both, once."""
+    low, high = await _pair(db_session)
+    gid = await _game(db_session, low, high)
+    calls = []
+
+    def second_one_fails(moves):
+        calls.append(moves)
+        if len(calls) == 2:
+            raise KeyError("an odd telemetry summary")
+        return _penalise_everyone(moves)
+
+    monkeypatch.setattr(anticheat, "compute_telemetry_penalty", second_one_fails)
+    with pytest.raises(KeyError):
+        await anticheat.evaluate_game_telemetry(db_session, gid)
+    await db_session.commit()                                         # the arena's follow-up commit
+
+    monkeypatch.setattr(anticheat, "compute_telemetry_penalty", _penalise_everyone)
+    await anticheat.evaluate_game_telemetry(db_session, gid)
+    await anticheat.evaluate_game_telemetry(db_session, gid)          # and no third penalty
+    for user in (low, high):
+        await db_session.refresh(user)
+        assert user.trust_factor == 100 - PENALTY
+
+
+async def test_with_redis_down_the_game_is_still_evaluated_once(db_session, monkeypatch):
+    """Review of 39.212 d, a named change: the Redis marker denied the evaluation when Redis was down (no penalty at
+    all). The mark is the game row's now, so the game is evaluated - once - with no engine requests counted."""
+    from src.db import redis as redis_module
+
+    class Down:
+        def __getattr__(self, name):
+            async def refused(*args, **kwargs):
+                raise ConnectionError("redis is down")
+            return refused
+
+    low, high = await _pair(db_session)
+    gid = await _game(db_session, low, high)
+    monkeypatch.setattr(anticheat, "compute_telemetry_penalty", _penalise_everyone)
+    monkeypatch.setattr(redis_module, "redis_client", Down())
+    await anticheat.evaluate_game_telemetry(db_session, gid)
+    await anticheat.evaluate_game_telemetry(db_session, gid)
+    for user in (low, high):
+        await db_session.refresh(user)
+        assert user.trust_factor == 100 - PENALTY
+    assert (await db_session.get(Game, gid)).telemetry_evaluated_at is not None

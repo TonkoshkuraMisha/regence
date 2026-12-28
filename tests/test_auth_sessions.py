@@ -93,13 +93,25 @@ def test_a_logout_that_cannot_pin_the_device_down_answers_503(client, monkeypatc
     """Task 39.212: another tab rotating the device's token on every attempt made revoke_session give up, and the
     logout swallowed it - 204, while the token that tab rotated in stayed alive. The logout now says it did not finish."""
     _login(client)
+    old = client.cookies.get(auth_sessions.REFRESH_COOKIE)
+    assert client.post(REFRESH).status_code == 200                      # another tab rotates: a new cookie
+    fresh = client.cookies.get(auth_sessions.REFRESH_COOKIE)
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, old, path="/api/v1/auth")
 
     async def kept_changing(user_id, sid):
         raise auth_sessions.SessionStoreUnavailable("the device kept changing while being signed out")
 
+    real = auth_sessions.revoke_session
     monkeypatch.setattr(auth_sessions, "revoke_session", kept_changing)
     res = client.post(LOGOUT)
     assert res.status_code == 503 and "set-cookie" not in res.headers
+
+    # The retry still finds the session (the token's own key goes last) and signs the device out for real: the token
+    # the other tab rotated in dies too, not only the replaced one.
+    monkeypatch.setattr(auth_sessions, "revoke_session", real)
+    assert client.post(LOGOUT).status_code == 204
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, fresh, path="/api/v1/auth")
+    assert client.post(REFRESH).status_code == 401
 
 
 def test_a_logout_after_another_tab_rotated_deletes_the_new_token_too(client):
@@ -692,3 +704,21 @@ def test_a_token_record_needs_an_integer_player_and_version(stored, parsed):
     """Task 39.212: _parse checked only "u"; a "v" of another type reached `record["v"] < token_version` (a 500) or
     an equality that never holds."""
     assert auth_sessions._parse(stored) == parsed
+
+
+def test_a_revoked_refresh_token_is_refused_even_when_its_erase_fails(client, monkeypatch):
+    """Review of 39.212: a token of an older version is refused before anything is written; a Redis error while erasing
+    it must not turn the known refusal into a 503 the client keeps retrying."""
+    _login(client)
+    real_owner = auth_sessions.owner_of
+
+    async def older(token):
+        found = await real_owner(token)
+        return (found[0], found[1] - 1) if found else None
+
+    async def store_down(token):
+        raise auth_sessions.SessionStoreUnavailable("the session store is down")
+
+    monkeypatch.setattr(auth_sessions, "owner_of", older)
+    monkeypatch.setattr(auth_sessions, "revoke", store_down)
+    assert client.post(REFRESH).status_code == 401

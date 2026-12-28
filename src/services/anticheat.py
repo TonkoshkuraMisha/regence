@@ -201,7 +201,9 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     Analyses the telemetry of a finished game for both players,
     lowers user.trust_factor on anomalies and files a review request when it falls below review_trust_below.
     Idempotent by game_id (a repeated call for the same game does not penalise the player twice: the mark
-    games.telemetry_evaluated_at); force=True skips the mark and penalises again. Moves are taken from the moves table.
+    games.telemetry_evaluated_at, claimed in the database - so with Redis down the game is still evaluated once, the
+    engine-request signal then counting no requests); force=True penalises again and also sets the mark when it was not
+    set, so a later normal call does not penalise a third time. Moves are taken from the moves table.
     Returns for each player the measured values, the number of engine requests from their address during the game, the
     trust factor and the flag; no game or no moves — {}.
     """
@@ -222,11 +224,17 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     # trip under the lock); the claim below locks the game's row.
     players = {game.white_player_id, game.black_player_id, *(move.player_id for move in all_moves)}
     requesters_of = {player_id: await engine_requesters_during_game(game_id, player_id) for player_id in players}
-    claimed = await _claim_evaluation(db, game_id, datetime.now(UTC))
     # The mark and the penalties are one commit (task 39.212 d): any failure before it - an error in flagging, a cancelled
-    # task at shutdown, the commit itself - rolls the mark back with the rest, so the next evaluation applies it.
-    report = await _apply_evaluation(db, game, all_moves, requesters_of, already_evaluated=not (claimed or force))
-    await db.commit()
+    # task at shutdown, the commit itself - rolls the mark back with the rest, so the next evaluation applies it. The
+    # rollback is explicit: the caller (game_state._after_finish) goes on with the same session and commits the arena's
+    # follow-up, which would otherwise commit the mark with half the penalties.
+    try:
+        claimed = await _claim_evaluation(db, game_id, datetime.now(UTC))
+        report = await _apply_evaluation(db, game, all_moves, requesters_of, already_evaluated=not (claimed or force))
+        await db.commit()
+    except BaseException:
+        await db.rollback()
+        raise
     return report
 
 

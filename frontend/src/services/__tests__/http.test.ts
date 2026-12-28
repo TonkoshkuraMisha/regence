@@ -26,6 +26,25 @@ afterEach(() => {
     vi.restoreAllMocks();       // a Date.now spy of a failed clock-jump test does not leak into the next one
 });
 
+describe('a sign-in after a logout left pending (task 39.212)', () => {
+    it('the logout goes to the server first, with the old cookie; the sign-in follows and nothing stays pending', async () => {
+        localStorage.setItem('regence_logout_pending', '1');
+        const fetchMock = stubFetch({status: 204});
+        await apiResponse('/auth/login', {method: 'POST', body: '{}'});
+        const urls = (fetchMock.mock.calls as unknown as [string][]).map(([url]) => url);
+        expect(urls).toEqual([expect.stringMatching(/\/auth\/logout$/), expect.stringMatching(/\/auth\/login$/)]);
+        expect(localStorage.getItem('regence_logout_pending')).toBeNull();
+    });
+
+    it('a signed-in request sends no logout', async () => {
+        localStorage.setItem('regence_logout_pending', '1');
+        const fetchMock = stubFetch({status: 200});
+        await apiResponse('/puzzles/next');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        localStorage.clear();
+    });
+});
+
 describe('apiRequest', () => {
     it('the /api/v1 address, the login token and a JSON body with a header', async () => {
         setToken('jwt');

@@ -271,7 +271,13 @@ async def refresh_session(request: Request, response: Response,
         version = (user.token_version or 0) if user is not None else None
         if owner is not None and (user is None or user.deleted_at is not None
                                   or (version is not None and owner[1] < version)):
-            await auth_sessions.revoke(token)     # a revoked sign-in: its key and its device go, nothing new is written
+            # A revoked sign-in: its key and its device go, nothing new is written. The refusal is known already, so a
+            # failed erase still answers 401 (the version check refuses the token anyway; forget_all and the TTL
+            # clean up) - a 503 would only have the client retry a token proved dead.
+            try:
+                await auth_sessions.revoke(token)
+            except auth_sessions.SessionStoreUnavailable:
+                logger.warning("A revoked refresh token could not be erased; refused anyway")
             return _refresh_refused()
         # A record NEWER than the version just read means the database read lagged a commit: it is not erased (as in
         # the device list, only an older version is), rotate refuses it without writing and the answer is 401.

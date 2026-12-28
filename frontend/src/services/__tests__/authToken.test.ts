@@ -1,7 +1,7 @@
 // The login token in memory and the refresh cookie (task 17.5).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {clearToken, getToken, logout, onTokenChange, refreshOutcome, refreshSession, REFRESH_TIMEOUT_MS, restoreSession, setToken} from '../authToken';
+import {beforeSignIn, clearToken, getToken, logout, onTokenChange, refreshOutcome, refreshSession, REFRESH_TIMEOUT_MS, restoreSession, setToken} from '../authToken';
 
 /** A JWT with an exp field (the client does not need the signature). */
 function jwt(expSeconds: number): string {
@@ -161,16 +161,75 @@ describe('a logout the server could not finish (task 39.212)', () => {
         const finished = logout();
         await vi.advanceTimersByTimeAsync(0);
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        setToken('signed-in-again');                         // the player signs in before the retry
+        await beforeSignIn();                                // the player signs in before the retry: one more try
+        setToken('signed-in-again');
+        await vi.advanceTimersByTimeAsync(1_000 + 2_000);
+        await finished;
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(getToken()).toBe('signed-in-again');
+        expect(localStorage.getItem('regence_logout_pending')).toBeNull();
+    });
+
+    it('a sign-in in another tab (the shared mark gone) stops this tab\'s retries', async () => {
+        vi.useFakeTimers();
+        const fetchMock = vi.fn(async (_url: string) => unavailable());
+        vi.stubGlobal('fetch', fetchMock);
+        setToken('t');
+        const finished = logout();
+        await vi.advanceTimersByTimeAsync(0);
+        localStorage.removeItem('regence_logout_pending');   // the other tab's beforeSignIn
         await vi.advanceTimersByTimeAsync(1_000 + 2_000);
         await finished;
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(getToken()).toBe('signed-in-again');
     });
 
-    it('a new sign-in replaces the cookie: nothing is pending any more', () => {
+    it('a refresh result does not drop a logout another tab still has pending', () => {
         localStorage.setItem('regence_logout_pending', '1');
-        setToken('signed-in-again');
+        setToken('refreshed-elsewhere');
+        expect(localStorage.getItem('regence_logout_pending')).toBe('1');
+    });
+
+    it('a proxy\'s 4xx is not a finished logout: it is tried again', async () => {
+        vi.useFakeTimers();
+        const forbidden = () => ({ok: false, status: 403, json: async () => ({})}) as Response;
+        const fetchMock = vi.fn().mockResolvedValueOnce(forbidden()).mockResolvedValueOnce(done());
+        vi.stubGlobal('fetch', fetchMock);
+        setToken('t');
+        const finished = logout();
+        await vi.advanceTimersByTimeAsync(1_000);
+        await finished;
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(localStorage.getItem('regence_logout_pending')).toBeNull();
+    });
+
+    it('a provider sign-in after a logout left pending (the tab was closed): the logout is finished before leaving, and the new session is not signed out on return', async () => {
+        localStorage.setItem('regence_logout_pending', '1');
+        const fetchMock = vi.fn(async (url: string) => (url.endsWith('/auth/logout') ? done() : ok({access_token: 'from-google'})));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await beforeSignIn();                                // the "Continue with Google" click
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([expect.stringMatching(/\/auth\/logout$/)]);
+        expect(localStorage.getItem('regence_logout_pending')).toBeNull();
+
+        // Back from the provider with the new cookie: the page load signs in, no logout is sent with it.
+        expect(await restoreSession()).toBe('from-google');
+        expect(fetchMock.mock.calls.slice(1).map(([url]) => url)).toEqual([expect.stringMatching(/\/auth\/refresh$/)]);
+    });
+
+    it('a sign-in waits for a logout already on the wire: its answer clears the cookie, so it must land first', async () => {
+        let answer: (res: Response) => void = () => undefined;
+        vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+        setToken('t');
+        const finished = logout();
+        let settled = false;
+        const signIn = beforeSignIn().then(() => { settled = true; });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(settled).toBe(false);
+        answer(done());
+        await signIn;
+        await finished;
+        expect(settled).toBe(true);
         expect(localStorage.getItem('regence_logout_pending')).toBeNull();
     });
 });
