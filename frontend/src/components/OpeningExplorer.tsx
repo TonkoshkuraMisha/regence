@@ -20,7 +20,6 @@ import {errorMessage} from '../services/apiErrors';
 import {ALL_PEOPLE, bandLabel, exploreOpening, libraryMarks, shares} from '../services/openingExplorer';
 import type {ExplorerResult, PeopleFilter, PeopleMove, PeopleResult} from '../services/openingExplorer';
 import type {RatingCategory} from '../services/profile';
-import {SegmentedControl} from './ui/SegmentedControl';
 
 interface Props {
     /** Moves from the starting position in UCI. */
@@ -167,6 +166,38 @@ function MovesTable<M extends PeopleMove>({moves, onPlay, testId, title}: TableP
 
 const ALL = 'all';
 
+interface ChipsProps {
+    options: {id: string; label: string}[];
+    value: string;
+    onChange: (id: string) => void;
+    /** Group name for screen readers. */
+    label: string;
+    testIdPrefix: string;
+}
+
+/**
+ * One choice of a few, as small pressed buttons: the explorer's side column is narrow, and the tab row (SegmentedControl)
+ * broke the five rating bands onto two lines there.
+ */
+function Chips({options, value, onChange, label, testIdPrefix}: ChipsProps) {
+    return (
+        <div role="group" aria-label={label} className="inline-flex flex-wrap gap-1">
+            {options.map((option) => {
+                const pressed = option.id === value;
+                return (
+                    <button key={option.id} type="button" aria-pressed={pressed} onClick={() => onChange(option.id)}
+                            data-testid={`${testIdPrefix}-${option.id}`}
+                            className={`px-1.5 py-0.5 rounded border tabular-nums ${pressed
+                                ? 'bg-amber-700 border-amber-500 text-amber-50'
+                                : 'bg-black/30 border-amber-900/50 text-boxwood/80 hover:text-amber-100'}`}>
+                        {option.label}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
 interface PeopleProps {
     people: PeopleResult;
     filter: PeopleFilter;
@@ -182,8 +213,8 @@ function PeoplePanel({people, filter, onFilter, onPlay}: PeopleProps) {
     const bands = [{id: ALL, label: t('explorer.peopleAll')},
         ...[...people.band_edges, null].map((_, index) => ({id: String(index), label: bandLabel(people.band_edges, index)}))];
     const row = (label: string, control: ReactNode) => (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            <span className="text-boxwood/60">{label}</span>{control}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+            <span className="text-boxwood/60 mr-0.5">{label}</span>{control}
         </div>
     );
     return (
@@ -193,14 +224,12 @@ function PeoplePanel({people, filter, onFilter, onPlay}: PeopleProps) {
                 <span data-testid="explorer-people-total">{tp('explorer.peopleGames', people.games, {count: formatNumber(language, people.games)})}</span>
             </h4>
             {row(t('explorer.peopleSpeed'), (
-                <SegmentedControl options={speeds} value={filter.speed ?? ALL} label={t('explorer.peopleSpeed')}
-                                  testIdPrefix="explorer-people-speed"
-                                  onChange={(id) => onFilter({...filter, speed: id === ALL ? null : id as RatingCategory})}/>
+                <Chips options={speeds} value={filter.speed ?? ALL} label={t('explorer.peopleSpeed')} testIdPrefix="explorer-people-speed"
+                       onChange={(id) => onFilter({...filter, speed: id === ALL ? null : id as RatingCategory})}/>
             ))}
             {row(t('explorer.peopleRating'), (
-                <SegmentedControl options={bands} value={filter.band === null ? ALL : String(filter.band)}
-                                  label={t('explorer.peopleRating')} testIdPrefix="explorer-people-band"
-                                  onChange={(id) => onFilter({...filter, band: id === ALL ? null : Number(id)})}/>
+                <Chips options={bands} value={filter.band === null ? ALL : String(filter.band)} label={t('explorer.peopleRating')}
+                       testIdPrefix="explorer-people-band" onChange={(id) => onFilter({...filter, band: id === ALL ? null : Number(id)})}/>
             ))}
             {people.moves.length === 0
                 ? <p className="text-boxwood/70" data-testid="explorer-people-empty">{t('explorer.peopleNone')}</p>
