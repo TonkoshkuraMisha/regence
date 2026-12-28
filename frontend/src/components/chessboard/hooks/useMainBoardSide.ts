@@ -20,12 +20,15 @@ export interface MainBoardSide extends BoardSize {
     measureRef: (el: HTMLElement | null) => void;
 }
 
-/** The main board's drawn side and the ways the player changes it (see the file header). */
-export function useMainBoardSide(): MainBoardSide {
+/**
+ * The main board's drawn side and the ways the player changes it (see the file header). `besidePx` is the room something
+ * beside the board takes in its row (the game viewer's evaluation bar): it is kept out of the window's width.
+ */
+export function useMainBoardSide(besidePx = 0): MainBoardSide {
     const [heightFitPx, measureRef] = useBoardHeightFit();
     const devicePixelRatio = useDevicePixelRatio();
     const size = useBoardSize();
     const sidePx = squareGridIn(
-        drawnBoardPx(size.boardSize, windowWidth(), BOARD_WINDOW_MARGIN_PX, heightFitPx), devicePixelRatio).outer;
+        drawnBoardPx(size.boardSize, windowWidth(), BOARD_WINDOW_MARGIN_PX + besidePx, heightFitPx), devicePixelRatio).outer;
     return {...size, sidePx, measureRef};
 }

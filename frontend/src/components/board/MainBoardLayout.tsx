@@ -11,6 +11,8 @@
 // trainers' page) gives the top of the left column once through MainBoardColumn - the way back, the title, the rules -
 // and every game it hosts adds its own part under it. Until a hosted game mounts its shell (it loads its positions, or
 // found none) MainBoardColumn shows that part itself above the game's line, so the page never loses its title and way back.
+// A finished game under review (the game viewer) names its players with their ratings on the bars (gamePlayers) and puts
+// the evaluation bar beside the board (beside, besidePx: its room is kept out of the board's width).
 
 import {createContext, useCallback, useContext, useLayoutEffect, useMemo, useState} from 'react';
 import type {ReactNode} from 'react';
@@ -21,6 +23,7 @@ import {WIDE_LAYOUT_QUERY} from '../chessboard/boardUtils';
 import {BoardResizeCorner} from '../chessboard/BoardResizeCorner';
 import {PlayerInfoBar} from '../chessboard/PlayerInfoBar';
 import {useClaimSingleScreen} from '../nav/singleScreen';
+import type {GamePlayer} from '../chessboard/types';
 
 /** A hosting page's part of the left column and the claim a mounted shell makes on it (see the file header). */
 interface HostedColumn {
@@ -71,6 +74,12 @@ export interface MainBoardLayoutProps {
      * plays as the player (a study room, the tools, a game played by turns on one screen): the bars read White and Black.
      */
     players?: {white: string; black: string} | 'sides';
+    /** A game's players with their ratings, as a game's bars show them (no clock): the game viewer. Wins over players. */
+    gamePlayers?: {white: GamePlayer; black: GamePlayer};
+    /** Drawn left of the board at its height: the evaluation bar of a review. */
+    beside?: (sidePx: number) => ReactNode;
+    /** The width `beside` takes with its gap, CSS px: kept out of the board's side so the row fits the window. */
+    besidePx?: number;
     testId?: string;
 }
 
@@ -78,18 +87,19 @@ export interface MainBoardLayoutProps {
 const PANEL_CLASS = 'w-full xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light shrink-0';
 
 /** The main board shell (see the file header). */
-export function MainBoardLayout({orientation, left, right, board, players, testId}: MainBoardLayoutProps) {
+export function MainBoardLayout({orientation, left, right, board, players, gamePlayers, beside, besidePx = 0, testId}: MainBoardLayoutProps) {
     const {t} = useI18n();
     const hosted = useContext(ColumnContext);
     const claimColumn = hosted?.claim;
     useLayoutEffect(() => claimColumn?.(), [claimColumn]);
     useClaimSingleScreen();
     const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
-    const {sidePx, measureRef, isResizing, onResizePointerDown, onResizeDoubleClick} = useMainBoardSide();
+    const {sidePx, measureRef, isResizing, onResizePointerDown, onResizeDoubleClick} = useMainBoardSide(besidePx);
     const whiteBelow = orientation === 'white';
     const bar = (white: boolean, label: string) => (
         <PlayerInfoBar boardWidthPx={barsBeside ? undefined : sidePx} isResizing={isResizing} botProfile={null}
-                       isWhiteSide={white} idleLabel={label} showGameInfo={false} playerInfo={NOBODY}
+                       isWhiteSide={white} idleLabel={label} showGameInfo={Boolean(gamePlayers)}
+                       playerInfo={gamePlayers ? gamePlayers[white ? 'white' : 'black'] : NOBODY}
                        hasRatingInfo={false} capturedSymbols={[]} advantage={0} timeMs={0} clock={false}/>
     );
     const names = players === 'sides' ? {white: t('common.white'), black: t('common.black')} : players;
@@ -110,11 +120,14 @@ export function MainBoardLayout({orientation, left, right, board, players, testI
             <div className="xl:h-full flex flex-col items-center justify-center gap-1 order-1 xl:order-2 shrink-0"
                  data-testid="board-column">
                 {!barsBeside && topBar}
-                <div ref={measureRef} style={{width: `${sidePx}px`, height: `${sidePx}px`}}
-                     className={`relative shrink-0 group/board rounded-xl ${isResizing ? 'ring-2 ring-amber-500/60' : ''}`}>
-                    {board(sidePx)}
-                    <BoardResizeCorner sidePx={sidePx} isResizing={isResizing} onPointerDown={onResizePointerDown}
-                                       onDoubleClick={onResizeDoubleClick}/>
+                <div className="flex items-center gap-2 shrink-0">
+                    {beside?.(sidePx)}
+                    <div ref={measureRef} style={{width: `${sidePx}px`, height: `${sidePx}px`}}
+                         className={`relative shrink-0 group/board rounded-xl ${isResizing ? 'ring-2 ring-amber-500/60' : ''}`}>
+                        {board(sidePx)}
+                        <BoardResizeCorner sidePx={sidePx} isResizing={isResizing} onPointerDown={onResizePointerDown}
+                                           onDoubleClick={onResizeDoubleClick}/>
+                    </div>
                 </div>
                 {!barsBeside && bottomBar}
             </div>
