@@ -140,3 +140,23 @@ async def test_swapped_colours_evaluated_at_once_neither_deadlock_nor_lose_a_pen
     async with pg() as db:
         for user_id in (a_id, b_id):
             assert (await db.get(User, user_id)).trust_factor == 100 - 2 * PENALTY
+
+
+async def test_a_game_is_evaluated_once_under_parallel_finishes(pg, real_redis):
+    """Task 39.212 d (the Redis SET NX it replaces had the same test): eight evaluations of one game at once, each in its
+    own transaction - the mark is a conditional UPDATE of the game's row, so exactly one claims it and the rest wait for
+    its commit and find it."""
+    from datetime import UTC, datetime
+
+    player_id, other_id = await _users(pg, "ac_once", "ac_once_other")
+    (game_id,) = await _games(pg, [(player_id, other_id)], [player_id])
+
+    async def claim() -> bool:
+        async with pg() as db:
+            claimed = await anticheat._claim_evaluation(db, game_id, datetime.now(UTC))
+            await asyncio.sleep(0.05)                 # hold the row a moment: the others queue on it
+            await db.commit()
+            return claimed
+
+    claims = await asyncio.gather(*(claim() for _ in range(8)))
+    assert sorted(claims) == [False] * 7 + [True]

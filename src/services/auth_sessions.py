@@ -397,7 +397,14 @@ async def _device_entry(user_id: int, sid: str) -> JsonObject | None:
 
 
 async def revoke(token: str | None) -> None:
-    """Logout on this device: deletes the token's record and the device from the list. A Redis failure is only logged."""
+    """
+    Logout on this device: deletes the token's record and the device from the list - with it the token another tab
+    rotated in to replace this one (revoke_session deletes whatever the device's entry names now).
+    SessionStoreUnavailable - Redis could not be reached, or the device kept changing while being signed out: nothing is
+    known to be deleted, so the caller answers 503 and keeps the cookie for a retry (task 39.212). Before, the failure
+    was only logged and the logout answered 204 with the cookie cleared, while the session - and a token another tab had
+    just rotated in - lived on for up to REFRESH_TOKEN_EXPIRE_DAYS.
+    """
     if not token:
         return
     try:
@@ -405,8 +412,9 @@ async def revoke(token: str | None) -> None:
         await redis_module.redis_client.delete(_key(token))
         if record and record.get("s"):
             await revoke_session(record["u"], record["s"])
-    except Exception as exc:
+    except (RedisError, OSError) as exc:
         logger.warning("Refresh session revoke failed: %s", exc)
+        raise SessionStoreUnavailable from exc
 
 
 async def revoke_session(user_id: int, sid: str) -> bool:

@@ -2,6 +2,8 @@
 Owner's review of 11.12.2026, item 1 (the parts that were true): the evaluation of a game read Redis while holding a
 player's row lock, locked the two players in colour order (white then black - two games of the same pair with colours
 swapped lock in opposite orders), and a failed commit left the game marked as evaluated for 90 days, losing its penalty.
+Since task 39.212 d the mark is the game row's own (games.telemetry_evaluated_at), committed with the penalty: a failed
+evaluation leaves the game unmarked, and a commit that went through but reported an error keeps it.
 The lock itself was right: with_for_update(key_share=True) is FOR NO KEY UPDATE (test_the_lock_is_exclusive_for_updates).
 The race on a real PostgreSQL: tests/integration/test_trust_factor_races.py.
 """
@@ -66,16 +68,25 @@ async def test_redis_is_read_before_any_lock_and_rows_lock_in_id_order(db_sessio
             events.append(("lock", statement.whereclause.right.value))
         return await real_execute(statement, *args, **kwargs)
 
+    real_scalar = db_session.scalar
+
+    async def spying_scalar(statement, *args, **kwargs):
+        if getattr(statement, "is_update", False):
+            events.append(("claim", gid))             # the evaluation's mark: an UPDATE that locks the game's row
+        return await real_scalar(statement, *args, **kwargs)
+
     monkeypatch.setattr(db_session, "execute", spying_execute)
+    monkeypatch.setattr(db_session, "scalar", spying_scalar)
     await anticheat.evaluate_game_telemetry(db_session, gid)
 
     locks = [uid for kind, uid in events if kind == "lock"]
     assert locks == [low.id, high.id]
-    first_lock = next(i for i, (kind, _) in enumerate(events) if kind == "lock")
+    first_lock = next(i for i, (kind, _) in enumerate(events) if kind in ("lock", "claim"))
+    assert events[first_lock][0] == "claim"           # task 39.212 d: the game's row is claimed before the players'
     assert all(kind == "redis" for kind, _ in events[:first_lock]) and len(events[:first_lock]) == 2
 
 
-async def test_a_failed_commit_gives_the_marker_back_so_the_penalty_is_not_lost(db_session, monkeypatch):
+async def test_a_failed_commit_leaves_the_game_unmarked_so_the_penalty_is_not_lost(db_session, monkeypatch):
     low, high = await _pair(db_session)
     gid = await _game(db_session, low, high)
     monkeypatch.setattr(anticheat, "compute_telemetry_penalty", _penalise_everyone)
@@ -102,7 +113,33 @@ async def test_a_failed_commit_gives_the_marker_back_so_the_penalty_is_not_lost(
     assert low.trust_factor == 100 - PENALTY
 
 
-async def test_a_failure_before_the_commit_also_gives_the_marker_back(db_session, monkeypatch):
+async def test_a_commit_that_went_through_keeps_the_mark_even_if_it_reported_an_error(db_session, monkeypatch):
+    """Task 39.212 d: the Redis marker was given back on any commit error - also when the commit had gone through (a
+    connection lost after the server committed) - so a later evaluation of the game penalised twice. The mark is the game
+    row's own, committed with the penalty: a committed evaluation keeps it."""
+    low, high = await _pair(db_session)
+    gid = await _game(db_session, low, high)
+    monkeypatch.setattr(anticheat, "compute_telemetry_penalty", _penalise_everyone)
+    real_commit = db_session.commit
+    lost_answers = [ConnectionError("connection lost after the commit")]
+
+    async def committed_but_unanswered():
+        await real_commit()
+        if lost_answers:
+            raise lost_answers.pop()
+
+    monkeypatch.setattr(db_session, "commit", committed_but_unanswered)
+    with pytest.raises(ConnectionError):
+        await anticheat.evaluate_game_telemetry(db_session, gid)
+    await db_session.rollback()
+
+    await anticheat.evaluate_game_telemetry(db_session, gid)          # a re-evaluation finds the mark
+    for user in (low, high):
+        await db_session.refresh(user)
+        assert user.trust_factor == 100 - PENALTY
+
+
+async def test_a_failure_before_the_commit_also_leaves_the_game_unmarked(db_session, monkeypatch):
     """Independent review of #853: not only a failed commit - an error while flagging must not lose the penalty either."""
     low, high = await _pair(db_session)
     gid = await _game(db_session, low, high)

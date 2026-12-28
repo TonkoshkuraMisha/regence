@@ -65,6 +65,57 @@ def test_logout_revokes_the_session_and_clears_the_cookie(client):
     assert client.post(REFRESH).status_code == 401
 
 
+def test_a_logout_with_redis_down_answers_503_keeps_the_cookie_and_works_on_retry(client, monkeypatch):
+    """Task 39.212: with Redis unreachable the logout deleted nothing yet answered 204 and cleared the cookie - the
+    session lived on for 30 days, out of the device's reach. Now 503 and the cookie stays; the retry signs out."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from src.db import redis as redis_module
+
+    _login(client)
+    cookie = client.cookies.get(auth_sessions.REFRESH_COOKIE)
+    real_get = redis_module.redis_client.get
+
+    async def unreachable(*args, **kwargs):
+        raise RedisConnectionError("Redis is restarting")
+
+    monkeypatch.setattr(redis_module.redis_client, "get", unreachable)
+    res = client.post(LOGOUT)
+    assert res.status_code == 503 and res.json()["detail"]["code"] == "session_store_unavailable"
+    assert "set-cookie" not in res.headers and client.cookies.get(auth_sessions.REFRESH_COOKIE) == cookie
+
+    monkeypatch.setattr(redis_module.redis_client, "get", real_get)
+    assert client.post(LOGOUT).status_code == 204
+    assert client.post(REFRESH).status_code == 401
+
+
+def test_a_logout_that_cannot_pin_the_device_down_answers_503(client, monkeypatch):
+    """Task 39.212: another tab rotating the device's token on every attempt made revoke_session give up, and the
+    logout swallowed it - 204, while the token that tab rotated in stayed alive. The logout now says it did not finish."""
+    _login(client)
+
+    async def kept_changing(user_id, sid):
+        raise auth_sessions.SessionStoreUnavailable("the device kept changing while being signed out")
+
+    monkeypatch.setattr(auth_sessions, "revoke_session", kept_changing)
+    res = client.post(LOGOUT)
+    assert res.status_code == 503 and "set-cookie" not in res.headers
+
+
+def test_a_logout_after_another_tab_rotated_deletes_the_new_token_too(client):
+    """The other tab's rotation points the device at a new token; signing out with the replaced one (within its grace)
+    deletes the token the device holds now, not only the old key."""
+    _login(client)
+    old = client.cookies.get(auth_sessions.REFRESH_COOKIE)
+    assert client.post(REFRESH).status_code == 200                      # another tab rotates: a new cookie
+    fresh = client.cookies.get(auth_sessions.REFRESH_COOKIE)
+    assert fresh != old
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, old, path="/api/v1/auth")
+    assert client.post(LOGOUT).status_code == 204
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, fresh, path="/api/v1/auth")
+    assert client.post(REFRESH).status_code == 401
+
+
 def test_logout_everywhere_revokes_refresh_sessions(client):
     token = _login(client).json()["access_token"]
     stolen = client.cookies.get(auth_sessions.REFRESH_COOKIE)

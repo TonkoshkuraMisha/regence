@@ -115,6 +115,66 @@ describe('login session', () => {
     });
 });
 
+describe('a logout the server could not finish (task 39.212)', () => {
+    const unavailable = () => ({ok: false, status: 503, json: async () => ({})}) as Response;
+    const done = () => ({ok: true, status: 204}) as Response;
+
+    it('a 503 is retried until the server deletes the session', async () => {
+        vi.useFakeTimers();
+        const fetchMock = vi.fn().mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(done());
+        vi.stubGlobal('fetch', fetchMock);
+        setToken('t');
+
+        const finished = logout();
+        expect(getToken()).toBeNull();                       // the UI is logged out at once
+        await vi.advanceTimersByTimeAsync(1_000);
+        await finished;
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(localStorage.getItem('regence_logout_pending')).toBeNull();
+    });
+
+    it('still unfinished, the next refresh tries the logout again and never signs back in with the kept cookie', async () => {
+        vi.useFakeTimers();
+        const fetchMock = vi.fn(async (_url: string) => unavailable());
+        vi.stubGlobal('fetch', fetchMock);
+        setToken('t');
+        const finished = logout();
+        await vi.advanceTimersByTimeAsync(1_000 + 2_000);
+        await finished;
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(localStorage.getItem('regence_logout_pending')).toBe('1');
+
+        // Page reload: the server is back. The refresh finishes the logout first and asks for no token.
+        fetchMock.mockImplementation(async (url: string) => (url.endsWith('/auth/logout') ? done() : ok({access_token: 'back'})));
+        expect(await restoreSession()).toBeNull();
+        const urls = fetchMock.mock.calls.slice(3).map(([url]) => url);
+        expect(urls).toHaveLength(1);
+        expect(urls[0]).toMatch(/\/auth\/logout$/);
+        expect(localStorage.getItem('regence_logout_pending')).toBeNull();
+    });
+
+    it('a sign-in during the retries stops them: the new session\'s cookie is never sent to the logout', async () => {
+        vi.useFakeTimers();
+        const fetchMock = vi.fn(async (_url: string) => unavailable());
+        vi.stubGlobal('fetch', fetchMock);
+        setToken('t');
+        const finished = logout();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        setToken('signed-in-again');                         // the player signs in before the retry
+        await vi.advanceTimersByTimeAsync(1_000 + 2_000);
+        await finished;
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(getToken()).toBe('signed-in-again');
+    });
+
+    it('a new sign-in replaces the cookie: nothing is pending any more', () => {
+        localStorage.setItem('regence_logout_pending', '1');
+        setToken('signed-in-again');
+        expect(localStorage.getItem('regence_logout_pending')).toBeNull();
+    });
+});
+
 describe('a refresh that never answers (task 39.28)', () => {
     /** A request that answers only by failing when its signal aborts: a half-open network. */
     const hanging = (_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {

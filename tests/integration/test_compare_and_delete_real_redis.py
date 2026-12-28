@@ -1,17 +1,17 @@
 """
 Compare-and-delete and the claims that rely on Redis atomicity, on a real Redis (task 43.17): a lock or a reservation is
 released only by its owner (redis.delete_if_equal), a mini-game room lets one action in at a time and never loses a
-lock taken over after an expiry, and the anti-cheat evaluates a game once under two parallel finishes.
+lock taken over after an expiry. (The anti-cheat's "evaluated once" mark moved into the game row, task 39.212 d: its race
+is in test_trust_factor_races.py.)
 """
 
-import asyncio
 import os
 
 import pytest
 
 from src.core.errors import DomainError
 from src.db import redis as redis_module
-from src.services import anticheat, mini_game_rooms
+from src.services import mini_game_rooms
 
 pytestmark = [
     pytest.mark.integration,
@@ -42,8 +42,3 @@ async def test_a_room_lets_one_action_in_and_keeps_a_lock_taken_after_an_expiry(
     assert await real_redis.get(second.key) == second.token
     await second.__aexit__(None, None, None)
     assert await real_redis.get(second.key) is None
-
-
-async def test_a_game_is_evaluated_once_under_parallel_finishes(real_redis):
-    claims = await asyncio.gather(*(anticheat._claim_first_evaluation(4242) for _ in range(8)))
-    assert sorted(claims) == [False] * 7 + [True]

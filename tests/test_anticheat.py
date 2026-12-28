@@ -223,19 +223,6 @@ def test_penalty_tiers_for_blur_and_rhythm():
 
 
 @pytest.mark.asyncio
-async def test_claim_first_evaluation_without_redis_is_denied(monkeypatch):
-    """Redis unavailable: the game is considered already evaluated, no penalty is applied."""
-    from src.db import redis as redis_module
-    from src.services.anticheat import _claim_first_evaluation
-
-    async def boom(*args, **kwargs):
-        raise RuntimeError("redis down")
-
-    monkeypatch.setattr(redis_module.redis_client, "set", boom)
-    assert await _claim_first_evaluation(1) is False
-
-
-@pytest.mark.asyncio
 async def test_evaluate_missing_game_and_missing_user(db_session):
     # no game
     assert await evaluate_game_telemetry(db_session, 424242) == {}

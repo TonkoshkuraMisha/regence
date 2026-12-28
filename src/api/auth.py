@@ -302,8 +302,12 @@ def _refresh_refused() -> JSONResponse:
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(request: Request) -> Response:
     """Logout on this device: the refresh session is deleted, the cookie is cleared. The client forgets the access token
-    itself."""
-    await auth_sessions.revoke(auth_sessions.read_refresh_cookie(request.cookies))
+    itself. 503 session_store_unavailable - the session could not be deleted (Redis down, or another tab kept rotating
+    it): the cookie stays, so the client retries the logout instead of leaving a live session behind (task 39.212)."""
+    try:
+        await auth_sessions.revoke(auth_sessions.read_refresh_cookie(request.cookies))
+    except auth_sessions.SessionStoreUnavailable:
+        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "session_store_unavailable") from None
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     auth_sessions.clear_refresh_cookie(response)
     return response

@@ -2,7 +2,9 @@
 // Login token (task 17.5). The short-lived access token lives only in page memory — an injected script (XSS) will not find
 // it in localStorage; the long login keeps the refresh token in an httpOnly cookie that JavaScript cannot see at all.
 // On page load the session is restored from the cookie (restoreSession); a minute before expiry the token
-// refreshes itself; a failed refresh means logout (the regence-auth-expired event).
+// refreshes itself; a failed refresh means logout (the regence-auth-expired event). A logout the server could not finish
+// (503: the session store was down) is retried, and until it goes through no refresh signs the device back in with the
+// cookie the server kept for that retry (task 39.212).
 // Server: POST /api/v1/auth/refresh and /auth/logout (src/api/auth.py), sessions — src/services/auth_sessions.py.
 // The access token lifetime is set by the server (ACCESS_TOKEN_EXPIRE_MINUTES, 15 minutes); the client reads it from the token's exp field.
 
@@ -12,6 +14,11 @@ import {withTimeLimit} from './timeLimit';
 
 /** localStorage key where the token lived in earlier versions; now it is only erased (dropLegacyToken). */
 const LEGACY_STORAGE_KEY = 'token';
+/** localStorage key set while a logout has not reached the server: the cookie still names a live session. */
+const LOGOUT_PENDING_KEY = 'regence_logout_pending';
+/** A logout the server could not finish is tried this many times, LOGOUT_RETRY_MS apart, doubling. */
+const LOGOUT_ATTEMPTS = 3;
+const LOGOUT_RETRY_MS = 1_000;
 /** How long before the token expires a new one is requested. */
 const REFRESH_AHEAD_MS = 60_000;
 /** A refresh the server could not answer (offline, 5xx during a deploy) is retried - never a logout - after a pause from
@@ -114,8 +121,28 @@ export function getToken(): string | null {
     return current;
 }
 
-/** Remember the token (after login, registration or refresh), restart the timer and notify subscribers. */
+/** Whether a logout is still waiting for the server (localStorage, shared by the tabs). */
+function logoutPending(): boolean {
+    try {
+        return localStorage.getItem(LOGOUT_PENDING_KEY) !== null;
+    } catch {
+        return false;
+    }
+}
+
+function markLogoutPending(pending: boolean): void {
+    try {
+        if (pending) localStorage.setItem(LOGOUT_PENDING_KEY, '1');
+        else localStorage.removeItem(LOGOUT_PENDING_KEY);
+    } catch {
+        // storage unavailable: the logout is only retried within this call
+    }
+}
+
+/** Remember the token (after login, registration or refresh), restart the timer and notify subscribers. A new sign-in
+ * replaces the cookie, so a logout still pending for the old one is no longer this device's to finish. */
 export function setToken(token: string | null): void {
+    if (token !== null) markLogoutPending(false);
     current = token;
     schedule(token);
     listeners.forEach((listener) => listener(token));
@@ -156,6 +183,12 @@ export function refreshOutcome(): Promise<RefreshOutcome> {
     if (!inFlightOutcome) {
         const before = current;
         inFlightOutcome = withTimeLimit(REFRESH_TIMEOUT_MS, 'session refresh: no answer in time', async (signal): Promise<RefreshOutcome> => {
+            // The player logged out and the server has not deleted the session yet: try once more, and never let the
+            // kept cookie sign them back in meanwhile.
+            if (logoutPending()) {
+                await finishLogout(1);
+                return {kind: 'none'};
+            }
             const res = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include', signal});
             if (res.ok) {
                 const token = (await res.json().catch(() => ({})))?.access_token;
@@ -201,12 +234,34 @@ export function restoreSession(): Promise<string | null> {
     return current ? Promise.resolve(current) : refreshSession();
 }
 
-/** Logout on this device: the session on the server is deleted, the token is forgotten. */
+/**
+ * Logout on this device: the token is forgotten at once, then the server deletes the session. A 503 (the session store
+ * was down: the server kept the cookie) or no answer is retried; still unfinished, the logout stays pending - the next
+ * refresh tries it again instead of signing the player back in (task 39.212).
+ */
 export async function logout(): Promise<void> {
+    markLogoutPending(true);
     clearToken();  // the UI logs out immediately without waiting for the server
-    try {
-        await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {method: 'POST', credentials: 'include'});
-    } catch {
-        // without a network the server session will expire on its own; locally the logout is already done
+    await finishLogout(LOGOUT_ATTEMPTS);
+}
+
+/**
+ * Up to `attempts` logout requests; true - the server answered (any answer but a 5xx), and nothing is pending. A sign-in
+ * meanwhile ends the retries: the cookie is the new session's now, and a late logout would sign the player out again.
+ */
+async function finishLogout(attempts: number): Promise<boolean> {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, LOGOUT_RETRY_MS * 2 ** (attempt - 1)));
+        if (current !== null) return false;
+        try {
+            const res = await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {method: 'POST', credentials: 'include'});
+            if (res.status < 500) {
+                markLogoutPending(false);
+                return true;
+            }
+        } catch {
+            // no network: tried again below, or by the next refresh
+        }
     }
+    return false;
 }
