@@ -22,8 +22,12 @@ set; one leader across processes - the Redis key HOUSE_BOTS_LEADER_KEY). Every T
      another fits, chosen at random among equals - a strict "nearest" handed a 1620 player the 1520 Rook every game.
      The bot presses "Play" (arena.ready, paired with that person only) - the arena's own pairing, so points, colours
      and the game are as with a person;
-   - with nobody waiting, while the conference has fewer than MAX_BOT_GAMES_PER_CONFERENCE bot-vs-bot games, two idle
-     bots start one - "Playing now" always shows a game while the server's few cores stay for people;
+   - with nobody waiting, two idle bots start a game while the arena has fewer than MAX_BOT_GAMES_PER_ARENA bot-vs-bot
+     games and the conference fewer than MAX_BOT_GAMES_PER_CONFERENCE; the pass takes the open arenas with the fewest
+     bot-vs-bot games so far first. A conference runs several arenas at once since task 48.39 (a): with one bot game for
+     the whole conference, the lowest-numbered arena took it every time and the others' bots stayed at 0 games (owner,
+     28.12.2026: "every participant must have results"). Each arena's table fills in turn, and the conference keeps idle
+     bots for the people who come;
 3. for every live game of a house bot on move, once per state version, the bot chooses its move (in a thread) and plays
    it through the WebSocket make_move handler (src/api/websockets.py) - the one move path of the site: the atomic move,
    the clocks, the events to the opponent and spectators, the game's end. It plays after the pause people of its rating
@@ -58,7 +62,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import chess
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -133,8 +137,15 @@ BOT_PICK_WINDOW = 350
 # (frontend ArenaPages WAIT_POLL_MS), while the waiting list keeps a mark for 120 s (arena.WAIT_TTL_S). A bot takes only
 # such a person - one who closed the page must not be handed a game and lose it by not showing up.
 PRESENT_S = 3.5
-# At most this many bot-vs-bot games per conference at a time (for "Playing now"; the cores are for people).
-MAX_BOT_GAMES_PER_CONFERENCE = 1
+# Bot-vs-bot games at a time: at most MAX_BOT_GAMES_PER_ARENA in one arena (each running arena of a conference gets its
+# turn, the pass ordered by the bot-vs-bot games each has had - task 48.39 a runs several at once) and at most
+# MAX_BOT_GAMES_PER_CONFERENCE in a conference, and only while BOTS_KEPT_FOR_PEOPLE of the conference's bots stay free
+# after it - counted over every game, people's included, since a bot-vs-bot game is never cut short and a person in
+# another arena may come at any moment. The server's few cores stay for people (28.12.2026: load 0.3 of 4 cores with one
+# game per conference).
+MAX_BOT_GAMES_PER_ARENA = 1
+MAX_BOT_GAMES_PER_CONFERENCE = 2
+BOTS_KEPT_FOR_PEOPLE = 2
 # How often the schedule and the bots' users are brought up to date, s.
 SCHEDULE_EVERY_S = 60.0
 # The runner's leadership: one API process plays the bots; the key lives this long unless its holder renews it, ms.
@@ -343,6 +354,9 @@ class HouseBotRunner:
                 Arena.format == "arena", Arena.conference.is_not(None), Arena.finished_at.is_(None),
                 Arena.starts_at <= moment, Arena.ends_at > moment).order_by(Arena.id))).scalars().all()
             open_ids = [row.id for row in arenas if arena.pairing_open(row, moment)]
+            # The arena with the fewest bot-vs-bot games so far takes the next free pair of bots (see the header).
+            played = await self._bot_games_played(db, open_ids)
+            open_ids.sort(key=lambda arena_id: (played.get(arena_id, 0), arena_id))
             for key in [k for k in self._waiting_since if k[0] not in open_ids]:
                 del self._waiting_since[key]
             # By id, each row read again before its step: a refusal in one arena rolls the shared session back, which
@@ -359,6 +373,25 @@ class HouseBotRunner:
                 except Exception:
                     await db.rollback()
                     logger.exception("House bots: arena %s skipped this pass", arena_id)
+
+    async def _bot_games_played(self, db: AsyncSession, arena_ids: list[int]) -> dict[int, int]:
+        """Games between two house bots in each of these arenas so far, finished or not (arena id -> count)."""
+        bot_ids = list(self.bots)
+        if not arena_ids or not bot_ids:
+            return {}
+        rows = await db.execute(
+            select(ArenaGame.arena_id, func.count()).where(
+                ArenaGame.arena_id.in_(arena_ids), ArenaGame.white_id.in_(bot_ids), ArenaGame.black_id.in_(bot_ids))
+            .group_by(ArenaGame.arena_id))
+        return {int(arena_id): int(count) for arena_id, count in rows.tuples().all()}
+
+    async def _bot_games_here(self, db: AsyncSession, arena_id: int, live: list[tuple[int, int]]) -> int:
+        """How many of these live bot-vs-bot games belong to this arena."""
+        between_bots = [game_id for game_id, count in Counter(game_id for _, game_id in live).items() if count >= 2]
+        if not between_bots:
+            return 0
+        return int(await db.scalar(select(func.count()).select_from(ArenaGame).where(
+            ArenaGame.arena_id == arena_id, ArenaGame.game_id.in_(between_bots))) or 0)
 
     async def _live(self, db: AsyncSession, ids: list[int]) -> list[tuple[int, int]]:
         """(bot id, game id) of these bots' live games (one live game per player - active_game_players)."""
@@ -411,6 +444,10 @@ class HouseBotRunner:
                 await self._ready(db, row, next(uid for uid, bot in idle.items() if bot is chosen), longest)
             return
         if len(idle) < 2 or bot_games(live) >= MAX_BOT_GAMES_PER_CONFERENCE:
+            return
+        if len(mine) - len(busy) - 2 < BOTS_KEPT_FOR_PEOPLE:
+            return
+        if await self._bot_games_here(db, row.id, live) >= MAX_BOT_GAMES_PER_ARENA:
             return
         first, second = self.rng.sample(sorted(idle), 2)
         await self._ready(db, row, first, None)      # waits: the second comes for it at once
