@@ -157,7 +157,7 @@ async def test_closing_an_account_while_its_challenge_is_accepted_never_leaves_a
         assert closed or games, (closing, accepting)              # one of the two went through
 
 
-# --- task 39.218: the starts without a reservation meet the closing on the account's row lock -----------------------
+# --- task 39.218: the starts without a reservation meet the closing on the account lock -----------------------
 # Each start is run both ways on real PostgreSQL: the closing holds its own row while the start comes (the start waits,
 # then reads the account closed and starts nothing), and the start holds the players' rows while the closing comes (the
 # closing waits, then meets the game and is refused). another_waits_on_a_lock proves the wait by the database.
@@ -185,8 +185,8 @@ async def _is_closed(pg, user_id: int) -> bool:
 
 
 async def _closing_first(pg, monkeypatch, user_id: int, start) -> tuple[str, object, bool]:
-    """The closing locks its row and pauses before its game check until the start is seen waiting; returns the closing's
-    outcome, the start's and whether the start waited."""
+    """The closing takes its account lock and pauses before its game check until the start is seen waiting; returns the
+    closing's outcome, the start's and whether the start waited."""
     real = account._ensure_not_in_game
     entered = asyncio.Event()
     waited: list[bool] = []
@@ -275,7 +275,7 @@ async def _round_points(pg, arena_id: int) -> dict[int, int]:
 
 
 async def test_a_swiss_round_waits_for_a_closing_and_the_closed_player_forfeits(pg, real_redis, monkeypatch):
-    """The real round path (advance_swiss): the closing holds its row, the round queues on it, then leaves the closed
+    """The real round path (advance_swiss): the closing holds its account lock, the round queues on it, then leaves the closed
     player out - no game, and the pair is a forfeit (0 for them, a full point for the opponent), not a draw."""
     leaving, other = await _players(pg, "round_leaving", "round_other")
     arena_id = await _swiss_of(pg, leaving, other)
@@ -310,8 +310,8 @@ async def test_a_closing_waits_for_a_swiss_round_and_meets_its_game(pg, real_red
 
 async def test_a_swiss_round_and_a_cheater_decision_on_its_player_neither_wait_nor_deadlock(pg, real_redis, monkeypatch):
     """Opus review of 39.218: a round holding its players FOR SHARE deadlocked with a moderator's cheater decision,
-    which writes the player's row and then locks the player's running arenas. The round's FOR KEY SHARE does not
-    conflict with that write: with the decision held between its two steps, the round opens without waiting."""
+    which writes the player's row and then locks the player's running arenas. The round's account lock is an advisory
+    one and meets no row lock: with the decision held between its two steps, the round opens without waiting."""
     from src.models.moderation import Report
     from src.services import arena_awards, moderation
     from tests.moderators import ACTING_MODERATOR

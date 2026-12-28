@@ -8,7 +8,8 @@ in search, leaderboards or feeds, and cannot be written to. The data itself is u
 the grace period restores everything.
 
 is_closed answers for a loaded player, open_account gives the same rule as SQL conditions for queries, and
-lock_open_accounts reads it under the players' row locks for a start that must not race the closing (task 39.218).
+lock_open_accounts reads it under the players' shared account locks for a start that must not race the closing, which
+takes the lock alone (hold_against_starts; task 39.218).
 """
 
 from __future__ import annotations
@@ -19,7 +20,12 @@ from datetime import datetime, timedelta
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.db.dialect import xact_lock, xact_lock_shared
 from src.models.user import User
+
+# The advisory-lock namespace (src/db/dialect.py) of an account's open-or-closing state: a start shares it, the closing
+# takes it alone (task 39.218). Other namespaces: moderation.REQUEST_LOCK_NAMESPACE (3993).
+ACCOUNT_LOCK_NAMESPACE = 3994
 
 
 def is_closed(user: User | None) -> bool:
@@ -34,32 +40,34 @@ def open_account() -> tuple[ColumnElement[bool], ...]:
 
 async def lock_open_accounts(db: AsyncSession, user_ids: Iterable[int], *, exclusive: bool = False) -> set[int]:
     """
-    The open accounts among user_ids, their rows locked until the transaction ends, in id order: two callers sharing
-    players never wait for each other crosswise (task 39.218). The closing (account.request_deletion) locks its own row
-    first. A start that locks while the closing runs waits for its commit and then reads the account closed - PostgreSQL
-    checks the open conditions again on the row the closing committed - and a closing that locks after a start waits for
-    the start's commit and then sees its game. FOR KEY SHARE by default: it conflicts only with the closing's FOR UPDATE,
-    so starts do not wait for each other and never for the rating, anti-cheat or moderation writes on the same rows (FOR
-    NO KEY UPDATE) - a round held FOR SHARE deadlocked with a moderator's cheater decision, which locks the player's row
-    and then the player's running arenas (Opus review of 39.218). Exclusive (FOR NO KEY UPDATE) for a caller that also
-    counts and writes under the lock (the correspondence limits). Rows of closed accounts are not locked: the caller
-    refuses them.
+    The open accounts among user_ids, read under each player's shared account lock (task 39.218): a start and the
+    closing of one of its players (account.request_deletion, hold_against_starts) never overlap. A start that locks while
+    the closing runs waits for its commit and then reads the account closed (the read is a new statement after the wait);
+    a closing that locks after a start waits for the start's commit and then sees its game. Starts share the lock, so
+    they never wait for each other.
+    An advisory lock (ACCOUNT_LOCK_NAMESPACE), not the users row: a row lock that conflicts with the closing either meets
+    the rating, anti-cheat and moderation writes on the row (FOR SHARE: a round deadlocked with a moderator's cheater
+    decision, which locks the player's row and then the player's running arenas - Opus review of 39.218) or blocks
+    every foreign-key insert that refers to the player (FOR UPDATE, which test_no_users_for_update forbids). Exclusive
+    also locks the rows FOR NO KEY UPDATE, after the account lock, for a caller that counts and writes under them (the
+    correspondence limits).
     """
     ids = sorted({int(uid) for uid in user_ids})
     if not ids:
         return set()
+    await xact_lock_shared(db, ACCOUNT_LOCK_NAMESPACE, ids)
     query = select(User.id).where(User.id.in_(ids), *open_account()).order_by(User.id)
-    query = query.with_for_update(key_share=True) if exclusive else query.with_for_update(read=True, key_share=True)
+    if exclusive:
+        query = query.with_for_update(key_share=True)
     return set((await db.scalars(query)).all())
 
 
-async def lock_own_row(db: AsyncSession, user_id: int) -> None:
+async def hold_against_starts(db: AsyncSession, user_id: int) -> None:
     """
-    The closing's lock on the player's own row (FOR UPDATE), taken before it checks for games (task 39.218): it conflicts
-    with every start's lock_open_accounts (FOR KEY SHARE, FOR NO KEY UPDATE), so a start and the closing of one of its
-    players never overlap. It also holds back, for the closing's short transaction, inserts that reference the player.
+    The closing's exclusive account lock, taken before it checks for games (task 39.218): it waits for the starts that
+    hold the player's shared lock (lock_open_accounts) and holds back new ones until the closing commits.
     """
-    await db.execute(select(User.id).where(User.id == int(user_id)).with_for_update())
+    await xact_lock(db, ACCOUNT_LOCK_NAMESPACE, int(user_id))
 
 
 def delete_after(requested_at: datetime, grace_days: int) -> datetime:

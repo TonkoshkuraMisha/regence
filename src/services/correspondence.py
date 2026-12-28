@@ -141,10 +141,10 @@ async def _active_games(db: AsyncSession, user_id: int) -> int:
 async def _lock_players(db: AsyncSession, *user_ids: int) -> None:
     """
     Locks the players' rows until the transaction ends (PostgreSQL FOR NO KEY UPDATE), in id order so two callers never wait
-    for each other crosswise (task 39.57); accept takes the same lock through account_state.lock_open_accounts, which
-    also reads the accounts open. The limits below are "count, then write": without the lock two requests at
-    once (a double click, two tabs, two acceptors of two challenges of one author) both read the old count and both
-    write, past MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES or the one waiting challenge per addressee.
+    for each other crosswise (task 39.57); accept takes the same lock through account_state.lock_open_accounts, after
+    the accounts' shared locks, and reads the accounts open. The limits below are "count, then write": without the lock
+    two requests at once (a double click, two tabs, two acceptors of two challenges of one author) both read the old
+    count and both write, past MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES or the one waiting challenge per addressee.
     """
     # FOR NO KEY UPDATE (key_share): it still serialises these callers, but does not hold up inserts elsewhere that
     # only reference the players (notifications, games) by a foreign key.

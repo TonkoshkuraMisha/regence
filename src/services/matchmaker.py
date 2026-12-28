@@ -1077,8 +1077,8 @@ class Matchmaker:
         first pair, a parallel advance saw no game of the new round and opened the next one, and a later pair's failure
         rolled back the first pair's arena row while its game was already being played.
         MatchmakingError - this pair cannot start (a player busy, absent, the server draining); only its savepoint is
-        rolled back, the rest of the round stays. open_players - the round's players the caller read open under their row
-        locks (account_state.lock_open_accounts, once for the whole round, in id order; task 39.218): a closing that
+        rolled back, the rest of the round stays. open_players - the round's players the caller read open under their shared
+        account locks (account_state.lock_open_accounts, once for the whole round; task 39.218): a closing that
         committed before is refused here as player_not_found, one still running waits for the round's commit and then
         meets the game as account_in_game.
         """
