@@ -12,6 +12,9 @@ Run: uv run python -m scripts.measure_people_stats [--variant standard|chess960]
 With --build FILE it counts every position instead (no sample, no size report) in bounded memory: the counts go to a
 sorted run in --scratch every --run-cells cells, and at the end the runs are merged into FILE, dropping the moves seen
 in fewer than --min-games games (src/services/people_stats_store.py). The run files take ≈24 bytes per cell.
+--build also takes a range of months, --month 2018-01..2026-11 (task 54.7: the whole Chess960 database): the months are
+read one after another into the same runs and merged once, so a rare move is dropped only after every month is summed;
+--games then bounds each month.
 Low priority on a shared machine: the caller lowers it (nice, or a JOB_CPU_SHARES container); never at deploy time.
 """
 
@@ -65,8 +68,27 @@ def count_batch(blob: bytes, sample: int = 1, variant: str = "Standard") -> tupl
     return counts, plies, counted, skipped
 
 
+def months(spec: str) -> list[str]:
+    """The months a --month value names: one month (2026-11) or an inclusive range (2018-01..2026-11), in order."""
+    first, _, last = spec.partition("..")
+    if not last:
+        return [first]
+    year, month = (int(part) for part in first.split("-"))
+    end = tuple(int(part) for part in last.split("-"))
+    if (year, month) > end:
+        raise ValueError(f"empty month range {spec}")
+    named = []
+    while (year, month) <= end:
+        named.append(f"{year:04d}-{month:02d}")
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return named
+
+
 def build(args: argparse.Namespace, url: str, variant: str) -> None:
-    """The exact count of the head of a dump into a merged file (--build): runs flushed by size, merged at the end."""
+    """
+    The exact count of the head of a dump, or of every dump of a month range, into a merged file (--build): runs
+    flushed by size, merged once at the end.
+    """
     scratch: Path = args.scratch or args.build.parent
     scratch.mkdir(parents=True, exist_ok=True)
     counts: dict[int, int] = {}
@@ -91,10 +113,12 @@ def build(args: argparse.Namespace, url: str, variant: str) -> None:
 
     with multiprocessing.Pool(args.workers) as pool:
         pending: deque[multiprocessing.pool.AsyncResult[tuple[dict[int, int], dict[int, int], int, int]]] = deque()
-        for blob in batches(url.format(month=args.month), args.games):
-            pending.append(pool.apply_async(count_batch, (blob, 1, variant)))
-            while len(pending) >= QUEUE_PER_WORKER * args.workers:
-                absorb(pending.popleft().get())
+        for month in months(args.month):
+            for blob in batches(url.format(month=month), args.games):
+                pending.append(pool.apply_async(count_batch, (blob, 1, variant)))
+                while len(pending) >= QUEUE_PER_WORKER * args.workers:
+                    absorb(pending.popleft().get())
+            print(f"{month} read: {counted} games so far, {time.monotonic() - started:.0f} s", file=sys.stderr)
         while pending:
             absorb(pending.popleft().get())
     flush()
@@ -113,7 +137,7 @@ def build(args: argparse.Namespace, url: str, variant: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--variant", choices=sorted(DUMPS), default="standard")
-    parser.add_argument("--month", default="2026-11")
+    parser.add_argument("--month", default="2026-11", help="a month, or with --build a range: 2018-01..2026-11")
     parser.add_argument("--games", type=int, default=1_000_000)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--checkpoints", default="100000,250000,500000,1000000")
