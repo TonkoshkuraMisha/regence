@@ -180,7 +180,7 @@ export function boardWidthRoomPx(): number {
 }
 
 /**
- * The size a board is drawn at (task 48.13, step 74: the game page and the game viewer): the chosen size, no wider than
+ * The size a board is drawn at (task 48.13, step 74; the main board's side, useMainBoardSide): the chosen size, no wider than
  * the window less the page's margins (when there is a window), and - once the free height is measured
  * (useBoardHeightFit) - no taller than it, though never below MIN_BOARD_SIZE.
  */

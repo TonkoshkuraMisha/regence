@@ -108,6 +108,19 @@ export function MainBoardLayout({orientation, left, right, board, players, gameP
     const bottomBar = bar(whiteBelow, names
         ? (whiteBelow ? names.white : names.black) : t(whiteBelow ? 'board.youWhite' : 'board.youBlack'));
 
+    const boardStack = (
+        <>
+            {!barsBeside && topBar}
+            <div ref={measureRef} style={{width: `${sidePx}px`, height: `${sidePx}px`}}
+                 className={`relative shrink-0 group/board rounded-xl ${isResizing ? 'ring-2 ring-amber-500/60' : ''}`}>
+                {board(sidePx)}
+                <BoardResizeCorner sidePx={sidePx} isResizing={isResizing} onPointerDown={onResizePointerDown}
+                                   onDoubleClick={onResizeDoubleClick}/>
+            </div>
+            {!barsBeside && bottomBar}
+        </>
+    );
+
     return (
         <div data-testid={testId ?? 'main-board-layout'}
              className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
@@ -119,17 +132,15 @@ export function MainBoardLayout({orientation, left, right, board, players, gameP
 
             <div className="xl:h-full flex flex-col items-center justify-center gap-1 order-1 xl:order-2 shrink-0"
                  data-testid="board-column">
-                {!barsBeside && topBar}
-                <div className="flex items-center gap-2 shrink-0">
-                    {beside?.(sidePx)}
-                    <div ref={measureRef} style={{width: `${sidePx}px`, height: `${sidePx}px`}}
-                         className={`relative shrink-0 group/board rounded-xl ${isResizing ? 'ring-2 ring-amber-500/60' : ''}`}>
-                        {board(sidePx)}
-                        <BoardResizeCorner sidePx={sidePx} isResizing={isResizing} onPointerDown={onResizePointerDown}
-                                           onDoubleClick={onResizeDoubleClick}/>
+                {beside ? (
+                    // The bars stay in the board's own column, so they line up with the board and the height fit walks
+                    // up from the board through them (useBoardHeightFit); the thing beside stands left of that column
+                    // and brings its own gap (counted in besidePx).
+                    <div className="flex items-center shrink-0">
+                        {beside(sidePx)}
+                        <div className="flex flex-col items-center gap-1">{boardStack}</div>
                     </div>
-                </div>
-                {!barsBeside && bottomBar}
+                ) : boardStack}
             </div>
 
             <div data-testid="main-board-right"

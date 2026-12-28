@@ -94,8 +94,11 @@ import {moveUci} from '../services/uci';
 import {framedSquaresStyle, squareGridIn} from './ui/boardGeometry';
 import {useDevicePixelRatio} from '../hooks/useDevicePixelRatio';
 
-/** The room the evaluation bar takes beside the board, CSS px: its width (w-7) and the row's gap (gap-2). */
-const EVAL_BAR_ROOM_PX = 36;
+/**
+ * The room the evaluation bar takes beside the board, CSS px: its width and its gap to the board - w-6 + mr-2 on a phone,
+ * w-7 + mr-1 from sm - the same 32 px the viewer kept for it before it moved onto the main board.
+ */
+const EVAL_BAR_ROOM_PX = 32;
 /** The padding of the board box around the squares, CSS px (in px, not rem, so the frame below is exact). */
 const VIEWER_FRAME_PADDING_PX = 12;
 /** The board box's own border (border-2), CSS px. */
@@ -399,6 +402,9 @@ export default function GameViewer({library = false, imported = false, gameId: r
     // board, the players with their ratings on the bars, the game's header, its players, the review and the tools on the
     // left, the moves and the paging on the right between the bars. The board keeps its own look (the review theme), its
     // squares of whole device pixels inside its frame (ui/boardGeometry.ts) at the main board's side.
+    // The viewer's squares and framed box at the main board's side: the evaluation bar beside it takes the same height.
+    const viewerSquares = (sidePx: number) => squareGridIn(sidePx - 2 * VIEWER_FRAME_PX, devicePixelRatio, VIEWER_SQUARES_BORDER_PX);
+    const viewerBoxPx = (sidePx: number) => viewerSquares(sidePx).outer + 2 * VIEWER_FRAME_PX;
     const playersLine = (
         <div className="text-sm flex flex-col gap-1" data-testid="viewer-players">
             {([['white', whiteName, whiteRating], ['black', blackName, blackRating]] as const).map(([side, name, rating]) => (
@@ -424,8 +430,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
             besidePx={EVAL_BAR_ROOM_PX}
             beside={(sidePx) => (
                 <div data-testid="viewer-eval-bar"
-                    style={{height: `${sidePx}px`}}
-                    className={`w-6 sm:w-7 rounded-md overflow-hidden border-2 border-amber-950/90 shadow-heavy flex flex-col relative select-none shrink-0 ${
+                    style={{height: `${viewerBoxPx(sidePx)}px`}}
+                    className={`w-6 sm:w-7 mr-2 sm:mr-1 rounded-md overflow-hidden border-2 border-amber-950/90 shadow-heavy flex flex-col relative select-none shrink-0 ${
                         isFlipped ? 'flex-col-reverse' : 'flex-col'
                     }`}
                     title={t('viewer.evaluation', {value: currentEval.display})}
@@ -450,9 +456,11 @@ export default function GameViewer({library = false, imported = false, gameId: r
                 </div>
             )}
             board={(sidePx) => {
-                const squares = squareGridIn(sidePx - 2 * VIEWER_FRAME_PX, devicePixelRatio, VIEWER_SQUARES_BORDER_PX);
-                const responsiveBoardPx = squares.outer + 2 * VIEWER_FRAME_PX;
+                const squares = viewerSquares(sidePx);
+                const responsiveBoardPx = viewerBoxPx(sidePx);
                 return (
+                    // Centred in the main board's box: whole-pixel squares leave the frame a few px under its side.
+                    <div className="w-full h-full flex items-center justify-center">
                     <div
                         onContextMenu={(e) => e.preventDefault()}
                         onPointerDown={notes.handlers.onPointerDown}
@@ -463,7 +471,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                             padding: VIEWER_FRAME_PADDING_PX,
                             backgroundColor: activeTheme.border
                         }}
-                        className={`flex items-center justify-center rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board transition-colors`}
+                        className="flex items-center justify-center rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none transition-colors"
                     >
                         <BoardTextureLayer theme={activeTheme} where="frame"/>
 
@@ -530,6 +538,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                                 idPrefix="viewer-notes"/>
                         </div>
 
+                    </div>
                     </div>
                 );
             }}
