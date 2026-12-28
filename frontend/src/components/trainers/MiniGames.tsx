@@ -139,6 +139,7 @@ export function MiniGamePage() {
         <MainBoardLayout
             testId="mini-game"
             orientation={mode === 'bot-black' ? 'black' : 'white'}
+            players={mode === 'hotseat' ? 'sides' : undefined}
             board={(sidePx) => (
                 <PuzzleBoard sidePx={sidePx} fen={fen} orientation={mode === 'bot-black' ? 'black' : 'white'} interactive onMove={() => undefined}
                              onSquare={onSquare} highlights={from ? [from] : []} lastMove={last}/>

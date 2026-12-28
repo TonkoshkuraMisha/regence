@@ -141,15 +141,14 @@ export function ToolsPage() {
                         <MainBoardLayout
                             testId="tools-board"
                             orientation={orientation}
+                            players="sides"
                             board={(sidePx) => (
                                 <PuzzleBoard sidePx={sidePx} fen={position.fen} orientation={orientation} interactive onMove={play} lastMove={position.last}
                                              arrows={mate?.found ? [{...uciSquares(mate.line[0]), color: 'green'}] : []}/>
                             )}
-                            left={(
-                                null
-                            )}
+                            left={null}
                             right={(
-                                <div className="min-w-0 text-boxwood-light flex-1 w-full min-w-0">
+                                <div className="min-w-0 text-boxwood-light flex-1 w-full flex flex-col gap-3">
                                     <div className="flex flex-wrap gap-2 text-sm">
                                         <button type="button" onClick={() => setMoves((list) => list.slice(0, -1))} disabled={moves.length === 0}
                                                 className={buttonClasses('secondary', 'sm')}>

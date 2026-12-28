@@ -96,7 +96,7 @@ export function CoursePuzzle({puzzle, onDone, column, children}: {
     onDone: (solved: boolean) => void;
     /** The page's left column: the way back, the heading and the count of tasks (task 48.40). */
     column: ReactNode;
-    /** Actions under the puzzle (the "Next puzzle" button in the final check). */
+    /** Actions under the puzzle in the right column (the construction's way on, the final check's "Next puzzle"). */
     children?: ReactNode;
 }) {
     const {t} = useI18n();
@@ -359,7 +359,7 @@ export function MateConstructionPage() {
             <BackLink to="/learn/mates" label={t('mateCourse.title')}/>
             <h1 className="text-2xl font-bold text-amber-200">{themeText(theme, 'name', t)}</h1>
             {!loggedIn && <NeedLogin/>}
-            {/* While a task is on screen the error goes below the board: a line above it would shift the board. */}
+            {/* While a task is on screen the page is the main board, which shows the error in its own column. */}
             {index === null && error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {loggedIn && index === null && (
                 <>

@@ -4,7 +4,7 @@
 
 import {act, fireEvent, render, renderHook, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {MainBoardLayout} from '../MainBoardLayout';
+import {MainBoardColumn, MainBoardLayout} from '../MainBoardLayout';
 import {PuzzleBoard} from '../../puzzles/PuzzleBoard';
 import {isSingleScreenPath, useSingleScreen} from '../../nav/singleScreen';
 import {setLanguage} from '../../../i18n';
@@ -23,6 +23,33 @@ function shell(onMove = vi.fn(), orientation: 'white' | 'black' = 'white') {
 }
 
 describe('MainBoardLayout', () => {
+    it('a board nobody plays as the player names the bars White and Black', () => {
+        render(<MainBoardLayout orientation="white" players="sides" left={null} right={null}
+                                board={(sidePx) => <PuzzleBoard sidePx={sidePx} fen={START} orientation="white" interactive={false} onMove={vi.fn()}/>}/>);
+        expect(screen.getByText('White')).toBeInTheDocument();
+        expect(screen.getByText('Black')).toBeInTheDocument();
+        expect(screen.queryByText('You (White)')).toBeNull();
+    });
+
+    it('a hosting page\'s column stands above a game still loading, then once inside the game\'s shell', () => {
+        const page = (loaded: boolean) => (
+            <MainBoardColumn content={<h1>Trainer title</h1>}>
+                {loaded ? (
+                    <MainBoardLayout orientation="white" left={<p>Game part</p>} right={null}
+                                     board={(sidePx) => <PuzzleBoard sidePx={sidePx} fen={START} orientation="white" interactive={false} onMove={vi.fn()}/>}/>
+                ) : <p>Loading…</p>}
+            </MainBoardColumn>
+        );
+        const {rerender} = render(page(false));
+        expect(screen.getByTestId('main-board-column-unhosted')).toHaveTextContent('Trainer title');
+        rerender(page(true));
+        expect(screen.getAllByText('Trainer title')).toHaveLength(1);
+        expect(screen.getByTestId('main-board-left')).toHaveTextContent('Trainer title');
+        expect(screen.queryByTestId('main-board-column-unhosted')).toBeNull();
+        rerender(page(false));
+        expect(screen.getByTestId('main-board-column-unhosted')).toHaveTextContent('Trainer title');
+    });
+
     it('lays out the page panel, the board and the controls with the player bars, as the game hall does', () => {
         shell();
         expect(screen.getByTestId('main-board-left')).toHaveTextContent('Task text');

@@ -9,9 +9,10 @@
 // the board (nav/singleScreen.ts). The page draws the board itself through `board(sidePx)` - PuzzleBoard with sidePx,
 // which takes the main board's look - and keeps every rule of right and wrong. A page that hosts games of its own (the
 // trainers' page) gives the top of the left column once through MainBoardColumn - the way back, the title, the rules -
-// and every game it hosts adds its own part under it.
+// and every game it hosts adds its own part under it. Until a hosted game mounts its shell (it loads its positions, or
+// found none) MainBoardColumn shows that part itself above the game's line, so the page never loses its title and way back.
 
-import {createContext, useContext} from 'react';
+import {createContext, useCallback, useContext, useLayoutEffect, useMemo, useState} from 'react';
 import type {ReactNode} from 'react';
 import {useI18n} from '../../i18n';
 import {useMainBoardSide} from '../chessboard/hooks/useMainBoardSide';
@@ -21,12 +22,36 @@ import {BoardResizeCorner} from '../chessboard/BoardResizeCorner';
 import {PlayerInfoBar} from '../chessboard/PlayerInfoBar';
 import {useClaimSingleScreen} from '../nav/singleScreen';
 
-/** The top of the left column a hosting page gives every game it hosts (see the file header); none by default. */
-const ColumnContext = createContext<ReactNode>(null);
+/** A hosting page's part of the left column and the claim a mounted shell makes on it (see the file header). */
+interface HostedColumn {
+    content: ReactNode;
+    /** A shell shows the content from now on; the returned function gives it back. */
+    claim: () => () => void;
+}
 
-/** A hosting page's part of the left column for the shells inside it. */
+const ColumnContext = createContext<HostedColumn | null>(null);
+
+/**
+ * A hosting page's part of the left column for the shells inside it. While no shell is mounted the part stands above
+ * the children itself; a shell's claim is made in a layout effect, so the part never shows twice on screen.
+ */
 export function MainBoardColumn({content, children}: {content: ReactNode; children: ReactNode}) {
-    return <ColumnContext.Provider value={content}>{children}</ColumnContext.Provider>;
+    const [shells, setShells] = useState(0);
+    const claim = useCallback(() => {
+        setShells((n) => n + 1);
+        return () => setShells((n) => n - 1);
+    }, []);
+    const value = useMemo(() => ({content, claim}), [content, claim]);
+    return (
+        <ColumnContext.Provider value={value}>
+            {shells === 0 && (
+                <div className="w-full max-w-5xl mx-auto flex flex-col gap-3 text-boxwood-light" data-testid="main-board-column-unhosted">
+                    {content}
+                </div>
+            )}
+            {children}
+        </ColumnContext.Provider>
+    );
 }
 
 /** No player behind a bar: the bar shows its label only. */
@@ -41,8 +66,11 @@ export interface MainBoardLayoutProps {
     right: ReactNode;
     /** The board at the main board's side (CSS px, whole device pixels per square). */
     board: (sidePx: number) => ReactNode;
-    /** A replayed game's players by colour: the bars name them instead of "Opponent" and "You". */
-    players?: {white: string; black: string};
+    /**
+     * A replayed game's players by colour: the bars name them instead of "Opponent" and "You"; 'sides' - a board nobody
+     * plays as the player (a study room, the tools, a game played by turns on one screen): the bars read White and Black.
+     */
+    players?: {white: string; black: string} | 'sides';
     testId?: string;
 }
 
@@ -53,6 +81,8 @@ const PANEL_CLASS = 'w-full xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy f
 export function MainBoardLayout({orientation, left, right, board, players, testId}: MainBoardLayoutProps) {
     const {t} = useI18n();
     const hosted = useContext(ColumnContext);
+    const claimColumn = hosted?.claim;
+    useLayoutEffect(() => claimColumn?.(), [claimColumn]);
     useClaimSingleScreen();
     const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
     const {sidePx, measureRef, isResizing, onResizePointerDown, onResizeDoubleClick} = useMainBoardSide();
@@ -62,17 +92,18 @@ export function MainBoardLayout({orientation, left, right, board, players, testI
                        isWhiteSide={white} idleLabel={label} showGameInfo={false} playerInfo={NOBODY}
                        hasRatingInfo={false} capturedSymbols={[]} advantage={0} timeMs={0} clock={false}/>
     );
-    const topBar = bar(!whiteBelow, players
-        ? (whiteBelow ? players.black : players.white) : t(whiteBelow ? 'board.opponentBlack' : 'board.opponentWhite'));
-    const bottomBar = bar(whiteBelow, players
-        ? (whiteBelow ? players.white : players.black) : t(whiteBelow ? 'board.youWhite' : 'board.youBlack'));
+    const names = players === 'sides' ? {white: t('common.white'), black: t('common.black')} : players;
+    const topBar = bar(!whiteBelow, names
+        ? (whiteBelow ? names.black : names.white) : t(whiteBelow ? 'board.opponentBlack' : 'board.opponentWhite'));
+    const bottomBar = bar(whiteBelow, names
+        ? (whiteBelow ? names.white : names.black) : t(whiteBelow ? 'board.youWhite' : 'board.youBlack'));
 
     return (
         <div data-testid={testId ?? 'main-board-layout'}
              className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
             <div data-testid="main-board-left"
                  className={`${PANEL_CLASS} xl:w-[400px] 2xl:w-[440px] order-2 xl:order-1 xl:overflow-y-auto`}>
-                {hosted}
+                {hosted?.content}
                 {left}
             </div>
 

@@ -11,8 +11,10 @@
 // chess.js, and whether a move is correct is decided by the parent (onMove gives UCI). A shared board for PuzzlesPage, trainers and lessons
 // (learn/*, trainers/*, repertoire/*, chess960/*, study/*, guess/*, tools/*).
 // PuzzleBoard draws pieces, highlights, arrows and hints and accepts a move (dragging, clicks, promotion choice).
-// Its side is the width its page gives it, but never more than the free window height (useBoardHeightFit): the whole
-// board and the controls under it stay on screen without scrolling (owner rule for board screens). Within that room the
+// On the main board shell (board/MainBoardLayout.tsx, task 48.40) the page passes sidePx: the board takes that side and
+// the game board's look. Otherwise its side is the width its page gives it, but never more than the free window height
+// (useBoardHeightFit): the whole board and the controls under it stay on screen without scrolling (owner rule for board
+// screens). Within that room the
 // board takes the largest grid of squares of whole device pixels (ui/boardGeometry.ts, the room measured by
 // hooks/useBoardRoom.ts): a side the page decides is a fraction of a device pixel a square, which the browser paints a
 // pixel apart (owner, 25.12.2026).

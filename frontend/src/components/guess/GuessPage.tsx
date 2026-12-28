@@ -33,6 +33,7 @@ import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
+import {BackLink} from '../nav/BackBar';
 
 /** single: individual positions; series: a series of moves of one game. */
 type Mode = 'single' | 'series';
@@ -231,6 +232,7 @@ export function GuessPage() {
                     )}
                     left={(
                         <div className="flex flex-col gap-4 text-boxwood-light">
+                            <BackLink/>
                             {page}
                             <div className="bg-black/30 rounded p-3 text-sm flex flex-col gap-1">
                                 <div className="font-bold text-amber-200" data-testid="guess-players">

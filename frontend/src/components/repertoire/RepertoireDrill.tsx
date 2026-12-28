@@ -142,11 +142,9 @@ function CardsSession({rep, mode}: { rep: Repertoire; mode: 'review' | 'learn' }
                 <PuzzleBoard sidePx={sidePx} fen={card.fen} orientation={rep.color} interactive={phase === 'ask'} onMove={(uci) => void onMove(uci)}
                              lastMove={before.last} arrows={reveal ? arrowsOf(answerUcis, phase === 'wrong' ? 'red' : 'green') : []}/>
             )}
-            left={(
-                null
-            )}
+            left={null}
             right={(
-                <div className="min-w-0 text-boxwood-light flex-1 min-w-0 flex flex-col gap-2 text-sm">
+                <div className="min-w-0 text-boxwood-light flex-1 flex flex-col gap-2 text-sm">
                     {stats && <StatsLine stats={stats}/>}
                     <p className="font-mono text-xs text-boxwood/80" data-testid="drill-line">
                         {card.line.length ? numberedMoves(before.sans).join(' ') : t('repertoire.startPosition')}
@@ -249,11 +247,9 @@ function PlaySession({rep}: { rep: Repertoire }) {
                              lastMove={position.last}
                              arrows={state === 'left' ? [...arrowsOf(mine.map((e) => e.uci), 'green'), ...arrowsOf(wrongMove ? [wrongMove] : [], 'red')] : []}/>
             )}
-            left={(
-                null
-            )}
+            left={null}
             right={(
-                <div className="min-w-0 text-boxwood-light flex-1 min-w-0 flex flex-col gap-2 text-sm">
+                <div className="min-w-0 text-boxwood-light flex-1 flex flex-col gap-2 text-sm">
                     <p className="font-bold text-amber-200" data-testid="drill-play-status">{status}</p>
                     {line.length > 0 && <p className="font-mono text-xs text-boxwood/80" data-testid="drill-play-line">{numberedMoves(position.sans).join(' ')}</p>}
                     {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}

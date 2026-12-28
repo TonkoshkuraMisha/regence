@@ -156,6 +156,7 @@ export function Chess960Archive({imported = false}: { imported?: boolean }) {
                 <MainBoardLayout
                     testId="c960a-board"
                     orientation="white"
+                    players={meta ? {white: meta.white, black: meta.black} : 'sides'}
                     board={(sidePx) => (
                         <PuzzleBoard sidePx={sidePx} fen={displayFen(record.fens[index])} orientation="white" interactive={false} onMove={() => undefined}
                                      lastMove={move ? uciSquares(move) : null}/>
@@ -173,11 +174,10 @@ export function Chess960Archive({imported = false}: { imported?: boolean }) {
                                 </h1>
                             </header>
                             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
-                            {!record && !error && <p>{t('chess960.loading')}</p>}
                         </div>
                     )}
                     right={(
-                        <div className="min-w-0 text-boxwood-light flex-1 min-w-0 flex flex-col gap-2 text-sm">
+                        <div className="min-w-0 text-boxwood-light flex-1 flex flex-col gap-2 text-sm">
                             <div className="flex justify-center gap-2">
                                 <button type="button" onClick={() => go(0)} aria-label={t('chess960.archive.first')} data-testid="c960a-first"><ChevronsLeft/></button>
                                 <button type="button" onClick={() => go(index - 1)} aria-label={t('chess960.archive.prev')} data-testid="c960a-prev"><ChevronLeft/></button>

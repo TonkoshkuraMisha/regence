@@ -116,14 +116,13 @@ export function PositionEditor({initialFen, onUse}: Props) {
         <MainBoardLayout
             testId="position-editor"
             orientation={orientation}
+            players="sides"
             board={(sidePx) => (
                 <PuzzleBoard sidePx={sidePx} fen={fen} orientation={orientation} interactive onMove={() => undefined} onSquare={place}/>
             )}
-            left={(
-                null
-            )}
+            left={null}
             right={(
-                <div className="min-w-0 text-boxwood-light flex-1 flex flex-col gap-3 text-sm min-w-0">
+                <div className="min-w-0 text-boxwood-light flex-1 flex flex-col gap-3 text-sm">
                     <div className="grid grid-cols-7 gap-1" role="radiogroup" aria-label={t('tools.editor.palette')}>
                         {PIECES.map((p) => (
                             <button key={p} type="button" role="radio" aria-checked={brush === p} onClick={() => setBrush(p)}

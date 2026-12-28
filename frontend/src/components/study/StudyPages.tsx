@@ -34,6 +34,7 @@ import {buttonClasses} from '../ui/Button';
 import {GuestNotice} from '../GuestNotice';
 import {moveUci, uciMove, uciSquares} from '../../services/uci';
 import {AnswerMark} from '../ui/AnswerMark';
+import {BackLink} from '../nav/BackBar';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;
@@ -246,6 +247,7 @@ export function StudyRoomPage() {
             <MainBoardLayout
                 testId="study-board"
                 orientation="white"
+                players="sides"
                 board={(sidePx) => (
                     <PuzzleBoard sidePx={sidePx} fen={board.fen} orientation="white" onMove={onMove} lastMove={lastMove} arrows={arrows}
                                  interactive={host || Boolean(open && question_?.kind === 'move' && room.my_answer === undefined)}
@@ -256,6 +258,7 @@ export function StudyRoomPage() {
                 )}
                 left={(
                     <div className="flex flex-col gap-3 text-boxwood-light">
+                        <BackLink/>
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                             <span className="text-sm" data-testid="study-header">
                                 {t('study.roomLine', {code: room.code, host: playerLabel(room.host, t)})} · {t('study.present', {n: room.participants.length})}
@@ -267,7 +270,7 @@ export function StudyRoomPage() {
                     </div>
                 )}
                 right={(
-                    <div className="min-w-0 text-boxwood-light flex-1 w-full flex flex-col gap-3 min-w-0 text-sm">
+                    <div className="min-w-0 text-boxwood-light flex-1 w-full flex flex-col gap-3 text-sm">
                         {host && (
                             <div className="flex flex-wrap gap-1.5 text-sm" data-testid="study-tools">
                                 {(['move', 'arrow', 'light', 'dark'] as const).map((key) => (

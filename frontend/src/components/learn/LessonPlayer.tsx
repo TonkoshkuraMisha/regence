@@ -41,7 +41,7 @@ export interface LessonPlayerProps {
     onFinish?: (result: LessonResult) => void;
     /** Buttons under the lesson result (next lesson, all courses). */
     finishActions?: React.ReactNode;
-    /** The page's own line above the lesson in the left column (the way back to the courses, a save error). */
+    /** The page's own line (the way back to the courses, a save error): above the lesson in the left column, above the exam's intro and result. */
     before?: React.ReactNode;
 }
 
@@ -271,8 +271,12 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
     const title = localized(lesson.title, language);
 
     if (phase === 'examIntro' || phase === 'done') {
+        // The page's part (the way back, the save error) stands above these screens too: the save of a finished lesson
+        // is the one whose failure matters most.
         return (
-            <div className="max-w-xl mx-auto bg-acacia p-5 rounded-lg border border-acacia-light/70 text-boxwood-light flex flex-col gap-3"
+            <div className="max-w-xl mx-auto flex flex-col gap-3">
+            {before}
+            <div className="bg-acacia p-5 rounded-lg border border-acacia-light/70 text-boxwood-light flex flex-col gap-3"
                  data-testid={phase === 'done' ? 'lesson-done' : 'lesson-exam-intro'}>
                 <h1 className="text-xl font-bold text-amber-200">{title}</h1>
                 {phase === 'examIntro' ? (
@@ -298,6 +302,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                         </div>
                     </>
                 )}
+            </div>
             </div>
         );
     }

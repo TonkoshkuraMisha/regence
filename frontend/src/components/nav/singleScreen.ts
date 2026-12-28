@@ -5,7 +5,7 @@
 // (board/MainBoardLayout.tsx claims the screen while it is mounted - a test while a question is on, a puzzle, a lesson),
 // so a page that shows a list first and a board later gets the board's screen only for the board.
 
-import {useEffect, useSyncExternalStore} from 'react';
+import {useLayoutEffect, useSyncExternalStore} from 'react';
 
 /** Routes that are always the board's screen (moved here from App.tsx). */
 const SINGLE_SCREEN_ROUTES: readonly RegExp[] = [
@@ -35,9 +35,13 @@ export function isSingleScreenPath(pathname: string): boolean {
     return SINGLE_SCREEN_ROUTES.some((route) => route.test(pathname));
 }
 
-/** The main board shell holds the screen while it is mounted (a counter: two shells never fight over it). */
+/**
+ * The main board shell holds the screen while it is mounted (a counter: two shells never fight over it). The claim and
+ * its release are layout effects: the store update re-renders App before the browser paints, so a board that mounts
+ * after its data never shows one frame in the scrolling page with the back bar and then jumps up.
+ */
 export function useClaimSingleScreen(): void {
-    useEffect(() => {
+    useLayoutEffect(() => {
         claims += 1;
         notify();
         return () => {
