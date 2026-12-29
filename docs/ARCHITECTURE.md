@@ -241,7 +241,7 @@ For each section: what it does → files → where the data comes from → how i
   `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (hashed like a password).
 - **Password hashes (task 35.13).** Argon2id (`src/core/security.py`); bcrypt hashes from before 35.13 still verify and
   are replaced with Argon2id at the next successful login. The limits that guard accounts (login, failed logins,
-  registration, mail) count in the process when Redis is down instead of letting everything through
+  registration, mail, guardian codes, invite codes - task 39.225) count in the process when Redis is down instead of letting everything through
   (`rate_limit.ACCOUNT_GUARD_SCOPES`), and nginx limits the account routes per address in front of every process
   (`limit_req` zone `account_guard`, `frontend/nginx.conf` and `nginx_locations.inc`).
 - **Secrets compared with outside values (task 39.88).** Always `src/core/constant_time.same` (UTF-8 bytes, never
