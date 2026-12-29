@@ -142,6 +142,7 @@ import {fetchBotCatalog} from '../services/botCatalog';
 import {useMainBoardSide} from './chessboard/hooks/useMainBoardSide';
 import {BoardResizeCorner} from './chessboard/BoardResizeCorner';
 import {useBotGameStarts} from './chessboard/hooks/useBotGameStarts';
+import {useBotGameChoice} from './chessboard/hooks/useBotGameChoice';
 import {useBotDirectory} from './chessboard/hooks/useBotDirectory';
 import {getToken} from '../services/authToken';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
@@ -229,15 +230,15 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const [inviteColorPref, setInviteColorPref] = useState<ColorPref>('random');
     const [inviteOdds, setInviteOdds] = useState<OddsChoice>({kind: 'none', giver: 'me'});
     const [inviteVariant, setInviteVariant] = useState<GameVariant>('standard');
-    // The variant of a new game against a historical bot (task 48.35): Chess960 starts from a random setup of the server's.
-    const [botVariant, setBotVariant] = useState<GameVariant>('standard');
-    // The Fischer setup number the player typed for a bot game (empty - a random one, services/chess960.newSetupPath).
-    const [botSetupNumber, setBotSetupNumber] = useState('');
+    // The "New game" window's choices for a bot game - variant, Fischer setup number, from the free board's position,
+    // handicap (hooks/useBotGameChoice.ts).
+    const {
+        botVariant, setBotVariant, botSetupNumber, setBotSetupNumber, startFromPosition, setStartFromPosition, oddsChoice,
+        setOddsChoice,
+    } = useBotGameChoice();
     // Type of new games (a lobby challenge and an invitation by link) and the type of the game on the board.
     const [ratedChoice, setRatedChoice] = useState<boolean>(true);
     const [isRatedGame, setIsRatedGame] = useState<boolean>(true);
-    // A bot game can be started from the position standing on the free board.
-    const [startFromPosition, setStartFromPosition] = useState<boolean>(false);
 
     // Live position of the game (chessboard/rules.ts: chess.js, or the Fischer rules of a 960 game) and its moves in
     // detailed form (history({verbose: true})) change together.
@@ -389,8 +390,7 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     coachAssistedRef.current = coach.assisted;
     const isCoachAssisted = useCallback(() => coachAssistedRef.current, []);
 
-    // Handicap (task 21.1): the choice before a bot game and the handicap of the game in progress (for a rematch and the "hourglass clock").
-    const [oddsChoice, setOddsChoice] = useState<OddsChoice>({kind: 'none', giver: 'opponent'});
+    // The handicap of the game in progress (task 21.1: for a rematch and the "hourglass clock").
     const [activeOdds, setActiveOdds] = useState<OddsChoice | null>(null);
     const [hourglass, setHourglass] = useState(false);
 
