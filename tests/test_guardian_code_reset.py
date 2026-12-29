@@ -164,3 +164,28 @@ async def test_wrong_guardian_codes_have_their_own_daily_limit(client, db_sessio
         assert _turn_off(client, token_user_1, "9999").json()["detail"]["code"] == "guardian_code_wrong"
     refused = _turn_off(client, token_user_1, OLD_CODE)
     assert (refused.status_code, refused.json()["detail"]["code"]) == (429, "too_many_guardian_attempts")
+
+
+async def test_the_guardian_codes_daily_limit_holds_while_redis_is_down(client, db_session, token_user_1, test_user_1,
+                                                                       monkeypatch, freeze_rate_limit_window):
+    """
+    Task 39.225: guardian_failures is an account guard - while Redis is down it counts in the process instead of letting
+    every guess through (only the per-account login limit, ~960 a day per process, was left).
+    """
+    from src.api import rate_limit
+    from src.core.config import settings
+
+    async def redis_down(*args, **kwargs):
+        raise ConnectionError("redis down")
+
+    await _kid(db_session, test_user_1)
+    monkeypatch.setattr(settings, "RATE_LIMIT_GUARDIAN_FAILURES_PER_DAY", 2)
+    monkeypatch.setattr(rate_limit, "_count_in_window", redis_down)
+    monkeypatch.setattr(rate_limit, "_step_in_window", redis_down)
+    rate_limit._local.clear()
+    for _ in range(2):
+        assert _turn_off(client, token_user_1, "9999").json()["detail"]["code"] == "guardian_code_wrong"
+    refused = _turn_off(client, token_user_1, OLD_CODE)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (429, "too_many_guardian_attempts")
+    rate_limit._local.clear()
+

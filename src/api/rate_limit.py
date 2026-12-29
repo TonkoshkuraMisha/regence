@@ -12,9 +12,10 @@ came with a valid Bearer token, otherwise per IP address (guest games with bots 
 analysis are available without login). The token is only decoded, without touching the DB (a revoked but not yet expired token
 is still counted for its player - that is enough for the counter). The limits themselves are the RATE_LIMIT_* settings
 (src/core/config.py). When Redis is unavailable requests are let through: an accounting failure must not stop the site -
-except the scopes that guard accounts (ACCOUNT_GUARD_SCOPES: login, failed logins, registration, mail; task 35.13,
-standard section 10 "login protection must not disappear"). They fall back to counters in the memory of the process
-(_LocalCounters); nginx limit_req on /api/v1/auth/ (frontend/nginx.conf) caps the address in front of all processes.
+except the scopes that guard accounts (ACCOUNT_GUARD_SCOPES: login, failed logins, registration, mail, guardian codes
+and invite codes; task 35.13, task 39.225, standard section 10 "login protection must not disappear"). They fall back
+to counters in the memory of the process (_LocalCounters); nginx limit_req on /api/v1/auth/ (frontend/nginx.conf) caps
+the address in front of all processes.
 
 Failed attempts (wrong passwords and codes, scope login_failures) - FailedAttemptGuard: the attempt is counted before the
 slow check and given back unless it fails, so parallel guesses cannot outrun the limit (task 39.6). Every check of an
@@ -40,9 +41,10 @@ from src.db import redis as redis_module
 
 logger = logging.getLogger(__name__)
 
-# The scopes that guard accounts: password guessing, mass sign-ups, mail sent to strangers. While Redis is down they are
-# counted in this process instead of being let through.
-ACCOUNT_GUARD_SCOPES = frozenset({"login", "login_failures", "register", "mail"})
+# The scopes that guard accounts: password guessing, mass sign-ups, mail sent to strangers, guardian codes (a code may be
+# 4 characters; its daily limit, task 39.225) and invite codes. While Redis is down they are counted in this process
+# instead of being let through.
+ACCOUNT_GUARD_SCOPES = frozenset({"login", "login_failures", "register", "mail", "guardian_failures", "invite_check"})
 # How many keys the in-process fallback keeps before it drops the expired ones (each key is one address or account in
 # one window, so this bounds the memory of a long outage under an attack from many addresses).
 LOCAL_COUNTERS_PURGE_AT = 10_000
