@@ -39,7 +39,7 @@ from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
 from src.core.security import hash_password
-from src.db.session import AsyncSessionLocal, end_reads
+from src.db.session import AsyncSessionLocal, db_key_broken, end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
 from src.services import google_oauth, kid_mode, mail_suppression, mailer, password_policy
@@ -61,8 +61,8 @@ GUARDIAN = "guardian"
 CLUB_CONSENT_RESEND_S = 2 * 60
 CLUB_CONSENT_LETTERS_PER_DAY = 5
 DAY_S = 24 * 60 * 60
-# The unique index of users.email (src/models/user.py: unique=True, index=True): the database's last word on "one address,
-# one player" when two confirmations race (task 39.227).
+# The unique index of users.email (src/models/user.py: unique=True, index=True; created by migration 8af135d15cee as
+# op.f("ix_users_email")): the database's last word on "one address, one player" when two confirmations race (39.227).
 ADDRESS_KEY = "ix_users_email"
 
 
@@ -213,7 +213,7 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
     try:
         await db.commit()
     except IntegrityError as exc:
-        if not _breaks_address_key(exc):
+        if not db_key_broken(exc, ADDRESS_KEY):
             raise
         # Another player's confirmation of this address committed after the _taken check above: each confirmation
         # holds only its own player's row, so the unique key is what decides (task 39.227). Rolled back, this link is
@@ -225,11 +225,6 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
     if previous and normalize(previous) != row.email:
         await _tell_old_address(previous, user, "address_changed", address=masked(row.email))
     return user
-
-
-def _breaks_address_key(exc: IntegrityError) -> bool:
-    """Whether the refused write broke the unique key of users.email (ADDRESS_KEY), not some other constraint."""
-    return getattr(exc.orig.__cause__, "constraint_name", None) == ADDRESS_KEY if exc.orig else False
 
 
 async def remove_address(db: AsyncSession, user: User) -> None:
