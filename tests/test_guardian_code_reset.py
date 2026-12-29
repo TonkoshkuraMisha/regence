@@ -183,9 +183,13 @@ async def test_the_guardian_codes_daily_limit_holds_while_redis_is_down(client, 
     monkeypatch.setattr(rate_limit, "_count_in_window", redis_down)
     monkeypatch.setattr(rate_limit, "_step_in_window", redis_down)
     rate_limit._local.clear()
-    for _ in range(2):
-        assert _turn_off(client, token_user_1, "9999").json()["detail"]["code"] == "guardian_code_wrong"
-    refused = _turn_off(client, token_user_1, OLD_CODE)
-    assert (refused.status_code, refused.json()["detail"]["code"]) == (429, "too_many_guardian_attempts")
-    rate_limit._local.clear()
+    try:
+        for _ in range(2):
+            wrong = _turn_off(client, token_user_1, "9999")
+            assert (wrong.status_code, wrong.json()["detail"]["code"]) == (400, "guardian_code_wrong")
+        refused = _turn_off(client, token_user_1, OLD_CODE)
+        assert refused.status_code == 429, refused.text      # before 39.225: 200, the code turned kid mode off
+        assert refused.json()["detail"]["code"] == "too_many_guardian_attempts"
+    finally:
+        rate_limit._local.clear()
 
