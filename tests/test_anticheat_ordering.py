@@ -86,7 +86,7 @@ async def test_redis_is_read_before_any_lock_and_rows_lock_in_id_order(db_sessio
     assert all(kind == "redis" for kind, _ in events[:first_lock]) and len(events[:first_lock]) == 2
 
 
-async def test_a_failed_commit_leaves_the_game_unmarked_so_the_penalty_is_not_lost(db_session, monkeypatch):
+async def test_a_failed_commit_leaves_the_game_unmarked_so_a_later_call_penalises_once(db_session, monkeypatch):
     low, high = await _pair(db_session)
     gid = await _game(db_session, low, high)
     monkeypatch.setattr(anticheat, "compute_telemetry_penalty", _penalise_everyone)
@@ -103,7 +103,7 @@ async def test_a_failed_commit_leaves_the_game_unmarked_so_the_penalty_is_not_lo
         await anticheat.evaluate_game_telemetry(db_session, gid)
     await db_session.rollback()
 
-    await anticheat.evaluate_game_telemetry(db_session, gid)          # the retry applies the penalty
+    await anticheat.evaluate_game_telemetry(db_session, gid)          # a later call (none by itself yet: 39.230)
     for user in (low, high):
         await db_session.refresh(user)
         assert user.trust_factor == 100 - PENALTY
