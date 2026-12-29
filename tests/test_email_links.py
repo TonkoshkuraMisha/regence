@@ -96,12 +96,13 @@ async def test_no_letter_is_sent_while_the_session_holds_a_transaction(db_sessio
     held: list[tuple[str, bool]] = []
 
     async def watching(to, subject, body):
-        held.append((to, db_session.in_transaction()))
+        held.append((to, "token=" in body, db_session.in_transaction()))
 
     monkeypatch.setattr(mailer, "send", watching)
     await email_links.request_verification(db_session, test_user_2, "Alice@Example.com", "en")   # taken: the notice
     await email_links.request_verification(db_session, test_user_2, "carol@example.com", "en")   # free: the link
-    assert held == [("alice@example.com", False), ("carol@example.com", False)]
+    # (address, a link in the letter, a transaction open): the notice carries no link, the free address gets one
+    assert held == [("alice@example.com", False, False), ("carol@example.com", True, False)]
 
 
 async def test_an_address_that_bounced_for_good_is_refused(client, db_session, test_user_1, token_user_1, outbox):
