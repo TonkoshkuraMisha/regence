@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from scripts.make_anticheat_thresholds import MAX_SHIFT, draw_thresholds
+from scripts.make_anticheat_thresholds import MAX_SHIFT, STRICTER_ONLY, draw_thresholds
 from src.core.anticheat_thresholds import AntiCheatThresholds
 from src.core.config import Settings, settings
 from src.models.move import Move
@@ -85,3 +85,17 @@ def test_generated_block_is_valid_and_close_to_the_defaults():
             # Integers are rounded after the shift, so allow one unit on top of the relative bound.
             assert abs(value - defaults[name]) <= defaults[name] * MAX_SHIFT + 1, name
     assert draw_thresholds(random.Random(1)) != AntiCheatThresholds()
+
+
+def test_the_engine_match_thresholds_only_get_stricter():
+    """A drawn block never asks about a lower share or fewer positions than the public defaults (task 58.1)."""
+    defaults = AntiCheatThresholds()
+    shares, counts = set(), set()
+    for seed in range(300):
+        block = draw_thresholds(random.Random(seed))
+        assert defaults.engine_match_share <= block.engine_match_share <= (
+            defaults.engine_match_share + STRICTER_ONLY["engine_match_share"])
+        assert defaults.engine_match_min_positions <= block.engine_match_min_positions
+        shares.add(block.engine_match_share)
+        counts.add(block.engine_match_min_positions)
+    assert len(shares) > 10 and len(counts) > 1    # still secret: the values do move

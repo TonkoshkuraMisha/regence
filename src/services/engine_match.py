@@ -3,10 +3,16 @@ Engine match of a finished rated game (task 58.1, TD-29): how often each player 
 positions where the choice was real, read from the game's own engine review - no second engine pass, so the engine budget
 does not grow (the review itself goes through the pool, src/services/analysis_service.py).
 
+Which games: rated, finished, between two people. A game with a bot is left out: in a tournament bot game a hint, the
+analysis board or the coach is allowed (it costs the game, src/api/bots.py), so following the engine there is no sign of
+anything.
+
 Which positions count (POSITION RULES, `counted`): past the opening (move number above AC_THRESHOLDS.opening_move_cutoff:
 an opening is played from memory), with at least MIN_CHOICES legal moves (a forced reply proves nothing), with the
 evaluation before the move known, no mate announced and within engine_match_decided_cp of equality (in a decided
-position many moves win and the first line is no sign of help), and with the review's best move known. A counted move
+position many moves win and the first line is no sign of help), with the review's best move known, not an obvious
+recapture (the best move takes back on the square where the opponent has just captured: nearly everyone plays it) and
+not a premove (made before the opponent moved, it is no choice of the position). A counted move
 "matched" when it is the review's best move. The review takes one line (MultiPV 1), so the difficulty of a position is
 this gate, not a weight: a finer measure (the gap to the second line) needs a second line in the review - a later step.
 
@@ -21,14 +27,19 @@ one open review per player, context "engine_match:<share %>:<positions>"); a hum
 decision of task 35.5). A bot is never asked about, nor a player already marked. The thresholds are the AC_THRESHOLDS
 block (src/core/anticheat_thresholds.py): not in git, so a tool cannot be tuned to stay under them.
 
-Once per game: the result is written by a conditional UPDATE (WHERE engine_match IS NULL) in the same transaction as the
-review request, so a review computed twice (a retried task, a second worker) evaluates and reports the game once. A light
-review (depth 7 under a long queue) only matches less - it cannot raise a share - so it is evaluated as it is. A game the
-background review never reached (the worker down) is not evaluated yet.
+Only a full-depth review signals (the report's depth equals analysis_service.REVIEW_DEPTH): a light review (depth 7
+under a long analysis queue, task 41.13) is stored for the moderator's reading with its depth, but a shallow engine's
+first choice is more often the natural human move, so its share is no evidence; a report without a depth (made before
+it was recorded) is not evaluated.
 
-Data: the review report (games.analysis_json moves: move_number, color, uci, best_move_uci, cp_loss, eval_cp after the
-move, mate, phase), the game record (games.pgn: the start board for the legal-move counts), the moves table (time_taken_ms,
-is_premove by move number and player), users (is_bot, is_cheater).
+Once per game: the result is written by a conditional UPDATE (WHERE engine_match IS NULL) in the same transaction as the
+review request, so a review computed twice (a retried task, a second worker) evaluates and reports the game once. A failed
+evaluation rolls back and leaves the game unevaluated; a game the background review never reached (the worker down) is
+not evaluated yet - an hourly sweep for both is a later step.
+
+Data: the review report (its depth; games.analysis_json moves: move_number, color, uci, best_move_uci, cp_loss, eval_cp
+after the move, mate, phase), the game record (games.pgn: the start board for the legal-move counts), the moves table
+(time_taken_ms, is_premove by move number and player), users (is_bot, is_cheater).
 """
 
 from __future__ import annotations
@@ -47,6 +58,7 @@ from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
 from src.models.move import Move
 from src.models.user import User
+from src.services.analysis_service import REVIEW_DEPTH
 from src.services.game_engine import read_pgn_game
 
 logger = logging.getLogger(__name__)
@@ -73,38 +85,66 @@ class Sample:
     time_ms: int | None
 
 
-def legal_counts(board: chess.Board, ucis: Sequence[str]) -> list[int] | None:
-    """The number of legal moves before each move of `ucis` played from `board`; None when a move is not legal there."""
-    counts = []
-    for uci in ucis:
+@dataclass(frozen=True, slots=True)
+class Position:
+    """The board before a reviewed move: how many legal moves it had and whether the best move was an obvious recapture."""
+
+    choices: int
+    recapture: bool
+
+
+def _square_to(uci: object) -> int | None:
+    """The target square of a UCI move, or None for a missing or malformed one."""
+    try:
+        return chess.Move.from_uci(str(uci)).to_square if uci else None
+    except ValueError:
+        return None
+
+
+def replay(board: chess.Board, ucis: Sequence[str], bests: Sequence[object]) -> list[Position] | None:
+    """
+    The positions before each move of `ucis` played from `board` (the best move of each is `bests`); None when a move is
+    not legal there. A best move is an obvious recapture when the move before it captured on the square it goes to.
+    """
+    out = []
+    captured_on: int | None = None
+    for uci, best in zip(ucis, bests, strict=True):
         try:
             move = chess.Move.from_uci(uci)
         except ValueError:
             return None
         if move not in board.legal_moves:
             return None
-        counts.append(board.legal_moves.count())
+        out.append(Position(choices=board.legal_moves.count(),
+                            recapture=captured_on is not None and _square_to(best) == captured_on))
+        captured_on = move.to_square if board.is_capture(move) else None
         board.push(move)
-    return counts
+    return out
 
 
-def samples(moves: Sequence[JsonObject], choices: Sequence[int], times: Mapping[tuple[int, str], int | None],
+# The value of a move missing from the telemetry: no row is no premove.
+_NO_ROW = -1
+
+
+def samples(moves: Sequence[JsonObject], positions: Sequence[Position], times: Mapping[tuple[int, str], int | None],
             thresholds: AntiCheatThresholds) -> list[Sample]:
     """
-    The review's moves as samples (pure rules, see the module). `choices` are the legal-move counts before each move,
+    The review's moves as samples (pure rules, see the module). `positions` are the boards before each move (replay),
     `times` the thinking time by (move number, color) - None for a premove, absent when the telemetry has no row.
     """
     out = []
     before: tuple[int | None, int | None] = (None, None)   # (eval_cp, mate) before the move, White's view
-    for entry, legal in zip(moves, choices, strict=True):
+    for entry, position in zip(moves, positions, strict=True):
         eval_before, mate_before = before
         best = entry.get("best_move_uci")
-        counted = (int(entry["move_number"]) > thresholds.opening_move_cutoff and legal >= MIN_CHOICES
-                   and eval_before is not None and mate_before is None
-                   and abs(eval_before) <= thresholds.engine_match_decided_cp and best is not None)
         color = str(entry["color"])
+        time_ms = times.get((int(entry["move_number"]), color), _NO_ROW)
+        counted = (int(entry["move_number"]) > thresholds.opening_move_cutoff and position.choices >= MIN_CHOICES
+                   and eval_before is not None and mate_before is None
+                   and abs(eval_before) <= thresholds.engine_match_decided_cp and best is not None
+                   and not position.recapture and time_ms is not None)
         out.append(Sample(color=color, phase=str(entry.get("phase") or ""), counted=counted, matched=entry["uci"] == best,
-                          cp_loss=int(entry.get("cp_loss") or 0), time_ms=times.get((int(entry["move_number"]), color))))
+                          cp_loss=int(entry.get("cp_loss") or 0), time_ms=None if time_ms == _NO_ROW else time_ms))
         before = (entry.get("eval_cp"), entry.get("mate"))
     return out
 
@@ -145,14 +185,14 @@ def engine_match_signal(summary: Mapping[str, object], thresholds: AntiCheatThre
             and share >= thresholds.engine_match_share)
 
 
-def assess(moves: Sequence[JsonObject], choices: Sequence[int], times: Mapping[tuple[int, str], int | None],
-           thresholds: AntiCheatThresholds) -> JsonObject:
-    """The game's stored result: per side the summary and whether it is a signal."""
-    rows = samples(moves, choices, times, thresholds)
-    result: JsonObject = {"version": FORMAT_VERSION}
+def assess(moves: Sequence[JsonObject], positions: Sequence[Position], times: Mapping[tuple[int, str], int | None],
+           thresholds: AntiCheatThresholds, review_depth: int) -> JsonObject:
+    """The game's stored result: the review's depth and per side the summary and whether it is a signal (full depth only)."""
+    rows = samples(moves, positions, times, thresholds)
+    result: JsonObject = {"version": FORMAT_VERSION, "review_depth": review_depth}
     for side in SIDES:
         summary = side_summary([row for row in rows if row.color == side])
-        summary["signal"] = engine_match_signal(summary, thresholds)
+        summary["signal"] = review_depth >= REVIEW_DEPTH and engine_match_signal(summary, thresholds)
         result[side] = summary
     return result
 
@@ -177,38 +217,41 @@ async def _thinking_times(db: AsyncSession, game: Game) -> dict[tuple[int, str],
 
 async def evaluate_game(db: AsyncSession, game_id: int, report: JsonObject) -> JsonObject | None:
     """
-    Evaluates a finished rated game from its engine review `report` once (see the module) and commits: stores the result
-    and asks a moderator about each human side whose summary is a signal. Returns the stored result, or None when the game
-    is not evaluated (not a finished rated game, already evaluated, or a review that does not replay on its record).
+    Evaluates a finished rated game between two people from its engine review `report` once (see the module) and commits:
+    stores the result and asks a moderator about each side whose summary is a signal. Returns the stored result, or None
+    when the game is not evaluated (not a finished rated game of two people, already evaluated, a review without a depth,
+    or one that does not replay on its record).
     """
     game = await db.get(Game, game_id)
     if game is None or not game.is_rated or game.status != GameStatus.COMPLETED or game.engine_match is not None:
         return None
-    moves = report.get("moves")
-    record = read_pgn_game(game.pgn or "")
-    if not isinstance(moves, list) or not moves or record is None:
+    players = {side: await db.get(User, player_id)
+               for side, player_id in (("white", game.white_player_id), ("black", game.black_player_id))}
+    if any(user is None or user.is_bot for user in players.values()):
         return None
-    choices = legal_counts(record.board(), [str(entry.get("uci")) for entry in moves])
-    if choices is None:
+    moves, depth = report.get("moves"), report.get("depth")
+    record = read_pgn_game(game.pgn or "")
+    if not isinstance(moves, list) or not moves or not isinstance(depth, int) or record is None:
+        return None
+    positions = replay(record.board(), [str(entry.get("uci")) for entry in moves],
+                       [entry.get("best_move_uci") for entry in moves])
+    if positions is None:
         logger.warning("Engine match: the review of game %s does not replay on its record", game_id)
         return None
-    thresholds = settings.AC_THRESHOLDS
-    result = assess(moves, choices, await _thinking_times(db, game), thresholds)
+    result = assess(moves, positions, await _thinking_times(db, game), settings.AC_THRESHOLDS, depth)
     claimed = (await db.execute(update(Game).where(Game.id == game_id, Game.engine_match.is_(None))
                                 .values(engine_match=result).returning(Game.id))).scalar_one_or_none()
-    if claimed is None:   # another run stored it first: that run reports
+    if claimed is None:
+        logger.info("Engine match: game %s was evaluated by another run first", game_id)
         await db.rollback()
         return None
     from src.services.moderation import flag_for_review
-    for side, player_id in (("white", game.white_player_id), ("black", game.black_player_id)):
+    for side, user in players.items():
         summary = result[side]
-        if not summary["signal"]:
+        if not summary["signal"] or user is None or user.is_cheater:
             continue
-        user = await db.get(User, player_id)
-        if user is None or user.is_bot or user.is_cheater:
-            continue
-        await flag_for_review(db, user, game_id, context=review_context(summary))
-        logger.warning("Fair Play review requested: user %s after game %s (engine match %s of %s positions)",
-                       player_id, game_id, summary["matched"], summary["positions"])
+        if await flag_for_review(db, user, game_id, context=review_context(summary)):
+            logger.warning("Fair Play review requested: user %s after game %s (engine match %s of %s positions)",
+                           user.id, game_id, summary["matched"], summary["positions"])
     await db.commit()
     return result

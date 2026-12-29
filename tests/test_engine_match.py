@@ -1,7 +1,8 @@
 """
 Engine match of a reviewed rated game (task 58.1, src/services/engine_match.py): the pure rules of which positions count,
 the stored summary and the signal; then the database path - stored once, a review request for the side that followed the
-first line, none for a bot, a marked player, an unrated game or a second run. The race of two runs at once is proved on a
+first line, none for a marked player, a light review or a second run, no evaluation of a game with a bot or an unrated
+game. The race of two runs at once is proved on a
 real PostgreSQL in tests/integration/test_engine_match_races.py.
 """
 
@@ -15,9 +16,12 @@ from src.models.moderation import Report
 from src.models.move import Move
 from src.models.user import User
 from src.services import engine_match
+from src.services.analysis_service import LIGHT_REVIEW_DEPTH, REVIEW_DEPTH
+from src.services.engine_match import Position
 from tests.engine_match_games import made_up_game
 
 THRESHOLDS = AntiCheatThresholds()
+OPEN = Position(choices=20, recapture=False)
 
 
 def _entry(move_number: int, color: str = "white", *, uci: str = "e2e4", best: str | None = "e2e4", eval_cp: int = 0,
@@ -41,14 +45,19 @@ def test_only_real_choices_past_the_opening_count():
         _entry(cutoff + 4, best=None),                                # no best move known: not
         _entry(cutoff + 4, "black"),
         _entry(cutoff + 5),                                           # a forced move (one legal move): not
+        _entry(cutoff + 5, "black"),                                  # an obvious recapture: not
+        _entry(cutoff + 6),                                           # a premove: not
+        _entry(cutoff + 6, "black"),                                  # counted
     ]
-    choices = [20] * 10 + [1]
-    rows = engine_match.samples(moves, choices, {}, THRESHOLDS)
-    assert [row.counted for row in rows] == [False, False, True, True, False, True, False, True, False, True, False]
+    positions = [OPEN] * 10 + [Position(choices=1, recapture=False), Position(choices=20, recapture=True), OPEN, OPEN]
+    times = {(cutoff + 6, "white"): None, (cutoff + 6, "black"): 5_000}
+    rows = engine_match.samples(moves, positions, times, THRESHOLDS)
+    assert [row.counted for row in rows] == [False, False, True, True, False, True, False, True, False, True, False,
+                                             False, False, True]
 
 
 def test_the_first_move_has_no_evaluation_before_it_and_does_not_count():
-    rows = engine_match.samples([_entry(THRESHOLDS.opening_move_cutoff + 1)], [20], {}, THRESHOLDS)
+    rows = engine_match.samples([_entry(THRESHOLDS.opening_move_cutoff + 1)], [OPEN], {}, THRESHOLDS)
     assert rows[0].counted is False
 
 
@@ -57,16 +66,16 @@ def test_the_summary_counts_matches_losses_phases_and_time_bands():
     moves = [_entry(cutoff - 1, "black")] + [
         _entry(cutoff, phase="middlegame"),                                      # matched, fast
         _entry(cutoff + 1, uci="d2d4", cp_loss=60, phase="middlegame"),          # missed, slow
-        _entry(cutoff + 2, phase="endgame"),                                     # matched, a premove (no time band)
-        _entry(cutoff + 3, uci="g1f3", cp_loss=30, phase="endgame"),             # missed, no telemetry row
+        _entry(cutoff + 2, phase="endgame"),                                     # matched, no telemetry row (no band)
+        _entry(cutoff + 3, uci="g1f3", cp_loss=30, phase="endgame"),             # missed, normal
     ]
-    times = {(cutoff, "white"): 1_200, (cutoff + 1, "white"): 25_000, (cutoff + 2, "white"): None}
-    rows = engine_match.samples(moves, [20] * len(moves), times, THRESHOLDS)
+    times = {(cutoff, "white"): 1_200, (cutoff + 1, "white"): 25_000, (cutoff + 3, "white"): 3_000}
+    rows = engine_match.samples(moves, [OPEN] * len(moves), times, THRESHOLDS)
     summary = engine_match.side_summary([row for row in rows if row.color == "white"])
     assert summary == {
         "positions": 4, "matched": 2, "share": 0.5, "avg_cp_loss": 22.5,
         "by_phase": {"endgame": {"positions": 2, "matched": 1}, "middlegame": {"positions": 2, "matched": 1}},
-        "by_time": {"fast": {"positions": 1, "matched": 1}, "normal": {"positions": 0, "matched": 0},
+        "by_time": {"fast": {"positions": 1, "matched": 1}, "normal": {"positions": 1, "matched": 0},
                     "slow": {"positions": 1, "matched": 0}},
     }
     empty = engine_match.side_summary([])
@@ -83,24 +92,35 @@ def test_the_signal_needs_enough_positions_and_a_high_share():
     assert not engine_match.engine_match_signal({"positions": 39, "share": 1.0}, strict)
 
 
-def test_legal_counts_replay_the_review_and_stop_at_an_illegal_move():
-    assert engine_match.legal_counts(chess.Board(), ["e2e4", "e7e5"]) == [20, 20]
-    assert engine_match.legal_counts(chess.Board(), ["e2e4", "e2e4"]) is None
-    assert engine_match.legal_counts(chess.Board(), ["zz"]) is None
+def test_replay_counts_choices_marks_an_obvious_recapture_and_stops_at_an_illegal_move():
+    line = ["e2e4", "d7d5", "e4d5", "d8d5"]
+    # After exd5 the best move Qxd5 takes back on d5; Black's d5 before it took nothing.
+    assert engine_match.replay(chess.Board(), line, ["e2e4", "d7d5", "e4d5", "d8d5"]) == [
+        OPEN, OPEN, Position(choices=31, recapture=False), Position(choices=28, recapture=True)]
+    other_best = engine_match.replay(chess.Board(), line, [None, None, None, "g8f6"])
+    assert other_best is not None and other_best[3].recapture is False
+    assert engine_match.replay(chess.Board(), ["e2e4", "e2e4"], [None, None]) is None
+    assert engine_match.replay(chess.Board(), ["zz"], [None]) is None
+    assert engine_match.replay(chess.Board(), ["e2e4", "d7d5", "e4d5"], [None, None, "zz"]) is not None
 
 
 def test_the_made_up_game_gives_white_every_match_and_black_none():
     pgn, moves = made_up_game()
-    choices = engine_match.legal_counts(chess.Board(), [move["uci"] for move in moves])
-    result = engine_match.assess(moves, choices, {}, THRESHOLDS)
+    positions = engine_match.replay(chess.Board(), [move["uci"] for move in moves], [move["best_move_uci"] for move in moves])
+    assert positions is not None
+    result = engine_match.assess(moves, positions, {}, THRESHOLDS, REVIEW_DEPTH)
+    assert result["review_depth"] == REVIEW_DEPTH
     assert result["white"]["share"] == 1.0 and result["white"]["signal"] is True
     assert result["black"]["share"] == 0.0 and result["black"]["signal"] is False
     assert result["white"]["positions"] >= THRESHOLDS.engine_match_min_positions
     assert engine_match.review_context(result["white"]) == f"engine_match:100:{result['white']['positions']}"
+    # A light review is stored with its depth but never signals: a shallow first line is often the natural move.
+    light = engine_match.assess(moves, positions, {}, THRESHOLDS, LIGHT_REVIEW_DEPTH)
+    assert light["white"]["share"] == 1.0 and light["white"]["signal"] is False
 
 
 async def _game(db, *, rated: bool = True, white_bot: bool = False, white_cheater: bool = False,
-                status: GameStatus = GameStatus.COMPLETED) -> tuple[Game, dict, User, User]:
+                status: GameStatus = GameStatus.COMPLETED, depth: int | None = REVIEW_DEPTH) -> tuple[Game, dict, User, User]:
     pgn, moves = made_up_game()
     white = User(username="em_white", hashed_password="pw", is_bot=white_bot, is_cheater=white_cheater)
     black = User(username="em_black", hashed_password="pw")
@@ -113,7 +133,7 @@ async def _game(db, *, rated: bool = True, white_bot: bool = False, white_cheate
                      move_number=entry["move_number"], notation=entry["uci"], time_taken_ms=4_000,
                      is_premove=entry["move_number"] % 7 == 0) for entry in moves])
     await db.commit()
-    return game, {"moves": moves}, white, black
+    return game, {"depth": depth, "moves": moves}, white, black
 
 
 async def _reviews(db) -> list[tuple[int, str | None]]:
@@ -135,11 +155,38 @@ async def test_a_reviewed_rated_game_is_stored_once_and_the_matching_side_reache
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["bot", "cheater"])
-async def test_a_bot_or_a_marked_player_is_not_asked_about(db_session, kind):
-    game, report, _, _ = await _game(db_session, white_bot=kind == "bot", white_cheater=kind == "cheater")
+async def test_a_marked_player_is_not_asked_about_again(db_session):
+    game, report, _, _ = await _game(db_session, white_cheater=True)
     result = await engine_match.evaluate_game(db_session, game.id, report)
     assert result is not None and result["white"]["signal"]            # stored for the moderator's reading all the same
+    assert await _reviews(db_session) == []
+
+
+@pytest.mark.asyncio
+async def test_a_light_review_is_stored_without_a_request(db_session):
+    game, report, _, _ = await _game(db_session, depth=LIGHT_REVIEW_DEPTH)
+    result = await engine_match.evaluate_game(db_session, game.id, report)
+    assert result is not None and result["review_depth"] == LIGHT_REVIEW_DEPTH and not result["white"]["signal"]
+    assert await _reviews(db_session) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("depth", [None, "10"])
+async def test_a_review_without_a_depth_is_not_evaluated(db_session, depth):
+    """A static review or one stored before the depth was recorded: no evidence of what the first line was."""
+    game, report, _, _ = await _game(db_session, depth=None)
+    assert await engine_match.evaluate_game(db_session, game.id, dict(report, depth=depth)) is None
+    await db_session.refresh(game)
+    assert game.engine_match is None
+
+
+@pytest.mark.asyncio
+async def test_a_game_with_a_bot_is_not_evaluated(db_session):
+    """In a tournament bot game hints are allowed (they cost the game): following the engine there proves nothing."""
+    game, report, _, _ = await _game(db_session, white_bot=True)
+    assert await engine_match.evaluate_game(db_session, game.id, report) is None
+    await db_session.refresh(game)
+    assert game.engine_match is None
     assert await _reviews(db_session) == []
 
 
@@ -150,7 +197,7 @@ async def test_an_unrated_unfinished_or_unreplayable_game_is_not_evaluated(db_se
     await db_session.refresh(casual)
     assert casual.engine_match is None
     assert await engine_match.evaluate_game(db_session, 999_999, report) is None
-    broken = {"moves": [dict(report["moves"][0], uci="a1a8")]}
+    broken = {"depth": REVIEW_DEPTH, "moves": [dict(report["moves"][0], uci="a1a8")]}
     rated = Game(white_player_id=casual.white_player_id, black_player_id=casual.black_player_id,
                  status=GameStatus.COMPLETED, is_rated=True, result="1-0", pgn=casual.pgn)
     running = Game(white_player_id=casual.white_player_id, black_player_id=casual.black_player_id,
@@ -158,6 +205,6 @@ async def test_an_unrated_unfinished_or_unreplayable_game_is_not_evaluated(db_se
     db_session.add_all([rated, running])
     await db_session.commit()
     assert await engine_match.evaluate_game(db_session, rated.id, broken) is None
-    assert await engine_match.evaluate_game(db_session, rated.id, {"moves": []}) is None
+    assert await engine_match.evaluate_game(db_session, rated.id, {"depth": REVIEW_DEPTH, "moves": []}) is None
     assert await engine_match.evaluate_game(db_session, running.id, report) is None
     assert (await db_session.execute(select(func.count()).select_from(Report))).scalar_one() == 0

@@ -16,6 +16,7 @@ from src.models.game import Game, GameStatus
 from src.models.moderation import Report
 from src.models.user import User
 from src.services import engine_match
+from src.services.analysis_service import REVIEW_DEPTH
 from tests.engine_match_games import made_up_game
 
 pytestmark = [
@@ -56,10 +57,11 @@ async def test_two_runs_at_once_store_one_result_and_open_one_review(pg, monkeyp
 
     async def run():
         async with pg() as db:
-            return await engine_match.evaluate_game(db, game_id, {"moves": moves})
+            return await engine_match.evaluate_game(db, game_id, {"depth": REVIEW_DEPTH, "moves": moves})
 
     results = await asyncio.gather(run(), run())
     assert both.is_set(), "both runs read the game unevaluated"
+    # The line that proves the claim: the report count below would hold anyway (one open review per player).
     assert sum(result is not None for result in results) == 1
     async with pg() as db:
         assert (await db.execute(select(func.count()).select_from(Report)
