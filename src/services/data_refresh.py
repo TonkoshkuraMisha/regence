@@ -6,7 +6,8 @@ dumps: mini-spec (task 54.8)").
 Lichess republishes its puzzle and evaluation dumps every month at https://database.lichess.org (CC0 - ATTRIBUTION.md,
 "Data") and lists their SHA-256 in sha256sums.txt there. A check (once every DATA_REFRESH_CHECK_HOURS, run by
 scripts/refresh_lichess_data.py in the data-refresh service) reads that small list; a source whose checksum differs from
-the one last imported (the state file, STATE_NAME in DATA_REFRESH_DIR) is refreshed:
+the one last imported (the state file, STATE_NAME in DATA_REFRESH_DIR), or whose output this version cannot read (the
+evaluation base of an older format, task 54.10), is refreshed:
 
 1. free disk is checked first - the dump plus what its import writes (Source.room_factor) must fit with DISK_MARGIN to
    spare, otherwise nothing is downloaded;
@@ -41,6 +42,7 @@ import httpx
 
 from src.core.config import settings
 from src.core.types import JsonObject
+from src.services.eval_store import MAGIC as EVAL_MAGIC
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +70,20 @@ class Source:
     name: str
     file_name: str
     room_factor: float
+    # True when what the last import produced cannot be used any more (a file of an older format): the source is then
+    # refreshed even though its published checksum was already imported.
+    outdated: Callable[[], bool] = lambda: False
+
+
+def evals_base_outdated() -> bool:
+    """The evaluation base on disk is missing or of another format than this version reads - a base of polyglot keys
+    built before task 54.10 (MAGIC RGEVAL01), or one a refresh on the previous image finished during an update. The
+    API refuses such a file and the engine answers; without this the base would wait for Lichess's next dump."""
+    try:
+        with pathlib.Path(settings.DATA_REFRESH_EVAL_OUTPUT).open("rb") as base:
+            return base.read(len(EVAL_MAGIC)) != EVAL_MAGIC
+    except OSError:
+        return True
 
 
 # The registry (rule 4: a new dump is an entry here plus its importer in IMPORTERS of the script). Room: puzzles - the
@@ -75,7 +91,7 @@ class Source:
 # temporary space beside it (≈1.6x).
 SOURCES: tuple[Source, ...] = (
     Source("puzzles", "lichess_db_puzzle.csv.zst", 7.0),
-    Source("evals", "lichess_db_eval.jsonl.zst", 1.6),
+    Source("evals", "lichess_db_eval.jsonl.zst", 1.6, evals_base_outdated),
 )
 Importer = Callable[[pathlib.Path], Awaitable[JsonObject]]
 
@@ -97,12 +113,14 @@ def enabled_sources() -> list[Source]:
 
 
 def due(sources: list[Source], sums: dict[str, str], state: JsonObject) -> list[Source]:
-    """The sources whose published checksum differs from the one last imported; one missing from the list is not due."""
+    """The sources whose published checksum differs from the one last imported, or whose output is outdated
+    (Source.outdated); one missing from the list is not due."""
     def imported(source: Source) -> object:
         entry = state.get(source.name)
         return entry.get("sha256") if isinstance(entry, dict) else None  # a hand-edited entry: refresh again
 
-    return [source for source in sources if source.file_name in sums and imported(source) != sums[source.file_name]]
+    return [source for source in sources
+            if source.file_name in sums and (imported(source) != sums[source.file_name] or source.outdated())]
 
 
 def room_needed(source: Source, size: int) -> int:

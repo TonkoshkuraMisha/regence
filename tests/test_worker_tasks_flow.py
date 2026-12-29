@@ -216,6 +216,14 @@ def test_index_missed_positions(monkeypatch, result):
     assert tasks.index_missed_positions() == result[0]
 
 
+@pytest.mark.parametrize("result", [(0, 0), (4, 1)])
+def test_evaluate_missed_telemetry(monkeypatch, result):
+    from src.services import anticheat
+
+    monkeypatch.setattr(anticheat, "evaluate_missed", _recorder([], "a", result=result))
+    assert tasks.evaluate_missed_telemetry() == result[0]
+
+
 @pytest.mark.parametrize("count", [0, 2])
 def test_review_cheater_flags(monkeypatch, count):
     from src.services import moderation

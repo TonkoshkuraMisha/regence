@@ -18,7 +18,7 @@ import {activityDone, fetchCourseFacts, programAutoCount} from '../services/cour
 import type {CourseFacts} from '../services/courseProgress';
 import {activityLink, PROGRAMS, programById, SESSIONS_PER_PROGRAM} from '../content/programs';
 import type {Activity} from '../content/programs';
-import {lessonById, localized} from '../content/lessons';
+import {lessonTitle} from '../content/lessons/titles';
 import {classicIdTitle} from '../content/classics';
 import {quietFailure, showFailure} from '../services/failures';
 import {buttonClasses} from './ui/Button';
@@ -33,7 +33,7 @@ export function activityLabel(t: (key: never) => string, language: Language, act
     const safe = (key: string, fallback: string) => (hasMessage(key) ? tr(key) : fallback);
     switch (activity.kind) {
         case 'basics': return `${tr('basics.title')}: ${safe(`basics.sections.${activity.id}.title`, activity.id)}`;
-        case 'lesson': return localized(lessonById(activity.id)?.title, language) || activity.id;
+        case 'lesson': return lessonTitle(activity.id, language) || activity.id;
         case 'mates': return `${tr('programs.activities.mate')}: ${safe(`themes.${activity.id}.name`, activity.id)}`;
         case 'endgame': return `${tr('programs.activities.endgame')}: ${safe(`endgames.items.${activity.id}`, activity.id)}`;
         case 'theme': return `${tr('programs.activities.puzzles')}: ${safe(`themes.${activity.id}.name`, activity.id)}`;

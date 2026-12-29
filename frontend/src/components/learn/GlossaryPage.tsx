@@ -4,14 +4,14 @@
 // its explanation and links to the lessons and basics sections that teach it. An address with #term-<id> (the lesson
 // player's terms box links so) scrolls to that term and marks it. The back bar under the header leads to the school.
 // Data: the rows and the terms' own texts - content/glossary.ts and glossaryTexts.json; the themes' names and explanations -
-// catalogue themes.*; lesson titles - content/lessons; the page's own words - catalogue glossaryPage.*.
+// catalogue themes.*; lesson titles - content/lessons/titles.ts; the page's own words - catalogue glossaryPage.*.
 
 import {useEffect, useMemo} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {useI18n} from '../../i18n';
 import {CHESS_TERMS, TERM_GROUPS, termTexts} from '../../content/glossary';
 import type {ChessTerm} from '../../content/glossary';
-import {lessonById, localized} from '../../content/lessons';
+import {lessonTitle} from '../../content/lessons/titles';
 import {Glyph, Page, PageHeader, Section} from '../ui';
 
 /** The glossary page: the parts, and the terms of each part in alphabetical order. */
@@ -75,8 +75,8 @@ function TermPlaces({term}: { term: ChessTerm }) {
     const places = [
         ...(term.basics ?? []).map((id) => ({to: `/learn/basics/${id}`, label: `${t('basics.title')}: ${t(`basics.sections.${id}.title`)}`})),
         ...(term.lessons ?? []).flatMap((id) => {
-            const lesson = lessonById(id);
-            return lesson ? [{to: `/learn/${id}`, label: localized(lesson.title, language)}] : [];
+            const title = lessonTitle(id, language);
+            return title !== undefined ? [{to: `/learn/${id}`, label: title}] : [];
         }),
     ];
     if (places.length === 0) return null;

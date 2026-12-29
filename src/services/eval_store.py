@@ -8,10 +8,13 @@ setting EVAL_STORE_PATH names it (empty - the base is off).
 
 The file: a header (MAGIC, then the record count as an unsigned 64-bit number), then fixed records of RECORD (14 bytes)
 sorted by key:
-- key - the position's Zobrist hash (python-chess polyglot hashing: pieces, side to move, castling rights, and the
-  en-passant file when an enemy pawn stands beside the pawn that just moved, legal capture or not), so move counters do
-  not matter. The dump writes the en-passant square only when the capture is legal, so a position whose capturing pawn
-  is pinned misses the base - a miss, never a false hit;
+- key - the first 8 bytes of BLAKE2b over the position packed by KEY_STATE (pieces, side to move, the castling rights
+  the placement allows, and the en-passant square only when the capture is legal: what an EPD says, move counters
+  not), read as a little-endian number. The dump writes the en-passant square by the same rule, so a position matches
+  whether or not a pawn is pinned.
+  Until task 54.10 the key was python-chess's polyglot Zobrist hash: positions sharing it can be crafted (a XOR of 781
+  public numbers), and the lichess cloud holds such positions searched deep - built into the base they displaced the
+  start position and 1.e4 (the builder keeps the deepest record of a key). A cryptographic hash cannot be steered;
 - cp - the evaluation from White's side in centipawns, clamped to the 16-bit range (the dump's own convention: of 520
   mates in one in its first 18 thousand lines, every mate by White is +1 and every mate by Black -1);
 - mate - mate in N from White's side (negative - Black mates), NO_MATE when the evaluation is not a mate;
@@ -19,10 +22,10 @@ sorted by key:
 - move - the best move packed into 16 bits (``pack_move``).
 14 bytes a position: the whole dump takes about 5.9 GB, read through mmap - only the pages a lookup touches are loaded.
 
-A lookup is an interpolation search: Zobrist keys are spread evenly over the 64-bit range, so a key's place is
-estimated from its value and found in a few probes; a binary search finishes what the estimate leaves. Two different
-positions may share a key (a 64-bit hash over 419 million positions: one false hit in about 40 billion lookups); a hit
-whose best move is not legal in the asked position is treated as a miss.
+A lookup is an interpolation search: hash keys are spread evenly over the 64-bit range, so a key's place is estimated
+from its value and found in a few probes; a binary search finishes what the estimate leaves. Two different positions
+may still share a key by chance (a 64-bit hash over 419 million positions: one false hit in about 40 billion lookups);
+a hit whose best move is not legal in the asked position is treated as a miss.
 
 A rebuilt file replaces the old one atomically (scripts/build_eval_store.py writes a temporary file and renames it): a
 process keeps reading the file it mapped, never a half-written one, and get_store opens the new one within
@@ -33,6 +36,7 @@ engine help, and every route that reaches it is covered by the fair-play guard (
 least as deep as the mentor's own search (move_check.ENGINE_DEPTH) are served from here.
 """
 
+import hashlib
 import logging
 import mmap
 import pathlib
@@ -41,15 +45,19 @@ import time
 from dataclasses import dataclass
 
 import chess
-import chess.polyglot
 
 from src.core.config import settings
 from src.services.mapped_file import ReopeningFile
 
 logger = logging.getLogger(__name__)
 
-MAGIC = b"RGEVAL01"  # file format and version; a different header is refused
+MAGIC = b"RGEVAL02"  # file format and version; a different header is refused (01: polyglot keys, before 54.10)
 HEADER = struct.Struct("<8sQ")  # MAGIC, record count
+KEY_BYTES = 8  # the key: this many bytes of the position's BLAKE2b digest, an unsigned 64-bit number
+# What the key hashes: White's pieces, then pawns, knights, bishops, rooks, queens, kings (Black's pieces follow from
+# them), the castling rights the king and rook placement still allows, the side to move, the legal en-passant square
+# (64: none).
+KEY_STATE = struct.Struct("<8Q?B")
 RECORD = struct.Struct("<QhbBH")  # key, cp, mate, depth, move - 14 bytes, no padding
 NO_MATE = -128  # the mate field of an evaluation that is not a mate (a real mate is at most 127 moves either way)
 CP_LIMIT = 32_000  # cp is clamped to +-this, inside the signed 16-bit range
@@ -68,8 +76,15 @@ class StoredEval:
 
 
 def position_key(board: chess.Board) -> int:
-    """The key of a position: its polyglot Zobrist hash (move counters are not part of it)."""
-    return chess.polyglot.zobrist_hash(board)
+    """The key of a position: BLAKE2b (KEY_BYTES) over what makes it the position - the piece bitboards, the side to
+    move, the castling rights the king and rook placement still allows and the en-passant square only when the capture is
+    legal (what an
+    EPD with legal en passant says, packed instead of written: half the cost) - so move counters are not part of it,
+    and no position can be made to share another's key on purpose (task 54.10)."""
+    en_passant = board.ep_square if board.ep_square is not None and board.has_legal_en_passant() else 64
+    state = KEY_STATE.pack(board.occupied_co[chess.WHITE], board.pawns, board.knights, board.bishops, board.rooks,
+                           board.queens, board.kings, board.clean_castling_rights(), board.turn, en_passant)
+    return int.from_bytes(hashlib.blake2b(state, digest_size=KEY_BYTES).digest(), "little")
 
 
 def pack_move(move: chess.Move) -> int:

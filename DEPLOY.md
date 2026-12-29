@@ -329,6 +329,11 @@ beside the running site: the new file replaces the old one only when complete, a
 restart. A missing or foreign file is logged once and the engine answers as before. The
 dump itself (`data/lichess/lichess_db_eval.jsonl.zst`) can be deleted after the build.
 
+A base built before task 54.10 (header `RGEVAL01`, polyglot keys) is refused (logged once by each API process - expect
+that many Sentry events after the update), and the engine answers as without a base until the file is rebuilt by this
+version: by the command above, or by the monthly refresh (below), which treats a missing base or one of another format
+as due even when the published dump was already imported.
+
 ### What people play in the opening explorer (task 54.6)
 
 The explorer can also show the moves people played from a position in Lichess rated games, with counts and results,
@@ -1104,6 +1109,7 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | `archive_move_telemetry` | once a day, 03:41 UTC | `analysis` | the raw `moves` of games older than 90 days — into the summary `games.telemetry_summary`, then delete |
 | `purge_old_records` | once a day, 04:13 UTC | `analysis` | read notifications 90 days after reading and e-mail links one to two days after expiry (a day's grace, then the next daily run) are deleted (`src/services/data_retention.py`, owner decision 15.12) |
 | `index_missed_positions` | every hour, minute 47 | `analysis` | finished games the analysis task did not lay out into the position index (it failed or was lost), at most 500 a run |
+| `evaluate_missed_telemetry` | every hour, minute 29 | `analysis` | rated games whose anti-cheat telemetry evaluation failed after the game (no mark, no summary), finished 10 minutes to 7 days ago, at most 200 a run (task 39.230) |
 | `arena_awards` | every 5 minutes | `analysis` | prize places of finished arenas: record, notification, trophies and achievements |
 | `legends_week_start` | Monday 08:11 UTC | `notify` | "the legends week is open" notification to players who finished a legends run in the last 4 weeks |
 | `review_cheater_flags` | Monday 06:07 UTC | `analysis` | old unfair-play flags (without a decision for over 60 days) go back into the moderator queue |

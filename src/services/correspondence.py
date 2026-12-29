@@ -598,13 +598,18 @@ async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime 
     has already passed does not move: that game is ended on time now (task 39.3). One vacation at a time; it cannot be
     cut short (the days are spent when booked). Refusals: vacation_active, vacation_days_invalid.
     """
-    moment = now or _now()
     # The player's row is locked first: two requests at once (a double click, two tabs) are checked one after the
     # other, so they cannot both pass the checks below and book more than the allowance. FOR NO KEY UPDATE (task
     # 39.125): it orders these bookings all the same, and a row elsewhere that merely refers to the player is not kept
     # waiting.
     await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
-    if await vacation_until(db, user.id, moment) is not None:
+    # The moment is read only once the lock is held (#1829): read before it, the second of two requests could hold an
+    # earlier moment than the first booking's.
+    moment = now or _now()
+    # One vacation at a time: any vacation not yet over blocks a new one - also one that starts after this moment (a
+    # vacation starts when it is booked, so that is a booking stamped by a clock ahead of this one: another host, an NTP
+    # step, an explicit now). "In progress" (vacation_until) would miss it and book a second (#1829, review).
+    if any(_ends(vacation) > moment for vacation in await _vacations(db, user.id)):
         raise DomainError("vacation_active")
     left = (await vacation_status(db, user, moment))["days_left"]
     if not 1 <= days <= left:

@@ -13,7 +13,8 @@
 # (scripts/ci/drain_watch.py, with the API's database check) and fails when the db container was not replaced, when
 # Redis was (only a changed store may restart), when the new db does not have the new /dev/shm (task 39.222's own
 # setting), when the API ever reported the database unavailable while the drain was off (new games could start without
-# it) or never reported it unavailable at all (the restart was not seen: the check would prove nothing), when there was
+# it) or never saw it unavailable while Docker's own events cannot date the restart inside the drain either (the check
+# would prove nothing; task 39.231: a probe every 0.25 s can miss a restart of about a second), when there was
 # more than one stretch of refused starts or one longer than MAX_PAUSE_S, when the drain is left on, or when the new db
 # does not archive a fresh WAL segment (task 39.213's command, run there).
 #
@@ -46,6 +47,7 @@ watcher=$(MSYS_NO_PATHCONV=1 docker run -d --network "$network" -v "$ci_dir:/ci:
 for _ in $(seq 1 60); do docker logs "$watcher" 2>&1 | grep -q ' off ok$' && break; sleep 0.5; done
 docker logs "$watcher" 2>&1 | grep -q ' off ok$' || { echo "the API's drain state could not be read"; docker logs "$watcher" | tail -5; exit 1; }
 
+events_since=$(date +%s)
 DB_SHM_SIZE="${NEW_SHM_MB}m" SKIP_BUILD=1 bash scripts/deploy/update.sh | tee "$update_log"
 sleep 2
 docker logs "$watcher" > "$drain_log" 2>&1
@@ -57,7 +59,11 @@ grep -qx "recreating db inside the drain" "$update_log" || { echo "the update di
 shm_mb=$(docker exec "$db_after" df -m /dev/shm | awk 'NR == 2 { print $2 }')
 echo "the new db's /dev/shm: ${shm_mb} MB"
 [ "$shm_mb" = "$NEW_SHM_MB" ] || { echo "the new db does not have its compose /dev/shm (${NEW_SHM_MB} MB)"; exit 1; }
-curl -fsS "$BASE_URL/health" | grep -q '"drain":"off"' || { echo "the update left the drain on"; exit 1; }
+# nginx answers 504 while the recreated db is still starting and the API's check waits for it (train 259): ask again
+# until an API answers, every 2 s so nginx's /health limit (30 a minute) is not reached, then read its drain.
+health=""
+for _ in $(seq 1 30); do health=$(curl -fsS "$BASE_URL/health" 2>/dev/null) && break; sleep 2; done
+echo "$health" | grep -q '"drain":"off"' || { echo "the update left the drain on (or no API answered): $health"; exit 1; }
 
 # Each stretch of refused starts, "<from ms> <to ms>": from a first "draining" to the first "off" after it.
 stretches=$(awk '
@@ -70,7 +76,23 @@ echo "$stretches"
 down_open=$(awk '$3 == "unavailable" && $2 != "draining"' "$drain_log" | wc -l)
 down_seen=$(awk '$3 == "unavailable"' "$drain_log" | wc -l)
 echo "probes with the database unavailable: $down_seen, of them with the drain off: $down_open"
-[ "$down_seen" -ge 1 ] || { echo "the API never reported the database down: the restart was not seen, the check proves nothing"; exit 1; }
+# The restart must be seen, or the invariant above proves nothing. A probe every 0.25 s can miss a restart of about a
+# second on a fast runner (trains 256 and 259, task 39.231): then Docker's own events date it instead - the old db's
+# "die" no earlier than the first probe that saw the drain, and the new db's "healthy" no later than the first probe
+# that saw it end (update.sh ends the drain only once the API reads the store again).
+if [ "$down_seen" -eq 0 ]; then
+  # --until counts whole seconds: one more, or the events of the current second are cut off.
+  db_events=$(docker events --since "$events_since" --until "$(( $(date +%s) + 1 ))" --filter type=container \
+    --filter label=com.docker.compose.service=db --format '{{.TimeNano}} {{.Action}}')
+  echo "db events: $(echo "$db_events" | awk '{ print substr($1, 1, 13), $2, $3 }' | tr '\n' ';')"
+  died_ms=$(echo "$db_events" | awk '$2 == "die" { print substr($1, 1, 13); exit }')
+  healthy_ms=$(echo "$db_events" | awk -v d="${died_ms:-0}" \
+    '$2 == "health_status:" && $3 == "healthy" && substr($1, 1, 13) + 0 > d + 0 { print substr($1, 1, 13); exit }')
+  [ -n "$died_ms" ] && [ -n "$healthy_ms" ] || { echo "the restart was neither probed nor dated by Docker: the check proves nothing"; exit 1; }
+  echo "$stretches" | awk -v d="$died_ms" -v h="$healthy_ms" '$1 <= d && $2 != -1 && h <= $2 { found = 1 } END { exit !found }' \
+    || { echo "the db was down (${died_ms}-${healthy_ms} ms) outside the drain stretch"; exit 1; }
+  echo "the restart fell between probes; Docker dates it inside the drain: ${died_ms}-${healthy_ms} ms"
+fi
 [ "$down_open" -eq 0 ] || { echo "the database was down while new games could start"; awk '$3 == "unavailable"' "$drain_log" | head; exit 1; }
 # Backed by the container's own start time: the one stretch covers the new db's start.
 started_ms=$(( $(date -d "$(docker inspect -f '{{.State.StartedAt}}' "$db_after")" +%s%N) / 1000000 ))
