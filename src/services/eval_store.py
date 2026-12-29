@@ -8,10 +8,10 @@ setting EVAL_STORE_PATH names it (empty - the base is off).
 
 The file: a header (MAGIC, then the record count as an unsigned 64-bit number), then fixed records of RECORD (14 bytes)
 sorted by key:
-- key - the first 8 bytes of BLAKE2b over the position packed by KEY_STATE (pieces, side to move, usable castling
-  rights, and the en-passant square only when the capture is legal: what an EPD says, move counters not), read as a
-  little-endian number. The dump writes the en-passant square by the same rule, so a position matches whether or not a
-  pawn is pinned.
+- key - the first 8 bytes of BLAKE2b over the position packed by KEY_STATE (pieces, side to move, the castling rights
+  the placement allows, and the en-passant square only when the capture is legal: what an EPD says, move counters
+  not), read as a little-endian number. The dump writes the en-passant square by the same rule, so a position matches
+  whether or not a pawn is pinned.
   Until task 54.10 the key was python-chess's polyglot Zobrist hash: positions sharing it can be crafted (a XOR of 781
   public numbers), and the lichess cloud holds such positions searched deep - built into the base they displaced the
   start position and 1.e4 (the builder keeps the deepest record of a key). A cryptographic hash cannot be steered;
@@ -55,7 +55,8 @@ MAGIC = b"RGEVAL02"  # file format and version; a different header is refused (0
 HEADER = struct.Struct("<8sQ")  # MAGIC, record count
 KEY_BYTES = 8  # the key: this many bytes of the position's BLAKE2b digest, an unsigned 64-bit number
 # What the key hashes: White's pieces, then pawns, knights, bishops, rooks, queens, kings (Black's pieces follow from
-# them), the usable castling rooks, the side to move, the legal en-passant square (64: none).
+# them), the castling rights the king and rook placement still allows, the side to move, the legal en-passant square
+# (64: none).
 KEY_STATE = struct.Struct("<8Q?B")
 RECORD = struct.Struct("<QhbBH")  # key, cp, mate, depth, move - 14 bytes, no padding
 NO_MATE = -128  # the mate field of an evaluation that is not a mate (a real mate is at most 127 moves either way)
@@ -76,7 +77,8 @@ class StoredEval:
 
 def position_key(board: chess.Board) -> int:
     """The key of a position: BLAKE2b (KEY_BYTES) over what makes it the position - the piece bitboards, the side to
-    move, the castling rights that can still be used and the en-passant square only when the capture is legal (what an
+    move, the castling rights the king and rook placement still allows and the en-passant square only when the capture is
+    legal (what an
     EPD with legal en passant says, packed instead of written: half the cost) - so move counters are not part of it,
     and no position can be made to share another's key on purpose (task 54.10)."""
     en_passant = board.ep_square if board.ep_square is not None and board.has_legal_en_passant() else 64

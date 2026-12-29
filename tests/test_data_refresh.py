@@ -416,3 +416,20 @@ def test_an_update_never_kills_a_running_refresh():
         encoding="utf-8")
     assert "grep -vxE 'api|web|migrate|data-refresh'" in script
     assert f"data/lichess/{data_refresh.BUSY_NAME}" in script
+
+
+def test_an_evaluation_base_of_an_older_format_is_rebuilt_though_its_dump_was_imported(tmp_path, monkeypatch):
+    """Task 54.10: a base of polyglot keys (RGEVAL01) - built before the key changed, or finished by a refresh on the
+    previous image during an update - is refused by the API; the refresh must rebuild it at once, not wait a month for
+    Lichess's next dump whose checksum it has not imported."""
+    output = tmp_path / "evals.bin"
+    monkeypatch.setattr(settings, "DATA_REFRESH_EVAL_OUTPUT", str(output))
+    sources = list(data_refresh.SOURCES)
+    sums = {source.file_name: "a" * 64 for source in sources}
+    state = {source.name: {"sha256": "a" * 64} for source in sources}
+    output.write_bytes(eval_store.HEADER.pack(b"RGEVAL01", 0))
+    assert data_refresh.due(sources, sums, state) == [sources[1]]
+    output.write_bytes(eval_store.HEADER.pack(eval_store.MAGIC, 0))
+    assert data_refresh.due(sources, sums, state) == []
+    output.unlink()
+    assert data_refresh.due(sources, sums, state) == [sources[1]]  # no base at all: build it

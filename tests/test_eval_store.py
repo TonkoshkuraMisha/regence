@@ -332,3 +332,9 @@ def test_a_file_of_the_polyglot_format_is_refused(tmp_path):
     old.write_bytes(struct.pack("<8sQ", b"RGEVAL01", 0))
     with pytest.raises(ValueError):
         EvalStore(old)
+
+
+def test_castling_rights_the_placement_no_longer_allows_and_a_chess960_board_do_not_change_the_key():
+    no_h1_rook = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBN1 w KQkq - 0 1"
+    assert position_key(chess.Board(no_h1_rook)) == position_key(chess.Board(no_h1_rook.replace("KQkq", "Qkq")))
+    assert position_key(chess.Board(chess960=True)) == position_key(chess.Board())
