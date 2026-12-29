@@ -159,6 +159,9 @@ class Settings(BaseSettings):
     # scripts/measure_people_stats.py --build; src/services/people_stats_store.py). Empty - off, the explorer shows only
     # the site's own games. Reopened within a minute when a rebuild is renamed over it.
     PEOPLE_STATS_PATH: str = ""
+    # The same aggregate counted from Lichess's Chess960 games (task 54.7, `--variant chess960`), which the Chess960
+    # explorer shows (/analysis/chess960-explorer). Empty - off, the explorer answers without people's moves.
+    PEOPLE960_STATS_PATH: str = ""
     # The monthly refresh of the Lichess dumps (task 54.8, src/services/data_refresh.py, the data-refresh service): where
     # the dumps come from, where they are downloaded (and the state file kept), where the evaluation base is rebuilt
     # (the file EVAL_STORE_PATH names, seen from that service), which sources are refreshed, how often the checksum list

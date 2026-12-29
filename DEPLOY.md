@@ -344,6 +344,11 @@ read-only into `api` at `/srv/evals`) and set `PEOPLE_STATS_PATH=/srv/evals/peop
 the next recreate, and a rebuilt file renamed over it within a minute. A missing or broken file is logged once and the
 explorer shows only the site's own games.
 
+The Chess960 explorer (task 54.7) reads its own file the same way: all Chess960 months counted into one file
+(`scripts/measure_people_stats.py --build --variant chess960 --month 2013-08..2026-11`, ≈600 MB with the "≥ 5" cut,
+figures: `docs/RESEARCH.md`), put in `data/evals` and named by `PEOPLE960_STATS_PATH=/srv/evals/people960.bin`. Empty -
+the Chess960 explorer answers the position without people's moves.
+
 ### The monthly refresh of the Lichess dumps (task 54.8)
 
 The `data-refresh` service (`scripts/refresh_lichess_data.py`, rules - `src/services/data_refresh.py`) reads

@@ -800,7 +800,10 @@ For each section: what it does → files → where the data comes from → how i
   carries `people` - the moves people played with counts and results, filtered by `people_bands` / `people_speeds`
   (off - `null`; the client does not show it yet). The file is opened once per process and reopened within a minute
   when a rebuild replaces it (`mapped_file.py`, shared with `eval_store.py`). Building it for all games waits for the
-  owner (decisions, section 27).
+  owner (decisions, section 27). The Chess960 aggregate (`--variant chess960`, all months in one file) is named by
+  `PEOPLE960_STATS_PATH` and answered by `POST /analysis/chess960-explorer` (a setup 0-959 and Chess960 UCI moves;
+  `opening_explorer.explore_chess960`, under the fair-play rule and the engine position guard like the opening
+  explorer; the client does not show it yet).
 - **The repertoire** (`repertoire.py`, `repertoire_drill.py`, `repertoire_deviations.py`, `repertoire_starters.py`):
   one's own lines as a graph of positions, scheduled repetition by SM-2, playing against the repertoire, review of
   deviations in a played game.

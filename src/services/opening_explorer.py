@@ -15,6 +15,11 @@ What people play (task 54.6): when PEOPLE_STATS_PATH names a built aggregate of 
 results, summed over the rating bands and speeds the request picks (a filter of statistics, never a limit on who plays
 whom - CLAUDE.md, rule 7). The lookup reads a mapped file, so it runs off the event loop. Off - "people" is null.
 
+The Chess960 explorer (task 54.7): the same answer of what people play, from PEOPLE960_STATS_PATH's aggregate of
+Lichess's Chess960 games, for a starting setup (0-959, src/services/chess960.py) and the moves played from it (castling
+as "the king takes its own rook", e1h1). The site keeps no index of its own Chess960 games, so this answer has only
+people's moves.
+
 Data: move statistics are the position_stats table, games through a position are position_games (both are filled by
 src/services/position_index.py from the first 30 plies of each finished game, so there are no statistics deeper);
 the games themselves and player names are games and users. Library games are position_library_games and library_games,
@@ -35,19 +40,19 @@ from src.models.game import Game
 from src.models.library import LibraryAnnotation, LibraryCollection, LibraryGame, LibraryGameCollection
 from src.models.position import PositionGame, PositionLibraryGame
 from src.models.user import User
-from src.services import library, openings, people_stats, people_stats_store, player_kinds, position_index
+from src.services import chess960, library, openings, people_stats, people_stats_store, player_kinds, position_index
 from src.services.game_themes import decode as decode_themes
 
 MAX_MOVES = 60  # how many plies of the request are taken into account; the rest are silently dropped
 MASTER_GAMES = 12  # how many master games (archive and library together) are shown under a position
 
 
-def board_after(moves_uci: list[str]) -> tuple[chess.Board, list[chess.Move]]:
+def board_after(moves_uci: list[str], start: chess.Board | None = None) -> tuple[chess.Board, list[chess.Move]]:
     """
-    Board after a list of UCI moves from the starting position (no more than MAX_MOVES plies are taken into account); an
-    illegal move is refused with illegal_move.
+    Board after a list of UCI moves from `start` (the standard starting position when None; no more than MAX_MOVES plies
+    are taken into account); an illegal move is refused with illegal_move.
     """
-    board = chess.Board()
+    board = start if start is not None else chess.Board()
     played = []
     for uci in moves_uci[:MAX_MOVES]:
         try:
@@ -145,12 +150,12 @@ async def library_games(db: AsyncSession, board: chess.Board, limit: int = MASTE
 
 
 def people_moves(board: chess.Board, bands: Collection[int] | None = None,
-                 speeds: Collection[str] | None = None) -> JsonObject | None:
+                 speeds: Collection[str] | None = None, variant: str = "Standard") -> JsonObject | None:
     """
-    What people play from the position (see the module), or None when the aggregate is off. `bands` are indexes of
-    people_stats' rating bands, `speeds` names of people_stats.SPEEDS; None - all.
+    What people play from the position (see the module), or None when the aggregate of `variant` (people_stats.VARIANTS)
+    is off. `bands` are indexes of people_stats' rating bands, `speeds` names of people_stats.SPEEDS; None - all.
     """
-    stats = people_stats_store.get_people_stats()
+    stats = people_stats_store.get_people_stats(variant)
     if stats is None:
         return None
     speed_ids = None if speeds is None else {people_stats.SPEEDS.index(speed) for speed in speeds}
@@ -192,4 +197,18 @@ async def explore(db: AsyncSession, moves_uci: list[str], bands: Collection[int]
         "moves": moves,
         "games": merge_examples(await master_games(db, board), await library_games(db, board)),
         "people": await asyncio.to_thread(people_moves, board.copy(stack=False), bands, speeds),
+    }
+
+
+async def explore_chess960(number: int, moves_uci: list[str], bands: Collection[int] | None = None,
+                           speeds: Collection[str] | None = None) -> JsonObject:
+    """
+    The Chess960 explorer (see the module): the position after `moves_uci` from setup `number` and what people play from
+    it. A setup outside 0-959 is chess960_bad_position, an illegal move illegal_move.
+    """
+    board, _ = board_after(moves_uci, chess960.start_board(number))
+    return {
+        "number": number,
+        "fen": board.fen(),
+        "people": await asyncio.to_thread(people_moves, board.copy(stack=False), bands, speeds, "Chess960"),
     }

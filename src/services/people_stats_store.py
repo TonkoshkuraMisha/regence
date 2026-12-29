@@ -7,8 +7,9 @@ that are rare in each part and frequent in all (docs/RESEARCH.md, "What people p
 
 The merged file is the aggregate itself: records sorted by position, and PeopleStatsFile finds a position's moves by
 binary search over a read-only mmap, as src/services/eval_store.py does for evaluations. The setting PEOPLE_STATS_PATH
-names the file the site reads (empty - off; get_people_stats, reopened when a rebuild replaces it,
-src/services/mapped_file.py); the opening explorer shows it (src/services/opening_explorer.py). Nothing here touches the
+names the file of standard games the site reads, PEOPLE960_STATS_PATH the file of Chess960 games (empty - off;
+get_people_stats, reopened when a rebuild replaces it, src/services/mapped_file.py); the opening explorer and the
+Chess960 explorer show them (src/services/opening_explorer.py). Nothing here touches the
 database or the network; the builder (scripts/measure_people_stats.py --build) chooses the files and runs it at the
 lowest priority.
 
@@ -261,11 +262,20 @@ _files: ReopeningFile[PeopleStatsFile] = ReopeningFile(
     "People statistics", PeopleStatsFile, PeopleStatsFile.close, PEOPLE_STATS_RECHECK_S, lambda: _clock())
 
 
-def get_people_stats() -> PeopleStatsFile | None:
-    """The aggregate PEOPLE_STATS_PATH names; None when the setting is empty or the file cannot be opened (logged)."""
-    return _files.get(settings.PEOPLE_STATS_PATH)
+def people_stats_path(variant: str) -> str:
+    """The path the settings name for the aggregate of a variant of people_stats.VARIANTS (empty - off)."""
+    paths = {"Standard": settings.PEOPLE_STATS_PATH, "Chess960": settings.PEOPLE960_STATS_PATH}
+    return paths[variant]
+
+
+def get_people_stats(variant: str = "Standard") -> PeopleStatsFile | None:
+    """
+    The aggregate of a variant (people_stats_path); None when its setting is empty or the file cannot be opened
+    (logged). One ReopeningFile serves both files: it keeps an opened file per path.
+    """
+    return _files.get(people_stats_path(variant))
 
 
 def reset_people_stats() -> None:
-    """Closes the opened aggregate (tests and a changed setting)."""
+    """Closes the opened aggregates (tests and a changed setting)."""
     _files.reset()

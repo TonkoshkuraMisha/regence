@@ -4,7 +4,7 @@ Engine and mentor on request (/analysis): position evaluation, endgame tablebase
 advice, tiered hint, move check in a game with the mentor, full game review.
 
 Everything that works with an arbitrary position is help during a game, so these endpoints (/position, /tablebase,
-/find-mate, /opening-explorer, /advice, /hint, /check-move) are closed by the fair-play rule
+/find-mate, /opening-explorer, /chess960-explorer, /advice, /hint, /check-move) are closed by the fair-play rule
 (src/api/fair_play.forbid_engine_help_during_game): during one's own game with a human the player gets a refusal, and
 a request during a ladder or tournament game is noted in its session (note_ladder_analysis) - a ladder game is not
 counted, a tournament game is counted as lost. Reviewing a game by id (/game/{id}) is not closed by this dependency:
@@ -80,10 +80,9 @@ class FindMateRequest(BaseModel):
     moves: int = Field(3, ge=1, le=mate_finder.MAX_MOVES, description="Look for a mate no longer than this many moves")
 
 
-class OpeningExplorerRequest(BaseModel):
-    moves: list[str] = Field(default_factory=list, max_length=opening_explorer.MAX_MOVES,
-                             description="Moves from the starting position in UCI")
-    # Filters of "what people play" (task 54.6): rating bands by index (people_stats.BAND_EDGES) and speeds; None - all.
+class PeopleFilters(BaseModel):
+    """Filters of "what people play" (task 54.6): rating bands by index (people_stats.BAND_EDGES) and speeds; None - all."""
+
     people_bands: list[Annotated[int, Field(ge=0, le=len(people_stats.BAND_EDGES))]] | None = Field(
         None, max_length=len(people_stats.BAND_EDGES) + 1)
     people_speeds: list[str] | None = Field(None, max_length=len(people_stats.SPEEDS))
@@ -94,6 +93,17 @@ class OpeningExplorerRequest(BaseModel):
         if speeds is not None and any(speed not in people_stats.SPEEDS for speed in speeds):
             raise ValueError("unknown speed")
         return speeds
+
+
+class OpeningExplorerRequest(PeopleFilters):
+    moves: list[str] = Field(default_factory=list, max_length=opening_explorer.MAX_MOVES,
+                             description="Moves from the starting position in UCI")
+
+
+class Chess960ExplorerRequest(PeopleFilters):
+    number: int = Field(..., ge=0, le=959, description="The starting setup (0-959; 518 is the standard one)")
+    moves: list[str] = Field(default_factory=list, max_length=opening_explorer.MAX_MOVES,
+                             description="Moves from the setup in Chess960 UCI (castling as e1h1)")
 
 # game_id -> [lock, number of requests waiting for or holding the lock]. The entry is deleted when
 # the counter drops to zero, so the dictionary does not grow with every game ever analysed.
@@ -229,6 +239,28 @@ async def explore_opening(request: OpeningExplorerRequest, db: AsyncSession = De
     """
     try:
         return await opening_explorer.explore(db, request.moves, request.people_bands, request.people_speeds)
+    except DomainValueError as exc:
+        raise exc.to_http(400) from exc
+
+
+@router.post(
+    "/chess960-explorer", response_model=None,
+    dependencies=[
+        Depends(rate_limit(
+            "opening_explorer", "RATE_LIMIT_POSITION_ANALYSIS", "RATE_LIMIT_POSITION_ANALYSIS_GUEST",
+        )),
+        Depends(forbid_engine_help_during_game),
+        Depends(note_ladder_analysis),
+    ],
+)
+async def explore_chess960(request: Chess960ExplorerRequest) -> JsonObject:
+    """
+    Chess960 explorer (task 54.7): what people play from a position of a Chess960 setup. Help during a game, so it is
+    under the fair-play rule like the opening explorer.
+    """
+    try:
+        return await opening_explorer.explore_chess960(
+            request.number, request.moves, request.people_bands, request.people_speeds)
     except DomainValueError as exc:
         raise exc.to_http(400) from exc
 
