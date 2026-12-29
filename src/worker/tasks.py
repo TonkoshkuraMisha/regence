@@ -8,7 +8,8 @@ Celery background tasks.
   (src/services/bots/memory.py, record_rival_errors). analyze_imported_game - review and puzzles for a game from another site.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
-  review_cheater_flags, index_missed_positions, purge_old_records - scheduled (the schedule is src/worker/celery_app.py).
+  review_cheater_flags, index_missed_positions, evaluate_missed_telemetry, purge_old_records - scheduled (the schedule is
+  src/worker/celery_app.py).
 * send_web_push - a system notification to the player's subscribed browsers (task 24.2, src/services/web_push.py),
   queued when a notification is delivered.
 
@@ -460,6 +461,29 @@ def index_missed_positions() -> int:
     if indexed or failed:
         logger.info("Position index sweep: %s games indexed, %s failed", indexed, failed)
     return indexed
+
+
+async def _evaluate_missed_telemetry_async() -> tuple[int, int]:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
+    try:
+        async with _task_sessions(engine)() as db:
+            from src.services import anticheat
+
+            return await anticheat.evaluate_missed(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="evaluate_missed_telemetry", ignore_result=True)
+def evaluate_missed_telemetry() -> int:
+    """
+    Rated games whose telemetry anti-cheat evaluation failed after the game (a deadlock, a lost connection) - evaluated
+    now (src/services/anticheat.py, evaluate_missed; task 39.230); on the celery beat schedule once an hour.
+    """
+    evaluated, failed = _run(_evaluate_missed_telemetry_async())
+    if evaluated or failed:
+        logger.info("Telemetry anti-cheat sweep: %s games evaluated, %s failed", evaluated, failed)
+    return evaluated
 
 
 async def _review_flags_async() -> int:
