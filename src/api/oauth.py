@@ -47,7 +47,8 @@ FLOWS: dict[str, ModuleType] = {"google": google_oauth, "lichess": lichess_oauth
 
 _CODES = {"oauth_off": status.HTTP_404_NOT_FOUND, "oauth_expired": status.HTTP_410_GONE,
           "oauth_last_method": status.HTTP_409_CONFLICT, "oauth_already_registered": status.HTTP_409_CONFLICT,
-          "oauth_identity_taken": status.HTTP_409_CONFLICT, "oauth_busy": status.HTTP_503_SERVICE_UNAVAILABLE}
+          "oauth_identity_taken": status.HTTP_409_CONFLICT,
+          "oauth_other_account": status.HTTP_409_CONFLICT, "oauth_busy": status.HTTP_503_SERVICE_UNAVAILABLE}
 
 
 class LinkIn(EmailRemoveRequest):

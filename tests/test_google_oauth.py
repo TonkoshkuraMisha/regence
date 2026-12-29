@@ -136,6 +136,24 @@ async def test_verified_email_links_an_existing_player(client, google, db_sessio
     assert identity.user_id == test_user_1.id and identity.subject == "g-123"
 
 
+async def test_a_second_google_account_with_the_players_address_is_refused_not_relinked(
+        client, google, db_session, test_user_1):
+    """Task 39.226 (a): the player is linked to Google account A; account B carries the same confirmed address (a
+    recreated Workspace account). B neither signs in nor replaces A - a clear refusal instead of the 500 the unique key
+    (user, provider) used to raise."""
+    test_user_1.email = "ann@example.org"
+    db_session.add(OAuthIdentity(provider="google", subject="g-first", user_id=test_user_1.id))
+    await db_session.commit()
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce, sub="g-second")
+    response = _callback(client, state)
+    assert response.status_code == 303
+    assert "oauth_error=oauth_other_account" in response.headers["location"]
+    assert not response.cookies.get(auth_sessions.REFRESH_COOKIE)
+    identities = (await db_session.execute(select(OAuthIdentity))).scalars().all()
+    assert [(i.subject, i.user_id) for i in identities] == [("g-first", test_user_1.id)]
+
+
 async def test_unverified_email_does_not_link(client, google, db_session, test_user_1):
     test_user_1.email = "ann@example.org"
     await db_session.commit()
