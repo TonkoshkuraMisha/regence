@@ -603,10 +603,13 @@ async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime 
     # 39.125): it orders these bookings all the same, and a row elsewhere that merely refers to the player is not kept
     # waiting.
     await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
-    # The moment is read only once the lock is held (train 259): read before it, the second of two requests could hold
-    # an earlier moment than the first, see the first's vacation as not yet started and book a second one.
+    # The moment is read only once the lock is held (#1829): read before it, the second of two requests could hold an
+    # earlier moment than the first booking's.
     moment = now or _now()
-    if await vacation_until(db, user.id, moment) is not None:
+    # One vacation at a time: any vacation not yet over blocks a new one - also one that starts after this moment (a
+    # vacation starts when it is booked, so that is a booking stamped by a clock ahead of this one: another host, an NTP
+    # step, an explicit now). "In progress" (vacation_until) would miss it and book a second (#1829, review).
+    if any(_ends(vacation) > moment for vacation in await _vacations(db, user.id)):
         raise DomainError("vacation_active")
     left = (await vacation_status(db, user, moment))["days_left"]
     if not 1 <= days <= left:

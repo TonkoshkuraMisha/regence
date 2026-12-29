@@ -1449,6 +1449,12 @@ and its guard: every entry ends with `Guard:` and the test files that enforce it
 enforce becomes that test (`CLAUDE.md` 5.8). The first lines came from the unmerged task-route draft (#683, 08.12.2026);
 FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
 
+- 29.12.2026 - A "one at a time" check under a lock must not depend on the order of clock readings. The vacation
+  booking (task 39.125) locked the player's row but read the moment before the lock and refused only a vacation "in
+  progress" at that moment, so a double click whose requests read the clock in the other order than they took the lock
+  booked two (caught by chance by the integration race test in train 259, #1829). Block on any record not yet over,
+  and read the moment after the lock. Guard: `tests/test_correspondence.py`,
+  `tests/integration/test_correspondence_races.py`.
 - 28.12.2026 - A feature is checked on the path a player takes, not on the first rows it writes. After 48.39 (a)
   opened several arenas at once, the agent saw bot games appear in the logs and called it done; the owner joined a
   1+0 arena and waited five minutes with no game (tasks 48.42, 48.43). Two gaps: joining an arena never sent the
