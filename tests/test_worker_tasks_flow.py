@@ -45,12 +45,14 @@ def _recorder(calls: list, name: str, result=None, error: Exception | None = Non
     return fake
 
 
-def _patch_analysis(monkeypatch, calls, *, index_error=None, puzzles_error=None, rival_error=None, report=None):
+def _patch_analysis(monkeypatch, calls, *, index_error=None, puzzles_error=None, rival_error=None, match_error=None,
+                    report=None):
     monkeypatch.setattr(tasks.position_index, "index_by_id", _recorder(calls, "index", error=index_error))
     monkeypatch.setattr(
         tasks.analysis_service, "analyze_full_game", _recorder(calls, "analyze", result=report or {"moves": []})
     )
     monkeypatch.setattr(tasks.personal_puzzles, "extract_for_game", _recorder(calls, "puzzles", error=puzzles_error))
+    monkeypatch.setattr(tasks.engine_match, "evaluate_game", _recorder(calls, "match", error=match_error))
     monkeypatch.setattr(tasks.bot_memory, "record_rival_errors", _recorder(calls, "rival", error=rival_error))
 
 
@@ -58,17 +60,19 @@ def test_analyze_game_runs_all_steps_in_order(monkeypatch):
     calls: list[str] = []
     _patch_analysis(monkeypatch, calls, report={"moves": [1]})
     assert tasks.analyze_game_task(5) == {"moves": [1]}
-    assert calls == ["index", "analyze", "puzzles", "rival"]
+    assert calls == ["index", "analyze", "puzzles", "match", "rival"]
 
 
 def test_analyze_game_survives_side_step_failures(monkeypatch, caplog):
     calls: list[str] = []
     _patch_analysis(
-        monkeypatch, calls, index_error=RuntimeError("i"), puzzles_error=RuntimeError("p"), rival_error=RuntimeError("r")
+        monkeypatch, calls, index_error=RuntimeError("i"), puzzles_error=RuntimeError("p"), rival_error=RuntimeError("r"),
+        match_error=RuntimeError("m"),
     )
     with caplog.at_level(logging.ERROR):
         assert tasks.analyze_game_task(5) == {"moves": []}
-    assert calls == ["index", "analyze", "puzzles", "rival"]
+    assert calls == ["index", "analyze", "puzzles", "match", "rival"]
+    assert "Engine match evaluation failed" in caplog.text
     assert "Position indexing failed" in caplog.text
     assert "Personal puzzles extraction failed" in caplog.text
     assert "Bot rival errors update failed" in caplog.text

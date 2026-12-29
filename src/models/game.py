@@ -170,6 +170,10 @@ class Game(Base):
     # 39.212 d). Null - not evaluated (or evaluated before the mark lived here: such a game has its telemetry_summary,
     # by which the hourly retry sweep, anticheat.evaluate_missed, tells it apart - task 39.230).
     telemetry_evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The engine match of the game's review (task 58.1, src/services/engine_match.evaluate_game): per side the counted
+    # positions, first-line matches and their share, by phase and time band. Written once, by a conditional update that
+    # is also the "evaluated" mark; null - not evaluated (not rated, or the background review has not reached it).
+    engine_match: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # The name of a personality from the opponent workshop: in the database the opponent is a shared bot user,
     # while the archive and PGN show the name the player gave it.
     personality_name: Mapped[str | None] = mapped_column(String(30), nullable=True)

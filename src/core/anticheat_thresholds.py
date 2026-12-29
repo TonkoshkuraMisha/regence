@@ -13,8 +13,9 @@ until 03.12.2026, so a production server must not rely on them.
 Rules: the rhythm is "engine-like" when the average move time is inside [pacing_min_ms, pacing_max_ms]; a coefficient
 of variation up to cv_strong gives penalty_strong, up to cv_weak gives penalty_weak. Only then the share of moves with
 window focus loss adds a penalty (blur tiers, highest tier first) and the combo bonus. Below review_trust_below a
-moderator gets a review request. The validator refuses an inconsistent block so a typo in `.env` stops the start
-instead of silently switching detection off.
+moderator gets a review request. The engine match of a reviewed game (task 58.1) asks for one when enough real choices
+followed the engine's first line (engine_match_*). The validator refuses an inconsistent block so a typo in `.env`
+stops the start instead of silently switching detection off.
 """
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -59,6 +60,13 @@ class AntiCheatThresholds(BaseModel):
     combo_blur: float = Field(default=0.65, gt=0, le=1)
     combo_cv: float = Field(default=0.20, gt=0)
     penalty_combo: int = Field(default=15, ge=0, le=100)
+
+    # Engine match (task 58.1, src/services/engine_match.py): a position counts only within this many centipawns of
+    # equality (in a decided position many moves win); a side with at least engine_match_min_positions counted positions
+    # and this share of the review's first-line moves or more gets a review request.
+    engine_match_decided_cp: int = Field(default=300, gt=0)
+    engine_match_min_positions: int = Field(default=25, ge=5)
+    engine_match_share: float = Field(default=0.9, gt=0, le=1)
 
     @model_validator(mode="after")
     def _check_order(self) -> AntiCheatThresholds:
