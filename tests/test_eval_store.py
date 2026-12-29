@@ -286,3 +286,55 @@ def test_a_line_with_a_broken_variation_is_skipped_not_fatal(tmp_path, pv):
     dump.write_text(_line(chess.STARTING_FEN, (40, pv)) + "\n" + good + "\n", encoding="utf-8")
     counts = build(dump, tmp_path / "evals.bin", tmp=tmp_path)
     assert (counts["read"], counts["kept"], counts["skipped"]) == (2, 1, 1)
+
+
+def test_positions_sharing_a_polyglot_hash_do_not_displace_each_other(tmp_path, monkeypatch):
+    """Task 54.10: the lichess cloud holds positions crafted to share the polyglot hash of the start position and of
+    1.e4, searched deeper than the real ones; with polyglot keys the builder kept them and dropped the real records.
+    Every position is made to collide here: both must survive the build and be found."""
+    import chess.polyglot
+
+    monkeypatch.setattr(chess.polyglot, "zobrist_hash", lambda board, *args, **kwargs: 0x463B96181691FC9C)
+    dump = tmp_path / "evals.jsonl"
+    dump.write_text(_line(ITALIAN, (31, {"cp": 40, "line": "d2d3"})) + "\n"
+                    + _line(CASTLE, (40, {"cp": 5, "line": "e1g1"})) + "\n", encoding="utf-8")
+    counts = build(dump, tmp_path / "evals.bin", tmp=tmp_path, min_depth=20)
+    assert (counts["kept"], counts["duplicates"]) == (2, 0)
+    store = EvalStore(tmp_path / "evals.bin")
+    try:
+        assert store.lookup(chess.Board(ITALIAN)).best_uci == "d2d3"
+        assert store.lookup(chess.Board(CASTLE)).best_uci == "e1g1"
+    finally:
+        store.close()
+
+
+def test_the_key_ignores_move_counters_and_an_en_passant_square_no_pawn_can_use():
+    italian = chess.Board(ITALIAN)
+    assert position_key(italian) == position_key(chess.Board(ITALIAN.replace(" 4 4", " 0 17")))
+    black_to_move = chess.Board(ITALIAN.replace(" w ", " b "))
+    assert position_key(black_to_move) != position_key(italian)
+    no_castling = chess.Board(ITALIAN.replace("KQkq", "kq"))
+    assert position_key(no_castling) != position_key(italian)
+    # After ...d5 the e5 pawn may take en passant only if it is not pinned: here the rook on e8 pins it to the king on e1,
+    # so the dump writes no en-passant square - the FEN with d6 and the FEN without it are one position and one key.
+    pinned = "4r1k1/8/8/3pP3/8/8/8/4K3 w - d6 0 2"
+    assert not chess.Board(pinned).has_legal_en_passant()
+    assert position_key(chess.Board(pinned)) == position_key(chess.Board(pinned.replace(" d6 ", " - ")))
+    free = "6k1/8/8/3pP3/8/8/8/4K3 w - d6 0 2"
+    assert chess.Board(free).has_legal_en_passant()
+    assert position_key(chess.Board(free)) != position_key(chess.Board(free.replace(" d6 ", " - ")))
+
+
+def test_a_file_of_the_polyglot_format_is_refused(tmp_path):
+    """A base built before task 54.10 (MAGIC RGEVAL01) holds polyglot keys: read with the new keys it would miss
+    everything or hit by chance, so it is refused and the engine answers until the base is rebuilt."""
+    old = tmp_path / "old.bin"
+    old.write_bytes(struct.pack("<8sQ", b"RGEVAL01", 0))
+    with pytest.raises(ValueError):
+        EvalStore(old)
+
+
+def test_castling_rights_the_placement_no_longer_allows_and_a_chess960_board_do_not_change_the_key():
+    no_h1_rook = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBN1 w KQkq - 0 1"
+    assert position_key(chess.Board(no_h1_rook)) == position_key(chess.Board(no_h1_rook.replace("KQkq", "Qkq")))
+    assert position_key(chess.Board(chess960=True)) == position_key(chess.Board())
