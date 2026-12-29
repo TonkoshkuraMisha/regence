@@ -33,6 +33,7 @@ import {useCorrespondenceGame} from './chessboard/hooks/useCorrespondenceGame';
 import {rulesOfCorrespondence} from './chessboard/correspondenceGame';
 import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {drawWouldScoreNothing, earlyDrawMoves} from './chessboard/earlyDraw';
+import {botGameControls} from './chessboard/botGameControls';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
@@ -448,17 +449,11 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const guest = !getToken();
     // The bot catalog, measured strengths and the bots' memory of the player (re-read after every saved bot game).
     const {botCatalog, measuredBotRatings, liveBotStrength, botRivals} = useBotDirectory(savedBotGameId);
-    // A counted game, ladder or tournament (task A.2): no coach, x-ray or take-back: the server would count such
-    // help as a loss anyway or would not count the game.
-    const isRatedBotGame = isLadderGame || isTournamentGame;
-    // ...so while such a game runs, the coach and the take-back are locked (they open again once it ends).
-    const helpLocked = isRatedBotGame && !gameOverResult;
-    // A pause is given only by a friendly bot game: in a ladder or tournament game it would let one think without a clock.
-    const canPauseBot = Boolean(activeBot) && !gameId && !isRatedBotGame && !gameOverResult;
-    // Every bot game may be cancelled until the player's own first move (owner decision of 08.12.2026, task 44.7: if no
-    // move has been made, a game can always be cancelled) - casual, ladder and tournament alike; the server ends a ladder
-    // or tournament game's session and refuses once the player has moved.
-    const canAbortBotGame = botAwaitsFirstMove && !gameOverResult;
+    // What the player may do in a bot game - counted or not, help locked, pause, cancel (chessboard/botGameControls.ts).
+    const {counted: isRatedBotGame, helpLocked, canPause: canPauseBot, canAbort: canAbortBotGame} = botGameControls({
+        botGame: Boolean(activeBot), serverGame: Boolean(gameId), ladder: isLadderGame, tournament: isTournamentGame,
+        over: Boolean(gameOverResult), awaitsFirstMove: botAwaitsFirstMove,
+    });
     useEffect(() => {
         if (botPaused && !canPauseBot) setBotPaused(false);
     }, [botPaused, canPauseBot]);
