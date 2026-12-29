@@ -70,4 +70,3 @@ async def test_two_parallel_google_callbacks_link_once_and_both_sign_in(pg, real
     async with pg() as check:
         identities = (await check.execute(select(OAuthIdentity))).scalars().all()
         assert [(i.subject, i.user_id) for i in identities] == [("g-bob", player_id)]
-

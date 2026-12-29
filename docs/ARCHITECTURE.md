@@ -901,7 +901,7 @@ For each section: what it does → files → where the data comes from → how i
   `services/oauth.ts`, `auth/GoogleSignupModal.tsx`, `auth/ConsentFields.tsx`, `settings/SignInMethodsSection.tsx`).
   OpenID Connect code flow with PKCE, state (Redis + a Lax cookie) and nonce; the ID token is verified by Google's JWKS
   (audience, issuer, expiry). A known identity signs in; a verified e-mail equal to a player's confirmed e-mail links that
-  player; otherwise a sign-up form asks for the name and the consent by the same rules as a password registration
+  player, unless the player is linked to another Google account (refused `oauth_other_account`, task 39.226); otherwise a sign-up form asks for the name and the consent by the same rules as a password registration
   (`registration.py`, shared); once the account is committed both sign-up routes take the same step,
   `src/api/signup.py` `review_new_account` (the ban evasion review, task 39.119; guard `tests/test_signup_channels.py`).
   The callback sets the refresh cookie and returns to the page. A change of the sign-in secrets (the password changed
