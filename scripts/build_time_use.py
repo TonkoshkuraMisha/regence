@@ -2,8 +2,8 @@
 Builds src/services/bots/time_use.json: how people spend their clock, move by move, in the time controls of Lichess's
 quick pairing - counted from the Lichess open database (database.lichess.org, CC0 1.0): the head of one monthly dump of
 rated standard games, read as a stream (task 39.134; a dropped connection is resumed with an HTTP Range request
-from the byte where it broke, so the hours-long passes of tasks 54.6 and 54.7 survive a network error). The bot thinking model (src/services/bots/think_time.py) samples
-from it.
+from the byte where it broke, so the hours-long passes of tasks 54.6 and 54.7 survive a network error). The bot
+thinking model (src/services/bots/think_time.py) samples from it.
 
 What it counts. Every move a player makes with their clock running (their second move on: Lichess starts a side's
 clock only after its first move) is one sample:
