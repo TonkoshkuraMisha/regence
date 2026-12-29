@@ -31,6 +31,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ColumnElement, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -38,7 +39,7 @@ from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
 from src.core.security import hash_password
-from src.db.session import AsyncSessionLocal, end_reads
+from src.db.session import AsyncSessionLocal, db_key_broken, end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
 from src.services import google_oauth, kid_mode, mail_suppression, mailer, password_policy
@@ -60,6 +61,9 @@ GUARDIAN = "guardian"
 CLUB_CONSENT_RESEND_S = 2 * 60
 CLUB_CONSENT_LETTERS_PER_DAY = 5
 DAY_S = 24 * 60 * 60
+# The unique index of users.email (src/models/user.py: unique=True, index=True; created by migration 8af135d15cee as
+# op.f("ix_users_email")): the database's last word on "one address, one player" when two confirmations race (39.227).
+ADDRESS_KEY = "ix_users_email"
 
 
 def normalize(email: str) -> str:
@@ -121,6 +125,9 @@ async def request_verification(db: AsyncSession, user: User, email: str, languag
     email = normalize(email)
     await _refuse_undeliverable(db, email)
     if await _taken(db, email, user.id):
+        # The reads' transaction ends before the letter (task 39.228): with the broker down mailer.send delivers by SMTP
+        # directly, and the pool connection must not wait for it. The free address's branch commits in _issue.
+        await end_reads(db)
         subject, body = mailer.render("address_in_use", language)
         await mailer.send(email, subject, body)
         return
@@ -190,7 +197,8 @@ async def _consume(db: AsyncSession, token: str, purpose: str) -> EmailToken:
 async def confirm_verification(db: AsyncSession, token: str) -> User:
     """
     Following the link from the e-mail: the address is written to the profile. An invalid, expired or already used
-    link -- refusal. If another player confirmed the address before the link was followed -- refusal email_taken.
+    link -- refusal. If another player confirmed the address before the link was followed -- refusal email_taken; so is
+    the second of two players confirming the same address at once, refused by the unique key (task 39.227).
     A new address that replaces a confirmed one is told to the old one (task 39.126, review of 39.116): an intruder who
     followed a link before the owner shut them out has moved the account to their own address, and the owner learns it
     there - the new address masked, no link, in the player's interface language.
@@ -201,11 +209,22 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
         raise ApiError(400, "email_link_invalid")
     if await _taken(db, row.email, user.id):
         raise ApiError(409, "email_taken")
-    previous = user.email
+    previous, player_id = user.email, user.id
     user.email = row.email
     if previous and normalize(previous) != row.email:
         await google_oauth.forget_identities(db, user.id)   # a change of the sign-in secrets (task 39.117)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        if not db_key_broken(exc, ADDRESS_KEY):
+            raise
+        # Another player's confirmation of this address committed after the _taken check above: each confirmation
+        # holds only its own player's row, so the unique key is what decides (task 39.227). Rolled back, this link is
+        # not spent - following it again is answered the same way, like the _taken refusal above. The rollback expires
+        # the loaded rows, so nothing of them is read after it.
+        await db.rollback()
+        logging.getLogger(__name__).info("Address confirmation lost a race for the address: player %s", player_id)
+        raise ApiError(409, "email_taken") from exc
     if previous and normalize(previous) != row.email:
         await _tell_old_address(previous, user, "address_changed", address=masked(row.email))
     return user
