@@ -87,6 +87,7 @@ def test_a_position_is_the_placement_of_its_pieces():
     ("/api/v1/analysis/tablebase", {"fen": AFTER_E4_E5}),
     ("/api/v1/analysis/find-mate", {"fen": AFTER_E4_E5, "moves": 3}),
     ("/api/v1/analysis/opening-explorer", {"moves": LINE}),
+    ("/api/v1/analysis/chess960-explorer", {"number": 518, "moves": LINE}),
     ("/api/v1/analysis/advice", {"fen": AFTER_E4_E5}),
     ("/api/v1/analysis/hint", {"fen": AFTER_E4_E5, "step": 1}),
     ("/api/v1/analysis/check-move", {"fen": AFTER_E4_E5, "move": "g1f3"}),
