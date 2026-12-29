@@ -160,3 +160,50 @@ async def test_a_game_is_evaluated_once_under_parallel_finishes(pg, real_redis):
 
     claims = await asyncio.gather(*(claim() for _ in range(8)))
     assert sorted(claims) == [False] * 7 + [True]
+
+
+async def test_the_retry_sweep_and_the_follow_up_at_once_penalise_once(pg, real_redis, monkeypatch):
+    """Task 39.230: the hourly sweep and the game's own follow-up may reach one unmarked game at the same moment (a
+    follow-up that runs late). The mark is a conditional UPDATE of the game's row, so one of them claims it and the other,
+    blocked on the row until the first commits, finds it: the player loses one penalty, not two. The first commit is held
+    so the two certainly overlap. The game is created by the ORM as the real path does: its summary is SQL NULL, which the
+    sweep's query must see on PostgreSQL."""
+    from datetime import UTC, datetime, timedelta
+
+    player_id, other_id = await _users(pg, "ac_sweep", "ac_sweep_other")
+    (game_id,) = await _games(pg, [(player_id, other_id)], [player_id])
+    now = datetime.now(UTC)
+    async with pg() as db:
+        (await db.get(Game, game_id)).finished_at = now - timedelta(hours=1)
+        await db.commit()
+
+    def penalised(moves):
+        return {"penalty": PENALTY if moves and moves[0].player_id == player_id else 0, "blur_ratio": 0.0,
+                "timing_cv": 0.0}
+
+    monkeypatch.setattr(anticheat, "compute_telemetry_penalty", penalised)
+    real_commit = AsyncSession.commit
+    held: list[int] = []
+
+    async def gated_commit(self):
+        if not held:
+            held.append(1)
+            await asyncio.sleep(OVERLAP_S)            # the other evaluation runs meanwhile and blocks on the row
+        await real_commit(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", gated_commit)
+
+    async def sweep() -> tuple[int, int]:
+        async with pg() as db:
+            return await anticheat.evaluate_missed(db, now=now)
+
+    async def follow_up() -> None:
+        async with pg() as db:
+            await anticheat.evaluate_game_telemetry(db, game_id)
+
+    swept, _ = await asyncio.gather(sweep(), follow_up())
+    assert swept == (1, 0)
+    async with pg() as db:
+        assert (await db.get(User, player_id)).trust_factor == 100 - PENALTY
+        assert (await db.get(Game, game_id)).telemetry_evaluated_at is not None
+        assert await anticheat.evaluate_missed(db, now=now) == (0, 0)

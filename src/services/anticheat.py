@@ -18,10 +18,11 @@ request goes to the moderators' queue (src/services/moderation.py). The is_cheat
 moderator marks a player (owner decision 7.5, task 35.5 - timing and focus signals can be forged, a false mark would
 close arenas and leaderboards to an honest player). A game
 is evaluated once (games.telemetry_evaluated_at, set by the evaluation's own commit: a failed evaluation leaves the game
-unmarked, a committed one keeps the mark - task 39.212 d). Nothing evaluates a game again by itself: the only caller,
-game_state._after_finish, runs it once and logs a failure, so a failed evaluation's penalty is lost (cold audit 29.12,
-task 39.229; a pass over unmarked finished games is task 39.230). Calling evaluate_game_telemetry
-again still evaluates an unmarked game once.
+unmarked, a committed one keeps the mark - task 39.212 d). game_state._after_finish runs it once when a rated game ends
+and logs a failure; the hourly sweep evaluate_missed (task 39.230, the worker task evaluate_missed_telemetry) then
+evaluates such a game: rated (EVALUATED_GAMES, the same rule as the follow-up's), completed, with moves, no mark and no
+telemetry summary (a game evaluated before the mark existed has its summary - it is not penalised again), finished
+between RETRY_WINDOW and RETRY_GRACE ago.
 The game's row and the players' rows (in the order of their
 ids) are locked after every Redis read of the evaluation. Engine requests
 from the player's address during a
@@ -38,14 +39,15 @@ games.telemetry_summary (telemetry_summary): the raw moves are kept only RETENTI
 
 import logging
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from celery.exceptions import SoftTimeLimitExceeded
+from sqlalchemy import ColumnElement, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.anticheat_thresholds import AntiCheatThresholds
 from src.core.types import JsonObject
-from src.models.game import Game
+from src.models.game import Game, GameStatus
 from src.models.move import Move
 from src.models.user import User
 
@@ -53,6 +55,18 @@ logger = logging.getLogger(__name__)
 
 # Fewer moves after the opening than this - the focus-loss share is taken over all of the player's moves.
 MIN_POST_OPENING_MOVES = 3
+
+# The finished games the evaluation is for: rated ones. game_state._record_finish hands the follow-up the same flag
+# (games.is_rated), and evaluate_missed selects by this clause (task 39.230: one rule for both paths).
+EVALUATED_GAMES: ColumnElement[bool] = Game.is_rated.is_(True)
+# The sweep leaves a game finished less than this ago to its regular path, game_state._after_finish.
+RETRY_GRACE = timedelta(minutes=10)
+# Nor does it reach further back than this. The raw moves stay telemetry_retention.RETENTION_DAYS (90), but a week covers
+# any outage of the worker; past a day the engine-request signal (fair_play.ENGINE_SIGNAL_TTL_S) has expired, and the
+# game is then evaluated without it, as with Redis down.
+RETRY_WINDOW = timedelta(days=7)
+# At most this many games per sweep: a backlog after an outage drains over a few runs, not in one long task.
+RETRY_BATCH = 200
 
 
 def trusted_premove(client_flag: object, server_elapsed_ms: int) -> bool:
@@ -229,8 +243,8 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     players = {game.white_player_id, game.black_player_id, *(move.player_id for move in all_moves)}
     requesters_of = {player_id: await engine_requesters_during_game(game_id, player_id) for player_id in players}
     # The mark and the penalties are one commit (task 39.212 d): any failure before it - an error in flagging, a cancelled
-    # task at shutdown, the commit itself - rolls the mark back with the rest, so the game stays unmarked and a later call
-    # (none runs by itself yet - task 39.230) penalises it once. The
+    # task at shutdown, the commit itself - rolls the mark back with the rest, so the game stays unmarked and the hourly
+    # sweep (evaluate_missed, task 39.230) penalises it once. The
     # rollback is explicit: the caller (game_state._after_finish) goes on with the same session and commits the arena's
     # follow-up, which would otherwise commit the mark with half the penalties.
     try:
@@ -241,6 +255,38 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
         await db.rollback()
         raise
     return report
+
+
+async def evaluate_missed(db: AsyncSession, now: datetime | None = None,
+                          limit: int = RETRY_BATCH) -> tuple[int, int]:
+    """
+    Evaluates the finished games whose evaluation failed (task 39.230): rated (EVALUATED_GAMES), completed, not
+    simulations, with moves, without the mark and without a telemetry summary, finished between RETRY_WINDOW and
+    RETRY_GRACE before now. Each game in its own transaction (evaluate_game_telemetry commits or rolls back itself);
+    a failure of one is logged and the others go on. The mark is claimed atomically, so a game the follow-up evaluates
+    at the same moment is still penalised once. Returns (evaluated, failed).
+    """
+    moment = now or datetime.now(UTC)
+    has_moves = exists().where(Move.game_id == Game.id)
+    ids = list((await db.execute(
+        select(Game.id).where(
+            EVALUATED_GAMES, Game.status == GameStatus.COMPLETED, Game.is_simulation.is_(False),
+            Game.telemetry_evaluated_at.is_(None), Game.telemetry_summary.is_(None),
+            Game.finished_at >= moment - RETRY_WINDOW, Game.finished_at < moment - RETRY_GRACE, has_moves,
+        ).order_by(Game.finished_at, Game.id).limit(limit)
+    )).scalars())
+    await db.rollback()   # the list is plain ids: no transaction stays open between the games
+    evaluated = failed = 0
+    for game_id in ids:
+        try:
+            await evaluate_game_telemetry(db, game_id)
+            evaluated += 1
+        except SoftTimeLimitExceeded:
+            raise  # the task's time is up (task 39.98): not one game's failure to carry on past until the hard kill
+        except Exception:
+            failed += 1
+            logger.exception("Telemetry anti-cheat retry failed for game %s", game_id)
+    return evaluated, failed
 
 
 async def _apply_evaluation(db: AsyncSession, game: Game, all_moves: list[Move],
