@@ -109,6 +109,14 @@ def test_archive_record_replays_a_960_game():
     assert record.sans[0] == "e4" and record.result == "1-0"
 
 
+def test_the_record_names_its_setup_or_none_for_a_position_no_setup_has():
+    assert c960.archive_record(_pgn_960(["e2e4"])).view(1)["number"] == 0
+    after_moves = c960.start_board(518)
+    after_moves.push_uci("e2e4")
+    record = c960.Record(start_fen=after_moves.fen(shredder=True))
+    assert record.view(1)["number"] is None
+
+
 def test_archive_record_rejects_standard_and_broken_games():
     standard = '[Event "t"]\n[Result "1-0"]\n\n1. e4 e5 1-0'
     for text in (standard, "", "garbage"):
@@ -151,6 +159,7 @@ async def test_api_archive_and_analysis(client, db_session, test_user_1, test_us
     stored = await _stored(db_session, test_user_1, test_user_2, _pgn_960(["e2e4", "e7e5"]))
     view = client.get(f"{API}/archive/{stored}").json()
     assert view["moves"] == ["e2e4", "e7e5"] and len(view["fens"]) == 3 and view["result"] == "1-0"
+    assert view["number"] == 0   # the setup the Chess960 explorer is asked about (task 54.7)
 
     monkeypatch.setattr(c960, "evaluate_positions", lambda fens: [10] * len(fens))
     analysis = client.get(f"{API}/archive/{stored}/analysis").json()

@@ -48,6 +48,8 @@ export const chess960Call = (path: string, body?: object) =>
 /** A finished Fischer game for the archive viewer: `fens[i]` is the position after ply i (`fens[0]` is the start). */
 export interface Archive960 {
     game_id: number;
+    /** The starting setup (0-959) the Chess960 explorer is asked about; null - the game starts from a later position. */
+    number: number | null;
     start_fen: string;
     fens: string[];
     moves: string[];
@@ -64,7 +66,7 @@ export interface Analysis960 {
 
 /** The archive record (Record.view, src/services/chess960.py) and its engine scores, checked on arrival (task 48.16). */
 export const isArchive960: Guard<Archive960> = shape<Archive960>({
-    game_id: isNumber, start_fen: isString, fens: arrayOf(isString), moves: arrayOf(isString), sans: arrayOf(isString),
+    game_id: isNumber, number: nullable(isNumber), start_fen: isString, fens: arrayOf(isString), moves: arrayOf(isString), sans: arrayOf(isString),
     result: nullable(isString),
 });
 const isAnalysis960: Guard<Analysis960> = shape<Analysis960>({game_id: isNumber, scores: arrayOf(isNumber), complete: isBoolean});

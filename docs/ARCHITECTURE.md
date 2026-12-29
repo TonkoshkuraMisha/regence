@@ -803,7 +803,8 @@ For each section: what it does → files → where the data comes from → how i
   owner (decisions, section 27). The Chess960 aggregate (`--variant chess960`, all months in one file) is named by
   `PEOPLE960_STATS_PATH` and answered by `POST /analysis/chess960-explorer` (a setup 0-959 and Chess960 UCI moves;
   `opening_explorer.explore_chess960`, under the fair-play rule and the engine position guard like the opening
-  explorer; the client does not show it yet).
+  explorer). The client shows it in the Chess960 game viewer (`components/chess960/Chess960Explorer.tsx` over the
+  opening explorer's `PeoplePanel`; the archive record names its `number`).
 - **The repertoire** (`repertoire.py`, `repertoire_drill.py`, `repertoire_deviations.py`, `repertoire_starters.py`):
   one's own lines as a graph of positions, scheduled repetition by SM-2, playing against the repertoire, review of
   deviations in a played game.

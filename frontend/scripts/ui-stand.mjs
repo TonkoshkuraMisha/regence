@@ -44,7 +44,8 @@
 // clicks, from-to comma-separated, each by two clicks on its squares), --tablebase (the category POST /analysis/tablebase
 // answers with no reply move: the endgame trainer's attempt ends there, a draw is a defence held, task 53.2), --people (a JSON
 // file of "what people play" answers keyed "band/speed" - all/all, 2/blitz, ...: the explorer's `people` follows the
-// request's filters, task 54.6; without it `people` is null, as on a server with no aggregate). The replaced answers are the minimum the game page reads at start (auth refresh, the
+// request's filters, task 54.6; without it `people` is null, as on a server with no aggregate; the Chess960 explorer of the
+// Fischer game at --path /play/960/game/7 answers from the same file, task 54.7). The replaced answers are the minimum the game page reads at start (auth refresh, the
 // profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
 // (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
 // catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
@@ -274,6 +275,13 @@ const WAITING_PREVIEW = {...WAITING_CLUBS[0], joined: false, pending_guardian: t
 const SETUP_960 = {number: 314, fen: 'nqrkbbrn/pppppppp/8/8/8/8/PPPPPPPP/NQRKBBRN w KQkq - 0 1', moves: [], sans: [], result: null,
     termination: null, bot_move: null, check: false};
 const BOT_REPLY = {uci: 'a7a6', san: 'a6', fen_after: '', source: 'engine', comment: '', thinking_time_ms: 10};
+// A finished Fischer game of setup 314 (--path /play/960/game/7, task 54.7): the archive record the server replays, and the
+// Chess960 explorer of its shown position - `people` follows the filters of --people, as the opening explorer's does.
+const ARCHIVE_960 = {game_id: 7, number: 314, start_fen: 'nqrkbbrn/pppppppp/8/8/8/8/PPPPPPPP/NQRKBBRN w GCgc - 0 1',
+    fens: ['nqrkbbrn/pppppppp/8/8/8/8/PPPPPPPP/NQRKBBRN w GCgc - 0 1', 'nqrkbbrn/pppppppp/8/8/4P3/8/PPPP1PPP/NQRKBBRN b GCgc - 0 1',
+        'nqrkbbrn/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/NQRKBBRN w GCgc - 0 2', 'nqrkbbrn/pppp1ppp/8/4p3/4P3/6N1/PPPP1PPP/NQRKBBR1 b GCgc - 1 2',
+        'nqrkbbr1/pppp1ppp/6n1/4p3/4P3/6N1/PPPP1PPP/NQRKBBR1 w GCgc - 2 3', 'nqrkbbr1/pppp1ppp/6n1/4p3/4PP2/6N1/PPPP2PP/NQRKBBR1 b GCgc - 0 3'],
+    moves: ['e2e4', 'e7e5', 'h1g3', 'h8g6', 'f2f4'], sans: ['e4', 'e5', 'Ng3', 'Ng6', 'f4'], result: '1-0'};
 // A simul board the player hosts (/correspondence/5 --idle, task 48.36): its game, a correspondence game with no deadline,
 // and the simul with four boards, two of them waiting for the host.
 const SIMUL_FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
@@ -454,6 +462,8 @@ await page.route('**/api/v1/**', (route) => {
         '/puzzles/training': {window: 10, pass: 8, themes: []},
         // Two personal records, so the trainers list shows its record line (task 48.31, step 7).
         '/analysis/opening-explorer': {...EXPLORER, people: peopleFor(route.request().postData())}, '/repertoires': {repertoires: []},
+        '/chess960/archive/7': ARCHIVE_960,
+        '/analysis/chess960-explorer': {number: 314, fen: ARCHIVE_960.fens[5], people: peopleFor(route.request().postData())},
         '/trainers/records': {records: {quiet_path: {best: 450, max_level: 3, attempts: 4}, calc_square: {best: 90, max_level: 1, attempts: 2}}},
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,

@@ -260,6 +260,12 @@ navigation. **Play → Chess960** (`/play/960`) opens the New game window at the
 the rook it castles with (dots show both squares). Games against a bot are unrated and are saved to your history like
 any bot game; a game with a person is rated like an ordinary one.
 
+A finished Chess960 game opens in its own viewer (`/play/960/game/<id>`, also an imported Fischer game): step through
+the moves, ask the engine for an evaluation curve, and below it see the **opening explorer of the setup** - the moves
+Lichess players chose from the shown position in rated Chess960 games, with counts and results, filtered by speed and
+average rating like the opening explorer's "Lichess players" block. It is shown when the site has the Lichess
+Chess960 statistics, and like any explorer it is closed during your own game with a person.
+
 ---
 
 ## 6. Puzzles

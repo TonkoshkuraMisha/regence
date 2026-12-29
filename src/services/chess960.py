@@ -128,9 +128,14 @@ class Record:
     result: str | None = None
 
     def view(self, game_id: int) -> JsonObject:
-        """The record for the client's 960 viewer (site archive and imported games), under the given game id."""
-        return {"game_id": game_id, "start_fen": self.start_fen, "fens": self.fens, "moves": self.moves,
-                "sans": self.sans, "result": self.result}
+        """
+        The record for the client's 960 viewer (site archive and imported games), under the given game id. `number` is
+        the starting setup (0-959) the Chess960 explorer is asked about (task 54.7); None for a game that starts from a
+        position no setup has (a FEN after some moves).
+        """
+        return {"game_id": game_id, "number": chess.Board(self.start_fen, chess960=True).chess960_pos(),
+                "start_fen": self.start_fen, "fens": self.fens, "moves": self.moves, "sans": self.sans,
+                "result": self.result}
 
 
 def archive_record(pgn: str) -> Record:
