@@ -110,6 +110,42 @@ def test_the_build_mode_counts_a_dump_into_one_merged_file(tmp_path, monkeypatch
     assert list((tmp_path / "runs").iterdir()) == []
 
 
+def test_month_ranges_name_every_month_in_order():
+    from scripts.measure_people_stats import months
+
+    assert months("2026-11") == ["2026-11"]
+    assert months("2025-11..2026-02") == ["2025-11", "2025-12", "2026-01", "2026-02"]
+    assert months("2026-03..2026-03") == ["2026-03"]
+    with pytest.raises(ValueError):
+        months("2026-03..2026-01")
+
+
+def test_a_month_range_is_counted_into_one_aggregate_and_pruned_after_the_sum(tmp_path, monkeypatch, capsys):
+    import argparse
+    import json
+
+    from scripts import measure_people_stats
+
+    game = ('[Event "Rated Blitz game"]\n[Result "1-0"]\n[WhiteElo "1500"]\n[BlackElo "1500"]\n'
+            '[TimeControl "300+0"]\n[Termination "Normal"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n')
+    # Three games in each month: under the threshold of 5 alone, kept once both months are summed.
+    read: list[str] = []
+
+    def per_month(url, games):
+        read.append(url)
+        return iter([(("\n" + game) * 3 + "\n").encode()])
+
+    monkeypatch.setattr(measure_people_stats, "batches", per_month)
+    out = tmp_path / "people.bin"
+    args = argparse.Namespace(variant="standard", month="2026-10..2026-11", games=10, workers=1, build=out, min_games=5,
+                              run_cells=10**6, scratch=tmp_path / "runs")
+    measure_people_stats.build(args, "https://example.test/{month}.pgn.zst", "Standard")
+    report = json.loads(capsys.readouterr().out)
+    assert read == ["https://example.test/2026-10.pgn.zst", "https://example.test/2026-11.pgn.zst"]
+    assert (report["games"], report["edges"]) == (6, 4)
+    assert [white for _, white, _, _ in people_stats_store.read_run(out)] == [6, 6, 6, 6]
+
+
 def test_a_result_field_at_its_limit_is_refused_rather_than_carried(tmp_path):
     import pytest
 
