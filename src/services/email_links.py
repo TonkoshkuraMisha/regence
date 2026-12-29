@@ -125,6 +125,9 @@ async def request_verification(db: AsyncSession, user: User, email: str, languag
     email = normalize(email)
     await _refuse_undeliverable(db, email)
     if await _taken(db, email, user.id):
+        # The reads' transaction ends before the letter (task 39.228): with the broker down mailer.send delivers by SMTP
+        # directly, and the pool connection must not wait for it. The free address's branch commits in _issue.
+        await end_reads(db)
         subject, body = mailer.render("address_in_use", language)
         await mailer.send(email, subject, body)
         return
