@@ -346,7 +346,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "oauth_last_method": "Add an e-mail first: without it you could not sign in after unlinking {provider}",
     "oauth_already_registered": "This {provider} account already has an account here — sign in with {provider}",
     "oauth_identity_taken": "This {provider} account is already linked to another account here",
-    "oauth_other_account": "This account is already linked to a different {provider} account — sign in with that one",
+    "oauth_other_account": ("The account with this e-mail is already linked to a different {provider} account — "
+                            "sign in with that one"),
     # --- web push (task 24.2) --------------------------------------------------------------------------------
     "push_off": "System notifications are not set up on this site",
     "push_subscription_invalid": "The browser gave an invalid push subscription",
