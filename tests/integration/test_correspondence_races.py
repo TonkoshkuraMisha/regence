@@ -112,7 +112,8 @@ async def test_a_double_click_on_vacation_books_it_once(pg, monkeypatch):
     """
     Task 39.125: the player's row orders two bookings (FOR NO KEY UPDATE now, as FOR UPDATE before). Each booking is held
     after its lock at the vacation check until the other arrives (GATE_S): without the lock both see no vacation and
-    book two.
+    book two. It also met, by chance, the order of clock readings (#1829): that case has its own deterministic test,
+    tests/test_correspondence.py::test_a_booking_stamped_by_an_earlier_clock_still_sees_the_first_vacation.
     """
     async with pg() as db:
         player = User(username="tired_player", hashed_password="pw")

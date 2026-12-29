@@ -9,7 +9,7 @@ import random
 
 import chess
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from src.core.errors import DomainValueError
 from src.core.security import create_user_token
@@ -284,6 +284,24 @@ async def test_vacation_refusals_and_the_yearly_allowance(client, token_user_1):
     assert client.post(f"{API}/vacation", json={"days": 14}, headers=_auth(token_user_1)).status_code == 200
     again = client.post(f"{API}/vacation", json={"days": 1}, headers=_auth(token_user_1))
     assert again.status_code == 409 and again.json()["detail"]["code"] == "vacation_active"
+
+
+async def test_a_booking_stamped_by_an_earlier_clock_still_sees_the_first_vacation(db_session, test_user_1, monkeypatch):
+    """#1829: the second of two bookings may read an earlier moment than the first (a double click whose requests take
+    the row lock in the other order than they read the clock, two hosts, an NTP step). The first vacation then starts
+    after that moment - not "in progress" - yet it must still refuse a second one."""
+    from src.models.correspondence import CorrespondenceVacation
+
+    first = dt.datetime(2026, 12, 29, 12, tzinfo=dt.UTC)
+    clock = iter([first, first - dt.timedelta(milliseconds=200)])
+    monkeypatch.setattr(correspondence, "_now", lambda: next(clock))
+    await correspondence.start_vacation(db_session, test_user_1, 3)
+    with pytest.raises(correspondence.DomainError) as refused:
+        await correspondence.start_vacation(db_session, test_user_1, 3)
+    assert refused.value.code == "vacation_active"
+    booked = await db_session.scalar(select(func.count(CorrespondenceVacation.id)).where(
+        CorrespondenceVacation.user_id == test_user_1.id))
+    assert booked == 1
 
 
 async def test_the_allowance_counts_this_year_only(db_session, test_user_1):

@@ -329,6 +329,11 @@ beside the running site: the new file replaces the old one only when complete, a
 restart. A missing or foreign file is logged once and the engine answers as before. The
 dump itself (`data/lichess/lichess_db_eval.jsonl.zst`) can be deleted after the build.
 
+A base built before task 54.10 (header `RGEVAL01`, polyglot keys) is refused (logged once by each API process - expect
+that many Sentry events after the update), and the engine answers as without a base until the file is rebuilt by this
+version: by the command above, or by the monthly refresh (below), which treats a missing base or one of another format
+as due even when the published dump was already imported.
+
 ### What people play in the opening explorer (task 54.6)
 
 The explorer can also show the moves people played from a position in Lichess rated games, with counts and results,

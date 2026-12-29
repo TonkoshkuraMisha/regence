@@ -231,7 +231,10 @@ def test_an_update_recreates_a_changed_data_store_inside_the_handovers_drain():
     assert workflow.index("run: bash scripts/ci/redeploy_gap.sh") < workflow.index("run: bash scripts/ci/redeploy_store.sh")
     check = (ROOT / "scripts" / "ci" / "redeploy_store.sh").read_text(encoding="utf-8")
     assert 'DB_SHM_SIZE="${NEW_SHM_MB}m" SKIP_BUILD=1 bash scripts/deploy/update.sh' in check
-    assert "$3 == \"unavailable\" && $2 != \"draining\"" in check and '[ "$down_seen" -ge 1 ]' in check
+    assert "$3 == \"unavailable\" && $2 != \"draining\"" in check
+    # The restart must be seen - by a probe, or dated by Docker's events inside the drain (task 39.231) - or it fails.
+    assert 'if [ "$down_seen" -eq 0 ]; then' in check and "neither probed nor dated by Docker" in check
+    assert "outside the drain stretch" in check and "--filter label=com.docker.compose.service=db" in check
     assert "Redis was recreated" in check and "new games paused more than once" in check
     assert "DB_SHM_SIZE:-" in (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
     watch = (ROOT / "scripts" / "ci" / "drain_watch.py").read_text(encoding="utf-8")
