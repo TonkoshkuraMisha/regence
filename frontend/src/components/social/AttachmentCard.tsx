@@ -9,7 +9,7 @@ import {Link} from 'react-router-dom';
 import {Award, BookOpen, Crown, Library, Puzzle, Swords, Trophy} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
-import {lessonById, localized} from '../../content/lessons';
+import {lessonTitle} from '../../content/lessons/titles';
 import {attachmentLink} from '../../services/messages';
 import type {Attachment, AttachmentKind} from '../../services/messages';
 import {buttonClasses} from '../ui/Button';
@@ -45,8 +45,8 @@ export function AttachmentCard({attachment}: { attachment: Attachment }) {
     } else if (attachment.kind === 'achievement') {
         line = `${t('dm.kinds.achievement')}: ${t(`achievements.items.${attachment.ref}.name` as MessageKey)}`;
     } else if (attachment.kind === 'lesson') {
-        const lesson = lessonById(attachment.ref);
-        if (lesson) line = `${t('dm.kinds.lesson')}: ${localized(lesson.title, language)}`;
+        const title = lessonTitle(attachment.ref, language);
+        if (title !== undefined) line = `${t('dm.kinds.lesson')}: ${title}`;
     }
     const fen = attachment.kind === 'position' ? attachment.ref : attachment.fen;
     return (
