@@ -12,7 +12,8 @@ Flow.
 3. Who the player is (resolve):
    * a known identity (oauth_identities: provider + sub) - that player signs in;
    * else, when Google says the e-mail is verified and a player has the same confirmed e-mail (users.email is written
-     only after confirmation, src/services/email_links.py) - the identity is linked to that player, who signs in;
+     only after confirmation, src/services/email_links.py) - the identity is linked to that player, who signs in; a
+     player already linked to another Google account is refused oauth_other_account, never re-pointed (task 39.226);
    * else a new account: the sub, the e-mail and a suggested name wait in Redis under a one-time sign-up token
      (SIGNUP_TTL_S), also put in a cookie of the browser; the client asks the player for the name, the consent to the
      terms and the age (the same rules as a password registration - src/services/registration.py) and completes the
@@ -47,6 +48,7 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core import constant_time
@@ -220,15 +222,34 @@ async def _link_by_address(db: AsyncSession, user_id: int, subject: str, email: 
     here, decides - or waits for this link and removes it (forget_identities). None - the address left the player
     meanwhile, so this Google account matches nobody now; a player closed meanwhile is returned unlinked (the caller
     refuses it).
+    The player's Google link is read again under the row (task 39.226): a parallel callback for the same Google account
+    that linked it first is simply found, and this one signs in too; a player already linked to another Google account
+    (a recreated Workspace account with the same address) is refused oauth_other_account - neither signed in nor
+    re-pointed. A sign-up that took this Google account for a new player meanwhile meets the subject key: refused
+    oauth_identity_taken.
     """
     user = await db.scalar(select(User).where(User.id == user_id, User.email == email)
                            .with_for_update(key_share=True).execution_options(populate_existing=True))
     if user is None:
         await db.rollback()
         return None
-    if not account_state.is_closed(user):
-        db.add(OAuthIdentity(provider=PROVIDER, subject=subject, user_id=user.id))
-    await db.commit()
+    if account_state.is_closed(user):
+        await db.commit()
+        return user
+    linked = await db.scalar(select(OAuthIdentity.subject).where(OAuthIdentity.provider == PROVIDER,
+                                                                OAuthIdentity.user_id == user.id))
+    if linked == subject:
+        await db.commit()
+        return user
+    if linked is not None:
+        await db.rollback()
+        raise _refusal("oauth_other_account")
+    db.add(OAuthIdentity(provider=PROVIDER, subject=subject, user_id=user.id))
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise _refusal("oauth_identity_taken") from None
     return user
 
 

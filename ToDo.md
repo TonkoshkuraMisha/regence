@@ -1697,7 +1697,7 @@ Redis `FailedAttemptGuard.__aenter__` (`rate_limit.py:262-264`) пропуска
 дитячий режим. Зробити: `guardian_failures` у `ACCOUNT_GUARD_SCOPES` (та й інші області перевірки секретів —
 переглянути), тест на запасний лічильник із недоступним Redis.
 
-### - [ ] Таск 39.226. P2: прив'язка Google за адресою падає з 500 на унікальних ключах
+### - [x] Таск 39.226. P2: прив'язка Google за адресою падає з 500 на унікальних ключах
 Холодний аудит 29.12. `_link_by_address` (`src/services/google_oauth.py:230-231`: `db.add(OAuthIdentity(...))`, потім
 `await db.commit()`) не обробляє `IntegrityError`, а `oauth_identities` має `uq_oauth_identity_user` (`user_id`,
 `provider`) і `uq_oauth_identity_subject` (`src/models/oauth.py:22-23`). Сценарії: (а) гравець уже прив'язаний до
@@ -1705,6 +1705,10 @@ Google-акаунта A і входить Google-акаунтом B з тією 
 щоразу; (б) два паралельні повернення від Google для одного нового `sub` — друге чекає замка рядка й падає на ключі
 `subject`. Зробити: вставка `ON CONFLICT DO NOTHING` (`dialect_insert`) і зрозуміла відмова з реєстру для (а)
 (`oauth_failed` чи окремий код), тест маршруту на обидва випадки й тест на справжній PostgreSQL для (б).
+**Зроблено:** `_link_by_address` під замком рядка гравця перечитує його прив'язку Google: той самий `sub` (паралельне
+повернення) — просто вхід; інший `sub` — відмова `oauth_other_account` (новий код, en і uk; акаунт не входить і не
+перев'язується); ключ `subject`, зайнятий реєстрацією, — `oauth_identity_taken`. Тести: маршрут для (а), справжній
+PostgreSQL для (б) (обидва повернення стоять у черзі на рядку); мутації обох гілок тести ловлять.
 
 ### - [x] Таск 39.227. P2: два гравці одночасно підтверджують одну адресу — другий отримує 500
 Холодний аудит 29.12. `confirm_verification` (`src/services/email_links.py:202-205`): `if await _taken(db, row.email,
