@@ -262,8 +262,10 @@ async def evaluate_missed(db: AsyncSession, now: datetime | None = None,
     """
     Evaluates the finished games whose evaluation failed (task 39.230): rated (EVALUATED_GAMES), completed, not
     simulations, with moves, without the mark and without a telemetry summary, finished between RETRY_WINDOW and
-    RETRY_GRACE before now. Each game in its own transaction (evaluate_game_telemetry commits or rolls back itself);
-    a failure of one is logged and the others go on. The mark is claimed atomically, so a game the follow-up evaluates
+    RETRY_GRACE before now, newest first (they still have the engine-request signal; a game that fails every time sinks
+    to the end of the window instead of holding up the newer ones). Each game in its own transaction
+    (evaluate_game_telemetry commits or rolls back itself); a failure of one is logged and rolled back, and the others
+    go on. The mark is claimed atomically, so a game the follow-up evaluates
     at the same moment is still penalised once. Returns (evaluated, failed).
     """
     moment = now or datetime.now(UTC)
@@ -273,7 +275,7 @@ async def evaluate_missed(db: AsyncSession, now: datetime | None = None,
             EVALUATED_GAMES, Game.status == GameStatus.COMPLETED, Game.is_simulation.is_(False),
             Game.telemetry_evaluated_at.is_(None), Game.telemetry_summary.is_(None),
             Game.finished_at >= moment - RETRY_WINDOW, Game.finished_at < moment - RETRY_GRACE, has_moves,
-        ).order_by(Game.finished_at, Game.id).limit(limit)
+        ).order_by(Game.finished_at.desc(), Game.id.desc()).limit(limit)
     )).scalars())
     await db.rollback()   # the list is plain ids: no transaction stays open between the games
     evaluated = failed = 0
@@ -286,6 +288,13 @@ async def evaluate_missed(db: AsyncSession, now: datetime | None = None,
         except Exception:
             failed += 1
             logger.exception("Telemetry anti-cheat retry failed for game %s", game_id)
+            # A read that failed before the evaluation's own try (the game, its moves) leaves the transaction aborted
+            # on PostgreSQL: without this every later game of the batch would fail too (review of #1833).
+            await db.rollback()
+        finally:
+            # The next game reads its players afresh: the worker's sessions keep objects past a commit
+            # (expire_on_commit=False), and a player shared by two games would be read stale.
+            db.expunge_all()
     return evaluated, failed
 
 
