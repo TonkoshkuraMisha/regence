@@ -2592,6 +2592,13 @@ export const en = {
         inLibrary: 'in the library',
         withNotes: 'with explanations',
         libraryMarks: 'More library games:',
+        people: 'Lichess players',
+        peopleGames: plural({one: '{count} rated game', other: '{count} rated games'}),
+        peopleSpeed: 'Speed',
+        peopleRating: 'Average rating',
+        peopleAll: 'All',
+        peopleNone: 'No Lichess games with these filters reached this position.',
+        peopleSource: 'Open Lichess database, rated games',
     },
     tools: {
         title: 'Tools',

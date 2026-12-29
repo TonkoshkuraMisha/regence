@@ -42,13 +42,15 @@
 // comma-separated, an id alone due now, id+days coming back in that many days; an attempt is answered as the server answers
 // a first one: due again tomorrow), --moves (board moves made before the
 // clicks, from-to comma-separated, each by two clicks on its squares), --tablebase (the category POST /analysis/tablebase
-// answers with no reply move: the endgame trainer's attempt ends there, a draw is a defence held, task 53.2). The replaced answers are the minimum the game page reads at start (auth refresh, the
+// answers with no reply move: the endgame trainer's attempt ends there, a draw is a defence held, task 53.2), --people (a JSON
+// file of "what people play" answers keyed "band/speed" - all/all, 2/blitz, ...: the explorer's `people` follows the
+// request's filters, task 54.6; without it `people` is null, as on a server with no aggregate). The replaced answers are the minimum the game page reads at start (auth refresh, the
 // profile, my-active, the lobby lists), the mating course overview of /learn/mates, what the Big Course of /learn/course reads
 // (the steps done - the completed --done ids -, the topics with puzzles and the exam results, none passed), the club list and
 // catalogue (two clubs whose membership waits for the guardian, task 39.173), a club the player coaches (/clubs/7), the invite
 // page of a request that waits (/clubs/join/WAIT2345), the diagnostic exam's summary and a question of section F (/exam?test=F), the team league and no team of one's own, a Fischer setup of /chess960/new and one
 // bot reply of /bots/move (task 48.35), a simul board the player hosts and its simul (/correspondence/5, task 48.36); every other API call gets an empty object.
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {chromium} from '@playwright/test';
 
@@ -80,6 +82,7 @@ const {values: opt} = parseArgs({options: {
     reviews: {type: 'string', default: ''},
     moves: {type: 'string', default: ''},
     tablebase: {type: 'string', default: ''},
+    people: {type: 'string', default: ''},
 }});
 /** --done id[:score/total] and --started id: the rows of GET /learn/progress - completed (with the exam result if given) or begun. */
 const PROGRESS = [
@@ -187,6 +190,14 @@ const EXPLORER = {fen: 'rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQ
         uci, san, games, white_wins: Math.round(games * (0.38 - i * 0.01)), draws: Math.round(games * 0.3),
         black_wins: games - Math.round(games * (0.38 - i * 0.01)) - Math.round(games * 0.3), opening: {eco: 'B90', name}})),
     games: []};
+/** --people: the answers of "what people play" by filter (task 54.6), or none. */
+const PEOPLE = opt.people ? JSON.parse(readFileSync(opt.people, 'utf8')) : null;
+/** The explorer's `people` for a request body: its band and speed filters pick the answer. */
+function peopleFor(body) {
+    if (!PEOPLE) return null;
+    const request = body ? JSON.parse(body) : {};
+    return PEOPLE[`${request.people_bands?.[0] ?? 'all'}/${request.people_speeds?.[0] ?? 'all'}`] ?? null;
+}
 /** --hall: a club's page (GET /clubs/7, open --path /clubs/7) seen by a student: classmates and one hidden child. */
 const HALL_CLUB = {id: 7, name: 'Kyiv juniors', about: '', coach: 'Capa_endgame', students: 9, is_coach: false, listed: false,
     public: false, members: [...ARENA_NAMES.slice(0, 8), null], assignments: [], max_students: 60, max_items: 12};
@@ -442,7 +453,7 @@ await page.route('**/api/v1/**', (route) => {
             trainers: [], exams: {}},
         '/puzzles/training': {window: 10, pass: 8, themes: []},
         // Two personal records, so the trainers list shows its record line (task 48.31, step 7).
-        '/analysis/opening-explorer': EXPLORER, '/repertoires': {repertoires: []},
+        '/analysis/opening-explorer': {...EXPLORER, people: peopleFor(route.request().postData())}, '/repertoires': {repertoires: []},
         '/trainers/records': {records: {quiet_path: {best: 450, max_level: 3, attempts: 4}, calc_square: {best: 90, max_level: 1, attempts: 2}}},
         ...(opt.hall ? {'/profile/matchmaking/queue': QUEUE, '/tournaments': READY, '/arenas/current': {arena: HALL_ARENA},
             '/arenas/42': HALL_ARENA_DETAIL, '/watch/bot-games': BOT_GAMES,
