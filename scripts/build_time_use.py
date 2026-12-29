@@ -1,7 +1,8 @@
 """
 Builds src/services/bots/time_use.json: how people spend their clock, move by move, in the time controls of Lichess's
 quick pairing - counted from the Lichess open database (database.lichess.org, CC0 1.0): the head of one monthly dump of
-rated standard games, read as a stream (task 39.134). The bot thinking model (src/services/bots/think_time.py) samples
+rated standard games, read as a stream (task 39.134; a dropped connection is resumed with an HTTP Range request
+from the byte where it broke, so the hours-long passes of tasks 54.6 and 54.7 survive a network error). The bot thinking model (src/services/bots/think_time.py) samples
 from it.
 
 What it counts. Every move a player makes with their clock running (their second move on: Lichess starts a side's
@@ -34,6 +35,8 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import contextlib
+import http.client
 import json
 import math
 import multiprocessing
@@ -42,11 +45,13 @@ import random
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from compression import zstd
 from pathlib import Path
+from typing import Any
 
 DUMP_URL = "https://database.lichess.org/standard/lichess_db_standard_rated_{month}.pgn.zst"
 OUT = Path(__file__).resolve().parents[1] / "src" / "services" / "bots" / "time_use.json"
@@ -73,6 +78,11 @@ BATCH_BYTES = 8 << 20
 QUEUE_PER_WORKER = 2
 # The longest game length counted on its own, own moves; longer ones count in this last place.
 MAX_LENGTH = 150
+# A dump is read for hours (a 960 pass streams 160 months): a dropped connection is reopened from the byte where it
+# broke (an HTTP Range request). RESUME_TRIES reconnects in a row that bring no new byte end the run; the wait before
+# the n-th of them is n * RESUME_WAIT_S seconds, so a busy server is not hammered.
+RESUME_TRIES = 8
+RESUME_WAIT_S = 30.0
 # The shortest spent time a move is counted with, s: a premove still takes a moment.
 MIN_SPENT_S = 0.05
 GAME_START = b"\n\n[Event "
@@ -215,17 +225,48 @@ def count_batch(blob: bytes) -> Totals:
     return totals
 
 
-def batches(url: str, games: int) -> Iterator[bytes]:
-    """The dump's PGN text in batches cut at game starts, up to `games` games (a multi-frame zstd stream)."""
-    request = urllib.request.Request(url, headers={"User-Agent": "chess-time-research/0.1"})
+def _dump_bytes(url: str, opener: Callable[..., Any], sleep: Callable[[float], None]) -> Iterator[bytes]:
+    """The dump file's raw bytes in order. A dropped connection (a network error, a cut-off body, a 5xx or 429 answer)
+    is reopened with a Range request from the next byte, so the reader sees one unbroken stream; a server that answers
+    a Range request with the whole file again (status 200) stops the run, since the head would be counted twice."""
+    offset = 0
+    failures = 0
+    while True:
+        headers = {"User-Agent": "chess-time-research/0.1"}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+        try:
+            with opener(urllib.request.Request(url, headers=headers)) as response:
+                if offset and response.status != 206:
+                    raise RuntimeError(f"{url}: the server ignored Range at byte {offset} (status {response.status})")
+                while chunk := response.read(1 << 20):
+                    offset += len(chunk)
+                    failures = 0
+                    yield chunk
+                return
+        except urllib.error.HTTPError as exc:
+            if exc.code < 500 and exc.code != 429:
+                raise
+            error: Exception = exc
+        except (OSError, http.client.HTTPException) as exc:
+            error = exc
+        failures += 1
+        if failures > RESUME_TRIES:
+            raise error
+        print(f"\n{url}: {error!r} at byte {offset}; reconnect {failures} of {RESUME_TRIES}", file=sys.stderr)
+        sleep(RESUME_WAIT_S * failures)
+
+
+def batches(url: str, games: int, *, opener: Callable[..., Any] = urllib.request.urlopen,
+            sleep: Callable[[float], None] = time.sleep) -> Iterator[bytes]:
+    """The dump's PGN text in batches cut at game starts, up to `games` games (a multi-frame zstd stream). The bytes come
+    from `_dump_bytes`, which survives a dropped connection; `opener` and `sleep` are swapped in tests."""
     decoder = zstd.ZstdDecompressor()
     buffer = b""
     seen = 0
-    with urllib.request.urlopen(request) as response:
-        while seen < games:
-            chunk = response.read(1 << 20)
-            if not chunk:
-                break
+    with contextlib.closing(_dump_bytes(url, opener, sleep)) as stream:
+        for raw in stream:
+            chunk = raw
             while chunk:
                 buffer += decoder.decompress(chunk)
                 if decoder.eof:
@@ -238,6 +279,8 @@ def batches(url: str, games: int) -> Iterator[bytes]:
                     blob, buffer = buffer[:cut], buffer[cut:]
                     seen += blob.count(GAME_START) + 1
                     yield blob
+            if seen >= games:
+                break
     if buffer and seen < games:
         yield buffer
 
