@@ -31,6 +31,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ColumnElement, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -60,6 +61,9 @@ GUARDIAN = "guardian"
 CLUB_CONSENT_RESEND_S = 2 * 60
 CLUB_CONSENT_LETTERS_PER_DAY = 5
 DAY_S = 24 * 60 * 60
+# The unique index of users.email (src/models/user.py: unique=True, index=True): the database's last word on "one address,
+# one player" when two confirmations race (task 39.227).
+ADDRESS_KEY = "ix_users_email"
 
 
 def normalize(email: str) -> str:
@@ -190,7 +194,8 @@ async def _consume(db: AsyncSession, token: str, purpose: str) -> EmailToken:
 async def confirm_verification(db: AsyncSession, token: str) -> User:
     """
     Following the link from the e-mail: the address is written to the profile. An invalid, expired or already used
-    link -- refusal. If another player confirmed the address before the link was followed -- refusal email_taken.
+    link -- refusal. If another player confirmed the address before the link was followed -- refusal email_taken; so is
+    the second of two players confirming the same address at once, refused by the unique key (task 39.227).
     A new address that replaces a confirmed one is told to the old one (task 39.126, review of 39.116): an intruder who
     followed a link before the owner shut them out has moved the account to their own address, and the owner learns it
     there - the new address masked, no link, in the player's interface language.
@@ -201,14 +206,30 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
         raise ApiError(400, "email_link_invalid")
     if await _taken(db, row.email, user.id):
         raise ApiError(409, "email_taken")
-    previous = user.email
+    previous, player_id = user.email, user.id
     user.email = row.email
     if previous and normalize(previous) != row.email:
         await google_oauth.forget_identities(db, user.id)   # a change of the sign-in secrets (task 39.117)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        if not _breaks_address_key(exc):
+            raise
+        # Another player's confirmation of this address committed after the _taken check above: each confirmation
+        # holds only its own player's row, so the unique key is what decides (task 39.227). Rolled back, this link is
+        # not spent - following it again is answered the same way, like the _taken refusal above. The rollback expires
+        # the loaded rows, so nothing of them is read after it.
+        await db.rollback()
+        logging.getLogger(__name__).info("Address confirmation lost a race for the address: player %s", player_id)
+        raise ApiError(409, "email_taken") from exc
     if previous and normalize(previous) != row.email:
         await _tell_old_address(previous, user, "address_changed", address=masked(row.email))
     return user
+
+
+def _breaks_address_key(exc: IntegrityError) -> bool:
+    """Whether the refused write broke the unique key of users.email (ADDRESS_KEY), not some other constraint."""
+    return getattr(exc.orig.__cause__, "constraint_name", None) == ADDRESS_KEY if exc.orig else False
 
 
 async def remove_address(db: AsyncSession, user: User) -> None:
