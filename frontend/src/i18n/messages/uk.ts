@@ -2643,6 +2643,18 @@ export const uk: Messages = {
         inLibrary: 'у бібліотеці',
         withNotes: 'з поясненнями',
         libraryMarks: 'Ще партії в бібліотеці:',
+        people: 'Гравці Lichess',
+        peopleGames: plural({
+            one: '{count} рейтингова партія',
+            few: '{count} рейтингові партії',
+            many: '{count} рейтингових партій',
+            other: '{count} рейтингової партії',
+        }),
+        peopleSpeed: 'Швидкість',
+        peopleRating: 'Середній рейтинг',
+        peopleAll: 'Усі',
+        peopleNone: 'Із цими фільтрами в Lichess немає партій із цією позицією.',
+        peopleSource: 'Відкрита база Lichess, рейтингові партії',
     },
     tools: {
         title: 'Інструменти',

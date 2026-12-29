@@ -5,10 +5,14 @@
 // Route — src/api/analysis.py, computation — src/services/opening_explorer.py: statistics come from the position index
 // of played games (tables position_stats and position_games), the name — from the open openings table. Library examples
 // carry their marks (structure, themes — task 27.5); libraryMarks collects them for links to the library search.
+// "What people play" (task 54.6): when the server has the Lichess aggregate (PEOPLE_STATS_PATH,
+// src/services/people_stats_store.py), the answer carries `people` - moves of Lichess rated games, filtered by one rating
+// band and one speed (PeopleFilter); the band edges and speed names come in the answer, so the client keeps no copy.
 
 import {apiRequest} from './http';
 import {GAME_THEMES, STRUCTURES} from './library';
 import type {StructureCode} from './library';
+import type {RatingCategory} from './profile';
 
 type GameThemeCode = typeof GAME_THEMES[number];
 
@@ -72,6 +76,28 @@ export function libraryMarks(games: ExplorerGame[]): LibraryMarks {
     };
 }
 
+/** A move people played from the position in Lichess rated games (task 54.6), summed over the chosen band and speed. */
+export type PeopleMove = Omit<ExplorerMove, 'opening'>;
+
+/** What people play from the position (task 54.6). */
+export interface PeopleResult {
+    /** Upper edges of the rating bands (the mean rating of both players): [1600, 2000, 2400] - four bands. */
+    band_edges: number[];
+    /** Speed names the filter accepts, slowest last. */
+    speeds: RatingCategory[];
+    /** Games of all listed moves. */
+    games: number;
+    moves: PeopleMove[];
+}
+
+/** The "what people play" filter: one band (index into the bands of band_edges) and one speed; null - all. */
+export interface PeopleFilter {
+    band: number | null;
+    speed: RatingCategory | null;
+}
+
+export const ALL_PEOPLE: PeopleFilter = {band: null, speed: null};
+
 /** Explorer response for a position after the sent moves. */
 export interface ExplorerResult {
     fen: string;
@@ -79,11 +105,26 @@ export interface ExplorerResult {
     opening: ExplorerOpening | null;
     moves: ExplorerMove[];
     games: ExplorerGame[];
+    /** What people play; null - the server has no aggregate. */
+    people: PeopleResult | null;
 }
 
-/** Explorer for a position: moves — moves from the initial position in UCI. A server refusal — UiError with text by code. */
-export function exploreOpening(moves: string[]): Promise<ExplorerResult> {
-    return apiRequest<ExplorerResult>('/analysis/opening-explorer', {method: 'POST', body: JSON.stringify({moves})});
+/**
+ * Explorer for a position: moves — moves from the initial position in UCI, people — the "what people play" filter.
+ * A server refusal — UiError with text by code.
+ */
+export function exploreOpening(moves: string[], people: PeopleFilter = ALL_PEOPLE): Promise<ExplorerResult> {
+    const body: Record<string, unknown> = {moves};
+    if (people.band !== null) body.people_bands = [people.band];
+    if (people.speed !== null) body.people_speeds = [people.speed];
+    return apiRequest<ExplorerResult>('/analysis/opening-explorer', {method: 'POST', body: JSON.stringify(body)});
+}
+
+/** The rating range of band `index` from the upper edges: "<1600", "1600–1999", "2400+". */
+export function bandLabel(edges: number[], index: number): string {
+    if (index === 0) return `<${edges[0]}`;
+    if (index >= edges.length) return `${edges[edges.length - 1]}+`;
+    return `${edges[index - 1]}–${edges[index] - 1}`;
 }
 
 /** Shares of White wins, draws and Black wins in percent (the sum is 100: draws get the rounding remainder). */
