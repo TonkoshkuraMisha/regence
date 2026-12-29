@@ -406,6 +406,10 @@ For each section: what it does → files → where the data comes from → how i
   the removal are one transaction under WATCH, so a casual challenge published meanwhile is never taken, and the
   player's tabs get `challenge_withdrawn` with its terms: a tab searching on them ends the search instead of waiting for
   an opponent (task 39.189).
+  A game is evaluated once: the mark `games.telemetry_evaluated_at` is claimed in the evaluation's own commit (task
+  39.212 d). An evaluation that failed after the game (a deadlock, a lost connection) leaves the game unmarked; the hourly
+  task `evaluate_missed_telemetry` (`anticheat.evaluate_missed`, task 39.230) evaluates such rated games finished 10
+  minutes to 7 days ago, skipping any with a telemetry summary (evaluated before the mark existed).
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).

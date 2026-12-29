@@ -1,5 +1,7 @@
 # --- FILE: tests/test_anticheat.py ---
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy import select
 
@@ -7,6 +9,7 @@ from src.models.game import Game, GameStatus
 from src.models.moderation import Report
 from src.models.move import Move
 from src.models.user import User
+from src.services import anticheat
 from src.services.anticheat import evaluate_game_telemetry
 from src.services.game_state import state_manager
 from tests.state_setup import add_move_row
@@ -370,3 +373,121 @@ async def test_rotating_accounts_reach_a_moderator_at_the_total(db_session, monk
     review = (await db_session.execute(select(Report).where(Report.target_id == player.id,
                                                             Report.kind == "cheat_review"))).scalar_one()
     assert review.context == "same_ip_engine_total:32:8"
+
+
+# --- The retry sweep (task 39.230) -----------------------------------------------------------------------------------
+
+SWEEP_NOW = datetime(2026, 12, 29, 12, 0, tzinfo=UTC)
+
+
+async def _trust(db_session, user_id: int) -> int:
+    """The player's trust factor read afresh: the sweep detaches the session's objects after each game."""
+    return await db_session.scalar(select(User.trust_factor).where(User.id == user_id))
+
+
+async def _marked(db_session, game_id: int) -> bool:
+    """Whether the game carries the evaluation mark and its summary, read afresh."""
+    row = (await db_session.execute(select(Game.telemetry_evaluated_at, Game.telemetry_summary)
+                                    .where(Game.id == game_id))).one()
+    return row[0] is not None and row[1] is not None
+
+
+async def _robotic_game(db_session, prefix: str, *, finished_ago: timedelta = timedelta(hours=1), is_rated: bool = True,
+                        status: GameStatus = GameStatus.COMPLETED, simulation: bool = False, summary: dict | None = None,
+                        marked: bool = False, moves: bool = True) -> tuple[User, Game]:
+    """A finished game whose white side plays an even, blurred engine rhythm (a penalty), left unevaluated: the state a
+    failed follow-up leaves (no mark, no summary) unless the keywords say otherwise."""
+    cheater = User(username=f"{prefix}_cheater", hashed_password="pw", trust_factor=100)
+    victim = User(username=f"{prefix}_victim", hashed_password="pw", trust_factor=100)
+    db_session.add_all([cheater, victim])
+    await db_session.commit()
+    game = Game(white_player_id=cheater.id, black_player_id=victim.id, status=status, is_rated=is_rated,
+                result="1-0" if status == GameStatus.COMPLETED else None,
+                is_simulation=simulation, finished_at=SWEEP_NOW - finished_ago,
+                telemetry_evaluated_at=SWEEP_NOW - finished_ago if marked else None)
+    if summary is not None:
+        game.telemetry_summary = summary
+    db_session.add(game)
+    await db_session.commit()
+    if moves:
+        db_session.add_all([Move(game_id=game.id, player_id=cheater.id if n % 2 else victim.id, move_number=n,
+                                 notation="g1f3", san="Nf3", time_taken_ms=4500, window_blurred_before_move=True,
+                                 is_premove=False, network_lag_ms=10) for n in range(1, 16)])
+        await db_session.commit()
+    return cheater, game
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_evaluates_a_rated_game_whose_follow_up_failed_and_only_once(db_session):
+    """Task 39.229/39.230: a failed evaluation (a deadlock, a lost connection) left the game unmarked and nothing came
+    back to it - the penalty was lost. The hourly sweep evaluates it; its second run finds the mark and penalises nobody."""
+    cheater, game = await _robotic_game(db_session, "sweep_once")
+    cheater_id, game_id = cheater.id, game.id
+
+    assert await anticheat.evaluate_missed(db_session, now=SWEEP_NOW) == (1, 0)
+    penalised = await _trust(db_session, cheater_id)
+    assert penalised < 100 and await _marked(db_session, game_id)
+
+    assert await anticheat.evaluate_missed(db_session, now=SWEEP_NOW) == (0, 0)
+    assert await _trust(db_session, cheater_id) == penalised
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("case", "options"), [
+    ("unrated: the follow-up does not evaluate it either", {"is_rated": False}),
+    ("aborted", {"status": GameStatus.ABORTED}),
+    ("a simulation", {"simulation": True}),
+    ("evaluated before the mark existed: its summary is there", {"summary": {"white": {"moves": 8}}}),
+    ("already marked", {"marked": True}),
+    ("no moves", {"moves": False}),
+    ("inside the grace: the follow-up's turn", {"finished_ago": anticheat.RETRY_GRACE - timedelta(seconds=1)}),
+    ("past the window", {"finished_ago": anticheat.RETRY_WINDOW + timedelta(seconds=1)}),
+])
+async def test_the_sweep_leaves_games_the_evaluation_is_not_owed(db_session, case, options):
+    """Only a rated, completed, real game with moves, no mark and no summary, finished between RETRY_GRACE and
+    RETRY_WINDOW ago is evaluated again; a game evaluated before 28.12 (no mark yet, but a summary) is never penalised
+    twice."""
+    cheater, _ = await _robotic_game(db_session, "sweep_skip", **options)
+    cheater_id = cheater.id
+
+    assert await anticheat.evaluate_missed(db_session, now=SWEEP_NOW) == (0, 0), case
+    assert await _trust(db_session, cheater_id) == 100, case
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finished_ago", [anticheat.RETRY_GRACE + timedelta(seconds=1),
+                                          anticheat.RETRY_WINDOW - timedelta(seconds=1)])
+async def test_the_sweep_takes_a_game_just_inside_its_window(db_session, finished_ago):
+    """The edges of the window by an injected clock: a second past the grace and a second before the window ends."""
+    cheater, _ = await _robotic_game(db_session, "sweep_edge", finished_ago=finished_ago)
+    cheater_id = cheater.id
+
+    assert await anticheat.evaluate_missed(db_session, now=SWEEP_NOW) == (1, 0)
+    assert await _trust(db_session, cheater_id) < 100
+
+
+@pytest.mark.asyncio
+async def test_one_failed_game_does_not_stop_the_sweep(db_session, monkeypatch):
+    """A failure of one game is logged and counted; the next game is still evaluated, and the failed one stays unmarked
+    for the next run."""
+    _, first = await _robotic_game(db_session, "sweep_fail_a", finished_ago=timedelta(hours=2))
+    second_cheater, second = await _robotic_game(db_session, "sweep_fail_b")
+    first_id, second_cheater_id = first.id, second_cheater.id   # the sweep detaches the loaded rows: read ids first
+    real = anticheat.evaluate_game_telemetry
+
+    async def failing_first(db, game_id, force=False):
+        if game_id == first_id:
+            raise ConnectionError("lost")
+        return await real(db, game_id, force)
+
+    monkeypatch.setattr(anticheat, "evaluate_game_telemetry", failing_first)
+    assert await anticheat.evaluate_missed(db_session, now=SWEEP_NOW) == (1, 1)
+    assert await _trust(db_session, second_cheater_id) < 100 and not await _marked(db_session, first_id)
+
+
+def test_the_sweep_is_scheduled_hourly_on_the_analysis_queue():
+    from src.worker.celery_app import ACKS_LATE_TASKS, celery_app
+
+    assert "evaluate_missed_telemetry" in {entry["task"] for entry in celery_app.conf.beat_schedule.values()}
+    assert celery_app.conf.task_routes["evaluate_missed_telemetry"] == {"queue": "analysis"}
+    assert "evaluate_missed_telemetry" in ACKS_LATE_TASKS
