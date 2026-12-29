@@ -65,3 +65,16 @@ describe('captureRenderError', () => {
         expect(captureException).toHaveBeenCalledWith(error, {contexts: {react: {componentStack: 'in Page'}}});
     });
 });
+
+describe('the Sentry chunk', () => {
+    it('names the parts it uses instead of loading the whole library (task 45.21)', async () => {
+        // A dynamic import of '@sentry/react' keeps its whole namespace: Session Replay and the feedback widget came
+        // along in the chunk (155 KB gzip instead of 56). The chunk is services/sentryLib.ts with named re-exports.
+        const loader = (await import('../sentry.ts?raw')).default;
+        const lib = (await import('../sentryLib.ts?raw')).default;
+        expect(loader).not.toMatch(/import\(\s*['"]@sentry\//);
+        expect(loader).toMatch(/import\('\.\/sentryLib'\)/);
+        expect(lib).not.toMatch(/export\s*\*/);
+        expect(lib).toMatch(/export\s*\{[^}]+\}\s*from\s*'@sentry\/react'/);
+    });
+});

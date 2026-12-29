@@ -11,11 +11,12 @@
 // masked, the user only as an id, no cookies or auth headers.
 
 // The Sentry library is a separate chunk loaded only when a DSN is set (task 36.6: it was a third of the first bundle on
-// every page, even in builds without Sentry). Render errors caught before it arrives wait in a short queue.
+// every page, even in builds without Sentry). The chunk is services/sentryLib.ts, which names the parts used, so the
+// unused ones are left out of it (task 45.21). Render errors caught before it arrives wait in a short queue.
 
 import {scrubEvent, scrubValue} from './sentryScrub';
 
-type SentryModule = typeof import('@sentry/react');
+type SentryModule = typeof import('./sentryLib');
 
 /** Share of requests traced: in development — all, in production — one tenth (at first, later tuned to load). */
 const TRACES_SAMPLE_RATE_PROD = 0.1;
@@ -40,7 +41,7 @@ function send(module: SentryModule, error: Error, componentStack: string): void 
  */
 export function initSentry(dsn: string | undefined = import.meta.env.VITE_SENTRY_DSN): { started: boolean; ready: Promise<void> } {
     if (!sentryEnabled(dsn)) return {started: false, ready: Promise.resolve()};
-    const ready = import('@sentry/react').then((module) => {
+    const ready = import('./sentryLib').then((module) => {
         module.init({
             dsn,
             environment: import.meta.env.MODE,
