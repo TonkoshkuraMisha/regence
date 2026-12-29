@@ -66,3 +66,47 @@ async def test_explorer_is_closed_during_a_game_with_a_person(client, test_user_
     )
     response = client.post(API, json={"moves": []}, headers={"Authorization": f"Bearer {token_user_1}"})
     assert response.status_code == 409 and response.json()["detail"]["code"] == "engine_locked_in_game"
+
+
+@pytest.fixture
+def people_file(tmp_path, monkeypatch):
+    """A tiny "what people play" aggregate named by PEOPLE_STATS_PATH (task 54.6): three e4 games, one d4 game."""
+    from src.core.config import settings
+    from src.services import people_stats, people_stats_store
+    from src.services.people_stats import GameCell
+
+    counts: dict[int, int] = {}
+    for sans, cell in [(["e4", "e5"], GameCell(0, 1, 0)), (["e4", "c5"], GameCell(3, 3, 2)),
+                       (["e4", "e5"], GameCell(1, 1, 1)), (["d4"], GameCell(2, 0, 0))]:
+        people_stats.count_game(sans, cell, counts, {})
+    run = tmp_path / "run.run"
+    people_stats_store.write_run(counts, run)
+    people_stats_store.merge_runs([run], tmp_path / "people.bin")
+    monkeypatch.setattr(settings, "PEOPLE_STATS_PATH", str(tmp_path / "people.bin"))
+    people_stats_store.reset_people_stats()
+    yield
+    people_stats_store.reset_people_stats()
+
+
+async def test_without_the_aggregate_people_is_null(client, indexed):
+    assert client.post(API, json={"moves": []}).json()["people"] is None
+
+
+async def test_what_people_play_comes_with_the_moves_and_follows_the_filters(client, indexed, people_file):
+    body = client.post(API, json={"moves": ["e2e4"]}).json()
+    assert body["people"] == {"band_edges": [1600, 2000, 2400], "speeds": ["bullet", "blitz", "rapid", "classical"],
+                              "games": 3, "moves": [
+        {"uci": "e7e5", "san": "e5", "games": 2, "white_wins": 1, "draws": 1, "black_wins": 0},
+        {"uci": "c7c5", "san": "c5", "games": 1, "white_wins": 0, "draws": 0, "black_wins": 1},
+    ]}
+    start = client.post(API, json={"moves": []}).json()["people"]
+    assert [(m["san"], m["games"]) for m in start["moves"]] == [("e4", 3), ("d4", 1)]
+    blitz = client.post(API, json={"moves": ["e2e4"], "people_speeds": ["blitz"]}).json()["people"]
+    assert [(m["san"], m["games"]) for m in blitz["moves"]] == [("e5", 2)]
+    strong = client.post(API, json={"moves": ["e2e4"], "people_bands": [3]}).json()["people"]
+    assert [(m["san"], m["games"]) for m in strong["moves"]] == [("c5", 1)]
+
+
+async def test_an_unknown_speed_or_band_is_refused(client, people_file):
+    assert client.post(API, json={"moves": [], "people_speeds": ["hyperbullet"]}).status_code == 422
+    assert client.post(API, json={"moves": [], "people_bands": [4]}).status_code == 422

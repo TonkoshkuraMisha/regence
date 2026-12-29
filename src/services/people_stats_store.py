@@ -5,9 +5,12 @@ whenever they reach a size, and the runs are merged at the end: equal cells are 
 fewer than `min_games` games is dropped only then. Dropping rare moves earlier (per month or per run) would lose moves
 that are rare in each part and frequent in all (docs/RESEARCH.md, "What people play: one month measured").
 
-The merged file is the aggregate itself: records sorted by position, so a later reader can find a position's moves by
-binary search, as src/services/eval_store.py does for evaluations. Nothing here touches the database or the network;
-the caller (scripts/measure_people_stats.py --build) chooses the files and runs it at the lowest priority.
+The merged file is the aggregate itself: records sorted by position, and PeopleStatsFile finds a position's moves by
+binary search over a read-only mmap, as src/services/eval_store.py does for evaluations. The setting PEOPLE_STATS_PATH
+names the file the site reads (empty - off; get_people_stats, reopened when a rebuild replaces it,
+src/services/mapped_file.py); the opening explorer shows it (src/services/opening_explorer.py). Nothing here touches the
+database or the network; the builder (scripts/measure_people_stats.py --build) chooses the files and runs it at the
+lowest priority.
 
 Disk: a merge of more than MAX_FAN_IN runs holds the intermediate runs beside the given ones, about twice the run bytes
 plus the output at its peak; an interrupted build leaves its run-*.run and merge-*.run files in the scratch directory.
@@ -19,12 +22,19 @@ A record (RECORD, little-endian): the position key (8 bytes), the move, band and
 from __future__ import annotations
 
 import heapq
+import mmap
 import struct
-from collections.abc import Iterable, Iterator, Mapping
+import time
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+import chess
+import chess.polyglot
+
+from src.core.config import settings
 from src.services import people_stats
+from src.services.mapped_file import ReopeningFile
 
 RECORD = struct.Struct("<QI3I")
 # Records read from a run at a time: 64 thousand records are 1.5 MB per open run.
@@ -156,3 +166,106 @@ def merge_runs(paths: list[Path], out: Path, min_games: int = 1, scratch: Path |
         for path in paths:
             path.unlink()
     return MergeStats(positions=positions, edges=edges, cells=cells, bytes=out.stat().st_size)
+
+
+@dataclass(frozen=True, slots=True)
+class PeopleMove:
+    """One move people played from a position, summed over the chosen rating bands and speeds."""
+
+    move: chess.Move
+    white_wins: int
+    draws: int
+    black_wins: int
+
+    @property
+    def games(self) -> int:
+        """Games the move was played in."""
+        return self.white_wins + self.draws + self.black_wins
+
+
+def _move_of(code: int) -> chess.Move:
+    """The move of people_stats' 15-bit move code (from square, to square, promotion piece)."""
+    return chess.Move(code & 63, code >> 6 & 63, (code >> 12) or None)
+
+
+class PeopleStatsFile:
+    """A merged aggregate opened for lookups (read-only mmap; safe to share between threads)."""
+
+    def __init__(self, path: Path):
+        """Opens and maps the file; raises ValueError when its size is not a whole number of records."""
+        self._file = path.open("rb")
+        size = path.stat().st_size
+        if size % RECORD.size:
+            self._file.close()
+            raise ValueError(f"people statistics {path}: {size} bytes is not a whole number of records")
+        self.count = size // RECORD.size
+        try:
+            # An empty aggregate (every move pruned) cannot be mapped: an empty buffer, it simply answers nothing.
+            self._map: mmap.mmap | bytes = mmap.mmap(self._file.fileno(), 0, access=mmap.ACCESS_READ) if size else b""
+        except (OSError, ValueError):
+            self._file.close()
+            raise
+
+    def close(self) -> None:
+        """Unmaps and closes the file."""
+        if isinstance(self._map, mmap.mmap):
+            self._map.close()
+        self._file.close()
+
+    def _position_at(self, index: int) -> int:
+        position: int = struct.unpack_from("<Q", self._map, index * RECORD.size)[0]
+        return position
+
+    def _first(self, position: int) -> int:
+        """The index of the first record of this position or after it (binary search)."""
+        low, high = 0, self.count
+        while low < high:
+            middle = (low + high) // 2
+            if self._position_at(middle) < position:
+                low = middle + 1
+            else:
+                high = middle
+        return low
+
+    def moves(self, board: chess.Board, bands: Collection[int] | None = None,
+              speeds: Collection[int] | None = None) -> list[PeopleMove]:
+        """
+        The moves people played from this position, most played first, summed over `bands` and `speeds` (indexes of
+        people_stats.BAND_EDGES' bands and people_stats.SPEEDS; None - all). A stored move that is not legal here is a
+        key collision with another position and is left out.
+        """
+        position = chess.polyglot.zobrist_hash(board)
+        totals: dict[int, list[int]] = {}
+        index = self._first(position)
+        while index < self.count and self._position_at(index) == position:
+            _, low, white, draws, black = RECORD.unpack_from(self._map, index * RECORD.size)
+            index += 1
+            code, band, speed = low >> 4 & 0x7FFF, low >> 2 & 3, low & 3
+            if (bands is not None and band not in bands) or (speeds is not None and speed not in speeds):
+                continue
+            total = totals.setdefault(code, [0, 0, 0])
+            total[0] += white
+            total[1] += draws
+            total[2] += black
+        found = [PeopleMove(_move_of(code), *total) for code, total in totals.items()]
+        legal = [move for move in found if move.move in board.legal_moves]
+        return sorted(legal, key=lambda move: (-move.games, move.move.uci()))
+
+
+# How often a process looks whether the file was replaced by a rebuild: at most this many seconds after the rename the
+# new file answers, without a restart (the same rule as the evaluation base, src/services/mapped_file.py).
+PEOPLE_STATS_RECHECK_S = 60.0
+
+_clock = time.monotonic  # tests move it past PEOPLE_STATS_RECHECK_S
+_files: ReopeningFile[PeopleStatsFile] = ReopeningFile(
+    "People statistics", PeopleStatsFile, PeopleStatsFile.close, PEOPLE_STATS_RECHECK_S, lambda: _clock())
+
+
+def get_people_stats() -> PeopleStatsFile | None:
+    """The aggregate PEOPLE_STATS_PATH names; None when the setting is empty or the file cannot be opened (logged)."""
+    return _files.get(settings.PEOPLE_STATS_PATH)
+
+
+def reset_people_stats() -> None:
+    """Closes the opened aggregate (tests and a changed setting)."""
+    _files.reset()

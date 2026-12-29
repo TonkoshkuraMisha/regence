@@ -16,14 +16,13 @@
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
-import {botGameOdds, type OddsChoice} from './chessboard/odds';
+import type {OddsChoice} from './chessboard/odds';
 import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {setGameInProgress} from '../services/releaseCheck';
 import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {isChess960, newRules, rulesForFen} from './chessboard/rules';
 import type {GameVariant} from './chessboard/VariantPicker';
-import {chess960Call, newSetupPath} from '../services/chess960';
 import type {BoardRules} from './chessboard/rules';
 import type {Square} from 'chess.js';
 import {ListOrdered, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
@@ -62,7 +61,7 @@ import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     boardAxes, calculateMaterialBalance, colorLetter, customStartFen, FILES,
     finishedPositionResult, getDefaultBoardSize, getMaxViewportBoardSize, isDarkSquare, isPromotionMove,
-    MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS, STANDARD_START_FEN,
+    MAX_BOARD_SIZE, MIN_BOARD_SIZE, moveTargets, otherColor, pairHalfMoves, RANKS,
     NARROW_SIDE_COLUMN_QUERY, takeBackPosition, tryMove, turnColor, validateFen, WIDE_LAYOUT_QUERY, winFor,
 } from './chessboard/boardUtils';
 import type {ColorPref, PromotionPiece} from './chessboard/boardUtils';
@@ -98,7 +97,6 @@ import {useOwnLobbyChallenge} from './chessboard/hooks/useOwnLobbyChallenge';
 import {NOT_NOW, useRouteIntent} from './chessboard/hooks/useRouteIntent';
 import {usePieceDrag, type PieceDrag} from './chessboard/hooks/usePieceDrag';
 import {useLiveGameQuestion} from './chessboard/hooks/useLiveGameQuestion';
-import {nextOpponent, opponentPool, recommendationLabel} from './chessboard/nextOpponent';
 import {squareMarks} from './chessboard/squareMarks';
 import {mayMoveNow, mayPickUp, squareClickAction} from './chessboard/squareClick';
 import {shownPosition} from './chessboard/viewNavigation';
@@ -129,13 +127,12 @@ import {OwnChallengeCard} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
 import {BotsChooser, type BotsView} from './chessboard/BotsChooser';
-import type {LadderStart} from '../services/ladder';
 import {ladderApi} from '../services/ladder';
-import {ladderOutcomeMessage, switchSidesAllowed} from './chessboard/hooks/useBotGame';
+import {switchSidesAllowed} from './chessboard/hooks/useBotGame';
 import {botGameOverStatus, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
-import {archetypeOpponent, isArchetypeId} from '../config/archetypes';
+import {archetypeOpponent} from '../config/archetypes';
 import type {CustomOpponent} from '../config/archetypes';
 import {LobbyPanel} from './chessboard/LobbyPanel';
 import {AppearancePickerDropdown} from './chessboard/AppearancePickerDropdown';
@@ -143,6 +140,7 @@ import {ConnectionBadge} from './chessboard/ConnectionBadge';
 import {fetchBotCatalog} from '../services/botCatalog';
 import {useMainBoardSide} from './chessboard/hooks/useMainBoardSide';
 import {BoardResizeCorner} from './chessboard/BoardResizeCorner';
+import {useBotGameStarts} from './chessboard/hooks/useBotGameStarts';
 import {useBotDirectory} from './chessboard/hooks/useBotDirectory';
 import {getToken} from '../services/authToken';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
@@ -844,29 +842,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
         playAudio('move');
     };
 
-    // Result of a bot game: the next opponent by result and strength (measured, if available).
-    const recommendedOpponent = activeBot && gameOverResult && !isRatedBotGame
-        ? nextOpponent(
-            opponentPool(measuredBotRatings, botCatalog?.archetypes ?? []),
-            activeBot === 'custom' ? (customArchetypeId() ?? 'custom') : activeBot,
-            botProfileFor(activeBot).rating, gameOverResult, myColor,
-        )
-        : null;
-    const recommendation = recommendedOpponent
-        ? recommendationLabel(recommendedOpponent, (id) => t(`archetypes.${id}.name`))
-        : null;
-    const handlePlayRecommended = () => {
-        if (!recommendedOpponent) return;
-        if (recommendedOpponent.kind === 'historical') {
-            startHistoricalBotGame(recommendedOpponent.id as HistoricalBotId, 'random', null);
-            return;
-        }
-        const archetype = botCatalog?.archetypes.find((a) => a.id === recommendedOpponent.id);
-        if (archetype) {
-            startCustomBotGame(archetypeOpponent(archetype.id, archetype.config), 'random', null);
-        }
-    };
-
     const handleCoachAdvice = () => {
         void coach.requestHint(game.fen());
     };
@@ -957,10 +932,16 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // a message draft, the auxiliary board and settings are not reset when switching.
     const sideTabs = availableSideTabs(boardSituation);
     const gameRunning = Boolean(spectatingGameId) || (liveOpponentGame && !gameOverResult) || (correspondencePlayer && !correspondenceOver);
-    // The same, read by an answer that arrives later (the Fischer setup request); and whether that request is on its way.
-    const gameRunningNow = useRef(false);
-    gameRunningNow.current = Boolean(gameRunning);
-    const fischerSetupPending = useRef(false);
+    // How a bot game starts: the "New game" window, the free board's position, a ladder pairing, the recommended next
+    // opponent (hooks/useBotGameStarts.ts).
+    const {
+        isSandbox, canStartFromPosition, handleStartBotGame, handleStartCustomGame, handleLadderStart, recommendation,
+        handlePlayRecommended,
+    } = useBotGameStarts({
+        game, gameOnBoard, gameRunning: Boolean(gameRunning), activeBot, gameOverResult, myColor, isRatedBotGame, botCatalog,
+        measuredBotRatings, botVariant, botSetupNumber, oddsChoice, startFromPosition, startHistoricalBotGame,
+        startCustomBotGame, customArchetypeId, botProfileFor, setActiveOdds, setDrawOfferStatus,
+    });
     // The arena around the player's own arena game (hooks/useArenaGameView.ts): the tournament panel instead of the hall,
     // the places on the player bars, and whether this game's end takes the player back to the arena by itself.
     const arenaView = useArenaGameView({arenaId, gameId, finished: Boolean(gameOverResult), spectating: Boolean(spectatingGameId)});
@@ -1039,54 +1020,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
         history.slice(0, activeMoveIndex + 1));
 
     const movePairs = pairHalfMoves(history, startFen);
-
-    // A free board with a position different from the starting one and not final: one can play a bot from it.
-    const isSandbox = !gameOnBoard;
-    const sandboxFen = game.fen();
-    const canStartFromPosition = isSandbox && sandboxFen !== STANDARD_START_FEN && !game.isGameOver();
-
-    // The position a bot game starts from: the free board's own one when the player chose it, else the ordinary setup (null).
-    const botStartFen = canStartFromPosition && startFromPosition ? sandboxFen : null;
-
-    const handleStartBotGame = (botId: HistoricalBotId, colorPref: ColorPref) => {
-        if (botVariant === 'chess960') {
-            // A Fischer game: the server draws the setup (GET /chess960/new, X-FEN); the board keeps it in Shredder-FEN, which
-            // the bot routes read as a Fischer position. No odds and no custom position: the setup is the start.
-            // One setup request at a time; an answer that comes after another game began (a match found meanwhile) is
-            // dropped rather than replacing that game (review of task 48.35).
-            if (fischerSetupPending.current) return;
-            fischerSetupPending.current = true;
-            setActiveOdds(null);
-            chess960Call(newSetupPath(botSetupNumber))
-                .then((setup) => {
-                    if (!gameRunningNow.current) startHistoricalBotGame(botId, colorPref, newRules(true, setup.fen).fen());
-                })
-                .catch(showFailure())
-                .finally(() => { fischerSetupPending.current = false; });
-            return;
-        }
-        const odds = botGameOdds(oddsChoice, botStartFen !== null);
-        setActiveOdds(odds);
-        startHistoricalBotGame(botId, colorPref, botStartFen, odds ? {odds} : {});
-    };
-
-    const handleStartCustomGame = (opponent: CustomOpponent, colorPref: ColorPref) => {
-        setActiveOdds(null);
-        startCustomBotGame(opponent, colorPref, botStartFen);
-    };
-
-    // A ladder game is always from the ordinary setup and against an opponent chosen by the server.
-    const handleLadderStart = ({opponent, color, forfeited, session_id}: LadderStart) => {
-        // The game's session id goes with it (task 39.158): "Cancel" names the game, so it never cancels another tab's.
-        const options = {ladder: true, ladderSessionId: session_id ?? null};
-        if (opponent.kind === 'historical' && opponent.bot_id) {
-            startHistoricalBotGame(opponent.bot_id as HistoricalBotId, color, null, options);
-        } else if (opponent.config && isArchetypeId(opponent.id)) {
-            // A ladder opponent is an archetype: the name and description in the player's language, in the archive by the archetype key.
-            startCustomBotGame(archetypeOpponent(opponent.id, opponent.config), color, null, options);
-        }
-        if (forfeited) setDrawOfferStatus(status('ladder.forfeited', {message: ladderOutcomeMessage(forfeited)}));
-    };
 
     // Tournament game (task 15.3): the hall's time control is set to the tournament one, and the game starts when it is applied:
     // that way the time increments of the player and the bot match the tournament's, and the server will accept saving.

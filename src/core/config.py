@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.19.98"
+    VERSION: str = "0.19.99"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -155,6 +155,10 @@ class Settings(BaseSettings):
     # The open evaluation base (task 54.3, src/services/eval_store.py): the path of the file scripts/build_eval_store.py
     # builds from the open lichess evaluation dump. Empty - off: the mentor asks the engine for every position.
     EVAL_STORE_PATH: str = ""
+    # The "what people play" aggregate of Lichess games the opening explorer shows (task 54.6, a file built by
+    # scripts/measure_people_stats.py --build; src/services/people_stats_store.py). Empty - off, the explorer shows only
+    # the site's own games. Reopened within a minute when a rebuild is renamed over it.
+    PEOPLE_STATS_PATH: str = ""
     # The monthly refresh of the Lichess dumps (task 54.8, src/services/data_refresh.py, the data-refresh service): where
     # the dumps come from, where they are downloaded (and the state file kept), where the evaluation base is rebuilt
     # (the file EVAL_STORE_PATH names, seen from that service), which sources are refreshed, how often the checksum list

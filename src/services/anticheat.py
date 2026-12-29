@@ -18,7 +18,11 @@ request goes to the moderators' queue (src/services/moderation.py). The is_cheat
 moderator marks a player (owner decision 7.5, task 35.5 - timing and focus signals can be forged, a false mark would
 close arenas and leaderboards to an honest player). A game
 is evaluated once (games.telemetry_evaluated_at, set by the evaluation's own commit: a failed evaluation leaves the game
-unmarked, a committed one keeps the mark - task 39.212 d). The game's row and the players' rows (in the order of their
+unmarked, a committed one keeps the mark - task 39.212 d). Nothing evaluates a game again by itself: the only caller,
+game_state._after_finish, runs it once and logs a failure, so a failed evaluation's penalty is lost (cold audit 29.12,
+task 39.229; a pass over unmarked finished games is task 39.230). Calling evaluate_game_telemetry
+again still evaluates an unmarked game once.
+The game's row and the players' rows (in the order of their
 ids) are locked after every Redis read of the evaluation. Engine requests
 from the player's address during a
 game are a signal, never a penalty: they are counted per requesting account, the game's telemetry_summary keeps the total
@@ -225,7 +229,8 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     players = {game.white_player_id, game.black_player_id, *(move.player_id for move in all_moves)}
     requesters_of = {player_id: await engine_requesters_during_game(game_id, player_id) for player_id in players}
     # The mark and the penalties are one commit (task 39.212 d): any failure before it - an error in flagging, a cancelled
-    # task at shutdown, the commit itself - rolls the mark back with the rest, so the next evaluation applies it. The
+    # task at shutdown, the commit itself - rolls the mark back with the rest, so the game stays unmarked and a later call
+    # (none runs by itself yet - task 39.230) penalises it once. The
     # rollback is explicit: the caller (game_state._after_finish) goes on with the same session and commits the arena's
     # follow-up, which would otherwise commit the mark with half the penalties.
     try:

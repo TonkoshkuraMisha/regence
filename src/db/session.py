@@ -17,7 +17,7 @@ tells the API at start whether it runs as the owner of the tables instead of the
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 
 from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -52,30 +52,34 @@ def server_settings() -> dict[str, str]:
 # PostgreSQL's codes of a refusal by the session limits (task 43.6): lock_not_available (lock_timeout) and query_canceled
 # (statement_timeout). They mean "busy right now", not a broken request.
 BUSY_SQLSTATES = frozenset({"55P03", "57014"})
-# PostgreSQL's code of a statement refused to break a lock cycle (deadlock_detected).
-DEADLOCK_SQLSTATES = frozenset({"40P01"})
 
 
-def _sqlstate_in(exc: BaseException, codes: frozenset[str]) -> bool:
-    """Whether a database error carries one of these SQLSTATE codes, looking through the wrapped driver errors."""
+def _driver_errors(exc: BaseException) -> Iterator[BaseException]:
+    """The error and the driver errors it wraps (SQLAlchemy's orig, the adapter's __cause__), each once."""
     seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if (getattr(current, "sqlstate", None) or getattr(current, "pgcode", None)) in codes:
-            return True
+        yield current
         current = getattr(current, "orig", None) or current.__cause__
-    return False
+
+
+def _sqlstate_in(exc: BaseException, codes: frozenset[str]) -> bool:
+    """Whether a database error carries one of these SQLSTATE codes, looking through the wrapped driver errors."""
+    return any((getattr(e, "sqlstate", None) or getattr(e, "pgcode", None)) in codes for e in _driver_errors(exc))
+
+
+def db_key_broken(exc: BaseException, name: str) -> bool:
+    """
+    Whether a database error is PostgreSQL refusing a write by this unique key or index (asyncpg's constraint_name),
+    looking through the wrapped driver errors. False for any other constraint and for SQLite, whose errors name none.
+    """
+    return any(getattr(e, "constraint_name", None) == name for e in _driver_errors(exc))
 
 
 def db_busy(exc: BaseException) -> bool:
     """Whether a database error is a session limit's refusal (BUSY_SQLSTATES), looking through the wrapped driver errors."""
     return _sqlstate_in(exc, BUSY_SQLSTATES)
-
-
-def db_deadlock(exc: BaseException) -> bool:
-    """Whether PostgreSQL refused the statement to break a deadlock (DEADLOCK_SQLSTATES): rolled back, it may be retried."""
-    return _sqlstate_in(exc, DEADLOCK_SQLSTATES)
 
 
 # The engine - one per API process. pool_timeout - how long a request waits for a free connection (DB_POOL_TIMEOUT_S);

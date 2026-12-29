@@ -24,10 +24,10 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import optional_user
@@ -50,7 +50,7 @@ from src.schemas.analysis import (
     MoveCheckResponse,
     PositionAnalysisRequest,
 )
-from src.services import endgame_opponent, mate_finder, move_check, opening_explorer, tablebase
+from src.services import endgame_opponent, mate_finder, move_check, opening_explorer, people_stats, tablebase
 from src.services.analysis_service import (
     GameDataNotFoundError,
     GameNotFinishedError,
@@ -83,6 +83,17 @@ class FindMateRequest(BaseModel):
 class OpeningExplorerRequest(BaseModel):
     moves: list[str] = Field(default_factory=list, max_length=opening_explorer.MAX_MOVES,
                              description="Moves from the starting position in UCI")
+    # Filters of "what people play" (task 54.6): rating bands by index (people_stats.BAND_EDGES) and speeds; None - all.
+    people_bands: list[Annotated[int, Field(ge=0, le=len(people_stats.BAND_EDGES))]] | None = Field(
+        None, max_length=len(people_stats.BAND_EDGES) + 1)
+    people_speeds: list[str] | None = Field(None, max_length=len(people_stats.SPEEDS))
+
+    @field_validator("people_speeds")
+    @classmethod
+    def _known_speeds(cls, speeds: list[str] | None) -> list[str] | None:
+        if speeds is not None and any(speed not in people_stats.SPEEDS for speed in speeds):
+            raise ValueError("unknown speed")
+        return speeds
 
 # game_id -> [lock, number of requests waiting for or holding the lock]. The entry is deleted when
 # the counter drops to zero, so the dictionary does not grow with every game ever analysed.
@@ -217,7 +228,7 @@ async def explore_opening(request: OpeningExplorerRequest, db: AsyncSession = De
     This is help during a game - under the fair-play rule, like analysis.
     """
     try:
-        return await opening_explorer.explore(db, request.moves)
+        return await opening_explorer.explore(db, request.moves, request.people_bands, request.people_speeds)
     except DomainValueError as exc:
         raise exc.to_http(400) from exc
 

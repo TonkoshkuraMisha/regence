@@ -20,11 +20,16 @@ _WAITERS = text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = '
 
 async def another_waits_on_a_lock(pg) -> bool:
     """Whether another session of this database is queued on a lock within LOCK_WAIT_S; pg - the session factory."""
+    return await sessions_wait_on_a_lock(pg, 1)
+
+
+async def sessions_wait_on_a_lock(pg, count: int) -> bool:
+    """Whether at least count other sessions of this database are queued on a lock within LOCK_WAIT_S."""
     async with pg() as probe:
         for _ in range(int(LOCK_WAIT_S / LOCK_POLL_S)):
             waiting = await probe.scalar(_WAITERS)
             await probe.rollback()  # a fresh snapshot of pg_stat_activity next time
-            if waiting:
+            if waiting >= count:
                 return True
             await asyncio.sleep(LOCK_POLL_S)
     return False

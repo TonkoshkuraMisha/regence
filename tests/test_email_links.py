@@ -86,6 +86,25 @@ async def test_email_needs_password_and_cannot_be_taken_twice(
 
 
 
+async def test_no_letter_is_sent_while_the_session_holds_a_transaction(db_session, test_user_1, test_user_2, monkeypatch):
+    """Task 39.228: the notice to a taken address and the link to a free one both go out with the session's transaction
+    ended - with the broker down mailer.send talks SMTP directly, and a pool connection must not wait for it."""
+    from src.services import email_links
+
+    test_user_1.email = "alice@example.com"
+    await db_session.commit()
+    held: list[tuple[str, bool]] = []
+
+    async def watching(to, subject, body):
+        held.append((to, "token=" in body, db_session.in_transaction()))
+
+    monkeypatch.setattr(mailer, "send", watching)
+    await email_links.request_verification(db_session, test_user_2, "Alice@Example.com", "en")   # taken: the notice
+    await email_links.request_verification(db_session, test_user_2, "carol@example.com", "en")   # free: the link
+    # (address, a link in the letter, a transaction open): the notice carries no link, the free address gets one
+    assert held == [("alice@example.com", False, False), ("carol@example.com", True, False)]
+
+
 async def test_an_address_that_bounced_for_good_is_refused(client, db_session, test_user_1, token_user_1, outbox):
     """Task 41.1: the provider reported the address as undeliverable - the player is told instead of waiting."""
     await with_password(db_session, test_user_1)
