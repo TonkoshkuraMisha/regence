@@ -1875,6 +1875,41 @@ What it shows:
 - A month counted in memory unsampled is ≈10 million cells, about 1 GB, so it fits on its own. Merging all the months
   still needs the disk-based count of 54.6, because moves seen a few times in each month add up to frequent ones.
 
+### Both whole counts done (tasks 54.6 and 54.7, 29.12.2026)
+
+Both counts ran on the development machine with `--build`, 6 worker processes and `--min-games 5`. The run files were
+deleted after the merges.
+
+| | Standard, November 2026 (54.6) | Chess960, all months 2013-08..2026-11 (54.7) |
+|---|---:|---:|
+| Games counted | 93,907,669 | 29,167,924 |
+| Games skipped (BOT accounts, abandoned, no clock) | 1,238,724 (1.3%) | 544,471 (1.8%) |
+| Counting | 41,846 s (11.6 h), 508 runs | 25,666 s (7.1 h), 197 runs |
+| Run files at their peak | 49.4 GB (≈526 bytes a game) | 19.3 GB |
+| Merge | 4,908 s (82 min) | 2,525 s (42 min) |
+| Positions / moves / cells kept at ≥ 5 | 13.1 M / 23.4 M / 115.4 M | 2.80 M / 5.67 M / 25.0 M |
+| File | 2.77 GB | 0.60 GB |
+
+Both files are bigger than the linear estimates above: 1.7 GB for the month and at most 300 MB for chess960. The tail
+of moves seen a few times keeps widening with the volume, as the 2-million-game sample suggested.
+
+A higher threshold needs no recount: the records are sorted by position and move, so each move's total is known from the
+merged file, and a filter pass can drop the moves below the new threshold. Here is what each threshold keeps, read from
+the two files:
+
+| Threshold | Standard: positions | Standard: file | Chess960: positions | Chess960: file |
+|---:|---:|---:|---:|---:|
+| ≥ 5 | 13,133,582 | 2.77 GB | 2,799,919 | 0.60 GB |
+| ≥ 10 | 5,625,891 | 1.60 GB | 1,131,478 | 0.33 GB |
+| ≥ 20 | 2,610,474 | 0.91 GB | 493,189 | 0.18 GB |
+| ≥ 50 | 991,396 | 0.41 GB | 172,141 | 0.08 GB |
+| ≥ 100 | 483,888 | 0.22 GB | 77,527 | 0.04 GB |
+
+The site reads a file through a read-only mmap and touches only the pages of the positions asked for, so the size costs
+disk, not memory. Both files at ≥ 5 take 3.4 GB of the server's ≈48 GB free. That leaves room for the 54.3 rebuild,
+which peaks at ≈35 GB. Recommendation: keep ≥ 5 as built. The rarest moves shown are still seen in 5 games, and a
+higher threshold is a filter pass whenever disk gets tight.
+
 ## Sign-in with Lichess: mini-spec (task 55.1)
 
 The owner's condition (27.12.2026): add it if it brings players; task 55.4 measures that. This mini-spec (STANDARD.md,
