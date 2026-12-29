@@ -8,6 +8,9 @@
 // "What people play" (task 54.6): when the server has the Lichess aggregate (PEOPLE_STATS_PATH,
 // src/services/people_stats_store.py), the answer carries `people` - moves of Lichess rated games, filtered by one rating
 // band and one speed (PeopleFilter); the band edges and speed names come in the answer, so the client keeps no copy.
+// The Chess960 explorer (task 54.7): POST /analysis/chess960-explorer - the same `people` answer from the server's
+// aggregate of Lichess Chess960 games (PEOPLE960_STATS_PATH) for a starting setup (0-959) and the moves played from it in
+// the server's Chess960 UCI (castling as "the king takes its own rook"); under the same fair play rule.
 
 import {apiRequest} from './http';
 import {GAME_THEMES, STRUCTURES} from './library';
@@ -114,10 +117,28 @@ export interface ExplorerResult {
  * A server refusal — UiError with text by code.
  */
 export function exploreOpening(moves: string[], people: PeopleFilter = ALL_PEOPLE): Promise<ExplorerResult> {
-    const body: Record<string, unknown> = {moves};
-    if (people.band !== null) body.people_bands = [people.band];
-    if (people.speed !== null) body.people_speeds = [people.speed];
-    return apiRequest<ExplorerResult>('/analysis/opening-explorer', {method: 'POST', body: JSON.stringify(body)});
+    return apiRequest<ExplorerResult>('/analysis/opening-explorer', {method: 'POST', body: JSON.stringify(withPeople({moves}, people))});
+}
+
+/** The request body with the "what people play" filter added (one band and one speed; none - all). */
+function withPeople(body: Record<string, unknown>, people: PeopleFilter): Record<string, unknown> {
+    const out = {...body};
+    if (people.band !== null) out.people_bands = [people.band];
+    if (people.speed !== null) out.people_speeds = [people.speed];
+    return out;
+}
+
+/** Chess960 explorer response: the setup, the position after the sent moves and what people play (null - no aggregate). */
+export interface Chess960ExplorerResult {
+    number: number;
+    fen: string;
+    people: PeopleResult | null;
+}
+
+/** What people play in a Chess960 position: setup `number` (0-959) and the moves from it in the server's Chess960 UCI. */
+export function exploreChess960(number: number, moves: string[], people: PeopleFilter = ALL_PEOPLE): Promise<Chess960ExplorerResult> {
+    return apiRequest<Chess960ExplorerResult>('/analysis/chess960-explorer',
+        {method: 'POST', body: JSON.stringify(withPeople({number, moves}, people))});
 }
 
 /** The rating range of band `index` from the upper edges: "<1600", "1600–1999", "2400+". */

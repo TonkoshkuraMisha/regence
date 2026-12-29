@@ -6,7 +6,8 @@
 // the server response for a list of moves; libraryMarks); the names in the reader's language - i18n/openingNames.ts (task 54.4). Used in "Tools" (/tools), in the game viewer (GameViewer) and in the repertoire section.
 // "Lichess players" (task 54.6): when the server answers `people`, a second move table shows what people play in Lichess
 // rated games, filtered by one speed and one average-rating band (the choices and band edges come from the server);
-// the filter stays while the player moves through the line. Without `people` the block is not shown.
+// the filter stays while the player moves through the line. Without `people` the block is not shown. PeoplePanel is
+// shared with the Chess960 explorer (chess960/Chess960Explorer.tsx, task 54.7).
 
 import {useEffect, useState} from 'react';
 import type {ReactNode} from 'react';
@@ -205,8 +206,11 @@ interface PeopleProps {
     onPlay?: (uci: string) => void;
 }
 
-/** What people play (task 54.6): the speed and rating filters over the Lichess moves of the position. */
-function PeoplePanel({people, filter, onFilter, onPlay}: PeopleProps) {
+/**
+ * What people play (task 54.6): the speed and rating filters over the Lichess moves of the position. Also the body of the
+ * Chess960 explorer (chess960/Chess960Explorer.tsx, task 54.7).
+ */
+export function PeoplePanel({people, filter, onFilter, onPlay}: PeopleProps) {
     const {t, tp, language} = useI18n();
     const speeds = [{id: ALL, label: t('explorer.peopleAll')},
         ...people.speeds.map((speed) => ({id: speed, label: t(`ratingCategory.${speed}`)}))];

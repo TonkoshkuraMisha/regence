@@ -8,6 +8,8 @@
 // positions come from GET /imports/games/{id}/chess960, the evaluation from the game's review (made in the background after
 // the import, or started by the button) - services/gameImport.ts and services/analysis.ts.
 // Layout: the game is replayed on the main board once its record is loaded (board/MainBoardLayout.tsx, task 48.40).
+// Under the analysis: the Chess960 explorer of the shown position (Chess960Explorer.tsx, task 54.7), when the record names
+// its setup.
 
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
@@ -26,6 +28,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {MainBoardLayout} from '../board/MainBoardLayout';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
+import {Chess960Explorer} from './Chess960Explorer';
 import {buttonClasses} from '../ui/Button';
 import {uciSquares} from '../../services/uci';
 
@@ -219,6 +222,7 @@ export function Chess960Archive({imported = false}: { imported?: boolean }) {
                                     )}
                                 </>
                             )}
+                            {record.number !== null && <Chess960Explorer number={record.number} moves={record.moves.slice(0, index)}/>}
                         </div>
                     )}
                 />
