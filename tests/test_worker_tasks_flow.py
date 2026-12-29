@@ -228,6 +228,12 @@ def test_evaluate_missed_telemetry(monkeypatch, result):
     assert tasks.evaluate_missed_telemetry() == result[0]
 
 
+@pytest.mark.parametrize("result", [(0, 0), (3, 1)])
+def test_evaluate_missed_engine_match(monkeypatch, result):
+    monkeypatch.setattr(tasks.engine_match, "evaluate_missed", _recorder([], "m", result=result))
+    assert tasks.evaluate_missed_engine_match() == result[0]
+
+
 @pytest.mark.parametrize("count", [0, 2])
 def test_review_cheater_flags(monkeypatch, count):
     from src.services import moderation

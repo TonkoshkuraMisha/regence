@@ -138,8 +138,8 @@ LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
 # (task_reject_on_worker_lost stays off): a task that kills its worker must not loop.
 ACKS_LATE_TASKS = (
     "simulate_tournament_game", "analyze_game", "analyze_imported_game", "archive_move_telemetry",
-    "index_missed_positions", "evaluate_missed_telemetry", "purge_deleted_accounts", "review_cheater_flags",
-    "purge_old_records",
+    "index_missed_positions", "evaluate_missed_telemetry", "evaluate_missed_engine_match", "purge_deleted_accounts",
+    "review_cheater_flags", "purge_old_records",
 )
 # How long Redis waits for an unacknowledged message before handing it to another worker. A message is unacknowledged
 # while an acks_late task runs and while a retry waits for its countdown (a letter's pause reaches
@@ -207,6 +207,7 @@ celery_app.conf.update(
         "purge_old_records": {"queue": ANALYSIS_QUEUE},
         "index_missed_positions": {"queue": ANALYSIS_QUEUE},
         "evaluate_missed_telemetry": {"queue": ANALYSIS_QUEUE},
+        "evaluate_missed_engine_match": {"queue": ANALYSIS_QUEUE},
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
         "arena_rounds": {"queue": NOTIFY_QUEUE},
@@ -245,6 +246,8 @@ celery_app.conf.update(
         "index-missed-positions": {"task": "index_missed_positions", "schedule": crontab(minute=47)},
         # Rated games whose anti-cheat evaluation failed (task 39.230): every hour, at minute 29 - not with the others.
         "evaluate-missed-telemetry": {"task": "evaluate_missed_telemetry", "schedule": crontab(minute=29)},
+        # Reviewed games whose engine match was never written (task 58.1): every hour, at minute 53 - not with the others.
+        "evaluate-missed-engine-match": {"task": "evaluate_missed_engine_match", "schedule": crontab(minute=53)},
         # Arena awards (task 33.5): every 5 minutes - winners get their places soon after the results are final.
         "arena-awards": {"task": "arena_awards", "schedule": crontab(minute="*/5")},
         # Correspondence deadlines (task 17.2): every 10 minutes - a missed day ends the game soon after it passes.

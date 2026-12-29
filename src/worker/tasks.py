@@ -9,7 +9,8 @@ Celery background tasks.
   (src/services/engine_match.py, task 58.1). analyze_imported_game - review and puzzles for a game from another site.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
-  review_cheater_flags, index_missed_positions, evaluate_missed_telemetry, purge_old_records - scheduled (the schedule is
+  review_cheater_flags, index_missed_positions, evaluate_missed_telemetry, evaluate_missed_engine_match,
+  purge_old_records - scheduled (the schedule is
   src/worker/celery_app.py).
 * send_web_push - a system notification to the player's subscribed browsers (task 24.2, src/services/web_push.py),
   queued when a notification is delivered.
@@ -483,6 +484,27 @@ async def _evaluate_missed_telemetry_async() -> tuple[int, int]:
             return await anticheat.evaluate_missed(db)
     finally:
         await engine.dispose()
+
+
+async def _evaluate_missed_engine_match_async() -> tuple[int, int]:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
+    try:
+        async with _task_sessions(engine)() as db:
+            return await engine_match.evaluate_missed(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="evaluate_missed_engine_match", ignore_result=True)
+def evaluate_missed_engine_match() -> int:
+    """
+    Reviewed rated games whose engine match was never written (the step failed after the review) - evaluated now from the
+    stored review, without an engine pass (src/services/engine_match.py, evaluate_missed; task 58.1); once an hour.
+    """
+    evaluated, failed = _run(_evaluate_missed_engine_match_async())
+    if evaluated or failed:
+        logger.info("Engine match sweep: %s games evaluated, %s failed", evaluated, failed)
+    return evaluated
 
 
 @celery_app.task(name="evaluate_missed_telemetry", ignore_result=True)

@@ -34,8 +34,10 @@ it was recorded) is not evaluated.
 
 Once per game: the result is written by a conditional UPDATE (WHERE engine_match IS NULL) in the same transaction as the
 review request, so a review computed twice (a retried task, a second worker) evaluates and reports the game once. A failed
-evaluation rolls back and leaves the game unevaluated; a game the background review never reached (the worker down) is
-not evaluated yet - an hourly sweep for both is a later step.
+evaluation rolls back and leaves the game unevaluated; the hourly sweep evaluate_missed (the worker task
+evaluate_missed_engine_match) then evaluates such a game from its stored review: rated, completed, not a simulation, between
+two people, with a stored review and no result, finished between RETRY_WINDOW and RETRY_GRACE ago. A game the background
+review never reached has no stored review and stays unevaluated: the sweep makes no engine pass.
 
 Data: the review report (its depth; games.analysis_json moves: move_number, color, uci, best_move_uci, cp_loss, eval_cp
 after the move, mate, phase), the game record (games.pgn: the start board for the legal-move counts), the moves table
@@ -44,13 +46,17 @@ after the move, mate, phase), the game record (games.pgn: the start board for th
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import chess
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from src.core.anticheat_thresholds import AntiCheatThresholds
 from src.core.config import settings
@@ -58,7 +64,7 @@ from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
 from src.models.move import Move
 from src.models.user import User
-from src.services.analysis_service import REVIEW_DEPTH
+from src.services.analysis_service import REVIEW_DEPTH, is_current_analysis
 from src.services.game_engine import read_pgn_game
 
 logger = logging.getLogger(__name__)
@@ -71,6 +77,15 @@ MIN_CHOICES = 2
 # Descriptive bands for the moderator, not a decision: they are not secret.
 TIME_BANDS = (("fast", 3_000), ("normal", 20_000), ("slow", None))
 SIDES = ("white", "black")
+# The sweep leaves a game finished less than this ago to its regular path (the background review runs right after the
+# game, but a long analysis queue delays it - task 41.13 - so the grace is longer than the telemetry sweep's).
+RETRY_GRACE = timedelta(minutes=30)
+# Nor does it reach further back than this: a week covers any outage of the worker, like the telemetry sweep's.
+RETRY_WINDOW = timedelta(days=7)
+# At most this many games per sweep: a backlog drains over a few runs. A game that cannot be evaluated (a review without a
+# depth, one that does not replay) is read again each hour until it leaves the window; newest first, so it never holds up a
+# newer game.
+RETRY_BATCH = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,3 +270,53 @@ async def evaluate_game(db: AsyncSession, game_id: int, report: JsonObject) -> J
                            user.id, game_id, summary["matched"], summary["positions"])
     await db.commit()
     return result
+
+
+async def evaluate_missed(db: AsyncSession, now: datetime | None = None, limit: int = RETRY_BATCH) -> tuple[int, int]:
+    """
+    Evaluates the games the background review stored but whose engine match was never written (see the module): newest
+    first, each in its own transaction (evaluate_game commits or rolls back itself); a failure of one is logged and rolled
+    back, and the others go on. The result is claimed atomically, so a game the review evaluates at the same moment is
+    still reported once. Returns (evaluated, failed); a game that cannot be evaluated counts as neither.
+    """
+    moment = now or datetime.now(UTC)
+    white, black = aliased(User), aliased(User)
+    ids = list((await db.execute(
+        select(Game.id).join(white, white.id == Game.white_player_id).join(black, black.id == Game.black_player_id)
+        .where(Game.is_rated.is_(True), Game.status == GameStatus.COMPLETED, Game.is_simulation.is_(False),
+               Game.engine_match.is_(None), Game.analysis_json.is_not(None), white.is_bot.is_(False),
+               black.is_bot.is_(False), Game.finished_at >= moment - RETRY_WINDOW,
+               Game.finished_at < moment - RETRY_GRACE)
+        .order_by(Game.finished_at.desc(), Game.id.desc()).limit(limit)
+    )).scalars())
+    await db.rollback()   # the list is plain ids: no transaction stays open between the games
+    evaluated = failed = 0
+    for game_id in ids:
+        try:
+            if await _evaluate_stored(db, game_id) is not None:
+                evaluated += 1
+        except SoftTimeLimitExceeded:
+            raise  # the task's time is up: not one game's failure to carry on past until the hard kill
+        except Exception:
+            failed += 1
+            logger.exception("Engine match retry failed for game %s", game_id)
+            await db.rollback()
+        finally:
+            # The next game reads its players afresh: the worker's sessions keep objects past a commit.
+            db.expunge_all()
+    return evaluated, failed
+
+
+async def _evaluate_stored(db: AsyncSession, game_id: int) -> JsonObject | None:
+    """evaluate_game over the game's stored review, when it is current for the game's record."""
+    stored = (await db.execute(select(Game.analysis_json, Game.pgn).where(Game.id == game_id))).one_or_none()
+    if stored is None or stored.analysis_json is None:
+        return None
+    try:
+        report = json.loads(stored.analysis_json)
+    except ValueError:
+        return None
+    if not is_current_analysis(report, stored.pgn or ""):
+        return None
+    return await evaluate_game(db, game_id, report)
+
