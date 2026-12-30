@@ -11,7 +11,8 @@ sees an almost instant move (trusted_premove).
 
 All numbers - the tiers, the penalties, the minimum of moves and the review threshold - come from
 settings.AC_THRESHOLDS (src/core/anticheat_thresholds.py): on the server they live in .env, not in git (task 41.17),
-so the code says how the detector works but not where its edges are.
+so the code says how the detector works but not where its edges are. The engine-correlation signal (how often the moves
+follow the engine review's first line) is src/services/engine_match.py (task 58.1), run after the background review.
 
 Result: the penalty is subtracted from users.trust_factor (starts at 100); below review_trust_below a review
 request goes to the moderators' queue (src/services/moderation.py). The is_cheater flag is never set here: only a

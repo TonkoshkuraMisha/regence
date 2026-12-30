@@ -259,15 +259,16 @@ async def _open_review(db: AsyncSession, target_id: int, game_id: int | None, co
     return int(result.rowcount or 0)   # type: ignore[attr-defined]
 
 
-async def flag_for_review(db: AsyncSession, user: User, game_id: int | None, context: str | None = None) -> None:
+async def flag_for_review(db: AsyncSession, user: User, game_id: int | None, context: str | None = None) -> int:
     """
     The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto
     (if there is no open one yet: _open_review). context says why for the moderator (a code: "same_ip_engine:N" - engine
-    requests from the player's address, task 42.12; none - the trust factor fell). The flag itself is not set: only a
+    requests from the player's address, task 42.12; "engine_match:<share %>:<positions>" - the moves followed the engine
+    review's first line, task 58.1; none - the trust factor fell). The flag itself is not set: only a
     moderator's mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the
-    trust penalty.
+    trust penalty. Returns 1 when it opened a request, 0 when the player already had an open one.
     """
-    await _open_review(db, user.id, game_id, context)
+    return await _open_review(db, user.id, game_id, context)
 
 
 async def suggest_translation(db: AsyncSession, user: User, language: str, key: str, current: str | None,

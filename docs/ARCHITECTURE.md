@@ -410,10 +410,18 @@ For each section: what it does → files → where the data comes from → how i
   39.212 d). An evaluation that failed after the game (a deadlock, a lost connection) leaves the game unmarked; the hourly
   task `evaluate_missed_telemetry` (`anticheat.evaluate_missed`, task 39.230) evaluates such rated games finished 10
   minutes to 7 days ago, skipping any with a telemetry summary (evaluated before the mark existed).
+- **Engine match** (`src/services/engine_match.py`, task 58.1). After the background engine review of a rated game
+  between two people (`worker/tasks._prewarm_game_analysis_async`, no second engine pass; a game with a bot is left
+  out - hints are allowed there), each side's share of the review's first-line moves in positions with a real choice
+  (past the opening, two or more legal moves, near equality, no mate announced, not an obvious recapture, not a
+  premove), with counts by phase and by time band from the move telemetry, is stored once in `games.engine_match` (a
+  conditional update that is also the "evaluated" mark) with the review's depth. Only a full-depth review signals:
+  enough positions at a high share (`AC_THRESHOLDS.engine_match_*`, drawn on the server only towards stricter) asks a
+  moderator for a review (context `engine_match:<share %>:<positions>`); a marked player is not asked about again. The race of two runs is proved on PostgreSQL (`tests/integration/test_engine_match_races.py`).
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
-- **Tests.** `fair_play`, `engine_marks`, `anticheat`, `engine_endpoints`, `moderation`, `telemetry_retention`.
+- **Tests.** `fair_play`, `engine_marks`, `anticheat`, `engine_match`, `engine_endpoints`, `moderation`, `telemetry_retention`.
 
 ### 4.4. The Stockfish engine
 

@@ -7,7 +7,8 @@ pool
 (src/services/engine_pool.py; depth 10, at most 0.06 s per position, the evaluation is clamped to +-2000 centipawns);
 if the binary is missing or fails to start — by the static evaluator (static_board_eval_cp from bots/base.py). An engine
 that fails in the middle of the pass fails the whole review with EngineFailedError (a 503 or a retried task, task 39.97):
-a review partly computed by the static evaluator is never labelled with the engine's name or saved. The
+a review partly computed by the static evaluator is never labelled with the engine's name or saved. The report records
+the search depth (`depth`; none for the static evaluator): the engine match reads it (src/services/engine_match.py). The
 move's loss in centipawns gives a class: up to 10 or the move matched the engine's first line — best, up to 45 — good, up to 95
 —
 inaccuracy (?!), up to 199 — mistake (?), from 200 — blunder (??). A side's accuracy (0-100 %) is the mean of the accuracies of
@@ -365,6 +366,7 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
     return {
         "format_version": ANALYSIS_FORMAT_VERSION,
         "engine": engine_label,
+        "depth": depth if engine is not None else None,   # the search depth; none for the static evaluator
         "white": build_side_summary(white_losses, counts["white"], "white"),
         "black": build_side_summary(black_losses, counts["black"], "black"),
         "moves": moves_report,
