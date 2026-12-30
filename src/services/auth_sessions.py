@@ -168,7 +168,8 @@ def _parse(value: object) -> JsonObject | None:
                  and ("g" not in record or type(record["g"]) is int))
         return record if valid else None
     user_id, _, version = text.partition(":")
-    if not user_id.isdigit() or not version.lstrip("-").isdigit():
+    number = version.lstrip("-")
+    if not (user_id.isascii() and user_id.isdigit()) or not (number.isascii() and number.isdigit()):
         return None
     return {"u": int(user_id), "v": int(version), "s": None}
 

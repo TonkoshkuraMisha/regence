@@ -34,8 +34,9 @@ game it was opened for (session_id, task 39.158): "Cancel" names it, so a cancel
 of a game another tab has started since.
 A save counts the game once (task 39.232): after the game's row is inserted it claims the session (claim_session, a
 compare-and-delete of the same game in one WATCH/MULTI), and only the claimant changes the rating; a second save of the
-same game, or a save that a new start's forfeit overtook, is refused (409 ladder_game_missing) and writes nothing. A
-failure after the claim and before the commit puts the session back (restore_session, only into an empty slot).
+same game, or a save that a new start's forfeit overtook, is refused (409 ladder_game_missing) and writes nothing; so
+is a save that names another game's session_id (a stale tab after a newer start, task 39.237). A failure after the claim
+and before the commit puts the session back (restore_session, only into an empty slot).
 
 The same mechanism guards a tournament game (task A.2): the session has its own scope (SCOPES) -- "ladder" or
 "tournament" -- the move and analysis checks apply to both. A tournament game session is opened by
@@ -74,6 +75,9 @@ from src.services.bots.calibration import strength_of
 from src.services.bots.personality import BotPersonalityConfig
 
 # Lifetime of a fair game session in Redis (seconds): a game does not last longer, an abandoned one disappears by itself.
+# The clock of the fair session (task 39.236): a session's started_at and the save's time-win check (src/api/bots.py)
+# both read it, so a test that moves it moves both - a start on the global clock and a check on a test one disagreed.
+wall_clock = time.time
 LADDER_SESSION_TTL_S = 4 * 3600
 
 # The time control a ladder game may be started with (task 39.141): the hall's own bounds (TimeControlPicker - the
@@ -356,7 +360,7 @@ async def open_session(
     and increment_ms - the time control the game starts with (a ladder game's, task 39.141), None - not given.
     """
     key = rung if isinstance(rung, str) else rung.key
-    session = LadderSession(rung_key=key, color=color, started_at=time.time(), tournament_game_id=tournament_game_id,
+    session = LadderSession(rung_key=key, color=color, started_at=wall_clock(), tournament_game_id=tournament_game_id,
                             base_time_ms=base_time_ms, increment_ms=increment_ms, session_id=uuid.uuid4().hex)
     await _store(user_id, session, scope)
     return session

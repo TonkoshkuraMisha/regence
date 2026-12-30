@@ -291,6 +291,7 @@ async def _chat_view(db: AsyncSession, user: User, root_id: int, since: str | No
     The tournament chat as this player may see it: no lines from a player with a block between them (either way), the
     name of a child the viewer may not see masked, the writer's id never sent (mine marks the viewer's own lines).
     """
+    await end_reads(db)                  # no pool connection held across the Redis read (task 39.236)
     found = await arena_chat.lines(root_id, since)
     hidden = await contact_rules.blocked_among(db, user.id, {int(line["from_id"]) for line in found} - {user.id})
     shown = [{"id": line["id"], "from": line["from"], "text": line["text"], "at": line["at"],
@@ -385,6 +386,7 @@ async def post_chat(arena_id: RowId, payload: ChatIn, db: AsyncSession = Depends
         await _may_write(db, arena, user)
         if civility.offensive(payload.text):
             raise DomainError("arena_chat_flagged")
+        await end_reads(db)              # no pool connection held across the Redis write (task 39.236)
         line = await arena_chat.post(arena.parent_id or arena.id, user.id, user.username, payload.text)
     except DomainError as exc:
         raise _http(exc) from None

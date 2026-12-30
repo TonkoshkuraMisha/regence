@@ -95,7 +95,7 @@ def test_a_win_on_time_after_the_bots_base_time_counts(client, token_user_1, mon
     line = FOOLS_MATE[:2]
     ask_tournament_bot(client, token_user_1, opponent, color, line)
     later = time.time() + game["base_time_ms"] / 1000 + 1
-    monkeypatch.setattr("src.api.bots.wall_clock", lambda: later)
+    monkeypatch.setattr("src.services.ladder.wall_clock", lambda: later)
     win = "1-0" if color == "white" else "0-1"
     saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(
         game, color, opponent, moves_uci=line, termination="timeout", result=win)).json()
@@ -146,7 +146,7 @@ def test_a_ladder_win_on_the_bots_time_before_its_kept_base_time_does_not_count(
     opponent = _ladder_start(client, token_user_1, **ONE_ZERO)
     line = SCHOLARS_MATE[:2]
     ask_bot(client, token_user_1, line, "white", config=opponent["config"])
-    monkeypatch.setattr("src.api.bots.wall_clock", lambda: time.time() + 30)
+    monkeypatch.setattr("src.services.ladder.wall_clock", lambda: time.time() + 30)
     outcome = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout", **ONE_ZERO).json()
     assert not outcome["ladder"]["counted"] and outcome["ladder"]["reason"] == ladder.UNEARNED_TIME_WIN
 
@@ -156,7 +156,7 @@ def test_a_ladder_win_on_the_bots_time_after_its_kept_base_time_counts(client, t
     opponent = _ladder_start(client, token_user_1, **ONE_ZERO)
     line = SCHOLARS_MATE[:2]
     ask_bot(client, token_user_1, line, "white", config=opponent["config"])
-    monkeypatch.setattr("src.api.bots.wall_clock", lambda: time.time() + 61)
+    monkeypatch.setattr("src.services.ladder.wall_clock", lambda: time.time() + 61)
     outcome = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout", **ONE_ZERO).json()
     assert outcome["ladder"]["counted"]
 
@@ -169,7 +169,7 @@ def test_a_ladder_session_without_a_control_never_counts_a_win_on_time_but_count
     opponent = _ladder_start(client, token_user_1)
     line = SCHOLARS_MATE[:2]
     ask_bot(client, token_user_1, line, "white", config=opponent["config"])
-    monkeypatch.setattr("src.api.bots.wall_clock", lambda: time.time() + 3_600)
+    monkeypatch.setattr("src.services.ladder.wall_clock", lambda: time.time() + 3_600)
     outcome = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout", **THREE_TWO).json()
     assert not outcome["ladder"]["counted"] and outcome["ladder"]["reason"] == ladder.UNEARNED_TIME_WIN
     # Any other result of such a session counts as before.
@@ -226,3 +226,49 @@ def test_a_session_written_before_the_control_was_kept_loads_without_one():
     session = ladder._load(old)
     assert (session.base_time_ms, session.increment_ms) == (None, None)
     assert not ladder.time_win_possible(session, session.base_time_ms, now=1000.0 + 86_400)
+
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_the_session_start_and_the_time_win_check_read_one_clock(client, token_user_1, monkeypatch):
+    """Task 39.236: the session's started_at read the global time.time while the save's check read the module clock - a
+    clock set before the start (a test, or any time source but the system one) put the two minutes or years apart."""
+    start_at = 1_000_000.0
+    monkeypatch.setattr("src.services.ladder.wall_clock", lambda: start_at)
+    opponent = _ladder_start(client, token_user_1, **ONE_ZERO)
+    line = SCHOLARS_MATE[:2]
+    ask_bot(client, token_user_1, line, "white", config=opponent["config"])
+    monkeypatch.setattr("src.services.ladder.wall_clock", lambda: start_at + 61)
+    outcome = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout", **ONE_ZERO).json()
+    assert outcome["ladder"]["counted"]
+
+
+# --- the save names its ladder game (task 39.237) -------------------------------------------------------------------
+
+def _named_start(client, token) -> tuple[dict, str]:
+    """A ladder start through the client's request: the opponent and the session_id the save names."""
+    opening = client.post(f"{LADDER}/start", headers=auth(token), json={"color": "white", **THREE_TWO})
+    assert opening.status_code == 200, opening.text
+    return opening.json()["opponent"], opening.json()["session_id"]
+
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_save_naming_another_game_is_refused_and_writes_nothing(client, token_user_1):
+    opponent, session_id = _named_start(client, token_user_1)
+    other = "f" * 32 if session_id != "f" * 32 else "e" * 32
+    refused = save(client, token_user_1, opponent, [], "white", "0-1", termination="resignation",
+                   ladder_session_id=other, **THREE_TWO)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "ladder_game_missing"
+    malformed = save(client, token_user_1, opponent, [], "white", "0-1", termination="resignation",
+                     ladder_session_id="not-a-session", **THREE_TWO)
+    assert malformed.status_code == 422
+    # Neither wrote anything: the game is still open, and its own save counts it.
+    counted = save(client, token_user_1, opponent, [], "white", "0-1", termination="resignation",
+                   ladder_session_id=session_id, **THREE_TWO)
+    assert counted.status_code == 200 and counted.json()["ladder"]["counted"], counted.text
+
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_save_from_a_client_that_names_no_game_still_counts(client, token_user_1):
+    opponent, _session_id = _named_start(client, token_user_1)
+    counted = save(client, token_user_1, opponent, [], "white", "0-1", termination="resignation", **THREE_TWO)
+    assert counted.status_code == 200 and counted.json()["ladder"]["counted"], counted.text

@@ -318,7 +318,7 @@ async def appeal(db: AsyncSession, user: User, comment: str | None) -> Report:
 def _decision_of(appeal_item: Report) -> int | None:
     """The id of the decision a decision appeal is about (subject "report:<id>")."""
     prefix, _, number = (appeal_item.subject or "").partition(":")
-    return int(number) if prefix == "report" and number.isdigit() else None
+    return int(number) if prefix == "report" and number.isascii() and number.isdigit() else None
 
 
 async def decision_appeal(db: AsyncSession, user: User, report_id: int, comment: str | None,
@@ -589,7 +589,7 @@ async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list
 def _parse_subject(subject: str) -> tuple[str, int]:
     """Reference to a text "kind:id" (kind - from SUBJECT_KINDS) -> (kind, id); any other format - refusal report_invalid."""
     kind, _, raw = (subject or "").partition(":")
-    if kind not in SUBJECT_KINDS or not raw.isdigit():
+    if kind not in SUBJECT_KINDS or not (raw.isascii() and raw.isdigit()):
         raise DomainError("report_invalid")
     return kind, int(raw)
 

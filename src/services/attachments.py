@@ -32,7 +32,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
-from src.core.public_ids import MAX_NUMERIC_ID, PUBLIC_ID_RE
+from src.core.public_ids import MAX_NUMERIC_ID, PUBLIC_ID_RE, numeric_id
 from src.core.types import JsonObject
 from src.models.achievement import UserAchievement
 from src.models.game import Game
@@ -147,9 +147,10 @@ async def build_attachment(db: AsyncSession, kind: str, ref: str, *, author: Use
             raise _invalid()
         return await _numeric(db, kind, game_id, author)
     if kind in ("game", "puzzle", "tournament", "library"):
-        if not ref.isdigit():
+        key = numeric_id(ref)  # ASCII digits only: int() of "²" raised (task 39.235)
+        if key is None:
             raise _invalid()
-        return await _numeric(db, kind, int(ref), author)
+        return await _numeric(db, kind, key, author)
     if kind == "position":
         try:
             board = chess.Board(ref)
@@ -173,8 +174,7 @@ def _record_id(card: JsonObject | None, kind: str) -> int | None:
     """The record number of a stored card of this kind, or None (another kind, or a reference that is no number)."""
     if not card or card.get("kind") != kind:
         return None
-    ref = str(card.get("ref", ""))
-    return int(ref) if ref.isdigit() and int(ref) <= MAX_NUMERIC_ID else None
+    return numeric_id(card.get("ref", ""))
 
 
 async def hide_children(db: AsyncSession, viewer_id: int | None,

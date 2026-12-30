@@ -535,3 +535,44 @@ async def test_a_new_play_lifts_the_player_s_own_earlier_stop_waiting(client, db
     monkeypatch.setattr(matchmaker, "is_engaged", engaged)
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
     assert other.id in await arena.waiting_ids(running.id)  # put back after the failed start
+
+
+@pytest.fixture
+def request_sessions():
+    """The database sessions the requests of a test open, in order (the app's get_db, wrapped)."""
+    from src.db.session import get_db
+    from src.main import app
+    original = app.dependency_overrides[get_db]
+    opened = []
+
+    async def tracked():
+        async for session in original():
+            opened.append(session)
+            yield session
+
+    app.dependency_overrides[get_db] = tracked
+    yield opened
+    app.dependency_overrides[get_db] = original
+
+
+async def test_play_holds_no_database_transaction_across_its_redis_calls(client, running, token_user_1, monkeypatch,
+                                                                         request_sessions):
+    """Task 39.236: every waiting player asks "Play" every few seconds; after its reads the press went on to Redis
+    (the waiting mark, the drain flag, the waiting line) inside the open read transaction - a slow Redis held a pool
+    connection per waiting player. Now the reads end first, as in leave-waiting."""
+    seen = []
+    real_mark, real_waiting = arena._mark_waiting, arena.waiting_ids
+
+    async def mark(*args, **kwargs):
+        seen.append(("mark", request_sessions[-1].in_transaction()))
+        return await real_mark(*args, **kwargs)
+
+    async def waiting(*args, **kwargs):
+        seen.append(("waiting", request_sessions[-1].in_transaction()))
+        return await real_waiting(*args, **kwargs)
+
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
+    monkeypatch.setattr(arena, "_mark_waiting", mark)
+    monkeypatch.setattr(arena, "waiting_ids", waiting)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert seen == [("mark", False), ("waiting", False)]
