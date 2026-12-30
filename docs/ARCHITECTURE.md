@@ -504,7 +504,7 @@ For each section: what it does → files → where the data comes from → how i
   inserted and changes the rating under the player's row lock; a second save of the game, or one a new start's forfeit
   overtook, is refused (409 `ladder_game_missing`); a failure before the commit puts the session back (task 39.232).
   The save names its game by the `session_id` its start returned (`ladder_session_id`): a stale tab's save of a game a
-  newer start already forfeited is refused (409 `ladder_game_mismatch`) instead of being counted in the newer game's
+  newer start already forfeited is refused (409 `ladder_game_missing`) instead of being counted in the newer game's
   place (task 39.237); a client that sends no id is matched by opponent, colour and control as before.
 - **Tournaments** (`tournaments.py`, rules — `tournament_rules.py`): round-robin (Berger tables) and knockout. Games of
   bots among themselves are played by a separate worker (`tournament_simulation.py`, the `simulation` queue). A player

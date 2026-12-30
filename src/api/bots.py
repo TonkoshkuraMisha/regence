@@ -904,10 +904,12 @@ async def _ladder_game_for_save(
             or not ladder_service.control_matches(session, payload.base_time_ms, payload.increment_ms)):
         raise ApiError(409, "ladder_game_mismatch")
     # The save names its game (task 39.237): a stale tab's game that a newer start already forfeited would otherwise
-    # match the newer session (same opponent, colour and control) and be counted a second time in its place. A save
-    # without the id (a client from before) is matched as above.
-    if payload.ladder_session_id is not None and payload.ladder_session_id != session.session_id:
-        raise ApiError(409, "ladder_game_mismatch")
+    # match the newer session (same opponent, colour and control) and be counted a second time in its place. Its game is
+    # gone - the code of a save a forfeit overtook (ladder_game_missing), not of a different opponent. A save without the
+    # id (a client from before) is matched as above; a session without one (opened before 39.158) is the named game, as
+    # for a cancel (ladder.abort_unstarted).
+    if payload.ladder_session_id is not None and session.session_id not in (None, payload.ladder_session_id):
+        raise ApiError(409, "ladder_game_missing")
     return session, *found
 
 

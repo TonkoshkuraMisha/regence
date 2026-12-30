@@ -239,7 +239,7 @@ async def test_a_stale_tabs_save_does_not_count_its_game_against_the_newer_one(p
 
     with pytest.raises(ApiError) as stale:                       # tab A saves game 1
         await _save(pg, player_id, _resignation(rung, "stale-tab-save-1", first.session_id))
-    assert (stale.value.status_code, stale.value.code) == (409, "ladder_game_mismatch")
+    assert (stale.value.status_code, stale.value.code) == (409, "ladder_game_missing")
     assert await _counts(pg, player_id) == (1, 0)                # nothing counted, nothing archived
     assert (await ladder.get_session(player_id)).session_id == second.session_id
 
