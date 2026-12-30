@@ -17,7 +17,7 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from src.models.game import Game, GameStatus
 from src.models.moderation import Report
@@ -166,3 +166,15 @@ async def test_a_failed_read_in_one_game_does_not_fail_the_rest_of_the_sweep(pg,
                                         .where(Game.id.in_([broken_id, good_id])))).all())
     assert stored[broken_id] is None and stored[good_id] is not None
     assert await _cheat_reviews(pg, [broken_id, good_id]) == [(good_id, good_white_id)]
+
+
+async def test_the_unreviewed_count_runs_on_postgresql(pg):
+    """Step 3: the count /metrics reads (regence_engine_match_unreviewed_games) on the real database - a game whose review
+    was stored is the sweep's, one whose review never came is counted."""
+    now = datetime.now(UTC)
+    reviewed_id, _, _ = await _reviewed_game(pg, "counted_seen", now - timedelta(days=1))
+    missed_id, _, _ = await _reviewed_game(pg, "counted_miss", now - timedelta(days=1))
+    async with pg() as db:
+        await db.execute(update(Game).where(Game.id == missed_id).values(analysis_json=None))
+        await db.commit()
+        assert await engine_match.count_unreviewed(db, now=now) == 1
