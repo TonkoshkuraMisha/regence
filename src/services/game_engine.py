@@ -270,7 +270,7 @@ def restore_board(fen: str, pgn_movetext: str = "", start_fen: str | None = None
             board = board_from_start_fen(start_fen)
             for token in movetext.split():
                 # Move numbers ("12.", "12...") and the result ("1-0") start with a digit, SAN never does.
-                if token[0].isdigit() or token == "*":
+                if token[0].isascii() and token[0].isdigit() or token == "*":
                     continue
                 board.push_san(token)
         except ValueError as exc:

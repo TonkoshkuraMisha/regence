@@ -1237,9 +1237,14 @@ async def save_bot_game(
             # The ledger row commits with the tournament result below (task 46.7: every rating change is in the ledger).
             rating_ledger.record_side(db, new_game.id, current_user.id, rating_change.category, rating_change.before,
                                       rating_change.delta)
-        await tournament_service.record_result(
-            db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
-        )
+        try:
+            await tournament_service.record_result(
+                db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
+            )
+        except DomainError as exc:
+            # The game was closed after the check above (a leave, or a second save without save_id, task 39.235): the
+            # request's session rolls back - nothing of this save is written - and the client gets the code, not a 500.
+            raise exc.to_http(409) from None
         # Only once the result is committed: a save that failed before it is repeated (task 41.44) and must still find
         # its session. Only this game's session (task 39.154): a game of another tournament started meanwhile keeps its own.
         await tournament_service.take_back_sessions(current_user.id, {tournament_game.game.id})

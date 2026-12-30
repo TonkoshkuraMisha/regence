@@ -56,6 +56,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import user_from_token
 from src.api.rate_limit import client_ip
 from src.core.errors import ApiError
+from src.core.public_ids import numeric_id
 from src.db import redis as redis_module
 from src.db.session import end_reads, get_db
 from src.models.active_game import ActiveGamePlayer
@@ -102,7 +103,7 @@ async def _players_at(ip: str, now: float) -> set[int]:
     pipe.zremrangebyscore(key, "-inf", forgotten)
     pipe.zrangebyscore(key, forgotten + 1, "+inf")
     _, members = await pipe.execute()
-    return {int(member) for member in members if str(member).isdigit()}
+    return {user_id for member in members if (user_id := numeric_id(member)) is not None}
 
 
 async def players_seen_at(ip: str | None, now: float | None = None) -> set[int]:

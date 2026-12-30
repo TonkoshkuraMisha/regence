@@ -62,4 +62,4 @@ def is_valid_avatar(code: str) -> bool:
     if set_name in PIECE_AVATAR_SETS:
         return item in PIECE_ITEMS
     count = PORTRAIT_SETS.get(set_name)
-    return count is not None and item.isdigit() and 1 <= int(item) <= count
+    return count is not None and item.isascii() and item.isdigit() and 1 <= int(item) <= count

@@ -850,7 +850,7 @@ async def _accept_draw(ctx: ActionContext, data: JsonObject) -> None:
     """
     game = await _participant_game(ctx, data, in_progress=True)
     draw_offer = str(game.state.get("draw_offer") or "")
-    if not draw_offer.isdigit() or int(draw_offer) == ctx.user.id:
+    if not (draw_offer.isascii() and draw_offer.isdigit()) or int(draw_offer) == ctx.user.id:
         await ctx.error("no_draw_offer")
         return
 
@@ -858,7 +858,7 @@ async def _accept_draw(ctx: ActionContext, data: JsonObject) -> None:
 
     def _draw_offer_still_valid(fresh: JsonObject, acceptor_id: int = ctx.user.id) -> bool:
         offer = str(fresh.get("draw_offer") or "")
-        return offer.isdigit() and int(offer) != acceptor_id and flag_up(fresh)
+        return offer.isascii() and offer.isdigit() and int(offer) != acceptor_id and flag_up(fresh)
 
     game_result = GameResult.DRAW
     if not await state_manager.claim_game_end(

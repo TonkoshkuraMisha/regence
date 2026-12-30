@@ -257,7 +257,7 @@ def normalize_date(raw: str) -> str:
         return UNKNOWN_DATE
 
     def part(value: str | None, limit: int) -> str:
-        return f"{int(value):02d}" if value and value.isdigit() and 0 < int(value) <= limit else "??"
+        return f"{int(value):02d}" if value and value.isascii() and value.isdigit() and 0 < int(value) <= limit else "??"
 
     return f"{year}.{part(month, 12)}.{part(day, 31)}"
 
@@ -355,7 +355,7 @@ def normalize(game: chess.pgn.Game, registry: Registry, overrides: dict[str, str
     }
     for key, from_name in (("WhiteElo", white_elo), ("BlackElo", black_elo)):
         value = raw.get(key, "").strip()
-        elo = int(value) if value.isdigit() and 0 < int(value) < 4000 else from_name
+        elo = int(value) if value.isascii() and value.isdigit() and 0 < int(value) < 4000 else from_name
         if elo:
             headers[key] = str(elo)
     if start.fen() == chess.STARTING_FEN:

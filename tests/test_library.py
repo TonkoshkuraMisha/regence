@@ -168,3 +168,9 @@ def test_to_pgn_writes_custom_start_position():
                                event="", site="", date="", round="", result="*", eco="", opening="")
     text = library.to_pgn(game)
     assert f'[FEN "{CUSTOM_FEN}"]' in text and "1. e4" in text
+
+
+def test_an_elo_that_is_a_unicode_digit_is_no_rating():
+    """Task 39.235: "\u00b2" passed str.isdigit(), and int() of it raised - the whole import of the file failed."""
+    parsed = library.parse_game(next(library.read_text('[WhiteElo "\u00b2"]\n[BlackElo "2600"]\n\n1. e4 e5 *\n')))
+    assert parsed is not None and (parsed.white_elo, parsed.black_elo) == (None, 2600)

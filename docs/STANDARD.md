@@ -1456,6 +1456,10 @@ FORGE's `/forge learn` writes here (`.forge/PROJECT.md`).
   a loss (cold audit 30.12, task 39.232). The rule that should have caught it: the "protection missing on one of the
   channels" class of the review checklist - when a fix guards a result, list every path that writes it. Guard:
   `tests/integration/test_ladder_save_races.py`, `tests/test_ladder.py`.
+- 30.12.2026 - `str.isdigit()` is not "an ASCII number": it also passes a superscript two and other Unicode digits, and
+  `int()` of those raises. A tournament participant id, a query of game ids, an attachment reference and an Elo of an
+  imported PGN turned a refusal into a 500 (cold audit 30.12, task 39.235). Text that names a record goes through
+  `public_ids.numeric_id`; any other check says `isascii() and isdigit()`. Guard: `tests/test_no_bare_isdigit.py`.
 - 29.12.2026 - A "one at a time" check under a lock must not depend on the order of clock readings. The vacation
   booking (task 39.125) locked the player's row but read the moment before the lock and refused only a vacation "in
   progress" at that moment, so a double click whose requests read the clock in the other order than they took the lock
