@@ -37,7 +37,10 @@ review request, so a review computed twice (a retried task, a second worker) eva
 evaluation rolls back and leaves the game unevaluated; the hourly sweep evaluate_missed (the worker task
 evaluate_missed_engine_match) then evaluates such a game from its stored review: rated, completed, not a simulation, between
 two people, with a stored review and no result, finished between RETRY_WINDOW and RETRY_GRACE ago. A game the background
-review never reached has no stored review and stays unevaluated: the sweep makes no engine pass.
+review never reached (its task dropped after five busy-engine retries, the broker down at the game's end) has no stored
+review and stays unevaluated: the sweep makes no engine pass (ToDo 58.1 keeps it as remaining work). Right after the
+release that added the column, the games of the week before it have reviews without a depth: the sweep reads them each
+hour and skips them until they leave the window (counted as skipped, newest first, so they never hold up a newer game).
 
 Data: the review report (its depth; games.analysis_json moves: move_number, color, uci, best_move_uci, cp_loss, eval_cp
 after the move, mate, phase), the game record (games.pgn: the start board for the legal-move counts), the moves table
@@ -261,7 +264,9 @@ async def evaluate_game(db: AsyncSession, game_id: int, report: JsonObject) -> J
         await db.rollback()
         return None
     from src.services.moderation import flag_for_review
-    for side, user in players.items():
+    # In the order of the players' ids: flag_for_review locks the player, and two games of the same two players with the
+    # colours swapped, evaluated at once, must not wait on each other.
+    for side, user in sorted(players.items(), key=lambda item: item[1].id if item[1] else 0):
         summary = result[side]
         if not summary["signal"] or user is None or user.is_cheater:
             continue
@@ -272,12 +277,14 @@ async def evaluate_game(db: AsyncSession, game_id: int, report: JsonObject) -> J
     return result
 
 
-async def evaluate_missed(db: AsyncSession, now: datetime | None = None, limit: int = RETRY_BATCH) -> tuple[int, int]:
+async def evaluate_missed(db: AsyncSession, now: datetime | None = None,
+                          limit: int = RETRY_BATCH) -> tuple[int, int, int]:
     """
     Evaluates the games the background review stored but whose engine match was never written (see the module): newest
-    first, each in its own transaction (evaluate_game commits or rolls back itself); a failure of one is logged and rolled
-    back, and the others go on. The result is claimed atomically, so a game the review evaluates at the same moment is
-    still reported once. Returns (evaluated, failed); a game that cannot be evaluated counts as neither.
+    first, each in its own transaction (evaluate_game commits; whatever a game leaves open - a skip's reads, a failure -
+    is rolled back before the next); a failure of one is logged, and the others go on. The result is claimed atomically,
+    so a game the review evaluates at the same moment is still reported once. Returns (evaluated, failed, skipped): a
+    skipped game has nothing to evaluate (a review without a depth, stale, unreadable or not replaying).
     """
     moment = now or datetime.now(UTC)
     white, black = aliased(User), aliased(User)
@@ -290,21 +297,25 @@ async def evaluate_missed(db: AsyncSession, now: datetime | None = None, limit: 
         .order_by(Game.finished_at.desc(), Game.id.desc()).limit(limit)
     )).scalars())
     await db.rollback()   # the list is plain ids: no transaction stays open between the games
-    evaluated = failed = 0
+    evaluated = failed = skipped = 0
     for game_id in ids:
         try:
             if await _evaluate_stored(db, game_id) is not None:
                 evaluated += 1
+            else:
+                skipped += 1
         except SoftTimeLimitExceeded:
             raise  # the task's time is up: not one game's failure to carry on past until the hard kill
         except Exception:
             failed += 1
             logger.exception("Engine match retry failed for game %s", game_id)
-            await db.rollback()
         finally:
+            # A failed statement leaves the PostgreSQL transaction aborted (every later game would fail on it), and a skip
+            # leaves its reads open: each game ends here. After a commit this is a no-op.
+            await db.rollback()
             # The next game reads its players afresh: the worker's sessions keep objects past a commit.
             db.expunge_all()
-    return evaluated, failed
+    return evaluated, failed, skipped
 
 
 async def _evaluate_stored(db: AsyncSession, game_id: int) -> JsonObject | None:

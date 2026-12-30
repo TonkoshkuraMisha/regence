@@ -229,11 +229,11 @@ async def _stored(db, game: Game, report: dict, *, finished_ago: timedelta = tim
 async def test_the_sweep_evaluates_a_stored_review_the_step_never_reached(db_session):
     game, report, white, _ = await _game(db_session)
     game_id = await _stored(db_session, game, report)
-    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (1, 0)
+    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (1, 0, 0)
     stored = (await db_session.execute(select(Game.engine_match).where(Game.id == game_id))).scalar_one()
     assert stored is not None and stored["white"]["signal"]
     assert [target for target, _ in await _reviews(db_session)] == [white.id]
-    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (0, 0)   # evaluated: not picked again
+    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (0, 0, 0)   # evaluated: not picked again
 
 
 @pytest.mark.asyncio
@@ -242,7 +242,7 @@ async def test_the_sweep_evaluates_a_stored_review_the_step_never_reached(db_ses
 async def test_the_sweep_leaves_recent_games_to_the_review_and_old_ones_alone(db_session, ago):
     game, report, _, _ = await _game(db_session)
     await _stored(db_session, game, report, finished_ago=ago)
-    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (0, 0)
+    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (0, 0, 0)
 
 
 @pytest.mark.asyncio
@@ -256,7 +256,8 @@ async def test_the_sweep_skips_bot_games_unreviewed_stale_and_unreadable_reviews
     broken, _, _, _ = await _game(db_session, name="broken")
     broken.analysis_json, broken.finished_at = "{not json", SWEEP_NOW - timedelta(hours=2)
     await db_session.commit()
-    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (0, 0)
+    # The bot game and the unreviewed one are not selected; the stale and the unreadable review are read and skipped.
+    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (0, 0, 2)
     assert (await db_session.execute(select(func.count()).select_from(Game)
                                      .where(Game.engine_match.is_not(None)))).scalar_one() == 0
 
@@ -266,7 +267,7 @@ async def test_one_failing_game_does_not_stop_the_sweep(db_session, monkeypatch)
     first, report, _, _ = await _game(db_session, name="first")
     first_id = await _stored(db_session, first, report, finished_ago=timedelta(hours=1))
     second, report2, _, _ = await _game(db_session, name="second")
-    await _stored(db_session, second, report2, finished_ago=timedelta(hours=3))
+    second_id = await _stored(db_session, second, report2, finished_ago=timedelta(hours=3))
     real = engine_match.evaluate_game
 
     async def failing_newest(db, game_id, report):
@@ -275,7 +276,10 @@ async def test_one_failing_game_does_not_stop_the_sweep(db_session, monkeypatch)
         return await real(db, game_id, report)
 
     monkeypatch.setattr(engine_match, "evaluate_game", failing_newest)
-    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (1, 1)
+    assert await engine_match.evaluate_missed(db_session, now=SWEEP_NOW) == (1, 1, 0)
+    stored = dict((await db_session.execute(select(Game.id, Game.engine_match)
+                                            .where(Game.id.in_([first_id, second_id])))).all())
+    assert stored[first_id] is None and stored[second_id] is not None
 
 
 def test_the_engine_match_sweep_is_scheduled_hourly_on_the_analysis_queue():

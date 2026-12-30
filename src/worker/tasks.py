@@ -486,7 +486,7 @@ async def _evaluate_missed_telemetry_async() -> tuple[int, int]:
         await engine.dispose()
 
 
-async def _evaluate_missed_engine_match_async() -> tuple[int, int]:
+async def _evaluate_missed_engine_match_async() -> tuple[int, int, int]:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
     try:
         async with _task_sessions(engine)() as db:
@@ -501,9 +501,10 @@ def evaluate_missed_engine_match() -> int:
     Reviewed rated games whose engine match was never written (the step failed after the review) - evaluated now from the
     stored review, without an engine pass (src/services/engine_match.py, evaluate_missed; task 58.1); once an hour.
     """
-    evaluated, failed = _run(_evaluate_missed_engine_match_async())
-    if evaluated or failed:
-        logger.info("Engine match sweep: %s games evaluated, %s failed", evaluated, failed)
+    evaluated, failed, skipped = _run(_evaluate_missed_engine_match_async())
+    if evaluated or failed or skipped:
+        # Skipped games are logged too: a sweep that only ever skips (reviews lost their depth) is a broken signal.
+        logger.info("Engine match sweep: %s games evaluated, %s failed, %s skipped", evaluated, failed, skipped)
     return evaluated
 
 
