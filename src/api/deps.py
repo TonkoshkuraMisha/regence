@@ -186,7 +186,7 @@ async def get_current_user_ws(
         raise rejected
 
     user_id_str, _, version_str = str(raw).partition(":")
-    if not user_id_str.isdigit():  # a damaged ticket value is a refused ticket, not an internal error
+    if not (user_id_str.isascii() and user_id_str.isdigit()):  # a damaged ticket value is a refused ticket, not a 500
         raise rejected
     async with session_factory() as db:
         user = await db.get(User, int(user_id_str))

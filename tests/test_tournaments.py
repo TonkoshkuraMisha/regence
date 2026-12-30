@@ -85,6 +85,8 @@ B = "bot"
     (body(participants=rivals((B, "kasparov"), (B, "morphy"), (B, "philidor"))), "tournament_participant_unknown"),
     (body(participants=rivals(("archetype", "nobody"), (B, "morphy"), (B, "philidor"))), "tournament_participant_unknown"),
     (body(participants=rivals(("personality", 999), (B, "morphy"), (B, "philidor"))), "tournament_participant_unknown"),
+    # A Unicode digit passes str.isdigit(), and int() of it raised: a 500 (task 39.235).
+    (body(participants=rivals(("personality", "\u00b2"), (B, "morphy"), (B, "philidor"))), "tournament_participant_unknown"),
 ])
 def test_creation_is_validated(client, token_user_1, payload, code):
     response = client.post(API, headers=auth(token_user_1), json=payload)

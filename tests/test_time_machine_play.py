@@ -9,8 +9,11 @@ and the tournament did not advance.
 """
 
 import pytest
+from sqlalchemy import update
 
 from src.api.bots import BotGameSaveRequest, _resolve_personality_for_save
+from src.models.tournament import TournamentGame
+from src.services import tournaments as tournament_service
 from src.services.bots.guests import GUESTS, GUESTS_BY_ID
 from tests.bot_script import ask_tournament_bot
 
@@ -66,6 +69,38 @@ def test_players_game_against_a_master_of_the_past_is_saved(client, token_user_1
     # In the player's archive the opponent appears under the master's name, with his rating in PGN.
     pgn = client.get(f"/api/v1/profile/games/{saved.json()['game_id']}/pgn", headers=auth(token_user_1))
     assert pgn.status_code == 200 and guest.pgn_name in pgn.text and str(guest.rating) in pgn.text, pgn.text[:300]
+
+
+def test_a_game_closed_after_the_check_answers_409_and_writes_nothing(client, token_user_1, published_simulations,
+                                                                     monkeypatch):
+    """Task 39.235: the save checked the game, then a leave (or a second save without save_id) closed it before the
+    result was written - record_result refuses with tournament_game_closed, and the save answered 500. Now it is 409 with
+    the code, the request's transaction rolls back (no game, no result), and a repeat once the game is open counts."""
+    t, game, color, opponent = master_event(client, token_user_1)
+    assert client.post(f"{API}/{t['id']}/games/{game['id']}/start", headers=auth(token_user_1)).status_code == 200
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
+    real_player_game = tournament_service.player_game
+
+    async def closed_meanwhile(db, user, game_id):
+        played = await real_player_game(db, user, game_id)
+        await db.execute(update(TournamentGame).where(TournamentGame.id == game_id).values(result="1-0"))
+        return played
+
+    monkeypatch.setattr(tournament_service, "player_game", closed_meanwhile)
+    payload = {
+        "bot_id": "custom", "personality_name": opponent["personality_name"], "player_color": color, "result": "0-1",
+        "moves_uci": FOOLS_MATE, "base_time_ms": game["base_time_ms"], "increment_ms": game["increment_ms"],
+        "tournament_game_id": game["id"], "save_id": "closed-meanwhile-1",
+    }
+    refused = client.post(SAVE, headers=auth(token_user_1), json=payload)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "tournament_game_closed"
+    state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
+    assert next(g for g in state["games"] if g["id"] == game["id"])["result"] is None      # rolled back, not written
+
+    monkeypatch.setattr(tournament_service, "player_game", real_player_game)
+    saved = client.post(SAVE, headers=auth(token_user_1), json=payload)
+    assert saved.status_code == 200, saved.text
 
 
 async def test_every_master_is_accepted_as_the_saved_opponent():

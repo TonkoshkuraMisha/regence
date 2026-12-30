@@ -22,6 +22,20 @@ MAX_NUMERIC_ID = 2**31 - 1
 MIN_NUMERIC_ID = -(2**31)
 
 
+def numeric_id(text: object) -> int | None:
+    """
+    A record id written as text (a route, a query, a body field, a value read back from Redis) -> the id, or None when it
+    is not one. Only ASCII decimal digits count: the str method isdigit also passes a superscript two and other Unicode
+    digits, on which int() raises - a 500 instead of a refusal (cold audit, task 39.235). A number beyond the INTEGER
+    range is no record either (MAX_NUMERIC_ID).
+    """
+    value = str(text)
+    if not (value.isascii() and value.isdigit()):
+        return None
+    key = int(value)
+    return key if key <= MAX_NUMERIC_ID else None
+
+
 def new_public_id() -> str:
     """A random public id for a new game."""
     return secrets.choice(_LETTERS) + "".join(secrets.choice(_ALPHABET) for _ in range(PUBLIC_ID_LENGTH - 1))
