@@ -23,6 +23,11 @@ Own puzzles (source GENERATED_SOURCE) - endgame technique from endgame tablebase
 (scripts/dev/build_endgame_puzzles.py, data/puzzles/endgame_generated.csv.gz): the open database has almost none. Their
 theme is given by the tag "regence:<registry code>" (own_themes). Until 19.11.2026 the source and tags were called
 "michess" - the migration d3a8f1c6e2b7 renamed them.
+
+Puzzle books (source BOOK_SOURCE, task 48.45): the positions of a printed chess course the owner supplied, built by
+scripts/dev/build_book_puzzles.py into data/puzzles/books.csv.gz (BOOKS). They join the themed pool like any puzzle; the
+tag "book:<code>" in their source_tags names the book they belong to. Their rating is an estimate (RatingDeviation 350),
+not measured on players.
 """
 
 import asyncio
@@ -56,6 +61,8 @@ TAG_VERSION = 3  # 2: stage by the refined formula; 3: themes without database t
 SUBSET = pathlib.Path(__file__).resolve().parents[2] / "data" / "puzzles" / "lichess_subset.csv.gz"
 EXTRA = SUBSET.with_name("lichess_themes_extra.csv.gz")  # built by scripts/dev/build_theme_extra.py
 ENDGAME = SUBSET.with_name("endgame_generated.csv.gz")  # built by scripts/dev/build_endgame_puzzles.py
+BOOK_SOURCE = "book"  # puzzles.source of the puzzle books (task 48.45)
+BOOKS = SUBSET.with_name("books.csv.gz")  # built by scripts/dev/build_book_puzzles.py
 BATCH = 500  # puzzles per transaction during loading and re-tagging
 # A chunk's stale mark waits out a summary rebuild (task 39.219): a deploy rebuilds the summary under LOCK TABLE ... IN
 # EXCLUSIVE MODE (about a minute at 6 million puzzles), and the mark's insert gave up at lock_timeout (10 s) - the whole
