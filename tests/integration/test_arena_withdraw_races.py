@@ -22,6 +22,7 @@ from src.models.arena import Arena, ArenaGame, ArenaPlayer
 from src.models.game import Game
 from src.models.user import User
 from src.services import arena as arena_service
+from tests.lock_probe import another_waits_on_a_lock
 
 pytestmark = [
     pytest.mark.integration,
@@ -30,9 +31,6 @@ pytestmark = [
 ]
 
 GATE_S = 2.0
-# How long the leave that is still committing looks for the press waiting on the entry lock: LOCK_POLLS x LOCK_POLL_S.
-LOCK_POLLS = 100
-LOCK_POLL_S = 0.02
 
 
 async def _arena(pg, players: int) -> tuple[int, list[int]]:
@@ -139,10 +137,8 @@ async def test_a_presser_who_left_meanwhile_gets_no_game(pg, real_redis, held_be
 async def test_a_leave_still_committing_holds_the_start_until_it_lands(pg, real_redis, held_before_the_start):
     """Review of 39.234: the leave has marked the entry but not committed when the press reaches the game's transaction.
     A plain read would see the entry as it was and start the game; the entry lock waits for the leave's commit and then
-    sees it. The leave commits only once the press is waiting on that lock (read from pg_stat_activity), so the press
+    sees it. The leave commits only once the press is waiting on that lock (tests.lock_probe), so the press
     certainly got there first."""
-    from sqlalchemy import text
-
     reached, release = held_before_the_start
     arena_id, (a, b) = await _arena(pg, 2)
     assert await _press(pg, arena_id, a) == {"waiting": True}
@@ -153,17 +149,7 @@ async def test_a_leave_still_committing_holds_the_start_until_it_lands(pg, real_
             await arena_service.withdraw(db, await db.get(Arena, arena_id), a)
             await db.flush()                                         # marked, not committed
             release.set()
-            waited = False
-            async with pg() as probe:
-                for _ in range(LOCK_POLLS):
-                    blocked = await probe.scalar(text(
-                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                        "AND wait_event_type = 'Lock'"))
-                    await probe.rollback()
-                    if blocked:
-                        waited = True
-                        break
-                    await asyncio.sleep(LOCK_POLL_S)
+            waited = await another_waits_on_a_lock(pg)
             await db.commit()
         await arena_service.leave_waiting(arena_id, a)
         return waited
