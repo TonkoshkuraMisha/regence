@@ -111,7 +111,7 @@ You must change in `.env`:
       docker compose run --rm -T api python scripts/make_anticheat_thresholds.py >> .env
 
   A block drawn before a release that adds fields (the engine match of task 58.1 added `engine_match_decided_cp`,
-  `engine_match_min_positions` and `engine_match_share`) leaves those fields at their public defaults: draw a new block
+  `engine_match_min_positions` and `engine_match_share`; win trading of task 41.6 added the five `win_trading_*`) leaves those fields at their public defaults: draw a new block
   and replace the old `AC_THRESHOLDS` line in `.env` (one line - the later one wins, but two lines confuse the next reader).
 
   A broken value (tiers out of order, a misspelt field) stops the API at start instead of silently weakening the

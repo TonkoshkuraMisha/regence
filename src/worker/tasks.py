@@ -10,6 +10,7 @@ Celery background tasks.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
   review_cheater_flags, index_missed_positions, evaluate_missed_telemetry, evaluate_missed_engine_match,
+  review_win_trading (src/services/rating_abuse.py, task 41.6),
   purge_old_records - scheduled (the schedule is
   src/worker/celery_app.py).
 * send_web_push - a system notification to the player's subscribed browsers (task 24.2, src/services/web_push.py),
@@ -506,6 +507,29 @@ def evaluate_missed_engine_match() -> int:
         # Skipped games are logged too: a sweep that only ever skips (reviews lost their depth) is a broken signal.
         logger.info("Engine match sweep: %s games evaluated, %s failed, %s skipped", evaluated, failed, skipped)
     return evaluated
+
+
+async def _review_win_trading_async() -> int:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
+    try:
+        async with _task_sessions(engine)() as db:
+            from src.services import rating_abuse
+
+            return await rating_abuse.sweep(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="review_win_trading", ignore_result=True)
+def review_win_trading() -> int:
+    """
+    Pairs of players whose rated games of the last week look like rating points poured from one into the other - a review
+    request to a moderator about the one who gained (src/services/rating_abuse.py, task 41.6); once a day.
+    """
+    opened = _run(_review_win_trading_async())
+    if opened:
+        logger.info("Win trading sweep: %s review requests opened", opened)
+    return opened
 
 
 @celery_app.task(name="evaluate_missed_telemetry", ignore_result=True)

@@ -305,3 +305,13 @@ def test_a_failed_puzzle_extraction_leaves_a_usable_session(monkeypatch, task_db
     monkeypatch.setattr(tasks.bot_memory, "record_rival_errors", rivals)
     assert tasks.analyze_game_task(5) == {"moves": []}
     assert reached == ["rival"]
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_review_win_trading(monkeypatch, count, caplog):
+    from src.services import rating_abuse
+
+    monkeypatch.setattr(rating_abuse, "sweep", _recorder([], "w", result=count))
+    with caplog.at_level(logging.INFO):
+        assert tasks.review_win_trading() == count
+    assert ("Win trading sweep" in caplog.text) == bool(count)
