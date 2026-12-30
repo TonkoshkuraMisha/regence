@@ -74,6 +74,9 @@ from src.services.bots.calibration import strength_of
 from src.services.bots.personality import BotPersonalityConfig
 
 # Lifetime of a fair game session in Redis (seconds): a game does not last longer, an abandoned one disappears by itself.
+# The clock of the fair session (task 39.236): a session's started_at and the save's time-win check (src/api/bots.py)
+# both read it, so a test that moves it moves both - a start on the global clock and a check on a test one disagreed.
+wall_clock = time.time
 LADDER_SESSION_TTL_S = 4 * 3600
 
 # The time control a ladder game may be started with (task 39.141): the hall's own bounds (TimeControlPicker - the
@@ -356,7 +359,7 @@ async def open_session(
     and increment_ms - the time control the game starts with (a ladder game's, task 39.141), None - not given.
     """
     key = rung if isinstance(rung, str) else rung.key
-    session = LadderSession(rung_key=key, color=color, started_at=time.time(), tournament_game_id=tournament_game_id,
+    session = LadderSession(rung_key=key, color=color, started_at=wall_clock(), tournament_game_id=tournament_game_id,
                             base_time_ms=base_time_ms, increment_ms=increment_ms, session_id=uuid.uuid4().hex)
     await _store(user_id, session, scope)
     return session

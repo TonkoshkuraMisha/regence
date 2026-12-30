@@ -32,7 +32,6 @@ not
 import asyncio
 import logging
 import random
-import time
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -479,8 +478,6 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
     raise DomainValueError("termination_required")
 
 
-# The wall clock of the save-time checks (task 43.5); a test replaces it rather than the global time.time.
-wall_clock = time.time
 
 
 def _counted_game_mark(session: ladder_service.LadderSession | None, bot_base_ms: int | None,
@@ -498,7 +495,7 @@ def _counted_game_mark(session: ladder_service.LadderSession | None, bot_base_ms
         return ladder_service.UNVERIFIED_BOT_MOVE
     player_won = result == (GameResult.WHITE_WINS if payload.player_color == "white" else GameResult.BLACK_WINS)
     if (termination == Termination.TIMEOUT and player_won
-            and not ladder_service.time_win_possible(session, bot_base_ms, wall_clock())):
+            and not ladder_service.time_win_possible(session, bot_base_ms, ladder_service.wall_clock())):
         return ladder_service.UNEARNED_TIME_WIN
     return None
 

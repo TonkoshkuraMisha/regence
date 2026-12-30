@@ -76,6 +76,7 @@ from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.dialect import dialect_insert
+from src.db.session import end_reads
 from src.models import game_outcome
 from src.models.arena import ARENA_FORMATS, Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.event import Event, EventAction, EventForbiddenPair
@@ -720,6 +721,9 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     if playing is not None:
         await leave_waiting(arena.id, user.id)
         return {"game_id": playing}
+    # The reads of the press are done: the Redis calls below (asked every PAGE_PRESENT_S by each waiting player) hold no
+    # pool connection (task 39.236), as leave-waiting does; the next query opens a fresh short transaction.
+    await end_reads(db)
     # A player in a live game outside this arena (a lobby game, task 51.6) does not wait: on the line they would be paired
     # by the next press, whose start then failed on them. Their own start would refuse them with the same code.
     live = await state_manager.get_active_game_id(user.id)
@@ -743,7 +747,10 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     blocked = await contact_rules.blocked_among(db, user.id, others)
     # A player flagged or closed while waiting is not paired and leaves the line (task 39.55).
     standing = await pairable_ids(db, others)
-    for uid in set(others) - standing:
+    stale = set(others) - standing
+    if stale:
+        await end_reads(db)              # no pool connection held across the Redis calls (task 39.236)
+    for uid in stale:
         await leave_waiting(arena.id, uid)
     others = [uid for uid in others if uid not in blocked and uid in standing]
     if not others:
@@ -752,7 +759,10 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
         select(ArenaPlayer).where(ArenaPlayer.arena_id == arena.id, ArenaPlayer.user_id.in_(others))
     )).scalars()}
     # One who left the arena (withdraw) while still in the waiting line is not paired and leaves it.
-    for uid in [uid for uid, p in players.items() if p.withdrawn_at is not None]:
+    gone = [uid for uid, p in players.items() if p.withdrawn_at is not None]
+    if gone:
+        await end_reads(db)              # no pool connection held across the Redis calls (task 39.236)
+    for uid in gone:
         await leave_waiting(arena.id, uid)
         players.pop(uid)
     others = [uid for uid in others if uid in players]

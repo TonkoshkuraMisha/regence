@@ -295,3 +295,20 @@ async def test_the_fresh_count_keeps_the_callers_unflushed_changes(client, db_se
         assert await service.mark_for_queue(db_session, tournament)
     stored = await db_session.scalar(select(TournamentGame.increment_ms).where(TournamentGame.id == game.id))
     assert stored == 7_000
+
+
+@pytest.mark.asyncio
+async def test_the_simulation_reads_the_tournaments_clock(client, db_session, token_user_1, monkeypatch):
+    """Task 39.236: claim and the saved game read datetime.now beside tournaments._now - a test setting the tournament's
+    clock saw a claim and a finish at the real time."""
+    from datetime import UTC, datetime
+    moment = datetime(2030, 1, 2, 3, 4, 5, tzinfo=UTC)
+    monkeypatch.setattr(service, "_now", lambda: moment)
+    t = create(client, token_user_1)
+    tgame_id = next(g["id"] for g in t["games"] if g["round"] == 1 and t["my_seat"] not in (g["white_seat"], g["black_seat"]))
+    await sim.simulate(db_session, tgame_id, play=fools_mate)
+    tgame = await db_session.get(TournamentGame, tgame_id)
+    await db_session.refresh(tgame)
+    game = await db_session.get(Game, tgame.game_id)
+    assert tgame.started_at.replace(tzinfo=UTC) == moment
+    assert game.finished_at.replace(tzinfo=UTC) == moment
