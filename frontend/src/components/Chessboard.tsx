@@ -121,6 +121,7 @@ import {useClickOutside} from '../hooks/useClickOutside';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
+import {barSides, playerBarProps, type PlayerBarState} from './chessboard/playerBars';
 import {GameControlsPanel, type RematchStatus} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
@@ -1236,38 +1237,19 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const showGameInfo = gameOnBoard;
     const clockRunning = showGameInfo && !gameOverResult && !botPaused;
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
-    // One bar per colour; the top one names an idle side by its colour, the bottom one as the player's own ("You play White").
-    // The bot's profile goes on the opponent's side; the clock runs on the side to move.
-    const barPlayers = {white: shownWhitePlayer, black: shownBlackPlayer};
-    const barAdvantage = {white: material.whiteAdvantage, black: material.blackAdvantage};
-    const barClocks = {white: whiteTimeMs, black: blackTimeMs};
-    const playerBar = (side: 'white' | 'black', idleLabel: string) => {
-        const player = barPlayers[side];
-        return (
-            <PlayerInfoBar
-                boardWidthPx={barWidthPx}
-                isResizing={isResizing}
-                botProfile={side !== myColor ? activeBotProfile : null}
-                isWhiteSide={side === 'white'}
-                idleLabel={idleLabel}
-                showGameInfo={showGameInfo}
-                playerInfo={player}
-                arenaPlace={placeOf(player.username)}
-                berserk={isLivePvp && berserk[side]}
-                hasRatingInfo={!!ratingInfo && isRatedGame}
-                ratingDelta={sideRatingChange(ratingInfo, side).delta}
-                capturedSymbols={showCaptured ? captured[side] : []}
-                advantage={barAdvantage[side]}
-                timeMs={barClocks[side]}
-                clock={!inCorrespondence}
-                running={clockRunning && turnColor(game) === side}
-            />
-        );
+    // One bar per colour (chessboard/playerBars.ts): the top one names an idle side by its colour, the bottom one as the
+    // player's own ("You play White"); the bot's profile goes on the opponent's side; the clock runs on the side to move.
+    const barState: PlayerBarState = {
+        boardWidthPx: barWidthPx, isResizing, myColor, botProfile: activeBotProfile, showGameInfo,
+        players: {white: shownWhitePlayer, black: shownBlackPlayer}, placeOf, isLivePvp, berserk,
+        ratingReported: !!ratingInfo && isRatedGame,
+        ratingDelta: {white: sideRatingChange(ratingInfo, 'white').delta, black: sideRatingChange(ratingInfo, 'black').delta},
+        showCaptured, captured, advantage: {white: material.whiteAdvantage, black: material.blackAdvantage},
+        clocks: {white: whiteTimeMs, black: blackTimeMs}, inCorrespondence, clockRunning, turn: turnColor(game),
     };
-    const topSide = topIsWhite ? 'white' : 'black';
-    const bottomSide = topIsWhite ? 'black' : 'white';
-    const topBar = playerBar(topSide, t(topIsWhite ? 'board.idleWhite' : 'board.idleBlack'));
-    const bottomBar = playerBar(bottomSide, t(topIsWhite ? 'board.youBlack' : 'board.youWhite'));
+    const sides = barSides(topIsWhite);
+    const topBar = <PlayerInfoBar {...playerBarProps(sides.top, barState)} idleLabel={t(sides.topIdleKey)}/>;
+    const bottomBar = <PlayerInfoBar {...playerBarProps(sides.bottom, barState)} idleLabel={t(sides.bottomIdleKey)}/>;
 
     return (
         <div
