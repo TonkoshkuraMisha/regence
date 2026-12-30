@@ -171,3 +171,53 @@ async def test_a_failure_after_the_claim_puts_the_session_back_for_the_repeat(pg
     assert await _counts(pg, player_id) == (1, 1)
     assert (await _save(pg, player_id, payload)).game_id == first.game_id   # a later repeat answers the same game
     assert await _counts(pg, player_id) == (1, 1)
+
+
+async def test_a_commit_whose_answer_was_lost_does_not_put_the_session_back(pg, started, monkeypatch):
+    """Review of 39.232: COMMIT reached the server and only its acknowledgement was lost. The game is counted, so the
+    session stays taken - put back, the next start would forfeit the counted game as a second result."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    player_id, rung = started
+    real_commit = AsyncSession.commit
+
+    async def committed_but_lost(self):
+        await real_commit(self)
+        raise ConnectionError("acknowledgement lost")
+
+    monkeypatch.setattr(AsyncSession, "commit", committed_but_lost)
+    with pytest.raises(ConnectionError):
+        await _save(pg, player_id, _resignation(rung, "save-lost-ack-01"))
+    monkeypatch.setattr(AsyncSession, "commit", real_commit)
+    assert await _counts(pg, player_id) == (1, 1)
+    assert await ladder.get_session(player_id) is None
+    async with pg() as db:                               # the next start forfeits nothing
+        assert await ladder.forfeit_abandoned(db, await db.get(User, player_id)) is None
+    assert await _counts(pg, player_id) == (1, 1)
+
+
+async def test_a_cancelled_save_still_puts_the_session_back(pg, started, monkeypatch):
+    """Review of 39.232: a request cancelled after the claim (a shutdown, a timeout) gives the session back - the put-back
+    is shielded, so the cancellation that is still pending does not cancel it too."""
+    import anyio
+
+    player_id, rung = started
+    scope = anyio.CancelScope()
+
+    async def cancelled_meanwhile(db, user_id, event):
+        scope.cancel()
+        await anyio.sleep(10)
+
+    monkeypatch.setattr(bots.product_metrics, "record_event", cancelled_meanwhile)
+    real_restore = ladder.restore_session
+
+    async def waits_first(user_id, session):
+        await anyio.sleep(0.01)          # a put-back that must wait before it sends (a pool connection, a reconnect)
+        await real_restore(user_id, session)
+
+    monkeypatch.setattr(ladder, "restore_session", waits_first)
+    with scope:
+        await _save(pg, player_id, _resignation(rung, "save-cancelled-1"))
+    assert scope.cancelled_caught
+    assert await ladder.get_session(player_id) is not None
+    assert await _counts(pg, player_id) == (0, 0)
