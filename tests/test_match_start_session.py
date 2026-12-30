@@ -97,10 +97,32 @@ async def test_a_direct_start_with_a_callers_row_is_announced_with_no_transactio
     a, b = await _users(db_session, "da", "db")
     await db_session.get(User, a.id)
     rows: list[int] = []
-    await matchmaker.start_pvp_game(a.id, b.id, 180000, 0, connection_manager=manager, db=db_session,
-                                    record=lambda _s, game_id: rows.append(game_id))
+
+    async def remember(_session, game_id: int) -> None:
+        rows.append(game_id)
+
+    await matchmaker.start_pvp_game(a.id, b.id, 180000, 0, connection_manager=manager, db=db_session, record=remember)
     assert rows
     _assert_sent_outside_a_transaction(sends, a.id, b.id)
+
+
+async def test_a_callers_row_that_refuses_the_pair_leaves_no_game_and_a_usable_session(db_session, sends):
+    """Task 39.234: the caller's hook may refuse the pair (an arena entry that left) - the game is rolled back with it,
+    nothing is announced, and the caller's session goes on (the arena press tries the next opponent on it)."""
+    a, b = await _users(db_session, "refuse_a", "refuse_b")
+    a_id, b_id = a.id, b.id               # plain values: the refusal rolls the session back and expires the rows
+
+    async def refuse(_session, _game_id: int) -> None:
+        raise MatchmakingError("event_withdrawn")
+
+    with pytest.raises(MatchmakingError) as err:
+        await matchmaker.start_pvp_game(a_id, b_id, 180000, 0, connection_manager=manager, db=db_session, record=refuse)
+    assert err.value.code == "event_withdrawn"
+    assert not sends
+    assert (await db_session.execute(select(Game.id))).first() is None
+    assert await state_manager.get_active_game_id(a_id) is None
+    started = await matchmaker.start_pvp_game(a_id, b_id, 180000, 0, connection_manager=manager, db=db_session)
+    assert (await db_session.execute(select(Game.id))).scalars().all() == [started["game_id"]]
 
 
 async def test_the_challenge_of_a_closing_account_cannot_be_accepted(db_session, sends):

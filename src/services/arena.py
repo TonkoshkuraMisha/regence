@@ -63,7 +63,7 @@ draw or berserk); the match score is match_view. There are no trophies for a mat
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -160,6 +160,9 @@ ACCOUNT_CLOSING = "player_not_found"
 # The refusal a player gets for pressing "Play" while in a live game outside this arena (task 51.6): the code the start
 # itself gives the presser in that case (matchmaker._ensure_not_in_game).
 SELF_BUSY = "self_in_game"
+# The game's transaction found one of the pair's entries left (withdrawn) or gone (task 39.234): the opponent's leave
+# sends the presser on to the next waiting player, the presser's own answers this code, as ready's first check does.
+WITHDRAWN = "event_withdrawn"
 # How many waiting opponents one "Play" tries, nearest first, when the opponent is the one who cannot start (task 51.6):
 # a busy nearest opponent no longer leaves the presser waiting while others wait too. Bounded, so one press never walks
 # the whole line - each try is a reservation and a database transaction.
@@ -564,7 +567,8 @@ async def withdraw(db: AsyncSession, arena: Arena, user_id: int, now: datetime |
     Leave an arena (task 47.4 for player tournaments; every arena since the owner report of 13.12.2026: no tournament is a
     trap). Before the start, with no round played yet, the entry is removed with the player's start reminder (set from
     any division's page) and the seat
-    is free; after it the entry stays for the results with withdrawn_at set: the lobby refuses the player (ready) and a
+    is free; after it the entry stays for the results with withdrawn_at set: the lobby refuses the player (ready; a
+    press that read them present before this commit is refused in its game's transaction, _arena_row, task 39.234) and a
     Swiss round leaves them out. Locks first the root arena row (join's lock), then the division the entry is in (the
     row advance_swiss locks before its entries), then the entry - so none of them waits on another in a circle - and reads
     the round under those locks: a round opened a moment ago seats the player, who then withdraws instead of being deleted
@@ -704,7 +708,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
         raise DomainError("arena_not_joined")
     if me.withdrawn_at is not None:      # left the arena after its start (withdraw): no new game
         await leave_waiting(arena.id, user.id)
-        raise DomainError("event_withdrawn")
+        raise DomainError(WITHDRAWN)
     try:
         # Flagged after joining (task 39.55): no new game, and the waiting line forgets them. A closed account does not
         # get here - its sessions are revoked when deletion is requested (task 42.11); a waiting one is dropped below.
@@ -784,6 +788,17 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
         except MatchmakingError as exc:
             if exc.code == ACCOUNT_CLOSING:
                 continue
+            if exc.code == WITHDRAWN:
+                # One of the two left since the read above (task 39.234); the game was rolled back. The presser's own
+                # leave ends the press, and the opponent, still present, goes back on the line with their own time; an
+                # opponent who left is not put back, and the next nearest is tried.
+                try:
+                    await _ensure_still_in(db, arena_id, user_id)
+                except DomainError:
+                    if opponent_since is not None and not await matchmaker.is_engaged(opponent_id):
+                        await _restore_waiting(arena_id, opponent_id, opponent_since)
+                    raise
+                continue
             # The pair did not start (task 42.7): the opponent goes back to the list with their own time - unless they
             # are the one in another game or being started into one right now (a parallel "Play" won them, task 42.23:
             # put back, they were playing and waiting at once). The presser is not put back: their page repeats "Play"
@@ -803,13 +818,37 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     return {"waiting": True}
 
 
-def _arena_row(arena_id: int, white: int, black: int) -> Callable[[AsyncSession, int], None]:
+async def _ensure_still_in(db: AsyncSession, arena_id: int, user_id: int) -> None:
+    """The presser's entry, read again after a refused start: gone - arena_not_joined, left - event_withdrawn."""
+    entry = (await db.execute(select(ArenaPlayer.withdrawn_at).where(
+        ArenaPlayer.arena_id == arena_id, ArenaPlayer.user_id == user_id))).one_or_none()
+    if entry is None:
+        raise DomainError("arena_not_joined")
+    if entry.withdrawn_at is not None:
+        raise DomainError(WITHDRAWN)
+
+
+def _arena_row(arena_id: int, white: int, black: int) -> Callable[[AsyncSession, int], Awaitable[None]]:
     """
     The arena game's row, added in the game's own commit (task 42.6): before, the row followed in a second transaction,
     after the game was live and announced - berserk was refused and an abort passed in that window, and a failed second
-    commit left a game played for no points.
+    commit left a game played for no points. First both entries are locked (in user id order) and read again (task
+    39.234): ready read them without a lock, and a leave (withdraw, under the same entry lock) that committed since - or
+    is committing right now: the lock waits for it - must not get a game; the pair is refused with WITHDRAWN and the
+    matchmaker rolls the game back. The matchmaker calls this after claiming the live slots, the order a game's finish
+    takes them in (slots, then entries). A leave that comes after this lock waits for the game's commit: the player then
+    leaves a game in play, as any leave during one. The refused pair has lost what any refused start loses (a published
+    lobby seek, watching a game: matchmaker._start_reserved_game), as with players_busy.
     """
-    def add(session: AsyncSession, game_id: int) -> None:
+    async def add(session: AsyncSession, game_id: int) -> None:
+        from src.services.matchmaker import MatchmakingError
+
+        entries = (await session.execute(
+            select(ArenaPlayer.withdrawn_at).where(ArenaPlayer.arena_id == arena_id,
+                                                   ArenaPlayer.user_id.in_((white, black)))
+            .order_by(ArenaPlayer.user_id).with_for_update())).all()
+        if len(entries) < 2 or any(left is not None for (left,) in entries):
+            raise MatchmakingError(WITHDRAWN)
         session.add(ArenaGame(arena_id=arena_id, game_id=game_id, white_id=white, black_id=black))
     return add
 

@@ -539,7 +539,10 @@ For each section: what it does → files → where the data comes from → how i
   another game, reserved by a parallel start), the next nearest is tried, up to `MAX_PAIRING_ATTEMPTS`. A player in a
   live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6). An opponent whose
   start failed goes back with their own time unless they pressed "stop waiting" meanwhile (`arena.cancel_waiting`
-  leaves a short mark `arena:{id}:cancelled:{uid}`; the put-back is an HSETNX, task 39.207).
+  leaves a short mark `arena:{id}:cancelled:{uid}`; the put-back is an HSETNX, task 39.207). A player who left the
+  arena (`arena.withdraw`) after the press read them is not paired: the game's transaction locks both entries in user
+  id order and refuses the pair if either has left; the game is rolled back and the next nearest is tried, or the
+  presser who left gets `event_withdrawn` (task 39.234).
 - **Berserk** (`arena.berserk`): the game state in Redis is the source of truth. A repeat after a failed commit writes
   the row's mark, and the finish copies the state's marks onto the row, so the +1 for a win is never lost (task 39.207).
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
