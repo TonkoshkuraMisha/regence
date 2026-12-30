@@ -307,11 +307,13 @@ def test_a_failed_puzzle_extraction_leaves_a_usable_session(monkeypatch, task_db
     assert reached == ["rival"]
 
 
-@pytest.mark.parametrize("count", [0, 2])
-def test_review_win_trading(monkeypatch, count, caplog):
+@pytest.mark.parametrize("opened", [0, 2])
+def test_review_win_trading(monkeypatch, opened, caplog):
     from src.services import rating_abuse
 
-    monkeypatch.setattr(rating_abuse, "sweep", _recorder([], "w", result=count))
+    result = rating_abuse.SweepResult(pairs=5, matched=3, opened=opened)
+    monkeypatch.setattr(rating_abuse, "sweep", _recorder([], "w", result=result))
     with caplog.at_level(logging.INFO):
-        assert tasks.review_win_trading() == count
-    assert ("Win trading sweep" in caplog.text) == bool(count)
+        assert tasks.review_win_trading() == opened
+    # Every run is logged, an empty one too: a sweep that reads nothing must not look like a quiet day.
+    assert f"Win trading sweep: 5 pairs read, 3 matched, {opened} requests opened" in caplog.text

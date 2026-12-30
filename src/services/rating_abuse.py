@@ -6,7 +6,16 @@ Which games: rated, completed, not a simulation, between two people (no bot), fi
 met at least AC_THRESHOLDS.win_trading_min_games times there are read game by game and judged by the pure rule
 (src/services/rating_abuse_rules.py). A matching pair opens a review request on the player who gained, with the context
 win_trading:<games>:<points>:<the other account's id>, through moderation.flag_for_review - one INSERT ... ON CONFLICT
-on the unique open review, so two sweeps at once (a retried task, a second worker) still open one request.
+on the unique open review, so two sweeps at once (a retried task, a second worker) still open one request. Each pair
+ends in its own commit: a failure later in the run keeps the requests already opened, and an opened request does not hold
+the player's open-review key while the rest of the pairs are read.
+
+Limits (ToDo 41.6): a player who already has an open review request of another kind (engine match, a shared address, the
+trust factor) gets no second one - the moderator is already looking at that player; the sweep logs it and asks again once
+that request is resolved, while the games are still in the window. A gainer fed by several accounts is reported for the
+first matching pair only. A game's length is its rows in the moves table, which after a Redis loss hold only the moves
+made since the recovery, so such a game reads shorter than it was (all four conditions over most of the pair's games
+keep one such game from deciding).
 
 Asked once a window: a player whose earlier win-trading request was opened or resolved within WINDOW is not asked again
 by the next day's sweep over the same games (the moderator already looked at them). A player already marked is not
@@ -14,7 +23,9 @@ asked. Data: games (players, result, winner, rating deltas, finished_at), moves 
 is_cheater), reports (earlier requests). Run by the worker task review_win_trading (src/worker/tasks.py) once a day.
 """
 
+import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ColumnElement, and_, case, func, or_, select
@@ -28,6 +39,8 @@ from src.models.move import Move
 from src.models.user import User
 from src.services import moderation
 from src.services.rating_abuse_rules import CONTEXT_PREFIX, PairGame, win_trading
+
+logger = logging.getLogger(__name__)
 
 # How far back the sweep looks: a week of games is enough for a pair to pour points and short enough to stay one sweep's
 # read; it is also how long an earlier request keeps the same player from being asked again.
@@ -47,8 +60,20 @@ def _window_games(since: datetime, until: datetime) -> list[ColumnElement[bool]]
             Game.finished_at >= since, Game.finished_at < until]
 
 
-async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
-    """Judges every frequent pair of the window (see the module) and returns how many review requests it opened."""
+@dataclass(frozen=True)
+class SweepResult:
+    """What one run did, for the worker's log line: pairs read, pairs matching the rule, requests opened, matches
+    skipped (asked lately or already marked) and matches with another open review request (no new one)."""
+
+    pairs: int = 0
+    matched: int = 0
+    opened: int = 0
+    skipped: int = 0
+    already_open: int = 0
+
+
+async def sweep(db: AsyncSession, now: datetime | None = None) -> SweepResult:
+    """Judges every frequent pair of the window (see the module); each pair ends in its own commit."""
     thresholds = _settings_thresholds()
     moment = now or datetime.now(UTC)
     since = moment - WINDOW
@@ -61,17 +86,23 @@ async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
         .where(*_window_games(since, moment), white.is_bot.is_(False), black.is_bot.is_(False))
         .group_by(low, high).having(func.count() >= thresholds.win_trading_min_games)
     )).all())
-    opened = 0
+    await db.commit()   # the pair list is plain ids: no transaction stays open while the pairs are judged
+    matched = opened = skipped = already_open = 0
     for first_id, second_id in pairs:
         verdict = win_trading(await _pair_games(db, first_id, second_id, since, moment), thresholds)
-        if verdict is None:
-            continue
-        beneficiary = await db.get(User, verdict.beneficiary_id)
-        if beneficiary is None or beneficiary.is_cheater or await _asked_lately(db, beneficiary.id, since):
-            continue
-        opened += await moderation.flag_for_review(db, beneficiary, None, verdict.context())
-    await db.commit()
-    return opened
+        if verdict is not None:
+            matched += 1
+            beneficiary = await db.get(User, verdict.beneficiary_id)
+            if beneficiary is None or beneficiary.is_cheater or await _asked_lately(db, beneficiary.id, since):
+                skipped += 1
+            elif await moderation.flag_for_review(db, beneficiary, None, verdict.context()):
+                opened += 1
+            else:
+                already_open += 1
+                logger.info("Win trading by user %s (%s) not filed: another review request is open",
+                            beneficiary.id, verdict.context())
+        await db.commit()
+    return SweepResult(pairs=len(pairs), matched=matched, opened=opened, skipped=skipped, already_open=already_open)
 
 
 async def _pair_games(db: AsyncSession, first_id: int, second_id: int, since: datetime,
@@ -94,8 +125,6 @@ async def _pair_games(db: AsyncSession, first_id: int, second_id: int, since: da
 
 async def _asked_lately(db: AsyncSession, user_id: int, since: datetime) -> bool:
     """Whether a win-trading request about the player was opened or resolved since `since` (see the module)."""
-    last = await db.scalar(select(func.max(func.coalesce(Report.resolved_at, Report.created_at))).where(
-        Report.target_id == user_id, Report.kind == "cheat_review", Report.context.startswith(CONTEXT_PREFIX)))
-    if last is not None and last.tzinfo is None:
-        last = last.replace(tzinfo=UTC)   # SQLite returns naive values
+    last = await moderation.last_review_moment(db, Report.target_id == user_id, Report.kind == "cheat_review",
+                                               Report.context.startswith(CONTEXT_PREFIX, autoescape=True))
     return last is not None and last >= since

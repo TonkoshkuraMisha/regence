@@ -97,5 +97,9 @@ def test_the_engine_match_thresholds_only_get_stricter():
             defaults.engine_match_share + STRICTER_ONLY["engine_match_share"])
         assert defaults.engine_match_min_positions <= block.engine_match_min_positions
         shares.add(block.engine_match_share)
+        # Win trading (task 41.6): never looser than the defaults on the share or the game count.
+        assert defaults.win_trading_share <= block.win_trading_share <= (
+            defaults.win_trading_share + STRICTER_ONLY["win_trading_share"])
+        assert block.win_trading_min_games >= defaults.win_trading_min_games
         counts.add(block.engine_match_min_positions)
     assert len(shares) > 10 and len(counts) > 1    # still secret: the values do move

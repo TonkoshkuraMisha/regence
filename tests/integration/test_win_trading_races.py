@@ -66,12 +66,12 @@ async def test_two_sweeps_at_once_open_one_request(pg, monkeypatch):
 
     monkeypatch.setattr(rating_abuse, "_asked_lately", gated)
 
-    async def run() -> int:
+    async def run() -> rating_abuse.SweepResult:
         async with pg() as db:
             return await rating_abuse.sweep(db, now=now)
 
-    opened = await asyncio.gather(run(), run())
-    assert sorted(opened) == [0, 1]
+    results = await asyncio.gather(run(), run())
+    assert sorted(result.opened for result in results) == [0, 1]
     async with pg() as db:
         rows = (await db.execute(select(Report.target_id, Report.context).where(Report.kind == "cheat_review"))).all()
     assert [tuple(row) for row in rows] == [(gainer_id, f"win_trading:8:64:{giver_id}")]

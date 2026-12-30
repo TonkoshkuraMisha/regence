@@ -53,6 +53,12 @@ def test_long_real_games_do_not_match():
     assert win_trading([replace(game, plies=80) for game in _poured()], T) is None
 
 
+def test_the_short_share_is_inclusive_at_its_boundary():
+    half = [replace(game, plies=80) if i % 2 else game for i, game in enumerate(_poured())]
+    assert win_trading(half, T) is not None                  # 4 of 8 short = exactly 50 %
+    assert win_trading([replace(half[0], plies=80)] + half[1:], T) is None
+
+
 def test_few_points_do_not_match():
     assert win_trading([_won_by(GAINER, points=2) for _ in range(8)], T) is None    # 16 < 40
 
@@ -75,8 +81,9 @@ async def _players(db, *names: str, bot: str | None = None) -> list[User]:
 
 
 async def _game(db, white: User, black: User, winner: User | None, *, plies: int = 10, points: int = 8,
-                ago: timedelta = timedelta(days=1), rated: bool = True) -> None:
-    game = Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED, is_rated=rated,
+                ago: timedelta = timedelta(days=1), rated: bool = True, simulation: bool = False,
+                status: GameStatus = GameStatus.COMPLETED) -> None:
+    game = Game(white_player_id=white.id, black_player_id=black.id, status=status, is_rated=rated, is_simulation=simulation,
                 result="1-0" if winner is white else "0-1", winner_id=winner.id if winner else None,
                 white_rating_delta=points if winner is white else -points,
                 black_rating_delta=points if winner is black else -points, finished_at=NOW - ago)
@@ -102,13 +109,13 @@ async def test_the_sweep_asks_about_the_gainer_once(db_session):
     gainer, giver, honest = await _players(db_session, "wt_gain", "wt_give", "wt_honest")
     await _pour(db_session, gainer, giver)
     await _pour(db_session, honest, giver, count=8, plies=90)       # full games: points won, not handed over
-    assert await rating_abuse.sweep(db_session, now=NOW) == 1
+    assert await rating_abuse.sweep(db_session, now=NOW) == rating_abuse.SweepResult(pairs=2, matched=1, opened=1)
     assert await _reviews(db_session) == [(gainer.id, f"win_trading:8:64:{giver.id}")]
     # The next day's sweep over the same games asks nothing new, also once the moderator closed the request.
     report = (await db_session.execute(select(Report))).scalar_one()
     report.status, report.resolved_at = "resolved", NOW
     await db_session.commit()
-    assert await rating_abuse.sweep(db_session, now=NOW + timedelta(days=1)) == 0
+    assert (await rating_abuse.sweep(db_session, now=NOW + timedelta(days=1))).skipped == 1
     assert await db_session.scalar(select(func.count()).select_from(Report)) == 1
 
 
@@ -118,12 +125,31 @@ async def test_the_sweep_skips_bots_unrated_old_games_and_a_marked_player(db_ses
     await _pour(db_session, bot, giver)                                     # against a bot
     await _pour(db_session, gainer, giver, rated=False)                     # unrated
     await _pour(db_session, gainer, giver, ago=rating_abuse.WINDOW + timedelta(hours=1))   # out of the window
-    assert await rating_abuse.sweep(db_session, now=NOW) == 0
+    await _pour(db_session, gainer, giver, simulation=True)                 # a tournament simulation
+    await _pour(db_session, gainer, giver, status=GameStatus.IN_PROGRESS)   # not completed
+    assert await rating_abuse.sweep(db_session, now=NOW) == rating_abuse.SweepResult()
     await _pour(db_session, gainer, giver)
     gainer.is_cheater = True
     await db_session.commit()
-    assert await rating_abuse.sweep(db_session, now=NOW) == 0                # already marked
+    assert await rating_abuse.sweep(db_session, now=NOW) == rating_abuse.SweepResult(pairs=1, matched=1, skipped=1)
     assert await _reviews(db_session) == []
+
+
+@pytest.mark.asyncio
+async def test_another_open_request_is_not_doubled_and_is_logged(db_session, caplog):
+    import logging
+
+    from src.services import moderation
+
+    gainer, giver = await _players(db_session, "wt_g3", "wt_v3")
+    await _pour(db_session, gainer, giver)
+    await moderation.flag_for_review(db_session, gainer, None, "engine_match:93:30")
+    await db_session.commit()
+    with caplog.at_level(logging.INFO):
+        result = await rating_abuse.sweep(db_session, now=NOW)
+    assert result == rating_abuse.SweepResult(pairs=1, matched=1, already_open=1)
+    assert await _reviews(db_session) == [(gainer.id, "engine_match:93:30")]
+    assert f"Win trading by user {gainer.id}" in caplog.text
 
 
 def test_the_sweep_is_scheduled_daily_on_the_analysis_queue():
