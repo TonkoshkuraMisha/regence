@@ -932,15 +932,6 @@ class Matchmaker:
         )
         session.add(new_game)
         await session.flush()
-        if record is not None:
-            # Flushed on its own, outside the busy-player handling below: a broken constraint of the caller's row is a
-            # defect, not "players_busy".
-            try:
-                await record(session, new_game.id)
-            except MatchmakingError:
-                await session.rollback()          # the refused pair leaves nothing in the caller's session
-                raise
-            await session.flush()
         # Read before the live slots are claimed: a query must not autoflush them outside the busy-player handling below.
         marks = await player_marks.pair(session, white_user, black_user, category)
         # The database's own guard against two live games per player (task 35.6): the primary key of
@@ -953,10 +944,23 @@ class Matchmaker:
             try:
                 with session.no_autoflush:
                     await self._claim_live_slots(session, new_game.id, white_user.id, black_user.id)
-                await session.commit()
+                await session.flush()
             except IntegrityError as exc:
                 await session.rollback()
                 raise MatchmakingError("players_busy") from exc
+        if record is not None:
+            # After the live slots, in the order a game's finish takes its locks (the live slots, then the arena entries,
+            # game_state.finish_game -> arena.on_game_finished): a caller's row lock taken before the slots could wait in
+            # a circle with a finish of the same player's previous game (review of 39.234). Flushed on its own, outside
+            # the busy-player handling: a broken constraint of the caller's row is a defect, not "players_busy".
+            try:
+                await record(session, new_game.id)
+            except MatchmakingError:
+                await session.rollback()          # the refused pair leaves nothing in the caller's session
+                raise
+            await session.flush()
+        if commit:
+            await session.commit()
 
         return {
             "game_id": new_game.id,

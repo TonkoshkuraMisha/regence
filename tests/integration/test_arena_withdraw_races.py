@@ -30,6 +30,9 @@ pytestmark = [
 ]
 
 GATE_S = 2.0
+# How long the leave that is still committing looks for the press waiting on the entry lock: LOCK_POLLS x LOCK_POLL_S.
+LOCK_POLLS = 100
+LOCK_POLL_S = 0.02
 
 
 async def _arena(pg, players: int) -> tuple[int, list[int]]:
@@ -129,4 +132,43 @@ async def test_a_presser_who_left_meanwhile_gets_no_game(pg, real_redis, held_be
     pressed, _ = await asyncio.gather(_press(pg, arena_id, b), _leave_when_reached(pg, arena_id, b, reached, release),
                                       return_exceptions=True)
     assert isinstance(pressed, DomainError) and pressed.code == "event_withdrawn"
+    assert await _games(pg, arena_id) == []
+    assert a in await arena_service.waiting_ids(arena_id)        # the opponent, still present, waits on
+
+
+async def test_a_leave_still_committing_holds_the_start_until_it_lands(pg, real_redis, held_before_the_start):
+    """Review of 39.234: the leave has marked the entry but not committed when the press reaches the game's transaction.
+    A plain read would see the entry as it was and start the game; the entry lock waits for the leave's commit and then
+    sees it. The leave commits only once the press is waiting on that lock (read from pg_stat_activity), so the press
+    certainly got there first."""
+    from sqlalchemy import text
+
+    reached, release = held_before_the_start
+    arena_id, (a, b) = await _arena(pg, 2)
+    assert await _press(pg, arena_id, a) == {"waiting": True}
+
+    async def leave_committing_late() -> bool:
+        await reached.wait()
+        async with pg() as db:
+            await arena_service.withdraw(db, await db.get(Arena, arena_id), a)
+            await db.flush()                                         # marked, not committed
+            release.set()
+            waited = False
+            async with pg() as probe:
+                for _ in range(LOCK_POLLS):
+                    blocked = await probe.scalar(text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                        "AND wait_event_type = 'Lock'"))
+                    await probe.rollback()
+                    if blocked:
+                        waited = True
+                        break
+                    await asyncio.sleep(LOCK_POLL_S)
+            await db.commit()
+        await arena_service.leave_waiting(arena_id, a)
+        return waited
+
+    pressed, waited = await asyncio.gather(_press(pg, arena_id, b), leave_committing_late())
+    assert waited, "the press waited on the entry lock"             # the line that proves the lock is needed
+    assert pressed == {"waiting": True}
     assert await _games(pg, arena_id) == []

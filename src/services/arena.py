@@ -790,8 +790,14 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
                 continue
             if exc.code == WITHDRAWN:
                 # One of the two left since the read above (task 39.234); the game was rolled back. The presser's own
-                # leave ends the press; the opponent's is not put back on the line, and the next nearest is tried.
-                await _ensure_still_in(db, arena_id, user_id)
+                # leave ends the press, and the opponent, still present, goes back on the line with their own time; an
+                # opponent who left is not put back, and the next nearest is tried.
+                try:
+                    await _ensure_still_in(db, arena_id, user_id)
+                except DomainError:
+                    if opponent_since is not None and not await matchmaker.is_engaged(opponent_id):
+                        await _restore_waiting(arena_id, opponent_id, opponent_since)
+                    raise
                 continue
             # The pair did not start (task 42.7): the opponent goes back to the list with their own time - unless they
             # are the one in another game or being started into one right now (a parallel "Play" won them, task 42.23:
@@ -827,9 +833,12 @@ def _arena_row(arena_id: int, white: int, black: int) -> Callable[[AsyncSession,
     The arena game's row, added in the game's own commit (task 42.6): before, the row followed in a second transaction,
     after the game was live and announced - berserk was refused and an abort passed in that window, and a failed second
     commit left a game played for no points. First both entries are locked (in user id order) and read again (task
-    39.234): ready read them without a lock, and a leave (withdraw, under the same entry lock) that committed since must
-    not get a game - the pair is refused with WITHDRAWN and the matchmaker rolls the game back. A leave that comes after
-    this lock waits for the game's commit: the player then leaves a game in play, as any leave during one.
+    39.234): ready read them without a lock, and a leave (withdraw, under the same entry lock) that committed since - or
+    is committing right now: the lock waits for it - must not get a game; the pair is refused with WITHDRAWN and the
+    matchmaker rolls the game back. The matchmaker calls this after claiming the live slots, the order a game's finish
+    takes them in (slots, then entries). A leave that comes after this lock waits for the game's commit: the player then
+    leaves a game in play, as any leave during one. The refused pair has lost what any refused start loses (a published
+    lobby seek, watching a game: matchmaker._start_reserved_game), as with players_busy.
     """
     async def add(session: AsyncSession, game_id: int) -> None:
         from src.services.matchmaker import MatchmakingError
