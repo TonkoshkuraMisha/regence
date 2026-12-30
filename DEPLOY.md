@@ -1119,6 +1119,7 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | `purge_old_records` | once a day, 04:13 UTC | `analysis` | read notifications 90 days after reading and e-mail links one to two days after expiry (a day's grace, then the next daily run) are deleted (`src/services/data_retention.py`, owner decision 15.12) |
 | `index_missed_positions` | every hour, minute 47 | `analysis` | finished games the analysis task did not lay out into the position index (it failed or was lost), at most 500 a run |
 | `evaluate_missed_telemetry` | every hour, minute 29 | `analysis` | rated games whose anti-cheat telemetry evaluation failed after the game (no mark, no summary), finished 10 minutes to 7 days ago, at most 200 a run (task 39.230) |
+| `evaluate_missed_engine_match` | every hour, minute 37 | `analysis` | rated games between two people whose review is stored but whose engine match (task 58.1) was never written, finished 30 minutes to 7 days ago, at most 200 a run; evaluated from the stored review, no engine pass |
 | `arena_awards` | every 5 minutes | `analysis` | prize places of finished arenas: record, notification, trophies and achievements |
 | `legends_week_start` | Monday 08:11 UTC | `notify` | "the legends week is open" notification to players who finished a legends run in the last 4 weeks |
 | `review_cheater_flags` | Monday 06:07 UTC | `analysis` | old unfair-play flags (without a decision for over 60 days) go back into the moderator queue |
