@@ -111,7 +111,7 @@ You must change in `.env`:
       docker compose run --rm -T api python scripts/make_anticheat_thresholds.py >> .env
 
   A block drawn before a release that adds fields (the engine match of task 58.1 added `engine_match_decided_cp`,
-  `engine_match_min_positions` and `engine_match_share`) leaves those fields at their public defaults: draw a new block
+  `engine_match_min_positions` and `engine_match_share`; win trading of task 41.6 added the five `win_trading_*`) leaves those fields at their public defaults: draw a new block
   and replace the old `AC_THRESHOLDS` line in `.env` (one line - the later one wins, but two lines confuse the next reader).
 
   A broken value (tiers out of order, a misspelt field) stops the API at start instead of silently weakening the
@@ -1123,6 +1123,7 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | `evaluate_missed_engine_match` | every hour, minute 37 | `analysis` | rated games between two people whose review is stored but whose engine match (task 58.1) was never written, finished 30 minutes to 7 days ago, at most 200 a run; evaluated from the stored review, no engine pass |
 | `arena_awards` | every 5 minutes | `analysis` | prize places of finished arenas: record, notification, trophies and achievements |
 | `legends_week_start` | Monday 08:11 UTC | `notify` | "the legends week is open" notification to players who finished a legends run in the last 4 weeks |
+| `review_win_trading` | once a day, 05:19 UTC | `analysis` | rated games between people of the last 7 days: a pair with one side winning nearly all of mostly short games and taking enough rating points opens a moderator review request on the gainer (task 41.6; thresholds `win_trading_*` in `AC_THRESHOLDS`; one log line per run) |
 | `review_cheater_flags` | Monday 06:07 UTC | `analysis` | old unfair-play flags (without a decision for over 60 days) go back into the moderator queue |
 | `import_subscriptions` | every hour, at minute 29 | `analysis` | the opt-in daily import from lichess and chess.com: each subscription once a day, at most 50 per run, a busy or unavailable site is left for the next hour; new games go to the background review |
 | `purge_deleted_accounts` | once a day, 04:23 UTC | `analysis` | accounts whose deletion was requested more than `ACCOUNT_DELETION_GRACE_DAYS` (10) days ago are anonymised: personal and social data erased, games kept without the name. The setting may not be below 3 (`ACCOUNT_DELETION_MIN_GRACE_DAYS`): a smaller value stops the start, since the 2-day game chat copy in Redis must expire first |

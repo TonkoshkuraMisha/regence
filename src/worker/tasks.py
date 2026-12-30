@@ -10,6 +10,7 @@ Celery background tasks.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
   review_cheater_flags, index_missed_positions, evaluate_missed_telemetry, evaluate_missed_engine_match,
+  review_win_trading (src/services/rating_abuse.py, task 41.6),
   purge_old_records - scheduled (the schedule is
   src/worker/celery_app.py).
 * send_web_push - a system notification to the player's subscribed browsers (task 24.2, src/services/web_push.py),
@@ -44,7 +45,15 @@ from src.core.config import settings
 from src.core.types import JsonObject
 from src.db.redis import create_sync_redis_client
 from src.db.reread_guard import GuardedSession
-from src.services import engine_match, game_import, mailer, personal_puzzles, position_index, tournament_simulation
+from src.services import (
+    engine_match,
+    game_import,
+    mailer,
+    personal_puzzles,
+    position_index,
+    rating_abuse,
+    tournament_simulation,
+)
 from src.services.analysis_service import analysis_service, is_fallback_review
 from src.services.bots import memory as bot_memory
 from src.services.engine_pool import EngineBusyError, EngineFailedError, engine_work, light_analysis
@@ -506,6 +515,29 @@ def evaluate_missed_engine_match() -> int:
         # Skipped games are logged too: a sweep that only ever skips (reviews lost their depth) is a broken signal.
         logger.info("Engine match sweep: %s games evaluated, %s failed, %s skipped", evaluated, failed, skipped)
     return evaluated
+
+
+async def _review_win_trading_async() -> rating_abuse.SweepResult:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool, connect_args=_task_connect_args())
+    try:
+        async with _task_sessions(engine)() as db:
+            return await rating_abuse.sweep(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="review_win_trading", ignore_result=True)
+def review_win_trading() -> int:
+    """
+    Pairs of players whose rated games of the last week look like rating points poured from one into the other - a review
+    request to a moderator about the one who gained (src/services/rating_abuse.py, task 41.6); once a day.
+    """
+    result = _run(_review_win_trading_async())
+    # Every run is logged, also an empty one: a sweep that reads no pair at all looks the same as a quiet day otherwise.
+    logger.info("Win trading sweep: %s pairs read, %s matched, %s requests opened, %s asked lately or marked, "
+                "%s with another open request", result.pairs, result.matched, result.opened, result.skipped,
+                result.already_open)
+    return result.opened
 
 
 @celery_app.task(name="evaluate_missed_telemetry", ignore_result=True)

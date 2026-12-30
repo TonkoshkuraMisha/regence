@@ -1835,7 +1835,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-5 | No correspondence vacation or reminders (the PGN, round-key and Swiss parts are closed by 35.19; Swiss - ADR-010) | audit | 35.19 |
 | TD-6 | The first-move abort waits 30 s, or the mover's clock when shorter (`first_move_abort_ms`, task 42.4 - under 30 s base a no-show used to become a rated flag) | audit | the 30 s itself is not configurable per control; not planned |
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
-| TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
+| TD-8 | No sandbagging or rating-boosting detection | audit | partly closed: win trading reaches a moderator (task 41.6, `rating_abuse.py`); sandbagging still open |
 | TD-9 | No cooldown between draw offers | audit | not planned |
 | TD-10 | Images built on the server, no staging (base images are pinned by digest now, `@sha256:`) | audit | not planned before launch (one server; staging after launch - ADR-008, owner 14.12.2026) |
 | TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | written 04.12.2026 (`docs/ARCHITECTURE.md`, guard `tests/test_migrations_expand_only.py`); the nightly `rollback` job runs release N-1 on N's schema and Redis (05.12) |
