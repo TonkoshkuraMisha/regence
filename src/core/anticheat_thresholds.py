@@ -10,12 +10,13 @@ deployment sets its own values with scripts/make_anticheat_thresholds.py (DEPLOY
 The defaults are the values the detector was tuned with and that tests check. They were in the public repository
 until 03.12.2026, so a production server must not rely on them.
 
-Rules: the rhythm is "engine-like" when the average move time is inside [pacing_min_ms, pacing_max_ms]; a coefficient
-of variation up to cv_strong gives penalty_strong, up to cv_weak gives penalty_weak. Only then the share of moves with
+Rules: the rhythm is "engine-like" when the average move time is inside [pacing_min_ms, pacing_max_ms]; a coefficient of
+variation up to cv_strong gives penalty_strong, up to cv_weak gives penalty_weak. Only then the share of moves with
 window focus loss adds a penalty (blur tiers, highest tier first) and the combo bonus. Below review_trust_below a
 moderator gets a review request. The engine match of a reviewed game (task 58.1) asks for one when enough real choices
-followed the engine's first line (engine_match_*). The validator refuses an inconsistent block so a typo in `.env`
-stops the start instead of silently switching detection off.
+followed the engine's first line (engine_match_*). Win trading (task 41.6, src/services/rating_abuse.py) asks about the
+player who took rating points from one opponent over many lopsided, mostly short rated games (win_trading_*). The
+validator refuses an inconsistent block so a typo in `.env` stops the start instead of silently switching detection off.
 """
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -67,6 +68,16 @@ class AntiCheatThresholds(BaseModel):
     engine_match_decided_cp: int = Field(default=300, gt=0)
     engine_match_min_positions: int = Field(default=25, ge=5)
     engine_match_share: float = Field(default=0.9, gt=0, le=1)
+
+    # Win trading (task 41.6, src/services/rating_abuse_rules.py): over the sweep's window two players met in at least
+    # win_trading_min_games rated games, one of them won at least win_trading_share of them, at least
+    # win_trading_short_share of the games were shorter than win_trading_short_plies half-moves (a resignation in the
+    # opening, a lost flag on purpose), and the winner took at least win_trading_min_points rating points from them.
+    win_trading_min_games: int = Field(default=8, ge=3)
+    win_trading_share: float = Field(default=0.8, gt=0.5, le=1)
+    win_trading_short_plies: int = Field(default=30, ge=2)
+    win_trading_short_share: float = Field(default=0.5, gt=0, le=1)
+    win_trading_min_points: int = Field(default=40, ge=1)
 
     @model_validator(mode="after")
     def _check_order(self) -> AntiCheatThresholds:
