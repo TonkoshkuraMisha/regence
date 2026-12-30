@@ -1690,10 +1690,13 @@ async def has_reminder(db: AsyncSession, arena_id: int, user_id: int) -> bool:
 
 async def set_reminder(db: AsyncSession, arena: Arena, user_id: int, on: bool) -> bool:
     """
-    'Remind me' / 'do not remind'. Can be enabled only before the arena starts. Returns whether the reminder is on.
+    'Remind me' / 'do not remind'. Can be enabled only before the arena starts, and not for one already over before
+    its start - a cancelled custom tournament (arena_finished, task 39.233). Returns whether the reminder is on.
     Written without "check, then write" (task 42.8): an INSERT that keeps an existing row, so a double click gives one
     reminder instead of a unique-key error; turning it off deletes whatever is there.
     """
+    if on and arena.finished_at is not None:
+        raise DomainError("arena_finished")
     if on and status(arena) != "scheduled":
         raise DomainError("arena_reminder_too_late")
     if on:
@@ -1709,7 +1712,8 @@ async def set_reminder(db: AsyncSession, arena: Arena, user_id: int, on: bool) -
 async def send_reminders(db: AsyncSession, now: datetime | None = None) -> int:
     """
     Notifications to those who asked for a reminder: the arena starts within REMIND_BEFORE (or is already running — if
-    the scheduled task was late) and has not ended yet. Each one — once (marker arena_reminders.sent_at). Returns
+    the scheduled task was late), has not ended yet and is not finished - a cancelled custom tournament is finished
+    before its start (task 39.233). Each one — once (marker arena_reminders.sent_at). Returns
     the number sent. The reminders are claimed under a row lock (SKIP LOCKED: a second run takes others), marked and
     stored as notifications in one commit, and only then delivered live (task 42.8): delivering before the commit meant
     a failed commit rolled sent_at back after the messages had gone, and the next run sent them again.
@@ -1719,7 +1723,8 @@ async def send_reminders(db: AsyncSession, now: datetime | None = None) -> int:
     now = now or _now()
     rows = (await db.execute(
         select(ArenaReminder, Arena).join(Arena, Arena.id == ArenaReminder.arena_id)
-        .where(ArenaReminder.sent_at.is_(None), Arena.starts_at <= now + REMIND_BEFORE, Arena.ends_at > now)
+        .where(ArenaReminder.sent_at.is_(None), Arena.starts_at <= now + REMIND_BEFORE, Arena.ends_at > now,
+               Arena.finished_at.is_(None))
         .order_by(ArenaReminder.id)
         .with_for_update(of=ArenaReminder, skip_locked=True)
     )).all()

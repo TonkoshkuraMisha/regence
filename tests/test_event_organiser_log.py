@@ -169,3 +169,32 @@ async def test_nothing_is_removed_from_a_cancelled_tournament(client, token_user
     client.post(f"{API}/{event['id']}/cancel", headers=auth(token_user_1))
     late = _remove(client, event, token_user_1, entry)
     assert (late.status_code, _code(late)) == (409, "event_cancelled")
+
+
+async def test_a_cancelled_tournament_sends_no_reminder_and_takes_no_new_one(client, db_session, token_user_1,
+                                                                            token_user_2):
+    """Task 39.233 (cold audit 30.12): a cancel used to keep the "remind me" rows, and the reminder pass still sent
+    "starting soon" five minutes before the old start, after "cancelled". Now the cancel deletes them, a new "remind me"
+    is refused (arena_finished), and the pass skips a finished arena - also a reminder written after the cancel by a
+    request that read the arena before it."""
+    from src.models.arena import ArenaReminder
+
+    event = _announce(client, token_user_1)
+    arena_id = event["arena"]["id"]
+    assert client.post(f"/api/v1/arenas/{arena_id}/remind", headers=auth(token_user_2)).status_code == 200
+    assert client.post(f"{API}/{event['id']}/cancel", headers=auth(token_user_1)).status_code == 200
+    assert (await db_session.execute(select(ArenaReminder).where(ArenaReminder.arena_id == arena_id))).first() is None
+    late = client.post(f"/api/v1/arenas/{arena_id}/remind", headers=auth(token_user_2))
+    assert (late.status_code, _code(late)) == (409, "arena_finished")
+
+    row = await db_session.get(Arena, arena_id)
+    starts_at = arena.as_utc(row.starts_at)
+    # A "remind me" that checked the arena before the cancel committed and wrote its row after it.
+    db_session.add(ArenaReminder(arena_id=arena_id, user_id=(await _user_id(db_session, "player2"))))
+    await db_session.commit()
+    assert await arena.send_reminders(db_session, starts_at - timedelta(minutes=4)) == 0
+    assert not (await db_session.execute(select(Notification).where(Notification.kind == "arena_reminder"))).first()
+
+
+async def _user_id(db_session, username: str) -> int:
+    return (await db_session.execute(select(User.id).where(User.username == username))).scalar_one()

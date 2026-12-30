@@ -1120,7 +1120,8 @@ For each section: what it does → files → where the data comes from → how i
   (push too) carry the title only. The organiser's name is masked like any hidden child's; a child organises without
   free text - no description, the name is the server's ("♞ 3+2", never the nickname); a masked organiser's id is
   hidden too. A cancel re-reads the tournament under the arena lock, and arena.join refuses a finished (cancelled) one
-  under its root lock.
+  under its root lock. A cancel also deletes the start reminders; "remind me" on a cancelled one is refused
+  (`arena_finished`) and the reminder pass skips a finished arena (task 39.233).
 - **The organiser's log and removing a player** (task 47.5c; section 15.7): `event_actions` records announced,
   cancelled and removed (with a reason code from `REMOVE_REASONS`, never free text) in the transaction of the action.
   `POST /events/{id}/remove` takes the entry id from `GET /events/{id}/players` (the organiser's list; an entry id,
