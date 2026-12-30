@@ -304,6 +304,10 @@ class BotGameSaveRequest(BaseModel):
         description="For bot_id='custom' without saving: the opponent name from the constructor",
     )
     ladder: bool = Field(default=False, description="A club ladder game (opened by POST /bots/ladder/start)")
+    ladder_session_id: str | None = Field(
+        default=None, pattern=ladder_service.SESSION_ID_PATTERN,
+        description="The ladder game this save is: the session_id its start returned (task 39.237); none - an old client",
+    )
     tournament_game_id: BodyInt | None = Field(default=None, description="The player's tournament game (task 15.3)")
     assisted: bool = Field(default=False, description="The player used the mentor: a training game")
     blindfold: int | None = Field(default=None, ge=1, le=4, description="Blindfold play (task 19.5): tier 1-4")
@@ -887,7 +891,7 @@ async def _ladder_game_for_save(
 ) -> tuple[ladder_service.LadderSession, int, ladder_service.Rung]:
     """
     The open ladder game that the game being saved corresponds to - opponent, colour and the time control it was started
-    with (task 39.141) - or 409.
+    with (task 39.141), and the session the save names (task 39.237) - or 409.
     """
     session = await ladder_service.get_session(user.id)
     found = ladder_service.find_rung(session.rung_key) if session else None
@@ -899,6 +903,13 @@ async def _ladder_game_for_save(
     if (actual != expected or payload.player_color != session.color
             or not ladder_service.control_matches(session, payload.base_time_ms, payload.increment_ms)):
         raise ApiError(409, "ladder_game_mismatch")
+    # The save names its game (task 39.237): a stale tab's game that a newer start already forfeited would otherwise
+    # match the newer session (same opponent, colour and control) and be counted a second time in its place. Its game is
+    # gone - the code of a save a forfeit overtook (ladder_game_missing), not of a different opponent. A save without the
+    # id (a client from before) is matched as above; a session without one (opened before 39.158) is the named game, as
+    # for a cancel (ladder.abort_unstarted).
+    if payload.ladder_session_id is not None and session.session_id not in (None, payload.ladder_session_id):
+        raise ApiError(409, "ladder_game_missing")
     return session, *found
 
 

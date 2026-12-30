@@ -240,3 +240,35 @@ def test_the_session_start_and_the_time_win_check_read_one_clock(client, token_u
     monkeypatch.setattr("src.services.ladder.wall_clock", lambda: start_at + 61)
     outcome = save(client, token_user_1, opponent, line, "white", "1-0", termination="timeout", **ONE_ZERO).json()
     assert outcome["ladder"]["counted"]
+
+
+# --- the save names its ladder game (task 39.237) -------------------------------------------------------------------
+
+def _named_start(client, token) -> tuple[dict, str]:
+    """A ladder start through the client's request: the opponent and the session_id the save names."""
+    opening = client.post(f"{LADDER}/start", headers=auth(token), json={"color": "white", **THREE_TWO})
+    assert opening.status_code == 200, opening.text
+    return opening.json()["opponent"], opening.json()["session_id"]
+
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_save_naming_another_game_is_refused_and_writes_nothing(client, token_user_1):
+    opponent, session_id = _named_start(client, token_user_1)
+    other = "f" * 32 if session_id != "f" * 32 else "e" * 32
+    refused = save(client, token_user_1, opponent, [], "white", "0-1", termination="resignation",
+                   ladder_session_id=other, **THREE_TWO)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "ladder_game_missing"
+    malformed = save(client, token_user_1, opponent, [], "white", "0-1", termination="resignation",
+                     ladder_session_id="not-a-session", **THREE_TWO)
+    assert malformed.status_code == 422
+    # Neither wrote anything: the game is still open, and its own save counts it.
+    counted = save(client, token_user_1, opponent, [], "white", "0-1", termination="resignation",
+                   ladder_session_id=session_id, **THREE_TWO)
+    assert counted.status_code == 200 and counted.json()["ladder"]["counted"], counted.text
+
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_save_from_a_client_that_names_no_game_still_counts(client, token_user_1):
+    opponent, _session_id = _named_start(client, token_user_1)
+    counted = save(client, token_user_1, opponent, [], "white", "0-1", termination="resignation", **THREE_TWO)
+    assert counted.status_code == 200 and counted.json()["ladder"]["counted"], counted.text

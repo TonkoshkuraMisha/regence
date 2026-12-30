@@ -435,6 +435,9 @@ export function useBotGame({
         const body = JSON.stringify({
             bot_id: botId, player_color: playerColor, result,
             ladder: ladderRef.current,
+            // The ladder game this save is (task 39.237): the session its start returned. A stale tab's save of a game a
+            // newer start already forfeited is refused instead of being counted against the newer game.
+            ...(ladderRef.current && ladderSessionRef.current ? {ladder_session_id: ladderSessionRef.current} : {}),
             ...(tournamentGameRef.current ? {tournament_game_id: tournamentGameRef.current} : {}),
             assisted: Boolean(isAssisted?.()),
             // Blindfold play (task 19.5): the level and the peeks go to the archive.

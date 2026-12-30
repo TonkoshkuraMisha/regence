@@ -34,8 +34,9 @@ game it was opened for (session_id, task 39.158): "Cancel" names it, so a cancel
 of a game another tab has started since.
 A save counts the game once (task 39.232): after the game's row is inserted it claims the session (claim_session, a
 compare-and-delete of the same game in one WATCH/MULTI), and only the claimant changes the rating; a second save of the
-same game, or a save that a new start's forfeit overtook, is refused (409 ladder_game_missing) and writes nothing. A
-failure after the claim and before the commit puts the session back (restore_session, only into an empty slot).
+same game, or a save that a new start's forfeit overtook, is refused (409 ladder_game_missing) and writes nothing; so
+is a save that names another game's session_id (a stale tab after a newer start, task 39.237). A failure after the claim
+and before the commit puts the session back (restore_session, only into an empty slot).
 
 The same mechanism guards a tournament game (task A.2): the session has its own scope (SCOPES) -- "ladder" or
 "tournament" -- the move and analysis checks apply to both. A tournament game session is opened by
