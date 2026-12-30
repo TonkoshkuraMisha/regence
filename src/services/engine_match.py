@@ -38,7 +38,9 @@ evaluation rolls back and leaves the game unevaluated; the hourly sweep evaluate
 evaluate_missed_engine_match) then evaluates such a game from its stored review: rated, completed, not a simulation, between
 two people, with a stored review and no result, finished between RETRY_WINDOW and RETRY_GRACE ago. A game the background
 review never reached (its task dropped after five busy-engine retries, the broker down at the game's end) has no stored
-review and stays unevaluated: the sweep makes no engine pass (ToDo 58.1 keeps it as remaining work). Right after the
+review and stays unevaluated: the sweep makes no engine pass (ToDo 58.1 keeps it as remaining work). Such games are
+counted, so they are seen rather than lost silently: count_unreviewed, the same window and players with no stored review,
+read on every /metrics request into regence_engine_match_unreviewed_games (src/core/observability.py, step 3). Right after the
 release that added the column, the games of the week before it have reviews without a depth: the sweep reads them each
 hour and skips them until they leave the window (counted as skipped, newest first, so they never hold up a newer game).
 
@@ -57,7 +59,7 @@ from datetime import UTC, datetime, timedelta
 
 import chess
 from celery.exceptions import SoftTimeLimitExceeded
-from sqlalchemy import select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -277,6 +279,27 @@ async def evaluate_game(db: AsyncSession, game_id: int, report: JsonObject) -> J
     return result
 
 
+def _sweep_window(moment: datetime) -> Select[tuple[int]]:
+    """The games the sweep looks at: rated, completed, not a simulation, between two people, unevaluated, finished between
+    RETRY_WINDOW and RETRY_GRACE before moment. The caller adds whether the review is stored."""
+    white, black = aliased(User), aliased(User)
+    return (
+        select(Game.id).join(white, white.id == Game.white_player_id).join(black, black.id == Game.black_player_id)
+        .where(Game.is_rated.is_(True), Game.status == GameStatus.COMPLETED, Game.is_simulation.is_(False),
+               Game.engine_match.is_(None), white.is_bot.is_(False), black.is_bot.is_(False),
+               Game.finished_at >= moment - RETRY_WINDOW, Game.finished_at < moment - RETRY_GRACE)
+    )
+
+
+async def count_unreviewed(db: AsyncSession, now: datetime | None = None) -> int:
+    """
+    How many games of the sweep's window the background review never reached (no stored review): the sweep cannot
+    evaluate them, as it makes no engine pass (step 3 of task 58.1 - counted, so a dropped review queue shows up).
+    """
+    window = _sweep_window(now or datetime.now(UTC)).where(Game.analysis_json.is_(None)).subquery()
+    return int(await db.scalar(select(func.count()).select_from(window)) or 0)
+
+
 async def evaluate_missed(db: AsyncSession, now: datetime | None = None,
                           limit: int = RETRY_BATCH) -> tuple[int, int, int]:
     """
@@ -286,14 +309,8 @@ async def evaluate_missed(db: AsyncSession, now: datetime | None = None,
     so a game the review evaluates at the same moment is still reported once. Returns (evaluated, failed, skipped): a
     skipped game has nothing to evaluate (a review without a depth, stale, unreadable or not replaying).
     """
-    moment = now or datetime.now(UTC)
-    white, black = aliased(User), aliased(User)
     ids = list((await db.execute(
-        select(Game.id).join(white, white.id == Game.white_player_id).join(black, black.id == Game.black_player_id)
-        .where(Game.is_rated.is_(True), Game.status == GameStatus.COMPLETED, Game.is_simulation.is_(False),
-               Game.engine_match.is_(None), Game.analysis_json.is_not(None), white.is_bot.is_(False),
-               black.is_bot.is_(False), Game.finished_at >= moment - RETRY_WINDOW,
-               Game.finished_at < moment - RETRY_GRACE)
+        _sweep_window(now or datetime.now(UTC)).where(Game.analysis_json.is_not(None))
         .order_by(Game.finished_at.desc(), Game.id.desc()).limit(limit)
     )).scalars())
     await db.rollback()   # the list is plain ids: no transaction stays open between the games
