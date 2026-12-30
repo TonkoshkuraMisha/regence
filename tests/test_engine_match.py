@@ -288,3 +288,52 @@ def test_the_engine_match_sweep_is_scheduled_hourly_on_the_analysis_queue():
     assert "evaluate_missed_engine_match" in {entry["task"] for entry in celery_app.conf.beat_schedule.values()}
     assert celery_app.conf.task_routes["evaluate_missed_engine_match"] == {"queue": "analysis"}
     assert "evaluate_missed_engine_match" in ACKS_LATE_TASKS
+
+
+@pytest.mark.asyncio
+async def test_the_games_the_review_never_reached_are_counted_not_lost(db_session):
+    """Step 3: a game of the sweep's window with no stored review cannot be evaluated (no engine pass) - it is counted
+    (regence_engine_match_unreviewed_games). Only the sweep's own games: rated, completed, two people, unevaluated, in
+    the window; a stored review is the sweep's to evaluate, not a miss."""
+    def finished(game: Game, ago: timedelta) -> None:
+        game.finished_at = SWEEP_NOW - ago
+
+    missed, _, _, _ = await _game(db_session, name="miss")
+    finished(missed, timedelta(days=1))
+    reviewed, report, _, _ = await _game(db_session, name="seen")
+    await _stored(db_session, reviewed, report)
+    against_bot, _, _, _ = await _game(db_session, white_bot=True, name="bot")
+    finished(against_bot, timedelta(days=1))
+    unrated, _, _, _ = await _game(db_session, rated=False, name="free")
+    finished(unrated, timedelta(days=1))
+    too_fresh, _, _, _ = await _game(db_session, name="fresh")
+    finished(too_fresh, engine_match.RETRY_GRACE / 2)
+    too_old, _, _, _ = await _game(db_session, name="old")
+    finished(too_old, engine_match.RETRY_WINDOW + timedelta(days=1))
+    evaluated, _, _, _ = await _game(db_session, name="done")
+    finished(evaluated, timedelta(days=1))
+    evaluated.engine_match = {"white": {}, "black": {}}
+    await db_session.commit()
+
+    assert await engine_match.count_unreviewed(db_session, now=SWEEP_NOW) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_unreviewed_gauge_is_refreshed_and_a_failed_count_keeps_the_last_value(monkeypatch):
+    from prometheus_client import REGISTRY
+
+    from src.core import observability
+
+    async def three(db, now=None):
+        return 3
+
+    monkeypatch.setattr(engine_match, "count_unreviewed", three)
+    await observability.refresh_engine_match_unreviewed()
+    assert REGISTRY.get_sample_value("regence_engine_match_unreviewed_games") == 3
+
+    async def broken(db, now=None):
+        raise ConnectionError("database down")
+
+    monkeypatch.setattr(engine_match, "count_unreviewed", broken)
+    await observability.refresh_engine_match_unreviewed()           # logged, /metrics still served
+    assert REGISTRY.get_sample_value("regence_engine_match_unreviewed_games") == 3

@@ -703,6 +703,7 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_lag_refund_ms`                    | lag refunded per accepted move, ms (quota 300 per move, capped by the measured round trip) |
 | `regence_game_record_failures_total{kind}` | failed records of a game result with its rating: `constraint` (a database constraint refused it) or `error`; should be zero |
 | `regence_active_games`                     | games between people in progress (the Redis set `active_games`) |
+| `regence_engine_match_unreviewed_games`    | rated games between people finished 30 min - 7 days ago that the background review never reached: the anti-cheat engine-match check cannot evaluate them (task 58.1). A steady rise means the analysis queue drops reviews |
 | `regence_event_loop_lag_seconds`           | how late the event loop of an API process wakes up; a steady p99 above 20 ms is a scaling trigger |
 
 It is worth configuring alerts: p95 of `regence_ws_action_seconds{action="make_move"}` above 0.5 s,
