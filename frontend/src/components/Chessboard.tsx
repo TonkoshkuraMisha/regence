@@ -121,6 +121,7 @@ import {useClickOutside} from '../hooks/useClickOutside';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
+import {gameKinds, gameProgress, type GameOnBoardState} from './chessboard/gameKinds';
 import {barSides, playerBarProps, type PlayerBarState} from './chessboard/playerBars';
 import {GameControlsPanel, type RematchStatus} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
@@ -293,14 +294,13 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const inCorrespondence = correspondenceId !== null;
     const correspondenceView = correspondence.view;
     const correspondenceMove = correspondence.move;
-    const correspondencePlayer = inCorrespondence && correspondenceView?.my_color !== null;
-    const correspondenceOver = correspondenceView?.status === 'finished';
-    const correspondenceMayMove = Boolean(correspondenceView && correspondenceView.status === 'active'
-        && correspondenceView.my_turn && !correspondence.busy);
-    // A live game with an opponent who moves - the clock and premoves are theirs alone.
-    const liveOpponentGame = Boolean(gameId || activeBot);
-    const opponentGame = liveOpponentGame || correspondencePlayer;
-    const gameOnBoard = opponentGame || Boolean(spectatingGameId) || inCorrespondence;
+    // Which game is on the board (chessboard/gameKinds.ts): a live game with an opponent who moves (the clock and
+    // premoves are theirs alone), any own game against an opponent, any game at all, a game between humans.
+    const gameOnBoardState: GameOnBoardState = {
+        gameId, activeBot, spectatingGameId, inCorrespondence, correspondenceView, correspondenceBusy: correspondence.busy,
+    };
+    const kinds = gameKinds(gameOnBoardState);
+    const {correspondencePlayer, correspondenceMayMove, liveOpponentGame, opponentGame, gameOnBoard, isLivePvp} = kinds;
     // Bot game pause (friendly only, no ladder or tournament): the clocks stop, the bot does not move, the position is hidden.
     const [botPaused, setBotPaused] = useState(false);
     // A bot game abort on its way to the server (task 39.59): the button does not send it twice (a double click used to
@@ -927,7 +927,10 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // Right column tabs (hooks/useSideTabs.ts, availableSideTabs). A hidden tab stays in the markup and is just not shown:
     // a message draft, the auxiliary board and settings are not reset when switching.
     const sideTabs = availableSideTabs(boardSituation);
-    const gameRunning = Boolean(spectatingGameId) || (liveOpponentGame && !gameOverResult) || (correspondencePlayer && !correspondenceOver);
+    // With the result known (chessboard/gameKinds.ts): one's own live game still going, any game running, the board taken
+    // (one's own game against a human until "To the lobby", or a bot game in progress; a sent game - a tournament, a
+    // guest's or the first one - waits until it is free) and a bot game in progress.
+    const {liveGame, gameRunning, boardBusy, botGameLive} = gameProgress(gameOnBoardState, kinds, Boolean(gameOverResult));
     // How a bot game starts: the "New game" window, the free board's position, a ladder pairing, the recommended next
     // opponent (hooks/useBotGameStarts.ts).
     const {
@@ -965,8 +968,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const material = calculateMaterialBalance(boardState);
 
     const activeMoveIndex = viewIndex === -1 ? history.length - 1 : viewIndex;
-    // One's own game is in progress (against a human or a bot): not finished and the player is a participant, not a spectator.
-    const liveGame = liveOpponentGame && !gameOverResult && !spectatingGameId;
     // Blindfold play (task 19.5, hooks/useBlindfoldGame.ts): turned on at an unrated game's start, marked in the archive at
     // the end of a friendly game against a human.
     const blind = useBlindfoldGame({
@@ -1001,8 +1002,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     const boardKeys = useBoardKeyboard(`${displayedFiles[0]}${displayedRanks[0]}`, isBoardFlipped, handleSquareClick);
 
     const topIsWhite = isBoardFlipped;
-    // Berserk marks belong to a game between humans (one's own or watched), not to a bot or the free board.
-    const isLivePvp = Boolean(gameId || spectatingGameId);
     // Berserk is offered before one's own first move (chessboard/berserk.ts, the server's moves_made_by rule).
     const canBerserk = canBerserkNow({
         ownPvpGame: Boolean(gameId), allowed: berserk.allowed, finished: Boolean(gameOverResult), taken: berserk[myColor],
@@ -1025,9 +1024,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // A taken intent leaves the router's state, so a reload does not repeat it (useRouteIntent).
     const clearRouteIntent = () => navigate('.', {replace: true, state: null});
     const tournamentStart = routeIntent.tournamentGame;
-    // The board is taken: one's own game against a human (finished or not, until "To the lobby") or a bot game still in
-    // progress. A sent game (a tournament, a guest's or the first one) waits until it is free.
-    const boardBusy = Boolean(gameId) || (Boolean(activeBot) && !gameOverResult);
     // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner and the
     // abort; a tournament game sent by the previous page starts once its time control is applied (useTournamentGameStart).
     const tournamentLink = useTournamentGameStart({
@@ -1053,7 +1049,6 @@ export default function Chessboard({correspondenceId = null}: ChessboardProps = 
     // A bot game survives a page reload and leaving the board; one tab of the browser owns its snapshot, resumes, writes
     // and clears it (useBotGameSnapshot, task 41.8). The board resumes only when it opens free: no PvP, bot, spectated
     // game or start of another game sent by the previous page.
-    const botGameLive = Boolean(activeBot) && !gameId && !gameOverResult;
     useBotGameSnapshot({
         live: botGameLive, bot: activeBot, position: game, paused: botPaused,
         record: () => {
