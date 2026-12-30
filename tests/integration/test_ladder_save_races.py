@@ -55,12 +55,13 @@ async def started(pg, real_redis, monkeypatch) -> tuple[int, ladder.Rung]:
     return player_id, rung
 
 
-def _resignation(rung: ladder.Rung, save_id: str | None) -> bots.BotGameSaveRequest:
-    """The player (White) resigns the ladder game: a counted loss, no moves to verify."""
+def _resignation(rung: ladder.Rung, save_id: str | None, session_id: str | None = None) -> bots.BotGameSaveRequest:
+    """The player (White) resigns the ladder game: a counted loss, no moves to verify; session_id - the game it names."""
     opponent = ({"bot_id": rung.key} if rung.kind == "historical"
                 else {"bot_id": bots.CUSTOM_BOT_ID, "personality_name": rung.key})
     return bots.BotGameSaveRequest(**opponent, ladder=True, player_color="white", result="0-1",
-                                   termination="resignation", moves_uci=[], save_id=save_id)
+                                   termination="resignation", moves_uci=[], save_id=save_id,
+                                   ladder_session_id=session_id)
 
 
 async def _save(pg, player_id: int, payload: bots.BotGameSaveRequest) -> bots.BotGameSaveResponse:
@@ -221,3 +222,28 @@ async def test_a_cancelled_save_still_puts_the_session_back(pg, started, monkeyp
     assert scope.cancelled_caught
     assert await ladder.get_session(player_id) is not None
     assert await _counts(pg, player_id) == (0, 0)
+
+
+async def test_a_stale_tabs_save_does_not_count_its_game_against_the_newer_one(pg, started):
+    """Task 39.237 (review of 39.232): tab A has game 1 open; tab B starts game 2 - the start forfeits game 1 as a loss and
+    opens a session with the same opponent, colour and control; then tab A saves game 1. Matching only those, the save
+    took game 2's session and counted game 1 a second time (two losses), and game 2 could no longer be saved. The save now
+    names its game (the session_id of its start): the stale one is refused and game 2 stays open and counts once."""
+    player_id, rung = started
+    first = await ladder.get_session(player_id)
+    async with pg() as db:                                       # tab B: POST /bots/ladder/start
+        assert await ladder.forfeit_abandoned(db, await db.get(User, player_id)) is not None
+    second = await ladder.open_session(player_id, rung, "white")
+    assert first is not None and second.session_id != first.session_id
+    assert await _counts(pg, player_id) == (1, 0)                # game 1: one loss, by the forfeit
+
+    with pytest.raises(ApiError) as stale:                       # tab A saves game 1
+        await _save(pg, player_id, _resignation(rung, "stale-tab-save-1", first.session_id))
+    assert (stale.value.status_code, stale.value.code) == (409, "ladder_game_mismatch")
+    assert await _counts(pg, player_id) == (1, 0)                # nothing counted, nothing archived
+    assert (await ladder.get_session(player_id)).session_id == second.session_id
+
+    saved = await _save(pg, player_id, _resignation(rung, "fresh-tab-save-1", second.session_id))
+    assert saved.ladder is not None and saved.ladder.counted
+    assert await _counts(pg, player_id) == (2, 1)                # game 2 counted once, by its own save
+

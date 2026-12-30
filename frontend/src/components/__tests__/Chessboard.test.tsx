@@ -770,7 +770,7 @@ describe('club ladder', () => {
             '/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}),
             '/bots/ladder/start': () => ({
                 opponent: {key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, bot_id: 'morphy', config: null},
-                color: 'white', step: 0, forfeited: null,
+                color: 'white', step: 0, forfeited: null, session_id: '0123456789abcdef0123456789abcdef',
             }),
             '/bots/ladder': () => ladderState,
             '/bots/move': () => BOT_MOVE_DEFAULT,
@@ -804,8 +804,11 @@ describe('club ladder', () => {
         const saveCall = calls.find(([url]) => String(url).includes('/bots/save-game'));
         // The start carries the hall's control, which the server keeps, and the save carries the same (task 39.141).
         expect(JSON.parse(String(startCall?.[1].body))).toEqual({color: 'white', ...hallControl});
-        expect(JSON.parse(String(saveCall?.[1].body)))
-            .toMatchObject({bot_id: 'morphy', ladder: true, player_color: 'white', ...hallControl});
+        // ... and names its game: the session the start returned (task 39.237).
+        expect(JSON.parse(String(saveCall?.[1].body))).toMatchObject({
+            bot_id: 'morphy', ladder: true, player_color: 'white', ...hallControl,
+            ladder_session_id: '0123456789abcdef0123456789abcdef',
+        });
         expect(await screen.findByText('Ladder: rating 994 (-6).')).toBeInTheDocument();
     });
 
@@ -827,7 +830,7 @@ describe('club ladder', () => {
         saveBotGameSnapshot({
             username: 'TestPlayer', botId: 'philidor', custom: null, color: 'white', pgn: '1. e4 e5',
             whiteTimeMs: 140000, blackTimeMs: 145000, baseMinutes: 2.5, incrementSeconds: 3, odds: null,
-            ladder: true, tournamentGameId: null, tournamentId: null,
+            ladder: true, ladderSessionId: 'fedcba9876543210fedcba9876543210', tournamentGameId: null, tournamentId: null,
         });
         renderChessboard();
         await waitFor(() => expect(squareEl('e5').querySelector('img,svg,[data-piece]')).not.toBeNull());
@@ -837,7 +840,10 @@ describe('club ladder', () => {
         });
         const saveCall = (fetchMock.mock.calls as unknown as [string, RequestInit][])
             .find(([url]) => String(url).includes('/bots/save-game'));
-        expect(JSON.parse(String(saveCall?.[1].body))).toMatchObject({ladder: true, base_time_ms: 150_000, increment_ms: 3_000});
+        expect(JSON.parse(String(saveCall?.[1].body))).toMatchObject({
+            ladder: true, base_time_ms: 150_000, increment_ms: 3_000,
+            ladder_session_id: 'fedcba9876543210fedcba9876543210',     // the resumed game still names its own (39.237)
+        });
     });
 
     it('the time control is locked while a ladder start is on its way, and free again when it fails (task 39.141)', async () => {
